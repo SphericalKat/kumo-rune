@@ -426,6 +426,8 @@ impl<'a> Dropdown<'a> {
         let all_subs = sub_ids(&self.entries);
         let open = self.open && visible;
         let toggle = self.toggle.clone();
+        let close = closer(toggle.as_ref(), &lens, &key, &anchor_key, false, highlight.clone());
+        let escape_close = closer(toggle.as_ref(), &lens, &key, &anchor_key, true, highlight.clone());
         if let Some(toggle) = toggle.clone() {
             let (lens_p, key_p, toggle_p) = (Rc::clone(&lens), key.clone(), toggle.clone());
             let content = content_key.clone();
@@ -465,8 +467,15 @@ impl<'a> Dropdown<'a> {
             let (lens_k, key_k, prefix) = (Rc::clone(&lens), key.clone(), content_key.clone());
             let (first, last, toggle_k) = (first_id.clone(), last_id.clone(), toggle.clone());
             let (default_k, subs_k) = (default_sub.clone(), all_subs.clone());
+            let esc_k = escape_close.clone();
             trig = trig.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 if open {
+                    if matches!(ev.key, Key::Escape)
+                        && let Some(esc) = &esc_k
+                    {
+                        esc(s, tx);
+                        return true;
+                    }
                     return false;
                 }
                 let up = match &ev.key {
@@ -505,8 +514,6 @@ impl<'a> Dropdown<'a> {
             }));
         }
 
-        let close = closer(toggle.as_ref(), &lens, &key, &anchor_key, false, highlight.clone());
-        let escape_close = closer(toggle.as_ref(), &lens, &key, &anchor_key, true, highlight.clone());
         // Rune makes a popup that it has to shorten up to one point too short. The smaller margin makes up for it.
         let room = memory
             .trigger_rect
