@@ -1,4 +1,4 @@
-use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
+use rune::{Anim, Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
 use crate::base::{
@@ -469,6 +469,7 @@ impl Button {
                 }
             }
         };
+        let at_once = |e: El| e.group_motion(Anim::INSTANT, Anim::INSTANT);
         // These two keep the border of the hover while the pointer stays after a click.
         let hover_wins = !off && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::SecondaryDestructive);
         e = e.no_focus_ring();
@@ -477,7 +478,7 @@ impl Button {
         } else {
             if let Some(color) = pointer {
                 let ring = ring_overlay(corners, 1.0, color).focus_ring_always();
-                e = e.child(if hover_wins { ring.group_opacity(1.0, 0.0) } else { ring });
+                e = e.child(if hover_wins { at_once(ring.group_opacity(1.0, 0.0)) } else { ring });
             }
             let ring = ring_overlay(corners, 2.0, keyboard).ml(self.ring_left);
             if hover_wins && self.accent.is_none() {
@@ -493,8 +494,8 @@ impl Button {
                     .focus_ring(1.0, 0.0, hovered)
                     .inert()
                     .a11y_hidden();
-                e = e.children(keyboard_rings(ring).map(|r| r.group_opacity(1.0, 0.0)));
-                e = e.children(keyboard_rings(outer).map(|r| r.group_opacity(0.0, 1.0)));
+                e = e.children(keyboard_rings(ring).map(|r| at_once(r.group_opacity(1.0, 0.0))));
+                e = e.children(keyboard_rings(outer).map(|r| at_once(r.group_opacity(0.0, 1.0))));
             } else {
                 e = e.children(keyboard_rings(ring));
             }
@@ -540,7 +541,9 @@ impl Button {
             if let Some(w) = width.or((self.shape != Shape::Base).then_some(if compact { 14.0 } else { h })) {
                 frame = frame.w(w);
             }
-            e = frame.hover_group_pointer().child(e.w_full().h_full());
+            // The colour of the outline button's text follows this motion; its ring changes at once.
+            let motion = if outline { colors } else { Anim::INSTANT };
+            e = frame.hover_group_pointer().hover_motion(motion, motion).child(e.w_full().h_full());
         }
         e = wired(e, self.wire);
         match (tip, self.title.filter(|_| has_title)) {
@@ -584,6 +587,7 @@ fn hover_edge(rest: Color, hovered: Color, corners: [f32; 4]) -> El {
         .corners(corners.map(|r| if r > 0.0 { r + 1.0 } else { 0.0 }))
         .border(1.0, rest)
         .group_border(hovered)
+        .group_motion(Anim::INSTANT, Anim::INSTANT)
         .inert()
 }
 

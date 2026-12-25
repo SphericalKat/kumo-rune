@@ -420,6 +420,7 @@ fn scroll_button(
         .items_center()
         .justify_center()
         .hover_group_pointer()
+        .hover_motion(color_motion, color_motion)
         .focus_ring_for(ckey, 2.0, 0.0, k.brand)
         .child(icon);
     let inner = if left { inner.ml(4.0) } else { inner.mr(4.0) };

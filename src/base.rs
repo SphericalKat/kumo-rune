@@ -508,13 +508,16 @@ pub(crate) fn hover_wash(corners: [f32; 4], color: Color, motion: Anim) -> El {
 ///
 /// These are two copies that fade against each other. They add up inside `dissolve`; laid over each other, they
 /// would thicken the edges of the letters on the way.
+///
+/// The group needs `motion` as its `hover_motion`. With a `group_motion` of their own, the copies would lose the hover
+/// inside a disabled element (`member_flip` in Rune).
 pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
     let base = recolor(e.clone(), Property::TextColor, rest, motion).group_opacity(1.0, 0.0);
     let over = recolor(e, Property::TextColor, lit, motion)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .unselectable()
         .group_opacity(0.0, 1.0);
-    row().dissolve().child(base.group_motion(motion, motion)).child(over.group_motion(motion, motion))
+    row().dissolve().child(base).child(over)
 }
 
 /// A callback that takes one value, with the app's state type erased.
