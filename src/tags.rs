@@ -81,8 +81,8 @@ struct Rules {
     max_label: CountFn,
 }
 
-/// A field that turns what you type into tags. Return, Tab, a comma or leaving the field adds one; Backspace in an empty
-/// field removes the last.
+/// A field that turns what you type into tags. Return, Tab, a comma or leaving the field adds one; Backspace in
+/// an empty field removes the last.
 ///
 /// ```
 /// # use kumo_rune::{TagInput, TagInputState, Theme};

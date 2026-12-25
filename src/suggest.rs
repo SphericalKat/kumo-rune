@@ -15,7 +15,8 @@ use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Field, Theme, icons};
 
-/// What someone typed into an [`Autocomplete`], a [`Combobox`] or a [`crate::CommandPalette`], and whether its list is open.
+/// What someone typed into an [`Autocomplete`], a [`Combobox`] or a [`crate::CommandPalette`], and whether its
+/// list is open.
 #[derive(Clone, Debug)]
 pub struct SuggestState {
     /// The text in the field.
@@ -851,7 +852,8 @@ impl PopupWire {
     }
 }
 
-/// Leaves Escape to a dialog around the field. Without one Rune takes the focus from the field, so this asks for it back.
+/// Leaves Escape to a dialog around the field. Without one Rune takes the focus from the field, so this asks for
+/// it back.
 fn pass_escape(tx: &mut Tx, field: &str) -> bool {
     tx.focus(field.to_owned(), true);
     false
