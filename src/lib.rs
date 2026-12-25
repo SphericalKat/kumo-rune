@@ -61,7 +61,7 @@ pub use display::{
     TocGroup, kbd, surface,
 };
 pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
-pub use field::{Field, Label};
+pub use field::{Field, FieldError, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{Input, pressable};
 pub use input_area::InputArea;
@@ -85,7 +85,7 @@ pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, T
 pub use tags::{TagInput, TagInputState};
 pub use theme::Theme;
 pub use toast::{Toast, ToastAction, ToastVariant, toasts};
-pub use toolbar::Toolbar;
+pub use toolbar::{Toolbar, ToolbarOrientation};
 pub use ui::Ui;
 
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.

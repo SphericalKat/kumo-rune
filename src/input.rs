@@ -2,6 +2,7 @@ use rune::{CaretStyle, Color, Cursor, El, IntoPressHandler, TextEdit, TextStyle,
 
 use crate::Theme;
 use crate::base::{Size, Wire, field_width, focus_ring, ringed, selection_color, still, wired};
+use crate::field::{FieldError, under_error};
 use crate::type_::{BASE, XS};
 
 /// Height, side padding, inner padding, radius and text for a field size.
@@ -118,6 +119,8 @@ pub struct Input<'a> {
     width: Option<f32>,
     invalid: bool,
     disabled: bool,
+    focusable_when_disabled: bool,
+    error: Option<FieldError>,
     wire: Vec<Wire>,
 }
 
@@ -132,11 +135,27 @@ impl<'a> Input<'a> {
             width: None,
             invalid: false,
             disabled: false,
+            focusable_when_disabled: true,
+            error: None,
             wire: Vec::new(),
         }
     }
 
     field_setters!();
+
+    /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
+    /// `Option` of either. An empty message shows nothing.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
+        self.invalid |= self.error.is_some();
+        self
+    }
+
+    /// Whether a disabled input stays in the focus order. On by default. Only a `Toolbar` uses it.
+    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
+        self.focusable_when_disabled = focusable;
+        self
+    }
 
     /// The control height.
     pub fn size(mut self, size: Size) -> Self {
@@ -154,6 +173,16 @@ impl<'a> Input<'a> {
     /// The width this builder was given, if any.
     pub(crate) fn width_of(&self) -> Option<f32> {
         self.width
+    }
+
+    /// Whether this builder is disabled.
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// Whether a `Toolbar` keeps this input in the focus order while it is disabled. Only a `Toolbar` reads it.
+    pub(crate) fn keeps_focus_when_disabled(&self) -> bool {
+        self.focusable_when_disabled
     }
 
     /// The text element alone, with its padding, for a container that draws the surface.
@@ -182,11 +211,15 @@ impl<'a> Input<'a> {
     }
 
     /// Draws the field.
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(mut self, k: &Theme) -> El {
         let (_, _, _, radius, _) = metrics(self.size);
-        let (invalid, width) = (self.invalid, self.width);
+        let (invalid, width, error) = (self.invalid, self.width, self.error.take());
         let e = field_box(row(), k, radius, invalid).child(self.face(k).shrink());
-        if let Some(w) = width { e.w(w) } else { e }
+        let e = if let Some(w) = width { e.w(w) } else { e };
+        match error {
+            Some(error) => under_error(e, error, k),
+            None => e,
+        }
     }
 }
 
