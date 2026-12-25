@@ -1135,6 +1135,7 @@ impl Layout {
                 .py(2.0)
                 .radius(6.0)
                 .fill(bg)
+                .shadow_outside()
                 .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 8.0, spread: 0.0, color: bg, inset: false })
                 .child(text);
             let cx = x - 11.5;
@@ -1785,20 +1786,23 @@ fn build_tooltip(
         content = content.child(section);
     }
     if let Some(footer) = &chart.tooltip_footer {
-        est_w = est_w.max(inter_width(footer, 400));
+        est_w = est_w.max(inter_width(footer, 400) + 3.0);
         est_h += 20.0;
         content = content.child(say(footer.clone(), XS, k.text_subtle).mt(4.0));
     }
     let _ = is_marker;
-    let width = (est_w + 16.0).clamp(150.0, 320.0);
+    let width = if is_marker { (est_w + 20.0).clamp(150.0, 320.0) } else { (est_w + 18.0).clamp(150.0, 320.0) };
     let height = est_h;
     let (x, y) = tooltip_pos(h, width, height, origin, viewport, boundary, follow);
+    let x = (origin[0] + x).floor() - origin[0];
+    let y = (origin[1] + y).floor() - origin[1];
     let mut tip = col()
         .absolute(x, y)
         .w(width)
         .padding(8.0)
         .radius(8.0)
         .fill(k.base)
+        .shadow_outside()
         .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: k.line, inset: false })
         .inert()
         .a11y_hidden()
@@ -2554,7 +2558,7 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
             let y = h - bar_h;
             s.ops.push(rune::shape::Op::Rect { rect: [x, y, bw, bar_h], radius: 0.0, color: color.alpha(bar_fill_op) });
             // Shimmer strips clipped to this bar.
-            let steps = 8;
+            let steps = 32;
             for k in 0..steps {
                 let x0 = i as f32 * slot + (slot - bar_w) / 2.0 + bar_w * k as f32 / steps as f32;
                 let x1 = i as f32 * slot + (slot - bar_w) / 2.0 + bar_w * (k + 1) as f32 / steps as f32;
@@ -2586,21 +2590,24 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
     let grad = ShapeGradient::vertical(color.alpha(fill_op), color.alpha(0.0));
     let gi = s.push_gradient(grad);
     s.ops.push(rune::shape::Op::FillGradient { points: area_pts, gradient: gi });
-    // Shimmer strips inside the wave area.
-    for i in 0..samples {
-        let x0 = i as f32 / samples as f32 * 400.0;
-        let x1 = (i + 1) as f32 / samples as f32 * 400.0;
+    // Shimmer strips inside the wave area, following the wave edge.
+    let strips = 200usize;
+    for i in 0..strips {
+        let x0 = i as f32 / strips as f32 * 400.0;
+        let x1 = (i + 1) as f32 / strips as f32 * 400.0;
         let xm = (x0 + x1) / 2.0;
         let a = band(xm);
         if a <= 0.0 {
             continue;
         }
-        let theta = xm / 400.0 * std::f32::consts::TAU;
-        let y = mid - wave(theta) * amp;
-        s.ops.push(rune::shape::Op::Rect {
-            rect: [x0 * sx, y, (x1 - x0) * sx, h - y],
-            radius: 0.0,
+        let t0 = x0 / 400.0 * std::f32::consts::TAU;
+        let t1 = x1 / 400.0 * std::f32::consts::TAU;
+        let y0 = mid - wave(t0) * amp;
+        let y1 = mid - wave(t1) * amp;
+        s.ops.push(rune::shape::Op::Fill {
+            points: vec![[x0 * sx, y0], [x1 * sx, y1], [x1 * sx, h], [x0 * sx, h]],
             color: color.alpha(shine_op * a),
+            anti_alias: true,
         });
     }
     // Wave stroke on top.
