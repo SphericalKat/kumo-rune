@@ -150,6 +150,19 @@ fn check_dialogs(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     let shown = app.at("Save").is_some();
     rule("dialog-shows-when-open", s.dialog == shown, || format!("open is {}, on screen is {shown}", s.dialog))?;
+    if !app.had("Save") && s.dialog {
+        rule("opening-focuses-the-first-control", app.is_focused("Close"), || {
+            format!("focus is on {:?}, not the first control Close", app.focus().map(|e| e.path))
+        })?;
+    }
+    if matches!(act, Act::Key(k) if k == "Enter") && app.had_focus("Close") && app.had("Save") {
+        rule("enter-on-the-first-control-closes-the-dialog", !s.dialog, || "Enter left the dialog open".into())?;
+        rule(
+            "closing-by-enter-returns-focus-to-the-opener",
+            app.focus().and_then(|e| e.label).as_deref() == Some("Open"),
+            || format!("focus went to {:?}", app.focus().map(|e| e.path)),
+        )?;
+    }
     if s.dialog {
         let focus = app.focus();
         rule("dialog-holds-focus", !app.is_focused("Open") && focus.is_some(), || {
