@@ -11,6 +11,7 @@ mod code;
 mod date;
 mod dialog;
 mod display;
+mod dropdown;
 mod field;
 pub mod icons;
 mod input;
@@ -49,7 +50,8 @@ pub use logo::{
     CloudflareLogo, CloudflareLogoColor, CloudflareLogoVariant, PoweredByCloudflare, cloudflare_logo_svg,
 };
 pub use nav::{Collapsible, PageState, Pagination, Tabs};
-pub use popup::{Dropdown, DropdownItem, Popover, Select, Tooltip};
+pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
+pub use popup::{Popover, Select, Tooltip};
 pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};
 pub use slider::Slider;
 pub use suggest::{Autocomplete, Combobox, CommandPalette, SuggestState};
