@@ -7,8 +7,8 @@ use rune::{
 use rune_headless as headless;
 
 use crate::base::{
-    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, recolor, ringed, say,
-    say_pretty, still, watch_keys,
+    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, page_highlight, recolor,
+    ringed, say, say_pretty, selectable_texts, still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -576,7 +576,8 @@ impl<'a> LayerDialog<'a> {
             });
             body_view.on_pointer_move_local_handler(enter).on_hover_change_handler(leave)
         };
-        let mut primary = still(col())
+        let primary = still(col())
+            .selection_group(true)
             .w_full()
             .shrink()
             .min_h(0.0)
@@ -585,6 +586,8 @@ impl<'a> LayerDialog<'a> {
             .fill(k.base)
             .child(head)
             .child(body_view);
+        // The phone card takes a swipe, which would keep every text in it out of the selection.
+        let mut primary = selectable_texts(primary, page_highlight(k.dark));
         let mut dismiss = Button::new(dismiss_label).disabled(self.dismiss_disabled);
         if let Some(close) = &close {
             dismiss = dismiss.on_press(close.clone());
