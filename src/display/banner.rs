@@ -350,16 +350,8 @@ impl Banner {
             }
             stack
         };
-        let body = if inline_link {
-            body.offset(0.0, 0.0)
-        } else if no_title {
-            body.offset(0.0, 0.5)
-        } else {
-            body
-        };
         content = content.child(body);
         if let Some(group) = action_group {
-            let group = if no_title { group.offset(0.0, 0.5) } else { group };
             content = content.child(group);
         }
         root.child(content)

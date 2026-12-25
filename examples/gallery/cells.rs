@@ -42,7 +42,6 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Input",
             col()
-                .w(183.0)
                 .gap(12.0)
                 .child(
                     Input::new(&s.text)
@@ -87,7 +86,6 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     Input::new(&s.record)
                         .label("Search DNS records")
                         .placeholder("Search...")
-                        .width(183.0)
                         .on_edit(|s: &mut State| &mut s.record),
                 )
                 .button(Button::icon_only(&icons::MAGNIFYING_GLASS, "Search"))
@@ -280,7 +278,6 @@ fn navigation(s: &State, k: &'static Theme) -> Cells {
             "InputArea",
             InputArea::new(&s.area)
                 .placeholder("Enter your name")
-                .width(192.0)
                 .ui(&s.ui)
                 .on_edit(|s: &mut State| &mut s.area)
                 .build(k),
@@ -413,8 +410,7 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                 .read_only(true)
                 .on_reveal(|s: &mut State, on| s.revealed = on)
                 .on_edit(|s: &mut State| &mut s.secret)
-                .build(k)
-                .w(215.0),
+                .build(k),
         ),
     ]
 }

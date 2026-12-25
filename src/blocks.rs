@@ -60,10 +60,7 @@ impl<'a> PageHeader<'a> {
         let lined = |e: El| e.w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.line).border_layout();
         let mut e = col().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k, layer)));
         if self.title.is_some() || self.description.is_some() {
-            // Kumo's site sets its copy of this block with `tracking-tight`.
-            let title = self
-                .title
-                .map(|t| say(t, weight(XXL, 600.0).tracking(-0.75), k.text_default).role("heading").level(1).wrap());
+            let title = self.title.map(|t| heading(t, k).wrap());
             let text = self.description.map(|d| say(d, BASE, k.text_subtle).wrap().max_w(PROSE));
             e = e.child(col().w_full().gap(8.0).py(12.0).pl(12.0).children(title).children(text));
         }
@@ -319,8 +316,7 @@ impl<'a> DeleteResource<'a> {
             format!("{before}{} {}.", self.name, self.kind.to_lowercase()),
             vec![rune::Span::new(name.start, name.end).weight(500.0).color(k.text_default)],
         );
-        let warning =
-            warning.font(BASE).color(k.text_subtle).max_w(PROSE).offset(0.0, crate::base::browser_shift(BASE));
+        let warning = warning.font(BASE).color(k.text_subtle).max_w(PROSE);
         let matches = if self.any_case {
             self.state.typed.text.to_lowercase() == self.name.to_lowercase()
         } else {
