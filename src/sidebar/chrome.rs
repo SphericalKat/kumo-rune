@@ -23,6 +23,8 @@ static PANEL_LINE: Icon = Icon::svg(
 );
 
 /// The top section of a sidebar.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarHeader<'a> {
     ctx: &'a SidebarContext,
     gap: f32,
@@ -78,6 +80,8 @@ impl<'a> SidebarHeader<'a> {
 }
 
 /// The scrollable middle section of a sidebar.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarContent<'a> {
     ctx: &'a SidebarContext,
     view: String,
@@ -285,6 +289,8 @@ fn scrollbar_drag(ctx: &SidebarContext, viewport: String, view: String) -> DragH
 }
 
 /// The bottom section of a sidebar.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarFooter<'a> {
     ctx: &'a SidebarContext,
     padding_x: Option<f32>,
@@ -359,6 +365,8 @@ impl<'a> SidebarFooter<'a> {
 }
 
 /// Placeholder rows shown while a sidebar's navigation loads.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarLoading<'a> {
     ctx: &'a SidebarContext,
     label: String,
@@ -413,6 +421,8 @@ impl<'a> SidebarLoading<'a> {
 }
 
 /// A button that opens or closes its sidebar, with an animated panel icon.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarTrigger<'a> {
     ctx: &'a SidebarContext,
 }
@@ -462,6 +472,8 @@ impl<'a> SidebarTrigger<'a> {
 }
 
 /// The close button for a mobile sidebar sheet.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarClose<'a> {
     ctx: &'a SidebarContext,
 }
@@ -487,6 +499,8 @@ impl<'a> SidebarClose<'a> {
 }
 
 /// The thin strip at a sidebar's edge that toggles it when clicked.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarRail<'a> {
     ctx: &'a SidebarContext,
 }
@@ -523,6 +537,8 @@ impl<'a> SidebarRail<'a> {
 }
 
 /// The drag and keyboard handle on a resizable sidebar's edge.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarResizeHandle<'a> {
     ctx: &'a SidebarContext,
 }
@@ -712,6 +728,8 @@ fn key_handler(ctx: &SidebarContext) -> KeyHandler {
 }
 
 /// A horizontal divider between sidebar sections.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarSeparator<'a> {
     ctx: &'a SidebarContext,
 }

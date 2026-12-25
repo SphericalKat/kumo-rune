@@ -10,6 +10,19 @@ use super::browser_outline;
 const SCROLL_SETTLE_SECONDS: f64 = 0.150;
 
 /// Links to the headings of a page.
+///
+/// Keep the current section in your app state and mark its item `current`.
+///
+/// ```
+/// # use kumo_rune::{TableOfContents, Theme};
+/// struct App { section: &'static str }
+/// let app = App { section: "install" };
+/// let k = Theme::light();
+/// let _ = TableOfContents::new("On this page")
+///     .item("Install", app.section == "install", |s: &mut App| s.section = "install")
+///     .item("Usage", app.section == "usage", |s: &mut App| s.section = "usage")
+///     .build(k);
+/// ```
 pub struct TableOfContents {
     title: Option<String>,
     entries: Vec<TocEntry>,
@@ -32,6 +45,19 @@ enum TocEntry {
 }
 
 /// The nested links of a [`TableOfContents`] group.
+///
+/// The app keeps the current section; pass the group to [`TableOfContents::group`].
+///
+/// ```
+/// # use kumo_rune::{TableOfContents, Theme, TocGroup};
+/// struct App { section: &'static str }
+/// let app = App { section: "install" };
+/// let k = Theme::light();
+/// let guides = TocGroup::default()
+///     .item("Install", app.section == "install", |s: &mut App| s.section = "install")
+///     .item("Usage", app.section == "usage", |s: &mut App| s.section = "usage");
+/// let _ = TableOfContents::new("On this page").group("Guides", move |_| guides).build(k);
+/// ```
 #[derive(Default)]
 pub struct TocGroup {
     items: Vec<TocItem>,
@@ -184,6 +210,24 @@ impl TableOfContents {
 /// [`scrolled`](TableOfContentsActive::scrolled) from the scroll container's scroll handler.
 /// [`select_section`](TableOfContentsActive::select_section) pins the section chosen from the list until scrolling has
 /// been quiet for 150 ms.
+///
+/// ```
+/// # use kumo_rune::{TableOfContents, TableOfContentsActive, Text, Theme};
+/// # use rune::{Tx, col};
+/// struct App { active: TableOfContentsActive }
+/// let app = App { active: TableOfContentsActive::new(["install", "usage"]) };
+/// let k = Theme::light();
+/// let toc = TableOfContents::new("On this page")
+///     .item("Install", app.active.is_active("install"), |s: &mut App, tx: &mut Tx| {
+///         s.active.select_section("install", tx);
+///     })
+///     .item("Usage", app.active.is_active("usage"), |s: &mut App, tx: &mut Tx| {
+///         s.active.select_section("usage", tx);
+///     });
+/// let install = col().h(200.0).child(Text::new("Install").build(k));
+/// let install = app.active.track_section("install", install, |s: &mut App| &mut s.active);
+/// let _ = (toc.build(k), install);
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct TableOfContentsActive {
     ids: Vec<String>,

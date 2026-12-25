@@ -156,6 +156,14 @@ impl Badge {
 }
 
 /// A 7-point dot that shows a state. Kumo's `info` dot is empty.
+///
+/// The dot keeps nothing between frames.
+///
+/// ```
+/// # use kumo_rune::{Badge, StatusDot, Theme};
+/// let k = Theme::light();
+/// let _ = Badge::dot("Live", StatusDot::Success).build(k);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StatusDot {
     /// Chooses the neutral option.

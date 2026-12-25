@@ -43,6 +43,8 @@ fn item_wrap(ctx: &SidebarContext, item_id: Option<String>, collapsed: bool, but
 }
 
 /// A group of menu items with an optional label.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarGroup {
     children: Vec<El>,
 }
@@ -72,6 +74,8 @@ impl SidebarGroup {
 }
 
 /// The heading of a group. It folds to a divider between groups while the sidebar is collapsed.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarGroupLabel<'a> {
     ctx: &'a SidebarContext,
     label: String,
@@ -155,6 +159,8 @@ impl<'a> SidebarGroupLabel<'a> {
 }
 
 /// A list of menu items.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenu {
     children: Vec<El>,
 }
@@ -184,6 +190,8 @@ impl SidebarMenu {
 }
 
 /// An explicit list item, for wrapping a collapsible section.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuItem<'a> {
     ctx: &'a SidebarContext,
     item_id: Option<String>,
@@ -229,6 +237,8 @@ impl<'a> SidebarMenuItem<'a> {
 }
 
 /// A primary menu button, with an icon, an active state and an optional link.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuButton<'a> {
     ctx: &'a SidebarContext,
     label: String,
@@ -515,6 +525,8 @@ impl<'a> SidebarMenuButton<'a> {
 }
 
 /// A badge inside a menu button. It hides while the sidebar is collapsed.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuBadge<'a> {
     ctx: &'a SidebarContext,
     text: String,
@@ -547,6 +559,8 @@ impl<'a> SidebarMenuBadge<'a> {
 }
 
 /// An indented list of sub-items, with a vertical guide line.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuSub {
     children: Vec<El>,
 }
@@ -591,6 +605,8 @@ impl SidebarMenuSub {
 }
 
 /// An explicit item inside a sub-menu.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuSubItem {
     children: Vec<El>,
 }
@@ -620,6 +636,8 @@ impl SidebarMenuSubItem {
 }
 
 /// A button inside a sub-menu.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuSubButton<'a> {
     ctx: &'a SidebarContext,
     label: String,
@@ -809,6 +827,8 @@ impl<'a> SidebarMenuSubButton<'a> {
 }
 
 /// The chevron of a collapsible menu button. It rotates when open and brightens under the pointer.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuChevron<'a> {
     ctx: &'a SidebarContext,
     open: bool,
@@ -878,6 +898,8 @@ impl<'a> SidebarMenuChevron<'a> {
 }
 
 /// A collapsible section inside a menu.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuCollapsible<'a> {
     ctx: &'a SidebarContext,
     key: String,
@@ -1066,6 +1088,8 @@ impl<'a> SidebarMenuCollapsible<'a> {
 
 /// How [`SidebarSlidingViews`] names its slide direction. Kumo accepts the prop and slides by key order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub enum SidebarSlideDirection {
     /// Chooses the left option.
     #[default]
@@ -1075,6 +1099,8 @@ pub enum SidebarSlideDirection {
 }
 
 /// Horizontal navigation surfaces that slide when the active key changes.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarSlidingViews<'a> {
     ctx: &'a SidebarContext,
     active: String,

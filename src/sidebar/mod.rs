@@ -81,6 +81,8 @@ pub enum SidebarScrollAlign {
 
 /// How the sidebar looks and behaves. Set it on the [`Sidebar`] and on its [`SidebarContext`].
 #[derive(Clone, Debug)]
+///
+/// See [`Sidebar`] for an example.
 pub struct SidebarConfig {
     /// The variant of the SidebarConfig.
     pub variant: SidebarVariant,
@@ -217,6 +219,8 @@ impl SidebarConfig {
 
 /// The open state, width and mobile sheet of a sidebar. Your state owns one of these.
 #[derive(Clone)]
+///
+/// See [`Sidebar`] for an example.
 pub struct SidebarState {
     open: bool,
     width: f32,
@@ -355,6 +359,8 @@ pub(crate) const SIDEBAR_ICON_WIDTH: f32 = 57.0;
 
 /// A snapshot of the sidebar's state and configuration, shared by its parts.
 #[derive(Clone)]
+///
+/// See [`Sidebar`] for an example.
 pub struct SidebarContext {
     key: Rc<str>,
     /// The state of the SidebarContext.
@@ -566,6 +572,46 @@ impl SidebarContext {
 }
 
 /// A sidebar layout: a provider with the sidebar and the page beside it.
+///
+/// Keep the [`SidebarState`] in your app state, and read [`Sidebar::context`] before you build its parts.
+///
+/// ```
+/// # use kumo_rune::{
+/// #     Sidebar, SidebarConfig, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu,
+/// #     SidebarMenuButton, SidebarMenuCollapsible, SidebarMenuSub, SidebarMenuSubButton, SidebarState,
+/// #     SidebarTrigger, Text, Theme, Ui, icons,
+/// # };
+/// struct App { ui: Ui, sidebar: SidebarState, compute: bool }
+/// let app = App {
+///     ui: Ui::new(|s: &mut App| &mut s.ui),
+///     sidebar: SidebarState::new(),
+///     compute: false,
+/// };
+/// let k = Theme::light();
+/// let sidebar = Sidebar::new("app", &app.sidebar, |s: &mut App| &mut s.sidebar, SidebarConfig::new());
+/// let ctx = sidebar.context();
+/// let header = SidebarHeader::new(&ctx).child(Text::new("Acme").build(k)).build(k);
+/// let menu = SidebarMenu::new(&ctx)
+///     .child(SidebarMenuButton::new(&ctx, "Home").icon(&icons::HOUSE).active(true).build(k))
+///     .child(
+///         SidebarMenuCollapsible::new(&app.ui, &ctx, "compute", app.compute)
+///             .trigger(SidebarMenuButton::new(&ctx, "Compute").icon(&icons::CODE).chevron(app.compute))
+///             .content(SidebarMenuSub::new(&ctx).child(SidebarMenuSubButton::new(&ctx, "Workers").build(k)).build(k))
+///             .on_toggle(|s: &mut App, open| s.compute = open)
+///             .build(k),
+///     )
+///     .build(k);
+/// let group = SidebarGroup::new(&ctx).child(menu).build(k);
+/// let body = SidebarContent::new(&ctx).child(group).build(k);
+/// let trigger = SidebarTrigger::new(&ctx).build(k);
+/// let footer = SidebarFooter::new(&ctx).child(trigger).build(k);
+/// let _ = sidebar
+///     .header(header)
+///     .body(body)
+///     .footer(footer)
+///     .main(Text::new("Page content").build(k))
+///     .build(k);
+/// ```
 pub struct Sidebar<'a> {
     key: String,
     state: &'a SidebarState,
