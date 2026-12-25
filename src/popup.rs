@@ -17,7 +17,8 @@ const ARROW_FILL: &str = "M9.66437 2.60207L4.80758 6.97318C4.07308 7.63423 3.119
 const ARROW_EDGE: &str = "M8.99542 1.85876C9.75604 1.17425 10.9106 1.17422 11.6713 1.85878L16.5281 6.22989C17.0789 6.72568 17.7938 7.00001 18.5349 7.00001L15.89 7L11.0023 2.60207C10.622 2.2598 10.0447 2.2598 9.66436 2.60207L4.77734 7L2.13171 7.00001C2.87284 7.00001 3.58774 6.72568 4.13861 6.22989L8.99542 1.85876Z";
 const ARROW_STROKE: &str = "M10.3333 3.34539L5.47654 7.71648C4.55842 8.54279 3.36693 9 2.13172 9H0V8H2.13172C3.11989 8 4.07308 7.63423 4.80758 6.97318L9.66437 2.60207C10.0447 2.25979 10.622 2.2598 11.0023 2.60207L15.8591 6.97318C16.5936 7.63423 17.5468 8 18.5349 8H20V9H18.5349C17.2998 9 16.1083 8.54278 15.1901 7.71648L10.3333 3.34539Z";
 
-/// The panel of a tooltip or a popover, with an arrow that follows the trigger.
+/// The panel of a tooltip or a popover, with an arrow that follows the trigger. `inner_edge` draws the edge inside the
+/// panel in dark mode, as Kumo does for all but the clipboard's tooltip.
 #[expect(clippy::too_many_arguments, reason = "panel, anchor, placement and motion settings")]
 fn arrowed(
     panel: El,
@@ -30,6 +31,7 @@ fn arrowed(
     radius: f32,
     gap: f32,
     show_arrow: bool,
+    inner_edge: bool,
     k: &Theme,
 ) -> El {
     let shape = Shape::new()
@@ -66,7 +68,7 @@ fn arrowed(
             }
         }
     };
-    let ring = if k.dark { -1.0 } else { 0.0 };
+    let ring = if k.dark && inner_edge { -1.0 } else { 0.0 };
     let edge = el()
         .pin(Some(-1.0 - ring), Some(-1.0 - ring), Some(-1.0 - ring), Some(-1.0 - ring))
         .radius(radius + 1.0 + ring)
@@ -583,6 +585,7 @@ impl<'a> Tooltip<'a> {
                 6.0,
                 self.gap,
                 self.arrow,
+                self.arrow,
                 k,
             );
             let origin = self.ui.popups.origin(&self.key, self.side);
@@ -1032,6 +1035,7 @@ impl<'a> Popover<'a> {
                 8.0,
                 self.gap,
                 self.arrow,
+                true,
                 k,
             );
             let curve = Curve::tween_proportional(POPUP, EASE);
