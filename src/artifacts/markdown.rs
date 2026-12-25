@@ -583,7 +583,10 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
             // Kumo's inline code is `bg-kumo-recessed px-1 py-0.5`: 2 points above and below the run.
             span = span.mono().size(code_size);
             span = span.color(if linked { k.text_link } else { ink });
-            boxes.push((start..end, SpanBox::new().bg(k.recessed).radius(4.0).pad_x(CODE_PAD, CODE_PAD).pad_y(2.0, 2.25)));
+            boxes.push((
+                start..end,
+                SpanBox::new().bg(k.recessed).radius(4.0).pad_x(CODE_PAD, CODE_PAD).pad_y(2.0, 2.25),
+            ));
             any = true;
         } else if linked {
             span = span.color(k.text_link);

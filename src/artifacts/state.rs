@@ -392,7 +392,7 @@ impl ArtifactsState {
     }
 
     /// Goes somewhere and shows the arrival focus ring when `ring` is true.
-    pub fn navigate_ring(&mut self, location: Option<Location>, ring: bool) {
+    pub(crate) fn navigate_ring(&mut self, location: Option<Location>, ring: bool) {
         self.navigate_inner(location, ring);
     }
 
