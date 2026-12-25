@@ -83,7 +83,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     // code-highlighted.tsx:121: the copy button sits at opacity 0 and fades in on hover of the block.
     if let Act::Move(spot) | Act::Click(spot) | Act::SlowClick(spot) = act {
-        if spot.as_str() == "Code" {
+        if spot.as_str() == "code-view" {
             let found = copy_opacity(app);
             let opacity = found.as_ref().map_or(0.0, |f| f.0);
             rule("copy-button-shows-on-hover", opacity > 0.9, || {
@@ -130,7 +130,7 @@ pub fn model() -> Model<State> {
         poll: Some(poll),
         note,
         drags: &[],
-        spots: &["Away", "Code"],
+        spots: &["Away", "code-view"],
         keys: &["Tab", "BackTab"],
         texts: &[],
         pastes: &[],

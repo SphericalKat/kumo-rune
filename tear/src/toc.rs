@@ -97,15 +97,20 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         toc.item(*title, s.active == i, move |s: &mut State, tx: &mut Tx| {
             s.active = i;
             s.clicked = Some(i);
+            let mid = s.glide.is_some();
             let (start, max) = {
                 let mut log = s.log.borrow_mut();
                 let start = log.last_y;
-                match &mut log.pending {
-                    Some(pending) => pending.target = i,
-                    None => {
+                if mid {
+                    if let Some(pending) = log.pending.as_mut() {
+                        pending.target = i;
+                    } else {
                         log.samples.clear();
                         log.pending = Some(Pending { target: i, start, traj: Vec::new(), idle: 0 });
                     }
+                } else {
+                    log.samples.clear();
+                    log.pending = Some(Pending { target: i, start, traj: Vec::new(), idle: 0 });
                 }
                 (start, log.max)
             };
