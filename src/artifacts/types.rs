@@ -183,10 +183,8 @@ pub struct Commit {
     pub hash: String,
     pub message: String,
     pub author: Person,
-    pub committer: Option<Person>,
     pub parents: Vec<String>,
     pub committed_at: Timestamp,
-    pub authored_at: Option<Timestamp>,
 }
 
 /// A branch or tag.
@@ -233,8 +231,6 @@ impl TreeEntryType {
 pub struct TreeEntry {
     pub name: String,
     pub kind: TreeEntryType,
-    pub hash: Option<String>,
-    pub mode: Option<String>,
 }
 
 /// The wrapper a loader puts around a file's text.
@@ -315,9 +311,6 @@ pub enum DiffFileKind {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiffFileContents {
     pub contents: String,
-    pub name: Option<String>,
-    pub cache_key: Option<String>,
-    pub lang: Option<String>,
 }
 
 /// One file in a commit diff or compare result.
@@ -370,10 +363,6 @@ pub struct CompareDiff {
     pub base: Commit,
     pub head: Commit,
     pub files: Vec<DiffFile>,
-    /// Present in branch mode: the `git merge-base` commit.
-    pub merge_base: Option<Commit>,
-    /// Present in branch mode: tip commit of `base`.
-    pub base_tip: Option<Commit>,
     /// Present in branch mode: commits only on `head`, oldest first.
     pub commits: Option<Vec<Commit>>,
     pub truncated: bool,
@@ -414,18 +403,6 @@ pub struct RenderDiffInput {
     pub deletions: Option<u32>,
     pub approximate: bool,
     pub mode: DiffMode,
-}
-
-/// What `compare` asks for.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CompareArgs {
-    pub namespace: String,
-    pub repo: String,
-    /// Base branch, tag or commit hash. Empty for the default branch.
-    pub base: String,
-    /// Head branch, tag or commit hash. Empty for the default branch.
-    pub head: String,
-    pub mode: CompareMode,
 }
 
 /// What the local code view gets.
@@ -798,6 +775,7 @@ pub struct CloneCommands {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page<T> {
     pub items: Vec<T>,
+    /// The next page's cursor. The block never reads it; the app keeps it for its next request.
     pub cursor: Option<String>,
     pub has_more: bool,
     /// Some items could not be read. Retry without a cursor.
