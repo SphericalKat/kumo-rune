@@ -16,7 +16,7 @@ use crate::{Field, Theme, icons};
 /// What someone typed into an [`Autocomplete`], a [`Combobox`] or a [`crate::CommandPalette`], and whether its list is open.
 #[derive(Clone, Debug)]
 pub struct SuggestState {
-    /// The edit of the SuggestState.
+    /// The text in the field.
     pub edit: TextEdit,
     pub(crate) open: bool,
     pub(crate) active: Option<usize>,

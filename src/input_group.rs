@@ -228,7 +228,6 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// Draws the group.
     pub fn build(self, k: &Theme) -> El {
         let t = tokens(self.size);
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
