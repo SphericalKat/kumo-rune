@@ -352,6 +352,15 @@ pub(crate) fn page_highlight(dark: bool) -> Color {
     if dark { Color::srgb(0x3e638b).alpha(0.8) } else { Color::srgb(0x80bcfd).alpha(0.6) }
 }
 
+/// Paints a row's highlight behind its content: `color` while `on`, clear otherwise.
+///
+/// A row with a motion moves between the two as CSS `transition-colors` does, from whatever colour it has.
+pub(crate) fn row_fill(e: El, on: bool, color: Color, motion: Anim) -> El {
+    let target = if on { color } else { Color::TRANSPARENT };
+    let e = e.fill(target);
+    if motion.is_instant() { e } else { recolor(e, Property::Fill, target, motion) }
+}
+
 /// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.
 ///
 /// On its own Rune moves a colour by a spring only. A live value takes any curve but holds one colour, so each colour
