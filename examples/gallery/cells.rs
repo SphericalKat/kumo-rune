@@ -344,9 +344,13 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Link",
             col().gap(8.0).children([
-                Link::action("Default link", to_top).font(type_::SM).build(k),
-                Link::action("Current color link", to_top).font(type_::SM).variant(LinkVariant::Current).build(k),
-                Link::action("Plain link", to_top).font(type_::SM).variant(LinkVariant::Plain).build(k),
+                Link::action("Default link", to_top).font(type_::SM).build(k).w_full(),
+                Link::action("Current color link", to_top)
+                    .font(type_::SM)
+                    .variant(LinkVariant::Current)
+                    .build(k)
+                    .w_full(),
+                Link::action("Plain link", to_top).font(type_::SM).variant(LinkVariant::Plain).build(k).w_full(),
             ]),
         ),
         (
