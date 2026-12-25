@@ -1,5 +1,5 @@
-use kumo_rune::{Button, Combobox, SelectOption, SuggestState, Theme, icons, say, type_};
-use rune::{El, TextStyle, el, icon, row};
+use kumo_rune::{Button, Combobox, SelectOption, Size, SuggestState, Text, Theme, icons, say, type_};
+use rune::{El, TextStyle, col, el, icon, row};
 
 use super::Demos;
 
@@ -194,6 +194,12 @@ pub struct State {
     own_chip_ids: Vec<String>,
     own_filter: SuggestState,
     ready: SuggestState,
+    limit_loop: SuggestState,
+    closed_click: SuggestState,
+    auto_hl: SuggestState,
+    hover_off: SuggestState,
+    highlight_cb: SuggestState,
+    highlighted_text: String,
 }
 
 impl Default for State {
@@ -241,6 +247,12 @@ impl Default for State {
             own_chip_ids: vec!["googlebot".into(), "bingbot".into()],
             own_filter: SuggestState::default(),
             ready: SuggestState::default(),
+            limit_loop: SuggestState::default(),
+            closed_click: SuggestState::default(),
+            auto_hl: SuggestState::default(),
+            hover_off: SuggestState::default(),
+            highlight_cb: SuggestState::default(),
+            highlighted_text: "none".into(),
         }
     }
 }
@@ -599,6 +611,52 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .prefiltered(true)
         .build(k, layer);
 
+    let limit_loop = Combobox::new("cb-limit-loop", "Fruit", &page.limit_loop, |s: &mut crate::State| {
+        &mut state(s).limit_loop
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .limit(3)
+    .loop_focus(false)
+    .build(k, layer);
+
+    let closed_click = Combobox::new("cb-closed-click", "Fruit", &page.closed_click, |s: &mut crate::State| {
+        &mut state(s).closed_click
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .open_on_input_click(false)
+    .build(k, layer);
+
+    let auto_hl = Combobox::new("cb-auto-hl", "Fruit", &page.auto_hl, |s: &mut crate::State| &mut state(s).auto_hl)
+        .placeholder("Search fruits…")
+        .options(FRUITS)
+        .auto_highlight(true)
+        .build(k, layer);
+
+    let hover_off = Combobox::new("cb-hover-off", "Fruit", &page.hover_off, |s: &mut crate::State| &mut state(s).hover_off)
+        .placeholder("Search fruits…")
+        .options(FRUITS)
+        .auto_highlight(true)
+        .highlight_item_on_hover(false)
+        .build(k, layer);
+
+    let highlight_cb = col().w_fit().gap(12.0).child(el().w(320.0).child(
+        Combobox::new("cb-highlight-cb", "Fruit", &page.highlight_cb, |s: &mut crate::State| &mut state(s).highlight_cb)
+            .placeholder("Search fruits…")
+            .options(FRUITS)
+            .on_item_highlighted(|s: &mut crate::State, id| {
+                state(s).highlighted_text = id.unwrap_or("none").to_owned();
+            })
+            .build(k, layer),
+    ));
+    let highlight_cb = highlight_cb.child(
+        Text::new(format!("Highlighted: {}", page.highlighted_text))
+            .size(Size::Sm)
+            .secondary()
+            .build(k),
+    );
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -621,5 +679,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Own Chip Content", own_chips),
         ("Own Match Function", own_filter),
         ("Ready-Filtered List", ready),
+        ("Limit and No Loop", limit_loop),
+        ("Closed on Input Click", closed_click),
+        ("Auto Highlight While Typing", auto_hl),
+        ("No Hover Highlight", hover_off),
+        ("Highlight Callback", highlight_cb),
     ]
 }

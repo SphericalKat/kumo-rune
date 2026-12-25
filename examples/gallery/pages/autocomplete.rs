@@ -1,4 +1,4 @@
-use kumo_rune::{Autocomplete, SelectOption, Size, SuggestState, Theme, say, type_};
+use kumo_rune::{AutoHighlight, Autocomplete, SelectOption, Size, SuggestMode, SuggestState, Theme, Text, say, type_};
 use rune::{El, col, el, row};
 
 use super::Demos;
@@ -101,6 +101,12 @@ pub struct State {
     rows: SuggestState,
     own_filter: SuggestState,
     ready: SuggestState,
+    limit_loop: SuggestState,
+    open_auto: SuggestState,
+    keep_hover: SuggestState,
+    highlight_cb: SuggestState,
+    highlighted_text: String,
+    inline_mode: SuggestState,
 }
 
 impl Default for State {
@@ -116,6 +122,12 @@ impl Default for State {
             rows: SuggestState::default(),
             own_filter: SuggestState::default(),
             ready: SuggestState::default(),
+            limit_loop: SuggestState::default(),
+            open_auto: SuggestState::default(),
+            keep_hover: SuggestState::default(),
+            highlight_cb: SuggestState::default(),
+            highlighted_text: "none".into(),
+            inline_mode: SuggestState::default(),
         }
     }
 }
@@ -260,6 +272,61 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .prefiltered(true)
         .build(k, layer);
 
+    let limit_loop = Autocomplete::new("ac-limit-loop", "Fruit", &page.limit_loop, |s: &mut crate::State| {
+        &mut state(s).limit_loop
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .limit(3)
+    .loop_focus(false)
+    .build(k, layer);
+
+    let open_auto = Autocomplete::new("ac-open-auto", "Fruit", &page.open_auto, |s: &mut crate::State| {
+        &mut state(s).open_auto
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .open_on_input_click(true)
+    .auto_highlight(AutoHighlight::Always)
+    .build(k, layer);
+
+    let keep_hover = Autocomplete::new("ac-keep-hover", "Fruit", &page.keep_hover, |s: &mut crate::State| {
+        &mut state(s).keep_hover
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .auto_highlight(true)
+    .keep_highlight(true)
+    .highlight_item_on_hover(false)
+    .build(k, layer);
+
+    let highlight_cb = col().w_fit().gap(12.0).child(el().w(320.0).child(
+        Autocomplete::new("ac-highlight-cb", "Fruit", &page.highlight_cb, |s: &mut crate::State| {
+            &mut state(s).highlight_cb
+        })
+        .placeholder("Search fruits…")
+        .options(FRUITS)
+        .on_item_highlighted(|s: &mut crate::State, id| {
+            state(s).highlighted_text = id.unwrap_or("none").to_owned();
+        })
+        .build(k, layer),
+    ));
+    let highlight_cb = highlight_cb.child(
+        Text::new(format!("Highlighted: {}", page.highlighted_text))
+            .size(Size::Sm)
+            .secondary()
+            .build(k),
+    );
+
+    let inline_mode = Autocomplete::new("ac-inline-mode", "Fruit", &page.inline_mode, |s: &mut crate::State| {
+        &mut state(s).inline_mode
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .mode(SuggestMode::Both)
+    .auto_highlight(true)
+    .build(k, layer);
+
     vec![
         ("Autocomplete", hero),
         ("Controlled", controlled),
@@ -270,5 +337,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Own Row Content and Disabled", rows),
         ("Own Match Function", own_filter),
         ("Ready-Filtered List", ready),
+        ("Limit and No Loop", limit_loop),
+        ("Open on Click, Highlight Always", open_auto),
+        ("Keep Highlight, No Hover Highlight", keep_hover),
+        ("Highlight Callback", highlight_cb),
+        ("Inline Completion", inline_mode),
     ]
 }
