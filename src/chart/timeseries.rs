@@ -1135,6 +1135,7 @@ impl Layout {
                 .py(2.0)
                 .radius(6.0)
                 .fill(bg)
+                .shadow_outside()
                 .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 8.0, spread: 0.0, color: bg, inset: false })
                 .child(text);
             let cx = x - 11.5;
@@ -1799,6 +1800,7 @@ fn build_tooltip(
         .padding(8.0)
         .radius(8.0)
         .fill(k.base)
+        .shadow_outside()
         .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: k.line, inset: false })
         .inert()
         .a11y_hidden()
