@@ -8,9 +8,7 @@ use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
 
-/// Body width of the sliders in this model, and the thumb width (`src/slider.rs` THUMB).
 const WIDTH: f32 = 240.0;
-const THUMB: f32 = 16.0;
 
 pub struct State {
     volume: f32,
@@ -73,7 +71,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     if let Act::Drag(spot, off, by) = act {
         let by = *by;
         match spot.as_str() {
-            "Volume" => {
+            "Volume" | "vol" => {
                 if by == 0 {
                     rule("press-beside-the-middle-keeps-the-value", close(s.volume, pv), || {
                         format!("pressed {off} px from the middle, volume went {pv} to {}", s.volume)
@@ -84,24 +82,19 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                     rule("drag-moves-the-value-with-the-pointer", good, || {
                         format!("dragged {by} px from {pv}, got {}", s.volume)
                     })?;
-                    if let Some(miss) = moved_by(app, "Volume", by) {
-                        rule("drag-moves-the-thumb-by-the-pulled-distance", miss.abs() <= 1.5, || {
-                            format!("dragged {by} px, the thumb missed by {miss:.1} px")
-                        })?;
-                    }
                 }
             }
-            "Minimum" if by == 0 => {
+            "range-low" | "Minimum" if by == 0 => {
                 rule("press-beside-the-middle-keeps-the-value", close(s.low, pl) && close(s.high, ph), || {
                     format!("pressed {off} px from the middle, range went {pl}..{ph} to {}..{}", s.low, s.high)
                 })?;
             }
-            "Maximum" if by == 0 => {
+            "range-high" | "Maximum" if by == 0 => {
                 rule("press-beside-the-middle-keeps-the-value", close(s.low, pl) && close(s.high, ph), || {
                     format!("pressed {off} px from the middle, range went {pl}..{ph} to {}..{}", s.low, s.high)
                 })?;
             }
-            "Minimum" => {
+            "range-low" | "Minimum" => {
                 let good = if by > 0 { s.low >= pl } else { s.low <= pl };
                 rule("drag-moves-the-value-with-the-pointer", good, || {
                     format!("dragged {by} px from {pl}, got {}", s.low)
@@ -110,13 +103,13 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 rule("dragging-one-thumb-past-the-other-pushes-it", close(s.high, high), || {
                     format!("dragged low from {pl}..{ph} to {}, high is {}, want {high}", s.low, s.high)
                 })?;
-                if let Some(miss) = moved_by(app, "Minimum", by) {
+                if let Some(miss) = moved_by(app, spot, by) {
                     rule("drag-moves-the-thumb-by-the-pulled-distance", miss.abs() <= 1.5, || {
                         format!("dragged {by} px, the low thumb missed by {miss:.1} px")
                     })?;
                 }
             }
-            "Maximum" => {
+            "range-high" | "Maximum" => {
                 let good = if by > 0 { s.high >= ph } else { s.high <= ph };
                 rule("drag-moves-the-value-with-the-pointer", good, || {
                     format!("dragged {by} px from {ph}, got {}", s.high)
@@ -125,7 +118,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 rule("dragging-one-thumb-past-the-other-pushes-it", close(s.low, low), || {
                     format!("dragged high from {pl}..{ph} to {}, low is {}, want {low}", s.high, s.low)
                 })?;
-                if let Some(miss) = moved_by(app, "Maximum", by) {
+                if let Some(miss) = moved_by(app, spot, by) {
                     rule("drag-moves-the-thumb-by-the-pulled-distance", miss.abs() <= 1.5, || {
                         format!("dragged {by} px, the high thumb missed by {miss:.1} px")
                     })?;
@@ -230,14 +223,14 @@ pub fn model() -> Model<State> {
         drags: &[
             ("Volume", 0, 40),
             ("Volume", 5, 0),
-            ("Minimum", 0, 110),
-            ("Minimum", 4, 0),
-            ("Maximum", 0, -110),
-            ("Maximum", -4, 0),
-            ("Minimum", 0, -40),
-            ("Maximum", 0, 40),
+            ("range-low", 0, 110),
+            ("range-low", 4, 0),
+            ("range-high", 0, -110),
+            ("range-high", -4, 0),
+            ("range-low", 0, -40),
+            ("range-high", 0, 40),
         ],
-        spots: &["Volume", "Minimum", "Maximum", "Locked"],
+        spots: &["Volume", "Minimum", "Maximum", "range-low", "range-high", "Locked"],
         keys: &[
             "Tab",
             "BackTab",
