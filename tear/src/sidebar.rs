@@ -144,10 +144,10 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         );
     for i in 1..=13 {
         let mut item = SidebarMenuItem::new(&ctx);
-        if i == 10 {
+        if i == 13 {
             item = item.item_id("middle");
         }
-        let row = if i == 1 {
+        let row = if i == 13 {
             el().w_full().h(21.0).drawn_rect_into(&s.track).child(Text::new(format!("Row {i:02}")).build(k))
         } else {
             el().w_full().h(21.0).child(Text::new(format!("Row {i:02}")).build(k))
