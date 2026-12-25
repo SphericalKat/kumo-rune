@@ -9,19 +9,48 @@ use crate::type_::{SM, XS, tabular, weight};
 pub struct Meter {
     label: String,
     value: f32,
+    min: f32,
+    max: f32,
     text: Option<String>,
+    a11y_text: Option<String>,
     show_value: bool,
 }
 
 impl Meter {
-    /// `value` runs from 0 to 1.
+    /// `value` runs from 0 to 1 across `min` to `max` (default 0 to 100).
     pub fn new(label: impl Into<String>, value: f32) -> Meter {
-        Meter { label: label.into(), value: value.clamp(0.0, 1.0), text: None, show_value: true }
+        Meter {
+            label: label.into(),
+            value: value.clamp(0.0, 1.0),
+            min: 0.0,
+            max: 100.0,
+            text: None,
+            a11y_text: None,
+            show_value: true,
+        }
     }
 
-    /// Replaces the percentage, for example "100 / 5,000".
+    /// The value at `value` 0. The default is 0.
+    pub fn min(mut self, min: f32) -> Self {
+        self.min = min;
+        self
+    }
+
+    /// The value at `value` 1. The default is 100.
+    pub fn max(mut self, max: f32) -> Self {
+        self.max = max;
+        self
+    }
+
+    /// Replaces the percentage shown beside the label, for example "100 / 5,000".
     pub fn value_text(mut self, text: impl Into<String>) -> Self {
         self.text = Some(text.into());
+        self
+    }
+
+    /// Replaces the text screen readers announce, apart from the visible text.
+    pub fn aria_value_text(mut self, text: impl Into<String>) -> Self {
+        self.a11y_text = Some(text.into());
         self
     }
 
@@ -31,9 +60,16 @@ impl Meter {
         self
     }
 
+    /// Builds the meter.
     pub fn build(self, k: &Theme) -> El {
-        let value = self.text.clone().unwrap_or_else(|| format!("{:.0}%", self.value * 100.0));
-        let shown = if self.text.is_some() || self.show_value { Some(value.clone()) } else { None };
+        let percent = format!("{:.0}%", self.value * 100.0);
+        let shown = if self.text.is_some() || self.show_value {
+            Some(self.text.clone().unwrap_or_else(|| percent.clone()))
+        } else {
+            None
+        };
+        let a11y = self.a11y_text.clone().unwrap_or(percent);
+        let actual = if self.max > self.min { self.min + self.value * (self.max - self.min) } else { self.min };
         let head = row()
             .w_full()
             .items_center()
@@ -54,8 +90,8 @@ impl Meter {
         col()
             .role("meter")
             .label(self.label)
-            .range_value(f64::from(self.value * 100.0), 0.0, 100.0)
-            .a11y_value(value)
+            .range_value(f64::from(actual), f64::from(self.min), f64::from(self.max))
+            .a11y_value(a11y)
             .w_full()
             .gap(8.0)
             .child(head)
