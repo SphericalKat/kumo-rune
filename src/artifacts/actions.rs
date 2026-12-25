@@ -2065,13 +2065,7 @@ fn small_error_banner(text: String, k: &Theme) -> El {
         .px(12.0)
         .py(8.0)
         .fill(k.danger_tint)
-        .child(
-            row()
-                .shrink()
-                .items_center()
-                .h(16.25)
-                .child(glyph(&icons::WARNING_CIRCLE, 16.0, k.text_danger)),
-        )
+        .child(row().shrink().items_center().h(17.5).child(glyph(&icons::WARNING_CIRCLE, 16.0, k.text_danger)))
         .child(
             row()
                 .min_w(0.0)
@@ -2079,7 +2073,7 @@ fn small_error_banner(text: String, k: &Theme) -> El {
                 .shrink()
                 .items_center()
                 .pt(1.0)
-                .child(say(text, SM.lh(17.875), k.text_danger).wrap()),
+                .child(say(text, SM.lh(17.875), k.text_danger).wrap().key("clone-banner-text")),
         )
 }
 
