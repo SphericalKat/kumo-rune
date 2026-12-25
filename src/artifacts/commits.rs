@@ -11,6 +11,7 @@ use rune_headless as headless;
 
 use super::diff_view::{ArtifactsDiffBrowser, ArtifactsDiffToolbar, DiffViewState, initially_expanded};
 use super::labels::Labels;
+use super::root::moved;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsListFooter, ArtifactsSkeleton,
     ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, ResourceStateOptions,
@@ -696,8 +697,8 @@ fn status_name(status: ArtifactsStatus) -> &'static str {
 
 fn navigate_handler<S: 'static>(access: &Access<S>, target: RepoLocation) -> TxHandler {
     let access = Rc::clone(access);
-    TxHandler::new(move |s: &mut S, _tx: &mut Tx| {
-        access(s).navigate(Some(Location::Repo(target.clone())));
+    TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+        moved(s, tx, &access, |state| state.navigate(Some(Location::Repo(target.clone()))));
     })
 }
 

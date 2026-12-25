@@ -3,7 +3,6 @@
 //! Keep one in your state and pass it to [`crate::artifacts::Artifacts`]. The
 //! app owns the data; this holds the place in the block and the open controls.
 
-use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fmt;
 use std::rc::Rc;
@@ -17,7 +16,6 @@ use super::types::{
     ArtifactsError, ArtifactsNavigateDetails, CompareMode, CreateMode, DiffMode, Location, NewToken, Repo,
     RepoLocation, Tab,
 };
-use super::util::format_location;
 
 /// How wide the file toolbar lays itself out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -132,16 +130,23 @@ pub(crate) fn settle_finished(mut s: StateAccess<'_>, lens: &StateLens, tx: &mut
     }
 }
 
-/// A location-change callback with the app state erased.
+/// A location-change callback with the app state erased behind `Any`.
 pub(crate) type LocationChangeHandler =
-    Rc<dyn Fn(&mut dyn std::any::Any, Option<Location>, ArtifactsNavigateDetails, &mut Tx)>;
+    Rc<dyn for<'a, 'b> Fn(&'a mut dyn std::any::Any, Option<Location>, ArtifactsNavigateDetails, &'b mut Tx)>;
+
+/// A location-change callback that receives the erased app state access.
+pub(crate) type LocationAccessHandler =
+    Rc<dyn for<'a, 'b> Fn(StateAccess<'a>, Option<Location>, ArtifactsNavigateDetails, &'b mut Tx)>;
 
 #[derive(Clone, Default)]
-pub(crate) struct LocationHook(Option<LocationChangeHandler>);
+pub(crate) struct LocationHook {
+    pub(crate) typed: Option<LocationChangeHandler>,
+    pub(crate) access: Option<LocationAccessHandler>,
+}
 
 impl fmt::Debug for LocationHook {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("LocationHook").field(&self.0.is_some()).finish()
+        f.debug_tuple("LocationHook").field(&self.typed.is_some()).finish()
     }
 }
 
@@ -150,10 +155,8 @@ impl fmt::Debug for LocationHook {
 pub struct ArtifactsState {
     /// Where the block shows. `None` is the repository list.
     pub location: Option<Location>,
-    /// Moves waiting for the root layout to deliver to the app's callback.
-    pub(crate) pending_navigation: RefCell<Vec<(Option<Location>, ArtifactsNavigateDetails)>>,
     /// The location-change callback installed by the root builder.
-    pub(crate) location_hook: RefCell<LocationHook>,
+    pub(crate) location_hook: std::cell::RefCell<LocationHook>,
     /// The repository list's search text.
     pub filter: TextEdit,
     pub filtering: bool,
@@ -243,8 +246,7 @@ impl Default for ArtifactsState {
     fn default() -> ArtifactsState {
         ArtifactsState {
             location: None,
-            pending_navigation: RefCell::new(Vec::new()),
-            location_hook: RefCell::new(LocationHook(None)),
+            location_hook: std::cell::RefCell::new(LocationHook::default()),
             filter: TextEdit::default(),
             filtering: false,
             finder_open: false,
@@ -304,31 +306,12 @@ impl ArtifactsState {
     }
 
     /// Installs the erased location callback for this build.
-    pub(crate) fn set_location_hook(&self, hook: Option<LocationChangeHandler>) {
-        *self.location_hook.borrow_mut() = LocationHook(hook);
-        if self.location_hook.borrow().0.is_none() {
-            self.pending_navigation.borrow_mut().clear();
-        }
+    pub(crate) fn set_location_hook(&self, hook: LocationHook) {
+        *self.location_hook.borrow_mut() = hook;
     }
 
-    pub(crate) fn location_change(&self) -> Option<LocationChangeHandler> {
-        self.location_hook.borrow().0.clone()
-    }
-
-    pub(crate) fn has_pending_navigation(&self) -> bool {
-        !self.pending_navigation.borrow().is_empty()
-    }
-
-    pub(crate) fn take_navigation(&self) -> Option<(Option<Location>, ArtifactsNavigateDetails)> {
-        let mut pending = self.pending_navigation.borrow_mut();
-        if pending.is_empty() { None } else { Some(pending.remove(0)) }
-    }
-
-    fn note_navigation(&self, before: &str, details: ArtifactsNavigateDetails) {
-        let after = format_location(self.location.as_ref());
-        if after != before && self.location_hook.borrow().0.is_some() {
-            self.pending_navigation.borrow_mut().push((self.location.clone(), details));
-        }
+    pub(crate) fn location_change(&self) -> LocationHook {
+        self.location_hook.borrow().clone()
     }
 
     /// The open repository and where in it, if the block is in one.
@@ -337,17 +320,18 @@ impl ArtifactsState {
     }
 
     /// Goes somewhere. Closes transient controls and clears the finder when it leaves the files view.
+    ///
+    /// This is the app moving the block, so `Artifacts::on_location_change` does not run.
     pub fn navigate(&mut self, location: Option<Location>) {
-        self.navigate_with_details(location, ArtifactsNavigateDetails::default());
+        self.navigate_inner(location);
     }
 
-    /// Goes somewhere, replacing the history entry after a folder correction.
+    /// Goes somewhere after a folder correction. The caller supplies `replace`.
     pub(crate) fn navigate_replacing(&mut self, location: Option<Location>) {
-        self.navigate_with_details(location, ArtifactsNavigateDetails { replace: true });
+        self.navigate_inner(location);
     }
 
-    fn navigate_with_details(&mut self, location: Option<Location>, details: ArtifactsNavigateDetails) {
-        let before = format_location(self.location.as_ref());
+    fn navigate_inner(&mut self, location: Option<Location>) {
         let same_repo = match (&self.location, &location) {
             (Some(Location::Repo(before)), Some(Location::Repo(after))) => {
                 before.repo == after.repo && before.namespace == after.namespace && before.git_ref == after.git_ref
@@ -392,7 +376,6 @@ impl ArtifactsState {
             self.expanded_files.clear();
         }
         self.sync_recent();
-        self.note_navigation(&before, details);
     }
 
     /// Opens a repository at its root on the files tab.
@@ -404,7 +387,6 @@ impl ArtifactsState {
 
     /// Opens a file at the current repository and revision.
     pub fn open_file(&mut self, path: impl Into<String>) {
-        let before = format_location(self.location.as_ref());
         let Some(location) = self.location.as_mut().and_then(Location::repo_mut) else {
             return;
         };
@@ -417,12 +399,10 @@ impl ArtifactsState {
         self.finder_open = false;
         self.finder_query.replace_text("");
         self.sync_recent();
-        self.note_navigation(&before, ArtifactsNavigateDetails::default());
     }
 
     /// Opens a folder at the current repository and revision.
     pub fn open_folder(&mut self, path: impl Into<String>) {
-        let before = format_location(self.location.as_ref());
         let Some(location) = self.location.as_mut().and_then(Location::repo_mut) else {
             return;
         };
@@ -434,12 +414,10 @@ impl ArtifactsState {
         self.finder_open = false;
         self.finder_query.replace_text("");
         self.sync_recent();
-        self.note_navigation(&before, ArtifactsNavigateDetails::default());
     }
 
     /// Switches the open tab, keeping the repository and revision.
     pub fn set_tab(&mut self, tab: Tab) {
-        let before = format_location(self.location.as_ref());
         let Some(location) = self.location.as_mut().and_then(Location::repo_mut) else {
             return;
         };
@@ -452,12 +430,10 @@ impl ArtifactsState {
             location.commit = None;
         }
         self.finder_open = false;
-        self.note_navigation(&before, ArtifactsNavigateDetails::default());
     }
 
     /// Switches branch, tag or commit, going back to the repository root.
     pub fn set_ref(&mut self, git_ref: impl Into<String>) {
-        let before = format_location(self.location.as_ref());
         let Some(location) = self.location.as_mut().and_then(Location::repo_mut) else {
             return;
         };
@@ -472,27 +448,22 @@ impl ArtifactsState {
         self.ref_query = TextEdit::default();
         self.ref_highlight = 0;
         self.parents_open = false;
-        self.note_navigation(&before, ArtifactsNavigateDetails::default());
     }
 
     /// Opens one commit on the commits tab.
     pub fn open_commit(&mut self, hash: impl Into<String>) {
-        let before = format_location(self.location.as_ref());
         let Some(location) = self.location.as_mut().and_then(Location::repo_mut) else {
             return;
         };
         location.tab = Tab::Commits;
         location.commit = Some(hash.into());
-        self.note_navigation(&before, ArtifactsNavigateDetails::default());
     }
 
     /// Leaves the commit view for the history list.
     pub fn back_to_commits(&mut self) {
-        let before = format_location(self.location.as_ref());
         if let Some(location) = self.location.as_mut().and_then(Location::repo_mut) {
             location.commit = None;
         }
-        self.note_navigation(&before, ArtifactsNavigateDetails::default());
     }
 
     /// Goes back to the repository list.
@@ -528,13 +499,11 @@ impl ArtifactsState {
 
     /// Starts the create form in `mode`.
     pub fn start_create(&mut self, mode: CreateMode) {
-        let before = format_location(self.location.as_ref());
         let namespace = self.location.as_ref().and_then(Location::namespace).map(str::to_owned);
         self.create_form = CreateForm::default();
         self.location = Some(Location::Create(super::types::CreateLocation { mode: Some(mode), namespace }));
         self.arrival = true;
         self.new_repo_menu_open = false;
-        self.note_navigation(&before, ArtifactsNavigateDetails::default());
     }
 
     /// Asks for a reload of the current place.
