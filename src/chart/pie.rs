@@ -119,6 +119,7 @@ impl<'a> PieChart<'a> {
             let clock = tx.clock();
             ui.now = clock;
             let memory = ui.charts.entry(layout_key.clone()).or_default();
+            memory.origin = [rect[0], rect[1]];
             if (memory.width - rect[2]).abs() > 0.01 {
                 memory.width = rect[2];
             }
@@ -192,6 +193,7 @@ impl<'a> PieChart<'a> {
         }
 
         let geometry = Rc::new(chart.hit);
+        let show_tooltip = self.show_tooltip;
         let move_key = key.clone();
         let lens = Rc::clone(&ui.lens);
         let pointer = PointerHandler::from_erased(move |mut s, p: rune::PointerEvent, tx: &mut rune::Tx| {
@@ -201,6 +203,9 @@ impl<'a> PieChart<'a> {
             let next = target.map(|target| ChartHover { target, x: p.x, y: p.y });
             if memory.hover != next {
                 memory.hover = next;
+            }
+            if !show_tooltip {
+                return;
             }
             if let Some(next) = next {
                 memory.tip = Some(next);
@@ -219,7 +224,7 @@ impl<'a> PieChart<'a> {
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
                 memory.hover = None;
-                if memory.tip.is_some() && memory.hide_at == 0.0 {
+                if show_tooltip && memory.tip.is_some() && memory.hide_at == 0.0 {
                     memory.hide_at = tx.clock() + 0.1;
                     tx.wake_at(memory.hide_at);
                 }

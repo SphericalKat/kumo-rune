@@ -54,6 +54,7 @@ pub(crate) struct ChartHover {
 #[derive(Default)]
 pub(crate) struct ChartMemory {
     pub width: f32,
+    pub origin: [f32; 2],
     pub started: Option<f64>,
     pub duration: f64,
     pub until: f64,

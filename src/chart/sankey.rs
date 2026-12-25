@@ -269,8 +269,8 @@ impl<'a> SankeyChart<'a> {
         let mem = ui.charts.get(&key);
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
-        let hover = mem.and_then(|m| m.hover);
-        let tip_hover = mem.and_then(|m| m.tip);
+        let raw_hover = mem.and_then(|m| m.hover);
+        let raw_tip = mem.and_then(|m| m.tip);
         let progress = mem.map_or(1.0, |m| match m.started {
             Some(start) if m.duration > 0.0 => ((now - start) / m.duration).clamp(0.0, 1.0),
             Some(_) => 1.0,
@@ -285,6 +285,7 @@ impl<'a> SankeyChart<'a> {
             let clock = tx.clock();
             ui.now = clock;
             let memory = ui.charts.entry(layout_key.clone()).or_default();
+            memory.origin = [rect[0], rect[1]];
             let width = rect[2];
             if (memory.width - width).abs() > 0.01 {
                 memory.width = width;
@@ -302,7 +303,13 @@ impl<'a> SankeyChart<'a> {
             return root;
         }
 
-        let chart = self.compute(width, k, dark, &hover);
+        let mut chart = self.compute(width, k, dark, &raw_hover);
+        let hover = raw_hover.and_then(|h| chart.hit.hit(h.x, h.y).map(|target| ChartHover { target, x: h.x, y: h.y }));
+        if hover != raw_hover {
+            chart = self.compute(width, k, dark, &hover);
+        }
+        let tip_hover =
+            raw_tip.and_then(|h| chart.hit.hit(h.x, h.y).map(|target| ChartHover { target, x: h.x, y: h.y }));
         let curve = Curve::tween(0.3, Easing::cubic(1.0 / 3.0, 1.0, 2.0 / 3.0, 1.0));
         let mut inner = el().absolute(-chart.clip_x as f32, 0.0).w(width).h(self.height);
 
@@ -370,6 +377,8 @@ impl<'a> SankeyChart<'a> {
         }
 
         let geometry = Rc::new(chart.hit);
+        let press_geometry = Rc::clone(&geometry);
+        let show_tooltip = self.show_tooltip;
         let move_key = key.clone();
         let lens = Rc::clone(&ui.lens);
         let pointer = PointerHandler::from_erased(move |mut s, p: rune::PointerEvent, tx: &mut rune::Tx| {
@@ -379,6 +388,9 @@ impl<'a> SankeyChart<'a> {
             let next = target.map(|target| ChartHover { target, x: p.x, y: p.y });
             if memory.hover != next {
                 memory.hover = next;
+            }
+            if !show_tooltip {
+                return;
             }
             if let Some(next) = next {
                 memory.tip = Some(next);
@@ -397,7 +409,7 @@ impl<'a> SankeyChart<'a> {
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
                 memory.hover = None;
-                if memory.tip.is_some() && memory.hide_at == 0.0 {
+                if show_tooltip && memory.tip.is_some() && memory.hide_at == 0.0 {
                     memory.hide_at = tx.clock() + 0.1;
                     tx.wake_at(memory.hide_at);
                 }
@@ -407,10 +419,25 @@ impl<'a> SankeyChart<'a> {
         let lens = Rc::clone(&ui.lens);
         let node_click = self.on_node_click;
         let link_click = self.on_link_click;
-        let press = TxHandler::from_erased(move |mut s, _tx| {
+        let press = TxHandler::from_erased(move |mut s, tx| {
+            let press_point = tx.press_point();
             let target = {
                 let ui = lens(s.reborrow());
-                ui.charts.get(&press_key).and_then(|m| m.hover.map(|h| h.target))
+                let memory = ui.charts.entry(press_key.clone()).or_default();
+                let point = memory
+                    .hover
+                    .map(|h| (h.x, h.y))
+                    .or_else(|| press_point.map(|p| (p.x - memory.origin[0], p.y - memory.origin[1])));
+                let target = point.and_then(|(x, y)| press_geometry.hit(x, y));
+                if let (Some(target), Some((x, y))) = (target, point) {
+                    let hover = ChartHover { target, x, y };
+                    memory.hover = Some(hover);
+                    if show_tooltip {
+                        memory.tip = Some(hover);
+                        memory.hide_at = 0.0;
+                    }
+                }
+                target
             };
             match target {
                 Some(ChartTarget::Node(index)) => {
