@@ -603,6 +603,7 @@ pub struct DatePicker {
     pad: f32,
     hide_weekdays: bool,
     reverse_months: bool,
+    auto_focus: bool,
 }
 
 impl DatePicker {
@@ -643,6 +644,7 @@ impl DatePicker {
             pad: 0.0,
             hide_weekdays: false,
             reverse_months: false,
+            auto_focus: false,
         }
     }
 
@@ -735,6 +737,13 @@ impl DatePicker {
         self
     }
 
+    /// Moves the keyboard focus into the calendar when it appears. It goes to the first chosen day, else today,
+    /// else the first day that can be chosen.
+    pub fn auto_focus(mut self, on: bool) -> Self {
+        self.auto_focus = on;
+        self
+    }
+
     /// Shows the months from last to first, left to right. Navigation keeps its order.
     pub fn reverse_months(mut self, reverse: bool) -> Self {
         self.reverse_months = reverse;
@@ -797,6 +806,7 @@ impl DatePicker {
         if self.reverse_months {
             visible.reverse();
         }
+        let focus_on_mount = self.auto_focus.then(|| self.auto_focus_day(&ctx, &st, &visible)).flatten();
         let stacked = rune::memo::window_width().unwrap_or(1088.0) < 640.0;
         let show_outside = self.show_outside_days.unwrap_or(count == 1);
         let week_cols = if self.week_numbers { 8.0 } else { 7.0 };
@@ -953,6 +963,10 @@ impl DatePicker {
         if self.pad > 0.0 {
             root = root.padding(self.pad);
         }
+        if let Some(date) = focus_on_mount {
+            let key = ctx.day_key(date);
+            root = root.on_mount_handler(TxHandler::any(move |tx| tx.focus(key.clone(), true)));
+        }
         root = root.child(months);
         if let Some(footer) = self.footer {
             root = root.child(
@@ -972,6 +986,33 @@ impl DatePicker {
             let st = (ctx.lens)(s.reborrow());
             st.menu = None;
         }))
+    }
+
+    /// The day that takes the focus on open: the first chosen day, else today, else the first day that can be chosen.
+    fn auto_focus_day(&self, ctx: &Ctx, st: &DatePickerState, visible: &[CalendarMonth]) -> Option<DateValue> {
+        let days: Vec<DateValue> = visible
+            .iter()
+            .flat_map(|month| {
+                MonthGrid::build(*month, ctx.week_start)
+                    .weeks
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|day| day.in_month)
+                    .map(|day| day.date)
+            })
+            .filter(|date| !ctx.disabled(*date))
+            .collect();
+        let chosen = |date: DateValue| match st.mode {
+            DateMode::Single => st.selected == Some(date),
+            DateMode::Multiple => st.many.contains(&date),
+            DateMode::Range => st.range.is_some_and(|range| range.contains(date)),
+        };
+        days.iter()
+            .copied()
+            .find(|date| chosen(*date))
+            .or_else(|| days.iter().copied().find(|date| ctx.today == Some(*date)))
+            .or_else(|| days.first().copied())
     }
 
     fn caption(&self, ctx: &Ctx, st: &DatePickerState, month: CalendarMonth, pane: usize, k: &Theme) -> El {

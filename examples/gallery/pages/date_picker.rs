@@ -36,6 +36,7 @@ pub struct State {
     no_weekdays: DatePickerState,
     paged: DatePickerState,
     reversed: DatePickerState,
+    focus: DatePickerState,
 }
 
 impl Default for State {
@@ -58,6 +59,7 @@ impl Default for State {
             no_weekdays: DatePickerState::with_focus(None, TODAY),
             paged: DatePickerState::with_focus(None, TODAY),
             reversed: DatePickerState::with_focus(None, TODAY),
+            focus: DatePickerState::with_focus(None, TODAY),
         }
     }
 }
@@ -325,6 +327,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .build(k);
 
+    let focus = DatePicker::new("dp-focus", &page.focus, |s: &mut crate::State| &mut state(s).focus)
+        .today(TODAY)
+        .auto_focus(true)
+        .pad(12.0)
+        .build(k);
+
     vec![
         ("Single Date Selection", single_a),
         ("Single Date Selection", single_b),
@@ -340,5 +348,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Hidden Weekday Names", no_weekdays),
         ("Paged Navigation", paged),
         ("Reversed Months", reversed),
+        ("Focus on Open", focus),
     ]
 }
