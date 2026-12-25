@@ -70,6 +70,8 @@ pub struct Ui {
     measured_widths: HashMap<String, f32>,
     /// Layout and open files of patch previews, keyed by file path.
     preview_patches: HashMap<String, PatchMemory>,
+    /// The refresh timers of Artifacts blocks, keyed by block key.
+    pub(crate) artifacts_refresh: crate::artifacts::ArtifactsRefresh,
 }
 
 /// Pictures decoded for previews, owned by the window's [`Ui`].
@@ -656,6 +658,7 @@ impl Ui {
             preview_json: HashMap::new(),
             measured_widths: HashMap::new(),
             preview_patches: HashMap::new(),
+            artifacts_refresh: Default::default(),
         }
     }
 
@@ -663,6 +666,7 @@ impl Ui {
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.now = clock;
         let mut changed = crate::base::set_screen_scale(tx.scale());
+        changed |= self.artifacts_refresh.poll(clock, tx);
         changed |= self.popups.tick(clock, &self.invisible, tx);
         changed |= dropdown::poll(&mut self.menus, clock, tx);
         if self.visibility_dirty {
