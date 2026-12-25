@@ -19,6 +19,7 @@ use crate::ui::lens;
 const VIEWBOX: f64 = 640.0;
 const RADIUS: f64 = 302.0;
 const CENTER: f64 = 320.0;
+const DEFAULT_ROTATION: [f32; 3] = [-10.0, -20.0, 0.0];
 const MARKER_EDGE_FADE_DISTANCE: f32 = 24.0;
 const AUTO_ROTATE_INTERVAL: f64 = 1.0 / 30.0;
 const EPSILON: f64 = 1e-6;
@@ -100,7 +101,7 @@ pub struct GlobeState {
 
 impl Default for GlobeState {
     fn default() -> Self {
-        GlobeState::new([-10.0, -20.0, 0.0])
+        GlobeState::new(DEFAULT_ROTATION)
     }
 }
 
@@ -117,34 +118,6 @@ impl GlobeState {
             reduced_motion: false,
             last_time: None,
         }
-    }
-
-    /// The current rotation.
-    pub fn rotation(&self) -> [f32; 3] {
-        self.rotation
-    }
-
-    /// Sets the rotation, clamped as the component clamps it.
-    pub fn set_rotation(&mut self, rotation: [f32; 3]) {
-        self.rotation = normalize_rotation(rotation);
-    }
-
-    /// Turns the horizontal auto-rotation on or off.
-    pub fn auto_rotate(mut self, on: bool) -> Self {
-        self.auto_rotate = on;
-        self
-    }
-
-    /// Horizontal auto-rotation speed in degrees per second.
-    pub fn auto_rotate_speed(mut self, speed: f32) -> Self {
-        self.auto_speed = finite(speed, 4.0).clamp(-60.0, 60.0);
-        self
-    }
-
-    /// Stops auto-rotation when the user prefers reduced motion.
-    pub fn reduced_motion(mut self, on: bool) -> Self {
-        self.reduced_motion = on;
-        self
     }
 
     /// Call this from the app's poll hook. It advances the rotation and returns whether the view changed.
@@ -188,7 +161,6 @@ pub struct GlobeMap<'a> {
     marker_color: Option<Color>,
     marker_radius: f32,
     on_marker_click: Option<MarkerClick>,
-    default_rotation: [f32; 3],
     draggable: bool,
     auto_rotate: bool,
     auto_rotate_speed: f32,
@@ -217,7 +189,6 @@ impl<'a> GlobeMap<'a> {
             marker_color: None,
             marker_radius: 7.0,
             on_marker_click: None,
-            default_rotation: [-10.0, -20.0, 0.0],
             draggable: true,
             auto_rotate: false,
             auto_rotate_speed: 4.0,
@@ -270,12 +241,6 @@ impl<'a> GlobeMap<'a> {
     /// Called when a visible marker is clicked.
     pub fn on_marker_click<S: 'static>(mut self, f: impl Fn(&mut S, &GlobeMarker) + 'static) -> Self {
         self.on_marker_click = Some(Rc::new(move |s, marker| f(s.downcast::<S>(), marker)));
-        self
-    }
-
-    /// The initial rotation as `[longitude, latitude, roll]`.
-    pub fn default_rotation(mut self, rotation: [f32; 3]) -> Self {
-        self.default_rotation = rotation;
         self
     }
 
@@ -354,6 +319,7 @@ impl<'a> GlobeMap<'a> {
         let markers: Rc<[GlobeMarker]> = self.markers.into();
         let rotation = normalize_rotation(self.state.rotation);
         let projection = Orthographic::new(rotation);
+        let center = projection.invert(CENTER, CENTER);
         let show_tooltip = self.show_tooltip;
         let show_graticule = self.show_graticule;
         let draggable = self.draggable;
@@ -417,16 +383,15 @@ impl<'a> GlobeMap<'a> {
 
         // Fading markers composite as a group, as an SVG circle with opacity does.
         for marker in markers.iter() {
-            let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
-            if !marker_visible(&projection, marker) {
+            if !marker_visible(center, marker) {
                 continue;
             }
-            let distance = ((pos[0] - CENTER).powi(2) + (pos[1] - CENTER).powi(2)).sqrt();
-            let opacity = ((RADIUS - distance) / MARKER_EDGE_FADE_DISTANCE as f64).clamp(0.0, 1.0) as f32;
+            let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
+            let opacity = edge_opacity(pos);
             if opacity >= 0.999 {
                 continue;
             }
-            let radius = marker.radius.map_or(safe_radius, |r| finite(r, safe_radius).max(0.0));
+            let radius = marker_radius(marker, safe_radius);
             let fill = marker.color.unwrap_or(marker_fill);
             let base = k.base;
             let overlay = el()
@@ -461,26 +426,12 @@ impl<'a> GlobeMap<'a> {
             if scale <= 0.0 {
                 return;
             }
-            let vx = (ev.x - ox) / scale;
-            let vy = (ev.y - oy) / scale;
+            let point = [(ev.x - ox) / scale, (ev.y - oy) / scale];
             let projection = Orthographic::new(state.rotation);
-            let mut hit = None;
-            for (index, marker) in move_markers.iter().enumerate().rev() {
-                if !marker_visible(&projection, marker) {
-                    continue;
-                }
-                let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
-                let radius = marker.radius.map_or(safe_radius, |r| finite(r, safe_radius).max(0.0)) as f64 + 1.0;
-                let dx = vx as f64 - pos[0];
-                let dy = vy as f64 - pos[1];
-                if dx * dx + dy * dy <= radius * radius {
-                    hit = Some(index);
-                    break;
-                }
-            }
-            match hit {
-                Some(index) => {
-                    let marker = &move_markers[index];
+            let center = projection.invert(CENTER, CENTER);
+            let hit = marker_at(&move_markers, &projection, center, point, safe_radius);
+            match hit.and_then(|index| move_markers.get(index)) {
+                Some(marker) => {
                     state.tooltip =
                         Some(GlobeTooltip { name: marker.name.clone(), detail: marker.detail(), x: ev.x, y: ev.y });
                 }
@@ -510,25 +461,13 @@ impl<'a> GlobeMap<'a> {
                     rune::Phase::Down => {
                         let projection = Orthographic::new(state.rotation);
                         let (scale, ox, oy) = viewbox_transform(drag.w, drag.h);
-                        let mut hit = None;
-                        if drag_click.is_some() && scale > 0.0 {
-                            let vx = ((drag.x - ox) / scale) as f64;
-                            let vy = ((drag.y - oy) / scale) as f64;
-                            for (index, marker) in drag_markers.iter().enumerate().rev() {
-                                if !marker_visible(&projection, marker) {
-                                    continue;
-                                }
-                                let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
-                                let radius =
-                                    marker.radius.map_or(safe_radius, |r| finite(r, safe_radius).max(0.0)) as f64 + 1.0;
-                                let dx = vx - pos[0];
-                                let dy = vy - pos[1];
-                                if dx * dx + dy * dy <= radius * radius {
-                                    hit = Some(index);
-                                    break;
-                                }
-                            }
-                        }
+                        let hit = if drag_click.is_some() && scale > 0.0 {
+                            let center = projection.invert(CENTER, CENTER);
+                            let point = [(drag.x - ox) / scale, (drag.y - oy) / scale];
+                            marker_at(&drag_markers, &projection, center, point, safe_radius)
+                        } else {
+                            None
+                        };
                         state.drag = Some(GlobeDrag {
                             start_rotation: state.rotation,
                             start_x: drag.start_x,
@@ -558,8 +497,8 @@ impl<'a> GlobeMap<'a> {
                         let travel = drag.dx.hypot(drag.dy);
                         if let (Some(index), Some(f)) = (current.click_marker, drag_click.as_ref())
                             && travel <= 4.0
+                            && let Some(marker) = drag_markers.get(index)
                         {
-                            let marker = &drag_markers[index];
                             f(s, marker);
                         }
                     }
@@ -641,6 +580,34 @@ fn finite(value: f32, fallback: f32) -> f32 {
     if value.is_finite() { value } else { fallback }
 }
 
+fn marker_radius(marker: &GlobeMarker, fallback: f32) -> f32 {
+    marker.radius.map_or(fallback, |r| finite(r, fallback).max(0.0))
+}
+
+fn edge_opacity(pos: [f64; 2]) -> f32 {
+    let distance = ((pos[0] - CENTER).powi(2) + (pos[1] - CENTER).powi(2)).sqrt();
+    ((RADIUS - distance) / MARKER_EDGE_FADE_DISTANCE as f64).clamp(0.0, 1.0) as f32
+}
+
+fn marker_at(
+    markers: &[GlobeMarker],
+    projection: &Orthographic,
+    center: [f64; 2],
+    point: [f32; 2],
+    fallback_radius: f32,
+) -> Option<usize> {
+    markers.iter().enumerate().rev().find_map(|(index, marker)| {
+        if !marker_visible(center, marker) {
+            return None;
+        }
+        let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
+        let radius = f64::from(marker_radius(marker, fallback_radius)) + 1.0;
+        let dx = f64::from(point[0]) - pos[0];
+        let dy = f64::from(point[1]) - pos[1];
+        (dx * dx + dy * dy <= radius * radius).then_some(index)
+    })
+}
+
 fn normalize_rotation(rotation: [f32; 3]) -> [f32; 3] {
     [finite(rotation[0], -10.0), finite(rotation[1], -20.0).clamp(-90.0, 90.0), finite(rotation[2], 0.0)]
 }
@@ -675,7 +642,7 @@ fn build_globe_shape(
     h: f32,
     rotation: [f32; 3],
     markers: &[GlobeMarker],
-    marker_radius: f32,
+    default_radius: f32,
     marker_fill: Color,
     line_color: Color,
     base_color: Color,
@@ -687,6 +654,7 @@ fn build_globe_shape(
 ) -> Shape {
     let (scale, ox, oy) = viewbox_transform(w, h);
     let projection = Orthographic::new(rotation);
+    let center = projection.invert(CENTER, CENTER);
     let at = |p: [f64; 2]| [ox + p[0] as f32 * scale, oy + p[1] as f32 * scale];
     let sphere = sphere_ring(&projection);
     let sphere: Vec<[f32; 2]> = sphere.into_iter().map(|p| at(round_point(p))).collect();
@@ -698,7 +666,7 @@ fn build_globe_shape(
     if show_graticule {
         for line in graticule_lines() {
             for subpath in clip_circle_line(&projection, &line) {
-                let projected = resample_line(&projection, &subpath);
+                let projected = resample(&projection, &subpath, false);
                 if projected.len() < 2 {
                     continue;
                 }
@@ -717,16 +685,14 @@ fn build_globe_shape(
     }
     shape = shape.stroke_styled(sphere, true, 2.0 * scale, butt_miter(), line_color);
     for marker in markers {
-        if !marker_visible(&projection, marker) {
+        if !marker_visible(center, marker) {
             continue;
         }
         let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
-        let distance = ((pos[0] - CENTER).powi(2) + (pos[1] - CENTER).powi(2)).sqrt();
-        let opacity = ((RADIUS - distance) / MARKER_EDGE_FADE_DISTANCE as f64).clamp(0.0, 1.0) as f32;
-        if opacity < 0.999 {
+        if edge_opacity(pos) < 0.999 {
             continue;
         }
-        let radius = marker.radius.map_or(marker_radius, |r| finite(r, marker_radius).max(0.0));
+        let radius = marker_radius(marker, default_radius);
         let fill = marker.color.unwrap_or(marker_fill);
         let (cx, cy) = (ox + pos[0] as f32 * scale, oy + pos[1] as f32 * scale);
         let r = radius * scale;
@@ -1039,7 +1005,7 @@ fn resample_line_to(
     }
 }
 
-fn resample_line(projection: &Orthographic, points: &[[f64; 2]]) -> Vec<[f64; 2]> {
+fn resample(projection: &Orthographic, points: &[[f64; 2]], close: bool) -> Vec<[f64; 2]> {
     let mut out = Vec::new();
     let Some(&first) = points.first() else { return out };
     let mut previous = first;
@@ -1071,19 +1037,9 @@ fn resample_line(projection: &Orthographic, points: &[[f64; 2]]) -> Vec<[f64; 2]
         p = pp;
         c = pc;
     }
-    out
-}
-
-fn resample_ring(projection: &Orthographic, points: &[[f64; 2]]) -> Vec<[f64; 2]> {
-    let mut out = Vec::new();
-    let Some(&first) = points.first() else { return out };
-    let mut previous = first;
-    let mut p = projection.project_rotated(first[0], first[1]);
-    let mut c = cartesian(first);
-    out.push(p);
-    for &point in &points[1..] {
-        let pc = cartesian(point);
-        let pp = projection.project_rotated(point[0], point[1]);
+    if close {
+        let fc = cartesian(first);
+        let fp = projection.project_rotated(first[0], first[1]);
         resample_line_to(
             p[0],
             p[1],
@@ -1091,43 +1047,19 @@ fn resample_ring(projection: &Orthographic, points: &[[f64; 2]]) -> Vec<[f64; 2]
             c[0],
             c[1],
             c[2],
-            pp[0],
-            pp[1],
-            point[0],
-            pc[0],
-            pc[1],
-            pc[2],
+            fp[0],
+            fp[1],
+            first[0],
+            fc[0],
+            fc[1],
+            fc[2],
             16,
             projection,
             &mut out,
         );
-        out.push(pp);
-        previous = point;
-        p = pp;
-        c = pc;
     }
-    let fc = cartesian(first);
-    let fp = projection.project_rotated(first[0], first[1]);
-    resample_line_to(
-        p[0],
-        p[1],
-        previous[0],
-        c[0],
-        c[1],
-        c[2],
-        fp[0],
-        fp[1],
-        first[0],
-        fc[0],
-        fc[1],
-        fc[2],
-        16,
-        projection,
-        &mut out,
-    );
     out
 }
-
 fn sphere_ring(projection: &Orthographic) -> Vec<[f64; 2]> {
     let radius = FRAC_PI_2;
     let delta = 2.0_f64.to_radians();
@@ -1143,7 +1075,7 @@ fn sphere_ring(projection: &Orthographic) -> Vec<[f64; 2]> {
         points.push(point);
         t -= step;
     }
-    resample_ring(projection, &points)
+    resample(projection, &points, true)
 }
 
 fn js_range(start: f64, stop: f64, step: f64) -> Vec<f64> {
@@ -1195,8 +1127,7 @@ fn graticule_lines() -> Vec<Vec<[f64; 2]>> {
     lines
 }
 
-fn marker_visible(projection: &Orthographic, marker: &GlobeMarker) -> bool {
-    let center = projection.invert(CENTER, CENTER);
+fn marker_visible(center: [f64; 2], marker: &GlobeMarker) -> bool {
     let longitude = marker.longitude as f64;
     let latitude = marker.latitude as f64;
     let lambda0 = center[0].to_radians();
@@ -1304,7 +1235,7 @@ fn is_canonical_land(longitude: f64, latitude: f64) -> bool {
     let column = (longitude + 180.0).floor().clamp(0.0, 359.0) as usize;
     let row = (latitude + 90.0).floor().clamp(0.0, 179.0) as usize;
     let index = row * 360 + column;
-    (LAND_MASK[index >> 3] & (1 << (index & 7))) != 0
+    LAND_MASK.get(index >> 3).is_some_and(|byte| (byte & (1 << (index & 7))) != 0)
 }
 
 static LAND_MASK: LazyLock<Vec<u8>> = LazyLock::new(|| decode_base64(LAND_MASK_BASE64));

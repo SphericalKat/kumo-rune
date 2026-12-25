@@ -64,26 +64,9 @@ impl MapGeoJson {
         }
         MapGeoJson { features }
     }
-
-    /// The feature whose `key` property equals `value`, joining on `name` when `key` is `"name"`.
-    pub fn feature(&self, key: &str, value: &str) -> Option<(usize, &MapFeature)> {
-        self.features.iter().enumerate().find(|(_, feature)| feature.property(key) == Some(value))
-    }
 }
 
 impl MapFeature {
-    /// A feature whose only property is its `name`.
-    pub fn new(name: impl Into<String>, polygons: Vec<Polygon>) -> MapFeature {
-        let name = name.into();
-        MapFeature { properties: vec![("name".to_owned(), name.clone())], name, polygons }
-    }
-
-    /// Adds a property for joining data rows.
-    pub fn property_mut(mut self, key: impl Into<String>, value: impl Into<String>) -> MapFeature {
-        self.properties.push((key.into(), value.into()));
-        self
-    }
-
     /// The value of a feature property.
     pub fn property(&self, key: &str) -> Option<&str> {
         if key == "name" {
@@ -104,7 +87,7 @@ pub struct MapProjection {
 }
 
 /// Mercator's latitude cutoff, where it stretches toward the poles without bound.
-pub const MERCATOR_MAX_LAT: f64 = 85.0511;
+const MERCATOR_MAX_LAT: f64 = 85.0511;
 
 impl MapProjection {
     /// Latitude-clamped Mercator, the default for flat maps.
@@ -144,10 +127,10 @@ impl MapProjection {
 }
 
 /// The displayed window, as `[[west, north], [east, south]]`.
-pub const BOUNDING_COORDS: [[f64; 2]; 2] = [[-180.0, 80.0], [180.0, -58.0]];
+const BOUNDING_COORDS: [[f64; 2]; 2] = [[-180.0, 80.0], [180.0, -58.0]];
 
 /// Width over height of the projected window, for sizing a map container without letterboxing.
-pub fn projected_aspect(projection: Option<&MapProjection>) -> f32 {
+pub(crate) fn projected_aspect(projection: Option<&MapProjection>) -> f32 {
     let [[west, north], [east, south]] = BOUNDING_COORDS;
     let project = |point: [f64; 2]| projection.map_or(point, |p| p.project(point));
     let mid_lat = north.min(0.0f64.max(south));
@@ -230,11 +213,6 @@ impl GeoView {
         }
     }
 
-    /// The canvas size this view was laid out in.
-    pub fn size(&self) -> [f32; 2] {
-        [self.width, self.height]
-    }
-
     /// Projects `[longitude, latitude]` to the element's own points.
     pub fn point(&self, lonlat: [f64; 2]) -> [f32; 2] {
         let q = self.projection.as_ref().map_or(lonlat, |p| p.project(lonlat));
@@ -279,6 +257,17 @@ fn projected_rect(projection: Option<&MapProjection>) -> [f64; 4] {
     let (x, w) = if x1 < x0 { (x1, x0 - x1) } else { (x0, x1 - x0) };
     let (y, h) = if y1 < y0 { (y1, y0 - y1) } else { (y0, y1 - y0) };
     [x, y, w, h]
+}
+
+/// A circle as a polygon with `steps` points.
+pub(crate) fn circle_points(cx: f32, cy: f32, radius: f32, steps: usize) -> Vec<[f32; 2]> {
+    (0..steps)
+        .map(|i| {
+            let angle = i as f32 * std::f32::consts::TAU / steps as f32;
+            let (sin, cos) = angle.sin_cos();
+            [cx + cos * radius, cy + sin * radius]
+        })
+        .collect()
 }
 
 /// Whether `point` lies inside the projected polygons, respecting holes.

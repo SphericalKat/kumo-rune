@@ -34,21 +34,10 @@ pub struct Ui {
     pub(crate) charts: HashMap<String, ChartMemory>,
 }
 
-/// What a chart points at under the pointer.
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ChartTarget {
-    Node(usize),
-    Link(usize),
-    Slice(usize),
-    /// A map bubble or region, by index.
-    Map(usize),
-}
-
-/// A chart target and the pointer's local position.
+/// A chart's hovered item and the pointer's local position.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ChartHover {
-    pub target: ChartTarget,
+    pub index: usize,
     pub x: f32,
     pub y: f32,
 }
