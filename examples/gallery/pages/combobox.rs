@@ -227,7 +227,7 @@ fn state(s: &mut crate::State) -> &mut State {
 
 fn language_label(index: usize) -> String {
     let (_, label, emoji) = LANGUAGES[index];
-    format!("{emoji}  {label}")
+    format!("{emoji} {label}")
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {

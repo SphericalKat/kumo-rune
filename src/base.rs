@@ -353,14 +353,21 @@ thread_local! {
     static KEYED_AT: RefCell<Option<String>> = RefCell::default();
 }
 
-/// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
-pub(crate) fn watch_keys(e: El) -> El {
-    // The key that brings the focus in from nowhere reaches no handler.
-    let e = e.chain_on_focus_within_change_handler(BoolHandler::from_erased(|_, inside, tx| {
+/// Notes the focus that comes into `e` with its ring, for [`keyboard_rings`]: by a key that brings it in from nowhere,
+/// which reaches no key handler, or back from a popup.
+pub(crate) fn watch_focus(e: El) -> El {
+    e.chain_on_focus_within_change_handler(BoolHandler::from_erased(|_, inside, tx| {
         if inside && tx.focus_visible() {
+            // Rune shows its own ring now. A see-through ring drawn twice is too dark.
+            KEYED.set(0.0);
             KEYED_AT.set(tx.focused_path().map(str::to_owned));
         }
-    }));
+    }))
+}
+
+/// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
+pub(crate) fn watch_keys(e: El) -> El {
+    let e = watch_focus(e);
     e.chain_on_key_preview_handler(KeyHandler::any(|ev: &KeyEvent, tx: &mut Tx| {
         if tx.focus_visible() {
             KEYED.set(0.0);
