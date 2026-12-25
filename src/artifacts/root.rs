@@ -396,6 +396,7 @@ fn moved_details<S: 'static>(
         let state = access(s);
         if state.location == before_location {
             state.expanded = before_expanded;
+            state.arrival = false;
         }
     }
 }
@@ -433,6 +434,7 @@ fn moved_lens_details(
         let state = lens(s.reborrow());
         if state.location == before_location {
             state.expanded = before_expanded;
+            state.arrival = false;
         }
     }
 }
