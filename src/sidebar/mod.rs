@@ -492,9 +492,7 @@ impl SidebarContext {
             };
             if start {
                 after_presented_frames(2, access.clone(), tx, move |st| {
-                    if peekable && !st.open && !is_mobile && !st.peeking {
-                        st.peeking = true;
-                    }
+                    st.peeking |= !st.open;
                 });
             }
         })
@@ -506,11 +504,7 @@ impl SidebarContext {
         TxHandler::from_erased(move |mut s, tx| {
             let stop = access(s.reborrow()).peeking;
             if stop {
-                after_presented_frames(2, access.clone(), tx, move |st| {
-                    if st.peeking {
-                        st.peeking = false;
-                    }
-                });
+                after_presented_frames(2, access.clone(), tx, |st| st.peeking = false);
             }
         })
     }
@@ -805,39 +799,20 @@ fn build_desktop(
         let peekable = ctx.config.peekable;
         peek_zone = peek_zone
             .on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
-                let change = {
-                    let st = hover_access(s.reborrow());
-                    st.pointer_in_peek = inside;
-                    if inside { peekable && !st.open && !st.peeking } else { st.peeking }
-                };
-                if change {
-                    after_presented_frames(3, hover_access.clone(), tx, move |st| {
-                        if inside {
-                            if peekable && !st.open {
-                                st.peeking = true;
-                            }
-                        } else {
-                            st.peeking = false;
-                        }
-                    });
-                }
+                hover_access(s.reborrow()).pointer_in_peek = inside;
+                // The pointer can be back or gone again by then, so its place decides, not this event.
+                after_presented_frames(3, hover_access.clone(), tx, move |st| {
+                    st.peeking = st.pointer_in_peek && (st.peeking || peekable && !st.open);
+                });
             }))
-            .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
-                let change = {
-                    let st = focus_access(s.reborrow());
-                    if inside { peekable && !st.open && !st.peeking } else { st.peeking && !st.pointer_in_peek }
-                };
-                if change {
-                    after_presented_frames(2, focus_access.clone(), tx, move |st| {
-                        if inside {
-                            if peekable && !st.open && !st.peeking {
-                                st.peeking = true;
-                            }
-                        } else if !st.pointer_in_peek {
-                            st.peeking = false;
-                        }
-                    });
-                }
+            .on_focus_within_change_handler(BoolHandler::from_erased(move |_, inside, tx| {
+                after_presented_frames(2, focus_access.clone(), tx, move |st| {
+                    if inside {
+                        st.peeking |= peekable && !st.open;
+                    } else if !st.pointer_in_peek {
+                        st.peeking = false;
+                    }
+                });
             }));
     }
     peek_zone = peek_zone.children(header).children(body);
