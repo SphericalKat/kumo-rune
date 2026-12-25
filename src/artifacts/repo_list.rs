@@ -431,6 +431,9 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 .labels(labels)
                 .stop(FocusStop::new(self.state, lens_of(&access), format!("{prefix}-load-anchor")));
             footer = footer.on_retry(refresh.clone());
+            if repos.fetching && !query.is_empty() {
+                footer = footer.disabled(true);
+            }
             if let Some(load_more) = self.load_more.clone() {
                 footer = footer.on_load_more(load_more);
             }

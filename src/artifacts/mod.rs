@@ -25,11 +25,20 @@ mod tokens;
 pub mod types;
 mod util;
 
-pub use actions::{ArtifactsCloneButton, ArtifactsForkButton};
+pub use crate::base::On;
+pub use actions::{ArtifactsCloneButton, ArtifactsDeleteButton, ArtifactsForkButton};
 pub use code::Highlighter;
 pub use commits::AvatarPhotos;
-pub use file_tree::FileTreeIndex;
+pub use compare::ArtifactsCompare;
+pub use diff_view::{
+    ArtifactsDiff, ArtifactsDiffBrowser, ArtifactsDiffList, DiffViewState, ExpandDirection, Expansion,
+};
+pub use file_tree::{
+    FileTree, FileTreeDensity, FileTreeIndex, FileTreeItem, FileTreePaths, FileTreeState,
+    KUMO_FILE_TREE_DEFAULT_VARIANTS,
+};
 pub use labels::{FileStatusLabels, Labels, TokenStateLabels};
+pub use markdown::ArtifactsMarkdown;
 pub(crate) use previews::PatchMemory;
 pub use previews::{
     ArtifactsPreview, ArtifactsPreviewMatch, Builtins, PreviewError, PreviewInput, PreviewNeeds, PreviewRender,

@@ -3,12 +3,15 @@
 //! The app loads the data and passes it in. These types name every field the
 //! block reads, so the parts never work with untyped maps.
 
+use rune::El;
+
 use super::code::Highlighter;
 use super::commits::AvatarPhotos;
 use super::file_tree::FileTreeIndex;
 use super::previews::ArtifactsPreview;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::rc::Rc;
 
 /// An error the block can show.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -436,6 +439,12 @@ pub struct RenderCodeInput {
     /// The file is long, so `contents` and `lines` hold only its start.
     pub truncated: bool,
 }
+
+/// Draws a custom file icon for a repository path. Return `None` to fall back to a matching preview icon or the built-in glyph.
+pub type FileIconRenderer = Rc<dyn Fn(&str) -> Option<El>>;
+
+/// Draws a file's diff lines instead of the built-in viewer. The block keeps drawing the file header.
+pub type DiffRenderer = Rc<dyn Fn(&RenderDiffInput) -> El>;
 
 /// What a token may do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1023,6 +1032,10 @@ pub struct ArtifactsOptions {
     pub highlighter: Option<Highlighter>,
     /// The photo for an author's `avatar_url`. Without one, authors show their initials.
     pub photos: Option<AvatarPhotos>,
+    /// Draws an icon for a repository path across the tree, finder, headers and diffs. Return `None` to fall back to a preview icon or the built-in glyph.
+    pub render_file_icon: Option<FileIconRenderer>,
+    /// Draws a file's diff lines instead of the built-in viewer. The block keeps the file header.
+    pub render_diff: Option<DiffRenderer>,
 }
 
 impl Default for ArtifactsOptions {
@@ -1043,6 +1056,8 @@ impl Default for ArtifactsOptions {
             previews: super::previews::previews(),
             highlighter: None,
             photos: None,
+            render_file_icon: None,
+            render_diff: None,
         }
     }
 }

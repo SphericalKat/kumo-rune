@@ -5,9 +5,9 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use rune::{
-    Anim, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, GrowthSpec, IconSource,
-    IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, Span, Spring, StateAccess, StateRef,
-    TextDecoration, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
+    Anim, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, GrowthSpec, IconSource, IntoPressHandler, Key,
+    KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, Span, Spring, StateAccess, StateRef, TextDecoration, TextEdit,
+    TextStyle, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
@@ -15,9 +15,8 @@ use super::actions::StateLens;
 use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
-use crate::InputGroup;
 use crate::base::{
-    EASE, EASE_OUT, POPUP, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still,
+    EASE, EASE_OUT, POPUP, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
 };
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
@@ -79,17 +78,6 @@ pub fn status_of_list<T>(list: Option<&ListResource<T>>, is_empty: impl Fn(&Page
     }
 }
 
-/// Applies the shared header layout: wrapped row, 12-point gaps, hairline bottom border, 16/12 padding.
-pub fn header_classes(e: El, k: &Theme) -> El {
-    e.flex_wrap()
-        .items_center()
-        .gap(12.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
-        .border_layout()
-        .px(16.0)
-        .py(12.0)
-}
-
 /// Applies the shared title row layout; style its text as 14-point semibold in `text_default`.
 pub fn title_classes(e: El) -> El {
     e.min_w(0.0).items_center().gap(8.0)
@@ -108,11 +96,6 @@ pub fn list_classes(e: El) -> El {
 /// Applies the shared row layout: full width, 10-point gaps, 16/10 padding and a hairline divider.
 pub fn row_classes(e: El, k: &Theme) -> El {
     row_frame(e, k, true)
-}
-
-/// Applies the shared row layout without the bottom divider, for the last row of a list.
-pub fn row_last_classes(e: El, k: &Theme) -> El {
-    row_frame(e, k, false)
 }
 
 /// One invisible stop that holds the place of a control that left while it had the focus.
@@ -175,10 +158,21 @@ impl FocusStop {
         })
     }
 
-    /// Puts `control`, or what holds several controls, into `place`, and the stop directly after it while held.
+    /// Puts `control` into `place`, and the stop directly after it while held, so Shift+Tab reaches the control.
     ///
-    /// Returns `None` when there is no control and nothing is held, so no layout is added.
+    /// `control` may hold several controls. Returns `None` when there is none and nothing is held, so no
+    /// layout is added.
     pub fn around(&self, place: El, control: Option<El>) -> Option<El> {
+        self.build(place, control, false)
+    }
+
+    /// Like [`Self::around`], with the stop directly before the control, for a control that Kumo builds anew:
+    /// Tab reaches the new one.
+    pub fn before(&self, place: El, control: Option<El>) -> Option<El> {
+        self.build(place, control, true)
+    }
+
+    fn build(&self, place: El, control: Option<El>, before: bool) -> Option<El> {
         if control.is_none() && !self.held {
             return None;
         }
@@ -202,7 +196,12 @@ impl FocusStop {
                 }))
         });
         let control = control.map(|control| control.key(self.control_key()));
-        Some(place.key(format!("{}-place", self.key)).children(control.into_iter().chain(stop)))
+        let place = place.key(format!("{}-place", self.key));
+        Some(if before {
+            place.children(stop.into_iter().chain(control))
+        } else {
+            place.children(control.into_iter().chain(stop))
+        })
     }
 
     fn control_key(&self) -> String {
@@ -274,17 +273,10 @@ pub fn sheet_body_classes(e: El, viewport_height: f32) -> El {
     e.min_h((viewport_height * 0.85 - 136.0).max(0.0))
 }
 
-/// Keeps a badge still when its row is hovered; Rune badges do not ring on row hover.
-pub fn static_badge_classes(e: El) -> El {
-    e
-}
-
 /// Text with its query matches marked in the warning tint with a brand underline.
 pub struct MatchedText {
     text: String,
     query: String,
-    filename: bool,
-    short: Option<String>,
     style: TextStyle,
     ink: Option<Color>,
 }
@@ -292,19 +284,7 @@ pub struct MatchedText {
 impl MatchedText {
     /// `text` is the full text; `query` marks its matches.
     pub fn new(text: impl Into<String>, query: impl Into<String>) -> MatchedText {
-        MatchedText { text: text.into(), query: query.into(), filename: false, short: None, style: BASE, ink: None }
-    }
-
-    /// Also marks abbreviation matches inside the filename.
-    pub fn filename(mut self) -> Self {
-        self.filename = true;
-        self
-    }
-
-    /// Shows `short` instead of `text` and maps the matches onto it.
-    pub fn short(mut self, short: impl Into<String>) -> Self {
-        self.short = Some(short.into());
-        self
+        MatchedText { text: text.into(), query: query.into(), style: BASE, ink: None }
     }
 
     /// Sets the text style; the default is 14 on 21.
@@ -322,19 +302,13 @@ impl MatchedText {
     /// Builds the text.
     pub fn build(self, k: &Theme) -> El {
         let ink = self.ink.unwrap_or(k.text_default);
-        let short = self.short.as_deref().filter(|short| !short.is_empty());
-        let visible = short.unwrap_or(&self.text);
+        let visible = &self.text;
         if self.query.trim().is_empty() {
             return say(visible, self.style, ink);
         }
-        let positions = match_positions(&self.text, &self.query, self.filename);
+        let positions = match_positions(visible, &self.query, false);
         let chars: Vec<char> = visible.chars().collect();
         let visible_len = chars.len();
-        let text_len = self.text.chars().count();
-        let split = match short {
-            Some(short) => short.find('…').map_or(-1isize, |at| short_prefix_chars(short, at) as isize),
-            None => -1,
-        };
         let mut offsets = Vec::with_capacity(visible_len + 1);
         let mut at = 0usize;
         offsets.push(0);
@@ -342,19 +316,7 @@ impl MatchedText {
             at += ch.len_utf8();
             offsets.push(at);
         }
-        let marked_at = |i: usize| -> bool {
-            if i == visible_len {
-                return false;
-            }
-            let index = if split < 0 || (i as isize) < split {
-                i as isize
-            } else if i as isize == split {
-                -1
-            } else {
-                i as isize + text_len as isize - visible_len as isize
-            };
-            index >= 0 && positions.contains(&(index as usize))
-        };
+        let marked_at = |i: usize| -> bool { i < visible_len && positions.contains(&i) };
         let mut spans = Vec::new();
         let mut decorations = Vec::new();
         let mut start = 0usize;
@@ -367,8 +329,12 @@ impl MatchedText {
                     let size = self.style.size;
                     spans.push(Span::new(range.start, range.end).color(k.text_strong));
                     decorations.push(mark_bg(range.clone(), size, k));
-                    decorations
-                        .push(TextDecoration::underline(range).color(k.brand).offset(2.0 - size * 348.0 / 2048.0));
+                    decorations.push(
+                        TextDecoration::underline(range)
+                            .color(k.brand)
+                            .thickness(whole_pixels(size * 0.0625))
+                            .offset(2.0 - size * 348.0 / 2048.0),
+                    );
                 }
                 start = i;
                 marked = next;
@@ -627,12 +593,6 @@ impl<'a> ArtifactsSkeleton<'a> {
     /// Adds skeleton content, hidden from screen readers.
     pub fn child(mut self, e: El) -> Self {
         self.children.push(e);
-        self
-    }
-
-    /// Adds skeleton content, hidden from screen readers.
-    pub fn children(mut self, items: impl IntoIterator<Item = El>) -> Self {
-        self.children.extend(items);
         self
     }
 
@@ -1226,12 +1186,6 @@ impl<'a> DirectoryRows<'a> {
         self
     }
 
-    /// The estimated row height for windowing, 40 points by default.
-    pub fn row_height(mut self, points: f32) -> Self {
-        self.row_height = points;
-        self
-    }
-
     /// Builds the list; rows receive keys `"{key}-row-{index}"`.
     pub fn build(self, _k: &Theme) -> El {
         let render = self.render.unwrap_or_else(|| Rc::new(|_| el()));
@@ -1285,12 +1239,6 @@ impl ArtifactsSheetGroup {
         ArtifactsSheetGroup { title: title.into(), children: Vec::new() }
     }
 
-    /// Adds a row.
-    pub fn child(mut self, child: El) -> Self {
-        self.children.push(child);
-        self
-    }
-
     /// Adds rows.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
@@ -1307,74 +1255,6 @@ impl ArtifactsSheetGroup {
                 .child(say(self.title, weight(XS, 500.0), k.text_subtle).pt(12.0).pb(4.0))
                 .child(col().children(self.children)),
         )
-    }
-}
-
-/// A sticky search field at the top of a phone sheet.
-pub struct ArtifactsSheetSearch<'a> {
-    edit: &'a TextEdit,
-    lens: Option<EditLens>,
-    label: Option<String>,
-    placeholder: String,
-    key_handler: Option<KeyHandler>,
-}
-
-impl<'a> ArtifactsSheetSearch<'a> {
-    /// `edit` holds the search text.
-    pub fn new(edit: &'a TextEdit) -> ArtifactsSheetSearch<'a> {
-        ArtifactsSheetSearch { edit, lens: None, label: None, placeholder: String::new(), key_handler: None }
-    }
-
-    /// The screen-reader label; the placeholder is used when omitted.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The placeholder text.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = placeholder.into();
-        self
-    }
-
-    /// Where the search text lives in your state.
-    pub fn on_edit<S: 'static>(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
-        self.lens = Some(EditLens::new(f));
-        self
-    }
-
-    /// Keys in the field; returning `true` consumes the key.
-    pub fn on_key<S: 'static>(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self {
-        self.key_handler = Some(KeyHandler::new(f));
-        self
-    }
-
-    /// Builds the sticky search bar.
-    pub fn build(self, k: &Theme) -> El {
-        let label = self.label.unwrap_or_else(|| self.placeholder.clone());
-        let (lens, key_handler, placeholder) = (self.lens, self.key_handler, self.placeholder);
-        let group = InputGroup::new(self.edit)
-            .size(Size::Lg)
-            .start_icon(&icons::MAGNIFYING_GLASS, k)
-            .label(label)
-            .placeholder(placeholder)
-            .with(move |mut e| {
-                if let Some(lens) = lens {
-                    e = e.on_edit_handler(lens);
-                }
-                e = e
-                    .role("searchbox")
-                    .spellcheck(false)
-                    .autocapitalize(Autocapitalize::None)
-                    .autocorrect(false)
-                    .enter_key_hint(EnterKeyHint::Go);
-                if let Some(handler) = key_handler {
-                    e = e.on_input_key_handler(handler);
-                }
-                e
-            })
-            .build(k);
-        col().w_full().sticky_top(0.0).paint_order(10).mx(-16.0).fill(k.base).px(16.0).pb(8.0).child(group)
     }
 }
 
@@ -1775,6 +1655,7 @@ pub struct ArtifactsMatches<'a> {
     keep_searching: Option<TxHandler>,
     footer_inset: f32,
     labels: Option<&'a Labels>,
+    row_keys: bool,
 }
 
 impl<'a> ArtifactsMatches<'a> {
@@ -1794,12 +1675,19 @@ impl<'a> ArtifactsMatches<'a> {
             keep_searching: None,
             footer_inset: 0.0,
             labels: None,
+            row_keys: true,
         }
     }
 
     /// The start of its keys. Give each block in a window its own.
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = key.into();
+        self
+    }
+
+    /// Whether rows without their own arrow-key handler navigate the list (default true).
+    pub fn row_keys(mut self, on: bool) -> Self {
+        self.row_keys = on;
         self
     }
 
@@ -1891,23 +1779,21 @@ impl<'a> ArtifactsMatches<'a> {
             let row_key = match_row_key(&self.key, index);
             let keys = self.key.clone();
             let row = render(path.as_str()).key(row_key.clone());
-            list = list.child(
-                el().key(index.to_string())
-                    .role("listitem")
-                    .position_in_set(index + 1, count)
-                    .on_key_any(move |event, tx| {
-                        let next = match event.key {
-                            Key::Home => 0,
-                            Key::End => count - 1,
-                            Key::Down => (index + 1).min(count - 1),
-                            Key::Up => index.saturating_sub(1),
-                            _ => return false,
-                        };
-                        tx.focus(match_row_key(&keys, next), true);
-                        true
-                    })
-                    .child(row),
-            );
+            let mut item = el().key(index.to_string()).role("listitem").position_in_set(index + 1, count);
+            if self.row_keys {
+                item = item.on_key_any(move |event, tx| {
+                    let next = match event.key {
+                        Key::Home => 0,
+                        Key::End => count - 1,
+                        Key::Down => (index + 1).min(count - 1),
+                        Key::Up => index.saturating_sub(1),
+                        _ => return false,
+                    };
+                    tx.focus(match_row_key(&keys, next), true);
+                    true
+                });
+            }
+            list = list.child(item.child(row));
         }
         let mut footer = footer_classes(row(), k).flex_wrap().items_center().gap(12.0);
         if self.footer_inset > 0.0 {
@@ -1944,16 +1830,6 @@ impl<'a> ArtifactsMatches<'a> {
         }
         col().w_full().child(list).child(footer)
     }
-}
-
-/// Reveals `key` inside scroll viewports at or below the artifacts root `root`, never outside it.
-pub fn scroll_element_into_container(tx: &mut Tx, root: &str, key: &str) {
-    tx.scroll_into_view_in(root, key);
-}
-
-/// Reveals `key` inside scroll viewports below [`ARTIFACTS_ROOT_KEY`].
-pub fn scroll_into_container(tx: &mut Tx, key: &str) {
-    tx.scroll_into_view_in(ARTIFACTS_ROOT_KEY, key);
 }
 
 fn labels_or(labels: Option<&Labels>) -> &Labels {
@@ -2027,10 +1903,6 @@ fn filename_tail(name: &str) -> usize {
     (end - suffix).clamp(1, end - 1)
 }
 
-fn short_prefix_chars(short: &str, at: usize) -> usize {
-    short[..at].chars().count()
-}
-
 struct MarkedSpans {
     spans: Vec<Span>,
     decorations: Vec<TextDecoration>,
@@ -2073,8 +1945,12 @@ fn marked_spans(
                 if marked {
                     spans.push(Span::new(range.start, range.end).color(k.text_strong));
                     decorations.push(mark_bg(range.clone(), size, k));
-                    decorations
-                        .push(TextDecoration::underline(range).color(k.brand).offset(2.0 - size * 348.0 / 2048.0));
+                    decorations.push(
+                        TextDecoration::underline(range)
+                            .color(k.brand)
+                            .thickness(whole_pixels(size * 0.0625))
+                            .offset(2.0 - size * 348.0 / 2048.0),
+                    );
                 } else {
                     spans.push(Span::new(range.start, range.end).color(ink));
                 }

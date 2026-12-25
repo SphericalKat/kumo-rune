@@ -1546,9 +1546,9 @@ impl ArtifactsFileIcon {
         ArtifactsFileIcon { path: path.into(), custom: None, preview: None, size: 16.0 }
     }
 
-    /// Replaces the glyph with a custom icon, such as a preview's icon.
-    pub fn custom(mut self, icon: El) -> Self {
-        self.custom = Some(icon);
+    /// Replaces the glyph with an app's custom icon. `None` falls through to the preview icon or built-in glyph.
+    pub fn custom(mut self, icon: Option<El>) -> Self {
+        self.custom = icon;
         self
     }
 

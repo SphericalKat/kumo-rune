@@ -9,7 +9,7 @@ use std::rc::Rc;
 use rune::time::LocalTime;
 use rune::{El, LiveRegion, StateAccess, TxHandler, col, el, row};
 
-use super::actions::{SheetAction, StateLens, state_lens};
+use super::actions::{SheetAction, StateLens};
 use super::labels::Labels;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorBanner, ArtifactsErrorState, ArtifactsSkeleton, ArtifactsSkeletonRows,
@@ -83,15 +83,6 @@ impl<'a> ArtifactsTokens<'a> {
     /// The window size, for the revoke sheet.
     pub fn viewport(mut self, width: f32, height: f32) -> Self {
         self.viewport = (width, height);
-        self
-    }
-
-    /// Where the block's state lives in your app state.
-    pub fn access<S: 'static>(
-        mut self,
-        access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
-    ) -> Self {
-        self.lens = Some(state_lens(access));
         self
     }
 
@@ -248,7 +239,7 @@ impl<'a> ArtifactsTokens<'a> {
                         SheetAction::new(&icons::PROHIBIT, self.labels.revoke_token.clone())
                             .width(super::actions::sheet_action_width(self.viewport.0))
                             .danger()
-                            .press(TxHandler::from_erased(move |mut s, _tx| {
+                            .on_press(TxHandler::from_erased(move |mut s, _tx| {
                                 let state = lens_confirm(s.reborrow());
                                 clear_token_failure(state);
                                 state.token_confirm = Some(id.clone());
