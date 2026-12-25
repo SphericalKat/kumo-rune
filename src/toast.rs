@@ -2,8 +2,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::{
-    BoolHandler, Color, Cursor, Drag, DragHandler, El, IntoPressHandler, LayoutHandler, LiveRegion, Tx, TxHandler, col,
-    el, row,
+    BoolHandler, Color, Cursor, Drag, DragHandler, El, IntoPressHandler, LayoutHandler, LiveRegion, Transition, Tx,
+    TxHandler, col, el, row,
 };
 
 use crate::base::{SHADOW_LG, Size, fade, glyph, ringed, say};
@@ -1015,7 +1015,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
             .pb(12.0)
             .pl(16.0)
             .pr(16.0)
-            .layer_opacity(item.vis_content)
+            .opacity(item.vis_content)
             .instant_changes()
             .child(content)
             .child(close),
@@ -1037,12 +1037,13 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .origin(0.5, 1.0)
         .offset(item.vis_x, item.vis_y)
         .scale(item.vis_scale)
-        .layer_opacity(item.vis_opacity)
+        .opacity(item.vis_opacity)
         .paint_order((1000 - item.index_var).clamp(0, 32000) as i16)
         .role("dialog")
         .label(label)
         .focusable(true)
         .live_region(LiveRegion::Polite)
+        .transition(Transition::none())
         .instant_changes()
         .on_drag_handler(DragHandler::from_erased(move |mut s, drag, tx| {
             let clock = tx.clock();
