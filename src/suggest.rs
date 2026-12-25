@@ -176,6 +176,7 @@ type Choose = Rc<dyn Fn(StateAccess<'_>, usize, &mut Tx)>;
 type Change = Rc<dyn Fn(StateAccess<'_>, Option<&str>)>;
 type ManyChange = Rc<dyn Fn(StateAccess<'_>, &[String])>;
 type TextChange = Rc<dyn Fn(StateAccess<'_>, &str)>;
+type MatchFn = Rc<dyn Fn(&str, &str) -> bool>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -231,6 +232,8 @@ struct PopupWire {
     kind: Kind,
     name: String,
     disabled: bool,
+    filter: Option<MatchFn>,
+    prefiltered: bool,
     empty: String,
     empty_content: Option<El>,
     popup_search: bool,
@@ -255,8 +258,35 @@ impl PopupWire {
         e.on_visible_handler(BoolHandler::from_erased(move |s, on, _| (state)(s).visible = on))
     }
 
+    /// The typed text to match against, trimmed. An option list opened without a query shows every option.
+    fn query_text<'a>(&self, state: &'a SuggestState) -> &'a str {
+        if state.all {
+            return "";
+        }
+        if self.popup_search { state.search.text.trim() } else { state.edit.text.trim() }
+    }
+
+    /// The options shown, as indexes into `self.items`, after filtering.
+    fn shown(&self, state: &SuggestState) -> Vec<usize> {
+        if self.prefiltered {
+            return (0..self.items.len()).collect();
+        }
+        let query = self.query_text(state);
+        let all = 0..self.items.len();
+        if query.is_empty() {
+            return all.collect();
+        }
+        match &self.filter {
+            Some(matches) => all.filter(|&i| matches(&self.items[i].label, query)).collect(),
+            None => {
+                let needle = folded(query);
+                all.filter(|&i| folded(&self.items[i].label).contains(&needle)).collect()
+            }
+        }
+    }
+
     fn selected_pos(&self, state: &SuggestState) -> Option<usize> {
-        let shown = state.matches_items(&self.items, self.popup_search);
+        let shown = self.shown(state);
         shown.iter().position(|&idx| self.selected.get(idx).copied().unwrap_or(false) && !self.items[idx].disabled)
     }
 
@@ -276,7 +306,7 @@ impl PopupWire {
         if let Some(pos) = self.selected_pos(state) {
             return Some(pos);
         }
-        let count = state.matches_items(&self.items, self.popup_search).len();
+        let count = self.shown(state).len();
         if count == 0 {
             return None;
         }
@@ -289,13 +319,13 @@ impl PopupWire {
     /// The row key of the current highlight, for revealing it when a list opens.
     fn active_row(&self, state: &SuggestState) -> Option<String> {
         let at = state.active?;
-        let shown = state.matches_items(&self.items, self.popup_search);
+        let shown = self.shown(state);
         shown.get(at).map(|&idx| self.row_key(idx))
     }
 
     fn step(&self, mut s: StateAccess<'_>, key: &Key, tx: &mut Tx) -> bool {
         let state = (self.state)(s.reborrow());
-        let shown = state.matches_items(&self.items, self.popup_search);
+        let shown = self.shown(state);
         if shown.is_empty() {
             return false;
         }
@@ -319,7 +349,7 @@ impl PopupWire {
 
     fn pick_active(&self, mut s: StateAccess<'_>, tx: &mut Tx) {
         let state = (self.state)(s.reborrow());
-        let shown = state.matches_items(&self.items, self.popup_search);
+        let shown = self.shown(state);
         let picked = state.active.and_then(|at| shown.get(at).copied());
         if let Some(idx) = picked.filter(|&i| !self.items[i].disabled) {
             (self.choose)(s, idx, tx);
@@ -353,7 +383,7 @@ impl PopupWire {
         if self.disabled {
             e = e.aria_disabled(true);
         }
-        let shown = state.matches_items(&self.items, self.popup_search);
+        let shown = self.shown(state);
         let active = state.active.and_then(|at| shown.get(at).copied());
         let e = if state.open { e.controls(self.list_key()) } else { e };
         match active {
@@ -367,7 +397,7 @@ impl PopupWire {
         if self.disabled {
             e = e.aria_disabled(true);
         }
-        let shown = state.matches_items(&self.items, self.popup_search);
+        let shown = self.shown(state);
         let active = state.active.and_then(|at| shown.get(at).copied());
         let e = if state.open { e.controls(self.list_key()) } else { e };
         match active {
@@ -540,7 +570,7 @@ impl PopupWire {
         if !state.open {
             return;
         }
-        let shown = state.matches_items(&self.items, self.popup_search);
+        let shown = self.shown(state);
         if self.kind == Kind::Autocomplete && shown.is_empty() {
             return;
         }
@@ -666,6 +696,8 @@ pub struct Autocomplete<'a> {
     separator: bool,
     choose: Option<StrHandler>,
     change: Option<TextChange>,
+    filter: Option<MatchFn>,
+    prefiltered: bool,
     body: Common<'a>,
 }
 
@@ -698,6 +730,8 @@ impl<'a> Autocomplete<'a> {
             separator: false,
             choose: None,
             change: None,
+            filter: None,
+            prefiltered: false,
             body,
         }
     }
@@ -792,6 +826,18 @@ impl<'a> Autocomplete<'a> {
         self
     }
 
+    /// Matches an option's label against the trimmed text typed. The default ignores case, accents and punctuation.
+    pub fn filter(mut self, f: impl Fn(&str, &str) -> bool + 'static) -> Self {
+        self.filter = Some(Rc::new(f));
+        self
+    }
+
+    /// Shows every option as given and leaves filtering to the app, as Kumo's `filteredItems` does.
+    pub fn prefiltered(mut self, ready: bool) -> Self {
+        self.prefiltered = ready;
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let state = self.body.state;
         let invalid = self.body.invalid || self.body.error.is_some();
@@ -823,6 +869,8 @@ impl<'a> Autocomplete<'a> {
             kind: Kind::Autocomplete,
             name: self.body.name.clone(),
             disabled,
+            filter: self.filter.clone(),
+            prefiltered: self.prefiltered,
             empty: String::new(),
             empty_content: None,
             popup_search: false,
@@ -939,6 +987,8 @@ pub struct Combobox<'a> {
     max_height: Option<f32>,
     choose: Option<Change>,
     choose_many: Option<ManyChange>,
+    filter: Option<MatchFn>,
+    prefiltered: bool,
     body: Common<'a>,
 }
 
@@ -984,6 +1034,8 @@ impl<'a> Combobox<'a> {
             max_height: None,
             choose: None,
             choose_many: None,
+            filter: None,
+            prefiltered: false,
             body,
         }
     }
@@ -1199,6 +1251,18 @@ impl<'a> Combobox<'a> {
         self
     }
 
+    /// Matches an option's label against the trimmed text typed. The default ignores case, accents and punctuation.
+    pub fn filter(mut self, f: impl Fn(&str, &str) -> bool + 'static) -> Self {
+        self.filter = Some(Rc::new(f));
+        self
+    }
+
+    /// Shows every option as given and leaves filtering to the app, as Kumo's `filteredItems` does.
+    pub fn prefiltered(mut self, ready: bool) -> Self {
+        self.prefiltered = ready;
+        self
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn push_option(
         &mut self,
@@ -1292,6 +1356,8 @@ impl<'a> Combobox<'a> {
             kind: Kind::Combobox,
             name: self.body.name.clone(),
             disabled: self.body.disabled,
+            filter: self.filter.clone(),
+            prefiltered: self.prefiltered,
             empty: self.empty.clone(),
             empty_content: self.empty_content.clone(),
             popup_search: self.search_placeholder.is_some(),

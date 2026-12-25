@@ -192,6 +192,8 @@ pub struct State {
     own_trigger_id: Option<String>,
     own_chips: SuggestState,
     own_chip_ids: Vec<String>,
+    own_filter: SuggestState,
+    ready: SuggestState,
 }
 
 impl Default for State {
@@ -237,6 +239,8 @@ impl Default for State {
             own_trigger_id: Some("de".into()),
             own_chips: SuggestState::default(),
             own_chip_ids: vec!["googlebot".into(), "bingbot".into()],
+            own_filter: SuggestState::default(),
+            ready: SuggestState::default(),
         }
     }
 }
@@ -581,6 +585,20 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .on_change_many(|s: &mut crate::State, ids| state(s).own_chip_ids = ids.to_vec())
         .build(k, layer);
 
+    let own_filter = Combobox::new("cb-own-filter", "Fruit", &page.own_filter, |s: &mut crate::State| {
+        &mut state(s).own_filter
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .filter(|label, query| label.to_lowercase().starts_with(&query.to_lowercase()))
+    .build(k, layer);
+
+    let ready = Combobox::new("cb-ready-filter", "Fruit", &page.ready, |s: &mut crate::State| &mut state(s).ready)
+        .placeholder("Search fruits…")
+        .options(["Banana", "Mango"])
+        .prefiltered(true)
+        .build(k, layer);
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -601,5 +619,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Own Value Content", own_value),
         ("Own Custom Trigger Content", custom_trigger),
         ("Own Chip Content", own_chips),
+        ("Own Match Function", own_filter),
+        ("Ready-Filtered List", ready),
     ]
 }

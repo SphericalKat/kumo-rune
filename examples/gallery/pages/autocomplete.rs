@@ -99,6 +99,8 @@ pub struct State {
     grouped: SuggestState,
     sizes: [SuggestState; 4],
     rows: SuggestState,
+    own_filter: SuggestState,
+    ready: SuggestState,
 }
 
 impl Default for State {
@@ -112,6 +114,8 @@ impl Default for State {
             grouped: SuggestState::default(),
             sizes: std::array::from_fn(|_| SuggestState::default()),
             rows: SuggestState::default(),
+            own_filter: SuggestState::default(),
+            ready: SuggestState::default(),
         }
     }
 }
@@ -242,6 +246,20 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .options(fruit_rows(k))
         .build(k, layer);
 
+    let own_filter = Autocomplete::new("ac-own-filter", "Fruit", &page.own_filter, |s: &mut crate::State| {
+        &mut state(s).own_filter
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .filter(|label, query| label.to_lowercase().starts_with(&query.to_lowercase()))
+    .build(k, layer);
+
+    let ready = Autocomplete::new("ac-ready-filter", "Fruit", &page.ready, |s: &mut crate::State| &mut state(s).ready)
+        .placeholder("Search fruits…")
+        .options(["Banana", "Mango"])
+        .prefiltered(true)
+        .build(k, layer);
+
     vec![
         ("Autocomplete", hero),
         ("Controlled", controlled),
@@ -250,5 +268,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Grouped", grouped),
         ("Sizes", sizes),
         ("Own Row Content and Disabled", rows),
+        ("Own Match Function", own_filter),
+        ("Ready-Filtered List", ready),
     ]
 }
