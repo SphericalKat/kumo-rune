@@ -197,9 +197,10 @@ impl BannerAction {
         });
         e = if compact_shape { e.w(w) } else { e.pl(pl).pr(pr) };
         let motion = Curve::tween_proportional(FAST, EASE);
+        let brand = if k.dark { oklch_wide(0.51948, 0.20916, 260.0) } else { k.brand };
         let focus_ink = match self.variant {
             BannerActionVariant::Primary => toward(accent, 0.0, 0.1),
-            _ => k.brand,
+            _ => brand,
         };
         e = match self.variant {
             BannerActionVariant::Primary => {
