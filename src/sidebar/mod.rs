@@ -193,16 +193,14 @@ pub struct SidebarState {
     pointer_in_peek: bool,
     armed_open: Option<bool>,
     armed_mobile: Option<bool>,
+    /// The control that had focus when the mobile sheet opened.
+    return_focus: Option<String>,
     keyboard_expanded: HashSet<String>,
     auto_scroll_pending: HashSet<String>,
     pending_scroll: Option<(String, SidebarScrollAlign)>,
     measured_width: f32,
-    scroll_offset: f32,
-    scroll_max: f32,
-    scroll_view_h: f32,
-    fade_top: Live<f32>,
-    fade_bottom: Live<f32>,
-    scrollbar_thumb: Live<[f32; 4]>,
+    /// The scroll state of each content part, by the sliding view it belongs to.
+    scrolls: Rc<RefCell<HashMap<String, ContentScroll>>>,
     /// How much of each folding part shows, by key.
     folds: Rc<RefCell<HashMap<String, Live<f32>>>>,
 }
@@ -218,16 +216,12 @@ impl Default for SidebarState {
             pointer_in_peek: false,
             armed_open: None,
             armed_mobile: None,
+            return_focus: None,
             keyboard_expanded: HashSet::new(),
             auto_scroll_pending: HashSet::new(),
             pending_scroll: None,
             measured_width: 0.0,
-            scroll_offset: 0.0,
-            scroll_max: 0.0,
-            scroll_view_h: 0.0,
-            fade_top: Live::new(0.0),
-            fade_bottom: Live::new(0.0),
-            scrollbar_thumb: Live::new([1.0, 1.0, 4.0, 0.0]),
+            scrolls: Rc::default(),
             folds: Rc::default(),
         }
     }
@@ -455,6 +449,18 @@ impl SidebarContext {
             }
             if let Some(cb) = &cb {
                 cb(open).call(s, tx);
+            }
+        })
+    }
+
+    /// Shuts the mobile sheet with Escape or a press outside it, and gives focus back.
+    fn dismiss_handler(&self) -> TxHandler {
+        let (access, shut) = (self.access.clone(), self.set_open_mobile_handler(false));
+        TxHandler::from_erased(move |mut s, tx| {
+            let to = access(s.reborrow()).return_focus.take();
+            shut.call(s, tx);
+            if let Some(to) = to {
+                tx.focus(to, tx.by_keys());
             }
         })
     }
@@ -804,11 +810,12 @@ fn build_mobile(
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(k.recessed)
         .animated_changes()
+        .instant_entrances()
         .frame_motion(Anim::INSTANT)
         .opacity(if open && !full { 0.8 } else { 0.0 })
         .opacity_motion(curve)
         .a11y_hidden()
-        .on_press(ctx.set_open_mobile_handler(false));
+        .on_press(ctx.dismiss_handler());
     let backdrop = if open { backdrop } else { backdrop.inert() };
     let backdrop = backdrop.paint_order(40);
 
@@ -833,6 +840,7 @@ fn build_mobile(
         .fill(k.base)
         .clip_rounded(0.0)
         .animated_changes()
+        .instant_entrances()
         .offset(offset, 0.0)
         .offset_motion(nav_anim)
         .frame_motion(Anim::INSTANT)
@@ -851,7 +859,15 @@ fn build_mobile(
     if !open {
         nav = nav.inert().a11y_hidden();
     } else {
-        nav = nav.on_escape_handler(ctx.set_open_mobile_handler(false));
+        let (access, scope) = (ctx.access.clone(), ctx.keyed("nav"));
+        // This part is there only while the sheet is open, so its first layout is the moment the sheet opens.
+        let opened = el().key(ctx.keyed("opened")).absolute(0.0, 0.0).size(1.0, 1.0).inert().a11y_hidden();
+        nav = nav.on_escape_handler(ctx.dismiss_handler()).child(opened.on_layout_handler(
+            rune::LayoutHandler::from_erased(move |mut s, _rect: [f32; 4], tx: &mut Tx| {
+                access(s.reborrow()).return_focus = tx.focused().map(str::to_owned);
+                tx.focus_next_in(scope.clone(), tx.focus_visible());
+            }),
+        ));
     }
     if let Some((access, cb)) = completion {
         nav = nav.on_anim_complete_handler(move |mut s, token, finished, tx| {

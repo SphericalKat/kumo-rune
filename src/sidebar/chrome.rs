@@ -1,8 +1,10 @@
 //! The header, content, footer, trigger, close button, rail and resize handle of a sidebar.
 
+use std::rc::Rc;
+
 use rune::{
-    Anim, Color, Cursor, Curve, Drag, DragHandler, El, Icon, Key, KeyEvent, KeyHandler, Phase, ScrollSpec, Tx, col, el,
-    row,
+    Anim, Color, Cursor, Curve, Drag, DragHandler, El, Icon, Key, KeyEvent, KeyHandler, Live, Phase, ScrollSpec, Tx,
+    col, el, row,
 };
 
 use crate::base::{EASE, Size, glyph, still};
@@ -72,12 +74,43 @@ impl<'a> SidebarHeader<'a> {
 /// The scrollable middle section of a sidebar.
 pub struct SidebarContent<'a> {
     ctx: &'a SidebarContext,
+    view: String,
     children: Vec<El>,
+}
+
+/// Where one content part is scrolled to, and the parts that follow it.
+#[derive(Clone)]
+pub(super) struct ContentScroll {
+    offset: f32,
+    max: f32,
+    view_h: f32,
+    fade_top: Live<f32>,
+    fade_bottom: Live<f32>,
+    thumb: Live<[f32; 4]>,
+}
+
+impl Default for ContentScroll {
+    fn default() -> Self {
+        ContentScroll {
+            offset: 0.0,
+            max: 0.0,
+            view_h: 0.0,
+            fade_top: Live::new(0.0),
+            fade_bottom: Live::new(0.0),
+            thumb: Live::new([1.0, 1.0, 4.0, 0.0]),
+        }
+    }
 }
 
 impl<'a> SidebarContent<'a> {
     pub fn new(ctx: &'a SidebarContext) -> SidebarContent<'a> {
-        SidebarContent { ctx, children: Vec::new() }
+        SidebarContent { ctx, view: String::new(), children: Vec::new() }
+    }
+
+    /// Names the sliding view this content belongs to, so that it scrolls on its own. Name every view but the first.
+    pub fn view(mut self, value: impl Into<String>) -> Self {
+        self.view = value.into();
+        self
     }
 
     pub fn child(mut self, child: El) -> Self {
@@ -92,40 +125,39 @@ impl<'a> SidebarContent<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
+        let view = self.view;
+        let keyed = |part: &str| ctx.keyed(&if view.is_empty() { part.to_owned() } else { format!("{part}-{view}") });
         let collapsed = ctx.is_collapsed();
         let extra = if collapsed { 0.0 } else { 3.0 };
         let pad_anim = ctx.ease_anim(ctx.animation());
-        let inner = col().key(ctx.keyed("content-inner")).grow(1.0).shrink().min_w(0.0).children(self.children);
+        let inner = col().key(keyed("content-inner")).grow(1.0).shrink().min_w(0.0).children(self.children);
         let content_row = row()
             .w_full()
             .items_start()
-            .child(el().key(ctx.keyed("pad-left")).shrink_by(0.0).animated_width(extra, pad_anim))
+            .child(el().key(keyed("pad-left")).shrink_by(0.0).animated_width(extra, pad_anim))
             .child(inner)
-            .child(el().key(ctx.keyed("pad-right")).shrink_by(0.0).animated_width(extra, pad_anim));
+            .child(el().key(keyed("pad-right")).shrink_by(0.0).animated_width(extra, pad_anim));
 
-        let (access, top_live, bottom_live, thumb_live) = (
-            ctx.access.clone(),
-            ctx.state.fade_top.clone(),
-            ctx.state.fade_bottom.clone(),
-            ctx.state.scrollbar_thumb.clone(),
-        );
-        let thumb_update = thumb_live.clone();
+        let scrolls = Rc::clone(&ctx.state.scrolls);
+        let scroll = scrolls.borrow_mut().entry(view.clone()).or_default().clone();
+        let view_key = view.clone();
         let viewport = col()
-            .key(ctx.viewport_key())
+            .key(keyed("viewport"))
             .w_full()
             .h_full()
             .px(11.0)
             .py(12.0)
             .scroll(ScrollSpec::default())
-            .on_scroll_offset_handler(move |mut s, pos, tx| {
-                let st = access(s.reborrow());
+            .on_scroll_offset_handler(move |_, pos, tx| {
+                let mut scrolls = scrolls.borrow_mut();
+                let st = scrolls.entry(view_key.clone()).or_default();
                 let max = pos.max[1];
                 let offset = pos.offset[1];
                 let view_h = pos.viewport[1];
-                st.scroll_offset = offset;
-                st.scroll_max = max;
-                st.scroll_view_h = view_h;
-                thumb_update.set(thumb_rect(offset, max, view_h));
+                st.offset = offset;
+                st.max = max;
+                st.view_h = view_h;
+                st.thumb.set(thumb_rect(offset, max, view_h));
                 let norm = if max <= 0.0 {
                     0.0
                 } else {
@@ -153,22 +185,22 @@ impl<'a> SidebarContent<'a> {
             .child(content_row);
 
         let top_fade = el()
-            .key(ctx.keyed("fade-top"))
+            .key(keyed("fade-top"))
             .pin(Some(0.0), Some(0.0), Some(0.0), None)
-            .live_height(&top_live)
+            .live_height(&scroll.fade_top)
             .linear_gradient(std::f32::consts::PI, [(0.0, k.base), (1.0, k.base.alpha(0.0))])
             .inert()
             .a11y_hidden();
         let bottom_fade = el()
-            .key(ctx.keyed("fade-bottom"))
+            .key(keyed("fade-bottom"))
             .pin(Some(0.0), None, Some(0.0), Some(0.0))
-            .live_height(&bottom_live)
+            .live_height(&scroll.fade_bottom)
             .linear_gradient(std::f32::consts::PI, [(0.0, k.base.alpha(0.0)), (1.0, k.base)])
             .inert()
             .a11y_hidden();
 
         let mut content = el()
-            .key(ctx.keyed("content"))
+            .key(keyed("content"))
             .min_w(0.0)
             .min_h(0.0)
             .grow(1.0)
@@ -180,19 +212,19 @@ impl<'a> SidebarContent<'a> {
         if !collapsed {
             let curve = Curve::tween_proportional(0.15, EASE);
             let thumb = el()
-                .key(ctx.keyed("scrollbar-thumb"))
+                .key(keyed("scrollbar-thumb"))
                 .pin(Some(0.0), Some(0.0), None, None)
                 .size(4.0, 4.0)
                 .radius(2.0)
                 .fill(k.line)
-                .live_rect(&thumb_live);
+                .live_rect(&scroll.thumb);
             let track = el()
-                .key(ctx.keyed("scrollbar"))
+                .key(keyed("scrollbar"))
                 .pin(None, Some(0.0), Some(0.0), Some(0.0))
                 .w(6.0)
                 .group_opacity(0.0, 1.0)
                 .group_motion(curve, curve)
-                .on_drag_handler(scrollbar_drag(ctx))
+                .on_drag_handler(scrollbar_drag(ctx, keyed("viewport"), view.clone()))
                 .child(thumb);
             content = content.child(track);
         }
@@ -211,12 +243,13 @@ fn thumb_rect(offset: f32, max: f32, view_h: f32) -> [f32; 4] {
     [1.0, top, 4.0, size]
 }
 
-fn scrollbar_drag(ctx: &SidebarContext) -> DragHandler {
-    let (access, viewport) = (ctx.access.clone(), ctx.viewport_key());
-    DragHandler::from_erased(move |mut s, drag: &mut Drag, tx: &mut Tx| {
+fn scrollbar_drag(ctx: &SidebarContext, viewport: String, view: String) -> DragHandler {
+    let scrolls = Rc::clone(&ctx.state.scrolls);
+    DragHandler::from_erased(move |_, drag: &mut Drag, tx: &mut Tx| {
         let (offset, max, view_h) = {
-            let st = access(s.reborrow());
-            (st.scroll_offset, st.scroll_max, st.scroll_view_h)
+            let mut scrolls = scrolls.borrow_mut();
+            let st = scrolls.entry(view.clone()).or_default();
+            (st.offset, st.max, st.view_h)
         };
         let rect = thumb_rect(offset, max, view_h);
         let travel = (view_h - rect[3] - 1.0).max(0.0);
@@ -381,6 +414,7 @@ impl<'a> SidebarTrigger<'a> {
             .offset(line_x, 0.0)
             .offset_motion(curve)
             .animated_changes()
+            .instant_entrances()
             .frame_motion(Anim::INSTANT)
             .group_color(k.text_default);
         let frame = glyph(&PANEL_FRAME, 18.0, k.text_subtle).group_color(k.text_default);

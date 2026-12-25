@@ -106,6 +106,7 @@ impl<'a> SidebarGroupLabel<'a> {
             .clip_rounded(0.0)
             .frame_motion(Anim::INSTANT)
             .animated_changes()
+            .instant_entrances()
             .animated_height(clip_h, motion)
             .child(landed(inner));
         let line = el()
@@ -129,6 +130,7 @@ impl<'a> SidebarGroupLabel<'a> {
             .w_full()
             .min_w(0.0)
             .animated_changes()
+            .instant_entrances()
             .animated_height(outer_h, motion)
             .child(border_box)
     }
@@ -331,12 +333,11 @@ impl<'a> SidebarMenuButton<'a> {
     ) -> El {
         let ctx = self.ctx;
         let small = matches!(self.size, crate::Size::Xs | crate::Size::Sm);
-        let collapsed = collapsed(ctx);
         let ink = k.text_default;
         let font = if small { SM } else { weight(SM, 500.0) };
         let icon_size = if small { 14.0 } else { 16.0 };
         let rest = if self.active { k.tint } else { Color::TRANSPARENT };
-        let shift = if collapsed { -3.0 } else { 0.0 };
+        let shift = if ctx.is_collapsed() { -3.0 } else { 0.0 };
         let shift_motion: Anim = Curve::tween_proportional(ctx.animation(), EASE);
         let label = self.label.clone();
         let button_key = ctx.keyed(&format!("menu-button-{label}"));
@@ -362,7 +363,8 @@ impl<'a> SidebarMenuButton<'a> {
             .gap(12.0)
             .offset(shift, 0.0)
             .offset_motion(shift_motion)
-            .animated_changes();
+            .animated_changes()
+            .instant_entrances();
         if let Some(icon) = self.icon.take() {
             content = content.child(landed(
                 glyph(icon, icon_size, ink)
@@ -470,7 +472,7 @@ impl<'a> SidebarMenuBadge<'a> {
             .border_dash(3.0, 2.0)
             .border_layout()
             .unselectable()
-            .hidden(collapsed(self.ctx))
+            .hidden(self.ctx.is_collapsed())
             .child(say(self.text, font, k.text_strong))
     }
 }
@@ -639,6 +641,7 @@ impl<'a> SidebarMenuSubButton<'a> {
             .gap(8.0)
             .clip_rounded(0.0)
             .animated_changes()
+            .instant_entrances()
             .child(landed(
                 say(self.label.clone(), font, ink)
                     .truncate()
@@ -732,6 +735,7 @@ impl<'a> SidebarMenuChevron<'a> {
         let curve: Anim = Curve::tween_proportional(0.2, EASE);
         let mut icon = glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
             .animated_changes()
+            .instant_entrances()
             .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
             .rotate_motion(curve)
             .group_opacity(0.4, 1.0)
@@ -740,7 +744,7 @@ impl<'a> SidebarMenuChevron<'a> {
             icon = icon.group_color(k.text_strong).group_focus_within(key).group_motion(curve, curve);
         }
         let mut wrap =
-            row().grow(1.0).shrink_by(0.0).min_w(12.0).justify_end().items_center().hidden(collapsed(self.ctx));
+            row().grow(1.0).shrink_by(0.0).min_w(12.0).justify_end().items_center().hidden(self.ctx.is_collapsed());
         if let Some(key) = self.hover_key {
             wrap = wrap.hover_group_shared(key);
         }
@@ -865,6 +869,7 @@ impl<'a> SidebarMenuCollapsible<'a> {
             .min_w(0.0)
             .role("region")
             .animated_changes()
+            .instant_entrances()
             .animated_height_auto(shown, complete_motion)
             .child(landed(ctx.fold_clip(content_key.clone(), shown, col().w_full().min_w(0.0).children(self.content))));
         let complete = self.complete;
@@ -994,6 +999,7 @@ impl<'a> SidebarSlidingViews<'a> {
             .min_h(0.0)
             .shrink_by(0.0)
             .animated_changes()
+            .instant_entrances()
             .offset(shift, 0.0)
             .offset_motion(motion);
         for (value, content) in self.views {

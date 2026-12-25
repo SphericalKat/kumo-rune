@@ -375,6 +375,7 @@ fn scroll_button(
         .items_center()
         .linear_gradient(angle, oklab_stops(&stops))
         .animated_changes()
+        .instant_entrances()
         .opacity(if visible { 1.0 } else { 0.0 })
         .opacity_motion(Curve::tween_proportional(0.15, EASE))
         .role("button")
@@ -1009,6 +1010,7 @@ impl<'a> Collapsible<'a> {
             let caret = glyph(&icons::CARET_DOWN_BOLD, 12.0, k.text_default)
                 .mx(2.0)
                 .animated_changes()
+                .instant_entrances()
                 .rotate(if self.open { std::f32::consts::PI } else { 0.0 })
                 .rotate_motion(curve);
             row()
@@ -1033,6 +1035,7 @@ impl<'a> Collapsible<'a> {
         let mut panel = col()
             .key(format!("{}-panel", self.key))
             .animated_changes()
+            .instant_entrances()
             .animated_height_auto(self.open, Anim { token: if self.open { 2 } else { 1 }, ..curve })
             .opacity(if self.open { 1.0 } else { 0.0 })
             .opacity_motion(curve)

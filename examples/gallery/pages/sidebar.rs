@@ -228,8 +228,11 @@ fn brand(ctx: &SidebarContext, k: &Theme) -> El {
         )
 }
 
-fn action_button(label: impl Into<String>, press: TxHandler, k: &Theme) -> El {
+fn action_button(key: impl Into<String>, label: impl Into<String>, press: TxHandler, k: &Theme) -> El {
+    let colors = Curve::tween_proportional(0.1, Easing::cubic(0.4, 0.0, 0.2, 1.0));
+    let outline = if k.dark { Color::srgb(0x99c8ff) } else { Color::srgb(0x005fcc) };
     row()
+        .key(key.into())
         .px(12.0)
         .py(6.0)
         .radius(8.0)
@@ -237,11 +240,12 @@ fn action_button(label: impl Into<String>, press: TxHandler, k: &Theme) -> El {
         .border_layout()
         .fill(k.base)
         .hover_fill(k.tint)
+        .hover_motion(colors, colors)
         .cursor(Cursor::Pointer)
         .role("button")
         .focusable(true)
         .press_on_return()
-        .focus_ring(2.0, 0.0, k.brand)
+        .focus_ring(2.0, -1.0, outline)
         .unselectable()
         .on_press(press)
         .child(say(label, type_::BASE, k.text_default))
@@ -467,6 +471,7 @@ fn full_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
         .build(k);
 
     let domain_content = SidebarContent::new(&ctx)
+        .view("domain")
         .child(group(
             &ctx,
             k,
@@ -618,6 +623,7 @@ fn toggle_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
         ))
         .build(k);
     let toggle = action_button(
+        "toggle-button",
         if expanded { "Collapse" } else { "Expand" },
         TxHandler::new(|s: &mut crate::State, _| {
             let open = page(s).toggle.open();
@@ -670,6 +676,7 @@ fn loading_demo(s: &crate::State, k: &'static Theme) -> El {
             .build(k)
     };
     let toggle = action_button(
+        "loading-button",
         if loading { "Show loaded nav" } else { "Show loading" },
         TxHandler::new(|s: &mut crate::State, _| {
             let next = !page(s).loading_on;
@@ -1043,7 +1050,7 @@ fn scroll_demo(s: &crate::State, k: &'static Theme) -> El {
             let press = TxHandler::new(move |s: &mut crate::State, _| {
                 page(s).scroll.scroll_to_item(target.clone());
             });
-            action_button(format!("Scroll to {id}"), press, k)
+            action_button(format!("scroll-to-{id}"), format!("Scroll to {id}"), press, k)
         })
         .collect();
     let sidebar = sb
@@ -1114,6 +1121,7 @@ fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
         ))
         .build(k);
     let zone = SidebarContent::new(&ctx)
+        .view("zone")
         .child(group(
             &ctx,
             k,
@@ -1168,6 +1176,7 @@ fn mobile_demo(s: &crate::State, k: &'static Theme) -> El {
     let sb = Sidebar::new("mobile", st, |s: &mut crate::State| &mut page(s).mobile, cfg);
     let ctx = sb.context();
     let toggle = action_button(
+        "mobile-button",
         if open { "Close sidebar" } else { "Open sidebar" },
         TxHandler::new(|s: &mut crate::State, _| {
             let open = page(s).mobile.is_open_mobile();
