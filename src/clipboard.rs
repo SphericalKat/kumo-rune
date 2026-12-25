@@ -1,8 +1,6 @@
 use std::rc::Rc;
 
-use rune::{
-    Align, BoolHandler, Cursor, Curve, El, IntoPressHandler, LiveRegion, Side, TxHandler, row,
-};
+use rune::{Align, BoolHandler, Cursor, Curve, El, IntoPressHandler, LiveRegion, Side, TxHandler, row};
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use crate::base::{EASE, FAST, SHADOW_MD, Size, focus_ring, glyph, ringed, say, still};
@@ -153,17 +151,14 @@ impl<'a> ClipboardText<'a> {
         } else {
             copy
         };
-        let words = say(
-            if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() },
-            font,
-            k.text_default,
-        )
-        .truncate()
-        .selectable(true)
-        .grow(1.0)
-        .shrink()
-        .pl(16.0)
-        .pr(8.0);
+        let words =
+            say(if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() }, font, k.text_default)
+                .truncate()
+                .selectable(true)
+                .grow(1.0)
+                .shrink()
+                .pl(16.0)
+                .pr(8.0);
         let mut e = row().key(self.key.clone()).h(h).items_center().radius(radius).fill(k.base);
         e = ringed(e, 1.0, k.line, &[]).child(words);
         if self.masked {
@@ -184,11 +179,7 @@ impl<'a> ClipboardText<'a> {
                 .label(if revealed { hide } else { reveal })
                 .cursor(Cursor::Pointer)
                 .on_press(TxHandler::from_erased(move |s, _| lens(s).toggle_revealed(&id)))
-                .child(glyph(
-                    if revealed { &icons::EYE_SLASH } else { &icons::EYE },
-                    icon_size,
-                    k.text_default,
-                ));
+                .child(glyph(if revealed { &icons::EYE_SLASH } else { &icons::EYE }, icon_size, k.text_default));
             e = e.child(visibility);
         }
         e.child(copy)
@@ -227,13 +218,7 @@ fn clipboard_tooltip(
     };
     let content = open.then(|| {
         ringed(
-            row()
-                .px(12.0)
-                .py(6.0)
-                .radius(6.0)
-                .fill(k.base)
-                .child(say(text.to_owned(), XS, k.text_default))
-                .inert(),
+            row().px(12.0).py(6.0).radius(6.0).fill(k.base).child(say(text.to_owned(), XS, k.text_default)).inert(),
             1.0,
             k.line,
             SHADOW_MD,

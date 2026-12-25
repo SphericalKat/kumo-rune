@@ -1,6 +1,6 @@
 use rune::{
-    Anim, BoolHandler, Color, Cursor, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion, TextEdit,
-    TxHandler, el, row,
+    Anim, BoolHandler, Color, Cursor, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion, TextEdit, TxHandler,
+    el, row,
 };
 
 use crate::base::{EASE, FAST, On, Size, Wire, glyph, on, ringed, say, wired};
@@ -126,13 +126,7 @@ impl<'a> SensitiveInput<'a> {
         });
 
         let mut container = ringed(
-            row()
-                .key(self.key.clone())
-                .h(h)
-                .px(pad)
-                .items_center()
-                .radius(radius)
-                .fill(k.control),
+            row().key(self.key.clone()).h(h).px(pad).items_center().radius(radius).fill(k.control),
             1.0,
             if invalid { k.danger } else { k.line },
             &[],
