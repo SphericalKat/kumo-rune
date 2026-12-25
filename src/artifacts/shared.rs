@@ -2062,7 +2062,8 @@ pub(super) fn closes_popup(close: TxHandler) -> TxHandler {
 
 /// Closes a popup on a primary press outside its panel and its trigger, as `src/popup.rs` does.
 ///
-/// Unlike a headless popover's outside-press scrim, it lets the press reach the control under it.
+/// Unlike a headless popover's outside-press scrim, it lets the press reach the control under it. It leaves the
+/// motion alone: `Tx::instant` would also stop what that control moves, such as the tabs' underline.
 pub(super) fn closes_on_outside_press(surface: El, popup_key: String, trigger_key: String, close: TxHandler) -> El {
     surface.on_any_press_handler(AnyPressHandler::from_erased(move |_s, button, p, tx| {
         if button != PointerButton::Primary {
@@ -2070,7 +2071,6 @@ pub(super) fn closes_on_outside_press(surface: El, popup_key: String, trigger_ke
         }
         let at = [p.window_x, p.window_y];
         let (popup_key, trigger_key, close) = (popup_key.clone(), trigger_key.clone(), close.clone());
-        let held = tx.focus_within(&headless::content_key(&popup_key));
         tx.read_elements_erased(move |s, elements, tx| {
             let in_popup = elements
                 .iter()
@@ -2079,9 +2079,6 @@ pub(super) fn closes_on_outside_press(surface: El, popup_key: String, trigger_ke
                 .iter()
                 .any(|e| e.key.as_deref() == Some(trigger_key.as_str()) && crate::popup::inside(at, e.rect));
             if !in_popup && !on_trigger {
-                if held && crate::popup::press_takes_focus(elements, at) {
-                    tx.instant();
-                }
                 close.call(s, tx);
             }
         });
