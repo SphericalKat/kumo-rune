@@ -53,7 +53,7 @@ pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     if let Some(next) = state(s).due.iter().map(|d| d.at).min_by(f64::total_cmp) {
         tx.wake_at(next);
     }
-    changed
+    changed | super::delete_resource::poll(s, clock, tx)
 }
 
 fn click<F>(label: &str, k: &'static Theme, f: F) -> El
