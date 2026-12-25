@@ -327,17 +327,13 @@ pub(crate) fn smooth_scroll_axis(key: impl Into<String>, axis: usize, to: f32, t
     let scale = tx.scale();
     tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
         if let Some(pos) = pos {
-            glide_from_scaled(key, axis, &pos, to, start, scale, tx);
+            glide_from(key, axis, &pos, to, start, scale, tx);
         }
     });
 }
 
 /// [`smooth_scroll`] for a view whose position is known. `start` is the time of the event that asked for it.
 pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, scale: f32, tx: &mut Tx) {
-    glide_from_scaled(key, axis, pos, to, start, scale, tx);
-}
-
-fn glide_from_scaled(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, scale: f32, tx: &mut Tx) {
     let from = pos.offset[axis];
     // Chrome rests on whole device pixels: whole points at 1x, half points at 2x.
     let scale = scale.max(1.0);
