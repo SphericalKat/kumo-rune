@@ -136,11 +136,8 @@ pub(crate) fn quarter_pixel(place: f32) -> f32 {
 }
 
 /// A place in the window, rounded to the pixels of the screen as Floating UI does it: halves go down and right.
-///
-/// A browser's layout knows only 64ths of a point. A place that scrolling left a trace below a half counts as the half.
 pub(crate) fn whole_place(points: f32) -> f32 {
     let scale = SCREEN_SCALE.get();
-    let points = (points * 64.0).round() / 64.0;
     (points * scale + 0.5).floor() / scale
 }
 
