@@ -134,11 +134,11 @@ fn init() -> State {
     }
 }
 
-/// The day it is in UTC.
+/// The day it is where the user is.
 fn today() -> DateValue {
-    let epoch = DateValue::new(1970, 1, 1).unwrap();
-    let days = system_now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() / 86_400);
-    epoch.add_days(days as i32).unwrap_or(epoch)
+    let now = system_now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64);
+    let day = rune::LocalTime::at(now);
+    DateValue::new(day.year, day.month as u8, day.day as u8).unwrap()
 }
 
 /// The page and the demo an address names: `#switch` is a page, `#switch/0` its first demo alone.
@@ -222,6 +222,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let page = col().w_full().h_full().fill(k.canvas).scroll(ScrollSpec::default()).child(grid);
     toasts(&s.ui, k, &mut layer);
     kumo_rune::root(page, layer)
+}
+
+fn capture_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    s.ui.key_capture(event, tx)
 }
 
 /// The keys that work everywhere: Cmd+K or Ctrl+K opens the search, D changes the theme.
@@ -375,6 +379,7 @@ fn main() {
         on_key: Some(app_key),
         ..AppSpec::new("Kumo for Rune", (1088.0, 800.0), init, view)
     })
+    .on_key_capture(capture_key)
     .on_url_change(|s: &mut State, url, _| {
         let (page, demo) = route(url);
         goto(s, page);

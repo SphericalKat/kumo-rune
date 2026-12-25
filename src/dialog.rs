@@ -7,8 +7,8 @@ use rune::{
 use rune_headless as headless;
 
 use crate::base::{
-    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, recolor, ringed, say,
-    say_pretty, still, watch_keys,
+    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, page_highlight, recolor,
+    ringed, say, say_pretty, selectable_texts, still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -220,7 +220,7 @@ impl<'a> Dialog<'a> {
             SHADOW_DIALOG,
         );
         let panel = match self.ui {
-            Some(ui) => ui.watch_dialog(&self.key, panel),
+            Some(ui) => ui.watch_dialog(&self.key, panel, 0.15, EASE),
             None => panel,
         };
         let curve = Curve::tween_proportional(0.15, EASE);
@@ -592,7 +592,8 @@ impl<'a> LayerDialog<'a> {
             });
             body_view.on_pointer_move_local_handler(enter).on_hover_change_handler(leave)
         };
-        let mut primary = still(col())
+        let primary = still(col())
+            .selection_group(true)
             .w_full()
             .shrink()
             .min_h(0.0)
@@ -601,6 +602,8 @@ impl<'a> LayerDialog<'a> {
             .fill(k.base)
             .child(head)
             .child(body_view);
+        // The phone card takes a swipe, which would keep every text in it out of the selection.
+        let mut primary = selectable_texts(primary, page_highlight(k.dark));
         let mut dismiss = Button::new(dismiss_label).disabled(self.dismiss_disabled);
         if let Some(close) = &close {
             dismiss = dismiss.on_press(close.clone());
@@ -730,7 +733,7 @@ impl<'a> LayerDialog<'a> {
         let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
             lens(s.reborrow()).set_panel_rect(&key, rect);
         }));
-        let card = self.ui.watch_dialog(&self.key, card);
+        let card = self.ui.watch_dialog(&self.key, card, if desktop { 0.2 } else { 0.45 }, DRAWER);
         mount_with(
             dialog,
             card,
