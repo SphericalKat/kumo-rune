@@ -41,12 +41,12 @@ use crate::base::{
 };
 use crate::input::bare;
 use crate::type_::{BASE, MONO, SM, XS, weight};
-use crate::{Banner, BannerVariant, Button, ButtonVariant, Theme, Ui, icons};
+use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Theme, Ui, icons};
 
 const SWITCHER_LIMIT: usize = 50;
 const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
-const SHEET_VIEWPORT_HEIGHT: f32 = 768.0;
+const DEFAULT_VIEWPORT_HEIGHT: f32 = 768.0;
 const DOTS_THREE_BOLD: Icon = Icon::svg(
     "dots_three_bold",
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M112,60a16,16,0,1,1,16,16A16,16,0,0,1,112,60Zm16,52a16,16,0,1,0,16,16A16,16,0,0,0,128,112Zm0,68a16,16,0,1,0,16,16A16,16,0,0,0,128,180Z"/></svg>"##,
@@ -87,17 +87,33 @@ fn toolbar_mode(width: f32) -> ToolbarMode {
 pub(crate) struct ArtifactsRepoBrowser<'a, S: 'static> {
     view: RepoView<'a, S>,
     back: bool,
+    viewport_width: f32,
+    viewport_height: f32,
 }
 
 impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
     pub(crate) fn new(view: RepoView<'a, S>) -> ArtifactsRepoBrowser<'a, S> {
         let back = view.options.back;
-        ArtifactsRepoBrowser { view, back }
+        let viewport_width = view.viewport_width;
+        let viewport_height = view.viewport_height;
+        ArtifactsRepoBrowser { view, back, viewport_width, viewport_height }
     }
 
     /// Shows the back arrow to the repository list. Default from the options.
     pub(crate) fn back(mut self, back: bool) -> Self {
         self.back = back;
+        self
+    }
+
+    /// The window width in points, for sheets and dialogs.
+    pub(crate) fn viewport_width(mut self, points: f32) -> Self {
+        self.viewport_width = points;
+        self
+    }
+
+    /// The window height in points, for sheets and dialogs.
+    pub(crate) fn viewport_height(mut self, points: f32) -> Self {
+        self.viewport_height = points;
         self
     }
 
@@ -153,7 +169,7 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
             let actions = before_push.then(|| {
                 ArtifactsRepoMenu::new(self.view.ui, state, data, self.view.options, labels)
                     .width(width)
-                    .viewport(width, SHEET_VIEWPORT_HEIGHT)
+                    .viewport(self.viewport_width, self.viewport_height)
                     .state_lens(lens_of(&self.view.access))
                     .on_fork(wrap_fork(self.view.fork_repo.clone()))
                     .on_delete(wrap_delete(self.view.delete_repo.clone()))
@@ -171,6 +187,8 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
                 )
                 .key(format!("{prefix}-header"))
                 .width(width)
+                .viewport_width(self.viewport_width)
+                .viewport_height(self.viewport_height)
                 .back(self.back)
                 .menu(self.view.fork_repo.clone(), self.view.delete_repo.clone(), self.view.create_token.clone())
                 .a11y_actions(actions)
@@ -194,6 +212,8 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
                     )
                     .key(format!("{prefix}-path-bar"))
                     .width(width)
+                    .viewport_width(self.viewport_width)
+                    .viewport_height(self.viewport_height)
                     .menu(self.view.create_token.clone())
                     .build(k, layer),
                 );
@@ -208,6 +228,8 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
                     access: Rc::clone(&self.view.access),
                     key: prefix.clone(),
                     width,
+                    viewport_width: self.viewport_width,
+                    viewport_height: self.viewport_height,
                     arrived: self.view.arrived,
                     create_token: self.view.create_token.clone(),
                     revoke_token: self.view.revoke_token.clone(),
@@ -309,6 +331,8 @@ pub(crate) struct ArtifactsRepoHeader<'a, S: 'static> {
     access: Access<S>,
     key: String,
     width: f32,
+    viewport_width: f32,
+    viewport_height: f32,
     back: bool,
     action_slot: Option<El>,
     fork: Option<ForkFn<S>>,
@@ -334,6 +358,8 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             access,
             key: "artifacts".into(),
             width: 1024.0,
+            viewport_width: 1024.0,
+            viewport_height: DEFAULT_VIEWPORT_HEIGHT,
             back: true,
             action_slot: None,
             fork: None,
@@ -349,6 +375,16 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
 
     pub(crate) fn width(mut self, points: f32) -> Self {
         self.width = points;
+        self
+    }
+
+    pub(crate) fn viewport_width(mut self, points: f32) -> Self {
+        self.viewport_width = points;
+        self
+    }
+
+    pub(crate) fn viewport_height(mut self, points: f32) -> Self {
+        self.viewport_height = points;
         self
     }
 
@@ -432,7 +468,7 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             let lens = lens_of(&self.access);
             let mut menu = ArtifactsRepoMenu::new(self.ui, self.state, self.data, self.options, labels)
                 .width(width)
-                .viewport(width, SHEET_VIEWPORT_HEIGHT)
+                .viewport(self.viewport_width, self.viewport_height)
                 .state_lens(lens.clone());
             if let Some(fork) = self.fork.clone() {
                 menu = menu.on_fork(move |s, name, target| fork(s, name, target));
@@ -447,7 +483,7 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             if !compact {
                 let mut clone = ArtifactsCloneButton::new(self.ui, self.state, self.data, self.options, labels)
                     .width(width)
-                    .viewport(width, SHEET_VIEWPORT_HEIGHT)
+                    .viewport(self.viewport_width, self.viewport_height)
                     .state_lens(lens);
                 if let Some(token) = self.create_token.clone() {
                     clone = clone.on_create_token(move |s, scope, target| token(s, scope, target));
@@ -1453,6 +1489,8 @@ pub(crate) struct ArtifactsBranchSheet<'a, S: 'static> {
     access: Access<S>,
     key: String,
     width: f32,
+    viewport_width: f32,
+    viewport_height: f32,
 }
 
 impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
@@ -1462,7 +1500,16 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
         labels: &'a Labels,
         access: Access<S>,
     ) -> ArtifactsBranchSheet<'a, S> {
-        ArtifactsBranchSheet { state, data, labels, access, key: "artifacts-branch-sheet".into(), width: 400.0 }
+        ArtifactsBranchSheet {
+            state,
+            data,
+            labels,
+            access,
+            key: "artifacts-branch-sheet".into(),
+            width: 400.0,
+            viewport_width: 400.0,
+            viewport_height: DEFAULT_VIEWPORT_HEIGHT,
+        }
     }
 
     pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
@@ -1475,11 +1522,23 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
         self
     }
 
+    pub(crate) fn viewport_width(mut self, points: f32) -> Self {
+        self.viewport_width = points;
+        self
+    }
+
+    pub(crate) fn viewport_height(mut self, points: f32) -> Self {
+        self.viewport_height = points;
+        self
+    }
+
     pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location().cloned() else {
             return el();
         };
         let labels = self.labels;
+        let viewport_width = self.viewport_width;
+        let viewport_height = self.viewport_height;
         let model = build_ref_choices(&RefChoicesInput {
             refs: self.data.refs.data.as_ref(),
             repo: self.data.repo.data.as_ref(),
@@ -1622,26 +1681,33 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                 }
                 true
             });
+            let content_width = (viewport_width - 44.0).max(0.0);
             let search = {
                 let edit_acc = Rc::clone(&self.access);
-                let key_acc = Rc::clone(&self.access);
-                ArtifactsSheetSearch::new(&self.state.ref_query)
+                let edit_lens = EditLens::new(move |s: &mut S| &mut edit_acc(s).ref_query);
+                let key_handler = KeyHandler::new(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
+                    on_key(s, event, tx)
+                });
+                let group = InputGroup::new(&self.state.ref_query)
+                    .size(Size::Lg)
+                    .start_icon(&icons::MAGNIFYING_GLASS, k)
                     .label(labels.find_ref.clone())
                     .placeholder(labels.find_ref.clone())
-                    .on_edit(move |s: &mut S| &mut edit_acc(s).ref_query)
-                    .on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
-                        let _ = &key_acc;
-                        on_key(s, event, tx)
+                    .with(move |mut e| {
+                        e = e.on_edit_handler(edit_lens);
+                        e = e.role("searchbox").spellcheck(false);
+                        e.on_input_key_handler(key_handler)
                     })
-                    .build(k)
+                    .build(k);
+                col().w(content_width).shrink_by(0.0).pb(8.0).fill(k.base).child(group)
             };
-            let mut body = sheet_body_classes(col().w_full(), SHEET_VIEWPORT_HEIGHT).child(search);
+            let mut content = col().w(content_width).shrink_by(0.0).child(search);
             let error = self.data.refs.error.as_ref();
             if let Some(error) = error {
                 let refresh = Rc::clone(&self.access);
                 let retry = TxHandler::new(move |s: &mut S, _: &mut Tx| refresh(s).refresh());
                 if flat.is_empty() {
-                    body = body.child(
+                    content = content.child(el().w(content_width).child(
                         ArtifactsErrorState::new()
                             .title(labels.refs_failed.clone())
                             .error(error)
@@ -1649,7 +1715,7 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                             .retrying(self.data.refs.fetching)
                             .on_retry(retry)
                             .build(k),
-                    );
+                    ));
                 } else {
                     let text = error.quota_message().unwrap_or_else(|| labels.refs_failed.clone());
                     let action = Button::new(labels.try_again.clone())
@@ -1658,15 +1724,15 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                         .on_press(retry)
                         .build(k);
                     let banner = Banner::text(text).variant(BannerVariant::Error).action(action).build(k);
-                    body = body.child(el().pb(8.0).child(banner));
+                    content = content.child(el().w(content_width).pb(8.0).child(banner));
                 }
             }
-            let mut rows = col().w_full();
+            let mut rows = col().w(viewport_width - 12.0).shrink_by(0.0);
             let mut flat_index = 0;
             for group in &model.groups {
                 let mut sheet_rows: Vec<El> = Vec::new();
                 for item in &group.items {
-                    let mut visual = sheet_row_classes(row(), k);
+                    let mut visual = sheet_row_classes(row(), k).w_full();
                     if item.current {
                         visual = visual.fill(k.tint);
                     }
@@ -1702,7 +1768,8 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                         .child(say(labels.no_ref_matches.clone(), SM, k.text_subtle).align(rune::Align::Center)),
                 );
             }
-            body = body.child(rows);
+            content = content.child(rows);
+            let body = sheet_body_classes(col().w_full(), viewport_height).child(content);
             let dialog_key = format!("{}-dialog", self.key);
             layer_dialog(
                 DialogSpec {
@@ -1719,7 +1786,7 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     trigger: Some(trigger_key),
                     on_close: Some(close),
                 },
-                (self.width, SHEET_VIEWPORT_HEIGHT),
+                (viewport_width, viewport_height),
                 k,
                 layer,
             );
@@ -1738,6 +1805,8 @@ pub(crate) struct ArtifactsPathBar<'a, S: 'static> {
     access: Access<S>,
     key: String,
     width: f32,
+    viewport_width: f32,
+    viewport_height: f32,
     create_token: Option<TokenFn<S>>,
 }
 
@@ -1759,6 +1828,8 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
             access,
             key: "artifacts-path-bar".into(),
             width: 1024.0,
+            viewport_width: 1024.0,
+            viewport_height: DEFAULT_VIEWPORT_HEIGHT,
             create_token: None,
         }
     }
@@ -1770,6 +1841,16 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
 
     pub(crate) fn width(mut self, points: f32) -> Self {
         self.width = points;
+        self
+    }
+
+    pub(crate) fn viewport_width(mut self, points: f32) -> Self {
+        self.viewport_width = points;
+        self
+    }
+
+    pub(crate) fn viewport_height(mut self, points: f32) -> Self {
+        self.viewport_height = points;
         self
     }
 
@@ -1928,6 +2009,8 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 ArtifactsBranchSheet::new(self.state, self.data, labels, Rc::clone(&self.access))
                     .key(format!("{}-branch-sheet", self.key))
                     .width(width)
+                    .viewport_width(self.viewport_width)
+                    .viewport_height(self.viewport_height)
                     .build(k, layer),
             );
             if has_sidebar {
@@ -1942,7 +2025,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     move |s: &mut S| sheet_access(s),
                     move |s: &mut S| &mut tree_access(s).tree,
                 )
-                .viewport_height(SHEET_VIEWPORT_HEIGHT)
+                .viewport_height(self.viewport_height)
                 .build(k, layer)
                 .w_full();
                 group = group.child(el().absolute(48.0, 0.0).w((width - 80.0).max(0.0)).child(sheet));
@@ -1992,6 +2075,8 @@ struct ArtifactsRepoContent<'a, S: 'static> {
     access: Access<S>,
     key: String,
     width: f32,
+    viewport_width: f32,
+    viewport_height: f32,
     arrived: bool,
     create_token: Option<TokenFn<S>>,
     revoke_token: Option<RevokeTokenFn<S>>,
@@ -2013,7 +2098,7 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
             Tab::Tokens => {
                 let mut tokens = ArtifactsTokens::new(self.ui, self.state, self.data, self.options, labels)
                     .width(width)
-                    .viewport(width, SHEET_VIEWPORT_HEIGHT)
+                    .viewport(self.viewport_width, self.viewport_height)
                     .state_lens(lens);
                 if let Some(revoke) = self.revoke_token.clone() {
                     tokens = tokens.on_revoke(move |s, id, target| revoke(s, id, target));
@@ -2161,7 +2246,7 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
                         let view_lens = lens_of(&access);
                         let mut clone = ArtifactsCloneButton::new(self.ui, self.state, self.data, self.options, labels)
                             .width(width)
-                            .viewport(width, SHEET_VIEWPORT_HEIGHT)
+                            .viewport(self.viewport_width, self.viewport_height)
                             .size(Size::Base)
                             .variant(ButtonVariant::Primary)
                             .state_lens(view_lens);
