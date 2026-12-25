@@ -803,8 +803,8 @@ impl Orthographic {
             RotationMode::Lambda => lambda_rotate(lambda, phi, self.dl),
             RotationMode::PhiGamma => self.phi_gamma_forward(lambda, phi),
             RotationMode::Both => {
-                let p = self.phi_gamma_forward(lambda, phi);
-                lambda_rotate(p[0], p[1], self.dl)
+                let p = lambda_rotate(lambda, phi, self.dl);
+                self.phi_gamma_forward(p[0], p[1])
             }
         }
     }
@@ -815,8 +815,8 @@ impl Orthographic {
             RotationMode::Lambda => lambda_rotate(lambda, phi, -self.dl),
             RotationMode::PhiGamma => self.phi_gamma_invert(lambda, phi),
             RotationMode::Both => {
-                let p = lambda_rotate(lambda, phi, -self.dl);
-                self.phi_gamma_invert(p[0], p[1])
+                let p = self.phi_gamma_invert(lambda, phi);
+                lambda_rotate(p[0], p[1], -self.dl)
             }
         }
     }
