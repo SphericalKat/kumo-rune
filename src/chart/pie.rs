@@ -100,6 +100,7 @@ impl<'a> PieChart<'a> {
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
         let hover = mem.and_then(|m| m.hover);
+        let tip_hover = mem.and_then(|m| m.tip);
         let elapsed = match mem {
             Some(m) => match m.started {
                 Some(start) if m.duration > 0.0 => ((now - start) / m.duration).clamp(0.0, 1.0),
@@ -181,28 +182,19 @@ impl<'a> PieChart<'a> {
         let clipped = el().absolute(0.0, 0.0).w(width).h(self.height).clip_rounded(0.0).child(inner);
         root = root.child(clipped);
 
-        if self.show_tooltip {
-            if let Some(hover) = hover {
-                if let Some(index) = hovered {
-                    if let Some(tip) = chart.tooltip(
-                        index,
-                        hover,
-                        k,
-                        self.tooltip_formatter.as_deref(),
-                        &self.slices,
-                        self.height,
-                        width,
-                    ) {
-                        root = root.child(tooltip_shell(tip.0, tip.1, tip.2, tip.3, k));
-                    }
-                }
-            }
+        if self.show_tooltip
+            && let Some(hover) = tip_hover
+            && let ChartTarget::Slice(index) = hover.target
+            && let Some((x, y, border, content)) =
+                chart.tooltip(index, hover, k, self.tooltip_formatter.as_deref(), &self.slices, self.height, width)
+        {
+            root = root.child(tooltip_shell(x, y, border, content, k));
         }
 
         let geometry = Rc::new(chart.hit);
         let move_key = key.clone();
         let lens = Rc::clone(&ui.lens);
-        let pointer = PointerHandler::from_erased(move |mut s, p: rune::PointerEvent, _tx: &mut rune::Tx| {
+        let pointer = PointerHandler::from_erased(move |mut s, p: rune::PointerEvent, tx: &mut rune::Tx| {
             let target = geometry.hit(p.x, p.y).map(ChartTarget::Slice);
             let ui = lens(s.reborrow());
             let memory = ui.charts.entry(move_key.clone()).or_default();
@@ -210,16 +202,27 @@ impl<'a> PieChart<'a> {
             if memory.hover != next {
                 memory.hover = next;
             }
+            if let Some(next) = next {
+                memory.tip = Some(next);
+                memory.hide_at = 0.0;
+            } else if memory.tip.is_some() && memory.hide_at == 0.0 {
+                memory.hide_at = tx.clock() + 0.1;
+                tx.wake_at(memory.hide_at);
+            }
         });
         let leave_key = key.clone();
         let lens = Rc::clone(&ui.lens);
-        let leave = BoolHandler::from_erased(move |mut s, inside, _tx| {
+        let leave = BoolHandler::from_erased(move |mut s, inside, tx| {
             if inside {
                 return;
             }
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
                 memory.hover = None;
+                if memory.tip.is_some() && memory.hide_at == 0.0 {
+                    memory.hide_at = tx.clock() + 0.1;
+                    tx.wake_at(memory.hide_at);
+                }
             }
         });
         root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave)
@@ -233,7 +236,13 @@ impl<'a> PieChart<'a> {
         let r = h.min(w) * 0.5 * 0.5;
         let r0 = 0.0;
         let total: f64 = self.slices.iter().map(|s| s.value).sum();
-        let unit = if total != 0.0 { 2.0 * PI / total } else if !self.slices.is_empty() { 2.0 * PI / self.slices.len() as f64 } else { 0.0 };
+        let unit = if total != 0.0 {
+            2.0 * PI / total
+        } else if !self.slices.is_empty() {
+            2.0 * PI / self.slices.len() as f64
+        } else {
+            0.0
+        };
         let start0 = 1.5 * PI;
         let mut current = start0;
         let mut angles = Vec::with_capacity(self.slices.len());
@@ -250,19 +259,8 @@ impl<'a> PieChart<'a> {
             let (full_start, full_end) = angles[i];
             let start = base + (full_start - base) * progress;
             let end = base + (full_end - base) * progress;
-            let points = if end - start > 1e-6 {
-                sector_points(cx, cy, r, r0, start, end)
-            } else {
-                Vec::new()
-            };
-            slices.push(PieSliceGeometry {
-                points,
-                color: colors[i],
-                line: None,
-                label: None,
-                start: full_start,
-                end: full_end,
-            });
+            let points = if end - start > 1e-6 { sector_points(cx, cy, r, r0, start, end) } else { Vec::new() };
+            slices.push(PieSliceGeometry { points, color: colors[i], line: None, label: None });
         }
 
         let labels = self.label_layout(w, h, cx, cy, r, k, &angles, &self.slices);
@@ -321,27 +319,21 @@ impl<'a> PieChart<'a> {
                 anchor_y: text_y,
                 align_right,
                 width,
-                height: 12.0,
                 rect_x: text_x - if align_right { width } else { 0.0 },
                 rect_y: text_y - 6.0 - 1.0,
                 rect_w: width,
                 rect_h: 14.0,
                 line_points: Some([[x1, y1], [x2, y2], [x3, y3]]),
-                surface: [nx, ny],
                 unconstrained_width: width,
                 target_width: 0.0,
                 len,
                 len2,
-                bleed,
             });
         }
         // constrain text to the view
         for layout in &mut layouts {
-            let target = if layout.anchor_x < cx {
-                layout.anchor_x - bleed
-            } else {
-                view_width - layout.anchor_x - bleed
-            };
+            let target =
+                if layout.anchor_x < cx { layout.anchor_x - bleed } else { view_width - layout.anchor_x - bleed };
             layout.target_width = target;
             constrain(layout, target, false, style);
         }
@@ -385,12 +377,7 @@ impl<'a> PieChart<'a> {
                 let x3 = layout.anchor_x - sign * distance_to_line;
                 points[1] = [x2, layout.anchor_y];
                 points[2] = [x3, layout.anchor_y];
-                let _ = layout.surface;
-                let label_x = if layout.align_right {
-                    layout.anchor_x - layout.width
-                } else {
-                    layout.anchor_x
-                };
+                let label_x = if layout.align_right { layout.anchor_x - layout.width } else { layout.anchor_x };
                 results[layout.index] = SliceLabel {
                     label: Some(PieLabel {
                         words: layout.text.clone(),
@@ -408,11 +395,7 @@ impl<'a> PieChart<'a> {
 }
 
 fn cubic_in_out(t: f64) -> f64 {
-    if t < 0.5 {
-        4.0 * t * t * t
-    } else {
-        1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
-    }
+    if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
 }
 
 fn sector_points(cx: f64, cy: f64, r: f64, r0: f64, start: f64, end: f64) -> Vec<[f32; 2]> {
@@ -453,8 +436,6 @@ struct PieSliceGeometry {
     color: Color,
     line: Option<Vec<[f32; 2]>>,
     label: Option<PieLabel>,
-    start: f64,
-    end: f64,
 }
 
 struct PieChartGeometry {
@@ -497,13 +478,6 @@ impl HitPie {
         }
         None
     }
-}
-
-struct TipData {
-    x: f32,
-    y: f32,
-    border: Color,
-    content: El,
 }
 
 impl PieChartGeometry {
@@ -554,18 +528,15 @@ struct LabelLayout {
     anchor_y: f64,
     align_right: bool,
     width: f64,
-    height: f64,
     rect_x: f64,
     rect_y: f64,
     rect_w: f64,
     rect_h: f64,
     line_points: Option<[[f64; 2]; 3]>,
-    surface: [f64; 2],
     unconstrained_width: f64,
     target_width: f64,
     len: f64,
     len2: f64,
-    bleed: f64,
 }
 
 fn constrain(layout: &mut LabelLayout, available: f64, force: bool, style: TextStyle) {
@@ -596,7 +567,7 @@ fn truncate_text(text: &str, width: f64, style: TextStyle) -> String {
     let ellipsis_width = measure_text("...", style) as f64;
     let (ellipsis, ellipsis_width) = if ellipsis_width > container { ("", 0.0) } else { ("...", ellipsis_width) };
     let content = container - ellipsis_width;
-    let asc = measure_text("a", style) as f64;
+    let _asc = measure_text("a", style) as f64;
     let cn = measure_text("国", style) as f64;
     let mut line: Vec<char> = text.chars().collect();
     let mut mut_width = measure_text(text, style) as f64;
@@ -604,8 +575,9 @@ fn truncate_text(text: &str, width: f64, style: TextStyle) -> String {
         return text.to_owned();
     }
     let ellipsis = ellipsis.to_owned();
-    for j in 0..2 {
-        if mut_width <= content || j == 1 {
+    let mut j = 0;
+    loop {
+        if mut_width <= content || j >= 2 {
             let s: String = line.iter().collect();
             return format!("{s}{ellipsis}");
         }
@@ -614,7 +586,7 @@ fn truncate_text(text: &str, width: f64, style: TextStyle) -> String {
             let mut i = 0;
             while i < line.len() && w < content {
                 let code = line[i] as u32;
-                w += if code <= 127 { asc } else { cn };
+                w += if code <= 127 { measure_text(&line[i].to_string(), style) as f64 } else { cn };
                 i += 1;
             }
             i
@@ -626,9 +598,8 @@ fn truncate_text(text: &str, width: f64, style: TextStyle) -> String {
         line.truncate(sub_length);
         let s: String = line.iter().collect();
         mut_width = measure_text(&s, style) as f64;
+        j += 1;
     }
-    let s: String = line.iter().collect();
-    format!("{s}{ellipsis}")
 }
 
 fn shift_on_y(items: &mut [usize], layouts: &mut [LabelLayout], min_bound: f64, max_bound: f64) -> bool {

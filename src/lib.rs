@@ -29,11 +29,11 @@ mod ui;
 pub use base::Size;
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
-pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
 pub use chart::{
     ChartPalette, ChartTooltip, LinkColor, NodeLabelLayout, PieChart, PieSlice, PieTooltipParams, SankeyChart,
     SankeyLink, SankeyNode, SankeyTooltipParams, TooltipValue,
 };
+pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
 pub use clipboard::{ClipboardText, InlineCopyText};
 pub use date::DatePicker;
 pub use dialog::{Dialog, DialogSize, LayerDialog};

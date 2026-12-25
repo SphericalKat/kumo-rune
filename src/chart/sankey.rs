@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use rune::el::handlers::{BoolHandler, LayoutHandler};
 use rune::{
-    Color, Curve, Easing, El, Family, PointerHandler, Shape, Shadow, StateAccess, TextStyle, TxHandler, col, el, row,
+    Color, Curve, Easing, El, Family, PointerHandler, Shadow, Shape, StateAccess, TextStyle, TxHandler, col, el, row,
     text,
 };
 
@@ -270,6 +270,7 @@ impl<'a> SankeyChart<'a> {
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
         let hover = mem.and_then(|m| m.hover);
+        let tip_hover = mem.and_then(|m| m.tip);
         let progress = mem.map_or(1.0, |m| match m.started {
             Some(start) if m.duration > 0.0 => ((now - start) / m.duration).clamp(0.0, 1.0),
             Some(_) => 1.0,
@@ -352,34 +353,26 @@ impl<'a> SankeyChart<'a> {
         }
 
         let reveal_width = (chart.clip_w * progress).max(0.0) as f32;
-        let clipped = el().absolute(0.0, 0.0).w(width).h(self.height).clip_rounded(0.0).child(
-            el().absolute(chart.clip_x as f32, 0.0)
-                .w(reveal_width)
-                .h(self.height)
-                .clip_x()
-                .child(inner),
-        );
+        let clipped = el()
+            .absolute(0.0, 0.0)
+            .w(width)
+            .h(self.height)
+            .clip_rounded(0.0)
+            .child(el().absolute(chart.clip_x as f32, 0.0).w(reveal_width).h(self.height).clip_x().child(inner));
         root = root.child(clipped);
 
-        if self.show_tooltip {
-            if let Some(hover) = hover {
-                if let Some(tip) = chart.tooltip(
-                    hover,
-                    dark,
-                    k,
-                    self.tooltip_formatter.as_deref(),
-                    &self.format_value,
-                    &self.nodes,
-                ) {
-                    root = root.child(tooltip_shell(tip.x, tip.y, tip.border, tip.content, k));
-                }
-            }
+        if self.show_tooltip
+            && let Some(hover) = tip_hover
+            && let Some(tip) =
+                chart.tooltip(hover, dark, k, self.tooltip_formatter.as_deref(), &self.format_value, &self.nodes)
+        {
+            root = root.child(tooltip_shell(tip.x, tip.y, tip.border, tip.content, k));
         }
 
         let geometry = Rc::new(chart.hit);
         let move_key = key.clone();
         let lens = Rc::clone(&ui.lens);
-        let pointer = PointerHandler::from_erased(move |mut s, p: rune::PointerEvent, _tx: &mut rune::Tx| {
+        let pointer = PointerHandler::from_erased(move |mut s, p: rune::PointerEvent, tx: &mut rune::Tx| {
             let target = geometry.hit(p.x, p.y);
             let ui = lens(s.reborrow());
             let memory = ui.charts.entry(move_key.clone()).or_default();
@@ -387,16 +380,27 @@ impl<'a> SankeyChart<'a> {
             if memory.hover != next {
                 memory.hover = next;
             }
+            if let Some(next) = next {
+                memory.tip = Some(next);
+                memory.hide_at = 0.0;
+            } else if memory.tip.is_some() && memory.hide_at == 0.0 {
+                memory.hide_at = tx.clock() + 0.1;
+                tx.wake_at(memory.hide_at);
+            }
         });
         let leave_key = key.clone();
         let lens = Rc::clone(&ui.lens);
-        let leave = BoolHandler::from_erased(move |mut s, inside, _tx| {
+        let leave = BoolHandler::from_erased(move |mut s, inside, tx| {
             if inside {
                 return;
             }
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
                 memory.hover = None;
+                if memory.tip.is_some() && memory.hide_at == 0.0 {
+                    memory.hide_at = tx.clock() + 0.1;
+                    tx.wake_at(memory.hide_at);
+                }
             }
         });
         let press_key = key.clone();
@@ -509,8 +513,8 @@ impl<'a> SankeyChart<'a> {
             let label_x = x + w + 5.0;
             let center = y + h / 2.0;
             let mut node_labels = Vec::new();
-            if show_values && original.value.is_some() {
-                let value = (self.format_value)(original.value.unwrap());
+            if let Some(raw_value) = if show_values { original.value } else { None } {
+                let value = (self.format_value)(raw_value);
                 match self.node_label_layout {
                     NodeLabelLayout::Stacked => {
                         let value_w = measure_text(&value, arial(11.0, 400.0, 11.0)) as f64;
@@ -599,29 +603,13 @@ impl<'a> SankeyChart<'a> {
                 base * 0.1
             };
             let hit_points: Vec<[f32; 2]> = points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
-            edges.push(AbsEdge {
-                points,
-                color,
-                opacity,
-                source: edge.node1,
-                target: edge.node2,
-                value: edge.value,
-            });
+            edges.push(AbsEdge { points, color, opacity, source: edge.node1, target: edge.node2, value: edge.value });
             hit_edges.push(HitEdge { points: hit_points, index: ei });
         }
 
         let clip_x = min_x - 10.0;
         let clip_w = (max_x - min_x) + 20.0;
-        Chart {
-            clip_x,
-            clip_w,
-            nodes,
-            edges,
-            labels,
-            hit: Hit { nodes: hit_nodes, edges: hit_edges },
-            width,
-            height,
-        }
+        Chart { clip_x, clip_w, nodes, edges, labels, hit: Hit { nodes: hit_nodes, edges: hit_edges }, width, height }
     }
 }
 
@@ -684,11 +672,7 @@ struct HitEdge {
 impl Hit {
     fn hit(&self, x: f32, y: f32) -> Option<ChartTarget> {
         for node in &self.nodes {
-            if x as f64 >= node.x
-                && x as f64 <= node.x + node.w
-                && y as f64 >= node.y
-                && y as f64 <= node.y + node.h
-            {
+            if x as f64 >= node.x && x as f64 <= node.x + node.w && y as f64 >= node.y && y as f64 <= node.y + node.h {
                 return Some(ChartTarget::Node(node.index));
             }
         }
@@ -724,11 +708,7 @@ impl Chart {
                 let original = nodes.get(index)?.clone();
                 let color = self.nodes.get(index)?.color;
                 if let Some(format) = formatter {
-                    let tip = format(SankeyTooltipParams::Node {
-                        name: original.name.clone(),
-                        node: original,
-                        color,
-                    })?;
+                    let tip = format(SankeyTooltipParams::Node { name: original.name.clone(), node: original, color })?;
                     (color, tip.content, tip.width, tip.height)
                 } else {
                     let (content, w, h) = node_tooltip(&original.name, color, k);
@@ -777,11 +757,7 @@ pub(crate) fn measure_text(words: &str, style: TextStyle) -> f32 {
 
 /// The tooltip's foreground and background colours.
 pub(crate) fn tooltip_colors(k: &Theme) -> (Color, Color) {
-    if k.dark {
-        (Color::srgb(0xb3b4b7), Color::srgb(0x3a3e44))
-    } else {
-        (Color::srgb(0x6d6e73), Color::srgb(0xffffff))
-    }
+    if k.dark { (Color::srgb(0xb3b4b7), Color::srgb(0x3a3e44)) } else { (Color::srgb(0x6d6e73), Color::srgb(0xffffff)) }
 }
 
 /// The ECharts tooltip box around `content`.
@@ -789,7 +765,7 @@ pub(crate) fn tooltip_shell(x: f32, y: f32, border: Color, content: El, k: &Them
     let (_, bg) = tooltip_colors(k);
     let shadow = Shadow { x: 1.0, y: 2.0, blur: 10.0, spread: 0.0, color: Color::BLACK.alpha(0.2), inset: false };
     el().absolute(x, y)
-        .padding(10.0)
+        .padding(11.0)
         .border(1.0, border)
         .radius(4.0)
         .fill(bg)
@@ -937,14 +913,7 @@ fn sankey_layout(
             continue;
         }
         let index = edges.len();
-        edges.push(EdgeLayout {
-            node1: link.source,
-            node2: link.target,
-            sy: 0.0,
-            ty: 0.0,
-            dy: 0.0,
-            value: link.value,
-        });
+        edges.push(EdgeLayout { node1: link.source, node2: link.target, sy: 0.0, ty: 0.0, dy: 0.0, value: link.value });
         out_edges[link.source].push(index);
         in_edges[link.target].push(index);
     }
@@ -979,21 +948,21 @@ fn sankey_layout(
         x += 1;
         zero = std::mem::take(&mut next);
     }
-    let max_depth = x.saturating_sub(1).max(0);
-    for i in 0..n {
-        if out_edges[i].is_empty() {
+    let max_depth = x.saturating_sub(1);
+    for (i, outs) in out_edges.iter().enumerate() {
+        if outs.is_empty() {
             depths[i] = max_depth;
         }
     }
     let kx = if max_depth > 0 { (lw - node_width) / max_depth as f64 } else { 0.0 };
-    for i in 0..n {
-        layout_nodes[i].x = depths[i] as f64 * kx;
+    for (node, depth) in layout_nodes.iter_mut().zip(&depths) {
+        node.x = *depth as f64 * kx;
     }
 
     // Node depths: Gauss-Seidel relaxation.
     let mut buckets: Vec<(f64, Vec<usize>)> = Vec::new();
-    for i in 0..n {
-        let key = layout_nodes[i].x;
+    for (i, node) in layout_nodes.iter().enumerate() {
+        let key = node.x;
         if let Some(bucket) = buckets.iter_mut().find(|(k, _)| *k == key) {
             bucket.1.push(i);
         } else {
@@ -1033,17 +1002,17 @@ fn sankey_layout(
                 y0 = layout_nodes[node].y + layout_nodes[node].dy + node_gap;
             }
             let mut dy = y0 - node_gap - lh;
-            if dy > 0.0 {
-                if let Some(&last) = ns.last() {
-                    layout_nodes[last].y -= dy;
-                    y0 = layout_nodes[last].y;
-                    for &node in ns.iter().rev().skip(1) {
-                        dy = layout_nodes[node].y + layout_nodes[node].dy + node_gap - y0;
-                        if dy > 0.0 {
-                            layout_nodes[node].y -= dy;
-                        }
-                        y0 = layout_nodes[node].y;
+            if dy > 0.0
+                && let Some(&last) = ns.last()
+            {
+                layout_nodes[last].y -= dy;
+                y0 = layout_nodes[last].y;
+                for &node in ns.iter().rev().skip(1) {
+                    dy = layout_nodes[node].y + layout_nodes[node].dy + node_gap - y0;
+                    if dy > 0.0 {
+                        layout_nodes[node].y -= dy;
                     }
+                    y0 = layout_nodes[node].y;
                 }
             }
         }
@@ -1161,9 +1130,7 @@ fn point_in_polygon(point: [f32; 2], polygon: &[[f32; 2]]) -> bool {
     for i in 0..polygon.len() {
         let (xi, yi) = (polygon[i][0], polygon[i][1]);
         let (xj, yj) = (polygon[j][0], polygon[j][1]);
-        if ((yi > point[1]) != (yj > point[1]))
-            && (point[0] < (xj - xi) * (point[1] - yi) / (yj - yi) + xi)
-        {
+        if ((yi > point[1]) != (yj > point[1])) && (point[0] < (xj - xi) * (point[1] - yi) / (yj - yi) + xi) {
             inside = !inside;
         }
         j = i;

@@ -58,6 +58,8 @@ pub(crate) struct ChartMemory {
     pub duration: f64,
     pub until: f64,
     pub hover: Option<ChartHover>,
+    pub tip: Option<ChartHover>,
+    pub hide_at: f64,
 }
 
 /// Where a popup landed beside its trigger.
@@ -103,6 +105,7 @@ impl Ui {
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
         let mut active = false;
+        let mut wake_tip: Option<f64> = None;
         for chart in self.charts.values_mut() {
             if chart.until > clock {
                 active = true;
@@ -110,6 +113,18 @@ impl Ui {
                 chart.until = 0.0;
                 changed = true;
             }
+            if chart.hide_at > 0.0 {
+                if chart.hide_at <= clock {
+                    chart.hide_at = 0.0;
+                    chart.tip = None;
+                    changed = true;
+                } else {
+                    wake_tip = Some(wake_tip.map_or(chart.hide_at, |w: f64| w.min(chart.hide_at)));
+                }
+            }
+        }
+        if let Some(due) = wake_tip {
+            tx.wake_at(due);
         }
         if active {
             changed = true;

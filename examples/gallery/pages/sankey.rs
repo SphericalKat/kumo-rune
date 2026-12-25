@@ -76,6 +76,14 @@ fn measure(words: &str, style: TextStyle) -> f32 {
     rune::text::measure(words, &[], style, None).0
 }
 
+fn say(words: String, style: TextStyle, color: Color) -> El {
+    let (up, down) = (0.96875 * style.size, 0.2412 * style.size);
+    let line = style.line_px();
+    let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
+    let shift = browser - ((line - up - down) / 2.0 + up);
+    text(words).font(style).color(color).offset(0.0, shift)
+}
+
 fn chart_number(value: f64) -> String {
     let rounded = value.round();
     let negative = rounded < 0.0;
@@ -204,8 +212,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                             .child(text(formatted).font(strong).color(fg)),
                     );
                 }
-                let content = content.w(width as f32);
-                Some(ChartTooltip::new(content, width as f32 + 22.0, height as f32 + 22.0))
+                let content = content.w(width);
+                Some(ChartTooltip::new(content, width + 22.0, height + 22.0))
             }
             SankeyTooltipParams::Link { source, target, value, .. } => {
                 let formatted = chart_number(value);
@@ -278,13 +286,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     } else {
         "Click a node to filter".to_owned()
     };
-    let line_style = TextStyle { size: 14.0, line_height: 18.5625, ..kumo_rune::type_::BASE };
-    let mut head = row().items_center().gap(8.0).child(text(label).font(line_style).color(k.text_subtle));
+    let line_style = kumo_rune::type_::SM;
+    let mut head = row().items_center().gap(8.0).child(say(label, line_style, k.text_subtle));
     if has_selection {
         head = head.child(
-            text("Reset")
-                .font(line_style)
-                .color(k.brand)
+            say("Reset".to_owned(), line_style, Color::srgb(0xf6821f))
                 .on_press(|s: &mut crate::State| {
                     let page = state(s);
                     page.selected_source = None;
