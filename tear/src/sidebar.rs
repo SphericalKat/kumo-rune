@@ -326,6 +326,11 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             _ => {}
         }
     }
+    if matches!(act, Act::Key(k) if k == "Enter" || k == "Space") && app.had_focus("Lower") {
+        rule("lower-trigger-toggles-from-the-keyboard", s.lower == !was.lower, || {
+            format!("lower went {} to {}", was.lower, s.lower)
+        })?;
+    }
     if matches!(act, Act::Key(k) if k == "Enter" || k == "Space") && app.had_focus("Turning") {
         rule("turning-group-toggles-from-the-keyboard", s.turning == !was.turning, || {
             format!("turning went {} to {}", was.turning, s.turning)
@@ -491,7 +496,6 @@ pub fn model() -> Model<State> {
             "Projects",
             "Alpha",
             "Docs",
-            "Lower",
             "Phone",
             "Scroll top",
             "Scroll middle",
