@@ -3,6 +3,7 @@
 mod driver;
 mod dropdown;
 mod fields;
+mod layers;
 mod popups;
 mod select;
 mod sensitive;
@@ -21,6 +22,7 @@ fn main() -> std::io::Result<()> {
         Box::new(fields::typing_model()),
         Box::new(fields::picking_model()),
         Box::new(select::model()),
+        Box::new(layers::model()),
         Box::new(tooltip::model()),
     ])
 }
