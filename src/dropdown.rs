@@ -146,7 +146,10 @@ pub(crate) enum Entry {
     },
     Separator,
     RadioGroup(Vec<DropdownItem>),
-    Submenu { trigger: DropdownItem, content: Submenu },
+    Submenu {
+        trigger: DropdownItem,
+        content: Submenu,
+    },
 }
 
 /// The id of the first submenu that opens with the menu.

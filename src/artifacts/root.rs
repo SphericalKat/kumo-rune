@@ -397,7 +397,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             .read_only(true)
             .label(labels.copy_failed.clone())
             .on_edit(move |s: &mut S| &mut edit(s).copy_failed.edit)
-            .with(|e| e.autofocus())
+            .key(format!("{dialog_key}-copy-text"))
             .build(k);
         let mut dialog = crate::LayerDialog::new(
             self.ui,
@@ -408,6 +408,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         )
         .size(crate::LayerDialogSize::Sm)
         .close_label(labels.close.clone())
+        .initial_focus(format!("{dialog_key}-copy-text"))
         .on_close(move |s: &mut S| close(s).copy_failed.open = false);
         if let Some(owner) = &failure.owner {
             dialog = dialog.trigger_key(owner.clone());

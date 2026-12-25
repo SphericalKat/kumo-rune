@@ -394,6 +394,7 @@ pub struct LayerDialog<'a> {
     action: Option<LayerDialogAction>,
     viewport: Option<(f32, f32)>,
     trigger_key: Option<String>,
+    initial_focus: Option<String>,
     still: bool,
 }
 
@@ -417,6 +418,7 @@ impl<'a> LayerDialog<'a> {
             close_label: None,
             action: None,
             viewport: None,
+            initial_focus: None,
             trigger_key: None,
             still: false,
         }
@@ -469,6 +471,12 @@ impl<'a> LayerDialog<'a> {
     /// Text of the automatic dismiss button. "Close", or "Cancel" in an alert.
     pub fn dismiss_label(mut self, label: impl Into<String>) -> Self {
         self.dismiss_label = Some(label.into());
+        self
+    }
+
+    /// The key of the control that takes the focus when the dialog opens, instead of the dialog itself.
+    pub(crate) fn initial_focus(mut self, key: impl Into<String>) -> Self {
+        self.initial_focus = Some(key.into());
         self
     }
 
@@ -684,7 +692,7 @@ impl<'a> LayerDialog<'a> {
             .focusable(true)
             .tab_index(-1)
             .no_focus_ring()
-            .child(focus_first(headless::dialog_key(&self.key)));
+            .child(focus_first(self.initial_focus.clone().unwrap_or_else(|| headless::dialog_key(&self.key))));
         if desktop {
             card = ringed(card.radius(12.0), 1.0, k.line, SHADOW_DIALOG);
         } else {
@@ -869,7 +877,7 @@ fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut
     row().w_fit().child(ButtonGroup::new(a.menu_label).child(button).build(k)).child(trigger)
 }
 
-/// Gives the focus to the dialog `panel` when it opens, so that a screen reader reads its name and description.
+/// Gives the focus to `panel`, by default the dialog itself, when it opens, so that a screen reader reads its name and description.
 ///
 /// Rune focuses a control inside the dialog, and never the panel while it holds a text field. This element takes that
 /// focus and hands it on, so that no field gains and loses the focus.
