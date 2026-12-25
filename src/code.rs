@@ -170,16 +170,21 @@ impl<'a> Code<'a> {
         if !self.highlight_lines.is_empty() {
             let ink = if k.dark { Color::WHITE.alpha(0.08) } else { Color::BLACK.alpha(0.05) };
             let outset = if plain { 0.0 } else { 16.0 };
-            let mut fills = Vec::new();
+            // Neighbouring lines share one fill, because two fills leave a light line between them.
+            let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
             let mut offset = 0usize;
             for (index, line) in self.code.split('\n').enumerate() {
-                let number = index + 1;
-                if self.highlight_lines.contains(&number) {
-                    let end = offset + line.len();
-                    fills.push(LineFill::new(offset, end).bg(ink).radius(0.0).outset(outset, 0.0));
+                let end = offset + line.len();
+                if self.highlight_lines.contains(&(index + 1)) {
+                    match runs.last_mut() {
+                        Some(run) if run.end + 1 == offset => run.end = end,
+                        _ => runs.push(offset..end),
+                    }
                 }
-                offset += line.len() + 1;
+                offset = end + 1;
             }
+            let fills =
+                runs.into_iter().map(|run| LineFill::new(run.start, run.end).bg(ink).radius(0.0).outset(outset, 0.0));
             body = body.line_fills(fills);
         }
         let pad = if plain { 0.0 } else { 16.0 };
