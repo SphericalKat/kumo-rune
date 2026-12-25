@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{El, Icon, KeyEvent, Tx, TxHandler, col, el, row};
+use rune::{Current, El, Icon, KeyEvent, Tx, TxHandler, col, el, row};
 use rune_headless as headless;
 
 use super::labels::Labels;
@@ -19,7 +19,7 @@ use super::types::{
     ArtifactsData, ArtifactsOptions, CreateLocation, CreateMode, CreateRepoInput, Location, Repo, RepoLocation,
     Timestamp,
 };
-use super::util::{DESCRIPTION_MAX_LENGTH, NAME_MAX_LENGTH, https_remote, linked, valid_name};
+use super::util::{DESCRIPTION_MAX_LENGTH, NAME_MAX_LENGTH, https_remote, linked, same_place, valid_name};
 use crate::base::{Size, glyph, say};
 use crate::display::surface;
 use crate::type_::{BASE, SM, XS, weight};
@@ -252,7 +252,11 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         mode: Some(mode),
                         namespace: create_location.and_then(|location| location.namespace.clone()),
                     });
-                    header = header.child(linked(button, options, Some(&target)));
+                    let mut button = linked(button, options, Some(&target));
+                    if same_place(options, state.location.as_ref(), Some(&target)) {
+                        button = button.current(Current::Page);
+                    }
+                    header = header.child(button);
                 }
             }
             card = card.child(header);
@@ -368,7 +372,11 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         mode: Some(CreateMode::Import),
                         namespace: create_location.and_then(|location| location.namespace.clone()),
                     });
-                    actions = actions.child(linked(button, options, Some(&target)));
+                    let mut button = linked(button, options, Some(&target));
+                    if same_place(options, state.location.as_ref(), Some(&target)) {
+                        button = button.current(Current::Page);
+                    }
+                    actions = actions.child(button);
                 }
                 if can_create {
                     let acc = Rc::clone(&access);
@@ -384,7 +392,11 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         mode: Some(CreateMode::Empty),
                         namespace: create_location.and_then(|location| location.namespace.clone()),
                     });
-                    actions = actions.child(linked(button, options, Some(&target)));
+                    let mut button = linked(button, options, Some(&target));
+                    if same_place(options, state.location.as_ref(), Some(&target)) {
+                        button = button.current(Current::Page);
+                    }
+                    actions = actions.child(button);
                 }
                 empty_state = empty_state.contents(actions);
             }

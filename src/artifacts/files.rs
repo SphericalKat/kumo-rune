@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key, KeyEvent,
-    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
+    Anim, AnimExt, Color, Current, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key,
+    KeyEvent, LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -1976,7 +1976,10 @@ fn finder_row<S: 'static>(
         file: Some(path.to_owned()),
         ..RepoLocation::default()
     });
-    let row_button = linked(row_button, options, Some(&target));
+    let mut row_button = linked(row_button, options, Some(&target));
+    if location.file.as_deref() == Some(path) {
+        row_button = row_button.current(Current::Page);
+    }
     let mut item = row().w_full().min_w(0.0).items_center().gap(4.0).pr(8.0).hover_group().hover_fill(k.tint);
     let mut anchor = row().grow(1.0).min_w(0.0).shrink().items_center();
     if !last {

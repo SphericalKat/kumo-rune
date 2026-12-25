@@ -18,9 +18,7 @@ pub(crate) fn with_namespace(options: &ArtifactsOptions, namespace: Option<&str>
     }
 }
 
-/// The address of `target`, when the block's options give places addresses.
-pub(crate) fn href_for(options: &ArtifactsOptions, target: Option<&Location>) -> Option<String> {
-    let get_href = options.get_href.as_ref()?;
+fn normalized(options: &ArtifactsOptions, target: Option<&Location>) -> Option<Location> {
     let mut location = target.cloned();
     if let Some(location) = &mut location {
         let namespace = with_namespace(options, location.namespace());
@@ -29,7 +27,21 @@ pub(crate) fn href_for(options: &ArtifactsOptions, target: Option<&Location>) ->
             Location::Create(create) => create.namespace = namespace,
         }
     }
+    location
+}
+
+/// The address of `target`, when the block's options give places addresses.
+pub(crate) fn href_for(options: &ArtifactsOptions, target: Option<&Location>) -> Option<String> {
+    let get_href = options.get_href.as_ref()?;
+    let location = normalized(options, target);
     Some(get_href(location.as_ref()))
+}
+
+/// True when `target` is the place `current` shows.
+pub(crate) fn same_place(options: &ArtifactsOptions, current: Option<&Location>, target: Option<&Location>) -> bool {
+    let current = normalized(options, current);
+    let target = normalized(options, target);
+    format_location(current.as_ref()) == format_location(target.as_ref())
 }
 
 /// Puts the address of `target` on `el` as a link, keeping its own press handler and role.

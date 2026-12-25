@@ -1848,19 +1848,19 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                             .truncate(),
                     );
                 }
+                let is_current = Some(row_path_owned.as_str()) == current.as_deref();
                 let content = sheet_row(&theme).child(icon).child(label_col);
-                let content = if Some(row_path_owned.as_str()) == current.as_deref() {
-                    content.fill(theme.tint)
-                } else {
-                    content
-                };
+                let content = if is_current { content.fill(theme.tint) } else { content };
                 let name = if full_label { row_path_owned.clone() } else { base_name(row_path) };
-                let row = headless::Button::new(content)
+                let mut row = headless::Button::new(content)
                     .label(name)
                     .on_press(TxHandler::new(move |s: &mut S, tx| {
                         pressed(s, &row_path_owned, tx);
                     }))
                     .build();
+                if is_current {
+                    row = row.current(Current::Page);
+                }
                 let target = Location::Repo(RepoLocation {
                     namespace: row_namespace.clone(),
                     repo: row_repo.clone(),
