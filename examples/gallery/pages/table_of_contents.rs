@@ -123,6 +123,7 @@ fn helper_demo(page: &State, offset: f32, k: &Theme) -> El {
         .h(180.0)
         .radius(8.0)
         .border(1.0, k.hairline)
+        .clip_rounded(8.0)
         .scroll(ScrollSpec::default())
         .on_scroll_offset_state(move |s: &mut crate::State, _pos, tx| {
             let spy = if offset == 0.0 { &mut state(s).helper0 } else { &mut state(s).helper64 };
@@ -172,6 +173,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .radius(8.0)
         .border(1.0, k.hairline)
         .padding(17.0)
+        .clip_rounded(8.0)
         .scroll(ScrollSpec::default())
         .on_scroll_offset_state(|s: &mut crate::State, _pos, tx| {
             if !state(s).spy.scrolled(tx) {
