@@ -471,15 +471,20 @@ impl Button {
         if let Some((width, color)) = self.focus {
             e = e.children(keyboard_rings(ring_overlay(corners, width, color)));
         } else {
+            // Under the pointer Kumo's hover colour of the border wins over both focus colours.
+            let hovered = match self.variant {
+                _ if off || self.accent.is_some() => None,
+                ButtonVariant::SecondaryDestructive => Some(over(fade(k.danger, 0.3), k.canvas)),
+                ButtonVariant::Outline => Some(over(fade(k.focus, 0.25), k.canvas)),
+                _ => None,
+            };
+            let rest = |ring: El| if hovered.is_some() { ring.group_opacity(1.0, 0.0) } else { ring };
             if let Some(color) = pointer {
-                e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
+                e = e.child(rest(ring_overlay(corners, 1.0, color).focus_ring_always()));
             }
-            // Kumo's secondary destructive button takes its hover ring colour for its 2 px focus ring too.
-            if self.variant == ButtonVariant::SecondaryDestructive && !off {
-                e = e.child(focus_hover_ring(corners, fade(k.danger, 0.3)));
-                e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard)).map(|r| r.group_opacity(1.0, 0.0)));
-            } else {
-                e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard)));
+            e = e.children(keyboard_rings(rest(ring_overlay(corners, 2.0, keyboard))));
+            if let Some(color) = hovered {
+                e = e.children(keyboard_rings(ring_overlay(corners, 2.0, color).group_opacity(0.0, 1.0)));
             }
         }
 
@@ -557,17 +562,6 @@ fn hover_edge(rest: Color, hovered: Color, corners: [f32; 4]) -> El {
         .border(1.0, rest)
         .group_border(hovered)
         .inert()
-}
-
-/// A 2 px ring shown only while the keyboard focuses the control and the pointer hovers it.
-fn focus_hover_ring(corners: [f32; 4], color: Color) -> El {
-    el().pin(Some(-2.0), Some(-2.0), Some(-2.0), Some(-2.0))
-        .corners(corners.map(|r| if r > 0.0 { r + 2.0 } else { 0.0 }))
-        .border(2.0, Color::TRANSPARENT)
-        .focus_border(color)
-        .group_opacity(0.0, 1.0)
-        .inert()
-        .a11y_hidden()
 }
 
 enum GroupItem<'a> {
