@@ -6,7 +6,9 @@ use rune::{
 };
 use rune_headless::Lens;
 
-use crate::base::{EASE, FAST, On, POPUP, SHADOW_XS, fade, glyph, on, ringed, row_fill, say, still};
+use crate::base::{
+    EASE, FAST, On, POPUP, SHADOW_XS, browser_outline_for, fade, glyph, on, ringed, row_fill, say, still,
+};
 use crate::input::bare;
 use crate::loader::Loader;
 use crate::suggest::SuggestState;
@@ -780,7 +782,7 @@ impl<'a> CommandPalettePanel<'a> {
             }
         };
         let list = col()
-            .key(list_key)
+            .key(list_key.clone())
             .w_full()
             .shrink()
             .min_h(0.0)
@@ -791,8 +793,16 @@ impl<'a> CommandPalettePanel<'a> {
             .scroll(ScrollSpec::default())
             .scroll_margin(8.0)
             .child(list);
+        let list = ringed(list, 1.0, k.hairline, &[]).focusable(true).no_focus_ring();
         // The list lies over the footer, which would hide the lower side of its ring.
-        let list = ringed(list, 1.0, k.hairline, &[]).paint_order(1);
+        let list = col()
+            .key(format!("{list_key}-wrap"))
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .paint_order(1)
+            .child(list)
+            .child(browser_outline_for(&list_key, [0.0, 0.0, 8.0, 8.0], false, k));
 
         let footer = footer.map(|content| {
             row()

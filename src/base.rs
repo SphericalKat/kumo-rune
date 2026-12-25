@@ -91,6 +91,26 @@ pub(crate) fn browser_outline(e: El, radius: f32, always: bool, k: &Theme) -> El
     e.child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
+/// The two [`browser_outline`] layers, drawn over a sibling of the control keyed `key` so a
+/// scrolling box does not clip them.
+pub(crate) fn browser_outline_for(key: &str, corners: [f32; 4], always: bool, k: &Theme) -> El {
+    let (accent, halo) = if k.dark {
+        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
+    } else {
+        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
+    };
+    let layer = |width: f32, offset: f32, color: Color| {
+        let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring_for(
+            key.to_string(),
+            width,
+            offset,
+            color,
+        );
+        if always { e.focus_ring_always() } else { e }.motion(Spring::NONE).inert()
+    };
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
+}
+
 /// Remembers the screen's scale, and says whether it changed.
 pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
