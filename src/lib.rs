@@ -49,7 +49,7 @@ pub use clipboard::{ClipboardText, InlineCopyText};
 pub use code::{Code, CodeLang, CodeVariant, Token, highlight};
 pub use date::{CaptionLayout, DateMode, DatePicker, DatePickerState, NavLayout};
 pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
-pub use display::{Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, kbd, surface};
+pub use display::{Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, TableOfContentsActive, Text, TocGroup, kbd, surface};
 pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};

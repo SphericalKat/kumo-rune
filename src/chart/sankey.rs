@@ -12,6 +12,22 @@ use crate::chart::motion::{Channel, lift};
 use crate::ui::{ChartHover, ChartTarget};
 use crate::{Theme, Ui};
 
+/// Where an edge inset is measured: points, or a percentage of the chart's width.
+#[derive(Clone, Copy)]
+enum Inset {
+    Points(f32),
+    Percent(f32),
+}
+
+impl Inset {
+    fn resolve(self, width: f32) -> f64 {
+        match self {
+            Inset::Points(points) => points as f64,
+            Inset::Percent(percent) => (width * percent / 100.0) as f64,
+        }
+    }
+}
+
 /// How long the chart takes to draw itself from the left, in seconds.
 const ENTER_SECONDS: f64 = 1.0;
 
@@ -141,8 +157,8 @@ pub struct SankeyChart<'a> {
     format_value: Rc<dyn Fn(f64) -> String>,
     tooltip_formatter: Option<Formatter>,
     default_node_color: Option<Color>,
-    left: Option<f32>,
-    right: Option<f32>,
+    left: Option<Inset>,
+    right: Option<Inset>,
     link_color: LinkColor,
     link_opacity: f32,
     is_dark_mode: Option<bool>,
@@ -224,15 +240,27 @@ impl<'a> SankeyChart<'a> {
         self
     }
 
-    /// Left padding of the layout in points. The default is 5% of the width.
+    /// Left inset of the layout in points. The default is 5% of the width.
     pub fn left(mut self, points: f32) -> Self {
-        self.left = Some(points);
+        self.left = Some(Inset::Points(points));
         self
     }
 
-    /// Right padding of the layout in points. The default is 20% of the width.
+    /// Left inset of the layout as a percentage of the chart's width. The default is 5%.
+    pub fn left_percent(mut self, percent: f32) -> Self {
+        self.left = Some(Inset::Percent(percent));
+        self
+    }
+
+    /// Right inset of the layout in points. The default is 20% of the width.
     pub fn right(mut self, points: f32) -> Self {
-        self.right = Some(points);
+        self.right = Some(Inset::Points(points));
+        self
+    }
+
+    /// Right inset of the layout as a percentage of the chart's width. The default is 20%.
+    pub fn right_percent(mut self, percent: f32) -> Self {
+        self.right = Some(Inset::Percent(percent));
         self
     }
 
@@ -449,8 +477,8 @@ impl<'a> SankeyChart<'a> {
 
     fn compute(&self, width: f32, k: &Theme, hover: &Option<ChartHover>) -> Chart {
         let height = self.height;
-        let left = self.left.unwrap_or(width * 0.05) as f64;
-        let right = self.right.unwrap_or(width * 0.20) as f64;
+        let left = self.left.map_or(width as f64 * 0.05, |inset| inset.resolve(width));
+        let right = self.right.map_or(width as f64 * 0.20, |inset| inset.resolve(width));
         let layout = sankey_layout(
             &self.nodes,
             &self.links,
