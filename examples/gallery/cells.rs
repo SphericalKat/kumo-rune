@@ -42,7 +42,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Input",
             col()
-                .w(190.0)
+                .w(183.0)
                 .gap(12.0)
                 .child(
                     Input::new(&s.text)
@@ -86,7 +86,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     Input::new(&s.record)
                         .label("Search DNS records")
                         .placeholder("Search...")
-                        .width(190.0)
+                        .width(183.0)
                         .on_edit(|s: &mut State| &mut s.record),
                 )
                 .button(Button::icon_only(&icons::MAGNIFYING_GLASS, "Search"))
@@ -95,7 +95,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Autocomplete",
-            el().w(298.0).child(
+            el().w_full().child(
                 Autocomplete::new("fruit", "Fruits", &s.autocomplete, |s: &mut State| &mut s.autocomplete)
                     .placeholder("Search fruits…")
                     .options(["Apple", "Banana", "Cherry", "Grape", "Mango", "Orange"])
@@ -104,7 +104,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Combobox",
-            el().w(298.0).child(
+            el().w_full().child(
                 Combobox::new("issue", "Issue", &s.combobox, |s: &mut State| &mut s.combobox)
                     .placeholder("Select an issue...")
                     .option("bug", "bug")
@@ -276,7 +276,7 @@ fn navigation(s: &State, k: &'static Theme) -> Cells {
             "InputArea",
             InputArea::new(&s.area)
                 .placeholder("Enter your name")
-                .width(199.0)
+                .width(192.0)
                 .ui(&s.ui)
                 .on_edit(|s: &mut State| &mut s.area)
                 .build(k),
@@ -407,7 +407,7 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                 .on_reveal(|s: &mut State, on| s.revealed = on)
                 .on_edit(|s: &mut State| &mut s.secret)
                 .build(k)
-                .w(222.0),
+                .w(215.0),
         ),
     ]
 }
