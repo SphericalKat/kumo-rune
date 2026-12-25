@@ -509,6 +509,7 @@ pub fn model() -> Model<State> {
             "Expand sidebar",
             "Close navigation",
             "Projects",
+            "Turning",
             "Alpha",
             "Docs",
             "Phone",
