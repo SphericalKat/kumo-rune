@@ -332,7 +332,14 @@ fn tabs_scroll_size(viewport: f32, widths: &[f32]) -> f32 {
     (container * 0.8).floor().max(80.0)
 }
 
-fn tab_scroll_target(viewport: f32, widths: &[f32], offset: f32, i: usize, pad: f32, gap: f32) -> Option<f32> {
+pub(crate) fn tab_scroll_target(
+    viewport: f32,
+    widths: &[f32],
+    offset: f32,
+    i: usize,
+    pad: f32,
+    gap: f32,
+) -> Option<f32> {
     let tab_width = *widths.get(i)?;
     let before: f32 = widths[..i].iter().sum();
     let left = pad + before + gap * i as f32 - offset;
@@ -420,6 +427,7 @@ fn scroll_button(
         .items_center()
         .justify_center()
         .hover_group_pointer()
+        .hover_motion(color_motion, color_motion)
         .focus_ring_for(ckey, 2.0, 0.0, k.brand)
         .child(icon);
     let inner = if left { inner.ml(4.0) } else { inner.mr(4.0) };
@@ -460,10 +468,15 @@ impl PageState {
     }
 }
 
+/// Kumo's default page sizes.
+const DEFAULT_PAGE_SIZES: [usize; 4] = [25, 50, 100, 250];
+
 /// Screen reader names for the pagination controls.
 #[derive(Clone, Debug)]
 pub struct PaginationLabels {
     pub navigation: String,
+    /// The text before the page size selector. Empty shows none.
+    pub per_page: String,
     pub first_page: String,
     pub previous_page: String,
     pub next_page: String,
@@ -476,6 +489,7 @@ impl Default for PaginationLabels {
     fn default() -> Self {
         PaginationLabels {
             navigation: "Pagination".into(),
+            per_page: "Per page:".into(),
             first_page: "First page".into(),
             previous_page: "Previous page".into(),
             next_page: "Next page".into(),
@@ -521,8 +535,13 @@ impl Parts {
         self
     }
 
-    /// A "Per page:" label and a select of page sizes. `f` receives the chosen size.
-    pub fn page_size<S: 'static>(
+    /// A "Per page:" label and a select of the default page sizes, 25, 50, 100 and 250. `f` receives the chosen size.
+    pub fn page_size<S: 'static>(self, value: usize, f: impl Fn(&mut S, usize) + 'static) -> Self {
+        self.page_size_options(value, DEFAULT_PAGE_SIZES, f)
+    }
+
+    /// A "Per page:" label and a select of your page sizes. `f` receives the chosen size.
+    pub fn page_size_options<S: 'static>(
         mut self,
         value: usize,
         options: impl IntoIterator<Item = usize>,
@@ -629,8 +648,13 @@ impl<'a> Pagination<'a> {
         self
     }
 
-    /// A "Per page:" label and select, in a compound layout.
-    pub fn page_size<S: 'static>(
+    /// A "Per page:" label and select of the default page sizes, in a compound layout.
+    pub fn page_size<S: 'static>(self, value: usize, f: impl Fn(&mut S, usize) + 'static) -> Self {
+        self.page_size_options(value, DEFAULT_PAGE_SIZES, f)
+    }
+
+    /// A "Per page:" label and select of your page sizes, in a compound layout.
+    pub fn page_size_options<S: 'static>(
         mut self,
         value: usize,
         options: impl IntoIterator<Item = usize>,
@@ -864,7 +888,11 @@ fn page_size(
             change(size).call(s, tx);
         }
     }));
-    row().items_center().gap(8.0).child(say("Per page:", SM, k.text_subtle)).child(select.build(k, layer))
+    let mut line = row().items_center().gap(8.0);
+    if !ctx.labels.per_page.is_empty() {
+        line = line.child(say(ctx.labels.per_page.clone(), SM, k.text_subtle));
+    }
+    line.child(select.build(k, layer))
 }
 
 fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -1014,6 +1042,8 @@ pub struct Collapsible<'a> {
     content: El,
     trigger: Option<El>,
     toggle: Option<On<bool>>,
+    disabled: bool,
+    plain: bool,
 }
 
 impl<'a> Collapsible<'a> {
@@ -1025,13 +1055,35 @@ impl<'a> Collapsible<'a> {
         content: El,
         open: bool,
     ) -> Collapsible<'a> {
-        Collapsible { ui, key: key.into(), title: title.into(), open, content, trigger: None, toggle: None }
+        Collapsible {
+            ui,
+            key: key.into(),
+            title: title.into(),
+            open,
+            content,
+            trigger: None,
+            toggle: None,
+            disabled: false,
+            plain: false,
+        }
     }
 
-    /// Replaces the title and its caret with an element of your own. The content then opens at once and has no line
-    /// beside it.
+    /// Replaces the title and its caret with an element of your own. The default panel keeps its line and animation;
+    /// call [`Collapsible::plain_panel`] to draw the content as it is.
     pub fn trigger(mut self, trigger: El) -> Self {
         self.trigger = Some(trigger);
+        self
+    }
+
+    /// Stops the trigger from folding the content. The panel keeps its appearance.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Draws the content without the default panel's line, padding and animation.
+    pub fn plain_panel(mut self) -> Self {
+        self.plain = true;
         self
     }
 
@@ -1042,7 +1094,6 @@ impl<'a> Collapsible<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let curve = Curve::tween_proportional(FAST, EASE_OUT);
-        let custom = self.trigger.is_some();
         let trigger = self.trigger.unwrap_or_else(|| {
             let caret = glyph(&icons::CARET_DOWN_BOLD, 12.0, k.text_default)
                 .mx(2.0)
@@ -1066,11 +1117,14 @@ impl<'a> Collapsible<'a> {
                 .children(keyboard_rings(ring))
                 .no_focus_ring()
         });
-        let mut fold = headless::Disclosure::new(self.key.clone(), self.open).label(self.title).trigger(trigger);
+        let mut fold = headless::Disclosure::new(self.key.clone(), self.open)
+            .label(self.title)
+            .trigger(trigger)
+            .disabled(self.disabled);
         if let Some(toggle) = self.toggle {
             fold = fold.on_toggle_handler(toggle(!self.open));
         }
-        if custom {
+        if self.plain {
             let content = self.open.then_some(self.content);
             return col().w_full().items_start().child(fold.build()).children(content);
         }

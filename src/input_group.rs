@@ -228,8 +228,18 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// Draws the group.
+    /// Draws the group. Call `invalid(true)` for a red ring, and put the group in a `Field` with an error to show
+    /// a message under it, as Kumo does.
     pub fn build(self, k: &Theme) -> El {
+        self.build_control(k)
+    }
+
+    /// The group as a toolbar item: it has no border of its own.
+    pub(crate) fn in_toolbar(self, corners: [f32; 4], k: &Theme) -> El {
+        self.ringless().build_control(k).corners(corners).grow(1.0).min_w(0.0)
+    }
+
+    fn build_control(self, k: &Theme) -> El {
         let t = tokens(self.size);
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
         let has_start = !self.start.is_empty() || self.start_button.is_some();

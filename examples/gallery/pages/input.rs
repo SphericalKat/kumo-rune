@@ -24,6 +24,7 @@ pub struct State {
     error_no_label: [TextEdit; 2],
     types: [TextEdit; 4],
     pmi: [TextEdit; 2],
+    error_content: TextEdit,
 }
 
 impl Default for State {
@@ -44,6 +45,7 @@ impl Default for State {
             error_no_label: [TextEdit::new("not a host"), TextEdit::new("missing-slash")],
             types: Default::default(),
             pmi: Default::default(),
+            error_content: TextEdit::default(),
         }
     }
 }
@@ -86,6 +88,16 @@ fn note(text: &str, k: &Theme) -> El {
 
 fn error(text: &str, k: &Theme) -> El {
     rune::text(text).font(SM.lh(13.0 * 1.375)).color(k.text_danger).wrap()
+}
+
+/// An error message with one word in bold, as the Kumo page writes it.
+fn message(before: &str, strong: &str, after: &str, k: &Theme) -> El {
+    let full = format!("{before}{strong}{after}");
+    let start = before.len();
+    rich(full, vec![Span::new(start, start + strong.len()).weight(700.0)])
+        .font(SM.lh(13.0 * 1.375))
+        .color(k.text_danger)
+        .wrap()
 }
 
 fn rich_label(before: &str, strong: &str, after: &str, k: &Theme) -> El {
@@ -358,6 +370,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 None,
             )),
     ));
+
+    // 15 Error Content
+    let content = Input::new(&page.error_content)
+        .label("Email")
+        .placeholder("you@example.com")
+        .error(message("Please enter a valid ", "email", " address.", k))
+        .on_edit(|s| &mut state(s).error_content)
+        .build(k);
+    let content = field(Some(label(&s.ui, "input-label", "Email", false, None, k, layer)), content, None);
+    out.push(("Error Content", col().w(320.0).child(content)));
 
     out
 }

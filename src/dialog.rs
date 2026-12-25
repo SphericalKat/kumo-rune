@@ -7,8 +7,8 @@ use rune::{
 use rune_headless as headless;
 
 use crate::base::{
-    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, recolor, ringed, say,
-    say_pretty, still, watch_keys,
+    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, page_highlight, recolor,
+    ringed, say, say_pretty, selectable_texts, still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -220,7 +220,7 @@ impl<'a> Dialog<'a> {
             SHADOW_DIALOG,
         );
         let panel = match self.ui {
-            Some(ui) => ui.watch_dialog(&self.key, panel),
+            Some(ui) => ui.watch_dialog(&self.key, panel, 0.15, EASE),
             None => panel,
         };
         let curve = Curve::tween_proportional(0.15, EASE);
@@ -279,6 +279,7 @@ pub enum LayerDialogAlign {
 /// The one main action in a [`LayerDialog`].
 pub struct LayerDialogAction {
     label: String,
+    accessible_label: Option<String>,
     variant: ButtonVariant,
     loading: bool,
     disabled: bool,
@@ -293,6 +294,7 @@ impl LayerDialogAction {
     pub fn new(label: impl Into<String>) -> LayerDialogAction {
         LayerDialogAction {
             label: label.into(),
+            accessible_label: None,
             variant: ButtonVariant::Primary,
             loading: false,
             disabled: false,
@@ -302,6 +304,12 @@ impl LayerDialogAction {
             menu_open: false,
             menu_toggle: None,
         }
+    }
+
+    /// What assistive technology reads, when the visible label alone is not enough.
+    pub fn accessible_label(mut self, label: impl Into<String>) -> Self {
+        self.accessible_label = Some(label.into());
+        self
     }
 
     /// A red action for an irreversible outcome.
@@ -358,6 +366,7 @@ pub struct LayerDialog<'a> {
     action: Option<LayerDialogAction>,
     viewport: Option<(f32, f32)>,
     trigger_key: Option<String>,
+    still: bool,
 }
 
 impl<'a> LayerDialog<'a> {
@@ -381,6 +390,7 @@ impl<'a> LayerDialog<'a> {
             action: None,
             viewport: None,
             trigger_key: None,
+            still: false,
         }
     }
 
@@ -448,6 +458,12 @@ impl<'a> LayerDialog<'a> {
     /// The key of the control that opened this dialog.
     pub fn trigger_key(mut self, key: impl Into<String>) -> Self {
         self.trigger_key = Some(key.into());
+        self
+    }
+
+    /// Opens and closes without motion.
+    pub(crate) fn still(mut self) -> Self {
+        self.still = true;
         self
     }
 
@@ -576,7 +592,8 @@ impl<'a> LayerDialog<'a> {
             });
             body_view.on_pointer_move_local_handler(enter).on_hover_change_handler(leave)
         };
-        let mut primary = still(col())
+        let primary = still(col())
+            .selection_group(true)
             .w_full()
             .shrink()
             .min_h(0.0)
@@ -585,6 +602,8 @@ impl<'a> LayerDialog<'a> {
             .fill(k.base)
             .child(head)
             .child(body_view);
+        // The phone card takes a swipe, which would keep every text in it out of the selection.
+        let mut primary = selectable_texts(primary, page_highlight(k.dark));
         let mut dismiss = Button::new(dismiss_label).disabled(self.dismiss_disabled);
         if let Some(close) = &close {
             dismiss = dismiss.on_press(close.clone());
@@ -696,6 +715,8 @@ impl<'a> LayerDialog<'a> {
         let enter =
             if desktop { Curve::tween_proportional(0.2, DRAWER) } else { Curve::tween_proportional(0.45, DRAWER) };
         let exit = Curve::tween_proportional(if desktop { 0.2 } else { sheet.leaving.unwrap_or(0.4) }, DRAWER);
+        let instant = Anim::INSTANT;
+        let (enter, exit) = if self.still { (instant, instant) } else { (enter, exit) };
         let from = if desktop {
             Transition::offset(0.0, 8.0).combined(Transition::opacity())
         } else {
@@ -712,7 +733,7 @@ impl<'a> LayerDialog<'a> {
         let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
             lens(s.reborrow()).set_panel_rect(&key, rect);
         }));
-        let card = self.ui.watch_dialog(&self.key, card);
+        let card = self.ui.watch_dialog(&self.key, card, if desktop { 0.2 } else { 0.45 }, DRAWER);
         mount_with(
             dialog,
             card,
@@ -785,6 +806,9 @@ fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut
     let mut button = Button::new(a.label).variant(variant).loading(a.loading).disabled(a.disabled);
     if let Some(press) = a.press {
         button = button.on_press(press);
+    }
+    if let Some(label) = a.accessible_label {
+        button = button.with(move |e| e.label(label.clone()));
     }
     if a.menu.is_empty() {
         return button.build(k);
@@ -859,6 +883,9 @@ fn mount_with(
     let panel = watch_keys(panel);
     if let Some(close) = close {
         dialog = dialog.on_close_handler(close);
+    }
+    if let Some(owner) = &owner {
+        dialog = dialog.focus_return(owner.clone());
     }
     let start = layer.len();
     dialog.content(panel).scrim(scrim).layer_box(place).build(layer);
