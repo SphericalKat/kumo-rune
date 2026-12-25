@@ -487,6 +487,8 @@ struct RowCtx {
     highlight: HighlightCtx,
     /// The tooltips of the list, and the name of this file in them.
     tips: Option<(Tips, String)>,
+    /// The scrollable body that holds the gap buttons, focused without a ring before an expand.
+    expand_focus_key: String,
 }
 
 /// Renders one file's diff lines: split or unified rows, gap controls and word highlights.
@@ -617,11 +619,17 @@ impl<'a> ArtifactsDiffLines<'a> {
         } else {
             (None, None)
         };
+        let expand_focus_key = if input.mode == DiffMode::Split {
+            format!("diff-{}-old", input.path)
+        } else {
+            format!("diff-{}-all", input.path)
+        };
         let ctx = Rc::new(RefCell::new(RowCtx {
             digits,
             labels: labels.clone(),
             highlight: HighlightCtx { lang, highlighter: self.highlighter.clone(), old: sides.0, new: sides.1 },
             tips: self.tips.map(|tips| (tips, input.path.clone())),
+            expand_focus_key,
         }));
         let rows = Rc::new(rows);
         let virtual_rows = rows.len() > VIRTUALIZE_ROWS;
@@ -723,7 +731,7 @@ fn split_body(
         } else {
             ctx.borrow().labels.diff_new_side(&name)
         };
-        let view = el()
+        let mut view = el()
             .role("group")
             .label(label)
             .focusable(true)
@@ -731,6 +739,9 @@ fn split_body(
             .min_w(0.0)
             .scroll_x()
             .focus_ring(2.0, -2.0, k.brand);
+        if side == "old" {
+            view = view.key(ctx.borrow().expand_focus_key.clone());
+        }
         let view = view.child(inner);
         if side == "new" {
             // The focus ring lies inside this line.
@@ -793,7 +804,9 @@ fn unified_body(
         }
         inner
     };
-    el().role("group")
+    let key = ctx.borrow().expand_focus_key.clone();
+    el().key(key)
+        .role("group")
         .label(ctx.borrow().labels.changes_to(&name))
         .focusable(true)
         .tab_index(0)
@@ -824,11 +837,16 @@ fn gap_row(
         return bar.a11y_hidden();
     }
     let mut buttons = row().h_full().shrink().items_center().gap(2.0).px(4.0).w(width);
+    let expand_focus = ctx.expand_focus_key.clone();
     let button = |icon: &'static rune::Icon, label: &str, direction: ExpandDirection, ctx_gap: usize| {
         let handler = on_expand.as_ref().map(|f| f((ctx_gap, direction)));
         let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs);
         if let Some(handler) = handler {
-            b = b.on_press(handler);
+            let focus = expand_focus.clone();
+            b = b.on_press(TxHandler::from_erased(move |mut s, tx| {
+                tx.focus(focus.clone(), false);
+                handler.call(s.reborrow(), tx);
+            }));
         }
         let button = b.build(k);
         match &ctx.tips {
