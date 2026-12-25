@@ -230,6 +230,7 @@ struct PopupWire {
     choose: Choose,
     kind: Kind,
     name: String,
+    disabled: bool,
     empty: String,
     empty_content: Option<El>,
     popup_search: bool,
@@ -343,12 +344,15 @@ impl PopupWire {
 
     fn bind_input(&self, e: El, state: &SuggestState) -> El {
         let edit = Rc::clone(&self.state);
-        let e = e
+        let mut e = e
             .role("combobox")
             .label(self.name.clone())
             .has_popup(HasPopup::Listbox)
             .expanded(state.open)
             .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit));
+        if self.disabled {
+            e = e.aria_disabled(true);
+        }
         let shown = state.matches_items(&self.items, self.popup_search);
         let active = state.active.and_then(|at| shown.get(at).copied());
         let e = if state.open { e.controls(self.list_key()) } else { e };
@@ -359,7 +363,10 @@ impl PopupWire {
     }
 
     fn bind_trigger(&self, e: El, state: &SuggestState) -> El {
-        let e = e.role("combobox").label(self.name.clone()).has_popup(HasPopup::Listbox).expanded(state.open);
+        let mut e = e.role("combobox").label(self.name.clone()).has_popup(HasPopup::Listbox).expanded(state.open);
+        if self.disabled {
+            e = e.aria_disabled(true);
+        }
         let shown = state.matches_items(&self.items, self.popup_search);
         let active = state.active.and_then(|at| shown.get(at).copied());
         let e = if state.open { e.controls(self.list_key()) } else { e };
@@ -815,6 +822,7 @@ impl<'a> Autocomplete<'a> {
             choose,
             kind: Kind::Autocomplete,
             name: self.body.name.clone(),
+            disabled,
             empty: String::new(),
             empty_content: None,
             popup_search: false,
@@ -1283,6 +1291,7 @@ impl<'a> Combobox<'a> {
             choose,
             kind: Kind::Combobox,
             name: self.body.name.clone(),
+            disabled: self.body.disabled,
             empty: self.empty.clone(),
             empty_content: self.empty_content.clone(),
             popup_search: self.search_placeholder.is_some(),
@@ -1421,7 +1430,7 @@ impl<'a> Combobox<'a> {
             let clear_state = Rc::clone(&self.access);
             let clear = part("Clear selection", (&icons::X).into(), icon, clear_right, k.text_default);
             let clear = if disabled {
-                clear.layer_opacity(0.0)
+                clear.layer_opacity(0.0).aria_disabled(true)
             } else {
                 clear.on_press(TxHandler::from_erased(move |mut s, tx| {
                     let state = (clear_state)(s.reborrow());
@@ -1438,7 +1447,7 @@ impl<'a> Combobox<'a> {
         }
         let caret = part("Show options", (&icons::CARET_UP_DOWN).into(), icon, caret_right, k.text_subtle);
         let caret = if disabled {
-            caret
+            caret.aria_disabled(true)
         } else {
             let toggle = wire.clone();
             caret.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
@@ -1498,8 +1507,6 @@ impl<'a> Combobox<'a> {
         };
         let mut btn = still(row())
             .key(anchor)
-            .focusable(true)
-            .press_on_return()
             .items_center()
             .h(h)
             .pl(pad)
@@ -1536,6 +1543,7 @@ impl<'a> Combobox<'a> {
         if disabled {
             return btn.layer_opacity(0.5);
         }
+        btn = btn.focusable(true).press_on_return();
         let toggle = wire.clone();
         let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
@@ -1592,11 +1600,10 @@ impl<'a> Combobox<'a> {
         items: &[MenuItem],
         measure: &dyn Fn(El) -> El,
     ) -> El {
+        let disabled = self.body.disabled;
         let value = current_idx.map(|i| items[i].label.clone());
         let mut btn = still(row())
             .key(anchor)
-            .focusable(true)
-            .press_on_return()
             .items_center()
             .gap(4.0)
             .h(26.0)
@@ -1604,9 +1611,11 @@ impl<'a> Combobox<'a> {
             .pr(8.0)
             .radius(6.0)
             .fill(Color::TRANSPARENT)
-            .hover_fill(k.tint)
-            .cursor(Cursor::Pointer)
+            .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer })
             .unselectable();
+        if !disabled {
+            btn = btn.hover_fill(k.tint);
+        }
         if let Some(custom) = &self.trigger_content {
             btn = btn.child(custom.clone().a11y_hidden().shrink());
         } else {
@@ -1629,6 +1638,10 @@ impl<'a> Combobox<'a> {
             None => btn.w_fit(),
         };
         btn = wire.bind_trigger(btn, state);
+        if disabled {
+            return btn.layer_opacity(0.5);
+        }
+        btn = btn.focusable(true).press_on_return();
         let toggle = wire.clone();
         let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
@@ -1816,6 +1829,8 @@ impl<'a> Combobox<'a> {
                         f(s, &next);
                     }
                 }));
+            } else {
+                remove = remove.aria_disabled(true);
             }
             let body = match &self.chip_content {
                 Some(f) => f(&item.id, &item.label),
