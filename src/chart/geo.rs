@@ -11,6 +11,16 @@ pub type Ring = Vec<[f32; 2]>;
 pub type Polygon = Vec<Ring>;
 
 /// A collection of named regions, like a GeoJSON `FeatureCollection`.
+///
+/// The app parses the map once and keeps the result in an `Rc` to pass to each map.
+/// Each line of the compact format is a name, a tab, then polygons of `lon,lat` points.
+/// Rings in a polygon are separated by `|` and polygons by `;`.
+///
+/// ```
+/// # use kumo_rune::MapGeoJson;
+/// let world = MapGeoJson::parse_compact("Square\t0,0 1,0 1,1 0,1\n");
+/// # let _ = world.features;
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct MapGeoJson {
     /// The features entries in order.
@@ -18,6 +28,18 @@ pub struct MapGeoJson {
 }
 
 /// One named region: a name, its properties and its polygons.
+///
+/// A feature is plain data; the app keeps nothing extra for it between frames.
+///
+/// ```
+/// # use kumo_rune::MapFeature;
+/// let square = MapFeature {
+///     name: "Square".into(),
+///     properties: vec![("name".into(), "Square".into())],
+///     polygons: vec![vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]]],
+/// };
+/// # let _ = square;
+/// ```
 #[derive(Clone, Debug)]
 pub struct MapFeature {
     /// The name text.
@@ -84,6 +106,15 @@ impl MapFeature {
 ///
 /// The default is a latitude-clamped Mercator, matching d3-geo's `geoMercator()` as Kumo uses
 /// it. Supply your own with [`MapProjection::custom`].
+///
+/// A projection is fixed; the app can build it once and keep it between frames.
+///
+/// ```
+/// # use kumo_rune::MapProjection;
+/// let projection = MapProjection::mercator();
+/// let point = projection.project([-122.42, 37.77]);
+/// # let _ = point;
+/// ```
 #[derive(Clone)]
 pub struct MapProjection {
     project: Rc<dyn Fn([f64; 2]) -> [f64; 2]>,
