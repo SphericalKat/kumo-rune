@@ -5,9 +5,9 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use rune::{
-    Anim, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, GrowthSpec, IconSource, IntoPressHandler, Key,
-    KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, Span, Spring, StateAccess, StateRef, TextDecoration, TextEdit,
-    TextStyle, Transition, Tx, TxHandler, col, el, row,
+    Anim, AnyPressHandler, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, GrowthSpec, IconSource,
+    IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, PointerButton, Span, Spring,
+    StateAccess, StateRef, TextDecoration, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
@@ -1935,6 +1935,28 @@ pub(super) fn closes_popup(close: TxHandler) -> TxHandler {
         }
         close.call(s, tx);
     })
+}
+
+/// Closes a popup on a primary press outside its panel and its trigger, as `src/popup.rs` does.
+///
+/// Unlike a headless popover's outside-press scrim, it lets the press reach the control under it.
+pub(super) fn closes_on_outside_press(surface: El, popup_key: String, trigger_key: String, close: TxHandler) -> El {
+    surface.on_any_press_handler(AnyPressHandler::from_erased(move |_s, button, p, tx| {
+        if button != PointerButton::Primary {
+            return;
+        }
+        let at = [p.window_x, p.window_y];
+        let (popup_key, trigger_key, close) = (popup_key.clone(), trigger_key.clone(), close.clone());
+        tx.read_elements_erased(move |s, elements, tx| {
+            let inside = |r: [f32; 4]| at[0] >= r[0] && at[0] <= r[0] + r[2] && at[1] >= r[1] && at[1] <= r[1] + r[3];
+            let in_popup =
+                elements.iter().any(|e| e.path.split('/').any(|seg| seg.starts_with(&popup_key)) && inside(e.rect));
+            let on_trigger = elements.iter().any(|e| e.key.as_deref() == Some(trigger_key.as_str()) && inside(e.rect));
+            if !in_popup && !on_trigger {
+                close.call(s, tx);
+            }
+        });
+    }))
 }
 
 /// The key of a file search result, shared by the list and the search field's arrow keys.

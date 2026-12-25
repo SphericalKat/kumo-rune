@@ -26,7 +26,8 @@ use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_l
 use super::root::{Access, ArtifactsRepoParts, FileActionFn};
 use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
-    closed_dialog, closes_popup, on_row_key, popup_below, sheet_body_classes, sheet_row_classes, tipped,
+    closed_dialog, closes_on_outside_press, closes_popup, on_row_key, popup_below, sheet_body_classes,
+    sheet_row_classes, tipped,
 };
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
@@ -1313,10 +1314,11 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
 
         let mut pop = headless::Popover::new(format!("{key}-popup"))
             .open(open)
+            .modal(false)
             .label(name)
             .trigger(trigger)
             .floating(FloatingPlacement::new(Placement::BottomStart).gap(4.0).fit(false))
-            .on_close_handler(closes_popup(close.clone()));
+            .dismiss(headless::Dismiss::escape_only_handler(closes_popup(close.clone())));
         if open {
             let flat: Rc<Vec<(String, String, bool)>> = Rc::new(
                 model
@@ -1504,7 +1506,13 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             }
             popup = popup.child(list);
             let surface = ringed(popup, 1.0, k.line, SHADOW_LG).focus_group();
-            pop = pop.content(surface.transition(Transition::none()));
+            let surface = closes_on_outside_press(
+                surface.transition(Transition::none()),
+                format!("{key}-popup"),
+                format!("{key}-trigger"),
+                close.clone(),
+            );
+            pop = pop.content(surface);
         }
         let popup_el = pop.build(layer);
         if self.compact {
