@@ -1,7 +1,10 @@
 //! Preview matching, size limits and the built-in previews.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use rune::text::advance;
@@ -12,7 +15,7 @@ use rune::{
 
 use super::code::Highlighter;
 use super::diff::{format_unified_patch, parse_unified_patch};
-use super::diff_view::{ArtifactsDiffList, DiffViewState};
+use super::diff_view::{ArtifactsDiffList, DiffViewState, initially_expanded};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::markdown::{ArtifactsMarkdown, aligned_shift, say_aligned};
@@ -20,6 +23,9 @@ use super::shared::{ArtifactsEmpty, ArtifactsLoading, footer_classes};
 use super::types::{DiffFile, DiffFileKind, DiffMode, FileData};
 use super::util::{base_name, format_bytes};
 
+use rune_headless::Lens;
+
+use crate::base::On;
 use crate::type_::{BASE, XS, weight};
 use crate::{Button, Size, Theme, Ui};
 
@@ -98,6 +104,10 @@ pub struct PreviewInput<'a> {
     pub highlighter: Option<&'a Highlighter>,
     pub ui: Option<&'a Ui>,
     pub open: Option<&'a TxHandler>,
+    /// The width the preview has.
+    pub width: f32,
+    /// Where menus and dialogs of the preview go.
+    pub layer: &'a RefCell<Vec<El>>,
 }
 
 /// Renders one preview, or returns an error the slot shows with a code button.
@@ -469,21 +479,74 @@ fn render_csv(input: &PreviewInput) -> Result<El, PreviewError> {
     Ok(delimited_table(input))
 }
 
+/// What a patch preview remembers: its layout, its open files and the diff list's own state.
 #[derive(Default)]
-struct PatchState {
+pub(crate) struct PatchMemory {
     diff: DiffViewState,
+    mode: Option<DiffMode>,
+    expanded: Option<HashSet<String>>,
 }
 
 fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
     let files = patch_files(input.text);
-    let mut layer = Vec::new();
-    let state = PatchState::default();
-    let mut list =
-        ArtifactsDiffList::new(&files, DiffMode::Split, input.labels, &state.diff, |s: &mut PatchState| &mut s.diff);
-    if let Some(highlighter) = input.highlighter {
-        list = list.highlighter(Some(highlighter.clone()));
-    }
-    Ok(list.build(input.theme, &mut layer))
+    let k = input.theme;
+    let Some(ui) = input.ui else {
+        let state = DiffViewState::default();
+        let list = ArtifactsDiffList::new(&files, DiffMode::Split, input.labels, &state, |s: &mut DiffViewState| s)
+            .hide_toolbar(true)
+            .highlighter(input.highlighter.cloned())
+            .width(input.width);
+        return Ok(list.build(k, &mut input.layer.borrow_mut()).inert());
+    };
+    let mut hasher = DefaultHasher::new();
+    input.text.hash(&mut hasher);
+    let key = format!("{}:{:x}", input.path, hasher.finish());
+    let empty = PatchMemory::default();
+    let memory = ui.preview_patch(&key).unwrap_or(&empty);
+    let expanded = memory.expanded.clone().unwrap_or_else(|| initially_expanded(&files));
+    let patch: Lens<PatchMemory> = {
+        let lens = Rc::clone(&ui.lens);
+        Rc::new(move |s| lens(s).preview_patch_mut(&key))
+    };
+    let diff: Lens<DiffViewState> = {
+        let patch = Rc::clone(&patch);
+        Rc::new(move |s| &mut patch(s).diff)
+    };
+    let set_expanded = |next: HashSet<String>| {
+        let patch = Rc::clone(&patch);
+        TxHandler::from_erased(move |s, _tx| patch(s).expanded = Some(next.clone()))
+    };
+    let all: HashSet<String> = files.iter().map(|file| file.path.clone()).collect();
+    let (open_all, close_all) = (set_expanded(all), set_expanded(HashSet::new()));
+    let on_mode: On<DiffMode> = {
+        let patch = Rc::clone(&patch);
+        Rc::new(move |mode| {
+            let patch = Rc::clone(&patch);
+            TxHandler::from_erased(move |s, _tx| patch(s).mode = Some(mode))
+        })
+    };
+    let on_toggle: On<String> = {
+        let patch = Rc::clone(&patch);
+        let shown = expanded.clone();
+        Rc::new(move |path: String| {
+            let patch = Rc::clone(&patch);
+            let mut next = shown.clone();
+            if !next.remove(&path) {
+                next.insert(path);
+            }
+            TxHandler::from_erased(move |s, _tx| patch(s).expanded = Some(next.clone()))
+        })
+    };
+    let mode = memory.mode.unwrap_or(DiffMode::Split);
+    let list = ArtifactsDiffList::from_lens(&files, mode, input.labels, &memory.diff, diff)
+        .expanded(Some(&expanded))
+        .on_mode_change(Some(on_mode))
+        .on_toggle(Some(on_toggle))
+        .on_expand_all(Some(Rc::new(move |()| open_all.clone())))
+        .on_collapse_all(Some(Rc::new(move |()| close_all.clone())))
+        .highlighter(input.highlighter.cloned())
+        .width(input.width);
+    Ok(list.build(k, &mut input.layer.borrow_mut()))
 }
 
 fn render_json(input: &PreviewInput) -> Result<El, PreviewError> {
@@ -1256,6 +1319,7 @@ pub struct PreviewSlot<'a> {
     loading: bool,
     ui: Option<&'a Ui>,
     open: Option<TxHandler>,
+    width: f32,
 }
 
 impl<'a> PreviewSlot<'a> {
@@ -1273,7 +1337,14 @@ impl<'a> PreviewSlot<'a> {
             loading: false,
             ui: None,
             open: None,
+            width: 1024.0,
         }
+    }
+
+    /// The width the preview has. Default 1024.
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
     }
 
     pub fn size(mut self, size: u64) -> Self {
@@ -1306,8 +1377,8 @@ impl<'a> PreviewSlot<'a> {
         self
     }
 
-    pub fn highlighter(mut self, highlighter: Highlighter) -> Self {
-        self.highlighter = Some(highlighter);
+    pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
+        self.highlighter = highlighter;
         self
     }
 
@@ -1334,7 +1405,7 @@ impl<'a> PreviewSlot<'a> {
         self
     }
 
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let PreviewSlot {
             preview,
             file,
@@ -1348,6 +1419,7 @@ impl<'a> PreviewSlot<'a> {
             loading,
             ui,
             open,
+            width,
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
         let consent_key =
@@ -1373,6 +1445,7 @@ impl<'a> PreviewSlot<'a> {
         let Some(preview) = preview else {
             return fallback.unwrap_or_else(col);
         };
+        let menus = RefCell::new(Vec::new());
         let input = PreviewInput {
             path: &file.path,
             text: &file.file.contents,
@@ -1385,8 +1458,12 @@ impl<'a> PreviewSlot<'a> {
             highlighter: highlighter.as_ref(),
             ui,
             open: open.as_ref(),
+            width,
+            layer: &menus,
         };
-        match (preview.render)(&input) {
+        let drawn = (preview.render)(&input);
+        layer.append(&mut menus.borrow_mut());
+        match drawn {
             Ok(el) => el,
             Err(_) => {
                 let mut empty = ArtifactsEmpty::new(labels.preview_failed.clone())

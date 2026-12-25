@@ -3,6 +3,9 @@
 //! The app loads the data and passes it in. These types name every field the
 //! block reads, so the parts never work with untyped maps.
 
+use super::code::Highlighter;
+use super::commits::AvatarPhotos;
+use super::previews::ArtifactsPreview;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -965,8 +968,8 @@ pub struct ArtifactsData {
     pub authors: AuthorDirectory,
 }
 
-/// What the root enables and which namespaces it covers.
-#[derive(Clone, Debug)]
+/// What the root enables, which namespaces it covers and what the app draws itself.
+#[derive(Clone)]
 pub struct ArtifactsOptions {
     /// The namespaces the viewer may read. Empty uses the server default.
     pub namespaces: Vec<String>,
@@ -990,6 +993,12 @@ pub struct ArtifactsOptions {
     pub can_fork: bool,
     /// Whether the app can delete repositories.
     pub can_delete: bool,
+    /// The file previews. Default [`previews`](super::previews).
+    pub previews: Vec<ArtifactsPreview>,
+    /// Colours code in files and diffs. Without one, code is plain.
+    pub highlighter: Option<Highlighter>,
+    /// The photo for an author's `avatar_url`. Without one, authors show their initials.
+    pub photos: Option<AvatarPhotos>,
 }
 
 impl Default for ArtifactsOptions {
@@ -1007,6 +1016,9 @@ impl Default for ArtifactsOptions {
             can_import: false,
             can_fork: false,
             can_delete: false,
+            previews: super::previews::previews(),
+            highlighter: None,
+            photos: None,
         }
     }
 }

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use rune::{BoolHandler, Image, ImageCache, ScrollGlide, Spring, StateAccess, Tx};
 use rune_headless::Lens;
 
+use crate::artifacts::PatchMemory;
 use crate::popup::PopupState;
 use crate::toast::{self, ClipboardToast, Toast};
 
@@ -64,6 +65,8 @@ pub struct Ui {
     preview_json: HashMap<String, bool>,
     /// The width each Markdown table was given, by key.
     preview_tables: HashMap<String, f32>,
+    /// Layout and open files of patch previews, keyed by file path.
+    preview_patches: HashMap<String, PatchMemory>,
 }
 
 /// Pictures decoded for previews, owned by the window's [`Ui`].
@@ -347,6 +350,7 @@ impl Ui {
             preview_shown: HashSet::new(),
             preview_json: HashMap::new(),
             preview_tables: HashMap::new(),
+            preview_patches: HashMap::new(),
         }
     }
 
@@ -737,6 +741,14 @@ impl Ui {
 
     pub(crate) fn set_json_open(&mut self, key: &str, open: bool) {
         self.preview_json.insert(key.to_owned(), open);
+    }
+
+    pub(crate) fn preview_patch(&self, key: &str) -> Option<&PatchMemory> {
+        self.preview_patches.get(key)
+    }
+
+    pub(crate) fn preview_patch_mut(&mut self, key: &str) -> &mut PatchMemory {
+        self.preview_patches.entry(key.to_owned()).or_default()
     }
 
     pub(crate) fn preview_table_width(&self, key: &str) -> Option<f32> {

@@ -10,14 +10,15 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use super::code::{CodeView, MAX_LINES};
+use super::code::{MAX_LINES, artifacts_code};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::markdown::ArtifactsMarkdown;
 use super::previews::{
     ArtifactsPreview, MAX_PREVIEW_BYTES, PreviewSlot, file_byte_size, find_preview_for_file, find_preview_for_path,
-    preview_byte_limit, previews,
+    preview_byte_limit,
 };
+use super::root::FileActionFn;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsFileListRetry, ArtifactsMatches,
     ArtifactsSkeleton, ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus,
@@ -41,7 +42,7 @@ use crate::type_::{BASE, LG, SM, XS, weight};
 use crate::{Badge, BadgeVariant, Button, ButtonVariant, Theme, Ui, icons};
 
 type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
-type FileActionFn<S> = Rc<dyn Fn(&mut S, &FileData)>;
+
 type RevealFn<S> = Rc<dyn Fn(&mut S, &str)>;
 
 const DOTS_THREE_BOLD: Icon = Icon::svg(
@@ -127,7 +128,13 @@ pub fn displayed_file_path(state: &ArtifactsState, data: &ArtifactsData) -> Opti
 }
 
 /// Matches previews, size limits and the visible view for `path`.
-pub fn file_view(state: &ArtifactsState, data: &ArtifactsData, path: Option<&str>, labels: &Labels) -> FileView {
+pub fn file_view(
+    state: &ArtifactsState,
+    data: &ArtifactsData,
+    options: &ArtifactsOptions,
+    path: Option<&str>,
+    labels: &Labels,
+) -> FileView {
     let loaded = data.file.data.as_ref();
     let file = match (path, loaded) {
         (Some(path), Some(loaded)) => {
@@ -142,9 +149,8 @@ pub fn file_view(state: &ArtifactsState, data: &ArtifactsData, path: Option<&str
     let size = loaded.map(file_byte_size).unwrap_or(0);
     let kind = file.as_ref().map(|file| if file.is_binary { FileKind::Binary } else { FileKind::Text });
     let large_text = kind == Some(FileKind::Text) && size > MAX_PREVIEW_BYTES;
-    let all = previews();
     let preview = file.as_ref().and_then(|file| {
-        let found = find_preview_for_file(&all, file).cloned()?;
+        let found = find_preview_for_file(&options.previews, file).cloned()?;
         if large_text && size > preview_byte_limit(Some(&found)) { None } else { Some(found) }
     });
     let resolved = state.repo_location().map(resolve_location);
@@ -232,7 +238,6 @@ struct Ctx<'a, S: 'static> {
     arrived: bool,
     on_download: Option<FileActionFn<S>>,
     on_view_raw: Option<FileActionFn<S>>,
-    code_view: CodeView,
 }
 
 impl<'a, S: 'static> Ctx<'a, S> {
@@ -256,7 +261,6 @@ impl<'a, S: 'static> Ctx<'a, S> {
             arrived: false,
             on_download: None,
             on_view_raw: None,
-            code_view: CodeView::new(),
         }
     }
 
@@ -361,24 +365,18 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
     }
 
     /// Saves a file when Download is pressed. Download is hidden without it.
-    pub fn on_download(mut self, handler: impl Fn(&mut S, &FileData) + 'static) -> Self {
-        self.ctx.on_download = Some(Rc::new(handler));
+    pub fn on_download(mut self, handler: Option<FileActionFn<S>>) -> Self {
+        self.ctx.on_download = handler;
         self
     }
 
     /// Opens the raw file when View raw is pressed. View raw is hidden without it.
-    pub fn on_view_raw(mut self, handler: impl Fn(&mut S, &FileData) + 'static) -> Self {
-        self.ctx.on_view_raw = Some(Rc::new(handler));
+    pub fn on_view_raw(mut self, handler: Option<FileActionFn<S>>) -> Self {
+        self.ctx.on_view_raw = handler;
         self
     }
 
-    /// Uses `code_view` to draw the README's code.
-    pub fn code_view(mut self, code_view: CodeView) -> Self {
-        self.ctx.code_view = code_view;
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let ctx = self.ctx;
         let Some(location) = ctx.state.repo_location().map(resolve_location) else {
             return el();
@@ -464,7 +462,7 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
                         .build(k);
                     body = body.child(rows);
                 }
-                if let Some(section) = readme_section(&ctx, &location, &repo_state, k) {
+                if let Some(section) = readme_section(&ctx, &location, &repo_state, k, layer) {
                     body = body.child(section);
                 }
                 body
@@ -546,24 +544,18 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
     }
 
     /// Saves a file when Download is pressed. Download is hidden without it.
-    pub fn on_download(mut self, handler: impl Fn(&mut S, &FileData) + 'static) -> Self {
-        self.ctx.on_download = Some(Rc::new(handler));
+    pub fn on_download(mut self, handler: Option<FileActionFn<S>>) -> Self {
+        self.ctx.on_download = handler;
         self
     }
 
     /// Opens the raw file when View raw is pressed. View raw is hidden without it.
-    pub fn on_view_raw(mut self, handler: impl Fn(&mut S, &FileData) + 'static) -> Self {
-        self.ctx.on_view_raw = Some(Rc::new(handler));
+    pub fn on_view_raw(mut self, handler: Option<FileActionFn<S>>) -> Self {
+        self.ctx.on_view_raw = handler;
         self
     }
 
-    /// Uses `code_view` to draw code.
-    pub fn code_view(mut self, code_view: CodeView) -> Self {
-        self.ctx.code_view = code_view;
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let ctx = self.ctx;
         let Some(location) = ctx.state.repo_location().map(resolve_location) else {
             return el();
@@ -588,7 +580,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
             return el();
         };
         let name = base_name(&path);
-        let view_state = file_view(ctx.state, ctx.data, Some(&path), ctx.labels);
+        let view_state = file_view(ctx.state, ctx.data, ctx.options, Some(&path), ctx.labels);
         let resource = &ctx.data.file;
         let status = status_of(Some(resource), |_| false);
         let data = view_state.data.clone();
@@ -676,7 +668,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             Button::icon_only(&icons::DOWNLOAD_SIMPLE, ctx.labels.download.clone())
                                 .variant(ButtonVariant::Ghost)
                                 .size(Size::Sm)
-                                .on_press(move |s: &mut S| download(s, &file))
+                                .on_press(move |s: &mut S, tx: &mut Tx| download(s, &file, tx))
                                 .build(k),
                         );
                     }
@@ -692,11 +684,12 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .size(view_state.size)
                             .labels(ctx.labels)
                             .ui(ctx.ui)
-                            .on_link_handler(link);
+                            .on_link_handler(link)
+                            .highlighter(ctx.options.highlighter.clone());
                         if let Some(open) = &ctx.on_view_raw {
                             let open = Rc::clone(open);
                             let file = data.clone();
-                            slot = slot.on_open(move |s: &mut S| open(s, &file));
+                            slot = slot.on_open(move |s: &mut S, tx: &mut Tx| open(s, &file, tx));
                         }
                         if view_state.kind == Some(FileKind::Text) {
                             let access = Rc::clone(&ctx.access);
@@ -705,7 +698,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                                 show_view_in(access(s), &target, FileViewKind::Code);
                             });
                         }
-                        parts.push(slot.build(k));
+                        parts.push(slot.width(ctx.width).build(k, layer));
                     }
                 }
                 Some(_) if view_state.large_text => {
@@ -729,7 +722,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         if truncated { lines.iter().take(MAX_LINES).cloned().collect() } else { lines.clone() };
                     let contents = if truncated { shown.join("\n") } else { data.file.contents.clone() };
                     let input = super::types::RenderCodeInput { path: path.clone(), contents, lines: shown, truncated };
-                    let code = ctx.code_view.build(&input, k);
+                    let code = artifacts_code(&input, ctx.options.highlighter.as_ref(), k);
                     let section = el()
                         .key(section_key.clone())
                         .role("region")
@@ -776,7 +769,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                                     .variant(ButtonVariant::Ghost)
                                     .size(Size::Sm)
                                     .icon(&icons::DOWNLOAD_SIMPLE)
-                                    .on_press(move |s: &mut S| download(s, &file))
+                                    .on_press(move |s: &mut S, tx: &mut Tx| download(s, &file, tx))
                                     .build(k),
                             );
                         }
@@ -884,8 +877,8 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
     }
 
     /// Saves a file when Download is pressed. Download is hidden without it.
-    pub fn on_download(mut self, handler: impl Fn(&mut S, &FileData) + 'static) -> Self {
-        self.ctx.on_download = Some(Rc::new(handler));
+    pub fn on_download(mut self, handler: Option<FileActionFn<S>>) -> Self {
+        self.ctx.on_download = handler;
         self
     }
 
@@ -898,7 +891,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             return el();
         };
         let path = displayed_file_path(ctx.state, ctx.data);
-        let view_state = file_view(ctx.state, ctx.data, path.as_deref(), ctx.labels);
+        let view_state = file_view(ctx.state, ctx.data, ctx.options, path.as_deref(), ctx.labels);
         let file = view_state.data.as_ref();
         let pending = if ctx.data.file.is_loading() {
             location.file.clone().or_else(|| path.clone()).filter(|file| !file.is_empty())
@@ -923,9 +916,8 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         }
         content = content.children(self.children);
         if ctx.state.toolbar_mode == ToolbarMode::Wide {
-            let all = previews();
             let preview = if let Some(pending) = &pending {
-                find_preview_for_path(&all, pending).cloned()
+                find_preview_for_path(&ctx.options.previews, pending).cloned()
             } else if view_state.alternate.is_some() {
                 view_state.preview.clone()
             } else {
@@ -1331,11 +1323,12 @@ fn readme_section<S: 'static>(
     location: &ResolvedLocation,
     repo_state: &RepoState,
     k: &Theme,
+    layer: &mut Vec<El>,
 ) -> Option<El> {
     let entry = repo_state.readme.as_ref()?;
     let readme_path = repo_state.readme_path.as_ref()?;
     let resource = &ctx.data.file;
-    let state = file_view(ctx.state, ctx.data, Some(readme_path), ctx.labels);
+    let state = file_view(ctx.state, ctx.data, ctx.options, Some(readme_path), ctx.labels);
     if let Some(error) = resource.error.as_ref().filter(|_| state.data.is_none()) {
         return Some(
             ArtifactsErrorState::new()
@@ -1379,13 +1372,14 @@ fn readme_section<S: 'static>(
             .labels(ctx.labels)
             .ui(ctx.ui)
             .on_link_handler(link)
+            .highlighter(ctx.options.highlighter.clone())
             .fallback(fallback);
         if let Some(open) = &ctx.on_view_raw {
             let open = Rc::clone(open);
             let file = file.clone();
-            slot = slot.on_open(move |s: &mut S| open(s, &file));
+            slot = slot.on_open(move |s: &mut S, tx: &mut Tx| open(s, &file, tx));
         }
-        slot.build(k)
+        slot.width(ctx.width).build(k, layer)
     };
     Some(
         col()
@@ -1460,7 +1454,7 @@ fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: 
             ctx.labels.view_raw.clone(),
             &icons::ARROW_SQUARE_OUT,
             action_h,
-            TxHandler::new(move |s: &mut S, _: &mut Tx| view_raw(s, &data)),
+            TxHandler::new(move |s: &mut S, tx: &mut Tx| view_raw(s, &data, tx)),
             k,
         ));
         has_buttons = true;
@@ -1472,7 +1466,7 @@ fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: 
             Button::new(ctx.labels.download.clone())
                 .variant(ButtonVariant::Secondary)
                 .icon(&icons::DOWNLOAD_SIMPLE)
-                .on_press(move |s: &mut S| download(s, &data))
+                .on_press(move |s: &mut S, tx: &mut Tx| download(s, &data, tx))
                 .with(move |e| e.min_h(action_h))
                 .build(k),
         );
@@ -1694,7 +1688,7 @@ fn file_actions<S: 'static>(
             items.push((
                 (&icons::DOWNLOAD_SIMPLE).into(),
                 labels.download.clone(),
-                TxHandler::new(move |s: &mut S, _: &mut Tx| download(s, &data)),
+                TxHandler::new(move |s: &mut S, tx: &mut Tx| download(s, &data, tx)),
             ));
         }
         let count = items.len();

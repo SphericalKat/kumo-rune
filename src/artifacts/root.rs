@@ -3,15 +3,15 @@
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use rune::{El, IntoPressHandler, TxHandler, col};
+use rune::{El, IntoPressHandler, Tx, TxHandler, col};
 
 use super::labels::Labels;
 use super::repo_list::ArtifactsRepoList;
 use super::shared::ARTIFACTS_ROOT_KEY;
 use super::state::ArtifactsState;
 use super::types::{
-    ArtifactsData, ArtifactsError, ArtifactsOptions, CreateRepoInput, Location, NewToken, Repo, RepoTarget, Tab,
-    TokenScope,
+    ArtifactsData, ArtifactsError, ArtifactsOptions, CreateRepoInput, FileData, Location, NewToken, Repo, RepoTarget,
+    Tab, TokenScope,
 };
 use super::util::{derive_repo_state, find_readme, resolve_location};
 use crate::{Theme, Ui};
@@ -36,25 +36,36 @@ pub(crate) type CreateTokenFn<S> = Rc<dyn Fn(&mut S, TokenScope, &RepoTarget) ->
 /// A token revoke action.
 pub(crate) type RevokeTokenFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError>>;
 
-/// Everything the repository browser reads and writes.
-pub(crate) struct RepoView<'a, S: 'static> {
-    pub ui: &'a Ui,
-    pub state: &'a ArtifactsState,
-    pub data: &'a ArtifactsData,
-    pub options: &'a ArtifactsOptions,
-    pub labels: &'a Labels,
-    pub access: Access<S>,
-    pub key: String,
-    pub width: f32,
-    pub viewport_width: f32,
-    pub viewport_height: f32,
-    pub arrived: bool,
-    pub create_repo: Option<CreateRepoFn<S>>,
-    pub fork_repo: Option<ForkRepoFn<S>>,
-    pub delete_repo: Option<DeleteRepoFn<S>>,
-    pub create_token: Option<CreateTokenFn<S>>,
-    pub revoke_token: Option<RevokeTokenFn<S>>,
-    pub load_more: Option<TxHandler>,
+/// Saves or opens a file.
+pub(crate) type FileActionFn<S> = Rc<dyn Fn(&mut S, &FileData, &mut Tx)>;
+
+/// Draws a repository in place of the default layout.
+type RepositoryLayout<'a, S> = Box<dyn FnOnce(&ArtifactsRepoParts<'a, S>, &Theme, &mut Vec<El>) -> El + 'a>;
+
+/// The parts of one repository, for a layout of your own with [`Artifacts::repository`].
+///
+/// Every part reads the same place, data and actions as the block.
+#[derive(Clone)]
+pub struct ArtifactsRepoParts<'a, S: 'static> {
+    pub(crate) ui: &'a Ui,
+    pub(crate) state: &'a ArtifactsState,
+    pub(crate) data: &'a ArtifactsData,
+    pub(crate) options: &'a ArtifactsOptions,
+    pub(crate) labels: &'a Labels,
+    pub(crate) access: Access<S>,
+    pub(crate) key: String,
+    pub(crate) width: f32,
+    pub(crate) viewport_width: f32,
+    pub(crate) viewport_height: f32,
+    pub(crate) arrived: bool,
+    pub(crate) create_repo: Option<CreateRepoFn<S>>,
+    pub(crate) fork_repo: Option<ForkRepoFn<S>>,
+    pub(crate) delete_repo: Option<DeleteRepoFn<S>>,
+    pub(crate) create_token: Option<CreateTokenFn<S>>,
+    pub(crate) revoke_token: Option<RevokeTokenFn<S>>,
+    pub(crate) load_more: Option<TxHandler>,
+    pub(crate) download: Option<FileActionFn<S>>,
+    pub(crate) view_raw: Option<FileActionFn<S>>,
 }
 
 /// The Artifacts block: a repository list, or one repository when the state has a repo location.
@@ -81,7 +92,7 @@ pub struct Artifacts<'a, S: 'static> {
     width: f32,
     viewport_width: f32,
     viewport_height: f32,
-    repository: Option<El>,
+    repository: Option<RepositoryLayout<'a, S>>,
     create_repo: Option<CreateRepoFn<S>>,
     import_repo: Option<CreateRepoFn<S>>,
     fork_repo: Option<ForkRepoFn<S>>,
@@ -89,6 +100,8 @@ pub struct Artifacts<'a, S: 'static> {
     create_token: Option<CreateTokenFn<S>>,
     revoke_token: Option<RevokeTokenFn<S>>,
     load_more: Option<TxHandler>,
+    download: Option<FileActionFn<S>>,
+    view_raw: Option<FileActionFn<S>>,
 }
 
 impl<'a, S: 'static> Artifacts<'a, S> {
@@ -119,6 +132,8 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             create_token: None,
             revoke_token: None,
             load_more: None,
+            download: None,
+            view_raw: None,
         }
     }
 
@@ -152,9 +167,12 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         self
     }
 
-    /// Replaces the repository view, keeping the list and create routes.
-    pub fn repository(mut self, layout: El) -> Self {
-        self.repository = Some(layout);
+    /// Draws a repository your way, from the block's own parts. The list and create routes stay.
+    pub fn repository(
+        mut self,
+        layout: impl FnOnce(&ArtifactsRepoParts<'a, S>, &Theme, &mut Vec<El>) -> El + 'a,
+    ) -> Self {
+        self.repository = Some(Box::new(layout));
         self
     }
 
@@ -212,6 +230,18 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         self
     }
 
+    /// Saves the open file. Download shows only with this action.
+    pub fn on_download(mut self, action: impl Fn(&mut S, &FileData, &mut Tx) + 'static) -> Self {
+        self.download = Some(Rc::new(action));
+        self
+    }
+
+    /// Opens the raw file outside the block. View raw shows only with this action.
+    pub fn on_view_raw(mut self, action: impl Fn(&mut S, &FileData, &mut Tx) + 'static) -> Self {
+        self.view_raw = Some(Rc::new(action));
+        self
+    }
+
     /// Requests the next page of a list.
     pub fn on_load_more<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.load_more = Some(handler.into_tx_handler());
@@ -228,8 +258,8 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             root = root.h_full();
         }
         let content = match &self.state.location {
-            Some(Location::Repo(_)) => self.repository.unwrap_or_else(|| {
-                super::repo_browser::ArtifactsRepoBrowser::new(RepoView {
+            Some(Location::Repo(_)) => {
+                let parts = ArtifactsRepoParts {
                     ui: self.ui,
                     state: self.state,
                     data: self.data,
@@ -247,9 +277,14 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     create_token: self.create_token,
                     revoke_token: self.revoke_token,
                     load_more: self.load_more,
-                })
-                .build(k, layer)
-            }),
+                    download: self.download,
+                    view_raw: self.view_raw,
+                };
+                match self.repository {
+                    Some(layout) => layout(&parts, k, layer),
+                    None => super::repo_browser::ArtifactsRepoBrowser::new(parts).build(k, layer),
+                }
+            }
             _ => ArtifactsRepoList::new(self.ui, self.state, self.data, self.options, labels, self.access)
                 .key(self.key)
                 .width(self.width)

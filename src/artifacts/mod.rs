@@ -1,8 +1,7 @@
 //! The Artifacts block: a browser for a repository.
 //!
 //! The app loads the data into [`ArtifactsData`] and keeps [`ArtifactsState`].
-//! The parts in this module draw it. See `CONTRACT.md` in the worker folder
-//! for the split and the source mapping.
+//! The parts in this module draw it.
 
 mod actions;
 mod code;
@@ -26,12 +25,20 @@ mod tokens;
 pub mod types;
 mod util;
 
+pub use actions::{ArtifactsCloneButton, ArtifactsForkButton};
+pub use code::Highlighter;
+pub use commits::AvatarPhotos;
 pub use labels::{FileStatusLabels, Labels, TokenStateLabels};
+pub(crate) use previews::PatchMemory;
+pub use previews::{
+    ArtifactsPreview, ArtifactsPreviewMatch, Builtins, PreviewError, PreviewInput, PreviewNeeds, PreviewRender,
+    builtins, previews,
+};
 pub use refs::{
     RefChoice, RefChoiceGroup, RefChoiceGroupKind, RefChoiceKind, RefChoiceLabels, RefChoicesInput, RefChoicesModel,
     build_ref_choices, ref_for_location,
 };
-pub use root::Artifacts;
+pub use root::{Artifacts, ArtifactsRepoParts};
 pub use state::{ArtifactsState, CompareView, CreateForm, RepoDialog, ToolbarMode};
 pub use types::*;
 pub use util::*;

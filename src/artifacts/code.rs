@@ -83,34 +83,6 @@ fn normalize_language(language: &str) -> Option<&'static str> {
     })
 }
 
-/// The file view's code renderer. Supply a highlighter to colour supported languages.
-#[derive(Clone, Default)]
-pub struct CodeView {
-    highlighter: Option<Highlighter>,
-}
-
-impl CodeView {
-    pub fn new() -> CodeView {
-        CodeView::default()
-    }
-
-    /// Uses `highlighter` to colour tokens. Without one, all files show as plain code.
-    pub fn highlighter(mut self, highlighter: impl Fn(&str, &str) -> Vec<(Range<usize>, Token)> + 'static) -> Self {
-        self.highlighter = Some(Rc::new(highlighter));
-        self
-    }
-
-    /// Colours code with a highlighter the app already shares.
-    pub fn shared_highlighter(mut self, highlighter: Highlighter) -> Self {
-        self.highlighter = Some(highlighter);
-        self
-    }
-
-    pub fn build(&self, input: &RenderCodeInput, k: &Theme) -> El {
-        artifacts_code(input, self.highlighter.as_ref(), k)
-    }
-}
-
 /// Draws `input` with the language's tokens when a highlighter is present.
 pub fn artifacts_code(input: &RenderCodeInput, highlighter: Option<&Highlighter>, k: &Theme) -> El {
     let Some(language) = code_language(&input.path) else {
@@ -156,15 +128,7 @@ fn highlighted(code: &str, tokens: &[(Range<usize>, Token)], k: &Theme) -> El {
     let spans: Vec<Span> = tokens
         .iter()
         .filter(|(range, _)| range.start < range.end && range.end <= code.len())
-        .map(|(range, token)| {
-            let color = match token {
-                Token::Keyword => k.code_keyword,
-                Token::Function => k.code_function,
-                Token::Parameter => k.code_parameter,
-                Token::Constant => k.code_constant,
-            };
-            Span::new(range.start, range.end).color(color)
-        })
+        .map(|(range, token)| Span::new(range.start, range.end).color(token.color(k)))
         .collect();
     let words = say_aligned(code.to_owned(), CODE, k.code_text).nowrap().selectable(true).spans(spans);
     let line_count = code.split('\n').count();

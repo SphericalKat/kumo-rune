@@ -1,13 +1,13 @@
 //! The Artifacts block, with the demos of its documentation page in order.
 
 use kumo_rune::artifacts::{
-    Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsState, ChangeStatus, Commit, CommitDetail,
-    ErrorCode, FileContents, FileData, FileStatusLabels, Labels, ListResource, Location, Page, Person, RefEntry, Refs,
-    Repo, RepoLocation, Resource, Tab, Timestamp, TreeEntry, now_millis,
+    Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsPreview, ArtifactsPreviewMatch,
+    ArtifactsRepoParts, ArtifactsState, ChangeStatus, Commit, CommitDetail, ErrorCode, FileContents, FileData,
+    FileStatusLabels, Labels, ListResource, Location, Page, Person, PreviewError, PreviewInput, RefEntry, Refs, Repo,
+    RepoLocation, Resource, Tab, Timestamp, TreeEntry, builtins, now_millis, previews,
 };
-use kumo_rune::{Badge, BadgeVariant, Select, SelectState, Size, Text, Theme};
-use rune::LayoutHandler;
-use rune::{El, Span, StateAccess, col, rich, row};
+use kumo_rune::{Badge, BadgeVariant, ButtonVariant, CodeLang, Select, SelectState, Size, Text, Theme, highlight, say};
+use rune::{El, FileDialogOptions, Icon, LayoutHandler, Span, StateAccess, Tx, col, rich, row};
 
 use super::Demos;
 use super::artifacts_data::{DEMO_NAMESPACES, DemoApi, DemoMode};
@@ -144,7 +144,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         can_import: true,
         can_fork: true,
         can_delete: true,
-        ..ArtifactsOptions::default()
+        ..base_options()
     };
 
     // 0. Hero: the whole block on the made-up API across two namespaces.
@@ -156,7 +156,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let hero = col().w_full().on_layout_handler(measure()).child(hero);
 
     // 1. Repository: the starter loaders inside one repository.
-    let repo_options = ArtifactsOptions::default();
+    let repo_options = base_options();
     let repo_data = starter_data(page.repository.location.as_ref(), "");
     let repository = Artifacts::new(&s.ui, &page.repository, &repo_data, &repo_options, |s: &mut crate::State| {
         &mut state(s).repository
@@ -170,7 +170,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let load = load_states(page, &s.ui, k, layer);
 
     // 3. State: the starter loaders with the place in plain app state.
-    let state_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..ArtifactsOptions::default() };
+    let state_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..base_options() };
     let state_data = starter_data(page.state_demo.location.as_ref(), "");
     let state_demo = state_artifacts(&s.ui, page, &state_options, &state_data, k, layer);
     let state_demo = col().w_full().on_layout_handler(measure()).child(state_demo.min_h(520.0));
@@ -179,7 +179,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let hash_options = ArtifactsOptions {
         namespaces: vec!["alpha".into(), "beta".into()],
         can_fork: true,
-        ..ArtifactsOptions::default()
+        ..base_options()
     };
     let hash_data = hash_data(page);
     let hash = Artifacts::new(&s.ui, &page.hash.artifacts, &hash_data, &hash_options, |s: &mut crate::State| {
@@ -203,7 +203,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let hash = hash_col;
 
     // 5. Router link: a URL shown above the block, parsed into its place.
-    let router_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..ArtifactsOptions::default() };
+    let router_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..base_options() };
     let router_data = starter_data(page.router.location.as_ref(), "");
     let router_url = match &page.router.location {
         None => "/repos".to_owned(),
@@ -228,7 +228,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let french = french_labels();
     let composed_options = demo_options(Vec::new());
     let composed_data = scene_data(&page.composed, &composed_options);
-    let composed_layout = composed_layout(page, width, k);
+    let wide = s.window.get().0 >= 768.0;
     let composed = demo_artifacts(
         &s.ui,
         &page.composed,
@@ -239,13 +239,13 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         Some(&french),
         width,
     )
-    .repository(composed_layout)
+    .repository(move |parts, k, layer| composed_layout(parts, page, wide, k, layer))
     .build(k, layer)
     .min_h(520.0);
     let composed = col().w_full().on_layout_handler(measure()).child(composed);
 
-    // 7. Renderers: custom previews. The previews module is another worker's file.
-    let renderers_options = demo_options(Vec::new());
+    // 7. Renderers: the built-in previews, HTML and one type of the app's own.
+    let renderers_options = ArtifactsOptions { previews: demo_previews(), ..demo_options(Vec::new()) };
     let renderers_data = scene_data(&page.renderers, &renderers_options);
     let renderers = demo_artifacts(
         &s.ui,
@@ -305,7 +305,7 @@ fn load_states(page: &State, ui: &kumo_rune::Ui, k: &Theme, layer: &mut Vec<El>)
             })
             .build(k, layer);
     let data = load_data(page);
-    let options = ArtifactsOptions { can_create: true, ..ArtifactsOptions::default() };
+    let options = ArtifactsOptions { can_create: true, ..base_options() };
     let artifacts =
         Artifacts::new(ui, &page.load.artifacts, &data, &options, |s: &mut crate::State| &mut state(s).load.artifacts)
             .key("artifacts-load")
@@ -539,6 +539,7 @@ fn demo_artifacts<'a>(
                 scene.artifacts.refresh();
                 result
             })
+            .on_download(|_, file, tx| download(file, tx))
             .on_load_more(move |s: &mut crate::State| {
                 field(s).pages += 1;
             });
@@ -597,11 +598,30 @@ fn french_time_ago(ms: i64) -> String {
     if hours < 48 { format!("il y a {hours} h") } else { format!("il y a {} j", (hours as f64 / 24.0).round() as i64) }
 }
 
-fn composed_layout(page: &State, width: f32, k: &Theme) -> El {
-    // The repository header, tabs, path bar, content and fork button are in the
-    // browser and actions modules (another worker's files). The shell and sidebar
-    // are laid out here so those parts drop into the left card.
-    let left = col().w_full().min_w(0.0).min_h(480.0).radius(8.0).fill(k.base).border(1.0, k.hairline).border_layout();
+fn composed_layout(
+    parts: &ArtifactsRepoParts<'_, crate::State>,
+    page: &State,
+    wide: bool,
+    k: &Theme,
+    layer: &mut Vec<El>,
+) -> El {
+    let action = if page.width < 640.0 {
+        parts.menu(k, layer)
+    } else {
+        parts.clone_button(|button| button.variant(ButtonVariant::Primary).size(Size::Sm), k, layer)
+    };
+    let left = col()
+        .w_full()
+        .min_w(0.0)
+        .radius(8.0)
+        .clip_rounded(8.0)
+        .fill(k.base)
+        .border(1.0, k.hairline)
+        .border_layout()
+        .child(parts.header(Some(action), k, layer))
+        .child(parts.tabs(k))
+        .child(parts.path_bar(k, layer))
+        .child(parts.content(k, layer));
     let tab =
         page.composed.artifacts.location.as_ref().and_then(Location::repo).map_or(Tab::Files, |location| location.tab);
     let aside = col()
@@ -614,10 +634,82 @@ fn composed_layout(page: &State, width: f32, k: &Theme) -> El {
         .padding(16.0)
         .child(Text::new("À propos").bold().build(k))
         .child(Text::new("Une barre latérale à vous, dans le même contexte.").secondary().size(Size::Sm).build(k))
-        .child(row().flex_wrap().gap(8.0).child(Badge::new(tab.as_str(), BadgeVariant::Secondary).build(k)));
-    if width >= 768.0 {
-        row().w_full().items_start().gap(16.0).child(left.grow(1.0)).child(aside.w(256.0).shrink_by(0.0))
+        .child(row().flex_wrap().gap(8.0).child(Badge::new(tab.as_str(), BadgeVariant::Secondary).build(k)))
+        .child(parts.fork_button(
+            |button| button.variant(ButtonVariant::Outline).label("Dupliquer ce dépôt"),
+            k,
+            layer,
+        ));
+    if wide {
+        row().w_full().items_stretch().gap(16.0).child(left.grow(1.0)).child(aside.w(256.0).shrink_by(0.0))
     } else {
         col().w_full().gap(16.0).child(left).child(aside)
     }
+}
+
+/// What every demo shares: code coloured by the library's own small highlighter.
+fn base_options() -> ArtifactsOptions {
+    ArtifactsOptions {
+        highlighter: Some(std::rc::Rc::new(|code, language| {
+            CodeLang::from_name(language).map_or_else(Vec::new, |lang| highlight(code, lang))
+        })),
+        ..ArtifactsOptions::default()
+    }
+}
+
+fn download(file: &FileData, tx: &mut Tx) {
+    if let Some(url) = &file.url {
+        let _ = tx.open_url(url);
+        return;
+    }
+    let contents = file.file.contents.clone();
+    let name = file.path.rsplit('/').next().unwrap_or(&file.path).to_owned();
+    let options = FileDialogOptions { file_name: Some(name), ..FileDialogOptions::new() };
+    tx.save_file(options, move |_: &mut crate::State, answer, _| {
+        if let Ok(Some(path)) = answer {
+            let _ = std::fs::write(path, contents);
+        }
+    });
+}
+
+/// The built-in previews, HTML, which is off by default, and a checklist for `.todo` files.
+fn demo_previews() -> Vec<ArtifactsPreview> {
+    let mut list = previews();
+    list.push(builtins().html);
+    list.push(
+        ArtifactsPreview::new("todo", ArtifactsPreviewMatch::new().extensions(["todo"]), todo_preview)
+            .label("Checklist"),
+    );
+    list
+}
+
+const CHECK_SQUARE_FILL: Icon = Icon::svg(
+    "check_square_fill",
+    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32Zm-34.34,77.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z"/></svg>"##,
+);
+const SQUARE: Icon = Icon::svg(
+    "square",
+    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32Zm0,176H48V48H208V208Z"/></svg>"##,
+);
+
+/// `[x] done` and `[ ] open` lines as a checklist.
+fn todo_preview(input: &PreviewInput) -> Result<El, PreviewError> {
+    let k = input.theme;
+    let items = input.text.lines().filter_map(|line| {
+        let rest = line.trim_start().strip_prefix('[')?;
+        let mark = rest.chars().next()?;
+        let label = rest.get(1..)?.strip_prefix(']')?;
+        let label = label.strip_prefix(char::is_whitespace)?.trim_start();
+        matches!(mark, 'x' | 'X' | ' ').then_some((mark != ' ', label))
+    });
+    Ok(col().w_full().gap(8.0).px(16.0).py(12.0).children(items.map(|(done, label)| {
+        let (mark, ink, name) =
+            if done { (&CHECK_SQUARE_FILL, k.text_success, "Done") } else { (&SQUARE, k.text_subtle, "Open") };
+        let words = say(label, kumo_rune::type_::SM, if done { k.text_subtle } else { k.text_default });
+        row()
+            .items_center()
+            .gap(8.0)
+            .child(rune::icon(mark, 16.0).color(ink).label(name))
+            .child(if done { words.strike(0, label.len(), None) } else { words })
+    })))
 }

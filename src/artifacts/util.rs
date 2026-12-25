@@ -1,8 +1,8 @@
 //! Location formatting, paths, time, bytes, fuzzy search and clone commands.
 
+use rune::time::{UNIX_EPOCH, system_now};
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv6Addr;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::types::{
     ArtifactsError, CloneCommands, CloneInput, CompareMode, CreateLocation, CreateMode, ErrorCode, FileData, Location,
@@ -229,7 +229,7 @@ pub fn to_millis(time: &Timestamp) -> Option<i64> {
 
 /// The current time in Unix milliseconds.
 pub fn now_millis() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|time| time.as_millis() as i64).unwrap_or(0)
+    system_now().duration_since(UNIX_EPOCH).map(|time| time.as_millis() as i64).unwrap_or(0)
 }
 
 /// How long ago a time was, in words. `now` is in Unix milliseconds.

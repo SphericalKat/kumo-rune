@@ -4,8 +4,8 @@
 //! that fails to open. Everything stays in the process.
 #![allow(dead_code)]
 
+use rune::time::{UNIX_EPOCH, system_now};
 use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use kumo_rune::artifacts::{
     ArtifactsData, ArtifactsError, ArtifactsOptions, Author, AuthorDirectory, ChangeStatus, ChangedFile, Commit,
@@ -512,7 +512,7 @@ struct DemoRepo {
 }
 
 fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
+    system_now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
 }
 
 fn hours_ago(now: i64, hours: f64) -> String {

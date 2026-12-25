@@ -87,6 +87,7 @@ pub struct DiffViewState {
     menu: Option<String>,
     browser: BrowserMemory,
     pending_scroll: Option<String>,
+    expansions: Expansions,
     trees: HashMap<String, FileTreeState>,
 }
 
@@ -94,6 +95,13 @@ impl DiffViewState {
     pub fn new() -> DiffViewState {
         DiffViewState::default()
     }
+}
+
+/// The hidden lines opened in one set of files. Another set starts closed.
+#[derive(Clone, Debug, Default)]
+struct Expansions {
+    files: u64,
+    open: HashMap<(String, usize), Expansion>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -279,6 +287,35 @@ pub fn build_rows(
         );
     }
     rows
+}
+
+/// Tells one set of files from another, for state that must not outlive it.
+fn files_signature(files: &[DiffFile]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for file in files {
+        (&file.path, file.additions, file.deletions, &file.patch, &file.old_hash, &file.new_hash).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// Opens part of a gap, as one press on its buttons does.
+fn expand_handler(access: &Lens<DiffViewState>, files: u64) -> On<(String, usize, ExpandDirection)> {
+    let access = Rc::clone(access);
+    Rc::new(move |(path, gap, direction): (String, usize, ExpandDirection)| {
+        let access = Rc::clone(&access);
+        TxHandler::from_erased(move |s, _tx| {
+            let expansions = &mut access(s).expansions;
+            if expansions.files != files {
+                *expansions = Expansions { files, ..Expansions::default() };
+            }
+            let open = expansions.open.entry((path.clone(), gap)).or_default();
+            match direction {
+                ExpandDirection::All => *open = Expansion { from_start: usize::MAX, from_end: 0 },
+                ExpandDirection::Up => open.from_end = open.from_end.saturating_add(EXPAND_STEP),
+                ExpandDirection::Down => open.from_start = open.from_start.saturating_add(EXPAND_STEP),
+            }
+        })
+    })
 }
 
 /// The files a list opens before anyone clicks: up to five small text files in a short list.
@@ -862,13 +899,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
                 continue;
             }
             if let Some(token) = token {
-                let ink = match token {
-                    Token::Keyword => k.code_keyword,
-                    Token::Function => k.code_function,
-                    Token::Parameter => k.code_parameter,
-                    Token::Constant => k.code_constant,
-                };
-                color = Some(ink);
+                color = Some(token.color(k));
             }
             if let Some(ink) = color {
                 spans.push(rune::Span::new(a, b).mono().color(ink));
@@ -1577,8 +1608,6 @@ pub struct ArtifactsDiffList<'a> {
     hide_toolbar: bool,
     labels: &'a Labels,
     highlighter: Option<Highlighter>,
-    expansions: Option<&'a HashMap<(String, usize), Expansion>>,
-    on_expand: Option<On<(String, usize, ExpandDirection)>>,
     width: f32,
     list_key: String,
     browser_list: bool,
@@ -1599,7 +1628,7 @@ impl<'a> ArtifactsDiffList<'a> {
         ArtifactsDiffList::from_lens(files, mode, labels, state, lens(access))
     }
 
-    fn from_lens(
+    pub(super) fn from_lens(
         files: &'a [DiffFile],
         mode: DiffMode,
         labels: &'a Labels,
@@ -1621,8 +1650,6 @@ impl<'a> ArtifactsDiffList<'a> {
             hide_toolbar: false,
             labels,
             highlighter: None,
-            expansions: None,
-            on_expand: None,
             width: 0.0,
             list_key: "artifacts-diff-list".into(),
             browser_list: false,
@@ -1698,16 +1725,6 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
-    pub fn expansions(mut self, expansions: Option<&'a HashMap<(String, usize), Expansion>>) -> Self {
-        self.expansions = expansions;
-        self
-    }
-
-    pub fn on_expand(mut self, on_expand: Option<On<(String, usize, ExpandDirection)>>) -> Self {
-        self.on_expand = on_expand;
-        self
-    }
-
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
@@ -1743,10 +1760,13 @@ impl<'a> ArtifactsDiffList<'a> {
         let on_toggle: Option<On<String>> = self.on_toggle.clone().map(|f| {
             let access = Rc::clone(&self.access);
             let wrapped: On<String> = Rc::new(move |path: String| {
+                let closed = path.clone();
                 let handler = f(path);
                 let access = Rc::clone(&access);
                 TxHandler::from_erased(move |mut s, tx| {
-                    access(s.reborrow()).browser.selected = None;
+                    let state = access(s.reborrow());
+                    state.browser.selected = None;
+                    state.expansions.open.retain(|(open, _), _| *open != closed);
                     handler.call(s, tx);
                 })
             });
@@ -1758,14 +1778,19 @@ impl<'a> ArtifactsDiffList<'a> {
                 let handler = f(());
                 let access = Rc::clone(&access);
                 TxHandler::from_erased(move |mut s, tx| {
-                    access(s.reborrow()).browser.selected = None;
+                    let state = access(s.reborrow());
+                    state.browser.selected = None;
+                    state.expansions.open.clear();
                     handler.call(s, tx);
                 })
             });
             wrapped
         });
-        let empty_expansions = HashMap::new();
-        let expansions = self.expansions.unwrap_or(&empty_expansions);
+        let signature = files_signature(files);
+        let no_expansions = HashMap::new();
+        let expansions =
+            if self.state.expansions.files == signature { &self.state.expansions.open } else { &no_expansions };
+        let on_expand = Some(expand_handler(&self.access, signature));
         let mut list = col().w_full().min_w(0.0).gap(0.0).key(self.list_key.clone());
         if browser {
             list = list
@@ -1808,7 +1833,7 @@ impl<'a> ArtifactsDiffList<'a> {
             let toggle = on_toggle.clone();
             let highlighter = self.highlighter.clone();
             let expansions_owned: Rc<HashMap<(String, usize), Expansion>> = Rc::new(expansions.clone());
-            let on_expand = self.on_expand.clone();
+            let on_expand = on_expand.clone();
             let mode = self.mode;
             let width = self.width;
             let theme = *k;
@@ -1850,7 +1875,7 @@ impl<'a> ArtifactsDiffList<'a> {
                     &on_toggle,
                     &self.highlighter,
                     expansions,
-                    &self.on_expand,
+                    &on_expand,
                     self.width,
                     k,
                 );
@@ -1947,16 +1972,6 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
 
     pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
         self.list = self.list.highlighter(highlighter);
-        self
-    }
-
-    pub fn expansions(mut self, expansions: Option<&'a HashMap<(String, usize), Expansion>>) -> Self {
-        self.list = self.list.expansions(expansions);
-        self
-    }
-
-    pub fn on_expand(mut self, on_expand: Option<On<(String, usize, ExpandDirection)>>) -> Self {
-        self.list = self.list.on_expand(on_expand);
         self
     }
 

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use rune::{Cursor, El, OverscrollBehavior, ScrollSpec, StateAccess, Tx, TxHandler, col, el, row};
 use rune_headless as headless;
 
-use super::commits::{ArtifactsCommitRow, AvatarPhotos};
+use super::commits::ArtifactsCommitRow;
 use super::diff_view::{ArtifactsDiffBrowser, ArtifactsDiffToolbar, DiffViewState, initially_expanded};
 use super::labels::Labels;
 use super::shared::{
@@ -49,7 +49,6 @@ pub struct ArtifactsCompare<'a, S: 'static> {
     key: String,
     width: f32,
     arrived: bool,
-    photos: Option<AvatarPhotos>,
 }
 
 impl<'a, S: 'static> ArtifactsCompare<'a, S> {
@@ -76,7 +75,6 @@ impl<'a, S: 'static> ArtifactsCompare<'a, S> {
             key: "artifacts".into(),
             width: 1024.0,
             arrived: false,
-            photos: None,
         }
     }
 
@@ -95,12 +93,6 @@ impl<'a, S: 'static> ArtifactsCompare<'a, S> {
     /// The last navigation asked this view to take focus when it loads.
     pub fn arrived(mut self, arrived: bool) -> Self {
         self.arrived = arrived;
-        self
-    }
-
-    /// Supplies decoded author photos by `avatar_url` for the compare side's commits.
-    pub fn photos(mut self, photos: AvatarPhotos) -> Self {
-        self.photos = Some(photos);
         self
     }
 
@@ -302,13 +294,11 @@ fn comparison<S: 'static>(
         let mut list = list_classes(col()).key(list_key.clone()).role("list");
         for (index, commit) in commits.iter().enumerate() {
             let access = Rc::clone(&view.access);
-            let mut row_builder =
+            let row_builder =
                 ArtifactsCommitRow::new(commit, view.state, view.data, labels, move |s: &mut S| access(s))
                     .width(view.width)
+                    .photos(view.options.photos.clone())
                     .nav(row_keys[index].clone(), Rc::clone(&row_keys), index);
-            if let Some(photos) = view.photos.clone() {
-                row_builder = row_builder.photos(photos);
-            }
             list = list.child(
                 el().key(commit.hash.clone())
                     .role("listitem")
@@ -349,6 +339,7 @@ fn comparison<S: 'static>(
     .on_expand_all(Some(on_expand))
     .on_collapse_all(Some(on_collapse))
     .hide_toolbar(true)
+    .highlighter(view.options.highlighter.clone())
     .width(view.width)
     .build(k, layer);
     let seed_files: Rc<Vec<DiffFile>> = Rc::new(files.clone());

@@ -9,10 +9,11 @@ use std::rc::Rc;
 
 use rune::{
     Cursor, Curve, El, Icon, IconSource, IntoPressHandler, LiveRegion, ScrollSpec, StateAccess, TextEdit, Transition,
-    TxHandler, col, el, row,
+    Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
+use super::files::{FileViewKind, can_download, file_view};
 use super::labels::Labels;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, copy_text, is_copied, sheet_row_classes,
@@ -74,6 +75,8 @@ fn create_token_handler<S: 'static>(
 
 const CLONE_COPIED_RESET_SECS: f64 = 2.5;
 const CLONE_COPIED_PREFIX: &str = "artifacts-clone-copied:";
+
+type DownloadHandler = Rc<dyn Fn(StateAccess<'_>, &FileData, &mut Tx)>;
 
 const MENU_OWNER: &str = "repo-menu";
 const FORK_BUTTON_OWNER: &str = "fork-button";
@@ -456,6 +459,7 @@ pub struct ArtifactsRepoMenu<'a> {
     fork: Option<ForkHandler>,
     delete: Option<DeleteHandler>,
     create_token: Option<CreateTokenHandler>,
+    download: Option<DownloadHandler>,
 }
 
 impl<'a> ArtifactsRepoMenu<'a> {
@@ -478,6 +482,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
             fork: None,
             delete: None,
             create_token: None,
+            download: None,
         }
     }
 
@@ -532,6 +537,12 @@ impl<'a> ArtifactsRepoMenu<'a> {
         f: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError> + 'static,
     ) -> Self {
         self.create_token = Some(create_token_handler(f));
+        self
+    }
+
+    /// Saves the open file from the sheet.
+    pub fn on_download<S: 'static>(mut self, f: impl Fn(&mut S, &FileData, &mut Tx) + 'static) -> Self {
+        self.download = Some(Rc::new(move |s, file, tx| f(s.downcast::<S>(), file, tx)));
         self
     }
 
@@ -593,6 +604,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
                     git_ref.as_str(),
                     namespace.as_deref(),
                     displayed.as_ref(),
+                    self.download.as_ref(),
                     sheet_action_width(self.viewport.0),
                     k,
                 );
@@ -1469,6 +1481,7 @@ fn repo_action_rows(
     git_ref: &str,
     namespace: Option<&str>,
     displayed: Option<&FileData>,
+    download: Option<&DownloadHandler>,
     row_width: f32,
     k: &Theme,
 ) -> El {
@@ -1543,20 +1556,15 @@ fn repo_action_rows(
             )
             .child(say(file_details(file, labels), XS, k.text_subtle));
         list = list.child(el().role("listitem").child(info));
-        if !file.is_binary {
-            let plain = state.repo_location().is_some_and(|location| location.plain);
-            let (label, icon, next_plain) = if plain {
-                (labels.show_preview.clone(), &icons::EYE, false)
-            } else {
-                (labels.show_code.clone(), &icons::CODE, true)
-            };
+        if let Some(alternate) = file_view(state, data, options, Some(&file.path), labels).alternate {
+            let next_plain = alternate.next == FileViewKind::Code;
             let lens = Rc::clone(lens);
             let repo = repo.to_owned();
             let git_ref = git_ref.to_owned();
             let namespace = namespace.map(str::to_owned);
             let path = file.path.clone();
             list = list.child(
-                SheetAction::new(icon, label)
+                SheetAction::new(alternate.icon, alternate.label)
                     .width(row_width)
                     .press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
@@ -1592,6 +1600,18 @@ fn repo_action_rows(
                 }))
                 .build(k),
         );
+        if can_download(file)
+            && let Some(download) = download
+        {
+            let download = Rc::clone(download);
+            let file = file.clone();
+            list = list.child(
+                SheetAction::new(&icons::DOWNLOAD_SIMPLE, labels.download.clone())
+                    .width(row_width)
+                    .press(TxHandler::from_erased(move |s, tx| download(s, &file, tx)))
+                    .build(k),
+            );
+        }
         groups.push(list);
     }
 

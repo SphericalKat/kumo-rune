@@ -6,13 +6,39 @@ use crate::base::{EASE, FAST, Size};
 use crate::type_::MONO;
 use crate::{Button, Theme, Ui};
 
-/// The kinds of token that [`Code`] colours by hand.
+/// The kinds of token in highlighted code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Token {
     Keyword,
     Function,
     Parameter,
     Constant,
+    String,
+    Comment,
+    Tag,
+    TagPunctuation,
+    Attribute,
+    Property,
+    Unit,
+}
+
+impl Token {
+    pub(crate) fn color(self, k: &Theme) -> Color {
+        match self {
+            Token::Keyword => k.code_keyword,
+            Token::Function => k.code_function,
+            Token::Parameter => k.code_parameter,
+            Token::Constant => k.code_constant,
+            Token::String => k.code_string,
+            Token::Comment => k.code_comment,
+            Token::Tag => k.code_tag,
+            Token::TagPunctuation => k.code_jsx_punct,
+            Token::Attribute if k.dark => k.code_keyword,
+            Token::Attribute => k.code_function,
+            Token::Property => k.code_property,
+            Token::Unit => k.code_unit,
+        }
+    }
 }
 
 /// The languages the built-in highlighter reads.
@@ -151,18 +177,7 @@ impl<'a> Code<'a> {
                 .map(|(range, kind)| Span::new(range.start, range.end).color(kind.color(k)))
                 .collect()
         } else {
-            self.tokens
-                .iter()
-                .map(|(range, token)| {
-                    let ink = match token {
-                        Token::Keyword => k.code_keyword,
-                        Token::Function => k.code_function,
-                        Token::Parameter => k.code_parameter,
-                        Token::Constant => k.code_constant,
-                    };
-                    Span::new(range.start, range.end).color(ink)
-                })
-                .collect()
+            self.tokens.iter().map(|(range, token)| Span::new(range.start, range.end).color(token.color(k))).collect()
         };
         spans.sort_by_key(|s| s.start);
         let mut body = crate::base::say(self.code.clone(), style, k.code_text).nowrap().selectable(true).spans(spans);
@@ -250,47 +265,13 @@ impl<'a> Code<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Keyword,
-    Function,
-    Parameter,
-    Constant,
-    String,
-    Comment,
-    Tag,
-    JsxPunct,
-    JsxAttr,
-    Property,
-    Unit,
-    JsonConst,
-}
-
-impl Kind {
-    fn color(self, k: &Theme) -> Color {
-        match self {
-            Kind::Keyword => k.code_keyword,
-            Kind::Function => k.code_function,
-            Kind::Parameter => k.code_parameter,
-            Kind::Constant => k.code_constant,
-            Kind::String => k.code_string,
-            Kind::Comment => k.code_comment,
-            Kind::Tag => k.code_tag,
-            Kind::JsxPunct => k.code_jsx_punct,
-            Kind::JsxAttr => {
-                if k.dark {
-                    k.code_keyword
-                } else {
-                    k.code_function
-                }
-            }
-            Kind::Property | Kind::JsonConst => k.code_property,
-            Kind::Unit => k.code_unit,
-        }
-    }
-}
-
-fn highlight(src: &str, lang: CodeLang) -> Vec<(std::ops::Range<usize>, Kind)> {
+/// The tokens in `src`, in order, for a highlighter of your own.
+///
+/// ```
+/// # use kumo_rune::{CodeLang, Token, highlight};
+/// assert_eq!(highlight("true", CodeLang::Json), vec![(0..4, Token::Property)]);
+/// ```
+pub fn highlight(src: &str, lang: CodeLang) -> Vec<(std::ops::Range<usize>, Token)> {
     let mut out = Vec::new();
     match lang {
         CodeLang::TypeScript | CodeLang::Tsx | CodeLang::JavaScript | CodeLang::Jsx => {
@@ -310,7 +291,7 @@ fn highlight(src: &str, lang: CodeLang) -> Vec<(std::ops::Range<usize>, Kind)> {
 struct Lexer<'a> {
     src: &'a str,
     bytes: &'a [u8],
-    out: &'a mut Vec<(std::ops::Range<usize>, Kind)>,
+    out: &'a mut Vec<(std::ops::Range<usize>, Token)>,
     tsx: bool,
 }
 
@@ -330,7 +311,7 @@ struct TsState {
 }
 
 impl Lexer<'_> {
-    fn push(&mut self, start: usize, end: usize, kind: Kind) {
+    fn push(&mut self, start: usize, end: usize, kind: Token) {
         if start < end {
             self.out.push((start..end, kind));
         }
@@ -358,7 +339,7 @@ impl Lexer<'_> {
                 while i < end && self.bytes[i] != b'\n' {
                     i += 1;
                 }
-                self.push(start, i, Kind::Comment);
+                self.push(start, i, Token::Comment);
                 continue;
             }
             if self.src[i..].starts_with("/*") {
@@ -368,13 +349,13 @@ impl Lexer<'_> {
                     i += 1;
                 }
                 i = (i + 2).min(end);
-                self.push(start, i, Kind::Comment);
+                self.push(start, i, Token::Comment);
                 continue;
             }
             if b == b'"' || b == b'\'' {
                 let start = i;
                 i = self.scan_quoted(i, end);
-                self.push(start, i, Kind::String);
+                self.push(start, i, Token::String);
                 continue;
             }
             if b == b'`' {
@@ -387,11 +368,11 @@ impl Lexer<'_> {
                     }
                     if self.bytes[i] == b'`' {
                         i += 1;
-                        self.push(start, i, Kind::String);
+                        self.push(start, i, Token::String);
                         break;
                     }
                     if i + 1 < end && self.bytes[i] == b'$' && self.bytes[i + 1] == b'{' {
-                        self.push(start, i + 2, Kind::String);
+                        self.push(start, i + 2, Token::String);
                         let mut inner = TsState::default();
                         let after = self.scan_js(i + 2, end, true, &mut inner);
                         i = after;
@@ -417,7 +398,7 @@ impl Lexer<'_> {
                 {
                     i += 1;
                 }
-                self.push(start, i, Kind::Constant);
+                self.push(start, i, Token::Constant);
                 continue;
             }
             if is_ident_start(b) {
@@ -471,7 +452,7 @@ impl Lexer<'_> {
                     || state.interface_depth == Some(state.brace_depth)
                     || state.after_params;
                 if typed {
-                    self.push(i, i + 1, Kind::Keyword);
+                    self.push(i, i + 1, Token::Keyword);
                 }
                 state.after_params = false;
                 i += 1;
@@ -479,14 +460,14 @@ impl Lexer<'_> {
             }
             if b == b'=' {
                 if self.bytes.get(i + 1) == Some(&b'>') {
-                    self.push(i, i + 2, Kind::Keyword);
+                    self.push(i, i + 2, Token::Keyword);
                     i += 2;
                 } else if self.bytes.get(i + 1) == Some(&b'=') {
                     let n = if self.bytes.get(i + 2) == Some(&b'=') { 3 } else { 2 };
-                    self.push(i, i + n, Kind::Keyword);
+                    self.push(i, i + n, Token::Keyword);
                     i += n;
                 } else {
-                    self.push(i, i + 1, Kind::Keyword);
+                    self.push(i, i + 1, Token::Keyword);
                     state.decl_mode = false;
                     i += 1;
                 }
@@ -495,12 +476,12 @@ impl Lexer<'_> {
             if matches!(b, b'+' | b'-' | b'*' | b'%' | b'!' | b'?' | b'&' | b'|') {
                 let two = self.bytes.get(i + 1).is_some_and(|c| *c == b'=' || *c == b'&' || *c == b'|' || *c == b'?');
                 let n = if two { 2 } else { 1 };
-                self.push(i, i + n, Kind::Keyword);
+                self.push(i, i + n, Token::Keyword);
                 i += n;
                 continue;
             }
             if b == b'/' {
-                self.push(i, i + 1, Kind::Keyword);
+                self.push(i, i + 1, Token::Keyword);
                 i += 1;
                 continue;
             }
@@ -520,16 +501,16 @@ impl Lexer<'_> {
         let next = self.next_non_ws(end, self.src.len());
         if state.import_mode {
             if word == "from" {
-                self.push(start, end, Kind::Keyword);
+                self.push(start, end, Token::Keyword);
                 state.import_mode = false;
             } else if is_keyword(word) {
-                self.push(start, end, Kind::Keyword);
+                self.push(start, end, Token::Keyword);
             }
             return;
         }
         if state.expect_name {
             state.expect_name = false;
-            self.push(start, end, Kind::Function);
+            self.push(start, end, Token::Function);
             if state.expect_interface {
                 state.expect_interface = false;
                 state.interface_pending = true;
@@ -539,67 +520,67 @@ impl Lexer<'_> {
             return;
         }
         if word == "import" {
-            self.push(start, end, Kind::Keyword);
+            self.push(start, end, Token::Keyword);
             state.import_mode = true;
             return;
         }
         if word == "function" {
-            self.push(start, end, Kind::Keyword);
+            self.push(start, end, Token::Keyword);
             state.expect_name = true;
             return;
         }
         if matches!(word, "interface" | "class" | "enum") {
-            self.push(start, end, Kind::Keyword);
+            self.push(start, end, Token::Keyword);
             state.expect_name = true;
             state.expect_interface = word == "interface";
             return;
         }
         if matches!(word, "type" | "satisfies") {
-            self.push(start, end, Kind::Keyword);
+            self.push(start, end, Token::Keyword);
             state.expect_name = true;
             return;
         }
         if is_keyword(word) {
-            self.push(start, end, Kind::Keyword);
+            self.push(start, end, Token::Keyword);
             if matches!(word, "const" | "let" | "var") {
                 state.decl_mode = true;
             }
             return;
         }
         if is_primitive(word) || matches!(word, "true" | "false" | "null" | "undefined") {
-            self.push(start, end, Kind::Constant);
+            self.push(start, end, Token::Constant);
             return;
         }
         if state.decl_mode {
-            self.push(start, end, Kind::Constant);
+            self.push(start, end, Token::Constant);
             return;
         }
         if state.param_paren.is_some() {
-            self.push(start, end, Kind::Parameter);
+            self.push(start, end, Token::Parameter);
             return;
         }
         if state.interface_depth == Some(state.brace_depth) {
             let after = self.bytes.get(next).copied();
             if after == Some(b':') {
-                self.push(start, end, Kind::Parameter);
+                self.push(start, end, Token::Parameter);
                 return;
             }
             if after == Some(b'?') && self.bytes.get(next + 1) == Some(&b':') {
-                self.push(start, end, Kind::Parameter);
+                self.push(start, end, Token::Parameter);
                 return;
             }
         }
         let rest = &self.src[next..];
         if rest.starts_with("=>") {
-            self.push(start, end, Kind::Parameter);
+            self.push(start, end, Token::Parameter);
             return;
         }
         if self.bytes.get(next) == Some(&b'(') {
-            self.push(start, end, Kind::Function);
+            self.push(start, end, Token::Function);
             return;
         }
         if word != "Boolean" && word.chars().next().is_some_and(char::is_uppercase) {
-            self.push(start, end, Kind::Function);
+            self.push(start, end, Token::Function);
         }
     }
 
@@ -627,20 +608,20 @@ impl Lexer<'_> {
         if closing {
             i += 1;
         }
-        self.push(start, i, Kind::JsxPunct);
+        self.push(start, i, Token::TagPunctuation);
         let name_start = i;
         while i < end && (is_ident_continue(self.bytes[i]) || matches!(self.bytes[i], b'.' | b'-' | b':')) {
             i += 1;
         }
         let name = &self.src[name_start..i];
-        let tag_kind = if name.chars().next().is_some_and(char::is_uppercase) { Kind::Constant } else { Kind::Tag };
+        let tag_kind = if name.chars().next().is_some_and(char::is_uppercase) { Token::Constant } else { Token::Tag };
         self.push(name_start, i, tag_kind);
         if closing {
             while i < end && self.bytes[i] != b'>' {
                 i += 1;
             }
             if i < end {
-                self.push(i, i + 1, Kind::JsxPunct);
+                self.push(i, i + 1, Token::TagPunctuation);
                 i += 1;
             }
             return i;
@@ -653,11 +634,11 @@ impl Lexer<'_> {
                 return i;
             }
             if self.src[i..].starts_with("/>") {
-                self.push(i, i + 2, Kind::JsxPunct);
+                self.push(i, i + 2, Token::TagPunctuation);
                 return i + 2;
             }
             if self.bytes[i] == b'>' {
-                self.push(i, i + 1, Kind::JsxPunct);
+                self.push(i, i + 1, Token::TagPunctuation);
                 i += 1;
                 break;
             }
@@ -667,12 +648,12 @@ impl Lexer<'_> {
                 while i < end && (is_ident_continue(self.bytes[i]) || matches!(self.bytes[i], b'-' | b':')) {
                     i += 1;
                 }
-                self.push(attr_start, i, Kind::JsxAttr);
+                self.push(attr_start, i, Token::Attribute);
                 while i < end && self.bytes[i].is_ascii_whitespace() {
                     i += 1;
                 }
                 if self.bytes.get(i) == Some(&b'=') {
-                    self.push(i, i + 1, Kind::Keyword);
+                    self.push(i, i + 1, Token::Keyword);
                     i += 1;
                     while i < end && self.bytes[i].is_ascii_whitespace() {
                         i += 1;
@@ -680,13 +661,13 @@ impl Lexer<'_> {
                     if i < end && (self.bytes[i] == b'"' || self.bytes[i] == b'\'') {
                         let s = i;
                         i = self.scan_quoted(i, end);
-                        self.push(s, i, Kind::String);
+                        self.push(s, i, Token::String);
                     } else if self.bytes.get(i) == Some(&b'{') {
-                        self.push(i, i + 1, Kind::JsxPunct);
+                        self.push(i, i + 1, Token::TagPunctuation);
                         i += 1;
                         let mut inner = TsState::default();
                         i = self.scan_js(i, end, true, &mut inner);
-                        self.push(i.saturating_sub(1), i, Kind::JsxPunct);
+                        self.push(i.saturating_sub(1), i, Token::TagPunctuation);
                     }
                 }
             } else {
@@ -698,11 +679,11 @@ impl Lexer<'_> {
                 return i;
             }
             if self.bytes[i] == b'{' {
-                self.push(i, i + 1, Kind::JsxPunct);
+                self.push(i, i + 1, Token::TagPunctuation);
                 i += 1;
                 let mut inner = TsState::default();
                 i = self.scan_js(i, end, true, &mut inner);
-                self.push(i.saturating_sub(1), i, Kind::JsxPunct);
+                self.push(i.saturating_sub(1), i, Token::TagPunctuation);
                 continue;
             }
             if self.bytes[i] == b'<' {
@@ -787,25 +768,25 @@ fn is_keyword(word: &str) -> bool {
     )
 }
 
-fn lex_bash(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
+fn lex_bash(src: &str, out: &mut Vec<(std::ops::Range<usize>, Token)>) {
     let mut offset = 0usize;
     for line in src.split('\n') {
         let trimmed = line.trim_start();
         let lead = line.len() - trimmed.len();
         if trimmed.starts_with('#') {
-            out.push((offset + lead..offset + line.len(), Kind::Comment));
+            out.push((offset + lead..offset + line.len(), Token::Comment));
         } else if !trimmed.is_empty() {
             let word_end = trimmed.find(char::is_whitespace).unwrap_or(trimmed.len());
-            out.push((offset + lead..offset + lead + word_end, Kind::Function));
+            out.push((offset + lead..offset + lead + word_end, Token::Function));
             if word_end < trimmed.len() {
-                out.push((offset + lead + word_end..offset + line.len(), Kind::String));
+                out.push((offset + lead + word_end..offset + line.len(), Token::String));
             }
         }
         offset += line.len() + 1;
     }
 }
 
-fn lex_json(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
+fn lex_json(src: &str, out: &mut Vec<(std::ops::Range<usize>, Token)>) {
     let bytes = src.as_bytes();
     let mut i = 0usize;
     let end = bytes.len();
@@ -829,7 +810,7 @@ fn lex_json(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
             while next < end && bytes[next].is_ascii_whitespace() {
                 next += 1;
             }
-            let kind = if bytes.get(next) == Some(&b':') { Kind::Constant } else { Kind::String };
+            let kind = if bytes.get(next) == Some(&b':') { Token::Constant } else { Token::String };
             out.push((start..i, kind));
             continue;
         }
@@ -839,7 +820,7 @@ fn lex_json(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
             while i < end && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'.' | b'+' | b'-')) {
                 i += 1;
             }
-            out.push((start..i, Kind::JsonConst));
+            out.push((start..i, Token::Property));
             continue;
         }
         if b.is_ascii_alphabetic() {
@@ -849,7 +830,7 @@ fn lex_json(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
             }
             let word = &src[start..i];
             if matches!(word, "true" | "false" | "null") {
-                out.push((start..i, Kind::JsonConst));
+                out.push((start..i, Token::Property));
             }
             continue;
         }
@@ -857,7 +838,7 @@ fn lex_json(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
     }
 }
 
-fn lex_css(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
+fn lex_css(src: &str, out: &mut Vec<(std::ops::Range<usize>, Token)>) {
     let bytes = src.as_bytes();
     let mut i = 0usize;
     let end = bytes.len();
@@ -870,7 +851,7 @@ fn lex_css(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
                 i += 1;
             }
             i = (i + 2).min(end);
-            out.push((start..i, Kind::Comment));
+            out.push((start..i, Token::Comment));
             continue;
         }
         if b == b'.' || b == b'#' {
@@ -879,7 +860,7 @@ fn lex_css(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
             while i < end && (is_ident_continue(bytes[i]) || bytes[i] == b'-') {
                 i += 1;
             }
-            out.push((start..i, Kind::Function));
+            out.push((start..i, Token::Function));
             continue;
         }
         if b == b'-' && bytes.get(i + 1) == Some(&b'-') {
@@ -888,7 +869,7 @@ fn lex_css(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
             while i < end && (is_ident_continue(bytes[i]) || bytes[i] == b'-') {
                 i += 1;
             }
-            out.push((start..i, Kind::Parameter));
+            out.push((start..i, Token::Parameter));
             continue;
         }
         if b == b':' {
@@ -906,11 +887,11 @@ fn lex_css(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
                     i = look + 1;
                 }
             }
-            out.push((start..i, Kind::JsxPunct));
+            out.push((start..i, Token::TagPunctuation));
             continue;
         }
         if b == b'(' || b == b')' {
-            out.push((i..i + 1, Kind::JsxPunct));
+            out.push((i..i + 1, Token::TagPunctuation));
             i += 1;
             continue;
         }
@@ -920,13 +901,13 @@ fn lex_css(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
             while i < end && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
                 i += 1;
             }
-            out.push((start..i, Kind::Constant));
+            out.push((start..i, Token::Constant));
             if i < end && bytes[i].is_ascii_alphabetic() {
                 let u = i;
                 while i < end && bytes[i].is_ascii_alphabetic() {
                     i += 1;
                 }
-                out.push((u..i, Kind::Unit));
+                out.push((u..i, Token::Unit));
             }
             continue;
         }
@@ -941,9 +922,9 @@ fn lex_css(src: &str, out: &mut Vec<(std::ops::Range<usize>, Kind)>) {
                 next += 1;
             }
             if bytes.get(next) == Some(&b'(') {
-                out.push((start..i, Kind::Constant));
+                out.push((start..i, Token::Constant));
             } else if bytes.get(next) == Some(&b':') {
-                out.push((start..i, Kind::Property));
+                out.push((start..i, Token::Property));
             }
             continue;
         }

@@ -9,7 +9,7 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use super::actions::{ArtifactsCloneButton, ArtifactsRepoMenu, StateLens, state_lens};
+use super::actions::{ArtifactsCloneButton, ArtifactsForkButton, ArtifactsRepoMenu, StateLens, state_lens};
 use super::commits::{ArtifactsCommitView, ArtifactsCommits};
 use super::compare::ArtifactsCompare;
 use super::file_tree::{ArtifactsFileSheet, ArtifactsFileTree};
@@ -20,7 +20,7 @@ use super::files::{
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_location};
-use super::root::{Access, RepoView, RevokeTokenFn};
+use super::root::{Access, ArtifactsRepoParts, FileActionFn};
 use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
     sheet_body_classes, sheet_row_classes,
@@ -78,38 +78,118 @@ fn toolbar_mode(width: f32) -> ToolbarMode {
 // RepoBrowser: the default layout of one repository
 // =============================================================================
 
+impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
+    /// The breadcrumbs, name, description and actions. `actions` replaces the menu and Clone.
+    pub fn header(&self, actions: Option<El>, k: &Theme, layer: &mut Vec<El>) -> El {
+        ArtifactsRepoHeader::new(self.ui, self.state, self.data, self.options, self.labels, Rc::clone(&self.access))
+            .key(format!("{}-header", self.key))
+            .width(self.width)
+            .back(self.options.back)
+            .actions(actions.unwrap_or_else(|| {
+                let compact = is_compact(self.width);
+                let mut slot =
+                    row().shrink_by(0.0).items_center().gap(if compact { 4.0 } else { 8.0 }).child(self.menu(k, layer));
+                if !compact {
+                    slot = slot.child(self.clone_button(|button| button, k, layer));
+                }
+                slot
+            }))
+            .build(k, layer)
+    }
+
+    /// Files, Compare, Commits and Tokens.
+    pub fn tabs(&self, k: &Theme) -> El {
+        ArtifactsRepoTabs::new(self.state, self.data, self.options, self.labels, Rc::clone(&self.access))
+            .key(format!("{}-tabs", self.key))
+            .width(self.width)
+            .build(k)
+    }
+
+    /// The branch picker, the path and the file finder.
+    pub fn path_bar(&self, k: &Theme, layer: &mut Vec<El>) -> El {
+        ArtifactsPathBar::new(self.ui, self.state, self.data, self.options, self.labels, Rc::clone(&self.access))
+            .key(format!("{}-path-bar", self.key))
+            .width(self.width)
+            .viewport_width(self.viewport_width)
+            .viewport_height(self.viewport_height)
+            .on_download(self.download.clone())
+            .build(k, layer)
+    }
+
+    /// What the open tab shows.
+    pub fn content(&self, k: &Theme, layer: &mut Vec<El>) -> El {
+        ArtifactsRepoContent { view: self }.build(k, layer)
+    }
+
+    /// The menu with Fork and Delete, and on narrow blocks also Clone, Tokens and the open file's actions.
+    pub fn menu(&self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let mut menu = ArtifactsRepoMenu::new(self.ui, self.state, self.data, self.options, self.labels)
+            .width(self.width)
+            .viewport(self.viewport_width, self.viewport_height)
+            .state_lens(lens_of(&self.access));
+        if let Some(fork) = self.fork_repo.clone() {
+            menu = menu.on_fork(move |s, name, target| fork(s, name, target));
+        }
+        if let Some(delete) = self.delete_repo.clone() {
+            menu = menu.on_delete(move |s, name, target| delete(s, name, target));
+        }
+        if let Some(token) = self.create_token.clone() {
+            menu = menu.on_create_token(move |s, scope, target| token(s, scope, target));
+        }
+        if let Some(download) = self.download.clone() {
+            menu = menu.on_download(move |s, file, tx| download(s, file, tx));
+        }
+        menu.build(k, layer)
+    }
+
+    /// Clone. `style` sets its variant, size and label.
+    pub fn clone_button(
+        &self,
+        style: impl FnOnce(ArtifactsCloneButton<'a>) -> ArtifactsCloneButton<'a>,
+        k: &Theme,
+        layer: &mut Vec<El>,
+    ) -> El {
+        let mut clone = ArtifactsCloneButton::new(self.ui, self.state, self.data, self.options, self.labels)
+            .width(self.width)
+            .viewport(self.viewport_width, self.viewport_height)
+            .state_lens(lens_of(&self.access));
+        if let Some(token) = self.create_token.clone() {
+            clone = clone.on_create_token(move |s, scope, target| token(s, scope, target));
+        }
+        style(clone).build(k, layer)
+    }
+
+    /// Fork, outside the menu. `style` sets its variant, size and label.
+    pub fn fork_button(
+        &self,
+        style: impl FnOnce(ArtifactsForkButton<'a>) -> ArtifactsForkButton<'a>,
+        k: &Theme,
+        layer: &mut Vec<El>,
+    ) -> El {
+        let mut button = ArtifactsForkButton::new(self.ui, self.state, self.data, self.options, self.labels)
+            .viewport(self.viewport_width, self.viewport_height)
+            .state_lens(lens_of(&self.access));
+        if let Some(fork) = self.fork_repo.clone() {
+            button = button.on_fork(move |s, name, target| fork(s, name, target));
+        }
+        style(button).build(k, layer)
+    }
+}
+
 /// One repository: header, tabs, the path bar, then the content.
 pub(crate) struct ArtifactsRepoBrowser<'a, S: 'static> {
-    view: RepoView<'a, S>,
+    view: ArtifactsRepoParts<'a, S>,
     back: bool,
     viewport_width: f32,
     viewport_height: f32,
 }
 
 impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
-    pub(crate) fn new(view: RepoView<'a, S>) -> ArtifactsRepoBrowser<'a, S> {
+    pub(crate) fn new(view: ArtifactsRepoParts<'a, S>) -> ArtifactsRepoBrowser<'a, S> {
         let back = view.options.back;
         let viewport_width = view.viewport_width;
         let viewport_height = view.viewport_height;
         ArtifactsRepoBrowser { view, back, viewport_width, viewport_height }
-    }
-
-    /// Shows the back arrow to the repository list. Default from the options.
-    pub(crate) fn back(mut self, back: bool) -> Self {
-        self.back = back;
-        self
-    }
-
-    /// The window width in points, for sheets and dialogs.
-    pub(crate) fn viewport_width(mut self, points: f32) -> Self {
-        self.viewport_width = points;
-        self
-    }
-
-    /// The window height in points, for sheets and dialogs.
-    pub(crate) fn viewport_height(mut self, points: f32) -> Self {
-        self.viewport_height = points;
-        self
     }
 
     pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -161,77 +241,12 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
             }
             body = body.child(error_state.build(k));
         } else {
-            let actions = before_push.then(|| {
-                ArtifactsRepoMenu::new(self.view.ui, state, data, self.view.options, labels)
-                    .width(width)
-                    .viewport(self.viewport_width, self.viewport_height)
-                    .state_lens(lens_of(&self.view.access))
-                    .on_fork(wrap_fork(self.view.fork_repo.clone()))
-                    .on_delete(wrap_delete(self.view.delete_repo.clone()))
-                    .on_create_token(wrap_token(self.view.create_token.clone()))
-                    .build(k, layer)
-            });
-            body = body.child(
-                ArtifactsRepoHeader::new(
-                    self.view.ui,
-                    state,
-                    data,
-                    self.view.options,
-                    labels,
-                    Rc::clone(&self.view.access),
-                )
-                .key(format!("{prefix}-header"))
-                .width(width)
-                .viewport_width(self.viewport_width)
-                .viewport_height(self.viewport_height)
-                .back(self.back)
-                .menu(self.view.fork_repo.clone(), self.view.delete_repo.clone(), self.view.create_token.clone())
-                .a11y_actions(actions)
-                .build(k, layer),
-            );
+            let actions = before_push.then(|| self.view.menu(k, layer));
+            body = body.child(self.view.header(actions, k, layer));
             if !before_push {
-                body = body.child(
-                    ArtifactsRepoTabs::new(state, data, self.view.options, labels, Rc::clone(&self.view.access))
-                        .key(format!("{prefix}-tabs"))
-                        .width(width)
-                        .build(k),
-                );
-                body = body.child(
-                    ArtifactsPathBar::new(
-                        self.view.ui,
-                        state,
-                        data,
-                        self.view.options,
-                        labels,
-                        Rc::clone(&self.view.access),
-                    )
-                    .key(format!("{prefix}-path-bar"))
-                    .width(width)
-                    .viewport_width(self.viewport_width)
-                    .viewport_height(self.viewport_height)
-                    .menu(self.view.create_token.clone())
-                    .build(k, layer),
-                );
+                body = body.child(self.view.tabs(k)).child(self.view.path_bar(k, layer));
             }
-            body = body.child(
-                ArtifactsRepoContent {
-                    ui: self.view.ui,
-                    state,
-                    data,
-                    options: self.view.options,
-                    labels,
-                    access: Rc::clone(&self.view.access),
-                    key: prefix.clone(),
-                    width,
-                    viewport_width: self.viewport_width,
-                    viewport_height: self.viewport_height,
-                    arrived: self.view.arrived,
-                    create_token: self.view.create_token.clone(),
-                    revoke_token: self.view.revoke_token.clone(),
-                    load_more: self.view.load_more.clone(),
-                }
-                .build(k, layer),
-            );
+            body = body.child(self.view.content(k, layer));
         }
 
         let mut card = col().w_full().min_w(0.0);
@@ -273,33 +288,6 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
     }
 }
 
-fn wrap_fork<S: 'static>(
-    handler: Option<ForkFn<S>>,
-) -> impl Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError> + 'static {
-    move |s, name, target| match &handler {
-        Some(handler) => handler(s, name, target),
-        None => Err(ArtifactsError::new("Fork is not available")),
-    }
-}
-
-fn wrap_delete<S: 'static>(
-    handler: Option<DeleteFn<S>>,
-) -> impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static {
-    move |s, name, target| match &handler {
-        Some(handler) => handler(s, name, target),
-        None => Err(ArtifactsError::new("Delete is not available")),
-    }
-}
-
-fn wrap_token<S: 'static>(
-    handler: Option<TokenFn<S>>,
-) -> impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError> + 'static {
-    move |s, scope, target| match &handler {
-        Some(handler) => handler(s, scope, target),
-        None => Err(ArtifactsError::new("Tokens are not available")),
-    }
-}
-
 fn has_file_sidebar(state: &ArtifactsState, data: &ArtifactsData) -> bool {
     let Some(location) = state.repo_location() else {
         return false;
@@ -333,13 +321,8 @@ pub(crate) struct ArtifactsRepoHeader<'a, S: 'static> {
     access: Access<S>,
     key: String,
     width: f32,
-    viewport_width: f32,
-    viewport_height: f32,
     back: bool,
-    action_slot: Option<El>,
-    fork: Option<ForkFn<S>>,
-    delete: Option<DeleteFn<S>>,
-    create_token: Option<TokenFn<S>>,
+    actions: El,
 }
 
 impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
@@ -360,13 +343,8 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             access,
             key: "artifacts".into(),
             width: 1024.0,
-            viewport_width: 1024.0,
-            viewport_height: DEFAULT_VIEWPORT_HEIGHT,
             back: true,
-            action_slot: None,
-            fork: None,
-            delete: None,
-            create_token: None,
+            actions: el(),
         }
     }
 
@@ -380,36 +358,13 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
         self
     }
 
-    pub(crate) fn viewport_width(mut self, points: f32) -> Self {
-        self.viewport_width = points;
-        self
-    }
-
-    pub(crate) fn viewport_height(mut self, points: f32) -> Self {
-        self.viewport_height = points;
-        self
-    }
-
     pub(crate) fn back(mut self, back: bool) -> Self {
         self.back = back;
         self
     }
 
-    pub(crate) fn menu(
-        mut self,
-        fork: Option<ForkFn<S>>,
-        delete: Option<DeleteFn<S>>,
-        create_token: Option<TokenFn<S>>,
-    ) -> Self {
-        self.fork = fork;
-        self.delete = delete;
-        self.create_token = create_token;
-        self
-    }
-
-    /// Replaces the repository menu and Clone.
-    pub(crate) fn a11y_actions(mut self, actions: Option<El>) -> Self {
-        self.action_slot = actions;
+    pub(crate) fn actions(mut self, actions: El) -> Self {
+        self.actions = actions;
         self
     }
 
@@ -465,36 +420,7 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             words = words.child(text);
         }
 
-        let mut actions = self.action_slot.unwrap_or_else(|| {
-            let mut slot = row().shrink_by(0.0).items_center().gap(if compact { 4.0 } else { 8.0 });
-            let lens = lens_of(&self.access);
-            let mut menu = ArtifactsRepoMenu::new(self.ui, self.state, self.data, self.options, labels)
-                .width(width)
-                .viewport(self.viewport_width, self.viewport_height)
-                .state_lens(lens.clone());
-            if let Some(fork) = self.fork.clone() {
-                menu = menu.on_fork(move |s, name, target| fork(s, name, target));
-            }
-            if let Some(delete) = self.delete.clone() {
-                menu = menu.on_delete(move |s, name, target| delete(s, name, target));
-            }
-            if let Some(token) = self.create_token.clone() {
-                menu = menu.on_create_token(move |s, scope, target| token(s, scope, target));
-            }
-            slot = slot.child(menu.build(k, layer));
-            if !compact {
-                let mut clone = ArtifactsCloneButton::new(self.ui, self.state, self.data, self.options, labels)
-                    .width(width)
-                    .viewport(self.viewport_width, self.viewport_height)
-                    .state_lens(lens);
-                if let Some(token) = self.create_token.clone() {
-                    clone = clone.on_create_token(move |s, scope, target| token(s, scope, target));
-                }
-                slot = slot.child(clone.build(k, layer));
-            }
-            slot
-        });
-        actions = actions.shrink_by(0.0);
+        let actions = self.actions.shrink_by(0.0);
 
         let access = Rc::clone(&self.access);
         let header_key = self.key.clone();
@@ -1785,7 +1711,7 @@ pub(crate) struct ArtifactsPathBar<'a, S: 'static> {
     width: f32,
     viewport_width: f32,
     viewport_height: f32,
-    create_token: Option<TokenFn<S>>,
+    download: Option<FileActionFn<S>>,
 }
 
 impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
@@ -1808,7 +1734,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
             width: 1024.0,
             viewport_width: 1024.0,
             viewport_height: DEFAULT_VIEWPORT_HEIGHT,
-            create_token: None,
+            download: None,
         }
     }
 
@@ -1832,13 +1758,12 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
         self
     }
 
-    pub(crate) fn menu(mut self, create_token: Option<TokenFn<S>>) -> Self {
-        self.create_token = create_token;
+    pub(crate) fn on_download(mut self, download: Option<FileActionFn<S>>) -> Self {
+        self.download = download;
         self
     }
 
     pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
-        let _ = (self.ui, self.options, self.create_token);
         let Some(location) = self.state.repo_location().cloned() else {
             return el();
         };
@@ -1932,6 +1857,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     control_access(s)
                 })
                 .key(format!("{}-controls", self.key))
+                .on_download(self.download.clone())
                 .width(width);
             if has_sidebar {
                 let edit_acc = Rc::clone(&self.access);
@@ -2044,41 +1970,29 @@ fn sidebar_icon(open: bool, k: &Theme) -> El {
         .child(divider(3.75 + nudge, 0.0, 1.0))
 }
 
-struct ArtifactsRepoContent<'a, S: 'static> {
-    ui: &'a Ui,
-    state: &'a ArtifactsState,
-    data: &'a ArtifactsData,
-    options: &'a ArtifactsOptions,
-    labels: &'a Labels,
-    access: Access<S>,
-    key: String,
-    width: f32,
-    viewport_width: f32,
-    viewport_height: f32,
-    arrived: bool,
-    create_token: Option<TokenFn<S>>,
-    revoke_token: Option<RevokeTokenFn<S>>,
-    load_more: Option<TxHandler>,
+struct ArtifactsRepoContent<'v, 'a, S: 'static> {
+    view: &'v ArtifactsRepoParts<'a, S>,
 }
 
-impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
+impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
     fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
-        let Some(location) = self.state.repo_location().cloned() else {
+        let view = self.view;
+        let Some(location) = view.state.repo_location().cloned() else {
             return el();
         };
-        let labels = self.labels;
-        let width = self.width;
-        let prefix = self.key;
-        let access = self.access;
+        let labels = view.labels;
+        let width = view.width;
+        let prefix = &view.key;
+        let access = Rc::clone(&view.access);
         let lens = lens_of(&access);
 
         match location.tab {
             Tab::Tokens => {
-                let mut tokens = ArtifactsTokens::new(self.ui, self.state, self.data, self.options, labels)
+                let mut tokens = ArtifactsTokens::new(view.ui, view.state, view.data, view.options, labels)
                     .width(width)
-                    .viewport(self.viewport_width, self.viewport_height)
+                    .viewport(view.viewport_width, view.viewport_height)
                     .state_lens(lens);
-                if let Some(revoke) = self.revoke_token.clone() {
+                if let Some(revoke) = view.revoke_token.clone() {
                     tokens = tokens.on_revoke(move |s, id, target| revoke(s, id, target));
                 }
                 tokens.build(k, layer)
@@ -2086,7 +2000,7 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
             Tab::Compare => {
                 let base_location = location.clone();
                 let acc_base = Rc::clone(&access);
-                let base_picker = ArtifactsRefPicker::new(self.ui, self.state, self.data, labels, Rc::clone(&access))
+                let base_picker = ArtifactsRefPicker::new(view.ui, view.state, view.data, labels, Rc::clone(&access))
                     .key(format!("{prefix}-compare-base"))
                     .label(labels.compare_base.clone())
                     .value(location.base.clone())
@@ -2103,7 +2017,7 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
                     .build(k, layer);
                 let head_location = location.clone();
                 let acc_head = Rc::clone(&access);
-                let head_picker = ArtifactsRefPicker::new(self.ui, self.state, self.data, labels, Rc::clone(&access))
+                let head_picker = ArtifactsRefPicker::new(view.ui, view.state, view.data, labels, Rc::clone(&access))
                     .key(format!("{prefix}-compare-head"))
                     .label(labels.compare_head.clone())
                     .value(location.head.clone())
@@ -2121,17 +2035,17 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
                 let view_access = Rc::clone(&access);
                 let diff_access = Rc::clone(&access);
                 ArtifactsCompare::new(
-                    self.state,
-                    self.data,
-                    self.options,
+                    view.state,
+                    view.data,
+                    view.options,
                     labels,
-                    &self.state.diff,
+                    &view.state.diff,
                     move |s: &mut S| view_access(s),
                     move |s: &mut S| &mut diff_access(s).diff,
                 )
                 .key(format!("{prefix}-compare"))
                 .width(width)
-                .arrived(self.arrived)
+                .arrived(view.arrived)
                 .base_picker(base_picker)
                 .head_picker(head_picker)
                 .build(k, layer)
@@ -2142,26 +2056,27 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
                     let view_access = Rc::clone(&access);
                     let diff_access = Rc::clone(&access);
                     ArtifactsCommitView::new(
-                        self.state,
-                        self.data,
-                        self.options,
+                        view.state,
+                        view.data,
+                        view.options,
                         labels,
-                        &self.state.diff,
+                        &view.state.diff,
                         move |s: &mut S| view_access(s),
                         move |s: &mut S| &mut diff_access(s).diff,
                     )
                     .key(format!("{prefix}-commit"))
                     .width(width)
-                    .arrived(self.arrived)
+                    .arrived(view.arrived)
                     .build(k, layer)
                 } else {
                     let view_access = Rc::clone(&access);
                     let mut commits =
-                        ArtifactsCommits::new(self.state, self.data, labels, move |s: &mut S| view_access(s))
+                        ArtifactsCommits::new(view.state, view.data, labels, move |s: &mut S| view_access(s))
                             .key(format!("{prefix}-commits"))
                             .width(width)
-                            .arrived(self.arrived);
-                    if let Some(load_more) = self.load_more.clone() {
+                            .photos(view.options.photos.clone())
+                            .arrived(view.arrived);
+                    if let Some(load_more) = view.load_more.clone() {
                         commits = commits.on_load_more(load_more);
                     }
                     commits.build(k)
@@ -2169,26 +2084,26 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
             }
             Tab::Files => {
                 let resolved = resolve_location(&location);
-                let readme = self.data.tree.data.as_deref().and_then(find_readme);
+                let readme = view.data.tree.data.as_deref().and_then(find_readme);
                 let repo_state = derive_repo_state(
                     Some(&resolved),
-                    self.data.refs.data.as_ref(),
-                    self.data.repo.data.as_ref(),
+                    view.data.refs.data.as_ref(),
+                    view.data.repo.data.as_ref(),
                     readme,
-                    self.data.file.data.as_ref(),
+                    view.data.file.data.as_ref(),
                 );
                 let file = location.file.clone().filter(|file| !file.is_empty());
                 let has_sidebar = file.is_some() || !repo_state.is_empty_repo;
-                let finder_open = self.state.finder_open;
+                let finder_open = view.state.finder_open;
 
                 if !has_sidebar {
                     if !repo_state.is_empty_repo && finder_open {
                         let view_access = Rc::clone(&access);
                         return ArtifactsFinder::new(
-                            self.ui,
-                            self.state,
-                            self.data,
-                            self.options,
+                            view.ui,
+                            view.state,
+                            view.data,
+                            view.options,
                             labels,
                             move |s: &mut S| view_access(s),
                         )
@@ -2199,57 +2114,50 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
                     if file.is_some() {
                         let view_access = Rc::clone(&access);
                         return ArtifactsFileView::new(
-                            self.ui,
-                            self.state,
-                            self.data,
-                            self.options,
+                            view.ui,
+                            view.state,
+                            view.data,
+                            view.options,
                             labels,
                             move |s: &mut S| view_access(s),
                         )
                         .key(format!("{prefix}-file-view"))
                         .width(width)
-                        .arrived(self.arrived)
+                        .arrived(view.arrived)
                         .toolbar(false)
-                        .build(k);
+                        .on_download(view.download.clone())
+                        .on_view_raw(view.view_raw.clone())
+                        .build(k, layer);
                     }
                     let view_access = Rc::clone(&access);
                     let mut files =
-                        ArtifactsFiles::new(self.ui, self.state, self.data, self.options, labels, move |s: &mut S| {
+                        ArtifactsFiles::new(view.ui, view.state, view.data, view.options, labels, move |s: &mut S| {
                             view_access(s)
                         })
                         .key(format!("{prefix}-files"))
                         .width(width)
-                        .arrived(self.arrived);
+                        .arrived(view.arrived);
                     if repo_state.is_empty_repo {
-                        let view_lens = lens_of(&access);
-                        let mut clone = ArtifactsCloneButton::new(self.ui, self.state, self.data, self.options, labels)
-                            .width(width)
-                            .viewport(self.viewport_width, self.viewport_height)
-                            .size(Size::Base)
-                            .variant(ButtonVariant::Primary)
-                            .state_lens(view_lens);
-                        if let Some(create_token) = self.create_token.clone() {
-                            clone = clone.on_create_token(move |s, scope, target| create_token(s, scope, target));
-                        }
-                        files = files.empty_actions(clone.build(k, layer));
+                        let clone = view.clone_button(|button| button.size(Size::Base), k, layer);
+                        files = files.empty_actions(clone);
                     }
-                    return files.build(k);
+                    return files.on_download(view.download.clone()).on_view_raw(view.view_raw.clone()).build(k, layer);
                 }
 
                 let compact = is_compact(width);
                 let readme_current = if file.is_none() { repo_state.readme_path.clone() } else { None };
                 let as_readme = file.is_none()
-                    && (readme_current.is_some() || (self.data.tree.data.is_none() && self.data.tree.error.is_none()));
+                    && (readme_current.is_some() || (view.data.tree.data.is_none() && view.data.tree.error.is_none()));
 
                 let main = {
                     let mut column = col().h_full().min_h(0.0).min_w(0.0).grow(1.0).shrink();
                     if finder_open {
                         let view_access = Rc::clone(&access);
                         let finder = ArtifactsFinder::new(
-                            self.ui,
-                            self.state,
-                            self.data,
-                            self.options,
+                            view.ui,
+                            view.state,
+                            view.data,
+                            view.options,
                             labels,
                             move |s: &mut S| view_access(s),
                         )
@@ -2263,29 +2171,33 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
                     let pane: El = if file.is_some() || as_readme {
                         let view_access = Rc::clone(&access);
                         ArtifactsFileView::new(
-                            self.ui,
-                            self.state,
-                            self.data,
-                            self.options,
+                            view.ui,
+                            view.state,
+                            view.data,
+                            view.options,
                             labels,
                             move |s: &mut S| view_access(s),
                         )
                         .key(format!("{prefix}-file-view"))
                         .width(width)
-                        .arrived(self.arrived)
+                        .arrived(view.arrived)
                         .readme(file.is_none())
                         .toolbar(false)
-                        .build(k)
+                        .on_download(view.download.clone())
+                        .on_view_raw(view.view_raw.clone())
+                        .build(k, layer)
                         .h_full()
                     } else {
                         let view_access = Rc::clone(&access);
-                        ArtifactsFiles::new(self.ui, self.state, self.data, self.options, labels, move |s: &mut S| {
+                        ArtifactsFiles::new(view.ui, view.state, view.data, view.options, labels, move |s: &mut S| {
                             view_access(s)
                         })
                         .key(format!("{prefix}-files"))
                         .width(width)
-                        .arrived(self.arrived)
-                        .build(k)
+                        .arrived(view.arrived)
+                        .on_download(view.download.clone())
+                        .on_view_raw(view.view_raw.clone())
+                        .build(k, layer)
                         .h_full()
                         .scroll(ScrollSpec::default())
                     };
@@ -2297,15 +2209,15 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
                     return col().w_full().min_w(0.0).grow(1.0).min_h(0.0).child(main);
                 }
                 let mut grid = row().w_full().min_w(0.0).grow(1.0).min_h(0.0);
-                if sidebar_open(self.state, toolbar_mode(width)) {
+                if sidebar_open(view.state, toolbar_mode(width)) {
                     let tree_access = Rc::clone(&access);
                     let block_access = Rc::clone(&access);
                     let mut tree = ArtifactsFileTree::new(
-                        self.ui,
-                        self.state,
-                        &self.state.tree,
-                        self.data,
-                        self.options,
+                        view.ui,
+                        view.state,
+                        &view.state.tree,
+                        view.data,
+                        view.options,
                         labels,
                         move |s: &mut S| block_access(s),
                         move |s: &mut S| &mut tree_access(s).tree,

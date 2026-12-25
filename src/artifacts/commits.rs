@@ -238,8 +238,8 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
     }
 
     /// Supplies decoded author photos by `avatar_url`.
-    pub fn photos(mut self, photos: AvatarPhotos) -> Self {
-        self.photos = Some(photos);
+    pub fn photos(mut self, photos: Option<AvatarPhotos>) -> Self {
+        self.photos = photos;
         self
     }
 
@@ -299,9 +299,7 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
                     ArtifactsCommitRow::new(commit, self.state, self.data, labels, move |s: &mut S| access(s))
                         .width(self.width)
                         .nav(row_keys[index].clone(), Rc::clone(&row_keys), index);
-                if let Some(photos) = self.photos.clone() {
-                    row = row.photos(photos);
-                }
+                row = row.photos(self.photos.clone());
                 list = list.child(
                     el().key(commit.hash.clone())
                         .role("listitem")
@@ -385,8 +383,8 @@ impl<'a, S: 'static> ArtifactsCommitRow<'a, S> {
     }
 
     /// Supplies decoded author photos by `avatar_url`.
-    pub fn photos(mut self, photos: AvatarPhotos) -> Self {
-        self.photos = Some(photos);
+    pub fn photos(mut self, photos: Option<AvatarPhotos>) -> Self {
+        self.photos = photos;
         self
     }
 
@@ -476,7 +474,6 @@ pub struct ArtifactsCommitView<'a, S: 'static> {
     key: String,
     width: f32,
     arrived: bool,
-    photos: Option<AvatarPhotos>,
 }
 
 impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
@@ -501,7 +498,6 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
             key: "artifacts".into(),
             width: 1024.0,
             arrived: false,
-            photos: None,
         }
     }
 
@@ -520,12 +516,6 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
     /// The last navigation asked this view to take focus when it loads.
     pub fn arrived(mut self, arrived: bool) -> Self {
         self.arrived = arrived;
-        self
-    }
-
-    /// Supplies decoded author photos by `avatar_url`.
-    pub fn photos(mut self, photos: AvatarPhotos) -> Self {
-        self.photos = Some(photos);
         self
     }
 
@@ -617,7 +607,7 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
                 &location,
                 labels,
                 &self.access,
-                self.photos.as_ref(),
+                self.options.photos.as_ref(),
                 &self.data.authors,
                 &subject_key,
                 self.width,
@@ -632,6 +622,7 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
                         diff_state: self.diff,
                         diff_access: &self.diff_access,
                         key: &changed_key,
+                        highlighter: self.options.highlighter.clone(),
                         width: self.width,
                     };
                     body.push(commit_diff_files(&ctx, diff, data, &hash, parent.clone(), layer, k));
@@ -711,6 +702,7 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
 
 /// What a diff view inside a commit or compare view reads.
 struct DiffCtx<'a, S: 'static> {
+    highlighter: Option<super::code::Highlighter>,
     state: &'a ArtifactsState,
     labels: &'a Labels,
     access: &'a Access<S>,
@@ -1400,6 +1392,7 @@ fn commit_diff_files<S: 'static>(
     .on_expand_all(Some(on_expand))
     .on_collapse_all(Some(on_collapse))
     .hide_toolbar(true)
+    .highlighter(ctx.highlighter.clone())
     .width(ctx.width)
     .build(k, layer);
 
