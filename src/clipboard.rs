@@ -73,6 +73,7 @@ impl<'a> ClipboardText<'a> {
         self
     }
 
+    /// Draws the text and its buttons; tooltips go into `layer`.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let (h, radius, font, icon_size) = match self.size {
             Size::Xs | Size::Sm => (26.0, 6.0, XS.mono(), 12.0),
@@ -143,7 +144,13 @@ impl<'a> ClipboardText<'a> {
                     .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
             );
         let copy = if let Some((tip_text, _, side)) = &tip_cfg {
-            clipboard_tooltip(self.ui, &tooltip_key, tip_text, *side, copy, k, layer)
+            crate::popup::Tooltip::new(self.ui, &tooltip_key, tip_text)
+                .side(*side)
+                .arrow(false)
+                .gap(8.0)
+                .padding(12.0, 6.0)
+                .content(say(tip_text.to_owned(), XS, k.text_default))
+                .build(copy, k, layer)
         } else {
             copy
         };
@@ -189,16 +196,6 @@ impl<'a> ClipboardText<'a> {
         }
         e.child(copy)
     }
-}
-
-fn clipboard_tooltip(ui: &Ui, key: &str, text: &str, side: Side, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
-    crate::popup::Tooltip::new(ui, key, text)
-        .side(side)
-        .arrow(false)
-        .gap(8.0)
-        .padding(12.0, 6.0)
-        .content(say(text.to_owned(), XS, k.text_default))
-        .build(trigger, k, layer)
 }
 
 /// Text that copies itself when pressed, for IDs and other short values inside a line or a table cell.
@@ -271,23 +268,25 @@ impl<'a> InlineCopyText<'a> {
         self
     }
 
+    /// Draws the copyable text.
     pub fn build(self, k: &Theme) -> El {
         let done = self.ui.is_copied(&self.key);
         let key = self.key.clone();
         let lit = self.ui.inline_hover.as_deref() == Some(self.key.as_str())
             || self.ui.inline_focus.as_ref().is_some_and(|(k, visible)| k == &self.key && *visible);
+        let mono_shift = browser_shift(MONO) + 0.6;
         let words = match self.content {
             Some(e) => e,
             None if self.quiet && self.in_group => {
                 say(self.value.clone(), MONO, if lit { k.text_default } else { k.text_subtle })
-                    .offset(0.0, browser_shift(MONO) + 0.6)
+                    .offset(0.0, mono_shift)
                     .truncate()
             }
             None if self.quiet => self
                 .text
                 .build(k)
                 .truncate()
-                .offset(0.0, browser_shift(MONO) + 0.6)
+                .offset(0.0, mono_shift)
                 .group_color(k.text_default)
                 .group_focus_within(key.clone()),
             None => self.text.build(k).truncate(),
