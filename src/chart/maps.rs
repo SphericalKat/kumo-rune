@@ -906,15 +906,22 @@ impl<'a, T> ChoroplethMap<'a, T> {
             && let Some(memory) = mem
             && let Some(tip) = memory.tip.get()
             && let Some(index) = tip.bubble()
-            && let Some(&Some(row)) = feature_row.get(index)
-            && let (Some(row), Some(name), Some(&value)) = (self.data.get(row), names.get(row), values.get(row))
         {
-            let content = if let Some(format) = &self.tooltip_formatter {
-                format(row)
-            } else {
-                MapTooltip::new(name.clone()).detail((self.value_format)(value))
-            };
-            canvas = canvas.child(tooltip_el(content, memory, [tip.x, tip.y], [width.floor(), height.floor()], k));
+            canvas = canvas.child(
+                if let Some(&Some(row)) = feature_row.get(index)
+                    && let (Some(row), Some(name), Some(&value)) = (self.data.get(row), names.get(row), values.get(row))
+                {
+                    let content = if let Some(format) = &self.tooltip_formatter {
+                        format(row)
+                    } else {
+                        MapTooltip::new(name.clone()).detail((self.value_format)(value))
+                    };
+                    tooltip_el(content, memory, [tip.x, tip.y], [width.floor(), height.floor()], k)
+                } else {
+                    let [x, y] = tooltip_place([tip.x, tip.y], [0.0, 0.0], [width.floor(), height.floor()]);
+                    memory.float_empty(x, y)
+                },
+            );
         }
 
         if self.show_legend {
@@ -973,8 +980,8 @@ impl<'a, T> ChoroplethMap<'a, T> {
                 drag_map(memory, &p, roam);
                 let target = hit_region(&geo_hit, &view, [p.x, p.y]);
                 memory.hover_on(target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y }));
-                let on_data = target.is_some_and(|index| rows_hit.get(index).is_some_and(Option::is_some));
-                memory.point_tip(memory.hover.get().filter(|_| on_data), tx);
+                // A region without a row has a tooltip too, but an empty one.
+                memory.point_tip(memory.hover.get(), tx);
                 (target, old)
             };
             if old_target != target {
@@ -1343,8 +1350,7 @@ fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f
         }
         column
     };
-    let x = if pointer[0] + width + 20.0 + 2.0 > view[0] { pointer[0] - width - 20.0 } else { pointer[0] + 20.0 };
-    let y = if pointer[1] + height + 20.0 > view[1] { pointer[1] - height - 20.0 } else { pointer[1] + 20.0 };
+    let [x, y] = tooltip_place(pointer, [width, height], view);
     let shadow = Shadow { x: 1.0, y: 2.0, blur: 10.0, spread: 0.0, color: Color::BLACK.alpha(0.2), inset: false };
     let shell = el()
         .padding(8.0)
@@ -1357,6 +1363,14 @@ fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f
         .a11y_hidden()
         .child(content);
     memory.float(shell, x, y)
+}
+
+/// Where ECharts puts a tooltip: 20 points below and right of the pointer, or on the other side where that does not fit.
+fn tooltip_place(pointer: [f32; 2], [width, height]: [f32; 2], view: [f32; 2]) -> [f32; 2] {
+    [
+        if pointer[0] + width + 20.0 + 2.0 > view[0] { pointer[0] - width - 20.0 } else { pointer[0] + 20.0 },
+        if pointer[1] + height + 20.0 > view[1] { pointer[1] - height - 20.0 } else { pointer[1] + 20.0 },
+    ]
 }
 
 /// Formats a number with commas, as `Number.toLocaleString` does.
