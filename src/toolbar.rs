@@ -1,6 +1,6 @@
-use rune::{Cursor, El, row};
+use rune::{Cursor, El, Key, KeyEvent, KeyHandler, TextEdit, Tx, row};
 
-use crate::base::{SHADOW_XS, Size, Wire, ringed, still, wired};
+use crate::base::{SHADOW_XS, Size, Wire, is_chord, ringed, still, wired};
 use crate::ui::FocusTrack;
 use crate::{Button, Input, InputGroup, Theme, Ui};
 
@@ -82,10 +82,16 @@ impl<'a> Toolbar<'a> {
         let last = self.tools.len().saturating_sub(1);
         let focused = self.focus.as_ref().and_then(FocusTrack::at);
         let mut children = Vec::new();
+        // For each field: whether the caret is before the first and after the last character.
+        let mut carets = Vec::new();
         for (i, tool) in self.tools.into_iter().enumerate() {
-            let edge = |first: bool, last: bool| if first || last { 8.0 } else { 0.0 };
-            let corners =
-                [edge(i == 0, i == last), edge(i == last, i == 0), edge(i == last, i == 0), edge(i == 0, i == last)];
+            let (left, right) = (if i == 0 { 8.0 } else { 0.0 }, if i == last { 8.0 } else { 0.0 });
+            let corners = [left, right, right, left];
+            carets.push(match &tool {
+                Tool::Input(input) => Some(caret_edges(input.edit)),
+                Tool::InputGroup(group) => Some(caret_edges(group.edit)),
+                _ => None,
+            });
             let mut e = match tool {
                 Tool::Button(b) => b.in_toolbar(self.size).corners(corners).build(k),
                 Tool::Input(input) => {
@@ -119,6 +125,36 @@ impl<'a> Toolbar<'a> {
             }
             children.push(e);
         }
+        let keys: Vec<String> = children
+            .iter_mut()
+            .enumerate()
+            .map(|(i, e)| {
+                let key = e.key_ref().map_or_else(|| format!("{}-tool-{i}", self.label), str::to_owned);
+                e.set_key(key.clone());
+                key
+            })
+            .collect();
+        // A field keeps the arrow keys while the caret can move. At its end they lead to the next tool, as from a button.
+        let count = children.len();
+        let children: Vec<El> = children
+            .into_iter()
+            .zip(carets)
+            .enumerate()
+            .map(|(i, (e, caret))| {
+                let Some((at_start, at_end)) = caret.filter(|_| count > 1) else { return e };
+                let (before, after) = (keys[(i + count - 1) % count].clone(), keys[(i + 1) % count].clone());
+                e.chain_on_key_preview_handler(KeyHandler::any(move |ev: &KeyEvent, tx: &mut Tx| {
+                    let to = match ev.key {
+                        _ if is_chord(ev) || ev.mods.shift => return false,
+                        Key::Left if at_start => &before,
+                        Key::Right if at_end => &after,
+                        _ => return false,
+                    };
+                    tx.focus(to.as_str(), true);
+                    true
+                }))
+            })
+            .collect();
         let bar = ringed(
             row().role("toolbar").label(self.label).w_fit().radius(8.0).fill(k.control).focus_group(),
             1.0,
@@ -127,4 +163,10 @@ impl<'a> Toolbar<'a> {
         );
         wired(bar.children(children), self.wire)
     }
+}
+
+/// Whether the caret is before the first and after the last character, with nothing selected.
+fn caret_edges(edit: &TextEdit) -> (bool, bool) {
+    let caret = edit.anchor == edit.focus;
+    (caret && edit.focus == 0, caret && edit.focus == edit.text.len())
 }

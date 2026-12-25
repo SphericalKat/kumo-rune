@@ -47,11 +47,6 @@ macro_rules! field_setters {
             self
         }
 
-        /// The most characters the field takes. Typing past it does nothing.
-        pub fn max_len(self, characters: usize) -> Self {
-            self.with(move |e| e.max_len(characters))
-        }
-
         /// Draws the error ring.
         pub fn invalid(mut self, invalid: bool) -> Self {
             self.invalid = invalid;
@@ -105,7 +100,7 @@ pub(crate) use field_setters;
 /// Input::new(&s.name).placeholder("Name").on_edit(|s: &mut App| &mut s.name).build(Theme::light());
 /// ```
 pub struct Input<'a> {
-    edit: &'a TextEdit,
+    pub(crate) edit: &'a TextEdit,
     placeholder: String,
     label: Option<String>,
     size: Size,

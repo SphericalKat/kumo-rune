@@ -101,7 +101,7 @@ fn compact(size: Size) -> Size {
 /// InputGroup::new(&s.domain).suffix(".workers.dev").on_edit(|s: &mut App| &mut s.domain).build(Theme::light());
 /// ```
 pub struct InputGroup<'a> {
-    edit: &'a TextEdit,
+    pub(crate) edit: &'a TextEdit,
     placeholder: String,
     label: Option<String>,
     size: Size,
@@ -267,8 +267,11 @@ impl<'a> InputGroup<'a> {
             }
             let hidden = |s: String| text(s).font(t.font).color(Color::TRANSPARENT).h(0.0).a11y_hidden();
             // `field-sizing: content` makes the field as wide as its text, and one point wide when that is empty.
-            let sizer =
-                col().h(0.0).min_w(pl + 1.0).pl(pl).child(hidden(value.clone())).child(hidden(placeholder.clone()));
+            let sizer = col().h(0.0).min_w(pl + 1.0).pl(pl).child(hidden(if value.is_empty() {
+                placeholder.clone()
+            } else {
+                value.clone()
+            }));
             el().h(height).shrink().min_w(0.0).child(sizer).child(field.pin(
                 Some(0.0),
                 Some(0.0),
