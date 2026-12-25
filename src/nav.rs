@@ -277,10 +277,10 @@ impl<'a> Tabs<'a> {
         }
         let view = view.child(content);
         if self.underline {
-            let bar = row().w_fit().h(root_h);
+            let bar = row().w_fit().h(root_h).shrink().min_w(0.0);
             return bar.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).child(view);
         }
-        let bar = row().w_fit().h(h).radius(radius).fill(k.recessed);
+        let bar = row().w_fit().h(h).radius(radius).fill(k.recessed).shrink().min_w(0.0);
         let mut root = ringed(bar, 1.0, fade(k.hairline, 0.7), &[]).child(view);
         for left in [true, false] {
             root = root.child(scroll_button(
