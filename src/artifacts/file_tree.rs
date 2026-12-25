@@ -1839,7 +1839,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                     .grow(1.0)
                     .shrink()
                     .child(ArtifactsFileLabel::new(base_name(row_path)).query(query.clone()).build(&theme));
-                if let Some(folder) = folder_path {
+                if let Some(folder) = folder_path.filter(|folder| !folder.is_empty()) {
                     label_col = label_col.child(
                         MatchedText::new(folder, query.clone())
                             .style(SM)
