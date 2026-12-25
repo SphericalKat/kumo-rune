@@ -14,20 +14,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("API Key", ClipboardText::new(ui, "api-key", "sk_live_51H8...").build(k, layer)),
         (
             "Masked",
-            col().w_full().max_w(320.0).child(
-                ClipboardText::new(ui, "masked", "sk_live_51H8_abc123").masked(true).build(k, layer),
-            ),
+            col()
+                .w_full()
+                .max_w(320.0)
+                .child(ClipboardText::new(ui, "masked", "sk_live_51H8_abc123").masked(true).build(k, layer)),
         ),
         (
             "Alternate text to copy",
-            ClipboardText::new(ui, "alternate", "sk_live_***********")
-                .copies("sk_live_51H8_abc123")
-                .build(k, layer),
+            ClipboardText::new(ui, "alternate", "sk_live_***********").copies("sk_live_51H8_abc123").build(k, layer),
         ),
-        (
-            "Long",
-            ClipboardText::new(ui, "long", "https://example.com/very/long/url/path").build(k, layer),
-        ),
+        ("Long", ClipboardText::new(ui, "long", "https://example.com/very/long/url/path").build(k, layer)),
         (
             "With tooltip",
             ClipboardText::new(ui, "tooltip", "npx kumo add button")

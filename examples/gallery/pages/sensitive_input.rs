@@ -59,18 +59,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     );
     let sizes: [(&str, Size); 4] = [("xs", Size::Xs), ("sm", Size::Sm), ("base", Size::Base), ("lg", Size::Lg)];
     let sizes = col().gap(16.0).children(sizes.iter().enumerate().map(|(i, (name, size))| {
-        row()
-            .items_center()
-            .gap(8.0)
-            .child(Text::new(*name).size(Size::Sm).secondary().build(k).w(48.0))
-            .child(
-                SensitiveInput::new(&s.ui, format!("size-{name}"), &page.sizes[i], page.size_revealed[i])
-                    .label(format!("{name} size"))
-                    .size(*size)
-                    .on_reveal(move |s: &mut crate::State, on| state(s).size_revealed[i] = on)
-                    .on_edit(move |s| &mut state(s).sizes[i])
-                    .build(k),
-            )
+        row().items_center().gap(8.0).child(Text::new(*name).size(Size::Sm).secondary().build(k).w(48.0)).child(
+            SensitiveInput::new(&s.ui, format!("size-{name}"), &page.sizes[i], page.size_revealed[i])
+                .label(format!("{name} size"))
+                .size(*size)
+                .on_reveal(move |s: &mut crate::State, on| state(s).size_revealed[i] = on)
+                .on_edit(move |s| &mut state(s).sizes[i])
+                .build(k),
+        )
     }));
     let controlled = col()
         .w(320.0)
@@ -82,21 +78,23 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .on_edit(|s| &mut state(s).controlled)
                 .build(k),
         )
-        .child(row().h(18.56).items_start().child(Text::new("Current value: ").size(Size::Sm).secondary().build(k)).child(
-            row()
-                .h(20.0)
-                .px(6.0)
-                .items_center()
-                .radius(4.0)
-                .fill(k.base)
-                .border(1.0, k.hairline)
-                .border_layout()
-                .child(
-                    Text::new(page.controlled.text.clone())
-                        .font(rune::TextStyle::new(11.375, 400.0).lh(16.25).mono())
-                        .build(k),
-                ),
-        ))
+        .child(
+            row().h(18.56).items_start().child(Text::new("Current value: ").size(Size::Sm).secondary().build(k)).child(
+                row()
+                    .h(20.0)
+                    .px(6.0)
+                    .items_center()
+                    .radius(4.0)
+                    .fill(k.base)
+                    .border(1.0, k.hairline)
+                    .border_layout()
+                    .child(
+                        Text::new(page.controlled.text.clone())
+                            .font(rune::TextStyle::new(11.375, 400.0).lh(16.25).mono())
+                            .build(k),
+                    ),
+            ),
+        )
         .child(
             row().gap(8.0).children([
                 Button::new("Change value")
@@ -149,10 +147,5 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .on_edit(|s| &mut state(s).described_key)
                 .build(k),
         );
-    vec![
-        ("Default", hero),
-        ("Sizes", sizes),
-        ("Controlled", controlled),
-        ("States", states),
-    ]
+    vec![("Default", hero), ("Sizes", sizes), ("Controlled", controlled), ("States", states)]
 }

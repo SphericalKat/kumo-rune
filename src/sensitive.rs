@@ -1,6 +1,6 @@
 use rune::{
-    Anim, BoolHandler, Color, Cursor, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion, TextEdit,
-    TxHandler, el, row,
+    Anim, BoolHandler, Color, Cursor, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion, TextEdit, TxHandler,
+    el, row,
 };
 
 use crate::base::{EASE, FAST, On, Size, Wire, glyph, on, ringed, say, wired};
@@ -126,13 +126,7 @@ impl<'a> SensitiveInput<'a> {
         });
 
         let mut container = ringed(
-            row()
-                .key(self.key.clone())
-                .h(h)
-                .px(pad)
-                .items_center()
-                .radius(radius)
-                .fill(k.control),
+            row().key(self.key.clone()).h(h).px(pad).items_center().radius(radius).fill(k.control),
             1.0,
             if invalid { k.danger } else { k.line },
             &[],
@@ -150,16 +144,18 @@ impl<'a> SensitiveInput<'a> {
         container = container.on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
             let was = flens(s.reborrow()).is_sensitive_focus(&fkey);
             flens(s.reborrow()).set_sensitive_focus(&fkey, inside);
-            if !inside && was {
-                if let Some(hide) = &hide_on_leave {
-                    hide.call(s, tx);
-                }
+            if !inside
+                && was
+                && let Some(hide) = &hide_on_leave
+            {
+                hide.call(s, tx);
             }
         }));
-        if self.revealed && has_value {
-            if let Some(away) = hide.clone() {
-                container = container.on_focus_lost_handler(away);
-            }
+        if self.revealed
+            && has_value
+            && let Some(away) = hide.clone()
+        {
+            container = container.on_focus_lost_handler(away);
         }
         let focused = self.ui.is_sensitive_focus(&self.key);
 
@@ -262,12 +258,8 @@ impl<'a> SensitiveInput<'a> {
                 .pin(None, Some((h - icon_size) / 2.0), Some(pad), None)
                 .size(icon_size, icon_size)
                 .child(
-                    glyph(
-                        if shown { &icons::EYE_SLASH } else { &icons::EYE },
-                        icon_size,
-                        k.text_subtle,
-                    )
-                    .group_color(k.text_default),
+                    glyph(if shown { &icons::EYE_SLASH } else { &icons::EYE }, icon_size, k.text_subtle)
+                        .group_color(k.text_default),
                 );
             if shown {
                 eye = eye.press_on_return();

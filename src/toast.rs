@@ -71,11 +71,8 @@ impl Toast {
 
 const GAP: f32 = 12.0;
 const BUMP_EASE: Easing = Easing::cubic(0.34, 1.56, 0.64, 1.0);
-const BUMP: &[Beat] = &[
-    Beat::new(0.0),
-    Beat::new(0.1225).scale(1.04).easing(BUMP_EASE),
-    Beat::new(0.35).scale(1.0).easing(BUMP_EASE),
-];
+const BUMP: &[Beat] =
+    &[Beat::new(0.0), Beat::new(0.1225).scale(1.04).easing(BUMP_EASE), Beat::new(0.35).scale(1.0).easing(BUMP_EASE)];
 
 /// Draws the toasts of `ui` over the window, in the bottom right corner.
 pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {

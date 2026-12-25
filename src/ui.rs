@@ -95,11 +95,11 @@ impl Ui {
             tx.animated();
             changed = true;
         }
-        if self.tip_at.as_ref().is_some_and(|(_, due)| *due <= clock) {
-            if let Some((key, _)) = self.tip_at.take() {
-                self.tip = Some((key, false));
-                changed = true;
-            }
+        if self.tip_at.as_ref().is_some_and(|(_, due)| *due <= clock)
+            && let Some((key, _)) = self.tip_at.take()
+        {
+            self.tip = Some((key, false));
+            changed = true;
         }
         let clipboard = self.clipboard.len();
         self.clipboard.retain(|t| t.due > clock);
