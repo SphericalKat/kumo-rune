@@ -888,7 +888,10 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
         let e = if off { e.ink(k.text_inactive) } else { e };
         let fill = if off { k.overlay } else { k.base };
         // The buttons share their borders. The hovered one covers its neighbours', and the focused one covers it.
-        let order = ctx.state.raised.iter().rposition(|n| n.as_deref() == Some(name)).map_or(0, |i| i as i16 + 1);
+        // At the end the faded buttons lie over the border of the one before them.
+        let base = i16::from(off && !first && name != ctx.labels.previous_page);
+        let order =
+            ctx.state.raised.iter().rposition(|n| n.as_deref() == Some(name)).map_or(base, |i| base + i as i16 + 1);
         let raise = |i: usize| {
             let (access, name) = (Rc::clone(&ctx.access), name.to_owned());
             BoolHandler::from_erased(move |s, on, _| {
