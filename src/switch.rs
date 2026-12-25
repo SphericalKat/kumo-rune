@@ -342,54 +342,35 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
     let knob = round(el().key("thumb").size(h, h).absolute(if on { h } else { 0.0 }, 0.0).frame_motion(slide), drop)
         .child(face);
     let track = if on { track_on } else { track_off };
-    let track_base =
-        el().key("track").size(h * 2.0, h).radius(radius).continuous_corners().animated_changes().cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        });
-    if neutral {
-        let ring_el = recolor(
-            el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-                .radius(radius + 1.0)
-                .continuous_corners()
-                .border(1.0, ring)
-                .motion(Spring::NONE)
-                .inert(),
-            Property::Border,
-            ring,
-            slide,
-        );
-        let mut track_el = recolor(track_base.fill(track), Property::Fill, track, slide).child(ring_el);
-        if in_group {
-            let focus = instead_of(ring, k.focus_soft(), k.canvas);
-            track_el = track_el.child(focus_ring(1.0, focus, radius, false).focus_ring_always());
-        }
-        return track_el.children(keyboard_rings(focus_ring(2.0, k.brand, radius, false))).child(knob);
+    // Under an opaque track the ring is a full shape, so that no page shows between the two at the corners.
+    let solid = !neutral;
+    // The ring changes at once: it is a shadow in Kumo, and `transition-colors` leaves shadows out.
+    let ring_el = el()
+        .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+        .radius(radius + 1.0)
+        .continuous_corners()
+        .motion(Spring::NONE)
+        .inert();
+    let ring_el = if solid { ring_el.fill(ring) } else { ring_el.border(1.0, ring) };
+    let face_track =
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).continuous_corners().fill(track).inert();
+    let face_track = recolor(face_track, Property::Fill, track, slide);
+    let track_el = el().key("track").size(h * 2.0, h).radius(radius).continuous_corners().animated_changes();
+    let mut track_el = track_el.cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer });
+    if !solid {
+        track_el = track_el.child(face_track.clone());
     }
-    let ring_back = recolor(
-        el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-            .radius(radius + 1.0)
-            .continuous_corners()
-            .fill(ring)
-            .inert(),
-        Property::Fill,
-        ring,
-        slide,
-    );
-    let face_track = recolor(
-        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).continuous_corners().fill(track).inert(),
-        Property::Fill,
-        track,
-        slide,
-    );
-    let mut track_el = track_base.child(ring_back);
+    track_el = track_el.child(ring_el);
     // Kumo's rings are shadows under the thumb, so the thumb's shadows darken them.
     if in_group {
         let focus = instead_of(ring, k.focus_soft(), k.canvas);
-        track_el = track_el.child(focus_ring(1.0, focus, radius, true).focus_ring_always());
+        track_el = track_el.child(focus_ring(1.0, focus, radius, solid).focus_ring_always());
     }
-    track_el.children(keyboard_rings(focus_ring(2.0, k.brand, radius, true))).child(face_track).child(knob)
+    track_el = track_el.children(keyboard_rings(focus_ring(2.0, k.brand, radius, solid)));
+    if solid {
+        track_el = track_el.child(face_track);
+    }
+    track_el.child(knob)
 }
 
 fn focus_ring(width: f32, color: Color, radius: f32, solid: bool) -> El {
