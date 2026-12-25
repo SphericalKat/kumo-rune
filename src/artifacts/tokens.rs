@@ -261,6 +261,7 @@ impl<'a> ArtifactsTokens<'a> {
                 sheet_body = sheet_body.child(
                     col().role("list").w_full().child(
                         SheetAction::new(&icons::PROHIBIT, self.labels.revoke_token.clone())
+                            .width(super::actions::sheet_action_width(self.viewport.0))
                             .danger()
                             .press(TxHandler::from_erased(move |mut s, _tx| {
                                 let state = lens_confirm(s.reborrow());

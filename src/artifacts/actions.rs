@@ -102,6 +102,7 @@ pub struct SheetAction {
     hint: Option<String>,
     danger: bool,
     disabled: bool,
+    width: Option<f32>,
     press: Option<TxHandler>,
 }
 
@@ -113,6 +114,7 @@ impl SheetAction {
             hint: None,
             danger: false,
             disabled: false,
+            width: None,
             press: None,
         }
     }
@@ -131,6 +133,12 @@ impl SheetAction {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// The row's full width in points, including the 16-point sides it bleeds past its parent.
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = Some(points);
         self
     }
 
@@ -155,9 +163,11 @@ impl SheetAction {
         if let Some(hint) = self.hint {
             words = words.child(ArtifactsFileLabel::new(hint).style(SM).color(k.text_subtle).build(k));
         }
-        let mut body = sheet_row_classes(row(), k)
-            .child(glyph(self.icon, 20.0, icon_ink))
-            .child(words);
+        let mut body = sheet_row_classes(row(), k);
+        if let Some(width) = self.width {
+            body = body.w(width);
+        }
+        let mut body = body.child(glyph(self.icon, 20.0, icon_ink)).child(words);
         if self.disabled {
             body = body.layer_opacity(0.5).cursor(Cursor::Default);
         }
@@ -598,7 +608,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
                     git_ref.as_str(),
                     namespace.as_deref(),
                     displayed.as_ref(),
-                    self.viewport.0 >= 640.0,
+                    sheet_action_width(self.viewport.0),
                     k,
                 );
                 layer_dialog(
@@ -1781,9 +1791,10 @@ fn repo_action_rows(
     git_ref: &str,
     namespace: Option<&str>,
     displayed: Option<&FileData>,
-    desktop: bool,
+    row_width: f32,
     k: &Theme,
 ) -> El {
+    let desktop = false;
     let empty_repo = is_empty_repo(state, data);
     let can_clone = !empty_repo && can_clone(options, data);
     let mut groups: Vec<El> = Vec::new();
@@ -1794,6 +1805,7 @@ fn repo_action_rows(
             let lens = Rc::clone(lens);
             list = list.child(
                 SheetAction::new(&icons::TERMINAL, labels.clone.clone())
+                    .width(row_width)
                     .disabled(data.repo.data.is_none())
                     .press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
@@ -1807,6 +1819,7 @@ fn repo_action_rows(
             let repo = repo.to_owned();
             list = list.child(
                 SheetAction::new(&icons::GIT_FORK, labels.fork.clone())
+                    .width(row_width)
                     .press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
                         open_fork(state, MENU_OWNER, &repo);
@@ -1821,6 +1834,7 @@ fn repo_action_rows(
             let namespace = namespace.map(str::to_owned);
             list = list.child(
                 SheetAction::new(&icons::LOCK_SIMPLE, labels.tokens.clone())
+                    .width(row_width)
                     .press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
                         state.create_form.error = None;
@@ -1868,6 +1882,7 @@ fn repo_action_rows(
             let path = file.path.clone();
             list = list.child(
                 SheetAction::new(icon, label)
+                    .width(row_width)
                     .press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
                         state.create_form.error = None;
@@ -1897,6 +1912,7 @@ fn repo_action_rows(
         let key = copy_key.clone();
         list = list.child(
             SheetAction::new(icon, label)
+                    .width(row_width)
                 .hint(file.path.clone())
                 .press(TxHandler::from_erased(move |mut s, tx| {
                     let ui = ui_lens(s.reborrow());
@@ -1911,6 +1927,7 @@ fn repo_action_rows(
         let lens = Rc::clone(lens);
         let list = col().role("list").w_full().child(
             SheetAction::new(&icons::TRASH, labels.delete_repository.clone())
+                .width(row_width)
                 .danger()
                 .press(TxHandler::from_erased(move |mut s, _tx| {
                     let state = lens(s.reborrow());
@@ -2075,6 +2092,11 @@ fn small_error_banner(text: String, k: &Theme) -> El {
                 .pt(1.0)
                 .child(say(text, SM.lh(17.875), k.text_danger).wrap().key("clone-banner-text")),
         )
+}
+
+/// The full width of a sheet row inside a layer dialog of viewport width `viewport`.
+pub(super) fn sheet_action_width(viewport: f32) -> f32 {
+    if viewport >= 640.0 { 560.0 } else { (viewport - 12.0).max(0.0) }
 }
 
 fn clear_clone_copied(ui: &mut Ui) {
