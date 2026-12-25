@@ -19,6 +19,8 @@ pub struct State {
     readonly_revealed: bool,
     described_key: TextEdit,
     described_revealed: bool,
+    placeholder_key: TextEdit,
+    placeholder_revealed: bool,
 }
 
 impl Default for State {
@@ -40,6 +42,8 @@ impl Default for State {
             readonly_revealed: false,
             described_key: TextEdit::new("my-secret-value"),
             described_revealed: false,
+            placeholder_key: TextEdit::default(),
+            placeholder_revealed: false,
         }
     }
 }
@@ -48,7 +52,7 @@ fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.sensitive_input
 }
 
-pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let page = &s.pages.sensitive_input;
     let hero = col().w(320.0).child(
         SensitiveInput::new(&s.ui, "api-key", &page.api_key, page.api_revealed)
@@ -148,5 +152,20 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .on_edit(|s| &mut state(s).described_key)
                 .build(k),
         );
-    vec![("Default", hero), ("Sizes", sizes), ("Controlled", controlled), ("States", states)]
+    let placeholder = col().w(320.0).child(
+        SensitiveInput::new(&s.ui, "placeholder-key", &page.placeholder_key, page.placeholder_revealed)
+            .label("API Key")
+            .placeholder("sk_live_…")
+            .label_tooltip(&mut *layer, "Used to authenticate API requests.")
+            .on_reveal(|s: &mut crate::State, on| state(s).placeholder_revealed = on)
+            .on_edit(|s| &mut state(s).placeholder_key)
+            .build(k),
+    );
+    vec![
+        ("Default", hero),
+        ("Sizes", sizes),
+        ("Controlled", controlled),
+        ("States", states),
+        ("Placeholder and Tooltip", placeholder),
+    ]
 }

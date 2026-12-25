@@ -1,5 +1,5 @@
 use kumo_rune::{
-    Button, ButtonVariant, CaptionLayout, DatePicker, DatePickerState, DateRange, DateValue, Popover, Size, Text, Theme,
+    Button, ButtonVariant, CaptionLayout, DateLabels, DatePicker, DatePickerState, DateRange, DateValue, Popover, Size, Text, Theme,
     icons,
 };
 use rune::{Color, Cursor, El, col, el, row};
@@ -8,12 +8,6 @@ use super::Demos;
 
 /// The day Kumo's rendered documentation marks as today.
 const TODAY: DateValue = match DateValue::new(2026, 12, 23) {
-    Some(d) => d,
-    None => unreachable!(),
-};
-
-/// The day a calendar mounted in the browser marks as today.
-const NOW: DateValue = match DateValue::new(2026, 12, 25) {
     Some(d) => d,
     None => unreachable!(),
 };
@@ -32,6 +26,19 @@ pub struct State {
     presets: DatePickerState,
     presets_open: bool,
     disabled: DatePickerState,
+    week: DatePickerState,
+    no_weekdays: DatePickerState,
+    paged: DatePickerState,
+    reversed: DatePickerState,
+    focus: DatePickerState,
+    german: DatePickerState,
+    hidden: DatePickerState,
+    devanagari: DatePickerState,
+    arabic: DatePickerState,
+    hide_nav: DatePickerState,
+    disable_nav: DatePickerState,
+    disable_nav_dropdown: DatePickerState,
+    reverse_years: DatePickerState,
 }
 
 impl Default for State {
@@ -43,13 +50,26 @@ impl Default for State {
             range: DatePickerState::with_range_focus(None, TODAY),
             range_min_max: DatePickerState::with_range_focus(None, TODAY),
             dropdown: DatePickerState::with_focus(None, TODAY),
-            pop_single: DatePickerState::with_focus(None, NOW),
+            pop_single: DatePickerState::with_focus(None, crate::today()),
             pop_single_open: false,
-            pop_range: DatePickerState::with_range_focus(None, NOW),
+            pop_range: DatePickerState::with_range_focus(None, crate::today()),
             pop_range_open: false,
-            presets: DatePickerState::with_range_focus(None, NOW),
+            presets: DatePickerState::with_range_focus(None, crate::today()),
             presets_open: false,
             disabled: DatePickerState::with_multiple_focus(Vec::new(), TODAY),
+            week: DatePickerState::with_focus(None, TODAY),
+            no_weekdays: DatePickerState::with_focus(None, TODAY),
+            paged: DatePickerState::with_focus(None, TODAY),
+            reversed: DatePickerState::with_focus(None, TODAY),
+            focus: DatePickerState::with_focus(None, TODAY),
+            german: DatePickerState::with_focus(None, TODAY),
+            hidden: DatePickerState::with_focus(None, TODAY),
+            devanagari: DatePickerState::with_focus(None, TODAY),
+            arabic: DatePickerState::with_focus(None, TODAY),
+            hide_nav: DatePickerState::with_focus(None, TODAY),
+            disable_nav: DatePickerState::with_focus(None, TODAY),
+            disable_nav_dropdown: DatePickerState::with_focus(None, TODAY),
+            reverse_years: DatePickerState::with_focus(None, TODAY),
         }
     }
 }
@@ -142,6 +162,29 @@ fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
         .child(el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(1.0).fill(k.hairline).inert())
 }
 
+/// Writes a number with the ten digits that start at `zero`, such as `'०'`.
+fn local_digits(n: i32, zero: u32) -> String {
+    n.to_string().chars().map(|c| char::from_u32(zero + c.to_digit(10).unwrap_or(0)).unwrap_or(c)).collect()
+}
+
+/// The labels for day numbers in another script: the month title has their digits too.
+fn local_digit_labels(zero: u32) -> DateLabels {
+    DateLabels::new().format_month_title(move |month, labels| {
+        format!("{} {}", labels.month_name(month.month), local_digits(month.year, zero))
+    })
+}
+
+/// The calendar's words in German. Every other word keeps Rune's English default.
+fn german_labels() -> DateLabels {
+    DateLabels::new()
+        .months([
+            "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November",
+            "Dezember",
+        ])
+        .weekdays_full(["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"])
+        .weekdays_short(["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"])
+}
+
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let page = &s.pages.date_picker;
     let single_a = single_demo("dp-single-a", &page.single_a, |p| &mut p.single_a, k);
@@ -207,7 +250,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .content(
             DatePicker::new("dp-pop-single-cal", &page.pop_single, |s: &mut crate::State| &mut state(s).pop_single)
-                .today(NOW)
+                .today(s.today)
                 .on_select(|s: &mut crate::State, d| state(s).pop_single.set_selected(d))
                 .build(k),
         )
@@ -229,7 +272,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .content(
             DatePicker::new("dp-pop-range-cal", &page.pop_range, |s: &mut crate::State| &mut state(s).pop_range)
-                .today(NOW)
+                .today(s.today)
                 .months(2)
                 .on_select_range(|s: &mut crate::State, r| state(s).pop_range.set_selected_range(r))
                 .build(k),
@@ -248,10 +291,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         Some(r) => format!("{} \u{2013} {}", fmt_date(r.start), fmt_date(r.end)),
         None => "Select dates".into(),
     };
-    let presets_content = row().w_fit().items_start().child(preset_list(page, NOW, k)).child(
+    let presets_content = row().w_fit().items_start().child(preset_list(page, s.today, k)).child(
         el().padding(12.0).child(
             DatePicker::new("dp-presets-cal", &page.presets, |s: &mut crate::State| &mut state(s).presets)
-                .today(NOW)
+                .today(s.today)
                 .months(2)
                 .on_select_range(|s: &mut crate::State, r| state(s).presets.set_selected_range(r))
                 .build(k),
@@ -289,6 +332,105 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .build(k);
 
+    let week = DatePicker::new("dp-week", &page.week, |s: &mut crate::State| &mut state(s).week)
+        .today(TODAY)
+        .week_starts_on(kumo_rune::Weekday::Monday)
+        .pad(12.0)
+        .build(k);
+
+    let no_weekdays = DatePicker::new("dp-no-weekdays", &page.no_weekdays, |s: &mut crate::State| {
+        &mut state(s).no_weekdays
+    })
+    .today(TODAY)
+    .hide_weekdays(true)
+    .pad(12.0)
+    .build(k);
+
+    let paged = DatePicker::new("dp-paged", &page.paged, |s: &mut crate::State| &mut state(s).paged)
+        .today(TODAY)
+        .months(2)
+        .paged_navigation(true)
+        .pad(12.0)
+        .build(k);
+
+    let reversed = DatePicker::new("dp-reversed", &page.reversed, |s: &mut crate::State| &mut state(s).reversed)
+        .today(TODAY)
+        .months(2)
+        .reverse_months(true)
+        .pad(12.0)
+        .build(k);
+
+    let focus = DatePicker::new("dp-focus", &page.focus, |s: &mut crate::State| &mut state(s).focus)
+        .today(TODAY)
+        .auto_focus(true)
+        .pad(12.0)
+        .build(k);
+
+    let german = DatePicker::new("dp-german", &page.german, |s: &mut crate::State| &mut state(s).german)
+        .today(TODAY)
+        .week_starts_on(kumo_rune::Weekday::Monday)
+        .labels(german_labels())
+        .pad(12.0)
+        .build(k);
+
+    let hidden = DatePicker::new("dp-hidden", &page.hidden, |s: &mut crate::State| &mut state(s).hidden)
+        .today(TODAY)
+        .hidden(|d| matches!(d.weekday(), kumo_rune::Weekday::Saturday | kumo_rune::Weekday::Sunday))
+        .pad(12.0)
+        .build(k);
+
+    let devanagari = DatePicker::new("dp-devanagari", &page.devanagari, |s: &mut crate::State| {
+        &mut state(s).devanagari
+    })
+    .today(TODAY)
+    .labels(local_digit_labels(0x0966))
+    .day_text(|d| local_digits(i32::from(d.day()), 0x0966))
+    .pad(12.0)
+    .build(k);
+
+    let arabic = DatePicker::new("dp-arabic", &page.arabic, |s: &mut crate::State| &mut state(s).arabic)
+        .today(TODAY)
+        .labels(local_digit_labels(0x0660))
+        .day_text(|d| local_digits(i32::from(d.day()), 0x0660))
+        .pad(12.0)
+        .build(k);
+
+    let hide_nav = DatePicker::new("dp-hide-nav", &page.hide_nav, |s: &mut crate::State| &mut state(s).hide_nav)
+        .today(TODAY)
+        .hide_navigation(true)
+        .pad(12.0)
+        .build(k);
+
+    let disable_nav = DatePicker::new("dp-disable-nav", &page.disable_nav, |s: &mut crate::State| {
+        &mut state(s).disable_nav
+    })
+    .today(TODAY)
+    .disable_navigation(true)
+    .pad(12.0)
+    .build(k);
+
+    let disable_nav_dropdown = DatePicker::new("dp-disable-nav-dropdown", &page.disable_nav_dropdown, |s: &mut crate::State| {
+        &mut state(s).disable_nav_dropdown
+    })
+    .today(TODAY)
+    .caption_layout(CaptionLayout::Dropdown)
+    .start_month(day(2020, 1, 1))
+    .end_month(day(2030, 12, 1))
+    .disable_navigation(true)
+    .pad(12.0)
+    .build(k);
+
+    let reverse_years = DatePicker::new("dp-reverse-years", &page.reverse_years, |s: &mut crate::State| {
+        &mut state(s).reverse_years
+    })
+    .today(TODAY)
+    .caption_layout(CaptionLayout::Dropdown)
+    .start_month(day(2020, 1, 1))
+    .end_month(day(2030, 12, 1))
+    .reverse_years(true)
+    .pad(12.0)
+    .build(k);
+
     vec![
         ("Single Date Selection", single_a),
         ("Single Date Selection", single_b),
@@ -300,5 +442,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Date Range with Popover", pop_range),
         ("Date Range with Presets", presets),
         ("Disabled Dates with Usage Limits", disabled),
+        ("Week Starts on Monday", week),
+        ("Hidden Weekday Names", no_weekdays),
+        ("Paged Navigation", paged),
+        ("Reversed Months", reversed),
+        ("Focus on Open", focus),
+        ("Labels in German", german),
+        ("Hidden Weekend Days", hidden),
+        ("Devanagari Day Numbers", devanagari),
+        ("Arabic Day Numbers", arabic),
+        ("No Month Buttons", hide_nav),
+        ("Locked Navigation", disable_nav),
+        ("Locked Navigation with Dropdowns", disable_nav_dropdown),
+        ("Years Newest First", reverse_years),
     ]
 }

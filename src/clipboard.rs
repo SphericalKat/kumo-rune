@@ -14,6 +14,47 @@ use crate::{Text, Theme, Ui, icons};
 
 const COPIED_SECS: f64 = 1.5;
 
+/// The wording and side of a [`ClipboardText`] tooltip and its copied toast.
+///
+/// Every field has Kumo's default: "Copy", "Copied" and [`Side::Top`].
+#[derive(Clone, Debug)]
+pub struct ClipboardTooltip {
+    text: String,
+    copied_text: String,
+    side: Side,
+}
+
+impl Default for ClipboardTooltip {
+    fn default() -> ClipboardTooltip {
+        ClipboardTooltip::new()
+    }
+}
+
+impl ClipboardTooltip {
+    /// The defaults: "Copy", "Copied" and the top side.
+    pub fn new() -> ClipboardTooltip {
+        ClipboardTooltip { text: "Copy".into(), copied_text: "Copied".into(), side: Side::Top }
+    }
+
+    /// The words shown while the pointer rests on the button.
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
+    }
+
+    /// The words shown in the toast after a copy.
+    pub fn copied_text(mut self, copied_text: impl Into<String>) -> Self {
+        self.copied_text = copied_text.into();
+        self
+    }
+
+    /// The side of the button where the tooltip and the toast appear.
+    pub fn side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+}
+
 /// Text to copy, with a button that copies it.
 pub struct ClipboardText<'a> {
     ui: &'a Ui,
@@ -22,7 +63,7 @@ pub struct ClipboardText<'a> {
     copy: Option<String>,
     size: Size,
     masked: bool,
-    tooltip: Option<(String, String, Side)>,
+    tooltip: Option<ClipboardTooltip>,
     labels: (String, String, String),
     on_copy: Option<TxHandler>,
 }
@@ -63,7 +104,13 @@ impl<'a> ClipboardText<'a> {
 
     /// Shows a tooltip on hover and an anchored toast after copying.
     pub fn tooltip(mut self, text: impl Into<String>, copied_text: impl Into<String>, side: Side) -> Self {
-        self.tooltip = Some((text.into(), copied_text.into(), side));
+        self.tooltip = Some(ClipboardTooltip::new().text(text).copied_text(copied_text).side(side));
+        self
+    }
+
+    /// Shows a tooltip on hover and an anchored toast after copying. Fields you leave unset keep Kumo's defaults.
+    pub fn with_tooltip(mut self, tooltip: ClipboardTooltip) -> Self {
+        self.tooltip = Some(tooltip);
         self
     }
 
@@ -116,7 +163,7 @@ impl<'a> ClipboardText<'a> {
         let tooltip_key = format!("{}-tip", self.key);
         let tip_cfg = self.tooltip.clone();
         let tip_for_press = tip_cfg.clone();
-        let copied_label = tip_cfg.as_ref().map_or_else(|| "Copied".to_owned(), |(_, copied, _)| copied.clone());
+        let copied_label = tip_cfg.as_ref().map_or_else(|| "Copied".to_owned(), |t| t.copied_text.clone());
         let copy_label = self.labels.0.clone();
         let copy = row()
             .key(anchor.clone())
@@ -137,8 +184,8 @@ impl<'a> ClipboardText<'a> {
             .no_focus_ring()
             .cursor(Cursor::Pointer)
             .on_press(TxHandler::from_erased(move |mut s, tx| {
-                if let Some((_, copied, side)) = &tip_for_press {
-                    lens(s.reborrow()).copy_toast(&id, &anchor_id, &value, copied, *side, COPIED_SECS, tx);
+                if let Some(tip) = &tip_for_press {
+                    lens(s.reborrow()).copy_toast(&id, &anchor_id, &value, &tip.copied_text, tip.side, COPIED_SECS, tx);
                 } else {
                     lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);
                 }
@@ -164,14 +211,14 @@ impl<'a> ClipboardText<'a> {
                     .inert()
                     .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
             ));
-        let copy = if let Some((tip_text, _, side)) = &tip_cfg {
-            crate::popup::Tooltip::new(self.ui, &tooltip_key, tip_text)
-                .side(*side)
+        let copy = if let Some(tip) = &tip_cfg {
+            crate::popup::Tooltip::new(self.ui, &tooltip_key, &tip.text)
+                .side(tip.side)
                 .disabled(done)
                 .arrow(false)
                 .gap(8.0)
                 .padding(12.0, 6.0)
-                .content(say(tip_text.to_owned(), XS, k.text_default))
+                .content(say(tip.text.clone(), XS, k.text_default))
                 .build(copy, k, layer)
         } else {
             copy

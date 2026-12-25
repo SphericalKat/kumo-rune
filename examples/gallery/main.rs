@@ -137,11 +137,11 @@ fn init() -> State {
     }
 }
 
-/// The day it is in UTC.
+/// The day it is where the user is.
 fn today() -> DateValue {
-    let epoch = DateValue::new(1970, 1, 1).unwrap();
-    let days = system_now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() / 86_400);
-    epoch.add_days(days as i32).unwrap_or(epoch)
+    let now = system_now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64);
+    let day = rune::LocalTime::at(now);
+    DateValue::new(day.year, day.month as u8, day.day as u8).unwrap()
 }
 
 /// The page and the demo an address names: `#switch` is a page, `#switch/0` its first demo alone.
@@ -226,6 +226,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let page = col().w_full().h_full().fill(k.canvas).scroll(ScrollSpec::default()).child(grid);
     toasts(&s.ui, k, &mut layer);
     kumo_rune::root(page, layer)
+}
+
+fn capture_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    s.ui.key_capture(event, tx)
 }
 
 /// The keys that work everywhere: Cmd+K or Ctrl+K opens the search, D changes the theme.
@@ -370,6 +374,7 @@ const SCENES: &[Scene] = popup_scenes!(
 );
 
 fn main() {
+    use_browser_svg_font();
     App::new(AppSpec::<State> {
         fonts: type_::FONTS,
         families: type_::FAMILIES,
@@ -378,6 +383,7 @@ fn main() {
         on_key: Some(app_key),
         ..AppSpec::new("Kumo for Rune", (1088.0, 800.0), init, view)
     })
+    .on_key_capture(capture_key)
     .on_url_change(|s: &mut State, url, _| {
         let (page, demo) = route(url);
         goto(s, page);
@@ -387,4 +393,22 @@ fn main() {
     .srgb_blend(true)
     .font_smoothing(rune::FontSmoothing::Off)
     .run();
+}
+
+/// SVG text without a named font is Arial in a browser. Keeps Rune's default when Arial is not installed.
+fn use_browser_svg_font() {
+    let mut options = rune::SvgRasterOptions::new(4096);
+    let mut found = false;
+    for path in rune::text::fonts::system_fonts::system_font_files(&["arial"]) {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("").to_ascii_lowercase();
+        if matches!(name.as_str(), "arial.ttf" | "arial bold.ttf" | "arialbd.ttf")
+            && let Ok(bytes) = std::fs::read(&path)
+        {
+            options = options.font_bytes(bytes);
+            found = true;
+        }
+    }
+    if found && let Err(error) = rune::ImageCache::set_default_svg_fonts(&options.fallback_family("Arial")) {
+        eprintln!("gallery: {error}");
+    }
 }

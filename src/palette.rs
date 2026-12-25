@@ -422,7 +422,8 @@ pub struct CommandPalettePanel<'a> {
     leading: Option<El>,
     trailing: Option<El>,
     footer: Option<El>,
-    groups: Vec<(String, usize)>,
+    list_content: Option<El>,
+    groups: Vec<(String, Option<El>, usize)>,
     entries: Vec<Entry>,
     filter: Option<Filter>,
     on_new_tab: Option<On<usize>>,
@@ -453,6 +454,7 @@ impl<'a> CommandPalettePanel<'a> {
             leading: None,
             trailing: None,
             footer: None,
+            list_content: None,
             groups: Vec::new(),
             entries: Vec::new(),
             filter: None,
@@ -510,9 +512,21 @@ impl<'a> CommandPalettePanel<'a> {
         self
     }
 
+    /// Your own element as the list's body. It replaces the rows built from items.
+    pub fn list_content(mut self, content: El) -> Self {
+        self.list_content = Some(content);
+        self
+    }
+
     /// Starts a group. The items after it belong to it.
     pub fn group(mut self, label: impl Into<String>) -> Self {
-        self.groups.push((label.into(), self.entries.len()));
+        self.groups.push((label.into(), None, self.entries.len()));
+        self
+    }
+
+    /// Starts a group with your own heading element. `label` names the group for assistive technology.
+    pub fn group_content(mut self, label: impl Into<String>, content: El) -> Self {
+        self.groups.push((label.into(), Some(content), self.entries.len()));
         self
     }
 
@@ -595,6 +609,7 @@ impl<'a> CommandPalettePanel<'a> {
             leading,
             trailing,
             footer,
+            list_content,
             groups,
             entries,
             filter,
@@ -752,12 +767,17 @@ impl<'a> CommandPalettePanel<'a> {
         let list: El = if loading {
             let content = loading_content.unwrap_or_else(|| Loader::new().build(k));
             row().w_full().items_center().justify_center().padding(32.0).child(content)
+        } else if let Some(content) = list_content {
+            col().w_full().child(content)
         } else {
             let mut children: Vec<El> = Vec::new();
-            let starts: Vec<usize> = groups.iter().map(|group| group.1).chain([entries.len()]).collect();
-            let ungrouped = (0usize, String::new(), starts.first().copied().unwrap_or(entries.len()));
-            let labelled = groups.iter().enumerate().map(|(i, (label, start))| (*start, label.clone(), starts[i + 1]));
-            for (start, label, end) in std::iter::once(ungrouped).chain(labelled) {
+            let starts: Vec<usize> = groups.iter().map(|group| group.2).chain([entries.len()]).collect();
+            let ungrouped = (0usize, String::new(), None, starts.first().copied().unwrap_or(entries.len()));
+            let labelled = groups
+                .iter()
+                .enumerate()
+                .map(|(i, (label, heading, start))| (*start, label.clone(), heading.clone(), starts[i + 1]));
+            for (start, label, heading, end) in std::iter::once(ungrouped).chain(labelled) {
                 let positions: Vec<usize> = (0..shown.len()).filter(|&at| (start..end).contains(&shown[at])).collect();
                 if positions.is_empty() {
                     continue;
@@ -780,7 +800,8 @@ impl<'a> CommandPalettePanel<'a> {
                         let row = entry_row(entry, highlighted, fade_on_mount, k);
                         items = items.child(rows.bind(row, flat, at, shown.len()));
                     }
-                    let heading = say(label.clone(), weight(XS, 600.0), k.text_subtle).px(8.0).pt(4.0).a11y_hidden();
+                    let heading =
+                        heading.unwrap_or_else(|| say(label.clone(), weight(XS, 600.0), k.text_subtle).a11y_hidden());
                     let group =
                         col().key(group_key).w_full().gap(8.0).role("group").label(label).child(heading).child(items);
                     children.push(group);
@@ -994,8 +1015,20 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// Your own element as the list's body. See [`CommandPalettePanel::list_content`].
+    pub fn list_content(mut self, content: El) -> Self {
+        self.panel = self.panel.list_content(content);
+        self
+    }
+
     pub fn group(mut self, label: impl Into<String>) -> Self {
         self.panel = self.panel.group(label);
+        self
+    }
+
+    /// Starts a group with your own heading element. See [`CommandPalettePanel::group_content`].
+    pub fn group_content(mut self, label: impl Into<String>, content: El) -> Self {
+        self.panel = self.panel.group_content(label, content);
         self
     }
 

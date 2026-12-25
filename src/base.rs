@@ -123,6 +123,11 @@ pub(crate) fn to_pixel_edge(place: f32) -> f32 {
     (place * scale).round() / scale - place
 }
 
+/// The width of one pixel of the screen, in points.
+pub(crate) fn one_pixel() -> f32 {
+    1.0 / SCREEN_SCALE.get()
+}
+
 /// This many points, rounded to whole pixels of the screen, but at least one pixel.
 pub(crate) fn whole_pixels(points: f32) -> f32 {
     let scale = SCREEN_SCALE.get();
@@ -284,23 +289,31 @@ thread_local! {
 pub(crate) fn smooth_scroll(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
     let key = key.into();
     let start = tx.clock();
+    let scale = tx.scale();
     tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
         if let Some(pos) = pos {
-            glide_from(key, axis, &pos, to, start, tx);
+            glide_from_scaled(key, axis, &pos, to, start, scale, tx);
         }
     });
 }
 
 /// [`smooth_scroll`] for a view whose position is known. `start` is the time of the event that asked for it.
 pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, tx: &mut Tx) {
+    let scale = tx.scale();
+    glide_from_scaled(key, axis, pos, to, start, scale, tx);
+}
+
+fn glide_from_scaled(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, scale: f32, tx: &mut Tx) {
     let run = GLIDES.with_borrow_mut(|glides| {
         let run = glides.get(&key).copied().unwrap_or(0) + 1;
         glides.insert(key.clone(), run);
         run
     });
     let from = pos.offset[axis];
-    // A browser comes to rest on a whole point, and counts whole points of overflow.
-    let to = to.round().clamp(0.0, pos.max[axis].floor());
+    // Chrome rests on whole device pixels: whole points at 1x, half points at 2x.
+    let scale = scale.max(1.0);
+    let max = (pos.max[axis] * scale).floor() / scale;
+    let to = ((to * scale).round() / scale).clamp(0.0, max);
     glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
 }
 
@@ -336,14 +349,21 @@ thread_local! {
     static KEYED_AT: RefCell<Option<String>> = RefCell::default();
 }
 
-/// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
-pub(crate) fn watch_keys(e: El) -> El {
-    // The key that brings the focus in from nowhere reaches no handler.
-    let e = e.chain_on_focus_within_change_handler(BoolHandler::from_erased(|_, inside, tx| {
+/// Notes the focus that comes into `e` with its ring, for [`keyboard_rings`]: by a key that brings it in from nowhere,
+/// which reaches no key handler, or back from a popup.
+pub(crate) fn watch_focus(e: El) -> El {
+    e.chain_on_focus_within_change_handler(BoolHandler::from_erased(|_, inside, tx| {
         if inside && tx.focus_visible() {
+            // Rune shows its own ring now. A see-through ring drawn twice is too dark.
+            KEYED.set(0.0);
             KEYED_AT.set(tx.focused_path().map(str::to_owned));
         }
-    }));
+    }))
+}
+
+/// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
+pub(crate) fn watch_keys(e: El) -> El {
+    let e = watch_focus(e);
     e.chain_on_key_preview_handler(KeyHandler::any(|ev: &KeyEvent, tx: &mut Tx| {
         if tx.focus_visible() {
             KEYED.set(0.0);
@@ -508,17 +528,27 @@ pub(crate) fn hover_wash(corners: [f32; 4], color: Color, motion: Anim) -> El {
 ///
 /// These are two copies that fade against each other. They add up inside `dissolve`; laid over each other, they
 /// would thicken the edges of the letters on the way.
+///
+/// The group needs `motion` as its `hover_motion`. With a `group_motion` of their own, the copies would lose the hover
+/// inside a disabled element (`member_flip` in Rune).
 pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
     let base = recolor(e.clone(), Property::TextColor, rest, motion).group_opacity(1.0, 0.0);
     let over = recolor(e, Property::TextColor, lit, motion)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .unselectable()
         .group_opacity(0.0, 1.0);
-    row().dissolve().child(base.group_motion(motion, motion)).child(over.group_motion(motion, motion))
+    row().dissolve().child(base).child(over)
+}
+
+/// A disabled control that leaves the focus where it was when pressed, as Kumo's switch, radio and checkbox do.
+///
+/// Rune takes no press on a disabled element and moves the focus away, unless the element has a press of its own.
+pub(crate) fn keeps_focus(e: El, disabled: bool) -> El {
+    if disabled { e.preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})) } else { e }
 }
 
 /// A callback that takes one value, with the app's state type erased.
-pub(crate) type On<T> = Rc<dyn Fn(T) -> TxHandler>;
+pub type On<T> = Rc<dyn Fn(T) -> TxHandler>;
 
 pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static) -> On<T> {
     let f = Rc::new(f);
