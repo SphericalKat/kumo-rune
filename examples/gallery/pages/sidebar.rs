@@ -227,6 +227,7 @@ fn brand(ctx: &SidebarContext, k: &Theme) -> El {
                 .child(
                     say("Company", weight(type_::SM, 600.0), k.text_strong)
                         .key(format!("{}-{}", ctx.key(), "brand-label"))
+                        .grow(1.0)
                         .truncate()
                         .shrink(),
                 ),
