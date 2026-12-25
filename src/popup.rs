@@ -24,6 +24,7 @@ fn arrowed(
     content_key: String,
     side: Side,
     align: rune::Align,
+    natural: Option<(String, f32, f32)>,
     radius: f32,
     gap: f32,
     k: &Theme,
@@ -73,33 +74,64 @@ fn arrowed(
     let preferred = side;
     panel.key(content_key).child(edge).child(holder).on_layout_any(move |rect, tx: &mut Tx| {
         let (lens, id) = (Rc::clone(&lens), id.clone());
-        tx.read_layout_erased(trigger.clone(), move |_, anchor, tx| {
-            let Some(anchor) = anchor else { return };
+        let trigger = trigger.clone();
+        let place = move |panel_size: Option<[f32; 2]>, tx: &mut Tx| {
             let (lens, id) = (Rc::clone(&lens), id.clone());
-            tx.read_layout_erased("kit-root", move |s, root, _| {
-                let Some(root) = root else { return };
-                let window = [root[0], root[1], root[0] + root[2], root[1] + root[3]];
-                let arrow = land(anchor, rect);
-                let [_, _, w, h] = rect;
-                let (w, h) = (w.max(1.0), h.max(1.0));
-                let origin = match arrow.side {
-                    Side::Top => [arrow.along / w, (h + gap) / h],
-                    Side::Bottom => [arrow.along / w, -gap / h],
-                    Side::Left => [(w + gap) / w, arrow.along / h],
-                    Side::Right => [-gap / w, arrow.along / h],
-                };
-                let resolved = resolve_side(preferred, align, anchor, [w, h], window, gap, 5.0);
-                let ui = lens(s);
-                if ui.arrows.get(&id) != Some(&arrow) || ui.origins.get(&id) != Some(&origin) {
-                    ui.arrows.insert(id.clone(), arrow);
-                    ui.origins.insert(id.clone(), origin);
-                }
-                if ui.sides.get(&id) != Some(&resolved) {
-                    ui.sides.insert(id, resolved);
-                }
+            let trigger = trigger.clone();
+            tx.read_layout_erased(trigger, move |_, anchor, tx| {
+                let Some(anchor) = anchor else { return };
+                let (lens, id) = (Rc::clone(&lens), id.clone());
+                tx.read_layout_erased("kit-root", move |s, root, _| {
+                    let Some(root) = root else { return };
+                    let window = [root[0], root[1], root[0] + root[2], root[1] + root[3]];
+                    let arrow = land(anchor, rect);
+                    let [_, _, w, h] = rect;
+                    let (w, h) = (w.max(1.0), h.max(1.0));
+                    let origin = match arrow.side {
+                        Side::Top => [arrow.along / w, (h + gap) / h],
+                        Side::Bottom => [arrow.along / w, -gap / h],
+                        Side::Left => [(w + gap) / w, arrow.along / h],
+                        Side::Right => [-gap / w, arrow.along / h],
+                    };
+                    let [panel_w, panel_h] = panel_size.unwrap_or([w, h]);
+                    let resolved = resolve_side(preferred, align, anchor, [panel_w, panel_h], window, gap, 5.0);
+                    let ui = lens(s);
+                    if ui.arrows.get(&id) != Some(&arrow) || ui.origins.get(&id) != Some(&origin) {
+                        ui.arrows.insert(id.clone(), arrow);
+                        ui.origins.insert(id.clone(), origin);
+                    }
+                    if ui.sides.get(&id) != Some(&resolved) {
+                        ui.sides.insert(id, resolved);
+                    }
+                });
             });
-        });
+        };
+        if let Some((key, pw, ph)) = natural.clone() {
+            tx.read_layout_erased(key, move |_, body, tx| {
+                place(body.map(|r| [r[2] + pw, r[3] + ph]), tx);
+            });
+        } else {
+            place(None, tx);
+        }
     })
+}
+
+/// Reads the side a popup landed on from the two rectangles.
+fn land(anchor: [f32; 4], popup: [f32; 4]) -> Arrow {
+    let [ax, ay, aw, ah] = anchor;
+    let [x, y, w, h] = popup;
+    let (cx, cy) = (ax + aw / 2.0, ay + ah / 2.0);
+    let vertical = |side| Arrow { side, along: (cx - x).clamp(15.0, (w - 15.0).max(15.0)) };
+    let horizontal = |side| Arrow { side, along: (cy - y).clamp(10.0, (h - 10.0).max(10.0)) };
+    if y + h <= ay + 1.0 {
+        vertical(Side::Top)
+    } else if y >= ay + ah - 1.0 {
+        vertical(Side::Bottom)
+    } else if x + w <= ax + 1.0 {
+        horizontal(Side::Left)
+    } else {
+        horizontal(Side::Right)
+    }
 }
 
 fn align_offset(lo: f32, hi: f32, len: f32, align: rune::Align) -> f32 {
@@ -180,24 +212,6 @@ fn resolve_side(
         }
     }
     best
-}
-
-/// Reads the side a popup landed on from the two rectangles.
-fn land(anchor: [f32; 4], popup: [f32; 4]) -> Arrow {
-    let [ax, ay, aw, ah] = anchor;
-    let [x, y, w, h] = popup;
-    let (cx, cy) = (ax + aw / 2.0, ay + ah / 2.0);
-    let vertical = |side| Arrow { side, along: (cx - x).clamp(15.0, (w - 15.0).max(15.0)) };
-    let horizontal = |side| Arrow { side, along: (cy - y).clamp(10.0, (h - 10.0).max(10.0)) };
-    if y + h <= ay + 1.0 {
-        vertical(Side::Top)
-    } else if y >= ay + ah - 1.0 {
-        vertical(Side::Bottom)
-    } else if x + w <= ax + 1.0 {
-        horizontal(Side::Left)
-    } else {
-        horizontal(Side::Right)
-    }
 }
 
 fn default_origin(side: Side) -> [f32; 2] {
@@ -341,8 +355,20 @@ impl<'a> Tooltip<'a> {
         let placed_side = self.ui.sides.get(&self.key).copied().unwrap_or(self.side);
         let content = open.then(|| {
             let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM, k.text_default).wrap());
-            let panel = col().px(10.0).py(6.0).child(body).inert();
-            let panel = arrowed(panel, self.ui, &self.key, headless::tooltip_key(&self.key), self.side, self.align, 6.0, 10.0, k);
+            let body_key = format!("{}-body", self.key);
+            let panel = col().px(10.0).py(6.0).child(body.key(body_key.clone())).inert();
+            let panel = arrowed(
+                panel,
+                self.ui,
+                &self.key,
+                headless::tooltip_key(&self.key),
+                self.side,
+                self.align,
+                Some((body_key, 20.0, 12.0)),
+                6.0,
+                10.0,
+                k,
+            );
             let origin = self.ui.origins.get(&self.key).copied().unwrap_or_else(|| default_origin(self.side));
             let curve = Curve::tween(POPUP, EASE);
             panel.origin(origin[0], origin[1]).transition(Transition::scale(0.9)).transition_motion(curve, curve)
@@ -575,7 +601,7 @@ impl<'a> Popover<'a> {
             if let Some(h) = self.height {
                 panel = panel.h(h);
             }
-            let mut panel = arrowed(panel, self.ui, &self.key, headless::content_key(&self.key), self.side, self.align, 8.0, 8.0, k);
+            let mut panel = arrowed(panel, self.ui, &self.key, headless::content_key(&self.key), self.side, self.align, None, 8.0, 8.0, k);
             let curve = Curve::tween(POPUP, EASE);
             if self.legacy {
                 panel = panel.transition(Transition::opacity()).transition_motion(curve, curve);

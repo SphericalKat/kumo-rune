@@ -137,7 +137,7 @@ struct PopHover {
 }
 
 /// How long a hover-opened popover waits for the pointer to cross the gap.
-const HOVER_BRIDGE: f64 = 0.08;
+const HOVER_BRIDGE: f64 = 0.0;
 /// How long adjacent tooltips skip their open delay after one closes.
 const GROUP_RESET: f64 = 0.4;
 
