@@ -33,6 +33,7 @@ pub struct Ui {
     desc_h: HashMap<String, f32>,
     sheet_drag: HashMap<String, f32>,
     scroll: HashMap<String, [f32; 3]>,
+    panel: HashMap<String, [f32; 4]>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -61,6 +62,7 @@ impl Ui {
             desc_h: HashMap::new(),
             sheet_drag: HashMap::new(),
             scroll: HashMap::new(),
+            panel: HashMap::new(),
         }
     }
 
@@ -185,6 +187,22 @@ impl Ui {
             .is_some_and(|old| (old[0] - pos[0]).abs() < 0.01 && (old[1] - pos[1]).abs() < 0.01 && (old[2] - pos[2]).abs() < 0.01);
         if !same {
             self.scroll.insert(key.to_owned(), pos);
+        }
+    }
+
+    pub(crate) fn panel_rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.panel.get(key).copied()
+    }
+
+    pub(crate) fn set_panel_rect(&mut self, key: &str, rect: [f32; 4]) {
+        let same = self.panel.get(key).is_some_and(|old| {
+            (old[0] - rect[0]).abs() < 0.01
+                && (old[1] - rect[1]).abs() < 0.01
+                && (old[2] - rect[2]).abs() < 0.01
+                && (old[3] - rect[3]).abs() < 0.01
+        });
+        if !same {
+            self.panel.insert(key.to_owned(), rect);
         }
     }
 

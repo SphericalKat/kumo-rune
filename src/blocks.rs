@@ -353,6 +353,7 @@ impl<'a> DeleteResource<'a> {
             .size(DialogSize::Base)
             .content(col().w_full().child(head).child(body).child(foot))
             .on_close(close)
+            .ui(self.ui)
             .viewport(self.viewport.0, self.viewport.1)
             .build(k, layer);
     }

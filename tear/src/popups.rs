@@ -113,6 +113,7 @@ fn dialogs(s: &State, _: &mut Cx<State>) -> El {
         .body(row().gap(8.0).child(select).child(tip))
         .action(Button::new("Save").on_press(|s: &mut State| s.dialog = false))
         .on_close(|s: &mut State| s.dialog = false)
+        .ui(&s.ui)
         .build(k, &mut layer);
     layer.extend(inner);
     page(vec![open, Text::new("Page").build(k)], layer)

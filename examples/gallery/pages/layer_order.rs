@@ -26,7 +26,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
         Dialog::new("proof-dialog", "Proof Dialog", open)
             .text("A tooltip on the page stays under this dialog and its scrim.")
             .on_close(|s: &mut crate::State| page(s).open = false)
-            .viewport(width, height)
+            .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     };
     let body = match v {
@@ -73,6 +73,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
             };
             let mut d = Dialog::new("proof-dialog", "Proof Dialog", open)
                 .on_close(|s: &mut crate::State| page(s).open = false)
+                .ui(&s.ui)
                 .viewport(width, height);
             d = match content {
                 Some(c) => d.content(c),

@@ -36,7 +36,7 @@ impl DialogSize {
 }
 
 /// A question or a form over the window.
-pub struct Dialog {
+pub struct Dialog<'a> {
     key: String,
     open: bool,
     size: DialogSize,
@@ -51,10 +51,11 @@ pub struct Dialog {
     content: Option<El>,
     viewport: (f32, f32),
     trigger_key: Option<String>,
+    ui: Option<&'a Ui>,
 }
 
-impl Dialog {
-    pub fn new(key: impl Into<String>, title: impl Into<String>, open: bool) -> Dialog {
+impl<'a> Dialog<'a> {
+    pub fn new(key: impl Into<String>, title: impl Into<String>, open: bool) -> Dialog<'a> {
         Dialog {
             key: key.into(),
             open,
@@ -70,7 +71,14 @@ impl Dialog {
             content: None,
             viewport: (1024.0, 768.0),
             trigger_key: None,
+            ui: None,
         }
+    }
+
+    /// The window's [`Ui`], so a closing dialog scales from its panel's centre.
+    pub fn ui(mut self, ui: &'a Ui) -> Self {
+        self.ui = Some(ui);
+        self
     }
 
     pub fn size(mut self, size: DialogSize) -> Self {
@@ -189,13 +197,21 @@ impl Dialog {
             dialog = dialog.description(text);
         }
         let view = col().w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
-        let panel = ringed(
+        let mut panel = ringed(
             col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(focus_anchor()).child(view),
             1.0,
             k.line,
             SHADOW_DIALOG,
-        )
-;
+        );
+        if let Some(lens) = self.ui.map(|ui| Rc::clone(&ui.lens)) {
+            let key = self.key.clone();
+            panel = panel.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
+                lens(s.reborrow()).set_panel_rect(&key, rect);
+            }));
+        }
+        let anchor = self.ui.and_then(|ui| ui.panel_rect(&self.key)).map_or([0.5, 0.5], |r| {
+            [((r[0] + r[2] / 2.0) / w).clamp(0.0, 1.0), ((r[1] + r[3] / 2.0) / h).clamp(0.0, 1.0)]
+        });
         let place = col().w_full().h_full().items_center().px(16.0).pt(top);
         let curve = Curve::tween(0.15, EASE);
         mount_with(
@@ -208,6 +224,7 @@ impl Dialog {
             self.close,
             self.key.clone(),
             self.trigger_key,
+            RootExit::Scale(anchor),
             k,
             layer,
         );
@@ -669,9 +686,18 @@ impl<'a> LayerDialog<'a> {
         } else {
             Transition::move_edge(Edge::Bottom).fade_last(0.001)
         };
+        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+        let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
+            lens(s.reborrow()).set_panel_rect(&key, rect);
+        }));
+        let root_exit = if desktop {
+            RootExit::Offset { dy: 8.0, opaque: false }
+        } else {
+            RootExit::Offset { dy: self.ui.panel_rect(&self.key).map_or(0.0, |r| r[3]), opaque: true }
+        };
         mount_with(
             dialog,
-            card.transition(from).transition_motion(enter, exit),
+            card.transition(from).transition_motion(enter, exit).transition_opacity_motion(enter, exit),
             from,
             enter,
             exit,
@@ -679,6 +705,7 @@ impl<'a> LayerDialog<'a> {
             close,
             self.key.clone(),
             self.trigger_key.clone(),
+            root_exit,
             k,
             layer,
         );
@@ -718,6 +745,11 @@ fn focus_anchor() -> El {
         .a11y_hidden()
 }
 
+enum RootExit {
+    Scale([f32; 2]),
+    Offset { dy: f32, opaque: bool },
+}
+
 /// Puts a panel over the window.
 #[expect(clippy::too_many_arguments, reason = "one call with the panel and its motion")]
 fn mount_with(
@@ -730,6 +762,7 @@ fn mount_with(
     close: Option<TxHandler>,
     id: String,
     owner: Option<String>,
+    root_exit: RootExit,
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
@@ -752,11 +785,21 @@ fn mount_with(
         .scrim(scrim)
         .layer_box(place)
         .build(layer);
+    let root_from = match root_exit {
+        RootExit::Scale(anchor) => Transition::scale_anchor(0.9, rune::Vec2::new(anchor[0], anchor[1])),
+        RootExit::Offset { dy, opaque: true } => Transition::offset(0.0, dy).fade_last(0.001),
+        RootExit::Offset { dy, opaque: false } => Transition::offset(0.0, dy).combined(Transition::opacity()),
+    };
+    let root_transition = Transition::asymmetric(Transition::identity(), root_from);
     let pushed: Vec<El> = layer.drain(start..).collect();
     let last = pushed.len();
     for (i, e) in pushed.into_iter().enumerate() {
         let scrim = i + 1 < last;
         let e = e.data(ModalLayer { id: id.clone(), owner: owner.clone(), scrim });
-        layer.push(if scrim { e } else { e.transition(Transition::none()) });
+        layer.push(if scrim {
+            e
+        } else {
+            e.transition(root_transition).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
+        });
     }
 }

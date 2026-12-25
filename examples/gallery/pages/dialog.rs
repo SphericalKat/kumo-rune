@@ -224,7 +224,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
         Dialog::new(format!("dialog-{i}"), "Save changes", p.open[i])
             .content(simple_dialog("Save changes", lorem(), Some(actions(vec![cancel, save], k)), close, k))
             .on_close(set_closed(i))
-            .viewport(width, height)
+            .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
     {
@@ -232,7 +232,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
         Dialog::new("dialog-1", "Modal Title", p.open[1])
             .content(simple_dialog("Modal Title", lorem(), None, close, k))
             .on_close(set_closed(1))
-            .viewport(width, height)
+            .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
     let size_meta = [
@@ -247,7 +247,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
             .size(size)
             .content(sizes_content(label, key, px, close.clone(), k))
             .on_close(move |s: &mut crate::State| page(s).sizes_open = None)
-            .viewport(width, height)
+            .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
     {
@@ -264,7 +264,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
                 k,
             ))
             .on_close(set_closed(3))
-            .viewport(width, height)
+            .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
     {
@@ -280,7 +280,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
                 k,
             ))
             .on_close(set_closed(4))
-            .viewport(width, height)
+            .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
     {
@@ -311,7 +311,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
         Dialog::new("dialog-6", "Max width override", p.open[6])
             .content(content_el)
             .on_close(set_closed(6))
-            .viewport(width, height)
+            .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
     {
@@ -343,7 +343,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
         Dialog::new("dialog-7", "Create Resource", p.open[7])
             .content(content)
             .on_close(set_closed(7))
-            .viewport(width, height)
+            .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
     {
@@ -376,7 +376,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
         Dialog::new("dialog-8", "Create Resource", p.open[8])
             .content(content)
             .on_close(set_closed(8))
-            .viewport(width, height)
+            .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
     {
@@ -411,7 +411,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
         Dialog::new("dialog-9", "Resource Actions", p.open[9])
             .content(content)
             .on_close(set_closed(9))
-            .viewport(width, height)
+            .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
     let size_buttons = row().gap(8.0).children(size_meta.iter().enumerate().map(|(idx, &(_, label, _, px))| {
