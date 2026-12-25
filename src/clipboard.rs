@@ -167,6 +167,7 @@ impl<'a> ClipboardText<'a> {
         let copy = if let Some((tip_text, _, side)) = &tip_cfg {
             crate::popup::Tooltip::new(self.ui, &tooltip_key, tip_text)
                 .side(*side)
+                .disabled(done)
                 .arrow(false)
                 .gap(8.0)
                 .padding(12.0, 6.0)

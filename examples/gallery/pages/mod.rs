@@ -10,6 +10,8 @@ macro_rules! pages {
     ($($group:literal: { $($module:ident $slug:literal $title:literal),* $(,)? })*) => {
         $($(pub mod $module;)*)*
 
+        // Every page gets a field, also a page that keeps no state.
+        #[allow(dead_code)]
         #[derive(Default)]
         pub struct States {
             $($(pub $module: $module::State,)*)*

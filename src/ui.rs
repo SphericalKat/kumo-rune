@@ -549,6 +549,8 @@ struct DialogState {
     panel: HashMap<String, [f32; 4]>,
     /// Dialogs playing their closing animation, and when each finishes.
     closing: HashMap<String, f64>,
+    /// Dialogs whose mounted panel is showing.
+    shown: HashSet<String>,
 }
 
 impl Ui {
@@ -606,7 +608,10 @@ impl Ui {
         changed |= self.dialogs.closing.len() != closing;
         let scrolled = self.dialogs.scrolled.len();
         self.dialogs.scrolled.retain(|_, until| *until > clock);
-        changed |= self.dialogs.scrolled.len() != scrolled;
+        if self.dialogs.scrolled.len() != scrolled {
+            tx.animated();
+            changed = true;
+        }
         let before_timers = self.timers.len();
         let mut due = Vec::new();
         self.timers.retain(|timer| {
@@ -901,27 +906,64 @@ impl Ui {
         }
     }
 
+    /// Records that the panel of the dialog `key` is on screen, for as long as it is.
+    pub(crate) fn watch_dialog(&self, key: &str, panel: rune::El) -> rune::El {
+        let (lens, id) = (Rc::clone(&self.lens), key.to_owned());
+        let (gone_lens, gone_id) = (Rc::clone(&self.lens), key.to_owned());
+        panel
+            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, _| {
+                lens(s.reborrow()).dialogs.shown.insert(id.clone());
+            }))
+            .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, _| {
+                gone_lens(s.reborrow()).dialogs.shown.remove(&gone_id);
+            }))
+    }
+
     pub(crate) fn begin_close(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
         self.dialogs.closing.insert(key.to_owned(), tx.clock() + seconds);
         self.wake(tx);
     }
 
-    /// Swallows presses while a dialog plays its closing animation, as its fading scrim does on the web.
-    pub(crate) fn closing_shield(&self, key: &str, layer: &mut Vec<rune::El>) {
-        if self.dialogs.closing.contains_key(key) {
-            layer.push(
-                rune::col()
-                    .key(format!("{key}-shield"))
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .w_full()
-                    .h_full()
-                    .role("none")
-                    .on_press(rune::TxHandler::any(|tx| tx.live_only())),
-            );
+    /// Takes over from a dialog panel that has gone: starts its closing period and forgets the panel.
+    pub(crate) fn take_closing(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
+        self.dialogs.shown.remove(key);
+        self.clear_dialog(key);
+        self.begin_close(key, seconds, tx);
+    }
+
+    /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it holds the
+    /// focus, which goes back to the trigger when the panel is gone. With `blocks` it swallows presses too.
+    pub(crate) fn closing_shield(&self, key: &str, seconds: f64, blocks: bool, layer: &mut Vec<rune::El>) {
+        if !self.dialogs.shown.contains(key) && !self.dialogs.closing.contains_key(key) {
+            return;
         }
+        let (lens, id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
+        let shield = rune::col()
+            .key(format!("{key}-shield"))
+            .role("none")
+            .modal_trap()
+            .focusable(true)
+            .no_focus_ring()
+            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                lens(s.reborrow()).take_closing(&id, seconds, tx);
+            }))
+            .on_press(rune::TxHandler::any(|tx| tx.live_only()));
+        let place = if blocks {
+            shield.w_full().h_full().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        } else {
+            // Only its own empty box is closed to the pointer, so the page takes presses at once.
+            let host = format!("{key}-shield-host");
+            rune::col()
+                .key(host.clone())
+                .absolute(0.0, 0.0)
+                .size(0.0, 0.0)
+                .child(shield.size(0.0, 0.0).modal_scope(host))
+        };
+        layer.push(place);
     }
 
     pub(crate) fn clear_dialog(&mut self, key: &str) {
+        self.dialogs.shown.remove(key);
         self.dialogs.condensed.remove(key);
         self.dialogs.desc_h.remove(key);
         self.dialogs.sheets.remove(key);
