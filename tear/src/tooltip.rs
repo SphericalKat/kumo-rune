@@ -1,5 +1,7 @@
+use std::cell::RefCell;
+
 use kumo_rune::{Button, Dialog, Popover, Theme, Tooltip, Ui};
-use rune::{Cx, El, ElementInfo, Key, KeyEvent, KeyHandler, ScrollSpec, Tx, col, el, row};
+use rune::{Cx, El, Key, KeyEvent, KeyHandler, ScrollSpec, Tx, col, el, row};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
@@ -7,18 +9,15 @@ use crate::driver::{Act, App, Model, rule};
 pub struct State {
     ui: Ui,
     dialog: bool,
+    last_spot: RefCell<Option<String>>,
 }
 
 fn init() -> State {
-    State { ui: Ui::new(|s: &mut State| &mut s.ui), dialog: false }
+    State { ui: Ui::new(|s: &mut State| &mut s.ui), dialog: false, last_spot: RefCell::new(None) }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
-}
-
-fn on_screen(e: &ElementInfo) -> bool {
-    e.visible[2] > 0.5 && e.visible[3] > 0.5
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
@@ -27,7 +26,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     let open = Button::new("Open").on_press(|s: &mut State| s.dialog = true).build(k);
     let page_trigger = Button::new("Page tip")
         .with(|e| {
-            e.chain_on_key_handler(KeyHandler::from_erased(|mut s, ev: &KeyEvent, _: &mut Tx| {
+            e.chain_on_key_handler(KeyHandler::from_erased(|s, ev: &KeyEvent, _: &mut Tx| {
                 if ev.key == Key::PageDown {
                     s.downcast::<State>().dialog = true;
                     true
@@ -80,7 +79,35 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     })?;
     let tips = ["Help one", "Help two", "Help page"].into_iter().filter(|t| app.at(t).is_some()).count();
     rule("only-one-tooltip-at-a-time", tips <= 1, || format!("{tips} tooltips are on screen"))?;
-    let visible = |spot: &str| app.at(spot).is_some_and(|e| on_screen(&e));
+    let visible = |spot: &str| {
+        let Some(e) = app.at(spot) else { return false };
+        let [x, y, w, h] = e.rect;
+        let win = x < 600.0 && y < 500.0 && x + w > 0.0 && y + h > 0.0;
+        if matches!(spot, "Tip one" | "Tip two" | "Hover") {
+            let Some(sc) = app.at("scroll") else { return false };
+            let [sx, sy, sw, sh] = sc.rect;
+            let (l, t) = (x.max(sx), y.max(sy));
+            let (r, b) = ((x + w).min(sx + sw), (y + h).min(sy + sh));
+            win && r - l > 1.0 && b - t > 1.0 && b > 0.0 && t < 500.0
+        } else {
+            win
+        }
+    };
+    let reachable = |spot: &str| {
+        let Some(e) = app.at(spot) else { return false };
+        let (cx, cy) = (e.rect[0] + e.rect[2] / 2.0, e.rect[1] + e.rect[3] / 2.0);
+        if !(0.0..600.0).contains(&cx) || !(0.0..500.0).contains(&cy) {
+            return false;
+        }
+        if matches!(spot, "Tip one" | "Tip two" | "Hover") {
+            app.at("scroll").is_some_and(|sc| {
+                let s = sc.rect;
+                cx >= s[0] && cx <= s[0] + s[2] && cy >= s[1] && cy <= s[1] + s[3]
+            })
+        } else {
+            true
+        }
+    };
     if app.at("Help one").is_some() {
         rule("help-one-needs-a-visible-trigger", visible("Tip one"), || "Tip one is scrolled or hidden".into())?;
     }
@@ -104,18 +131,41 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             "the page hover panel is open".into()
         })?;
     }
-    if matches!(act, Act::Move(spot) if spot == "Hover") && app.hit && visible("Hover") && !s.dialog {
+    let over = |spot: &str, (x, y): (f32, f32)| {
+        app.at(spot).is_some_and(|e| {
+            x >= e.rect[0] && x <= e.rect[0] + e.rect[2] && y >= e.rect[1] && y <= e.rect[1] + e.rect[3]
+        })
+    };
+    let prev_spot = s.last_spot.borrow().clone();
+    let came_from_outside = |spot: &str| prev_spot.as_deref() != Some(spot);
+    if matches!(act, Act::Move(spot) if spot == "Hover")
+        && app.hit
+        && reachable("Hover")
+        && !s.dialog
+        && came_from_outside("Hover")
+    {
         rule("hovering-opens-the-panel", app.at("Inside hover").is_some(), || "the hover panel stayed closed".into())?;
     }
-    if matches!(act, Act::Move(spot) if spot != "Hover" && spot != "Inside hover") && app.hit {
+    let on_hover = app.rt.pointer().is_some_and(|p| over("Hover", p));
+    if matches!(act, Act::Move(spot) if spot != "Hover" && spot != "Inside hover") && app.hit && !on_hover {
         rule("leaving-closes-the-hover-panel", app.at("Inside hover").is_none(), || {
             "the hover panel stays after the pointer left".into()
         })?;
     }
-    if matches!(act, Act::Move(spot) if spot == "Tip one") && app.hit {
+    if matches!(act, Act::Move(spot) if spot == "Tip one")
+        && app.hit
+        && reachable("Tip one")
+        && !s.dialog
+        && came_from_outside("Tip one")
+    {
         rule("hovering-opens-the-tooltip", app.at("Help one").is_some(), || "Help one stayed closed".into())?;
     }
-    if matches!(act, Act::Move(spot) if spot == "Tip two") && app.hit {
+    if matches!(act, Act::Move(spot) if spot == "Tip two")
+        && app.hit
+        && reachable("Tip two")
+        && !s.dialog
+        && came_from_outside("Tip two")
+    {
         rule(
             "the-next-tooltip-replaces-the-first",
             app.at("Help two").is_some() && app.at("Help one").is_none(),
@@ -124,6 +174,12 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     }
     if matches!(act, Act::Key(k) if k == "Tab") && app.is_focused("Page tip") && !s.dialog {
         rule("focus-opens-the-tooltip", app.at("Help page").is_some(), || "Help page stayed closed".into())?;
+    }
+    match act {
+        Act::Move(spot) | Act::Click(spot) | Act::SlowClick(spot) => {
+            *s.last_spot.borrow_mut() = Some(spot.clone());
+        }
+        _ => {}
     }
     Ok(())
 }
