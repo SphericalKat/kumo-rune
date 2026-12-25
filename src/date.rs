@@ -393,6 +393,7 @@ struct Ctx {
     week_start: Weekday,
     labels: DateLabels,
     week_labels: WeekNumberLabels,
+    day_text: Option<Rc<dyn Fn(DateValue) -> String>>,
     key: String,
 }
 
@@ -667,6 +668,7 @@ impl DatePicker {
                 week_start: Weekday::Sunday,
                 labels: default_labels(),
                 week_labels: WeekNumberLabels::default(),
+                day_text: None,
                 key,
             },
             state: state.clone(),
@@ -705,6 +707,12 @@ impl DatePicker {
     /// The header over the week-number column and the word before each week number.
     pub fn week_number_labels(mut self, labels: WeekNumberLabels) -> Self {
         self.ctx.week_labels = labels;
+        self
+    }
+
+    /// The text in each day's square, such as a day number in another script. The day number by default.
+    pub fn day_text(mut self, f: impl Fn(DateValue) -> String + 'static) -> Self {
+        self.ctx.day_text = Some(Rc::new(f));
         self
     }
 
@@ -1456,7 +1464,15 @@ fn day_cell(
         .child(fill)
         // Under the pointer this one covers `fill`, so that its colour goes straight to the next, as in CSS.
         .children(hover_fill)
-        .child(recolor(say(date.day().to_string(), font, ink), Property::TextColor, ink, fade).a11y_hidden());
+        .child(
+            recolor(
+                say(ctx.day_text.as_ref().map_or_else(|| date.day().to_string(), |f| f(date)), font, ink),
+                Property::TextColor,
+                ink,
+                fade,
+            )
+            .a11y_hidden(),
+        );
     if hover.is_some() {
         button = button.hover_group_pointer();
     }

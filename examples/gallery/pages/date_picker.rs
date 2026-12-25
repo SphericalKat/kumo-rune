@@ -39,6 +39,8 @@ pub struct State {
     focus: DatePickerState,
     german: DatePickerState,
     hidden: DatePickerState,
+    devanagari: DatePickerState,
+    arabic: DatePickerState,
 }
 
 impl Default for State {
@@ -64,6 +66,8 @@ impl Default for State {
             focus: DatePickerState::with_focus(None, TODAY),
             german: DatePickerState::with_focus(None, TODAY),
             hidden: DatePickerState::with_focus(None, TODAY),
+            devanagari: DatePickerState::with_focus(None, TODAY),
+            arabic: DatePickerState::with_focus(None, TODAY),
         }
     }
 }
@@ -154,6 +158,18 @@ fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
         .items_start()
         .child(list)
         .child(el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(1.0).fill(k.hairline).inert())
+}
+
+/// Writes a number with the ten digits that start at `zero`, such as `'०'`.
+fn local_digits(n: i32, zero: u32) -> String {
+    n.to_string().chars().map(|c| char::from_u32(zero + c.to_digit(10).unwrap_or(0)).unwrap_or(c)).collect()
+}
+
+/// The labels for day numbers in another script: the month title has their digits too.
+fn local_digit_labels(zero: u32) -> DateLabels {
+    DateLabels::new().format_month_title(move |month, labels| {
+        format!("{} {}", labels.month_name(month.month), local_digits(month.year, zero))
+    })
 }
 
 /// The calendar's words in German. Every other word keeps Rune's English default.
@@ -361,6 +377,22 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .build(k);
 
+    let devanagari = DatePicker::new("dp-devanagari", &page.devanagari, |s: &mut crate::State| {
+        &mut state(s).devanagari
+    })
+    .today(TODAY)
+    .labels(local_digit_labels(0x0966))
+    .day_text(|d| local_digits(i32::from(d.day()), 0x0966))
+    .pad(12.0)
+    .build(k);
+
+    let arabic = DatePicker::new("dp-arabic", &page.arabic, |s: &mut crate::State| &mut state(s).arabic)
+        .today(TODAY)
+        .labels(local_digit_labels(0x0660))
+        .day_text(|d| local_digits(i32::from(d.day()), 0x0660))
+        .pad(12.0)
+        .build(k);
+
     vec![
         ("Single Date Selection", single_a),
         ("Single Date Selection", single_b),
@@ -379,5 +411,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Focus on Open", focus),
         ("Labels in German", german),
         ("Hidden Weekend Days", hidden),
+        ("Devanagari Day Numbers", devanagari),
+        ("Arabic Day Numbers", arabic),
     ]
 }
