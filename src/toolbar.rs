@@ -87,7 +87,12 @@ impl<'a> Toolbar<'a> {
         let focused = self.focus.as_ref().and_then(|(map, key, _)| map.borrow().get(key).copied());
         let mut children = Vec::new();
         for (i, tool) in self.tools.into_iter().enumerate() {
-            let corners = [if i == 0 { 8.0 } else { 0.0 }, if i == last { 8.0 } else { 0.0 }, if i == last { 8.0 } else { 0.0 }, if i == 0 { 8.0 } else { 0.0 }];
+            let corners = [
+                if i == 0 { 8.0 } else { 0.0 },
+                if i == last { 8.0 } else { 0.0 },
+                if i == last { 8.0 } else { 0.0 },
+                if i == 0 { 8.0 } else { 0.0 },
+            ];
             let (h, e) = match tool {
                 Tool::Button(b) => {
                     let h = height(b.size_of());
@@ -144,8 +149,13 @@ impl<'a> Toolbar<'a> {
             }
             children.push(e);
         }
-        let bar = ringed(row().role("toolbar").label(self.label).w_fit().radius(8.0).fill(k.control), 1.0, k.line, SHADOW_XS)
-            .children(children);
+        let bar = ringed(
+            row().role("toolbar").label(self.label).w_fit().radius(8.0).fill(k.control).focus_group(),
+            1.0,
+            k.line,
+            SHADOW_XS,
+        )
+        .children(children);
         wired(bar, self.wire)
     }
 }
