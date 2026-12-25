@@ -1055,14 +1055,6 @@ pub struct ArtifactsOptions {
     pub get_href: Option<HrefFn>,
 }
 
-impl ArtifactsOptions {
-    /// Gives each place an address with `get_href`. `None` is the repository list.
-    pub fn get_href(mut self, get_href: impl Fn(Option<&Location>) -> String + 'static) -> Self {
-        self.get_href = Some(Rc::new(get_href));
-        self
-    }
-}
-
 impl Default for ArtifactsOptions {
     fn default() -> ArtifactsOptions {
         ArtifactsOptions {
