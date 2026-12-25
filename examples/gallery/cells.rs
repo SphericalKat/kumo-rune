@@ -43,7 +43,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Input",
             col()
-                .w(190.0)
+                .w(178.0)
                 .gap(12.0)
                 .child(
                     Input::new(&s.text)
@@ -87,7 +87,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     Input::new(&s.record)
                         .label("Search DNS records")
                         .placeholder("Search...")
-                        .width(190.0)
+                        .width(178.0)
                         .on_edit(|s: &mut State| &mut s.record),
                 )
                 .button(Button::icon_only(&icons::MAGNIFYING_GLASS, "Search"))
@@ -139,7 +139,11 @@ fn toggles(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Tooltip",
             row().gap(8.0).children([
-                Tooltip::new(&s.ui, "tip-add", "Add").build(Button::icon_only(&icons::PLUS, "Add").build(k), k, layer),
+                Tooltip::new(&s.ui, "tip-add", "Add").open(true).build(
+                    Button::icon_only(&icons::PLUS, "Add").build(k),
+                    k,
+                    layer,
+                ),
                 Tooltip::new(&s.ui, "tip-language", "Change language").build(
                     Button::icon_only(&icons::TRANSLATE, "Change language").build(k),
                     k,
@@ -260,13 +264,21 @@ fn navigation(s: &State, k: &'static Theme) -> Cells {
         ),
         ("CloudflareLogo", CloudflareLogo::new(192.0).build(k)),
         ("Toast", Button::new("Give me a toast").on_press(|s: &mut State| s.toast_pending += 1).build(k)),
-        ("Pagination", Pagination::new("pagination", &s.pager, 10, |s: &mut State| &mut s.pager).build(k)),
+        (
+            "Pagination",
+            el().w(214.0).child(
+                Pagination::new("pagination", &s.pager, 10, |s: &mut State| &mut s.pager)
+                    .total(100, 10)
+                    .controls()
+                    .build(k),
+            ),
+        ),
         (
             "InputArea",
             InputArea::new(&s.area)
-                .label("Name")
                 .placeholder("Enter your name")
-                .width(199.0)
+                .width(186.0)
+                .ui(&s.ui)
                 .on_edit(|s: &mut State| &mut s.area)
                 .build(k),
         ),
@@ -289,7 +301,9 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
     vec![
         (
             "Slider",
-            Slider::range("slider", "Range", s.slider.0, s.slider.1)
+            Slider::range("slider", "", s.slider.0, s.slider.1)
+                .get_aria_label(|index| if index == 0 { "Minimum" } else { "Maximum" }.into())
+                .width(192.0)
                 .on_range_change(|s: &mut State, low, high| s.slider = (low, high))
                 .build(k),
         ),
@@ -399,13 +413,12 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "SensitiveInput",
-            el().w(222.0).child(
-                SensitiveInput::new(&s.ui, "secret", &s.secret, s.revealed)
-                    .label("Secret")
-                    .on_reveal(|s: &mut State, on| s.revealed = on)
-                    .on_edit(|s: &mut State| &mut s.secret)
-                    .build(k),
-            ),
+            SensitiveInput::new(&s.ui, "secret", &s.secret, s.revealed)
+                .read_only(true)
+                .on_reveal(|s: &mut State, on| s.revealed = on)
+                .on_edit(|s: &mut State| &mut s.secret)
+                .build(k)
+                .w(210.0),
         ),
     ]
 }

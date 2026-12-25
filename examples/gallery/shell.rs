@@ -547,7 +547,7 @@ pub fn page(s: &State, slug: &str, demos: Demos, k: &Theme, layer: &mut Vec<El>)
     frame(s, k, layer, main)
 }
 
-fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
+fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>, side: f32) -> Vec<El> {
     cells::all(s, k, layer)
         .into_iter()
         .map(|(name, body)| {
@@ -563,7 +563,7 @@ fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
                 .on_press(move |s: &mut State| crate::goto(s, Some(slug.clone())))
                 .child(Text::new(name).bold().secondary().build(k).a11y_hidden().group_color(k.text_default));
             el().w_full()
-                .aspect_ratio(1.0)
+                .h(side)
                 .fill(k.canvas)
                 .child(title)
                 .child(el().w_full().h_full().padding(32.0).center().child(body))
@@ -583,25 +583,20 @@ fn home_scroll(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     } else {
         1
     };
+    let main_w = if desktop { w - 48.0 - if s.sidebar.open() { 256.0 } else { 0.0 } } else { w };
+    let grid_w = if desktop { main_w - 49.0 } else { w };
+    let side = (((grid_w - (columns as f32 - 1.0)) / columns as f32) * 64.0).round() / 64.0;
     let grid = el()
         .w_full()
-        .grid_columns(&vec![GridTrack::fr(1.0); columns])
+        .grid_columns(&vec![GridTrack::fixed(side); columns])
         .gap(1.0)
         .fill(k.hairline)
-        .children(home_cells(s, k, layer));
+        .children(home_cells(s, k, layer, side));
     let content: El = if desktop {
         row()
             .w_full()
-            .child(
-                col()
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .border_sides([0.0, 1.0, 0.0, 0.0], k.hairline)
-                    .border_layout()
-                    .fill(k.canvas)
-                    .child(grid),
-            )
+            .child(col().grow(1.0).shrink().min_w(0.0).fill(k.canvas).child(grid))
+            .child(el().w(1.0).shrink_by(0.0).self_stretch().fill(k.hairline))
             .child(el().w(48.0).shrink_by(0.0))
     } else {
         grid
