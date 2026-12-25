@@ -91,6 +91,7 @@ pub use ui::Ui;
 pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
     let page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     let watches = base::take_watches(&mut layer);
+    let layer = layer.into_iter().map(base::still).collect();
     let root = rune_headless::root(page, base::order_layers(layer));
     watches.into_iter().fold(root, |root, watch| root.chain_on_pointer_move_local_handler(watch))
 }

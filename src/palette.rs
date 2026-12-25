@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, PointerHandler,
-    ScrollSpec, Span, Transition, TxHandler, col, el, row,
+    Anim, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
+    PointerHandler, ScrollSpec, Span, Transition, TxHandler, col, el, row,
 };
 use rune_headless::Lens;
 
@@ -253,8 +253,8 @@ fn row_key(key: &str, option: usize) -> String {
     format!("{key}-option-{option}")
 }
 
-fn item_motion() -> Curve {
-    Curve::tween(FAST, EASE)
+fn item_motion() -> Anim {
+    Curve::tween_proportional(FAST, EASE)
 }
 
 fn highlight_overlay(highlighted: bool, k: &Theme) -> El {
@@ -805,7 +805,7 @@ fn mount_dialog(
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
-    let curve = Curve::tween(POPUP, EASE);
+    let curve = Curve::tween_proportional(POPUP, EASE);
     let mut host = col().key(format!("{key}-layer")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center();
     if let Some(content) = content {
         let scrim = el()

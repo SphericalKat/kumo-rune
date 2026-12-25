@@ -96,7 +96,7 @@ pub(crate) fn glyph(i: impl Into<IconSource>, size: f32, color: Color) -> El {
 
 /// A popup that fades and grows from `scale` over 150 ms, and leaves the same way.
 pub(crate) fn popup_motion(e: El, scale: f32) -> El {
-    let curve = Curve::tween(POPUP, EASE);
+    let curve = Curve::tween_proportional(POPUP, EASE);
     e.transition(Transition::scale(scale)).transition_motion(curve, curve)
 }
 

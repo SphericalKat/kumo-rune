@@ -525,7 +525,21 @@ impl<'a> Tooltip<'a> {
         let content = open.then(|| {
             let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM, k.text_default).wrap());
             let body_key = format!("{}-body", self.key);
-            let panel = col().px(pad_x).py(pad_y).child(body.key(body_key.clone()));
+            let mut panel = col().px(pad_x).py(pad_y).child(body.key(body_key.clone()));
+            if self.open {
+                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+                panel = panel.on_mount_handler(TxHandler::from_erased(move |s, _| {
+                    lens(s).popups.tips.held.insert(key.clone());
+                }));
+                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+                panel = panel.on_unmount_handler(TxHandler::from_erased(move |s, tx| {
+                    let tips = &mut lens(s).popups.tips;
+                    tips.held.remove(&key);
+                    if tips.open.is_none() {
+                        tips.group_until = tx.clock() + GROUP_RESET;
+                    }
+                }));
+            }
             let panel = arrowed(
                 panel,
                 self.ui,
@@ -540,7 +554,7 @@ impl<'a> Tooltip<'a> {
                 k,
             );
             let origin = self.ui.popups.origin(&self.key, self.side);
-            let curve = Curve::tween(POPUP, EASE);
+            let curve = Curve::tween_proportional(POPUP, EASE);
             hover_panel(panel, self.ui, &self.key)
                 .origin(origin[0], origin[1])
                 .transition(Transition::scale(0.9))
@@ -805,7 +819,7 @@ impl<'a> Popover<'a> {
                 true,
                 k,
             );
-            let curve = Curve::tween(POPUP, EASE);
+            let curve = Curve::tween_proportional(POPUP, EASE);
             if self.legacy {
                 panel = panel.transition(Transition::opacity()).transition_motion(curve, curve);
             } else {
@@ -1034,7 +1048,7 @@ impl PopupState {
         }
         self.tips.pending = None;
         let now = tx.clock();
-        let grouped = self.tips.open.is_some() || now < self.tips.group_until;
+        let grouped = self.tips.open.is_some() || !self.tips.held.is_empty() || now < self.tips.group_until;
         if grouped {
             self.tips.open = Some((key.to_owned(), false));
             self.tips.group_until = f64::INFINITY;
@@ -1289,6 +1303,8 @@ fn default_origin(side: rune::Side) -> [f32; 2] {
 #[derive(Default)]
 struct TipState {
     open: Option<(String, bool)>,
+    /// The tooltips that the app keeps open.
+    held: HashSet<String>,
     hover: Option<String>,
     pending: Option<(String, f64)>,
     /// The opening delay of the pending tooltip.
