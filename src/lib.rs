@@ -50,7 +50,7 @@ pub use chart::{
     TimeseriesThreshold, TooltipMode, TooltipValue, format_number,
 };
 pub use checkbox::{Checkbox, CheckboxAppearance, CheckboxGroup};
-pub use clipboard::{ClipboardText, InlineCopyText};
+pub use clipboard::{ClipboardText, ClipboardTooltip, InlineCopyText};
 pub use code::{Code, CodeLang, CodeVariant, Token};
 pub use date::{CaptionLayout, DateMode, DatePicker, DatePickerState, NavLayout};
 pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
