@@ -386,18 +386,20 @@ pub(crate) fn pass_focus_on(trigger: El, ui: &Ui) -> El {
     }))
 }
 
-/// The trigger's side of [`tab_loop`]: Tab enters the open popover, and leaves for the stop after the trigger.
-fn tab_owner(trigger: El, ui: &Ui, key: &str, open: bool) -> El {
+/// The trigger's side of [`tab_loop`]: Tab enters the open popover, and Shift+Tab leaves and closes it. `close` is
+/// there while the popover is open.
+fn tab_owner(trigger: El, ui: &Ui, key: &str, close: Option<TxHandler>) -> El {
     let trigger = pass_focus_on(trigger, ui);
-    if !open {
-        return trigger;
-    }
+    let Some(close) = close else { return trigger };
     let (lens, guard) = (Rc::clone(&ui.lens), guard_key(key));
     trigger.chain_on_key_handler(KeyHandler::from_erased(move |s, ev, tx| {
         let enter = ev.key == Key::Tab && !ev.mods.shift;
         if enter {
             lens(s).popups.entered_by_keys = true;
             tx.focus(guard.clone(), false);
+        } else if ev.key == Key::Tab {
+            tx.instant();
+            close.call(s, tx);
         }
         enter
     }))
@@ -940,7 +942,7 @@ impl<'a> Popover<'a> {
             }));
         }
         trigger = trigger.on_visible_handler(scrolled_away(&self.ui.lens, &self.key, false));
-        trigger = tab_owner(trigger, self.ui, &self.key, open && !hover_open);
+        trigger = tab_owner(trigger, self.ui, &self.key, close.clone().filter(|_| open && !hover_open));
         if let Some(delay) = self.hover_delay {
             let (lens, key, close_delay) = (Rc::clone(&self.ui.lens), self.key.clone(), self.close_delay);
             let hover = BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
