@@ -515,6 +515,7 @@ impl<'a> LayerDialog<'a> {
             );
             let curve = Curve::tween_proportional(0.2, EASE_OUT);
             col()
+                .key(format!("{}-fold", self.key))
                 .w_full()
                 .animated_changes()
                 .animated_height_auto(!condensed, curve)
@@ -575,6 +576,7 @@ impl<'a> LayerDialog<'a> {
                 };
                 if next != now {
                     ui.set_condensed(&key, next);
+                    tx.animated();
                 }
             })
             .child(content);
