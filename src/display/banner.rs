@@ -5,7 +5,9 @@ use rune::{
 
 use crate::Theme;
 use crate::base::{EASE, FAST, SHADOW_XS, Size, fade, glyph, oklab_gradient, ringed, say, still, toward};
+use crate::popup::Tooltip;
 use crate::type_::{BASE, SM, XS, weight};
+use crate::ui::Ui;
 
 use super::{Link, underline};
 
@@ -27,28 +29,44 @@ pub enum BannerActionVariant {
     Ghost,
 }
 
+/// The outline of a [`BannerAction`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ActionShape {
+    #[default]
+    Base,
+    Square,
+    Circle,
+}
+
 /// A banner call to action in the banner's accent colour. With [`BannerAction::href`] it is a link.
 pub struct BannerAction {
     label: String,
+    content: Option<El>,
     icon: Option<IconSource>,
     variant: BannerActionVariant,
+    shape: ActionShape,
     icon_only: bool,
     url: Option<String>,
     press: Option<TxHandler>,
     disabled: bool,
+    title: Option<String>,
     key: Option<String>,
 }
 
 impl BannerAction {
+    /// An action with a label.
     pub fn new(label: impl Into<String>) -> BannerAction {
         BannerAction {
             label: label.into(),
+            content: None,
             icon: None,
             variant: BannerActionVariant::Primary,
+            shape: ActionShape::Base,
             icon_only: false,
             url: None,
             press: None,
             disabled: false,
+            title: None,
             key: None,
         }
     }
@@ -58,22 +76,44 @@ impl BannerAction {
         BannerAction { icon: Some(icon.into()), icon_only: true, ..BannerAction::new(label) }
     }
 
+    /// Replaces the label with content of your own.
+    pub fn content(mut self, content: El) -> Self {
+        self.content = Some(content);
+        self
+    }
+
+    /// An icon before the text.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
     }
 
+    /// The visual style of the action.
     pub fn variant(mut self, variant: BannerActionVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// A transparent action with an outline in the banner's accent.
     pub fn secondary(self) -> Self {
         self.variant(BannerActionVariant::Secondary)
     }
 
+    /// A text-only action in the banner's accent.
     pub fn ghost(self) -> Self {
         self.variant(BannerActionVariant::Ghost)
+    }
+
+    /// A square action for an icon alone.
+    pub fn square(mut self) -> Self {
+        self.shape = ActionShape::Square;
+        self
+    }
+
+    /// A round action for an icon alone.
+    pub fn circle(mut self) -> Self {
+        self.shape = ActionShape::Circle;
+        self
     }
 
     /// Renders the action as a link to `url`.
@@ -82,13 +122,21 @@ impl BannerAction {
         self
     }
 
+    /// Runs `press` on a press or the Return key.
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
     }
 
+    /// Stops presses and dims the action. With [`BannerAction::title`] it stays focusable.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// A tooltip shown on hover and keyboard focus, with [`Banner::build_with`].
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
         self
     }
 
@@ -98,7 +146,15 @@ impl BannerAction {
         self
     }
 
-    fn build(self, banner: BannerVariant, size: Size, ink: Color, k: &Theme) -> El {
+    fn build(
+        self,
+        banner: BannerVariant,
+        size: Size,
+        ink: Color,
+        k: &Theme,
+        tip: Option<(&Ui, String)>,
+        layer: &mut Vec<El>,
+    ) -> El {
         let accent = match banner {
             BannerVariant::Default => k.info,
             BannerVariant::Alert => k.warning,
@@ -113,21 +169,26 @@ impl BannerAction {
             Size::Xs => (20.0, 6.0, 4.0, 4.0),
             _ => (26.0, 8.0, 6.0, 6.0),
         };
+        let compact_shape = self.shape != ActionShape::Base;
+        let (w, h, radius) = if compact_shape {
+            let side = if size == Size::Xs { 14.0 } else { h };
+            let radius = if self.shape == ActionShape::Circle { side / 2.0 } else { radius };
+            (side, side, radius)
+        } else {
+            (0.0, h, radius)
+        };
         let font = weight(XS, 500.0);
         let emphasis = self.variant == BannerActionVariant::Primary;
         let action_ink = if emphasis { Color::WHITE } else { ink };
-        let has_label = !self.label.is_empty() && !self.icon_only;
+        let has_label = self.content.is_some() || (!self.label.is_empty() && !self.icon_only && !compact_shape);
         let has_icon = self.icon.is_some();
         let (pl, pr) = if has_label && has_icon { (lead, pad) } else { (pad, pad) };
-        let mut e = row()
-            .items_center()
-            .justify_center()
-            .gap(4.0)
-            .h(h)
-            .pl(pl)
-            .pr(pr)
-            .corners([radius; 4])
-            .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer });
+        let mut e = row().items_center().justify_center().gap(4.0).h(h).corners([radius; 4]).cursor(if self.disabled {
+            Cursor::NotAllowed
+        } else {
+            Cursor::Pointer
+        });
+        e = if compact_shape { e.w(w) } else { e.pl(pl).pr(pr) };
         let motion = Curve::tween_proportional(FAST, EASE);
         let focus_ink = match self.variant {
             BannerActionVariant::Primary => toward(accent, 0.0, 0.1),
@@ -152,12 +213,25 @@ impl BannerAction {
             e = e.child(glyph(icon, font.size, action_ink));
         }
         if has_label {
-            e = e.child(say(self.label.clone(), font, action_ink).a11y_hidden());
+            e = e.child(self.content.unwrap_or_else(|| say(self.label.clone(), font, action_ink).a11y_hidden()));
         }
         let e = still(e).focus_ring(2.0, 0.0, focus_ink);
-        let mut e = e.label(self.label);
+        let has_title = self.title.as_deref().is_some_and(|t| !t.is_empty());
+        let name = if self.label.is_empty() && has_title {
+            self.title.clone().unwrap_or_default()
+        } else {
+            self.label.clone()
+        };
+        let title = self.title.clone();
+        let mut e = e.label(name);
         if self.disabled {
             e = e.layer_opacity(0.5).cursor(Cursor::NotAllowed);
+            if has_title {
+                e = e.role("button").focusable(true).aria_disabled(true);
+                if let Some(title) = title.clone() {
+                    e = e.description(title);
+                }
+            }
         } else if let Some(url) = self.url {
             e = e.role("link").focusable(true).press_on_return().href(url);
         } else {
@@ -169,7 +243,10 @@ impl BannerAction {
         if let Some(key) = &self.key {
             e = e.key(key.clone());
         }
-        e
+        match (tip, self.title.filter(|t| !t.is_empty())) {
+            (Some((ui, key)), Some(title)) => Tooltip::new(ui, key, title).build(e, k, layer),
+            _ => e,
+        }
     }
 }
 
@@ -191,6 +268,7 @@ pub struct Banner {
 }
 
 impl Banner {
+    /// A banner with a title.
     pub fn new(title: impl Into<String>) -> Banner {
         Banner {
             title: Some(title.into()),
@@ -209,6 +287,7 @@ impl Banner {
         Banner { title: None, ..Banner::new("") }.description(text)
     }
 
+    /// Secondary text under the title.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
@@ -220,6 +299,7 @@ impl Banner {
         self
     }
 
+    /// The visual style of the banner.
     pub fn variant(mut self, variant: BannerVariant) -> Self {
         self.variant = variant;
         self
@@ -231,6 +311,7 @@ impl Banner {
         self
     }
 
+    /// An icon before the text.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -254,7 +335,17 @@ impl Banner {
         self
     }
 
+    /// Builds the banner. A [`BannerAction::title`] tooltip needs [`Banner::build_with`].
     pub fn build(self, k: &Theme) -> El {
+        self.build_inner(None, &mut Vec::new(), k)
+    }
+
+    /// Builds the banner with action tooltips keyed in the window for `ui`.
+    pub fn build_with(self, ui: &Ui, layer: &mut Vec<El>, k: &Theme) -> El {
+        self.build_inner(Some(ui), layer, k)
+    }
+
+    fn build_inner(self, ui: Option<&Ui>, layer: &mut Vec<El>, k: &Theme) -> El {
         let compact = self.size == Size::Sm;
         let small = SM.lh(17.875);
         let fill = match self.variant {
@@ -286,9 +377,13 @@ impl Banner {
         let mut actions: Vec<El> = self
             .actions
             .into_iter()
-            .map(|item| match item {
+            .enumerate()
+            .map(|(i, item)| match item {
                 BannerItem::Raw(e) => e,
-                BannerItem::Cta(a) => a.build(variant, if compact { Size::Xs } else { Size::Sm }, ink, k),
+                BannerItem::Cta(a) => {
+                    let key = a.key.clone().unwrap_or_else(|| format!("banner-action-{i}"));
+                    a.build(variant, if compact { Size::Xs } else { Size::Sm }, ink, k, ui.map(|ui| (ui, key)), layer)
+                }
             })
             .collect();
         let link = if inline_link {

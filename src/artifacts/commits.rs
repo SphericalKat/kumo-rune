@@ -49,53 +49,6 @@ struct RowNav {
 // Author: avatar, name, inline role
 // =============================================================================
 
-/// A rounded square with an author's photo or their initials, coloured from their email.
-///
-/// Reads the shown author from `authors`. Without photo pixels it shows initials.
-pub struct ArtifactsAvatar {
-    person: Person,
-    author: ShownAuthor,
-    size: f32,
-    decorative: bool,
-    photo: Option<Pixels>,
-}
-
-impl ArtifactsAvatar {
-    /// `authors` says how the block shows the person.
-    pub fn new(person: &Person, authors: &AuthorDirectory) -> ArtifactsAvatar {
-        ArtifactsAvatar {
-            person: person.clone(),
-            author: authors.shown(person),
-            size: 18.0,
-            decorative: false,
-            photo: None,
-        }
-    }
-
-    /// Side length in points. Default 18.
-    pub fn size(mut self, points: f32) -> Self {
-        self.size = points;
-        self
-    }
-
-    /// Hides the avatar from assistive technology when an enclosing control already names the author.
-    pub fn decorative(mut self, decorative: bool) -> Self {
-        self.decorative = decorative;
-        self
-    }
-
-    /// The decoded photo for the author, drawn over the initials.
-    pub fn photo(mut self, pixels: Option<Pixels>) -> Self {
-        self.photo = pixels;
-        self
-    }
-
-    /// Builds the avatar.
-    pub fn build(self, k: &Theme) -> El {
-        avatar_view(&self.person, &self.author, self.size, self.decorative, self.photo, k)
-    }
-}
-
 /// An author's avatar, name (a link when the author has an `href`) and their agent role.
 pub struct ArtifactsAuthorLabel<'a> {
     person: Person,
@@ -122,12 +75,6 @@ impl<'a> ArtifactsAuthorLabel<'a> {
     /// Avatar side length in points. Default 18.
     pub fn size(mut self, points: f32) -> Self {
         self.size = points;
-        self
-    }
-
-    /// The line height of the text around the label, for its height. Default 16, the height of 12-point text.
-    pub fn line_height(mut self, points: f32) -> Self {
-        self.line_height = points;
         self
     }
 
@@ -628,6 +575,9 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
                         diff_access: &self.diff_access,
                         key: &changed_key,
                         highlighter: self.options.highlighter.clone(),
+                        render_diff: self.options.render_diff.clone(),
+                        render_file_icon: self.options.render_file_icon.clone(),
+                        previews: self.options.previews.clone(),
                         width: self.width,
                         ui: self.ui,
                     };
@@ -713,6 +663,9 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
 /// What a diff view inside a commit or compare view reads.
 struct DiffCtx<'a, S: 'static> {
     highlighter: Option<super::code::Highlighter>,
+    render_diff: Option<super::types::DiffRenderer>,
+    render_file_icon: Option<super::types::FileIconRenderer>,
+    previews: Vec<super::previews::ArtifactsPreview>,
     state: &'a ArtifactsState,
     labels: &'a Labels,
     access: &'a Access<S>,
@@ -1414,6 +1367,9 @@ fn commit_diff_files<S: 'static>(
     .hide_toolbar(true)
     .ui(ctx.ui)
     .highlighter(ctx.highlighter.clone())
+    .render_diff(ctx.render_diff.clone())
+    .render_file_icon(ctx.render_file_icon.clone())
+    .previews(ctx.previews.clone())
     .width(ctx.width)
     .build(k, layer);
 

@@ -203,6 +203,10 @@ pub struct ArtifactsState {
     pub generation: u64,
     pub(crate) waiting: Option<Waiting>,
     pub(crate) tab_strip: TabStrip,
+    /// Whether the tabs show the edge fade: refreshed only on mount, resize and scroll, as Kumo's observer does.
+    pub(crate) tab_fade: bool,
+    /// The mounted tab set and labels the last overflow measurement saw.
+    pub(crate) tab_sig: String,
     /// The tab before this one.
     pub(crate) tab_before: Option<Tab>,
     /// Whether the last press on a tab went back to the tab before.
@@ -264,6 +268,8 @@ impl Default for ArtifactsState {
             generation: 0,
             waiting: None,
             tab_strip: TabStrip::default(),
+            tab_fade: false,
+            tab_sig: String::new(),
             tab_before: None,
             tab_returns: false,
             branch_label_open: None,
@@ -342,6 +348,17 @@ impl ArtifactsState {
             _ => false,
         };
         let leaving_create = matches!(&self.location, Some(Location::Create(_)));
+        let same_tabs = matches!(
+            (&self.location, &location),
+            (Some(Location::Repo(before)), Some(Location::Repo(after)))
+                if before.repo == after.repo && before.namespace == after.namespace
+        );
+        if !same_tabs {
+            // A new repository mounts a fresh tab list, which measures its overflow again.
+            self.tab_strip = TabStrip::default();
+            self.tab_fade = false;
+            self.tab_sig.clear();
+        }
         self.location = location;
 
         self.new_repo_menu_open = false;

@@ -352,6 +352,9 @@ fn comparison<S: 'static>(
     .hide_toolbar(true)
     .ui(view.ui)
     .highlighter(view.options.highlighter.clone())
+    .render_diff(view.options.render_diff.clone())
+    .render_file_icon(view.options.render_file_icon.clone())
+    .previews(view.options.previews.clone())
     .width(view.width)
     .build(k, layer);
     let seed_files: Rc<Vec<DiffFile>> = Rc::new(files.clone());

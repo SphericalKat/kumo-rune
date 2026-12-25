@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use kumo_rune::artifacts::{
-    ActionResult, CreateRepoInput, RepoTarget, TokenScope, find_readme, join_path, Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsPreview, ArtifactsPreviewMatch,
+    ActionResult, CreateRepoInput, RepoTarget, TokenScope, find_readme, join_path, Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsMarkdown, ArtifactsPreview, ArtifactsPreviewMatch,
     ArtifactsRepoParts, ArtifactsState, ChangeStatus, Commit, CommitDetail, ErrorCode, FileContents, FileData,
     FileStatusLabels, Labels, ListResource, Location, Page, Person, PreviewError, PreviewInput, RefEntry, Refs, Repo,
     RepoLocation, Resource, Tab, Timestamp, TreeEntry, builtins, now_millis, previews,
@@ -475,6 +475,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     ]
 }
 
+#[expect(clippy::too_many_arguments, reason = "the demo page passes its parts on")]
 fn state_artifacts(
     ui: &kumo_rune::Ui,
     page: &State,
@@ -698,6 +699,7 @@ fn scene_data(scene: &DemoScene, options: &ArtifactsOptions) -> ArtifactsData {
     data
 }
 
+#[expect(clippy::too_many_arguments, reason = "the demos share one builder")]
 fn demo_artifacts<'a>(
     ui: &'a kumo_rune::Ui,
     scene: &'a DemoScene,
@@ -877,15 +879,31 @@ fn download(file: &FileData, tx: &mut Tx) {
     });
 }
 
-/// The built-in previews, HTML, which is off by default, and a checklist for `.todo` files.
+/// The built-in previews, with Markdown replaced by the app's renderer, HTML,
+/// which is off by default, and a checklist for `.todo` files.
 fn demo_previews() -> Vec<ArtifactsPreview> {
-    let mut list = previews();
+    let mut list: Vec<ArtifactsPreview> = previews().into_iter().filter(|preview| preview.id != "markdown").collect();
+    let mut markdown = builtins().markdown;
+    markdown.render = markdown_preview;
+    list.push(markdown);
     list.push(builtins().html);
     list.push(
         ArtifactsPreview::new("todo", ArtifactsPreviewMatch::new().extensions(["todo"]), todo_preview)
             .label("Checklist"),
     );
     list
+}
+
+/// The app's own Markdown preview, built from the library's safe Markdown renderer.
+fn markdown_preview(input: &PreviewInput) -> Result<El, PreviewError> {
+    let mut markdown = ArtifactsMarkdown::new(input.text, input.path).labels(input.labels);
+    if let Some(link) = input.link {
+        markdown = markdown.on_link_handler(link.clone());
+    }
+    Ok(match input.ui {
+        Some(ui) => markdown.build_with_ui(input.theme, ui),
+        None => markdown.build(input.theme),
+    })
 }
 
 const CHECK_SQUARE_FILL: Icon = Icon::svg(
