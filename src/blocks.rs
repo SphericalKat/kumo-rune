@@ -197,7 +197,7 @@ pub struct DeleteResource<'a> {
     error: Option<String>,
     delete: Option<TxHandler>,
     on_close: Option<TxHandler>,
-    viewport: (f32, f32),
+    viewport: Option<(f32, f32)>,
 }
 
 impl<'a> DeleteResource<'a> {
@@ -223,13 +223,13 @@ impl<'a> DeleteResource<'a> {
             error: None,
             delete: None,
             on_close: None,
-            viewport: (1024.0, 768.0),
+            viewport: None,
         }
     }
 
-    /// The window size, for the responsive dialog bounds.
+    /// The size to fit the dialog to. The window's, unless you set it.
     pub fn viewport(mut self, width: f32, height: f32) -> Self {
-        self.viewport = (width, height);
+        self.viewport = Some((width, height));
         self
     }
 
@@ -356,13 +356,15 @@ impl<'a> DeleteResource<'a> {
             .gap(12.0)
             .child(Button::new("Cancel").disabled(self.deleting).on_press(close.clone()).build(k))
             .child(delete.build(k));
-        Dialog::new(self.key.clone(), title, true)
+        let mut dialog = Dialog::new(self.key.clone(), title, true)
             .size(DialogSize::Base)
             .content(col().w_full().child(head).child(body).child(foot))
             .on_close(close)
-            .ui(self.ui)
-            .viewport(self.viewport.0, self.viewport.1)
-            .build(k, layer);
+            .ui(self.ui);
+        if let Some((width, height)) = self.viewport {
+            dialog = dialog.viewport(width, height);
+        }
+        dialog.build(k, layer);
     }
 }
 

@@ -51,7 +51,7 @@ pub struct Dialog<'a> {
     icon: Option<(IconSource, bool)>,
     max_width: Option<f32>,
     content: Option<El>,
-    viewport: (f32, f32),
+    viewport: Option<(f32, f32)>,
     trigger_key: Option<String>,
     ui: Option<&'a Ui>,
 }
@@ -71,7 +71,7 @@ impl<'a> Dialog<'a> {
             icon: None,
             max_width: None,
             content: None,
-            viewport: (1024.0, 768.0),
+            viewport: None,
             trigger_key: None,
             ui: None,
         }
@@ -136,9 +136,9 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// The window size, for the responsive bounds.
+    /// The size to fit the dialog to. The window's, unless you set it.
     pub fn viewport(mut self, width: f32, height: f32) -> Self {
-        self.viewport = (width, height);
+        self.viewport = Some((width, height));
         self
     }
 
@@ -166,7 +166,7 @@ impl<'a> Dialog<'a> {
                 close
             }
         });
-        let (w, h) = self.viewport;
+        let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
         let desktop = w >= 640.0;
         let top = if desktop { 64.0 } else { 32.0 };
         let cap_h = (h - if desktop { 96.0 } else { 64.0 }).max(0.0);
@@ -241,7 +241,7 @@ impl<'a> Dialog<'a> {
             [((r[0] + r[2] / 2.0) / w).clamp(0.0, 1.0), ((r[1] + r[3] / 2.0) / h).clamp(0.0, 1.0)]
         });
         let place = col().w_full().h_full().items_center().px(16.0).pt(top);
-        let curve = Curve::tween(0.15, EASE);
+        let curve = Curve::tween_proportional(0.15, EASE);
         mount_with(
             dialog,
             panel,
@@ -374,7 +374,7 @@ pub struct LayerDialog<'a> {
     dismiss_label: Option<String>,
     close_label: Option<String>,
     action: Option<LayerDialogAction>,
-    viewport: (f32, f32),
+    viewport: Option<(f32, f32)>,
     trigger_key: Option<String>,
 }
 
@@ -396,7 +396,7 @@ impl<'a> LayerDialog<'a> {
             dismiss_label: None,
             close_label: None,
             action: None,
-            viewport: (1024.0, 768.0),
+            viewport: None,
             trigger_key: None,
         }
     }
@@ -456,9 +456,9 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
-    /// The window size, for the responsive sheet and height cap.
+    /// The size to fit the dialog to. The window's, unless you set it.
     pub fn viewport(mut self, width: f32, height: f32) -> Self {
-        self.viewport = (width, height);
+        self.viewport = Some((width, height));
         self
     }
 
@@ -477,7 +477,7 @@ impl<'a> LayerDialog<'a> {
         if !self.open {
             return;
         }
-        let (w, h) = self.viewport;
+        let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
         let desktop = w >= 640.0;
         let condensed = self.ui.condensed(&self.key);
         let close_label = self.close_label.take().unwrap_or_else(|| "Close".into());
@@ -512,7 +512,7 @@ impl<'a> LayerDialog<'a> {
                     }
                 }),
             );
-            let curve = Curve::tween(0.2, EASE_OUT);
+            let curve = Curve::tween_proportional(0.2, EASE_OUT);
             col()
                 .w_full()
                 .animated_changes()
@@ -713,8 +713,10 @@ impl<'a> LayerDialog<'a> {
         } else {
             col().w_full().h_full().items_center().justify_end()
         };
-        let enter = if desktop { Curve::tween(0.2, DRAWER) } else { Curve::tween(0.45, DRAWER) };
-        let exit = if desktop { Curve::tween(0.2, DRAWER) } else { Curve::tween(0.4, DRAWER) };
+        let enter =
+            if desktop { Curve::tween_proportional(0.2, DRAWER) } else { Curve::tween_proportional(0.45, DRAWER) };
+        let exit =
+            if desktop { Curve::tween_proportional(0.2, DRAWER) } else { Curve::tween_proportional(0.4, DRAWER) };
         let from = if desktop {
             Transition::offset(0.0, 8.0).combined(Transition::opacity())
         } else {
@@ -789,8 +791,8 @@ fn mount_with(
     mut dialog: headless::Dialog,
     panel: El,
     from: Transition,
-    enter: Curve,
-    exit: Curve,
+    enter: Anim,
+    exit: Anim,
     place: El,
     close: Option<TxHandler>,
     id: String,
