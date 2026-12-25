@@ -23,7 +23,7 @@ use super::files::{
 use super::labels::Labels;
 use super::previews::options_file_icon;
 use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_location};
-use super::root::{Access, ArtifactsRepoParts, FileActionFn};
+use super::root::{Access, ArtifactsRepoParts, FileActionFn, moved, moved_lens};
 use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
     closed_dialog, closes_popup, popup_below, sheet_body_classes, sheet_row_classes, tipped,
@@ -278,7 +278,9 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
                     Button::new(labels.back_to_repositories.clone())
                         .variant(ButtonVariant::Secondary)
                         .size(Size::Sm)
-                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).navigate(None)))
+                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &access, |state| state.navigate(None));
+                        }))
                         .build(k),
                 );
             }
@@ -489,8 +491,8 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                     .ghost()
                     .size(Size::Lg)
                     .icon_size(20.0)
-                    .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                        acc(s).navigate(None);
+                    .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                        moved(s, tx, &acc, |state| state.navigate(None));
                     }))
                     .build(k);
                 line = line.child(back.shrink_by(0.0));
@@ -528,8 +530,8 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                         .ghost()
                         .size(Size::Sm)
                         .with(|e| e.shrink_by(0.0))
-                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                            acc(s).navigate(None);
+                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &acc, |state| state.navigate(None));
                         }))
                         .build(k),
                 )
@@ -675,8 +677,8 @@ impl<S: 'static> RepoSwitcher<'_, S> {
                         .build_menu_item(format!("{}-item-{at}", self.key), at == 0)
                         .position_in_set(at + 1, shown.len().max(1))
                         .press_on_return()
-                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                            acc(s).open_repo(namespace.clone(), name.clone());
+                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &acc, |state| state.open_repo(namespace.clone(), name.clone()));
                         }));
                     list = list.child(item);
                     at += 1;
@@ -701,8 +703,8 @@ impl<S: 'static> RepoSwitcher<'_, S> {
                         .build_menu_item(format!("{}-item-{at}", self.key), shown.is_empty())
                         .position_in_set(at + 1, at + 1)
                         .press_on_return()
-                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                            acc(s).navigate(None);
+                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &acc, |state| state.navigate(None));
                         }));
                     list = list.child(item);
                 }
@@ -836,8 +838,10 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                     next.head = current.git_ref.clone();
                 }
             }
-            state.navigate(Some(Location::Repo(next)));
-            state.arrival = false;
+            moved_lens(s, tx, &lens, |state| {
+                state.navigate(Some(Location::Repo(next)));
+                state.arrival = false;
+            });
         }));
         let tablist = tabs.build_tablist();
         // CSS shortens a move only when it turns back to where it began.
@@ -1036,10 +1040,11 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 let path = path.clone();
                 let item = headless::Button::new(focus_ring(still(visual), k))
                     .label(name.clone())
-                    .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                        let state = acc(s);
-                        state.parents_open = false;
-                        state.open_folder(path.clone());
+                    .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                        moved(s, tx, &acc, |state| {
+                            state.parents_open = false;
+                            state.open_folder(path.clone());
+                        });
                     }))
                     .build();
                 let _ = &close;
@@ -1072,14 +1077,15 @@ fn crumb_link<S: 'static>(
     let _ = labels;
     headless::Button::new(focus_ring(visual, k))
         .label(label)
-        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
+        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
             let path = path.clone();
-            let state = access(s);
-            if path.is_empty() {
-                state.open_folder("");
-            } else {
-                state.open_folder(path);
-            }
+            moved(s, tx, &access, |state| {
+                if path.is_empty() {
+                    state.open_folder("");
+                } else {
+                    state.open_folder(path);
+                }
+            });
         }))
         .build()
         .max_w_frac(max_frac)
@@ -1091,7 +1097,7 @@ fn crumb_link<S: 'static>(
 
 const SHEET_MONO: TextStyle = TextStyle::new(13.0, 400.0).lh(18.57).mono();
 
-type PickHandler<S> = Rc<dyn Fn(&mut S, &str)>;
+type PickHandler<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
 type SheetKeyHandler<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
 
 /// Search branches and tags by name; an empty ref is the default branch.
@@ -1160,7 +1166,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
     }
 
     /// Called with the picked revision instead of opening it.
-    pub(crate) fn on_value_change(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
+    pub(crate) fn on_value_change(mut self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self {
         self.on_value_change = Some(Rc::new(f));
         self
     }
@@ -1362,7 +1368,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                             && total > 0
                         {
                             let next = git_ref.clone();
-                            key_pick(s.reborrow().downcast::<S>(), &next);
+                            key_pick(s.reborrow().downcast::<S>(), &next, tx);
                         }
                         true
                     }
@@ -1485,7 +1491,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                     let next = item.git_ref.clone();
                     let option = headless::Button::new(visual)
                         .label(item.label.clone())
-                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| press(s, &next)))
+                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| press(s, &next, tx)))
                         .build()
                         .role("option");
                     section = section.child(option);
@@ -1526,7 +1532,7 @@ fn make_pick<S: 'static>(
 ) -> PickHandler<S> {
     let acc = Rc::clone(access);
     let key = key.to_owned();
-    Rc::new(move |s: &mut S, next: &str| {
+    Rc::new(move |s: &mut S, next: &str, tx: &mut Tx| {
         {
             let state = acc(s);
             if state.ref_picker_open.as_deref() == Some(key.as_str()) {
@@ -1540,11 +1546,12 @@ fn make_pick<S: 'static>(
         }
         let mapped = ref_for_location(next, &default_branch);
         if let Some(handler) = &on_value_change {
-            handler(s, &mapped);
+            handler(s, &mapped, tx);
         } else {
-            let state = acc(s);
-            state.set_ref(mapped);
-            state.arrival = false;
+            moved(s, tx, &acc, |state| {
+                state.set_ref(mapped);
+                state.arrival = false;
+            });
         }
     })
 }
@@ -1710,7 +1717,7 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                 let acc = Rc::clone(&self.access);
                 let default_branch = default_branch.clone();
                 let current = current.clone();
-                TxHandler::new(move |s: &mut S, _: &mut Tx| {
+                TxHandler::new(move |s: &mut S, tx: &mut Tx| {
                     {
                         let state = acc(s);
                         state.branch_sheet_open = false;
@@ -1721,16 +1728,17 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                         return;
                     }
                     let mapped = ref_for_location(&next, &default_branch);
-                    let state = acc(s);
-                    state.set_ref(mapped);
-                    state.arrival = false;
+                    moved(s, tx, &acc, |state| {
+                        state.set_ref(mapped);
+                        state.arrival = false;
+                    });
                 })
             };
             let enter_acc = Rc::clone(&self.access);
             let enter_refs = Rc::clone(&flat);
             let enter_default = default_branch.clone();
             let enter_current = current.clone();
-            let on_key: SheetKeyHandler<S> = Rc::new(move |s, event, _tx| {
+            let on_key: SheetKeyHandler<S> = Rc::new(move |s, event, tx| {
                 if event.key != Key::Enter {
                     return false;
                 }
@@ -1746,9 +1754,10 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                 }
                 if !next.is_empty() && next != enter_current {
                     let mapped = ref_for_location(&next, &enter_default);
-                    let state = enter_acc(s);
-                    state.set_ref(mapped);
-                    state.arrival = false;
+                    moved(s, tx, &enter_acc, |state| {
+                        state.set_ref(mapped);
+                        state.arrival = false;
+                    });
                 }
                 true
             });
@@ -2243,12 +2252,13 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                     .fit(true)
                     .min_width(128.0)
                     .max_width(256.0)
-                    .on_value_change(move |s: &mut S, next: &str| {
+                    .on_value_change(move |s: &mut S, next: &str, tx: &mut Tx| {
                         let mut next_location = base_location.clone();
                         next_location.base = next.to_owned();
-                        let state = acc_base(s);
-                        state.navigate(Some(Location::Repo(next_location)));
-                        state.arrival = false;
+                        moved(s, tx, &acc_base, |state| {
+                            state.navigate(Some(Location::Repo(next_location)));
+                            state.arrival = false;
+                        });
                     })
                     .build(k, layer);
                 let head_location = location.clone();
@@ -2260,12 +2270,13 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                     .fit(true)
                     .min_width(128.0)
                     .max_width(256.0)
-                    .on_value_change(move |s: &mut S, next: &str| {
+                    .on_value_change(move |s: &mut S, next: &str, tx: &mut Tx| {
                         let mut next_location = head_location.clone();
                         next_location.head = next.to_owned();
-                        let state = acc_head(s);
-                        state.navigate(Some(Location::Repo(next_location)));
-                        state.arrival = false;
+                        moved(s, tx, &acc_head, |state| {
+                            state.navigate(Some(Location::Repo(next_location)));
+                            state.arrival = false;
+                        });
                     })
                     .build(k, layer);
                 let view_access = Rc::clone(&access);

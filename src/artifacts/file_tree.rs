@@ -14,6 +14,7 @@ use rune_headless::{self as headless, Lens};
 
 use super::labels::Labels;
 use super::previews::options_file_icon;
+use super::root::moved;
 use super::shared::{
     ArtifactsFileLabel, ArtifactsMatches, ArtifactsSheetGroup, ArtifactsSkeletonText, DirectoryRows, MatchedText,
     ResourceStateOptions, SKELETON_WIDTHS, closed_dialog, resource_state,
@@ -573,6 +574,11 @@ impl<'a> FileTree<'a> {
     /// Runs on activation, never just for moving focus.
     pub fn on_select<S: 'static>(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.select = Some(on(f));
+        self
+    }
+
+    pub(crate) fn on_select_handler(mut self, f: On<String>) -> Self {
+        self.select = Some(f);
         self
     }
 
@@ -1145,7 +1151,7 @@ fn measure_label(label: &str, density: FileTreeDensity) -> f32 {
     rune::text::measure(label, &[], density.style(), None).0
 }
 
-type PickPath<S> = Rc<dyn Fn(&mut S, &str)>;
+type PickPath<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
 type GoPath<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
 
 const FOLDER_FILL: Icon = Icon::svg(
@@ -1570,9 +1576,12 @@ fn build_artifacts_tree<'a, S: 'static>(
         .default_expand_all(matches)
         .label(labels.files.clone())
         .directory(directory)
-        .on_select(move |s: &mut S, path: String| {
-            (select_access)(s).open_file(path);
-        })
+        .on_select_handler(Rc::new(move |path: String| {
+            let access = Rc::clone(&select_access);
+            TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                moved(s, tx, &access, |state| state.open_file(path.clone()));
+            })
+        }))
         .render_icon(move |item| (!item.directory).then(|| options_file_icon(&item.path, &icon_options, 16.0, &theme)))
         .render_label(move |item| {
             (!item.directory).then(|| {
@@ -1784,14 +1793,14 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
 
         let pick_access = Rc::clone(&self.access);
         let pick_tree = Rc::clone(&self.tree_access);
-        let pick: PickPath<S> = Rc::new(move |s: &mut S, path: &str| {
+        let pick: PickPath<S> = Rc::new(move |s: &mut S, path: &str, tx: &mut Tx| {
             {
                 let st = (pick_tree)(s);
                 st.sheet.picked = true;
                 st.sheet.open = false;
                 st.sheet.rows_ready = false;
             }
-            (pick_access)(s).open_file(path);
+            moved(s, tx, &pick_access, |state| state.open_file(path));
         });
         let go_access = Rc::clone(&self.tree_access);
         let go_block = Rc::clone(&self.access);
@@ -1842,8 +1851,8 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 let name = if full_label { row_path_owned.clone() } else { base_name(row_path) };
                 headless::Button::new(content)
                     .label(name)
-                    .on_press(TxHandler::new(move |s: &mut S, _tx| {
-                        pressed(s, &row_path_owned);
+                    .on_press(TxHandler::new(move |s: &mut S, tx| {
+                        pressed(s, &row_path_owned, tx);
                     }))
                     .build()
             }
@@ -1876,8 +1885,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                         .as_deref()
                         .and_then(|paths| find_paths(paths, &enter_query, &enter_recent).into_iter().next());
                     if let Some(path) = found {
-                        enter_pick(s, &path);
-                        let _ = tx;
+                        enter_pick(s, &path, tx);
                         return true;
                     }
                     false
@@ -2003,8 +2011,8 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                                 }
                                 headless::Button::new(content)
                                     .label(entry.name.clone())
-                                    .on_press(TxHandler::new(move |s: &mut S, _tx| {
-                                        pressed(s, &path);
+                                    .on_press(TxHandler::new(move |s: &mut S, tx| {
+                                        pressed(s, &path, tx);
                                     }))
                                     .build()
                             }
