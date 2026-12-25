@@ -2341,6 +2341,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                 let view_access = Rc::clone(&access);
                 let diff_access = Rc::clone(&access);
                 ArtifactsCompare::new(
+                    view.ui,
                     view.state,
                     view.data,
                     view.options,
@@ -2350,7 +2351,6 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                     move |s: &mut S| &mut diff_access(s).diff,
                 )
                 .key(format!("{prefix}-compare"))
-                .ui(view.ui)
                 .width(width)
                 .arrived(view.arrived)
                 .base_picker(base_picker)
@@ -2363,6 +2363,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                     let view_access = Rc::clone(&access);
                     let diff_access = Rc::clone(&access);
                     ArtifactsCommitView::new(
+                        view.ui,
                         view.state,
                         view.data,
                         view.options,
@@ -2372,7 +2373,6 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         move |s: &mut S| &mut diff_access(s).diff,
                     )
                     .key(format!("{prefix}-commit"))
-                    .ui(view.ui)
                     .width(width)
                     .arrived(view.arrived)
                     .build(k, layer)

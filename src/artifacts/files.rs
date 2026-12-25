@@ -698,10 +698,9 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                 Some(FileViewKind::Preview) => {
                     if let Some(preview) = view_state.preview.as_ref() {
                         let link = ctx.link_handler(&location);
-                        let mut slot = PreviewSlot::new(Some(preview), data)
+                        let mut slot = PreviewSlot::new(ctx.ui, Some(preview), data)
                             .size(view_state.size)
                             .labels(ctx.labels)
-                            .ui(ctx.ui)
                             .on_link_handler(link)
                             .render_file_icon(ctx.options.render_file_icon.clone())
                             .render_diff(ctx.options.render_diff.clone())
@@ -1403,10 +1402,9 @@ fn readme_section<S: 'static>(
             .plain(true)
             .labels(ctx.labels)
             .build(k);
-        let mut slot = PreviewSlot::new(state.preview.as_ref(), file)
+        let mut slot = PreviewSlot::new(ctx.ui, state.preview.as_ref(), file)
             .size(state.size)
             .labels(ctx.labels)
-            .ui(ctx.ui)
             .on_link_handler(link)
             .render_file_icon(ctx.options.render_file_icon.clone())
             .render_diff(ctx.options.render_diff.clone())
