@@ -14,9 +14,9 @@ use rune::{Family, text};
 use super::labels::Labels;
 use super::util::parent_path;
 use crate::Theme;
+use crate::Ui;
 use crate::base::ringed;
 use crate::type_::{BASE, weight};
-use crate::Ui;
 
 /// Safe Markdown for repository files: no raw HTML and no remote images.
 ///
@@ -623,17 +623,19 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
     if let Some((target, start, end)) = current_link.take() {
         flush(&target, start, end, &mut links);
     }
+    let tags = html_tag_ranges(&content);
     let text = if content.is_empty() {
         say_nudged(String::new(), font, ink, nudge)
     } else if spans.is_empty() && boxes.is_empty() {
-        say_nudged(content, font, ink, nudge)
+        say_nudged(content.clone(), font, ink, nudge)
     } else {
-        rich(content, spans)
+        rich(content.clone(), spans)
             .font(font)
             .color(ink)
             .offset(0.0, aligned_shift(font) - 0.5 + nudge)
             .pixel_snap_offset(false)
     };
+    let text = if tags.is_empty() { text } else { text.no_wrap_ranges(tags) };
     let text = if boxes.is_empty() { text } else { text.span_boxes(boxes) };
     let text = if decorations.is_empty() { text } else { text.text_decorations(decorations) };
     if links.is_empty() {
@@ -645,6 +647,48 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
         }
         text
     }
+}
+
+fn html_tag_ranges(content: &str) -> Vec<std::ops::Range<usize>> {
+    let bytes = content.as_bytes();
+    let mut ranges = Vec::new();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if bytes[at] == b'<' && at + 1 < bytes.len() {
+            let next = bytes[at + 1];
+            if next.is_ascii_alphabetic() || next == b'/' || next == b'!' {
+                let mut end = at + 1;
+                while end < bytes.len() && bytes[end] != b'>' && bytes[end] != b'\n' {
+                    end += 1;
+                }
+                if end < bytes.len() && bytes[end] == b'>' {
+                    let name_start = at + 1;
+                    let name_end = bytes[name_start..end]
+                        .iter()
+                        .position(|&b| b.is_ascii_whitespace() || b == b'/')
+                        .map_or(end, |offset| name_start + offset);
+                    let name = &content[name_start..name_end];
+                    if next.is_ascii_alphabetic() && !name.is_empty() {
+                        let close = format!("</{}", name.to_ascii_lowercase());
+                        let lower = content.to_ascii_lowercase();
+                        if let Some(close_at) = lower[end + 1..].find(&close) {
+                            let close_start = end + 1 + close_at;
+                            if let Some(close_end) = content[close_start..].find('>') {
+                                ranges.push(at..close_start + close_end + 1);
+                                at = close_start + close_end + 1;
+                                continue;
+                            }
+                        }
+                    }
+                    ranges.push(at..end + 1);
+                    at = end + 1;
+                    continue;
+                }
+            }
+        }
+        at += 1;
+    }
+    ranges
 }
 
 fn inline_width(pieces: &[Piece], font: TextStyle) -> f32 {
@@ -1106,10 +1150,9 @@ fn table(
     let available = ui.and_then(|ui| ui.preview_table_width(&key));
     let (tracks, grid_width) = match available {
         Some(available) => table_tracks(&mins, &maxs, available),
-        None => (
-            maxs.iter().map(|&width| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr(width))).collect(),
-            0.0,
-        ),
+        None => {
+            (maxs.iter().map(|&width| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr(width))).collect(), 0.0)
+        }
     };
     let mut cells: Vec<El> = Vec::with_capacity(columns * (rows.len() + 1));
     for (column, cell) in head.iter().enumerate() {

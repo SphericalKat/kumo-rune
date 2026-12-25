@@ -104,12 +104,23 @@ struct Picture {
 
 impl PreviewImages {
     fn new() -> PreviewImages {
-        let mut options = rune::SvgRasterOptions::new(4096).fallback_family(crate::type_::FAMILIES.0);
+        let mut options = rune::SvgRasterOptions::new(4096);
         for blob in crate::type_::FONTS {
             if let Ok(sfnt) = rune::text::decode_woff2(blob) {
                 options = options.font_bytes(sfnt);
             }
         }
+        let mut system_sans = false;
+        for path in rune::text::fonts::system_fonts::system_font_files(&["arial"]) {
+            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("").to_ascii_lowercase();
+            if matches!(name.as_str(), "arial.ttf" | "arial bold.ttf" | "arialbd.ttf")
+                && let Ok(bytes) = std::fs::read(&path)
+            {
+                options = options.font_bytes(bytes);
+                system_sans = true;
+            }
+        }
+        options = options.fallback_family(if system_sans { "Arial" } else { crate::type_::FAMILIES.0 });
         let _ = ImageCache::set_default_svg_fonts_if_unset(&options);
         PreviewImages { cache: ImageCache::new(Arc::new(|| {})), pictures: RefCell::new(HashMap::new()) }
     }
