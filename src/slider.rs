@@ -2,7 +2,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Cursor, Drag, DragHandler, El, Key, KeyEvent, KeyHandler, Phase, StateAccess, Tx, col, el, row,
+    Anim, BoolHandler, Cursor, Drag, DragHandler, El, Key, KeyEvent, KeyHandler, Live, Phase, StateAccess, Tx, col, el,
+    row,
 };
 use rune_headless::{self as headless, RangeHandle, RangeSliderSpec};
 
@@ -161,52 +162,53 @@ impl Slider {
                 let spec = RangeSliderSpec::new(low, high, self.min..=self.max, self.step, 0.0, THUMB, 0.0);
                 let (lf, hf) = (frac(spec.low), frac(spec.high));
                 let mut rail = row().w_full().h(rail_h).child(indicator(lf, hf));
+                // Where the rail is in the window. A thumb takes its own presses, and measures them from the rail.
+                let (place, points) = (Live::new([0.0; 4]), Live::new(0.0));
+                let mut drag = None;
                 if let Some(change) = self.change.clone().filter(|_| !self.disabled) {
-                    let b = spec;
-                    rail = rail.cursor(Cursor::Default).on_drag_handler(DragHandler::from_erased(
-                        move |s: StateAccess<'_>, d: &mut Drag, tx: &mut Tx| {
-                            let (w, x) = (d.w, d.x);
-                            if w <= THUMB || !x.is_finite() {
-                                return;
+                    let (b, place, points) = (spec, place.clone(), points.clone());
+                    let handle_keys = [format!("{}-low", self.key), format!("{}-high", self.key)];
+                    let handler = DragHandler::from_erased(move |s: StateAccess<'_>, d: &mut Drag, tx: &mut Tx| {
+                        let ([left, _, drawn, _], w) = (place.get(), points.get());
+                        let x = (d.window_point()[0] - left) * w / drawn;
+                        if w <= THUMB || !x.is_finite() {
+                            return;
+                        }
+                        let on_high = match d.phase {
+                            Phase::Down => {
+                                let centers = [b.low, b.high].map(|v| THUMB / 2.0 + b.frac(v) * (w - THUMB));
+                                let last_low = tx.focused() == Some(handle_keys[0].as_str());
+                                let (on_high, grab) = grabbed(x, centers, last_low, b.low >= b.max);
+                                // A drag keeps one number and one pair, so the number carries both the thumb and
+                                // how far from its middle the pointer holds it.
+                                d.data = grab.unwrap_or(0.0) + if on_high { HIGH } else { 0.0 };
+                                d.data_xy = [b.low, b.high];
+                                tx.focus(handle_keys[usize::from(on_high)].as_str(), false);
+                                tx.set_cursor(Some(Cursor::Grabbing));
+                                if grab.is_some() {
+                                    return;
+                                }
+                                on_high
                             }
-                            let pick = |lo: f32, hi: f32, x: f32| {
-                                let low_c = THUMB / 2.0 + b.frac(lo) * (w - THUMB);
-                                let high_c = THUMB / 2.0 + b.frac(hi) * (w - THUMB);
-                                if (x - low_c).abs() < (x - high_c).abs() {
-                                    RangeHandle::Low
-                                } else {
-                                    RangeHandle::High
-                                }
-                            };
-                            let (handle, lo, hi) = match d.phase {
-                                Phase::Down => {
-                                    let (lo, hi) = (b.low, b.high);
-                                    let handle = pick(lo, hi, x);
-                                    d.data = if handle == RangeHandle::Low { 0.0 } else { 1.0 };
-                                    d.data_xy = [lo, hi];
-                                    (handle, lo, hi)
-                                }
-                                Phase::Move | Phase::Up => {
-                                    let handle = if d.data < 0.5 { RangeHandle::Low } else { RangeHandle::High };
-                                    (handle, d.data_xy[0], d.data_xy[1])
-                                }
-                            };
-                            if d.phase == Phase::Up {
+                            Phase::Move => d.data > HIGH / 2.0,
+                            Phase::Up => {
                                 tx.set_cursor(None);
                                 return;
                             }
-                            let f = ((x - THUMB / 2.0) / (w - THUMB)).clamp(0.0, 1.0);
-                            let (bmin, bmax) = b.bounds(handle, lo, hi);
-                            let next = b.value_from_frac(f, bmin, bmax);
-                            let (lo, hi) = match handle {
-                                RangeHandle::Low => (next, hi),
-                                RangeHandle::High => (lo, next),
-                            };
-                            d.data_xy = [lo, hi];
-                            tx.set_cursor(Some(Cursor::Grabbing));
-                            change(s, lo, hi);
-                        },
-                    ));
+                        };
+                        let grab = if on_high { d.data - HIGH } else { d.data };
+                        let f = ((x - grab - THUMB / 2.0) / (w - THUMB)).clamp(0.0, 1.0);
+                        let next = b.value_from_frac(f, f64::from(b.min), f64::from(b.max));
+                        // The thumb that moves pushes the other one along.
+                        let [low, high] = d.data_xy;
+                        let (low, high) = if on_high { (low.min(next), next) } else { (next, high.max(next)) };
+                        if d.data_xy != [low, high] || d.phase == Phase::Down {
+                            d.data_xy = [low, high];
+                            change(s, low, high);
+                        }
+                    });
+                    rail = rail.cursor(Cursor::Default).on_drag_handler(handler.clone());
+                    drag = Some(handler);
                 }
                 let aria = self.aria_label.clone();
                 let mut slider = headless::RangeSlider::new(self.key.clone(), low, high)
@@ -246,7 +248,13 @@ impl Slider {
                         f(s, live.get().0, live.get().1);
                     }));
                 }
-                slider.build()
+                let (group, mut low, mut high) = slider.build_parts();
+                // Rune's own drag of a thumb stops at the other one.
+                if let Some(drag) = drag {
+                    (low, high) = (low.on_drag_handler(drag.clone()), high.on_drag_handler(drag));
+                }
+                let group = group.drawn_rect_and_layout_width_into(&place, &points);
+                group.child(low).child(high)
             }
             None => {
                 let f = frac(self.high);
@@ -294,6 +302,24 @@ impl Slider {
         let root = if self.disabled { root.opacity(0.5) } else { root };
         root.child(track.child(control)).child(scale)
     }
+}
+
+/// Marks the high thumb in the number a drag keeps. It only has to be larger than any distance within a thumb.
+const HIGH: f32 = 100.0;
+
+/// Which of two thumbs a press at `x` takes: the high one or not, and how far from its middle the press is, if it is on
+/// the thumb at all. Of two thumbs under the pointer the last used one is on top, but at the end of the track only the
+/// low one can still move.
+fn grabbed(x: f32, [low, high]: [f32; 2], last_low: bool, at_end: bool) -> (bool, Option<f32>) {
+    let on = |center: f32| (x - center).abs() <= THUMB / 2.0;
+    let (on_low, on_high) = (on(low), on(high));
+    let take_high = match (on_low, on_high) {
+        (true, true) => !last_low && !at_end,
+        (false, false) => (x - high).abs() <= (x - low).abs(),
+        _ => on_high,
+    };
+    let center = if take_high { high } else { low };
+    (take_high, on(center).then_some(x - center))
 }
 
 /// Where a key that takes the large step leads from `at`, before the slider's limits. The large step is 10 whatever the
