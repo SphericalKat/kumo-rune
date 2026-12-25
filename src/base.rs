@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnimExt, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live,
+    Anim, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live,
     PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, row,
     text,
 };
@@ -487,20 +487,18 @@ pub(crate) fn hover_wash(corners: [f32; 4], color: Color, motion: Anim) -> El {
     )
 }
 
-/// A text or icon at `rest`, with a copy in `lit` over it that fades in under the pointer group. Both colours also
-/// move when they change themselves, as with the theme. The lower one goes once the upper one is there, because two
-/// layers would thicken the edges.
+/// A text or icon that goes from `rest` to `lit` under the pointer group. Both colours also move when they change
+/// themselves, as with the theme.
+///
+/// These are two copies that fade against each other. They add up inside `dissolve`; laid over each other, they
+/// would thicken the edges of the letters on the way.
 pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
-    let land = Curve::tween(0.001, Easing::Linear);
-    let base = recolor(e.clone(), Property::TextColor, rest, motion)
-        .group_opacity(1.0, 0.0)
-        .group_motion(land.delay(FAST), land);
+    let base = recolor(e.clone(), Property::TextColor, rest, motion).group_opacity(1.0, 0.0);
     let over = recolor(e, Property::TextColor, lit, motion)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .unselectable()
-        .group_opacity(0.0, 1.0)
-        .group_motion(motion, motion);
-    row().child(base).child(over)
+        .group_opacity(0.0, 1.0);
+    row().dissolve().child(base.group_motion(motion, motion)).child(over.group_motion(motion, motion))
 }
 
 /// A callback that takes one value, with the app's state type erased.
