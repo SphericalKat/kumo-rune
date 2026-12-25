@@ -3,6 +3,8 @@
 use std::f64::consts::FRAC_PI_2;
 use std::rc::Rc;
 
+use rune::shape::Path;
+
 /// One ring of `[longitude, latitude]` points.
 pub type Ring = Vec<[f32; 2]>;
 /// A polygon: its exterior ring followed by any holes.
@@ -268,6 +270,19 @@ pub(crate) fn circle_points(cx: f32, cy: f32, radius: f32, steps: usize) -> Vec<
             [cx + cos * radius, cy + sin * radius]
         })
         .collect()
+}
+
+/// The outline of a circle, filled as one shape. A stroke lays its short pieces over each other, and their soft edges
+/// add up to a line that is too wide.
+pub(crate) fn circle_outline(cx: f32, cy: f32, radius: f32, width: f32) -> Path {
+    let mut path = Path::new();
+    for radius in [radius + width / 2.0, (radius - width / 2.0).max(0.0)] {
+        for (i, point) in circle_points(cx, cy, radius, 128).into_iter().enumerate() {
+            path = if i == 0 { path.move_to(point) } else { path.line_to(point) };
+        }
+        path = path.close();
+    }
+    path
 }
 
 /// Whether `point` lies inside the projected polygons, respecting holes.
