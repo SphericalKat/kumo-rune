@@ -121,7 +121,6 @@ pub struct FocusStop {
     state: StopState,
     key: String,
     held: bool,
-    control: Rc<std::cell::Cell<Option<String>>>,
 }
 
 #[derive(Clone)]
@@ -147,7 +146,7 @@ impl FocusStop {
     pub fn new(state: &super::state::ArtifactsState, lens: StateLens, key: impl Into<String>) -> Self {
         let key = key.into();
         let held = state.focus_stop.as_deref() == Some(key.as_str());
-        Self { state: StopState::Art(lens), key, held, control: Rc::new(std::cell::Cell::new(None)) }
+        Self { state: StopState::Art(lens), key, held }
     }
 
     /// A stop for `key` in a diff view state reached by `lens`; `held` is its held key now.
@@ -158,15 +157,14 @@ impl FocusStop {
     ) -> Self {
         let key = key.into();
         let held = held == Some(key.as_str());
-        Self { state: StopState::Diff(lens), key, held, control: Rc::new(std::cell::Cell::new(None)) }
+        Self { state: StopState::Diff(lens), key, held }
     }
 
     /// Wraps `handler`: if the control holds the focus now, the stop takes it once the change shows.
     pub fn on_press(&self, handler: TxHandler) -> TxHandler {
-        let (state, key, control) = (self.state.clone(), self.key.clone(), Rc::clone(&self.control));
+        let (state, key, control) = (self.state.clone(), self.key.clone(), self.control_key());
         TxHandler::from_erased(move |mut s, tx| {
-            let control_key = control.take().unwrap_or_else(|| format!("{key}-control"));
-            if tx.focus_within(&control_key) {
+            if tx.focus_within(&control) {
                 match &state {
                     StopState::Art(lens) => lens(s.reborrow()).focus_stop = Some(key.clone()),
                     StopState::Diff(lens) => lens(s.reborrow()).focus_stop = Some(key.clone()),
@@ -177,10 +175,10 @@ impl FocusStop {
         })
     }
 
-    /// Sets the control's key if it has none, and puts the stop directly after it while held.
+    /// Puts `control`, or what holds several controls, into `place`, and the stop directly after it while held.
     ///
     /// Returns `None` when there is no control and nothing is held, so no layout is added.
-    pub fn around(&self, control: Option<El>) -> Option<El> {
+    pub fn around(&self, place: El, control: Option<El>) -> Option<El> {
         if control.is_none() && !self.held {
             return None;
         }
@@ -203,17 +201,12 @@ impl FocusStop {
                     }
                 }))
         });
-        let Some(control) = control else {
-            return stop.map(|stop| col().w_full().key(format!("{}-place", self.key)).child(stop));
-        };
-        let key = self.key.clone();
-        let control_key = control.key_ref().map(str::to_owned).unwrap_or_else(|| format!("{key}-control"));
-        self.control.set(Some(control_key.clone()));
-        let mut wrap = col().w_full().key(format!("{key}-place")).child(control.key(control_key));
-        if let Some(stop) = stop {
-            wrap = wrap.child(stop);
-        }
-        Some(wrap)
+        let control = control.map(|control| control.key(self.control_key()));
+        Some(place.key(format!("{}-place", self.key)).children(control.into_iter().chain(stop)))
+    }
+
+    fn control_key(&self) -> String {
+        format!("{}-control", self.key)
     }
 }
 
@@ -1140,7 +1133,7 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         let list = self.list?;
         let page = list.data.as_ref()?;
         if !page.has_more {
-            return self.stop.as_ref().and_then(|stop| stop.around(None));
+            return self.stop.as_ref().and_then(|stop| stop.around(col().w_full(), None));
         }
         let labels = labels_or(self.labels);
         let failed_more = list.failed == Some(LoadFailure::More) && list.error.is_some();
@@ -1174,11 +1167,11 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
                 None => button.on_press(handler),
             };
         }
-        let control = button.build(k);
-        Some(match &self.stop {
-            Some(stop) => stop.around(Some(control)).unwrap_or_else(|| footer.child(el())),
-            None => footer.child(control),
-        })
+        let footer = footer.child(button.build(k));
+        match &self.stop {
+            Some(stop) => stop.around(col().w_full(), Some(footer)),
+            None => Some(footer),
+        }
     }
 }
 

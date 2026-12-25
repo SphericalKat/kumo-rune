@@ -836,7 +836,7 @@ fn gap_row(
         if !controls {
             return el().a11y_hidden();
         }
-        return stop.and_then(|st| st.around(None)).unwrap_or_else(|| el().h(0.0).a11y_hidden());
+        return stop.and_then(|stop| stop.around(col().h(0.0), None)).unwrap_or_else(|| el().h(0.0).a11y_hidden());
     }
     let expandable = controls && (*up || *down);
     let bar = row()
@@ -850,18 +850,14 @@ fn gap_row(
         return bar.a11y_hidden();
     }
     let mut buttons = row().h_full().shrink().items_center().gap(2.0).px(4.0).w(width);
-    let mut held_now = false;
     let hidden_now = *hidden;
-    let mut button = |icon: &'static rune::Icon, label: &str, direction: ExpandDirection, ctx_gap: usize| {
+    let button = |icon: &'static rune::Icon, label: &str, direction: ExpandDirection, ctx_gap: usize| {
         let handler = on_expand.as_ref().map(|f| f((ctx_gap, direction)));
         let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs);
         if let Some(handler) = handler {
             let disappears = direction == ExpandDirection::All || hidden_now <= EXPAND_STEP + COLLAPSE_THRESHOLD;
-            b = b.on_press(match (&stop, disappears) {
-                (Some(st), true) if controls => {
-                    held_now = true;
-                    st.on_press(handler)
-                }
+            b = b.on_press(match &stop {
+                Some(stop) if disappears => stop.on_press(handler),
                 _ => handler,
             });
         }
@@ -880,11 +876,8 @@ fn gap_row(
     if expandable && *hidden > EXPAND_STEP {
         buttons = buttons.child(button(&ARROWS_OUT_LINE_VERTICAL, &ctx.labels.expand_all, ExpandDirection::All, *gap));
     }
-    if held_now
-        && let Some(st) = &stop
-        && let Some(el) = st.around(None)
-    {
-        buttons = buttons.child(el);
+    if let Some(stop) = &stop {
+        buttons = stop.around(row().h_full().shrink(), Some(buttons)).unwrap_or_else(el);
     }
     let text = header.clone().unwrap_or_else(|| ctx.labels.hidden_lines(*hidden));
     let content =
