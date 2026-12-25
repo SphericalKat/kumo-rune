@@ -1323,14 +1323,18 @@ fn diff_badges(approximate: bool, labels: &Labels, k: &Theme) -> El {
 
 fn diff_file_name(path: &str, old_path: Option<&str>, labels: &Labels, k: &Theme) -> El {
     let mut name = row().min_w(0.0).shrink().items_center();
+    let mut tail = say(path, NAME_MONO, k.text_default).nowrap().truncate().shrink();
     if let Some(old) = old_path.filter(|old| *old != path) {
+        let rename = labels.renamed_from(old);
         name = name
+            .help(rename.clone())
             .child(say(old, NAME_MONO, k.text_subtle).nowrap())
             .child(say(" → ", NAME_MONO, k.text_subtle).nowrap().a11y_hidden());
-        let _ = labels.renamed_from(old);
+        if let Some(first) = path.chars().next() {
+            tail = tail.a11y_replace(0..first.len_utf8(), format!(", {rename}, {first}"));
+        }
     }
-    name = name.child(say(path, NAME_MONO, k.text_default).nowrap().truncate().shrink());
-    name
+    name.child(tail)
 }
 
 #[allow(clippy::too_many_arguments)]
