@@ -17,7 +17,7 @@ fn card(k: &Theme) -> El {
         .fill(k.base)
 }
 
-pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let mono = |t: &str| Text::new(t).mono().secondary().build(k);
     let card = |a: El, b: &str| self::card(k).child(a).child(mono(b));
     let cards = vec![
@@ -35,7 +35,7 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         card(Text::new("Success").success().build(k), "text-base (14px)"),
         card(Text::new("Error").error().build(k), "text-base (14px)"),
     ];
-    let columns = match width() {
+    let columns = match width(s) {
         w if w >= 1024.0 => 3,
         w if w >= 768.0 => 2,
         _ => 1,

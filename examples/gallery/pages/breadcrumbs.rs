@@ -9,7 +9,7 @@ pub struct State {}
 fn idle(_: &mut crate::State) {}
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let compact = width() < 640.0;
+    let compact = width(s) < 640.0;
     let with_icons = Breadcrumbs::new()
         .compact(compact)
         .icon_link(&icons::HOUSE, "Home", idle)

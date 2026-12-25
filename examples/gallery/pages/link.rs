@@ -6,14 +6,14 @@ use super::{Demos, width};
 #[derive(Default)]
 pub struct State {}
 
-pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let basic = {
         let links = vec![
             Link::new("Default inline link", "#").key("link-inline").build(k),
             Link::new("Current color link", "#").variant(LinkVariant::Current).key("link-current").build(k),
             Link::new("Plain inline link", "#").variant(LinkVariant::Plain).key("link-plain").build(k),
         ];
-        if width() >= 768.0 {
+        if width(s) >= 768.0 {
             el().w_fit().grid_columns(&[rune::GridTrack::fr(1.0); 3]).gaps(16.0, 24.0).children(links)
         } else {
             col().gap(16.0).children(links)
@@ -45,7 +45,7 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             Link::new("Dashboard (via render)", "/dashboard").build(k),
             Link::new("Cloudflare Docs", "https://developers.cloudflare.com").external().build(k),
         ];
-        if width() >= 768.0 {
+        if width(s) >= 768.0 {
             row().items_center().gap(24.0).children(links)
         } else {
             col().gap(16.0).children(links)

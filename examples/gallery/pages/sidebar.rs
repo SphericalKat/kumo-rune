@@ -149,6 +149,10 @@ fn page(s: &mut crate::State) -> &mut State {
     &mut s.pages.sidebar
 }
 
+fn config(s: &crate::State) -> SidebarConfig {
+    SidebarConfig::new().viewport_width(s.window.get().0)
+}
+
 fn container(child: El, k: &Theme) -> El {
     container_h(child, 540.0, k)
 }
@@ -400,7 +404,7 @@ fn full_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     let surface = s.pages.sidebar.full_surface;
     let compute_open = s.pages.sidebar.full_compute;
     let workers_open = s.pages.sidebar.full_workers;
-    let cfg = SidebarConfig::new().contained(true).peekable(true);
+    let cfg = config(s).contained(true).peekable(true);
     let sb = Sidebar::new("full", st, |s: &mut crate::State| &mut page(s).full, cfg);
     let ctx = sb.context();
     let collapsed = !ctx.is_mobile() && ctx.is_collapsed();
@@ -570,7 +574,7 @@ fn basic_demo(s: &crate::State, k: &'static Theme) -> El {
     let st = &s.pages.sidebar.basic;
     let compute_open = s.pages.sidebar.basic_compute;
     let workers_open = s.pages.sidebar.basic_workers;
-    let cfg = SidebarConfig::new().contained(true);
+    let cfg = config(s).contained(true);
     let sb = Sidebar::new("basic", st, |s: &mut crate::State| &mut page(s).basic, cfg);
     let ctx = sb.context();
     let sidebar = sb
@@ -638,7 +642,7 @@ fn basic_demo(s: &crate::State, k: &'static Theme) -> El {
 fn toggle_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     let st = &s.pages.sidebar.toggle;
     let expanded = matches!(st.status(), SidebarStatus::Expanded);
-    let cfg = SidebarConfig::new().contained(true);
+    let cfg = config(s).contained(true);
     let sb = Sidebar::new("toggle", st, |s: &mut crate::State| &mut page(s).toggle, cfg);
     let ctx = sb.context();
     let content = SidebarContent::new(&ctx)
@@ -683,7 +687,7 @@ fn toggle_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
         .body(content)
         .footer(footer(&ctx, k))
         .main(demo_main(
-            vec![toggle, say("Click the button or the sidebar trigger to toggle", type_::BASE, k.text_subtle)],
+            vec![toggle, say("Click the button or the sidebar trigger to toggle", type_::BASE, k.text_subtle).w_fit().wrap()],
             k,
         ))
         .build(k)
@@ -694,7 +698,7 @@ fn toggle_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
 fn loading_demo(s: &crate::State, k: &'static Theme) -> El {
     let st = &s.pages.sidebar.loading;
     let loading = s.pages.sidebar.loading_on;
-    let cfg = SidebarConfig::new().contained(true);
+    let cfg = config(s).contained(true);
     let sb = Sidebar::new("loading", st, |s: &mut crate::State| &mut page(s).loading, cfg);
     let ctx = sb.context();
     let body = if loading {
@@ -739,7 +743,7 @@ fn loading_demo(s: &crate::State, k: &'static Theme) -> El {
         .body(body)
         .footer(footer(&ctx, k))
         .main(demo_main(
-            vec![toggle, say("Toggle to compare the loading state with the loaded nav", type_::BASE, k.text_subtle)],
+            vec![toggle, say("Toggle to compare the loading state with the loaded nav", type_::BASE, k.text_subtle).w_fit().wrap()],
             k,
         ))
         .build(k)
@@ -749,7 +753,7 @@ fn loading_demo(s: &crate::State, k: &'static Theme) -> El {
 
 fn resizable_demo(s: &crate::State, k: &'static Theme) -> El {
     let st = &s.pages.sidebar.resizable;
-    let cfg = SidebarConfig::new()
+    let cfg = config(s)
         .contained(true)
         .resizable(true)
         .min_width(180.0)
@@ -785,7 +789,7 @@ fn resizable_demo(s: &crate::State, k: &'static Theme) -> El {
         .footer(footer(&ctx, k))
         .resize_handle()
         .main(demo_main(
-            vec![say("Drag the sidebar edge to resize", type_::BASE, k.text_subtle)],
+            vec![say("Drag the sidebar edge to resize", type_::BASE, k.text_subtle).w_fit().wrap()],
             k,
         ))
         .build(k)
@@ -795,7 +799,7 @@ fn resizable_demo(s: &crate::State, k: &'static Theme) -> El {
 
 fn right_demo(s: &crate::State, k: &'static Theme) -> El {
     let st = &s.pages.sidebar.right;
-    let cfg = SidebarConfig::new().contained(true).side(kumo_rune::SidebarSide::Right);
+    let cfg = config(s).contained(true).side(kumo_rune::SidebarSide::Right);
     let sb = Sidebar::new("right", st, |s: &mut crate::State| &mut page(s).right, cfg);
     let ctx = sb.context();
     let sidebar = sb
@@ -840,7 +844,7 @@ fn peeking_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El 
         SidebarStatus::Collapsed => "Collapsed",
         SidebarStatus::Peeking => "Peeking",
     };
-    let cfg = SidebarConfig::new().contained(true).peekable(true);
+    let cfg = config(s).contained(true).peekable(true);
     let sb = Sidebar::new("peeking", st, |s: &mut crate::State| &mut page(s).peeking, cfg);
     let ctx = sb.context();
     let content = SidebarContent::new(&ctx)
@@ -879,7 +883,7 @@ fn peeking_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El 
         .main(demo_main(
             vec![
                 say(format!("State: {label}"), weight(type_::BASE, 500.0), k.text_default),
-                say("Collapse, then hover the sidebar to peek", type_::BASE, k.text_subtle),
+                say("Collapse, then hover the sidebar to peek", type_::BASE, k.text_subtle).w_fit().wrap(),
             ],
             k,
         ))
@@ -891,7 +895,7 @@ fn peeking_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El 
 fn auto_scroll_demo(s: &crate::State, k: &'static Theme) -> El {
     let st = &s.pages.sidebar.auto_scroll;
     let workers_open = s.pages.sidebar.auto_workers;
-    let cfg = SidebarConfig::new().contained(true);
+    let cfg = config(s).contained(true);
     let sb = Sidebar::new("auto-scroll", st, |s: &mut crate::State| &mut page(s).auto_scroll, cfg);
     let ctx = sb.context();
     let workers = item(
@@ -987,7 +991,7 @@ fn auto_scroll_demo(s: &crate::State, k: &'static Theme) -> El {
         )
         .footer(footer(&ctx, k))
         .main(demo_main(
-            vec![say("Open Workers near the bottom of the list", type_::BASE, k.text_subtle)],
+            vec![say("Open Workers near the bottom of the list", type_::BASE, k.text_subtle).w_fit().wrap()],
             k,
         ))
         .build(k)
@@ -999,7 +1003,7 @@ fn completion_demo(s: &crate::State, k: &'static Theme) -> El {
     let st = &s.pages.sidebar.completion;
     let open = s.pages.sidebar.completion_compute;
     let text = s.pages.sidebar.completion_text.clone();
-    let cfg = SidebarConfig::new().contained(true);
+    let cfg = config(s).contained(true);
     let sb = Sidebar::new("completion", st, |s: &mut crate::State| &mut page(s).completion, cfg)
         .on_open_complete(|s: &mut crate::State, open| {
             page(s).completion_text = format!("Sidebar {}.", if open { "opened" } else { "collapsed" });
@@ -1088,7 +1092,7 @@ fn scroll_demo(s: &crate::State, k: &'static Theme) -> El {
         _ => None,
     };
     let st = &s.pages.sidebar.scroll;
-    let cfg = SidebarConfig::new().contained(true);
+    let cfg = config(s).contained(true);
     let sb = Sidebar::new("scroll", st, |s: &mut crate::State| &mut page(s).scroll, cfg);
     let ctx = sb.context();
     let rows: Vec<El> = NAMES
@@ -1122,7 +1126,7 @@ fn scroll_demo(s: &crate::State, k: &'static Theme) -> El {
         .footer(footer(&ctx, k))
         .main(demo_main(
             vec![
-                say("Jump to any tagged item.", type_::BASE, k.text_subtle),
+                say("Jump to any tagged item.", type_::BASE, k.text_subtle).w_fit().wrap(),
                 row().flex_wrap().justify_center().gap(8.0).children(buttons),
             ],
             k,
@@ -1135,7 +1139,7 @@ fn scroll_demo(s: &crate::State, k: &'static Theme) -> El {
 fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
     let st = &s.pages.sidebar.sliding;
     let surface = s.pages.sidebar.sliding_surface;
-    let cfg = SidebarConfig::new().contained(true);
+    let cfg = config(s).contained(true);
     let sb = Sidebar::new("sliding", st, |s: &mut crate::State| &mut page(s).sliding, cfg);
     let ctx = sb.context();
     let header_label = match surface {
@@ -1245,7 +1249,7 @@ fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
         .main(demo_main(
             vec![
                 say(format!("Active: {active} surface"), weight(type_::BASE, 500.0), k.text_default),
-                say("Click the header button to slide between views", type_::BASE, k.text_subtle),
+                say("Click the header button to slide between views", type_::BASE, k.text_subtle).w_fit().wrap(),
             ],
             k,
         ))
@@ -1257,7 +1261,7 @@ fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
 fn mobile_demo(s: &crate::State, k: &'static Theme) -> El {
     let st = &s.pages.sidebar.mobile;
     let open = st.is_open_mobile();
-    let cfg = SidebarConfig::new().contained(true).mobile_breakpoint(9999.0);
+    let cfg = config(s).contained(true).mobile_breakpoint(9999.0);
     let sb = Sidebar::new("mobile", st, |s: &mut crate::State| &mut page(s).mobile, cfg);
     let ctx = sb.context();
     let toggle = action_button(
@@ -1320,8 +1324,8 @@ fn mobile_demo(s: &crate::State, k: &'static Theme) -> El {
         .main(demo_main(
             vec![
                 toggle,
-                say("Click the button to open the mobile sidebar", type_::BASE, k.text_subtle),
-                say("Press Escape or click the backdrop to close", type_::SM, k.text_subtle),
+                say("Click the button to open the mobile sidebar", type_::BASE, k.text_subtle).w_fit().wrap(),
+                say("Press Escape or click the backdrop to close", type_::SM, k.text_subtle).w_fit().wrap(),
             ],
             k,
         ))
@@ -1659,7 +1663,7 @@ fn full_screen_mobile_demo(s: &crate::State, k: &'static Theme) -> El {
     let selected = &s.pages.sidebar.full_mobile_selected;
     let open_flags = s.pages.sidebar.full_mobile_open;
     let current = selected.last().map(String::as_str).unwrap_or("");
-    let cfg = SidebarConfig::new()
+    let cfg = config(s)
         .contained(true)
         .mobile_breakpoint(9999.0)
         .full_screen_on_mobile(true)

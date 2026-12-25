@@ -3,6 +3,11 @@
 use kumo_rune::Theme;
 use rune::El;
 
+/// The window width in logical points.
+pub fn width(s: &crate::State) -> f32 {
+    s.window.get().0
+}
+
 /// A title and the demo.
 pub type Demos = Vec<(&'static str, El)>;
 

@@ -18,7 +18,7 @@ fn collapsed(ctx: &SidebarContext) -> bool {
 }
 
 fn side_motion(ctx: &SidebarContext) -> Anim {
-    Curve::tween_proportional(ctx.animation(), SIDEBAR_EASE).into()
+    Curve::tween_proportional(ctx.animation(), SIDEBAR_EASE)
 }
 
 fn item_wrap(ctx: &SidebarContext, item_id: Option<String>, collapsed: bool, button: El) -> El {
@@ -351,11 +351,11 @@ impl<'a> SidebarMenuButton<'a> {
         let icon_size = if small { 14.0 } else { 16.0 };
         let rest = if self.active && !self.has_active_child { k.tint } else { Color::TRANSPARENT };
         let shift = if collapsed { -3.0 } else { 0.0 };
-        let shift_motion: Anim = Curve::tween_proportional(ctx.animation(), EASE).into();
+        let shift_motion: Anim = Curve::tween_proportional(ctx.animation(), EASE);
         let label = self.label.clone();
         let button_key = ctx.keyed(&format!("menu-button-{label}"));
         let hover_key = ctx.keyed(&format!("menu-hover-{label}"));
-        let color_curve: Anim = Curve::tween_proportional(ctx.animation(), EASE).into();
+        let color_curve: Anim = Curve::tween_proportional(ctx.animation(), EASE);
 
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
@@ -887,10 +887,8 @@ impl<'a> SidebarMenuCollapsible<'a> {
 
         let trigger = if let Some(button) = self.trigger_menu {
             Some(button.build_trigger(k, is_open, content_key.clone(), toggle_handler.clone()))
-        } else if let Some(button) = self.trigger_sub {
-            Some(button.build_trigger(k, is_open, content_key.clone(), toggle_handler))
         } else {
-            None
+            self.trigger_sub.map(|button| button.build_trigger(k, is_open, content_key.clone(), toggle_handler))
         };
 
         let complete_motion = motion.completion(if shown { 2 } else { 1 });
