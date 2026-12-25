@@ -1,4 +1,4 @@
-use kumo_rune::{Button, CommandPalette, ResultItem, SuggestState, Text, Theme, icons, type_};
+use kumo_rune::{Button, CommandPalette, ResultItem, SuggestState, Theme, icons, say, type_};
 use rune::{El, TextStyle, Tx, col, el, row};
 
 use super::Demos;
@@ -80,8 +80,8 @@ fn hint(k: &Theme, keys: &str, label: &str) -> El {
         .fill(k.base)
         .border(1.0, k.hairline)
         .border_layout()
-        .child(Text::new(keys).font(style).secondary().build(k));
-    row().items_center().gap(8.0).child(cap).child(Text::new(label).font(type_::XS).secondary().build(k))
+        .child(say(keys, style, k.text_subtle));
+    row().items_center().gap(8.0).child(cap).child(say(label, type_::XS, k.text_subtle))
 }
 
 fn footer(k: &Theme, left: (&str, &str), right: (&str, &str)) -> El {
@@ -136,8 +136,8 @@ fn basic_demo(
             row()
                 .items_center()
                 .gap(3.59)
-                .child(Text::new("Last selected:").font(type_::SM).secondary().build(k))
-                .child(Text::new(selected.clone()).font(type_::SM).build(k)),
+                .child(say("Last selected:", type_::SM, k.text_subtle))
+                .child(say(selected.clone(), type_::SM, k.text_default)),
         );
     }
     root
