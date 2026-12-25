@@ -1,13 +1,22 @@
-use kumo_rune::{Size, TableOfContents, Text, Theme};
-use rune::{Easing, El, ScrollSource, ScrollSpec, Tx, col, el, row};
+use kumo_rune::{Size, TableOfContents, TableOfContentsActive, Text, Theme, icons, type_};
+use rune::{Easing, El, ScrollSpec, TextStyle, Tx, col, el, row};
 
 use super::Demos;
 
-#[derive(Default)]
+fn weight(style: TextStyle, weight: f32) -> TextStyle {
+    TextStyle { weight, ..style }
+}
+
 pub struct State {
     interactive: usize,
-    scrollspy: usize,
+    spy: TableOfContentsActive,
     clicked: Option<&'static str>,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State { interactive: 0, spy: TableOfContentsActive::new(SPY).root(SPY_VIEW), clicked: None }
+    }
 }
 
 fn state(s: &mut crate::State) -> &mut State {
@@ -19,7 +28,6 @@ fn idle(_: &mut crate::State) {}
 const HEADINGS: [&str; 5] = ["Introduction", "Installation", "Usage", "API Reference", "Examples"];
 const SPY: [&str; 4] = ["Overview", "Installation", "Usage", "API"];
 const SECTION: f32 = 161.94;
-const SECTION_HEIGHT: f32 = 137.94;
 
 const SPY_VIEW: &str = "toc-scrollspy-scroll";
 
@@ -71,18 +79,19 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     );
     let spy = TableOfContents::new("On this page");
     let spy = SPY.iter().enumerate().fold(spy, |toc, (i, title)| {
-        toc.item(*title, i == page.scrollspy, move |s: &mut crate::State, tx: &mut Tx| {
-            state(s).scrollspy = i;
+        toc.item(*title, page.spy.is_active(title), move |s: &mut crate::State, tx: &mut Tx| {
+            state(s).spy.select_section(*title, tx);
             let target = (16.0 + SECTION * i as f32 - 8.0).max(0.0);
             smooth_scroll(target, tx);
         })
     });
     let sections = SPY.iter().map(|title| {
         let copy = format!("Scrollable placeholder copy for the {title} section. ").repeat(6);
-        col()
+        let section = col()
             .w_full()
             .child(Text::new(*title).size(Size::Sm).semibold().build(k).mb(8.0))
-            .child(Text::new(copy).size(Size::Sm).secondary().build(k).mb(24.0))
+            .child(Text::new(copy).size(Size::Sm).secondary().build(k).mb(24.0));
+        page.spy.track_section(*title, section, |s: &mut crate::State| &mut state(s).spy)
     });
     let spy_content = col()
         .key(SPY_VIEW)
@@ -92,24 +101,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .border(1.0, k.hairline)
         .padding(17.0)
         .scroll(ScrollSpec::default())
-        .on_scroll_offset_state(|s: &mut crate::State, pos, tx| {
-            // Like Kumo, keep the clicked entry marked while the page scrolls to it.
-            if pos.source == ScrollSource::Programmatic {
-                tx.live_only();
-                return;
-            }
-            let offset = pos.offset[1];
-            let mut active = SPY.len() - 1;
-            for i in 0..SPY.len() {
-                if 16.0 + SECTION * i as f32 + SECTION_HEIGHT > offset {
-                    active = i;
-                    break;
-                }
-            }
-            let state = state(s);
-            if state.scrollspy != active {
-                state.scrollspy = active;
-            } else {
+        .on_scroll_offset_state(|s: &mut crate::State, _pos, tx| {
+            if !state(s).spy.scrolled(tx) {
                 tx.live_only();
             }
         })
@@ -170,6 +163,31 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     if let Some(clicked) = page.clicked {
         render = render.child(Text::new(format!("Clicked: {clicked}")).size(Size::Xs).secondary().build(k));
     }
+    let font = type_::SM.lh(20.0);
+    let item_content = wrapper(
+        TableOfContents::new("On this page")
+            .item_with(
+                row()
+                    .items_center()
+                    .gap(6.0)
+                    .child(rune::icon(&icons::HOUSE, 16.0).color(k.text_default))
+                    .child(rune::text("Introduction").font(weight(font, 500.0)).color(k.text_default)),
+                true,
+                idle,
+            )
+            .plain_item_with(
+                row()
+                    .items_center()
+                    .gap(6.0)
+                    .child(rune::icon(&icons::DOWNLOAD_SIMPLE, 16.0).color(k.text_subtle))
+                    .child(rune::text("Installation").font(font).color(k.text_subtle)),
+                false,
+            )
+            .plain_item("Usage", false)
+            .plain_item("API Reference", false)
+            .plain_item("Examples", false)
+            .build(k),
+    );
     vec![
         ("Basic", basic),
         ("Scrollspy", scrollspy),
@@ -178,5 +196,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         ("Groups", group),
         ("Without Title", without_title),
         ("Custom Element", render),
+        ("Item Content", item_content),
     ]
 }

@@ -84,6 +84,24 @@ pub use toast::{Toast, ToastAction, ToastVariant, toasts};
 pub use toolbar::Toolbar;
 pub use ui::Ui;
 
+/// Follows which section of a page is in view, for marking the current [`TableOfContents`] item.
+///
+/// Keep one in your state. Give each section element to
+/// [`track_section`](TableOfContentsActive::track_section), and call
+/// [`scrolled`](TableOfContentsActive::scrolled) from the scroll container's scroll handler.
+/// [`select_section`](TableOfContentsActive::select_section) pins the section chosen from the list until scrolling has
+/// been quiet for 150 ms.
+#[derive(Clone, Debug, Default)]
+pub struct TableOfContentsActive {
+    ids: Vec<String>,
+    offset: f32,
+    root: Option<String>,
+    active: Option<String>,
+    intersecting: Vec<bool>,
+    pinned: bool,
+    last_scroll: f64,
+}
+
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.
 ///
 /// Colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
