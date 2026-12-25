@@ -475,6 +475,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     ]
 }
 
+#[expect(clippy::too_many_arguments, reason = "the demo page passes its parts on")]
 fn state_artifacts(
     ui: &kumo_rune::Ui,
     page: &State,
@@ -698,6 +699,7 @@ fn scene_data(scene: &DemoScene, options: &ArtifactsOptions) -> ArtifactsData {
     data
 }
 
+#[expect(clippy::too_many_arguments, reason = "the demos share one builder")]
 fn demo_artifacts<'a>(
     ui: &'a kumo_rune::Ui,
     scene: &'a DemoScene,
