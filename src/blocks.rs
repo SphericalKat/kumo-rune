@@ -60,7 +60,10 @@ impl<'a> PageHeader<'a> {
         let lined = |e: El| e.w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.line).border_layout();
         let mut e = col().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k, layer)));
         if self.title.is_some() || self.description.is_some() {
-            let title = self.title.map(|t| heading(t, k).wrap());
+            // Kumo's site sets its copy of this block with `tracking-tight`.
+            let title = self
+                .title
+                .map(|t| say(t, weight(XXL, 600.0).tracking(-0.75), k.text_default).role("heading").level(1).wrap());
             let text = self.description.map(|d| say(d, BASE, k.text_subtle).wrap().max_w(PROSE));
             e = e.child(col().w_full().gap(8.0).py(12.0).pl(12.0).children(title).children(text));
         }
