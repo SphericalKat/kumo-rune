@@ -15,7 +15,8 @@ pub const MOVES: &[Move] = &[
     timed("*-mark", What::Fill, 200.0, DEFAULT),
     // sidebar.tsx:972, :1133, `transition-[width] duration-(--sidebar-animation-duration)`, 250 ms
     timed("side-nav", What::X, 250.0, SIDEBAR),
-    timed("side-nav", What::Width, 250.0, SIDEBAR),
+    // sidebar.tsx:937: the rail is `data-sidebar="sidebar"` and takes the width of the sidebar.
+    timed("side-aside", What::Width, 250.0, SIDEBAR),
     // sidebar.tsx:849
     timed("side-backdrop", What::Opacity, 250.0, SIDEBAR),
     // sidebar.tsx:1532
