@@ -1,11 +1,208 @@
-use kumo_rune::Theme;
-use rune::El;
+use kumo_rune::{Button, Dropdown, DropdownItem, Size, Submenu, Text, Theme, icons};
+use rune::{Color, Cursor, El, LoopSpec, col, el, row};
 
 use super::Demos;
 
-#[derive(Default)]
-pub struct State {}
+pub struct State {
+    basic: bool,
+    basic2: bool,
+    inset: bool,
+    onclick: bool,
+    last: Option<&'static str>,
+    checkbox: bool,
+    show_sidebar: bool,
+    line_numbers: bool,
+    word_wrap: bool,
+    nested: bool,
+    language: &'static str,
+    timezone: &'static str,
+    avatar: bool,
+    links: bool,
+    long: bool,
+}
 
-pub fn demos(_: &crate::State, _: &'static Theme, _: &mut Vec<El>) -> Demos {
-    vec![]
+impl Default for State {
+    fn default() -> State {
+        State {
+            basic: false,
+            basic2: false,
+            inset: false,
+            onclick: false,
+            last: None,
+            checkbox: false,
+            show_sidebar: true,
+            line_numbers: false,
+            word_wrap: true,
+            nested: false,
+            language: "en",
+            timezone: "America/Los_Angeles",
+            avatar: false,
+            links: false,
+            long: false,
+        }
+    }
+}
+
+const LANGUAGES: [(&str, &str); 10] = [
+    ("de", "Deutsch"),
+    ("en", "English"),
+    ("es", "Espa\u{f1}ol"),
+    ("fr", "Fran\u{e7}ais"),
+    ("it", "Italiano"),
+    ("pt", "Portugu\u{ea}s"),
+    ("ko", "\u{d55c}\u{ad6d}\u{c5b4}"),
+    ("ja", "\u{65e5}\u{672c}\u{8a9e}"),
+    ("zh-CN", "\u{7b80}\u{4f53}\u{4e2d}\u{6587}"),
+    ("zh-TW", "\u{7e41}\u{9ad4}\u{4e2d}\u{6587}"),
+];
+
+const TIMEZONES: [(&str, &str); 7] = [
+    ("America/Los_Angeles", "Pacific Time (PT)"),
+    ("America/Denver", "Mountain Time (MT)"),
+    ("America/Chicago", "Central Time (CT)"),
+    ("America/New_York", "Eastern Time (ET)"),
+    ("Europe/London", "Greenwich Mean Time (GMT)"),
+    ("Europe/Paris", "Central European Time (CET)"),
+    ("Asia/Tokyo", "Japan Standard Time (JST)"),
+];
+
+fn state(s: &mut crate::State) -> &mut State {
+    &mut s.pages.dropdown
+}
+
+pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+    let page = &s.pages.dropdown;
+    let basic = Dropdown::new(&s.ui, "dd-basic", "Add", page.basic)
+        .item(DropdownItem::new("Worker"))
+        .item(DropdownItem::new("Pages"))
+        .item(DropdownItem::new("KV Namespace"))
+        .on_open_change(|s: &mut crate::State, open| state(s).basic = open)
+        .build(Button::new("Add").icon(&icons::PLUS), k, layer);
+    let basic2 = Dropdown::new(&s.ui, "dd-basic2", "Add", page.basic2)
+        .item(DropdownItem::new("Worker"))
+        .item(DropdownItem::new("Pages"))
+        .item(DropdownItem::new("KV Namespace"))
+        .on_open_change(|s: &mut crate::State, open| state(s).basic2 = open)
+        .build(Button::new("Add").icon(&icons::PLUS), k, layer);
+    let inset = Dropdown::new(&s.ui, "dd-inset", "Edit", page.inset)
+        .item(DropdownItem::new("Rename").icon(&icons::PENCIL_SIMPLE))
+        .item(DropdownItem::new("Duplicate").icon(&icons::COPY))
+        .separator()
+        .item(DropdownItem::new("Move to folder"))
+        .item(DropdownItem::new("Add to favorites"))
+        .separator()
+        .item(DropdownItem::new("Delete").icon(&icons::TRASH).danger())
+        .on_open_change(|s: &mut crate::State, open| state(s).inset = open)
+        .build(Button::new("Edit"), k, layer);
+    let refresh = glyph_spin(&icons::ARROWS_CLOCKWISE, k.text_default);
+    let actions = Dropdown::new(&s.ui, "dd-onclick", "Actions", page.onclick)
+        .item(DropdownItem::new("Duplicate").icon(&icons::COPY).on_press(|s: &mut crate::State| {
+            state(s).last = Some("Duplicated");
+        }))
+        .item(DropdownItem::new("Rename").icon(&icons::PENCIL_SIMPLE).on_press(|s: &mut crate::State| {
+            state(s).last = Some("Renamed");
+        }))
+        .item(DropdownItem::new("Refresh").leading(refresh).on_press(|s: &mut crate::State| {
+            state(s).last = Some("Refreshed");
+        }))
+        .separator()
+        .item(DropdownItem::new("Delete").icon(&icons::TRASH).danger().on_press(|s: &mut crate::State| {
+            state(s).last = Some("Deleted");
+        }))
+        .on_open_change(|s: &mut crate::State, open| state(s).onclick = open)
+        .build(Button::new("Actions"), k, layer);
+    let mut onclick = col().items_start().gap(8.0).child(actions);
+    if let Some(last) = page.last {
+        onclick = onclick.child(
+            row().child(Text::new("Last action: ").size(Size::Sm).secondary().build(k))
+                .child(Text::new(last).size(Size::Sm).build(k)),
+        );
+    }
+    let checkbox = Dropdown::new(&s.ui, "dd-checkbox", "View Options", page.checkbox)
+        .label("Display")
+        .item(
+            DropdownItem::new("Show sidebar")
+                .checkbox(page.show_sidebar)
+                .on_checked_change(|s: &mut crate::State, on| state(s).show_sidebar = on),
+        )
+        .item(
+            DropdownItem::new("Show line numbers")
+                .checkbox(page.line_numbers)
+                .on_checked_change(|s: &mut crate::State, on| state(s).line_numbers = on),
+        )
+        .item(
+            DropdownItem::new("Word wrap")
+                .checkbox(page.word_wrap)
+                .on_checked_change(|s: &mut crate::State, on| state(s).word_wrap = on),
+        )
+        .on_open_change(|s: &mut crate::State, open| state(s).checkbox = open)
+        .build(Button::new("View Options"), k, layer);
+    let languages = Submenu::new().radio_group(LANGUAGES.iter().map(|(code, name)| {
+        DropdownItem::new(*name).radio(page.language == *code).on_press(move |s: &mut crate::State| {
+            state(s).language = code;
+        })
+    }));
+    let timezones = Submenu::new().radio_group(TIMEZONES.iter().map(|(value, name)| {
+        DropdownItem::new(*name).radio(page.timezone == *value).on_press(move |s: &mut crate::State| {
+            state(s).timezone = value;
+        })
+    }));
+    let nested = Dropdown::new(&s.ui, "dd-nested", "Account", page.nested)
+        .item(DropdownItem::new("Profile").icon(&icons::USER))
+        .item(DropdownItem::new("Billing").icon(&icons::CREDIT_CARD))
+        .item(DropdownItem::new("Dark mode").icon(&icons::MOON))
+        .submenu(DropdownItem::new("Language").icon(&icons::GLOBE), languages)
+        .submenu(DropdownItem::new("Set Timezone").icon(&icons::CLOCK_DUOTONE), timezones)
+        .separator()
+        .item(DropdownItem::new("Log out").icon(&icons::SIGN_OUT).danger())
+        .on_open_change(|s: &mut crate::State, open| state(s).nested = open)
+        .build(Button::new("Account").icon(&icons::USER), k, layer);
+    let avatar_trigger = el()
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .role("button")
+        .label("MR")
+        .cursor(Cursor::Pointer)
+        .no_focus_ring()
+        .child(
+            el().size(32.0, 32.0)
+                .radius(16.0)
+                .fill(k.brand)
+                .center()
+                .child(Text::new("MR").size(Size::Sm).medium().build(k).color(Color::WHITE)),
+        );
+    let avatar = Dropdown::new(&s.ui, "dd-avatar", "Account", page.avatar)
+        .item(DropdownItem::new("Profile").icon(&icons::USER))
+        .item(DropdownItem::new("Settings").icon(&icons::GEAR))
+        .separator()
+        .item(DropdownItem::new("Log out").icon(&icons::SIGN_OUT).danger())
+        .on_open_change(|s: &mut crate::State, open| state(s).avatar = open)
+        .build(avatar_trigger, k, layer);
+    let links = Dropdown::new(&s.ui, "dd-links", "Resources", page.links)
+        .item(DropdownItem::new("Settings").icon(&icons::GEAR).href("/settings"))
+        .item(DropdownItem::new("Documentation").icon(&icons::BOOK_OPEN).href("/docs"))
+        .separator()
+        .item(DropdownItem::new("Developer Docs").icon(&icons::ARROW_SQUARE_OUT).href("https://developers.cloudflare.com"))
+        .on_open_change(|s: &mut crate::State, open| state(s).links = open)
+        .build(Button::new("Resources"), k, layer);
+    let long = (1..=30).fold(Dropdown::new(&s.ui, "dd-long", "Open long list", page.long), |d, i| {
+        d.item(DropdownItem::new(format!("Option {i}")))
+    })
+    .on_open_change(|s: &mut crate::State, open| state(s).long = open)
+    .build(Button::new("Open long list"), k, layer);
+    vec![
+        ("Default", basic),
+        ("Basic Dropdown", basic2),
+        ("Inset Items", inset),
+        ("Handling Item Clicks", onclick),
+        ("Checkbox Items", checkbox),
+        ("Nested Menu with Radio Selection", nested),
+        ("Custom Trigger with Avatar", avatar),
+        ("Navigation Links", links),
+        ("Long List", long),
+    ]
+}
+
+fn glyph_spin(icon: impl Into<rune::IconSource>, color: Color) -> El {
+    el().size(16.0, 16.0).child(rune::icon(icon, 16.0).color(color).a11y_hidden().looping(LoopSpec::rotation(1.0)))
 }
