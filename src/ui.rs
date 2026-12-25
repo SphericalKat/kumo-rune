@@ -688,6 +688,11 @@ impl Ui {
         toast::dismiss(self, id, clock);
     }
 
+    /// Handles the window's F6 key for toasts. Install it as the app's key capture hook.
+    pub fn key_capture(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        toast::key_capture(self, ev, tx)
+    }
+
     /// Copies `text` and shows the copied state for `seconds`.
     pub fn copy_for(&mut self, key: impl Into<String>, text: impl Into<String>, seconds: f64, tx: &mut Tx) {
         tx.copy(text.into());
