@@ -1042,6 +1042,8 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .role("dialog")
         .label(label)
         .focusable(true)
+        .focus_ring(1.0, 0.0, Color::srgb_u8(0, 95, 204))
+        .focus_ring_radius(12.0)
         .live_region(LiveRegion::Polite)
         .transition(Transition::none())
         .instant_changes()
