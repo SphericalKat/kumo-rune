@@ -360,7 +360,8 @@ fn token_row(
                     .max_w(160.0)
                     .wrap_anywhere()
                     .shrink()
-                    .key(format!("token-id-{}", token.id)),
+                    .key(format!("token-id-{}", token.id))
+                    .help(token.id.clone()),
             )
     } else {
         let metadata = format!("{scope} · {}", expiry.unwrap_or(created));
@@ -374,7 +375,11 @@ fn token_row(
                     .items_center()
                     .gap(8.0)
                     .child(
-                        say(token.id.clone(), weight(MONO, 500.0), k.text_default).min_w(0.0).shrink().wrap_anywhere(),
+                        say(token.id.clone(), weight(MONO, 500.0), k.text_default)
+                            .min_w(0.0)
+                            .shrink()
+                            .wrap_anywhere()
+                            .help(token.id.clone()),
                     )
                     .child(row().shrink().items_center().gap(8.0).child(badge)),
             )
