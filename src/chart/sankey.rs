@@ -507,7 +507,7 @@ impl<'a> SankeyChart<'a> {
                 }
                 (nodes, edges)
             }
-            ChartTarget::Slice(_) | ChartTarget::Bubble(_) => {
+            ChartTarget::Slice(_) | ChartTarget::Bubble(_) | ChartTarget::Axis | ChartTarget::Marker(_) => {
                 (vec![true; self.nodes.len()], vec![true; layout.edges.len()])
             }
         });
@@ -766,7 +766,7 @@ impl Chart {
                     (Color::TRANSPARENT, content, w, h)
                 }
             }
-            ChartTarget::Slice(_) | ChartTarget::Bubble(_) => return None,
+            ChartTarget::Slice(_) | ChartTarget::Bubble(_) | ChartTarget::Axis | ChartTarget::Marker(_) => return None,
         };
         let (x, y) = tooltip_position(hover.x, hover.y, w, h, self.width, self.height);
         Some(Tip { x, y, border, content })

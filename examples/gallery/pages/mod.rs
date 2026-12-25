@@ -85,6 +85,7 @@ pages! {
     }
     "Charts": {
         timeseries "timeseries" "Timeseries",
+        charts "charts" "Charts",
         sankey "sankey" "Sankey",
         maps "maps" "Maps",
         custom "custom" "Custom Chart",

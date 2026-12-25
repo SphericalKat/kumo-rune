@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -87,6 +87,10 @@ pub(crate) enum ChartTarget {
     Link(usize),
     Slice(usize),
     Bubble(usize),
+    /// The pointer is over the time-series plot; the tooltip follows its x position.
+    Axis,
+    /// The pointer is over one of the vertical markers.
+    Marker(usize),
 }
 
 /// A select's highlight, typeahead prefix, anchor rect and focus modality.
@@ -141,6 +145,18 @@ pub(crate) struct ChartMemory {
     pub pan: [f32; 2],
     pub zoom: f32,
     pub last_pointer: Option<[f32; 2]>,
+    /// The start and end of a time-series range drag, in local points.
+    pub brush: Option<[f32; 2]>,
+    /// The time-series drawing pose, the previous pose it moves from, and when the move began.
+    pub pose_ok: Cell<bool>,
+    pub pose_from: Cell<[f32; 8]>,
+    pub pose_to: Cell<[f32; 8]>,
+    pub pose_at: Cell<f64>,
+    pub pose_until: Cell<f64>,
+    /// The time-series series under the pointer, when emphasis began, and the one fading out.
+    pub emph: Option<usize>,
+    pub emph_at: f64,
+    pub emph_left: Option<(usize, f64)>,
 }
 
 /// The focused child of a button group or toolbar, remembered in [`Ui`] by key.
@@ -345,7 +361,7 @@ impl Ui {
         let mut active = false;
         let mut wake_tip: Option<f64> = None;
         for chart in self.charts.values_mut() {
-            if chart.until > clock {
+            if chart.until > clock || chart.pose_until.get() > clock {
                 active = true;
             } else if chart.until > 0.0 {
                 chart.until = 0.0;
