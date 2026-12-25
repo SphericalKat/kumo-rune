@@ -432,6 +432,7 @@ fn demo_follow(s: &crate::State, k: &Theme, layer: &mut Vec<El>) -> El {
     .option("both", "Both axes")
     .option("x", "X-axis only")
     .current(Some(if page.follow_x { "x" } else { "both" }))
+    .width(if page.follow_x { 121.0 } else { 113.0 })
     .on_change(|s: &mut crate::State, id| state(s).follow_x = id == "x")
     .build(k, layer);
     let chart = TimeseriesChart::new(&s.ui, "ts-follow-chart", data)
@@ -442,7 +443,7 @@ fn demo_follow(s: &crate::State, k: &Theme, layer: &mut Vec<El>) -> El {
     col()
         .w_full()
         .gap(16.0)
-        .child(Field::new("Tooltip follow cursor", select).build(k))
+        .child(Field::new("Tooltip follow cursor", select).build(k).w(if page.follow_x { 121.0 } else { 113.0 }))
         .child(chart)
 }
 

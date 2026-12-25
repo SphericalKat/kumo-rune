@@ -365,6 +365,7 @@ impl<'a> TimeseriesChart<'a> {
 
         let layout = Layout::new(
             &self,
+            &visible,
             width,
             height,
             axis_text,
@@ -500,27 +501,33 @@ impl<'a> TimeseriesChart<'a> {
                 let key_drag = key.clone();
                 let lc2 = Rc::clone(&layout);
                 let range2 = self.on_time_range_change.clone();
+                let data_drag = self.data.clone();
+                let vis_drag = visible.clone();
                 root = root.cursor(Cursor::Crosshair).on_drag_handler(rune::DragHandler::from_erased(
                     move |mut s: StateAccess<'_>, drag: &mut Drag, tx: &mut Tx| {
                         let mut done: Option<(f64, f64)> = None;
                         {
                             let ui = lens_drag(s.reborrow());
                             let c = ui.chart(&key_drag);
+                            let ts = lc2.nearest_timestamp(&data_drag, &vis_drag, drag.x);
+                            let hover = ChartHover { x: drag.x, y: drag.y, ts, marker: None };
                             match drag.phase {
                                 rune::Phase::Down => {
                                     c.brush = Some([drag.x, drag.x]);
-                                    c.hover = None;
+                                    c.hover = Some(hover);
                                 }
                                 rune::Phase::Move => {
                                     if let Some(b) = c.brush {
                                         c.brush = Some([b[0], drag.x]);
                                     }
+                                    c.hover = Some(hover);
                                 }
                                 rune::Phase::Up => {
                                     if let Some([a, b]) = c.brush {
                                         c.brush = None;
                                         done = Some(lc2.times_at(a.min(b), a.max(b)));
                                     }
+                                    c.hover = Some(hover);
                                 }
                             }
                         }
@@ -646,6 +653,7 @@ impl Layout {
     #[allow(clippy::too_many_arguments)]
     fn new(
         chart: &TimeseriesChart,
+        visible: &[bool],
         w: f32,
         h: f32,
         axis_text: Color,
@@ -658,7 +666,10 @@ impl Layout {
         // Visible data extents.
         let mut xmin = f64::INFINITY;
         let mut xmax = f64::NEG_INFINITY;
-        for s in &chart.data {
+        for (i, s) in chart.data.iter().enumerate() {
+            if !visible.get(i).copied().unwrap_or(true) {
+                continue;
+            }
             for p in &s.data {
                 xmin = xmin.min(p[0]);
                 xmax = xmax.max(p[0]);
@@ -676,11 +687,21 @@ impl Layout {
         // Y data extent: stacked totals for bars, raw values for lines.
         let (mut dmin, mut dmax) = (f64::INFINITY, f64::NEG_INFINITY);
         if kind == ChartKind::Bar {
-            let max_len = chart.data.iter().map(|s| s.data.len()).max().unwrap_or(0);
+            let max_len = chart
+                .data
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| visible.get(*i).copied().unwrap_or(true))
+                .map(|(_, s)| s.data.len())
+                .max()
+                .unwrap_or(0);
             for idx in 0..max_len {
                 let mut total = 0.0;
                 let mut any = false;
-                for s in &chart.data {
+                for (i, s) in chart.data.iter().enumerate() {
+                    if !visible.get(i).copied().unwrap_or(true) {
+                        continue;
+                    }
                     if let Some(p) = s.data.get(idx) {
                         total += p[1];
                         any = true;
@@ -692,7 +713,10 @@ impl Layout {
                 }
             }
         } else {
-            for s in &chart.data {
+            for (i, s) in chart.data.iter().enumerate() {
+                if !visible.get(i).copied().unwrap_or(true) {
+                    continue;
+                }
                 for p in &s.data {
                     dmin = dmin.min(p[1]);
                     dmax = dmax.max(p[1]);
@@ -752,7 +776,14 @@ impl Layout {
         let raw_w = (w - 24.0 - grid_x).max(0.0);
 
         let n_points = if kind == ChartKind::Bar {
-            chart.data.iter().map(|s| s.data.len()).max().unwrap_or(0)
+            chart
+                .data
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| visible.get(*i).copied().unwrap_or(true))
+                .map(|(_, s)| s.data.len())
+                .max()
+                .unwrap_or(0)
         } else {
             0
         };
@@ -812,7 +843,10 @@ impl Layout {
             let mut min = f64::INFINITY;
             let mut max = f64::NEG_INFINITY;
             let mut count = 0usize;
-            for s in &chart.data {
+            for (i, s) in chart.data.iter().enumerate() {
+                if !visible.get(i).copied().unwrap_or(true) {
+                    continue;
+                }
                 for p in &s.data {
                     min = min.min(p[0]);
                     max = max.max(p[0]);
@@ -1072,13 +1106,14 @@ fn draw_chart(
     }
 
     // Areas first.
+    let line_hit = hovered_line(o, l, data, visible);
     let clip_right = grid.x - 1.0 + ((grid.w + 2.0).ceil()) * o.progress;
     let line_progress = o.progress;
     for (i, series) in data.iter().enumerate() {
         if !visible.get(i).copied().unwrap_or(true) {
             continue;
         }
-        let dim = o.highlighted.is_some_and(|name| name != series.name);
+        let dim = o.highlighted.is_some_and(|name| name != series.name) || line_hit.is_some_and(|hi| hi != i);
         if o.kind == ChartKind::Line && o.gradient {
             let before: Vec<[f64; 2]> = match l.incomplete_before {
                 Some(at) => series.data.iter().copied().filter(|p| p[0] <= at).collect(),
@@ -1137,7 +1172,7 @@ fn draw_chart(
             if !visible.get(i).copied().unwrap_or(true) {
                 continue;
             }
-            let dim = o.highlighted.is_some_and(|name| name != series.name);
+            let dim = o.highlighted.is_some_and(|name| name != series.name) || line_hit.is_some_and(|hi| hi != i);
             let color = if dim { series.color.alpha(0.1) } else { series.color };
             let before: Vec<[f64; 2]> = match l.incomplete_before {
                 Some(at) => series.data.iter().copied().filter(|p| p[0] <= at).collect(),
@@ -1191,13 +1226,23 @@ fn draw_chart(
 
     // Axis pointer and hover dots.
     if let Some(h) = o.hover {
-        let x = l.map_x(h.ts);
-        s.ops.push(rune::shape::Op::Rect {
-            rect: [x - 0.5, grid.y, 1.0, grid.h],
-            radius: 0.0,
-            color: Color::srgb(0x818288).alpha(0.2),
-        });
-        if o.kind == ChartKind::Line {
+        if o.kind == ChartKind::Bar {
+            if let Some(band) = l.band {
+                let n = (grid.w / band).round().max(1.0);
+                let idx = (((h.x - grid.x - band / 2.0) / band).round()).clamp(0.0, n - 1.0);
+                s.ops.push(rune::shape::Op::Rect {
+                    rect: [grid.x + idx * band, grid.y, band, grid.h],
+                    radius: 0.0,
+                    color: Color::srgb(0x818288).alpha(0.2),
+                });
+            }
+        } else {
+            let x = l.map_x(h.ts);
+            s.ops.push(rune::shape::Op::Rect {
+                rect: [x - 0.5, grid.y, 1.0, grid.h],
+                radius: 0.0,
+                color: Color::srgb(0x818288).alpha(0.2),
+            });
             for (i, series) in data.iter().enumerate() {
                 if !visible.get(i).copied().unwrap_or(true) {
                     continue;
@@ -1205,7 +1250,9 @@ fn draw_chart(
                 if let Some((ts, v)) = find_nearest(&series.data, h.ts) {
                     let cx = l.map_x(ts);
                     let cy = l.map_y(v);
-                    circle(s, cx, cy, 3.3, series.color, o.dark);
+                    let dim = line_hit.is_some_and(|hi| hi != i);
+                    let color = if dim { series.color.alpha(0.1) } else { series.color };
+                    circle(s, cx, cy, 3.3, color, o.dark && !dim);
                 }
             }
         }
@@ -1321,6 +1368,36 @@ fn draw_line(s: &mut rune::Shape, l: &Layout, data: &[[f64; 2]], color: Color, c
     })));
 }
 
+fn hovered_line(o: &DrawOpts, l: &Layout, data: &[TimeseriesData], visible: &[bool]) -> Option<usize> {
+    let h = o.hover?;
+    if o.kind != ChartKind::Line {
+        return None;
+    }
+    let mut best: Option<(f32, usize)> = None;
+    for (i, series) in data.iter().enumerate() {
+        if !visible.get(i).copied().unwrap_or(true) {
+            continue;
+        }
+        let pts = screen_points(l, &series.data);
+        for pair in pts.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len2 = dx * dx + dy * dy;
+            let t = if len2 > 1e-9 {
+                (((h.x - a[0]) * dx + (h.y - a[1]) * dy) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (px, py) = (a[0] + dx * t, a[1] + dy * t);
+            let d = ((h.x - px).powi(2) + (h.y - py).powi(2)).sqrt();
+            if d <= 6.0 && best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, i));
+            }
+        }
+    }
+    best.map(|(_, i)| i)
+}
+
 fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: &[bool], o: &DrawOpts) {
     let grid = l.grid;
     let Some(band) = l.band else { return };
@@ -1329,6 +1406,30 @@ fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: 
     let ease = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
     let bar_w = band * 0.69;
     let gap = (band - bar_w) / 2.0;
+    // The bar under the pointer drives series emphasis.
+    let mut hovered_series: Option<usize> = None;
+    if let Some(h) = o.hover {
+        let idx_f = (h.x - grid.x) / band;
+        let idx = idx_f.floor().clamp(0.0, (n.max(1) - 1) as f32) as usize;
+        let left = grid.x + idx as f32 * band + gap;
+        let inside_x = h.x >= left && h.x <= left + bar_w;
+        if inside_x && h.y >= grid.y && h.y <= grid.bottom() {
+            let v = l.y_min + (1.0 - ((h.y - grid.y) / grid.h.max(f32::EPSILON)).clamp(0.0, 1.0)) as f64 * (l.y_max - l.y_min);
+            let mut stack = 0.0f64;
+            for (i, series) in data.iter().enumerate() {
+                if !visible.get(i).copied().unwrap_or(true) {
+                    continue;
+                }
+                let Some(p) = series.data.get(idx) else { continue };
+                let next = stack + p[1];
+                if v <= next.max(stack) && v >= next.min(stack) {
+                    hovered_series = Some(i);
+                    break;
+                }
+                stack = next;
+            }
+        }
+    }
     for idx in 0..n {
         let mut stack = 0.0f64;
         for (i, series) in data.iter().enumerate() {
@@ -1345,7 +1446,8 @@ fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: 
             if height <= 0.0 {
                 continue;
             }
-            let dim = o.highlighted.is_some_and(|name| name != series.name);
+            let dim = o.highlighted.is_some_and(|name| name != series.name)
+                || hovered_series.is_some_and(|hi| hi != i);
             let color = if dim { series.color.alpha(0.1) } else { series.color };
             let x = grid.x + idx as f32 * band + gap;
             let w = bar_w * ease;
@@ -1480,7 +1582,7 @@ fn build_tooltip(
                 content = content.child(say(ts_text, weight(XS, 600.0), k.text_default).mb(4.0));
                 est_h += 20.0;
             }
-            let mut list = col().gap(4.0);
+            let mut list = col().w_full().gap(4.0);
             let multi = c.markers.len() > 1;
             for m in &c.markers {
                 let color = m.color.unwrap_or(state_color);
@@ -1494,7 +1596,7 @@ fn build_tooltip(
                     line = line.child(say(ts_text, XS, k.text_subtle));
                 }
                 est_w = est_w.max(row_w);
-                let mut item = col().child(line);
+                let mut item = col().w_full().child(line);
                 est_h += 16.0;
                 if let Some(desc) = &m.description {
                     let desc_w = inter_width(desc, 400);
@@ -1511,9 +1613,9 @@ fn build_tooltip(
                 est_h += 17.0; // mt8 + border 1 + pt8
                 let section = series_rows(&rows, hidden, &format_val, k, &mut est_w, &mut est_h);
                 content = content.child(
-                    el().w_full().mt(8.0)
+                    col().w_full().mt(8.0)
                         .child(el().w_full().h(1.0).fill(k.line))
-                        .child(col().pt(8.0).child(section)),
+                        .child(col().w_full().pt(8.0).child(section.w_full())),
                 );
             }
         }
@@ -1556,15 +1658,14 @@ fn build_tooltip(
     let (x, y) = tooltip_pos(h, width, height, origin, viewport, boundary, follow);
     let mut tip = col()
         .absolute(x, y)
-        .min_w(150.0)
-        .max_w(320.0)
+        .w(width)
         .padding(8.0)
         .radius(8.0)
         .fill(k.base)
         .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: k.line, inset: false })
         .inert()
         .a11y_hidden()
-        .child(content);
+        .child(content.w_full());
     for shadow in SHADOW_MD {
         tip = tip.box_shadow(*shadow);
     }
@@ -1579,7 +1680,7 @@ fn series_rows(
     est_w: &mut f32,
     est_h: &mut f32,
 ) -> El {
-    let mut out = col();
+    let mut out = col().w_full();
     for r in rows {
         let val = format_val(r.value);
         *est_w = est_w.max(12.0 + 8.0 + inter_width(&r.name, 500) + 16.0 + inter_width(&val, 600));
@@ -1588,7 +1689,7 @@ fn series_rows(
         let name = say(r.name.clone(), weight(XS, 500.0), k.text_default);
         let left = row().items_center().gap(8.0).min_w(0.0).shrink().child(dot).child(name.shrink());
         let value = say(val, weight(XS, 600.0), k.text_default);
-        out = out.child(row().justify_between().gap(16.0).py(2.0).child(left).child(value));
+        out = out.child(row().w_full().justify_between().gap(16.0).py(2.0).child(left).child(value));
     }
     if hidden > 0 {
         *est_w = est_w.max(inter_width(&format!("+{hidden} more"), 400));
@@ -2205,24 +2306,47 @@ fn sans_char(c: char) -> f32 {
     }
 }
 
+const INTER_400: [f32; 95] = [
+    3.22, 3.30, 5.44, 7.45, 7.55, 11.63, 7.58, 3.45, 4.22, 4.22, 5.86, 7.78, 3.31, 5.38, 3.31, 4.17,
+    7.42, 4.73, 7.17, 7.27, 7.59, 6.97, 7.30, 6.64, 7.27, 7.30, 3.31, 3.47, 7.78, 7.78, 7.78, 5.98,
+    11.44, 8.13, 7.70, 8.61, 8.52, 7.06, 6.94, 8.80, 8.77, 3.08, 6.70, 7.91, 6.64, 10.69, 8.89, 9.03,
+    7.52, 9.03, 7.58, 7.55, 7.59, 8.78, 8.13, 11.67, 8.03, 8.00, 7.39, 4.22, 4.17, 4.22, 5.50, 5.33,
+    3.72, 6.59, 7.20, 6.70, 7.20, 6.84, 4.30, 7.20, 6.94, 2.75, 2.75, 6.44, 2.75, 10.36, 6.94, 7.05,
+    7.20, 7.20, 4.36, 6.19, 3.78, 6.94, 6.59, 9.67, 6.41, 6.59, 6.47, 4.97, 3.84, 4.97, 7.78,
+];
+const INTER_500: [f32; 95] = [
+    3.05, 3.50, 5.78, 7.52, 7.59, 11.77, 7.69, 3.59, 4.28, 4.28, 6.09, 7.86, 3.48, 5.41, 3.48, 4.28,
+    7.59, 4.83, 7.25, 7.38, 7.72, 7.08, 7.41, 6.70, 7.41, 7.41, 3.48, 3.64, 7.86, 7.86, 7.86, 6.17,
+    11.64, 8.36, 7.73, 8.66, 8.52, 7.09, 6.92, 8.81, 8.78, 3.13, 6.75, 8.09, 6.64, 10.80, 8.92, 9.05,
+    7.55, 9.08, 7.63, 7.59, 7.69, 8.73, 8.36, 11.88, 8.27, 8.20, 7.53, 4.28, 4.28, 4.28, 5.56, 5.41,
+    3.89, 6.66, 7.27, 6.77, 7.27, 6.89, 4.41, 7.28, 7.06, 2.88, 2.88, 6.56, 2.88, 10.50, 7.06, 7.09,
+    7.27, 7.27, 4.48, 6.31, 3.92, 7.06, 6.75, 9.80, 6.53, 6.75, 6.56, 5.14, 4.00, 5.14, 7.86,
+];
+const INTER_600: [f32; 95] = [
+    2.88, 3.70, 6.13, 7.58, 7.66, 11.91, 7.80, 3.75, 4.33, 4.33, 6.33, 7.92, 3.67, 5.44, 3.67, 4.39,
+    7.77, 4.92, 7.33, 7.48, 7.84, 7.20, 7.53, 6.77, 7.53, 7.53, 3.67, 3.80, 7.92, 7.92, 7.92, 6.38,
+    11.84, 8.58, 7.77, 8.69, 8.52, 7.11, 6.91, 8.84, 8.80, 3.17, 6.81, 8.28, 6.64, 10.92, 8.95, 9.06,
+    7.59, 9.13, 7.67, 7.66, 7.77, 8.69, 8.58, 12.09, 8.48, 8.41, 7.67, 4.33, 4.39, 4.33, 5.63, 5.48,
+    4.06, 6.73, 7.34, 6.84, 7.34, 6.94, 4.52, 7.36, 7.19, 2.98, 2.98, 6.69, 2.98, 10.66, 7.19, 7.16,
+    7.34, 7.34, 4.61, 6.44, 4.08, 7.19, 6.89, 9.92, 6.67, 6.91, 6.64, 5.31, 4.16, 5.31, 7.92,
+];
+
 fn inter_width(s: &str, weight: u32) -> f32 {
-    let mut w = 0.0f32;
-    for c in s.chars() {
-        w += match c {
-            '0'..='9' => 6.0,
-            ' ' => 3.0,
-            'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' => 3.2,
-            'f' | 't' | 'r' | '(' | ')' | '[' | ']' | '-' => 4.0,
-            'm' | 'w' | 'M' | 'W' => 9.5,
-            'A'..='Z' => 7.6,
-            _ => 6.3,
-        };
-    }
-    w * match weight {
-        600 => 1.04,
-        500 => 1.02,
-        _ => 1.0,
-    }
+    let table = match weight {
+        600.. => &INTER_600,
+        500.. => &INTER_500,
+        _ => &INTER_400,
+    };
+    s.chars()
+        .map(|c| {
+            let i = c as u32;
+            if (32..127).contains(&i) {
+                table[(i - 32) as usize]
+            } else {
+                7.0
+            }
+        })
+        .sum()
 }
 
 fn hide_overlapping(ticks: &mut [XTick]) {
