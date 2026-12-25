@@ -12,6 +12,7 @@ use kumo_rune::{
     DatePickerState, DateValue, Link, PageState, SelectState, SuggestState, TagInputState, Text, Theme, Toast,
     ToastVariant, Ui, toasts, type_,
 };
+use rune::time::{UNIX_EPOCH, system_now};
 use rune::{App, AppSpec, Cursor, Cx, El, GridTrack, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text};
 
 pub struct State {
@@ -61,8 +62,9 @@ pub struct State {
     tab: usize,
     pager: PageState,
     slider: (f32, f32),
+    today: DateValue,
     date: DatePickerState,
-    palette: SuggestState,
+    palette: pages::command_palette::Basic,
     popover_open: bool,
     window: Cell<(f32, f32)>,
 }
@@ -73,6 +75,7 @@ fn init() -> State {
     let demo = std::env::var("GALLERY_DEMO").ok().and_then(|d| d.parse().ok());
     #[cfg(target_arch = "wasm32")]
     let (page, demo) = rune::web::current_url().map_or((page, demo), |url| route(&url));
+    let today = today();
     State {
         address: page.clone(),
         page,
@@ -111,11 +114,19 @@ fn init() -> State {
         tab: 0,
         pager: PageState::new(1),
         slider: (25.0, 75.0),
-        date: DatePickerState::with_focus(None, DateValue::new(2026, 12, 25).unwrap()),
-        palette: SuggestState::default(),
+        today,
+        date: DatePickerState::with_focus(None, today),
+        palette: Default::default(),
         popover_open: false,
         window: Cell::new((0.0, 0.0)),
     }
+}
+
+/// The day it is in UTC.
+fn today() -> DateValue {
+    let epoch = DateValue::new(1970, 1, 1).unwrap();
+    let days = system_now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() / 86_400);
+    epoch.add_days(days as i32).unwrap_or(epoch)
 }
 
 /// The page and the demo an address names: `#switch` is a page, `#switch/0` its first demo alone.
@@ -275,7 +286,7 @@ fn open_layer_dialog(s: &mut State) {
 }
 
 fn open_command_palette(s: &mut State) {
-    s.palette.open();
+    s.palette.palette.open();
 }
 
 fn open_toast(s: &mut State) {

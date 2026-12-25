@@ -1,11 +1,11 @@
 use kumo_rune::{
     Autocomplete, Badge, BadgeVariant, Banner, BannerVariant, Button, ButtonGroup, Checkbox, ClipboardText,
-    CloudflareLogo, Code, Collapsible, Column, Combobox, CommandPalette, DatePicker, DateValue, Dialog, Dropdown,
-    DropdownItem, Flow, Grid, GridVariant, Input, InputArea, Label, LayerCard, LayerDialog, Link, LinkVariant, Loader,
-    Meter, Pagination, Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider, StatusDot, Switch,
-    Table, TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say, surface, type_,
+    CloudflareLogo, Code, Collapsible, Column, Combobox, DatePicker, Dialog, Dropdown, DropdownItem, Flow, Grid,
+    GridVariant, Input, InputArea, Label, LayerCard, LayerDialog, Link, LinkVariant, Loader, Meter, Pagination,
+    Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider, StatusDot, Switch, Table, TableOfContents,
+    Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say, surface, type_,
 };
-use rune::{El, TextStyle, col, el, row, text};
+use rune::{El, TextStyle, Tx, col, el, row, text};
 
 use crate::{State, pages};
 
@@ -55,6 +55,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     Input::new(&s.invalid)
                         .label("Invalid text")
                         .invalid(true)
+                        .read_only(true)
                         .on_edit(|s: &mut State| &mut s.invalid)
                         .build(k),
                 ),
@@ -298,11 +299,11 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "DatePicker",
-            col().padding(16.0).fill(k.base).scale(0.85).child(
-                DatePicker::new("date-picker", &s.date, |s: &mut State| &mut s.date)
-                    .today(DateValue::new(2026, 12, 25).unwrap())
-                    .build(k),
-            ),
+            col()
+                .padding(16.0)
+                .fill(k.base)
+                .scale(0.85)
+                .child(DatePicker::new("date-picker", &s.date, |s: &mut State| &mut s.date).today(s.today).build(k)),
         ),
         (
             "Breadcrumbs",
@@ -315,19 +316,17 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             ]),
         ),
         ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k, layer)),
-        ("CommandPalette", {
-            CommandPalette::new("commands", &s.palette, |s: &mut State| &mut s.palette)
-                .group("Commands")
-                .item(Some((&icons::FOLDER).into()), "Create New Project", |s: &mut State| s.palette.close())
-                .item(Some((&icons::GEAR).into()), "Open Settings", |s: &mut State| s.palette.close())
-                .item(Some((&icons::MAGNIFYING_GLASS).into()), "Search Files", |s: &mut State| s.palette.close())
-                .group("Pages")
-                .item(Some((&icons::HOUSE).into()), "Home", |s: &mut State| s.palette.close())
-                .item(Some((&icons::CHART_LINE).into()), "Dashboard", |s: &mut State| s.palette.close())
-                .item(Some((&icons::USERS).into()), "Users", |s: &mut State| s.palette.close())
-                .build(k, layer);
-            Button::new("Open Command Palette").on_press(|s: &mut State| s.palette.open()).build(k)
-        }),
+        (
+            "CommandPalette",
+            pages::command_palette::basic_demo(
+                "commands",
+                &s.palette,
+                |s| &mut s.palette,
+                |s| &mut s.palette.palette,
+                k,
+                layer,
+            ),
+        ),
     ]
 }
 
@@ -345,9 +344,9 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Link",
             col().gap(8.0).children([
-                Link::new("Default link", "#").font(type_::SM).build(k),
-                Link::new("Current color link", "#").font(type_::SM).variant(LinkVariant::Current).build(k),
-                Link::new("Plain link", "#").font(type_::SM).variant(LinkVariant::Plain).build(k),
+                Link::action("Default link", to_top).font(type_::SM).build(k),
+                Link::action("Current color link", to_top).font(type_::SM).variant(LinkVariant::Current).build(k),
+                Link::action("Plain link", to_top).font(type_::SM).variant(LinkVariant::Plain).build(k),
             ]),
         ),
         (
@@ -453,3 +452,8 @@ fn table(k: &'static Theme) -> Cells {
 }
 
 fn idle(_: &mut State) {}
+
+/// What a link to `#` does: Kumo's site jumps to the top.
+fn to_top(_: &mut State, tx: &mut Tx) {
+    tx.scroll_to_instant("gallery-scroll-home", 0.0, 0.0);
+}
