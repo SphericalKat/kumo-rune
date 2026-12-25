@@ -40,8 +40,9 @@ pub use clipboard::{ClipboardText, InlineCopyText};
 pub use date::DatePicker;
 pub use dialog::{Dialog, DialogSize, LayerDialog};
 pub use display::{
-    Badge, BadgeVariant, Banner, BannerVariant, Breadcrumbs, CloudflareLogo, Code, Column, Empty, Grid, GridVariant,
-    LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text, Token, kbd, surface,
+    Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, CloudflareLogo, Code,
+    Column, Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text,
+    Token, kbd, surface,
 };
 pub use field::{Field, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
