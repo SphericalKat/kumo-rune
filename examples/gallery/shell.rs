@@ -2,11 +2,10 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use kumo_rune::{
-    Button, Dropdown, DropdownItem, Sidebar, SidebarCollapsible, SidebarConfig, SidebarContext, Text, Theme, icons,
-    say, type_,
+use kumo_rune::{Button, Dropdown, DropdownItem, Text, Theme, icons, say, type_};
+use rune::{
+    Anim, Color, Cursor, Curve, Easing, El, GridTrack, Icon, ScrollSpec, TextStyle, TxHandler, col, el, icon, row,
 };
-use rune::{Anim, Color, Cursor, Curve, Easing, El, GridTrack, Icon, ScrollSpec, TextStyle, col, el, icon, row};
 
 use crate::State;
 use crate::cells;
@@ -24,32 +23,18 @@ pub const XXL: f32 = 1536.0;
 pub const GROUPS: usize = 3;
 
 const EASE: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
+const EASE_OUT: Easing = Easing::cubic(0.0, 0.0, 0.2, 1.0);
+/// CSS `transition-colors` in Kumo.
+const COLORS: Anim = Curve::tween_proportional(0.1, EASE);
+const SLIDE: f32 = 0.3;
+/// A link's height and margin. A browser cuts both to 64ths of a pixel.
+const LINK: f32 = 34.5625;
+const LINK_MARGIN: f32 = 0.796875;
+const PANEL: f32 = 256.0;
+const DRAWER: f32 = 288.0;
 
-static KUMO_MENU: Icon = Icon::svg(
-    "kumo_menu",
-    r##"<svg viewBox="0 0 108 107" fill="none" xmlns="http://www.w3.org/2000/svg">
-<defs><clipPath id="contentClip"><rect x="0" y="25" width="108" height="82"/></clipPath></defs>
-<path d="M48.8398 2.75977H57.5998V52.9198H48.8398V2.75977Z" fill="currentColor"/>
-<g clip-path="url(#contentClip)">
-<path d="M13.7998 57.96H93.2398V65.04H13.7998V57.96Z" fill="currentColor"/>
-<path d="M0 73.5601H107.28V80.7601H0V73.5601Z" fill="currentColor"/>
-<path d="M33.0002 75.2402L43.5602 77.1602C41.0802 81.0802 38.3202 85.1202 35.2802 89.2802C32.3202 93.3602 29.5202 96.8802 26.8802 99.8402L19.2002 97.5602C20.8802 95.5602 22.5602 93.2402 24.2402 90.6002C26.0002 87.9602 27.6402 85.3202 29.1602 82.6802C30.6802 79.9602 31.9602 77.4802 33.0002 75.2402Z" fill="currentColor"/>
-<path d="M6.6001 94.92C13.3201 94.76 21.2001 94.6 30.2401 94.44C39.3601 94.28 49.0401 94.08 59.2801 93.84C69.6001 93.52 79.8801 93.24 90.1201 93L89.7601 100.2C79.8401 100.52 69.8401 100.88 59.7601 101.28C49.6801 101.68 40.1601 102 31.2001 102.24C22.2401 102.48 14.3201 102.72 7.4401 102.96L6.6001 94.92Z" fill="currentColor"/>
-<path d="M9.35986 0H97.7999V7.2H9.35986V0Z" fill="currentColor"/>
-<path d="M17.1602 30.2402H42.6002V36.4802H17.1602V30.2402Z" fill="currentColor"/>
-<path d="M14.6401 44.04H42.4801V50.28H14.6401V44.04Z" fill="currentColor"/>
-<path d="M63.96 44.04H93V50.28H63.96V44.04Z" fill="currentColor"/>
-<path d="M63.96 30.2402H89.76V36.4802H63.96V30.2402Z" fill="currentColor"/>
-<path d="M2.75977 15.8398H104.64V41.7598H96.2398V22.9198H10.9198V41.7598H2.75977V15.8398Z" fill="currentColor"/>
-<path d="M104.64 15.8398H2.75977V22.9198H10.9198H96.2398H104.64V15.8398Z" fill="currentColor"/>
-<path d="M66.3599 84.6001L73.9199 80.6401C77.1999 82.6401 80.5999 84.9201 84.1199 87.4801C87.7199 90.0401 91.0799 92.6402 94.1999 95.2802C97.3199 97.8402 99.8799 100.2 101.88 102.36L93.8399 106.68C91.9999 104.52 89.5599 102.12 86.5199 99.4801C83.4799 96.9201 80.1999 94.3201 76.6799 91.6801C73.1599 89.0401 69.7199 86.6801 66.3599 84.6001Z" fill="currentColor"/>
-</g>
-<rect x="9.64014" y="0.120117" width="88" height="7" fill="currentColor"/>
-<rect x="2.64014" y="16.1201" width="102" height="9" fill="currentColor"/>
-<rect x="13.6401" y="58.1201" width="79" height="6" fill="currentColor"/>
-<rect x="0.640137" y="74.1201" width="106" height="6" fill="currentColor"/>
-</svg>"##,
-);
+/// A picture for the button under the menu icon, which draws itself.
+static NO_ICON: Icon = Icon::svg("kumo_no_icon", r#"<svg viewBox="0 0 20 20"></svg>"#);
 
 fn weight(style: TextStyle, weight: f32) -> TextStyle {
     TextStyle { weight, ..style }
@@ -57,11 +42,6 @@ fn weight(style: TextStyle, weight: f32) -> TextStyle {
 
 fn title_style() -> TextStyle {
     TextStyle { size: 36.0, weight: 600.0, ..type_::BASE }.lh(40.0)
-}
-
-/// The sidebar width at a window width. The phone drawer is wider than the desktop panel.
-pub fn sidebar_width(window_width: f32) -> f32 {
-    if window_width > 0.0 && window_width < LG { 288.0 } else { 256.0 }
 }
 
 /// The groups of [`pages::PAGES`], each with the pages in it.
@@ -77,17 +57,8 @@ pub fn groups() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
     out
 }
 
-/// The index of the group that holds a page.
-pub fn group_of(slug: &str) -> Option<usize> {
-    groups().iter().position(|(_, items)| items.iter().any(|(page, _)| *page == slug))
-}
-
 fn title_of(slug: &str) -> &'static str {
     pages::PAGES.iter().find(|(_, page, _)| *page == slug).map(|(_, _, title)| *title).unwrap_or("")
-}
-
-fn active_id(s: &State) -> String {
-    s.page.clone().unwrap_or_else(|| "home".to_owned())
 }
 
 fn glyph_caret(open: bool, k: &Theme) -> El {
@@ -97,7 +68,7 @@ fn glyph_caret(open: bool, k: &Theme) -> El {
         .shrink_by(0.0)
         .animated_changes()
         .rotate(if open { 0.0 } else { -FRAC_PI_2 })
-        .rotate_motion(Curve::tween(0.2, EASE))
+        .rotate_motion(Curve::tween_proportional(0.2, EASE))
 }
 
 fn theme_toggle(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -126,18 +97,45 @@ fn theme_toggle(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
 
 fn sticky_title(s: &State, k: &Theme, desktop: bool) -> El {
     let title = s.page.as_deref().map(title_of).unwrap_or("");
-    let show = s.scrolled && (!desktop || s.sidebar.open());
+    let show = s.scrolled && (!desktop || s.panel);
     row()
         .key("sticky-title")
         .items_center()
         .opacity(if show { 1.0 } else { 0.0 })
         .animated_changes()
-        .opacity_motion(Curve::tween(0.2, EASE))
+        .opacity_motion(Curve::tween_proportional(0.2, EASE))
         .child(say(title, weight(type_::BASE, 500.0), k.text_default))
 }
 
-fn github_text(k: &Theme) -> El {
-    say(concat!("kumo-rune v", env!("CARGO_PKG_VERSION")), type_::MONO, k.text_subtle)
+/// The package name and its version. It opens the repository.
+fn repository(k: &Theme) -> El {
+    row()
+        .items_center()
+        .cursor(Cursor::Pointer)
+        .hover_group_pointer()
+        .href(env!("CARGO_PKG_REPOSITORY"))
+        .child(say("kumo-rune", type_::MONO, k.text_subtle).group_color(k.text_default).group_motion(COLORS, COLORS))
+        .child(
+            row().ml(11.8).px(6.0).py(2.0).radius(4.0).fill(k.control).child(
+                say(
+                    concat!("v", env!("CARGO_PKG_VERSION")),
+                    TextStyle { size: 12.0, ..type_::MONO }.lh(16.0),
+                    k.text_subtle,
+                )
+                .group_color(k.text_default)
+                .group_motion(COLORS, COLORS),
+            ),
+        )
+}
+
+/// A ghost button that holds the animated menu icon.
+fn menu_button(s: &State, label: &str, press: TxHandler, k: &Theme) -> El {
+    Button::icon_only(&NO_ICON, label)
+        .ghost()
+        .icon_size(20.0)
+        .on_press(press)
+        .build(k)
+        .child(s.menu_icon.build(k.text_default).absolute(8.0, 8.1))
 }
 
 fn docs_bar(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -162,9 +160,9 @@ fn docs_bar(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
             .border_sides([0.0, 1.0, 0.0, 0.0], k.hairline)
             .border_layout();
         if s.page.is_some() {
-            left = left.justify_between().child(sticky_title(s, k, true)).child(github_text(k));
+            left = left.justify_between().child(sticky_title(s, k, true)).child(repository(k));
         } else {
-            left = left.justify_end().child(github_text(k));
+            left = left.justify_end().child(repository(k));
         }
         let right =
             row().w(48.0).shrink_by(0.0).h_full().items_center().justify_center().child(theme_toggle(s, k, layer));
@@ -181,7 +179,7 @@ fn docs_bar(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
                 .justify_between()
                 .px(pad)
                 .child(sticky_title(s, k, false))
-                .child(github_text(k)),
+                .child(repository(k)),
         )
     }
 }
@@ -189,15 +187,7 @@ fn docs_bar(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
 fn top_bar(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
     let w = s.window.get().0;
     let pad = if w >= MD { 24.0 } else { 12.0 };
-    let menu = Button::icon_only(&KUMO_MENU, "Open menu")
-        .ghost()
-        .icon_size(20.0)
-        .on_press(|s: &mut State| {
-            s.sidebar.set_open_mobile(true);
-            let id = active_id(s);
-            s.sidebar.scroll_item_into_view(id);
-        })
-        .build(k);
+    let menu = menu_button(s, "Open menu", TxHandler::new(|s: &mut State, _| s.drawer = true), k);
     row()
         .key("top-bar")
         .w_full()
@@ -224,18 +214,27 @@ fn nav_link(slug: &'static str, title: &'static str, indented: bool, active: boo
         .py(8.0)
         .pl(if indented { 16.0 } else { 8.0 })
         .pr(8.0)
-        .my(0.8)
+        .my(LINK_MARGIN)
+        .h(LINK)
         .radius(8.0)
         .fill(if active { k.tint } else { Color::TRANSPARENT })
         .hover_fill(k.tint)
-        .hover_group()
+        .hover_group_pointer()
+        .hover_motion(COLORS, COLORS)
         .cursor(Cursor::Pointer)
         .role("link")
         .focusable(true)
         .press_on_return()
         .focus_ring(2.0, -2.0, k.brand)
         .on_press(move |s: &mut State| crate::goto(s, Some(slug.to_owned())))
-        .child(say(title, style, ink).grow(1.0).nowrap().truncate().group_color(k.text_default))
+        .child(
+            say(title, style, ink)
+                .grow(1.0)
+                .nowrap()
+                .truncate()
+                .group_color(k.text_default)
+                .group_motion(COLORS, COLORS),
+        )
 }
 
 fn group_button(index: usize, label: &'static str, open: bool, k: &Theme) -> El {
@@ -248,6 +247,7 @@ fn group_button(index: usize, label: &'static str, open: bool, k: &Theme) -> El 
         .radius(8.0)
         .fill(Color::TRANSPARENT)
         .hover_fill(k.tint)
+        .hover_motion(COLORS, COLORS)
         .cursor(Cursor::Pointer)
         .role("button")
         .expanded(open)
@@ -260,23 +260,27 @@ fn group_button(index: usize, label: &'static str, open: bool, k: &Theme) -> El 
         .child(glyph_caret(open, k))
 }
 
-fn group_panel(index: usize, open: bool, rows: Vec<El>, _k: &Theme) -> El {
+/// The links of a group. As in Kumo, their `max-height` moves, so a short list starts to close late.
+fn group_panel(index: usize, open: bool, rows: Vec<El>) -> El {
     let curve = Curve::tween_proportional(0.3, EASE);
-    let list = col().w_full().gap(1.0).children(rows).frame_motion(Anim::INSTANT);
-    let mut panel = col()
+    let count = rows.len() as f32;
+    let height = count * (LINK + 2.0 * LINK_MARGIN) + count - 1.0;
+    let limit = if index == 0 { 2000.0 } else { 500.0 };
+    let list = col().w_full().h(height).shrink_by(0.0).gap(1.0).children(rows);
+    let panel = col()
         .key(format!("nav-group-{index}"))
         .w_full()
         .min_w(0.0)
         .mt(4.0)
+        .max_h(height)
+        .clip_y()
         .animated_changes()
-        .animated_height_auto(open, curve)
+        .animated_height(if open { limit } else { 0.0 }, curve)
+        .frame_motion(Anim::INSTANT)
         .opacity(if open { 1.0 } else { 0.0 })
         .opacity_motion(curve)
-        .child(list);
-    if !open {
-        panel = panel.inert().a11y_hidden();
-    }
-    panel
+        .child(list.frame_motion(Anim::INSTANT));
+    if open { panel } else { panel.inert().a11y_hidden() }
 }
 
 fn nav_body(s: &State, k: &Theme) -> El {
@@ -291,8 +295,7 @@ fn nav_body(s: &State, k: &Theme) -> El {
         let open = s.groups.get(index).copied().unwrap_or(true);
         let rows: Vec<El> =
             items.into_iter().map(|(slug, title)| nav_link(slug, title, true, active == Some(slug), k)).collect();
-        let section =
-            col().w_full().child(group_button(index, label, open, k)).child(group_panel(index, open, rows, k));
+        let section = col().w_full().child(group_button(index, label, open, k)).child(group_panel(index, open, rows));
         content = content.child(if index != last { section.mb(16.0) } else { section });
     }
     col()
@@ -308,35 +311,27 @@ fn nav_body(s: &State, k: &Theme) -> El {
         .child(content)
 }
 
-fn nav_header(ctx: &SidebarContext, k: &Theme) -> El {
-    if ctx.is_mobile() {
-        let close = Button::icon_only(&icons::X, "Close menu")
-            .ghost()
-            .icon_size(20.0)
-            .on_press(|s: &mut State| s.sidebar.set_open_mobile(false))
-            .build(k);
-        row()
-            .key("nav-head")
-            .w_full()
-            .h(48.0)
-            .shrink_by(0.0)
-            .items_center()
-            .justify_between()
-            .px(12.0)
-            .fill(k.canvas)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
-            .border_layout()
-            .child(say("Kumo", weight(type_::BASE, 500.0), k.text_default))
-            .child(close)
-    } else {
-        el().key("nav-head")
-            .w_full()
-            .h(48.0)
-            .shrink_by(0.0)
-            .fill(k.canvas)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
-            .border_layout()
+/// The bar above the links: the name and a close button in the drawer, empty in the panel.
+fn nav_header(desktop: bool, k: &Theme) -> El {
+    let bar = row()
+        .key("nav-head")
+        .w_full()
+        .h(48.0)
+        .shrink_by(0.0)
+        .items_center()
+        .justify_between()
+        .px(12.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
+        .border_layout();
+    if desktop {
+        return bar;
     }
+    let close = Button::icon_only(&icons::X, "Close menu")
+        .ghost()
+        .icon_size(20.0)
+        .on_press(|s: &mut State| s.drawer = false)
+        .build(k);
+    bar.child(say("Kumo", weight(type_::BASE, 500.0), k.text_default)).child(close)
 }
 
 fn brand(s: &State, k: &Theme) -> El {
@@ -346,7 +341,7 @@ fn brand(s: &State, k: &Theme) -> El {
             weight(type_::BASE, 500.0),
             k.text_default,
         ));
-    if s.page.is_some() && s.scrolled && !s.sidebar.open() {
+    if s.page.is_some() && s.scrolled && !s.panel {
         let title = s.page.as_deref().map(title_of).unwrap_or("");
         mark = mark.child(say("/", type_::BASE, k.text_subtle)).child(say(
             title,
@@ -357,15 +352,8 @@ fn brand(s: &State, k: &Theme) -> El {
     mark
 }
 
-fn rail(_s: &State, k: &Theme) -> El {
-    let toggle = Button::icon_only(&KUMO_MENU, "Toggle sidebar")
-        .ghost()
-        .icon_size(20.0)
-        .on_press(|s: &mut State| {
-            let open = s.sidebar.open();
-            s.sidebar.set_open(!open);
-        })
-        .build(k);
+fn rail(s: &State, k: &Theme) -> El {
+    let toggle = menu_button(s, "Toggle sidebar", TxHandler::new(|s: &mut State, _| s.panel = !s.panel), k);
     col()
         .w(48.0)
         .h_full()
@@ -387,32 +375,50 @@ fn rail(_s: &State, k: &Theme) -> El {
         )
 }
 
-fn frame(s: &State, k: &Theme, _layer: &mut Vec<El>, main: El) -> El {
-    let w = s.window.get().0;
-    let desktop = w >= LG;
-    let cfg = SidebarConfig::new()
-        .collapsible(SidebarCollapsible::Offcanvas)
-        .resizable(true)
-        .viewport_width(w)
-        .mobile_breakpoint(LG)
-        .animation_ms(300.0);
-    let sb = Sidebar::new("nav", &s.sidebar, |s: &mut State| &mut s.sidebar, cfg);
-    let ctx = sb.context();
-    let header = nav_header(&ctx, k);
-    let body = nav_body(s, k);
-    let chrome = Theme { base: k.canvas, line: k.hairline, recessed: Color::TRANSPARENT, ..*k };
-    let built = sb.header(header).body(body).main(main.instant_changes()).build(&chrome).animated_changes();
-    if desktop {
-        row()
-            .w_full()
-            .h_full()
-            .fill(k.canvas)
-            .child(rail(s, k))
-            .child(col().grow(1.0).shrink().min_w(0.0).h_full().child(built))
-            .child(brand(s, k))
-    } else {
-        built
+/// The links in a surface that slides in from the left: the panel beside the rail, or the drawer over the page.
+fn sliding(s: &State, k: &Theme, desktop: bool) -> El {
+    let (left, width, open, ease) =
+        if desktop { (48.0, PANEL, s.panel, EASE_OUT) } else { (0.0, DRAWER, s.drawer, EASE) };
+    let aside = col()
+        .key(if desktop { "nav-panel" } else { "nav-drawer" })
+        .role("navigation")
+        .label("Navigation")
+        .pin(Some(left), Some(0.0), None, Some(0.0))
+        .w(width)
+        .fill(k.canvas)
+        .paint_order(if desktop { 40 } else { 50 })
+        .animated_changes()
+        .frame_motion(Anim::INSTANT)
+        .offset(if open { 0.0 } else { -width }, 0.0)
+        .offset_motion(Curve::tween_proportional(SLIDE, ease));
+    // Kumo's panel loses its border as soon as it starts to close.
+    let edge = if desktop && !open { 0.0 } else { 1.0 };
+    let aside = aside
+        .border_sides([0.0, edge, 0.0, 0.0], k.hairline)
+        .border_layout()
+        .child(nav_header(desktop, k).instant_changes())
+        .child(nav_body(s, k));
+    if open { aside } else { aside.inert().a11y_hidden() }
+}
+
+fn frame(s: &State, k: &Theme, main: El) -> El {
+    let root = row().w_full().h_full().fill(k.canvas);
+    if s.window.get().0 < LG {
+        return root.child(main).child(sliding(s, k, false));
     }
+    // The page makes room on another curve than the panel slides on.
+    let room = el()
+        .key("nav-room")
+        .h_full()
+        .shrink_by(0.0)
+        .animated_changes()
+        .animated_width(if s.panel { 48.0 + PANEL } else { 48.0 }, Curve::tween_proportional(SLIDE, EASE))
+        .frame_motion(Anim::INSTANT);
+    root.child(room)
+        .child(main)
+        .child(sliding(s, k, true))
+        .child(rail(s, k).pin(Some(0.0), Some(0.0), None, Some(0.0)))
+        .child(brand(s, k))
 }
 
 fn main_column(s: &State, k: &Theme, layer: &mut Vec<El>, scroll: El) -> El {
@@ -467,11 +473,8 @@ fn page_header(title: &str, k: &Theme, w: f32) -> El {
     col().w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout().child(region)
 }
 
-fn demo_column(demos: Demos, demo_width: Option<f32>, k: &Theme) -> El {
+fn demo_column(demos: Demos, k: &Theme) -> El {
     let mut list = col().w_full().gap(32.0);
-    if let Some(width) = demo_width {
-        list = list.max_w(width);
-    }
     for (name, demo) in demos {
         let title = rune::text(name).font(TextStyle { weight: 500.0, ..type_::BASE }).color(k.text_subtle);
         let stage = el().w_full().min_h(120.0).padding(24.0).center().child(demo);
@@ -482,7 +485,7 @@ fn demo_column(demos: Demos, demo_width: Option<f32>, k: &Theme) -> El {
     list
 }
 
-fn page_body(demos: Demos, k: &Theme, w: f32, sidebar_open: bool) -> El {
+fn page_body(demos: Demos, k: &Theme, w: f32) -> El {
     let desktop = w >= LG;
     let (top, bottom, left, right) = if desktop {
         (48.0, 112.0, 48.0, 40.0)
@@ -491,17 +494,14 @@ fn page_body(demos: Demos, k: &Theme, w: f32, sidebar_open: bool) -> El {
     } else {
         (24.0, 24.0, 16.0, 16.0)
     };
-    let demo_width = if w >= XL {
-        let main_w = w - 48.0 - if sidebar_open { 256.0 } else { 0.0 };
-        let region_w = main_w - 48.0;
-        let content_w = (region_w - 1.0).min(1152.0);
-        let inner_w = content_w - left - right;
-        Some(((inner_w - 80.0) * 0.75).max(0.0))
+    let list = demo_column(demos, k);
+    // Three quarters for the demos, one for the table of contents Kumo shows there.
+    let list = if w >= XL {
+        el().w_full().grid_columns(&[GridTrack::fr(3.0), GridTrack::fr(1.0)]).gap(80.0).child(list).child(el())
     } else {
-        None
+        list
     };
-    let inner =
-        col().w_full().max_w(1152.0).pt(top).pb(bottom).pl(left).pr(right).child(demo_column(demos, demo_width, k));
+    let inner = col().w_full().max_w(1152.0).pt(top).pb(bottom).pl(left).pr(right).child(list);
     if desktop {
         row()
             .w_full()
@@ -542,12 +542,12 @@ pub fn page(s: &State, slug: &str, demos: Demos, k: &Theme, layer: &mut Vec<El>)
             }
         })
         .child(page_header(title_of(slug), k, w))
-        .child(page_body(demos, k, w, s.sidebar.open()));
+        .child(page_body(demos, k, w));
     let main = main_column(s, k, layer, scroll);
-    frame(s, k, layer, main)
+    frame(s, k, main)
 }
 
-fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>, side: f32) -> Vec<El> {
+fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
     cells::all(s, k, layer)
         .into_iter()
         .map(|(name, body)| {
@@ -563,7 +563,7 @@ fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>, side: f32) -> V
                 .on_press(move |s: &mut State| crate::goto(s, Some(slug.clone())))
                 .child(Text::new(name).bold().secondary().build(k).a11y_hidden().group_color(k.text_default));
             el().w_full()
-                .h(side)
+                .aspect_ratio(1.0)
                 .fill(k.canvas)
                 .child(title)
                 .child(el().w_full().h_full().padding(32.0).center().child(body))
@@ -583,15 +583,12 @@ fn home_scroll(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     } else {
         1
     };
-    let main_w = if desktop { w - 48.0 - if s.sidebar.open() { 256.0 } else { 0.0 } } else { w };
-    let grid_w = if desktop { main_w - 49.0 } else { w };
-    let side = (((grid_w - (columns as f32 - 1.0)) / columns as f32) * 64.0).round() / 64.0;
     let grid = el()
         .w_full()
-        .grid_columns(&vec![GridTrack::fixed(side); columns])
+        .grid_columns(&vec![GridTrack::fr(1.0); columns])
         .gap(1.0)
         .fill(k.hairline)
-        .children(home_cells(s, k, layer, side));
+        .children(home_cells(s, k, layer));
     let content: El = if desktop {
         row()
             .w_full()
@@ -616,5 +613,5 @@ fn home_scroll(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> El {
 pub fn home(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     let scroll = home_scroll(s, k, layer);
     let main = main_column(s, k, layer, scroll);
-    frame(s, k, layer, main)
+    frame(s, k, main)
 }

@@ -125,7 +125,7 @@ pub fn subdomain(
     access: impl for<'a> Fn(&'a mut crate::State) -> &'a mut TextEdit + Copy + 'static,
     k: &'static Theme,
 ) -> El {
-    let mut group = InputGroup::new(edit).label("Subdomain").suffix(".workers.dev").max_len(20).ui(ui).on_edit(access).on_change(
+    let mut group = InputGroup::new(edit).with(|e| e.max_len(20)).label("Subdomain").suffix(".workers.dev").ui(ui).on_edit(access).on_change(
         move |s: &mut crate::State, tx| {
             let empty = access(s).text.is_empty();
             s.ui.set_flag(key, !empty);
