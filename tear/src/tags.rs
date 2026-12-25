@@ -108,7 +108,7 @@ pub fn model() -> Model<State> {
         drags: &[],
         spots: &["tags-field", "Remove a", "Remove b", "Remove c", "Remove d", "Remove e", "Remove f"],
         keys: &["Tab", "BackTab", "Enter", "Backspace"],
-        texts: &["a", "b", "c", "d", "e", "f", ",", " "],
+        texts: &["bad", "a", "b", "c", "d", "e", "f", ",", " "],
         pastes: &["d, e,d", "bad, f", "a,b,c,d"],
         waits: &[],
         wheels: &[],

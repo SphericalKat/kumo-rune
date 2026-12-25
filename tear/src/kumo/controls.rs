@@ -12,7 +12,9 @@ pub const MOVES: &[Move] = &[
     }),
     // switch.tsx:334. The themed switch changes both ends of the colour with the theme, so its
     // track is timed instead; it sits in a keyed parent "themed" of the buttons model.
-    timed("themed/track", What::Fill, 150.0, OUT),
+    timed("track", What::Fill, 150.0, OUT),
+    timed("themed", What::Fill, 150.0, OUT),
+    timed("themed", What::Border, 150.0, OUT),
     timed("track", What::Border, 150.0, OUT),
     // sensitive-input.tsx:447, `transition-opacity`
     timed("secret/copy", What::Opacity, 100.0, DEFAULT),
@@ -45,6 +47,8 @@ pub const MOVES: &[Move] = &[
     timed("date-day-*", What::Border, 100.0, DEFAULT),
     timed("date-day-*/#0", What::Opacity, 100.0, DEFAULT),
     timed("date-day-*/#1", What::TextColor, 100.0, DEFAULT),
+    // the same class on the days that cannot be chosen, which have no key in ours
+    timed("date-tab-*/#0/*/*/#0/#1", What::TextColor, 100.0, DEFAULT),
     // kumo-binding.css:391 and :434 to :510, `rdp-slide_*` and `rdp-fade_*`
     timed("date-tab-*", What::X, 200.0, CSS_OUT),
     timed("date-cap-*", What::Opacity, 200.0, CSS_OUT),

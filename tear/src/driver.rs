@@ -334,8 +334,26 @@ impl<S: 'static> Model<S> {
         for _ in 0..4 {
             fresh.frame(1.0);
         }
+        let texts = |elements: &[ElementInfo]| -> Vec<String> {
+            let shown = |e: &&ElementInfo| !e.exiting && e.opacity > 0.01;
+            elements.iter().filter(shown).filter_map(|e| e.text.as_deref().map(str::to_owned)).collect()
+        };
+        let mut drawn = texts(&app.rt.elements());
+        let missing: Vec<String> = texts(&fresh.elements())
+            .into_iter()
+            .filter(|text| match drawn.iter().position(|t| t == text) {
+                Some(at) => {
+                    drawn.swap_remove(at);
+                    false
+                }
+                None => true,
+            })
+            .collect();
         let frame = Frame::new(fresh.clock(), fresh.elements());
         app.rt.state = std::mem::replace(&mut fresh.state, (self.init)());
+        rule("the-screen-shows-the-state", missing.is_empty(), || {
+            format!("{missing:?} is missing. The same state shows it in a fresh window")
+        })?;
         app.watch.last().map_or(Ok(()), |now| same_as_fresh(now, &frame))
     }
 }
