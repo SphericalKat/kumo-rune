@@ -1,13 +1,13 @@
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Cursor, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler, Key, KeyEvent,
+    Anim, BoolHandler, Color, Cursor, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler, Key, KeyEvent,
     KeyHandler, LayoutHandler, PointerHandler, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx, TxHandler,
     col, el, row,
 };
 use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
 
-use crate::base::{SHADOW_LG, Size, browser_outline, glyph, ringed, say, selection_color, still};
+use crate::base::{SHADOW_LG, Size, browser_outline, glyph, ringed, row_fill, say, selection_color, still};
 use crate::input::{bare, field_box, metrics};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -368,18 +368,19 @@ impl PopupWire {
             say(item.label.clone(), style, ink).a11y_hidden()
         }
         .h(style.line_px());
-        let mut e = el()
-            .grid_columns(&[GridTrack::fr(1.0), GridTrack::fixed(16.0)])
-            .gap(8.0)
-            .mx(6.0)
-            .px(8.0)
-            .py(6.0)
-            .radius(4.0)
-            .unselectable()
-            .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer });
-        if highlighted && !disabled {
-            e = e.fill(k.tint);
-        }
+        let mut e = row_fill(
+            el().grid_columns(&[GridTrack::fr(1.0), GridTrack::fixed(16.0)])
+                .gap(8.0)
+                .mx(6.0)
+                .px(8.0)
+                .py(6.0)
+                .radius(4.0)
+                .unselectable()
+                .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer }),
+            highlighted && !disabled,
+            k.tint,
+            Anim::INSTANT,
+        );
         e = e.child(content);
         if selected {
             e = e.child(row().h(21.0).items_center().child(glyph(&icons::CHECK, 14.0, ink)));

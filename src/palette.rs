@@ -6,7 +6,7 @@ use rune::{
 };
 use rune_headless::Lens;
 
-use crate::base::{EASE, FAST, On, POPUP, SHADOW_XS, fade, glyph, on, ringed, say, still};
+use crate::base::{EASE, FAST, On, POPUP, SHADOW_XS, fade, glyph, on, ringed, row_fill, say, still};
 use crate::input::bare;
 use crate::loader::Loader;
 use crate::suggest::SuggestState;
@@ -272,17 +272,6 @@ fn item_motion() -> Anim {
     Curve::tween_proportional(FAST, EASE)
 }
 
-fn highlight_overlay(highlighted: bool, k: &Theme) -> El {
-    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(8.0)
-        .fill(k.fill)
-        .animated_changes()
-        .opacity(if highlighted { 1.0 } else { 0.0 })
-        .opacity_motion(item_motion())
-        .inert()
-        .a11y_hidden()
-}
-
 struct RowContext {
     key: String,
     state: Lens<SuggestState>,
@@ -349,26 +338,29 @@ fn simple_row(icon: Option<&IconSource>, label: &str, disabled: bool, highlighte
 }
 
 fn item_row(content: El, disabled: bool, highlighted: bool, k: &Theme) -> El {
-    let row = row()
-        .w_full()
-        .items_center()
-        .gap(12.0)
-        .px(8.0)
-        .py(6.0)
-        .radius(8.0)
-        .cursor(if disabled { Cursor::Default } else { Cursor::Pointer })
-        .child(highlight_overlay(highlighted && !disabled, k))
-        .child(content);
+    let row = row_fill(
+        row().w_full().items_center().gap(12.0).px(8.0).py(6.0).radius(8.0).cursor(if disabled {
+            Cursor::Default
+        } else {
+            Cursor::Pointer
+        }),
+        highlighted && !disabled,
+        k.fill,
+        item_motion(),
+    )
+    .child(content);
     if disabled { row.layer_opacity(0.5) } else { row }
 }
 
 fn result_row(item: &ResultItem, highlighted: bool, k: &Theme) -> El {
     let shown_highlight = highlighted && !item.non_interactive;
     let cursor = if item.non_interactive { Cursor::Default } else { Cursor::Pointer };
-    let mut content = row().w_full().items_center().gap(12.0).px(8.0).py(6.0).radius(8.0).cursor(cursor);
-    if !item.non_interactive {
-        content = content.child(highlight_overlay(shown_highlight, k));
-    }
+    let mut content = row_fill(
+        row().w_full().items_center().gap(12.0).px(8.0).py(6.0).radius(8.0).cursor(cursor),
+        shown_highlight,
+        k.fill,
+        item_motion(),
+    );
     if let Some(icon) = &item.icon {
         content = content.child(row().items_center().child(glyph(icon.clone(), 16.0, k.text_subtle)));
     }
