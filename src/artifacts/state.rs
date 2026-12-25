@@ -181,6 +181,8 @@ pub struct ArtifactsState {
     pub file_menu_open: bool,
     /// The last navigation asked the next view to take focus.
     pub arrival: bool,
+    /// The single invisible keyboard stop that holds the focus place after a control left.
+    pub focus_stop: Option<String>,
     /// The last navigation came from the keyboard, so the arrival focus shows its ring.
     pub arrival_ring: bool,
     /// The file key whose code view shows every line.
@@ -247,6 +249,7 @@ impl Default for ArtifactsState {
             diff: DiffViewState::new(),
             file_menu_open: false,
             arrival: false,
+            focus_stop: None,
             arrival_ring: false,
             show_all_lines: None,
             finder_limit_query: String::new(),

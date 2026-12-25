@@ -11,6 +11,7 @@ use rune_headless as headless;
 
 use super::diff_view::{ArtifactsDiffBrowser, ArtifactsDiffToolbar, DiffViewState, initially_expanded};
 use super::labels::Labels;
+use super::repo_browser::lens_of;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsListFooter, ArtifactsSkeleton,
     ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, ResourceStateOptions,
@@ -313,6 +314,10 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
                 .retry_icon(&icons::ARROWS_CLOCKWISE)
                 .labels(labels)
                 .anchor(format!("{list_key}-load-anchor"))
+                .hold(
+                    lens_of(&self.access),
+                    self.state.focus_stop.as_deref() == Some(format!("{list_key}-load-anchor").as_str()),
+                )
                 .on_retry(refresh);
             if let Some(load_more) = self.load_more.clone() {
                 footer = footer.on_load_more(load_more);

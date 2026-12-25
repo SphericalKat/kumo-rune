@@ -11,6 +11,7 @@ use rune::{
 };
 use rune_headless as headless;
 
+use super::actions::StateLens;
 use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
@@ -22,6 +23,7 @@ use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
 use crate::type_::{BASE, LG, SM, XS, weight};
 use crate::{Button, ButtonVariant, Loader, Theme, Ui, icons};
+use rune::BoolHandler;
 
 /// The root key of the Artifacts block, used to keep scrolling inside the block.
 pub const ARTIFACTS_ROOT_KEY: &str = "artifacts-root";
@@ -113,20 +115,68 @@ pub fn row_last_classes(e: El, k: &Theme) -> El {
     row_frame(e, k, false)
 }
 
-/// An invisible keyboard stop at a control's place that survives the control going away.
-///
-/// Focus it with `Tx::focus(key, false)` before the control disappears: no ring shows, and Tab
-/// goes on from this place. It is outside the Tab order.
+/// Temporary plain stop used by the diff view until it passes its state lens.
 pub fn focus_anchor(key: impl Into<String>) -> El {
     el().key(key.into())
         .absolute(0.0, 0.0)
-        .offset(10000.0, 10000.0)
         .size(1.0, 1.0)
         .fill(Color::TRANSPARENT)
         .focusable(true)
         .tab_index(-1)
         .no_focus_ring()
+        .hover_passes_below()
+        .wheel_passes_below()
         .a11y_hidden()
+}
+
+/// Remembers `stop` as the one stop that holds a place, only if `control` had the focus.
+///
+/// Call it in the handler that makes the control leave. The stop takes the focus once the
+/// handler's change is on screen, draws no ring and stays at the control's place in the tree.
+pub fn hold_stop(
+    tx: &mut Tx,
+    state: &mut super::state::ArtifactsState,
+    control: &str,
+    stop: impl Into<String>,
+) -> bool {
+    if !tx.focus_within(control) {
+        return false;
+    }
+    let stop = stop.into();
+    tx.focus(stop.clone(), false);
+    state.focus_stop = Some(stop);
+    true
+}
+
+/// The invisible stop that holds `key` in the Tab order while the held key is `held`.
+///
+/// Place it directly after the control it stands for. It leaves the tree as soon as the focus
+/// moves on, and clears only its own held key.
+pub fn focus_stop(lens: &StateLens, key: &str, held: bool) -> El {
+    if !held {
+        return el();
+    }
+    let (lens, own) = (lens.clone(), key.to_owned());
+    el().key(key)
+        .pin(Some(0.0), Some(0.0), None, None)
+        .size(1.0, 1.0)
+        .fill(Color::TRANSPARENT)
+        .role("none")
+        .focusable(true)
+        .tab_index(-1)
+        .no_focus_ring()
+        .hover_passes_below()
+        .wheel_passes_below()
+        .a11y_hidden()
+        .chain_on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _tx| {
+            if on {
+                return;
+            }
+            let state = lens(s.reborrow());
+            if state.focus_stop.as_deref() == Some(own.as_str()) {
+                state.focus_stop = None;
+            }
+        }))
 }
 
 /// Drops the bottom divider of a built row when it is the last of its list.
@@ -986,6 +1036,8 @@ pub struct ArtifactsListFooter<'a, T> {
     retry: Option<TxHandler>,
     load_more: Option<TxHandler>,
     anchor: Option<String>,
+    hold: Option<StateLens>,
+    held: bool,
     labels: Option<&'a Labels>,
 }
 
@@ -1001,6 +1053,8 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
             retry: None,
             load_more: None,
             anchor: None,
+            hold: None,
+            held: false,
             labels: None,
         }
     }
@@ -1047,13 +1101,23 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         self
     }
 
+    /// The state lens of the block and whether its stop key is held now.
+    pub fn hold(mut self, lens: StateLens, held: bool) -> Self {
+        self.hold = Some(lens);
+        self.held = held;
+        self
+    }
+
     /// Builds the footer, or `None` when the list has no more pages.
     pub fn build(self, k: &Theme) -> Option<El> {
         let list = self.list?;
         let page = list.data.as_ref()?;
         let anchor = self.anchor.clone();
         if !page.has_more {
-            return anchor.map(|key| col().w_full().child(focus_anchor(key)));
+            return anchor.map(|key| match (&self.hold, self.held) {
+                (Some(lens), true) => col().w_full().key(format!("{key}-place")).child(focus_stop(lens, &key, true)),
+                _ => col().w_full().key(format!("{key}-place")).child(el()),
+            });
         }
         let labels = labels_or(self.labels);
         let failed_more = list.failed == Some(LoadFailure::More) && list.error.is_some();
@@ -1082,21 +1146,30 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         }
         let handler = if failed_more { self.retry } else { self.load_more };
         if let Some(handler) = handler {
-            button = match &self.anchor {
-                Some(anchor) => {
-                    let anchor = anchor.clone();
+            button = match (&self.anchor, &self.hold) {
+                (Some(anchor), Some(lens)) => {
+                    let (anchor, lens) = (anchor.clone(), lens.clone());
                     button.on_press(TxHandler::from_erased(move |mut s, tx| {
-                        tx.focus(anchor.clone(), false);
+                        let control = format!("{anchor}-control");
+                        let state = lens(s.reborrow());
+                        hold_stop(tx, state, &control, anchor.clone());
                         handler.call(s.reborrow(), tx);
                     }))
                 }
-                None => button.on_press(handler),
+                _ => button.on_press(handler),
             };
         }
-        let row = footer.child(button.build(k));
-        Some(match self.anchor {
-            Some(key) => col().w_full().child(focus_anchor(key)).child(row),
-            None => row,
+        let mut built = button.build(k);
+        if let Some(anchor) = &self.anchor {
+            built = built.key(format!("{anchor}-control"));
+        }
+        let row = footer.child(built);
+        Some(match (&self.anchor, &self.hold) {
+            (Some(key), Some(lens)) => {
+                col().w_full().key(format!("{key}-place")).child(row).child(focus_stop(lens, key, self.held))
+            }
+            (Some(key), None) => col().w_full().key(format!("{key}-place")).child(row).child(focus_anchor(key)),
+            _ => row,
         })
     }
 }
