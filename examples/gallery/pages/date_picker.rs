@@ -211,15 +211,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .on_select(|s: &mut crate::State, d| state(s).pop_single.set_selected(d))
                 .build(k),
         )
-        .on_close(|s: &mut crate::State| state(s).pop_single_open = false)
+        .on_open_change(|s: &mut crate::State, open| state(s).pop_single_open = open)
         .build(
             Button::new(single_label)
                 .variant(ButtonVariant::Outline)
                 .icon(&icons::CALENDAR_DOTS)
-                .on_press(|s: &mut crate::State| {
-                    let page = state(s);
-                    page.pop_single_open = !page.pop_single_open;
-                })
                 .build(k),
             k,
             layer,
@@ -238,15 +234,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .on_select_range(|s: &mut crate::State, r| state(s).pop_range.set_selected_range(r))
                 .build(k),
         )
-        .on_close(|s: &mut crate::State| state(s).pop_range_open = false)
+        .on_open_change(|s: &mut crate::State, open| state(s).pop_range_open = open)
         .build(
             Button::new(range_label)
                 .variant(ButtonVariant::Outline)
                 .icon(&icons::CALENDAR_DOTS)
-                .on_press(|s: &mut crate::State| {
-                    let page = state(s);
-                    page.pop_range_open = !page.pop_range_open;
-                })
                 .build(k),
             k,
             layer,
@@ -268,15 +260,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let presets = Popover::new(&s.ui, "dp-presets", page.presets_open)
         .pad(0.0)
         .content(presets_content)
-        .on_close(|s: &mut crate::State| state(s).presets_open = false)
+        .on_open_change(|s: &mut crate::State, open| state(s).presets_open = open)
         .build(
             Button::new(preset_label)
                 .variant(ButtonVariant::Outline)
                 .icon(&icons::CALENDAR_DOTS)
-                .on_press(|s: &mut crate::State| {
-                    let page = state(s);
-                    page.presets_open = !page.presets_open;
-                })
                 .build(k),
             k,
             layer,

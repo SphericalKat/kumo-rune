@@ -101,15 +101,12 @@ fn rich_text(content: &str, mono_ranges: &[(usize, usize)], cut: usize, k: &Them
         .font(type_::MD)
         .color(k.text_subtle)
         .wrap()
-        .wrap_greedy()
-        .offset(0.0, 0.5);
+        .wrap_greedy();
     let rest = rich(tail.to_owned(), spans(lead, tail.len()))
         .font(type_::MD)
         .color(k.text_subtle)
         .wrap()
-        .wrap_greedy()
-        .mt(1.0)
-        .offset(0.0, 0.5);
+        .wrap_greedy();
     col().w_full().child(first).child(rest)
 }
 

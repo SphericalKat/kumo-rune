@@ -53,14 +53,15 @@ pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     if let Some(next) = state(s).due.iter().map(|d| d.at).min_by(f64::total_cmp) {
         tx.wake_at(next);
     }
-    changed
+    changed | super::delete_resource::poll(s, clock, tx)
 }
 
 fn click<F>(label: &str, k: &'static Theme, f: F) -> El
 where
     F: Fn(&mut crate::State, &mut Tx) + 'static,
 {
-    Button::new(label).on_press(f).build(k)
+    let key = format!("toast-button-{}", label.to_lowercase().replace(' ', "-"));
+    Button::new(label).key(key).on_press(f).build(k)
 }
 
 fn simple(label: &str, toast: Toast, k: &'static Theme) -> El {
@@ -85,6 +86,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         k,
     );
     let success = Button::new("Deploy Worker")
+        .key("toast-button-deploy-worker")
         .primary()
         .on_press(|s: &mut crate::State, tx: &mut Tx| {
             s.ui.toast(

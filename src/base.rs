@@ -108,6 +108,12 @@ pub(crate) fn whole_pixels(points: f32) -> f32 {
     (points * scale).round().max(1.0) / scale
 }
 
+/// A place in the window, rounded to the pixels of the screen as Floating UI does it: halves go down and right.
+pub(crate) fn whole_place(points: f32) -> f32 {
+    let scale = SCREEN_SCALE.get();
+    (points * scale + 0.5).floor() / scale
+}
+
 /// The width a browser gives 20 characters of a field without a width: `(input, textarea)`.
 ///
 /// It rounds the average width of a character to the pixels of the screen, so the width depends on the screen.
@@ -344,6 +350,15 @@ pub(crate) fn pressable_text(text: El, k: &Theme) -> El {
 /// What Chrome lays over a page's selected text: one see-through colour, whatever is behind the text.
 pub(crate) fn page_highlight(dark: bool) -> Color {
     if dark { Color::srgb(0x3e638b).alpha(0.8) } else { Color::srgb(0x80bcfd).alpha(0.6) }
+}
+
+/// Paints a row's highlight behind its content: `color` while `on`, clear otherwise.
+///
+/// A row with a motion moves between the two as CSS `transition-colors` does, from whatever colour it has.
+pub(crate) fn row_fill(e: El, on: bool, color: Color, motion: Anim) -> El {
+    let target = if on { color } else { Color::TRANSPARENT };
+    let e = e.fill(target);
+    if motion.is_instant() { e } else { recolor(e, Property::Fill, target, motion) }
 }
 
 /// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.
