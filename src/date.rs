@@ -1002,10 +1002,10 @@ impl DatePicker {
         let mut list = col()
             .key(format!("{}-menu-{}-{}", ctx.key, pane, kind))
             .absolute(pane_x + 2.0, 36.0)
-            .min_w(120.0)
-            .padding(4.0)
+            .min_w(144.0)
+            .padding(6.0)
             .radius(8.0)
-            .fill(k.base)
+            .fill(k.control)
             .paint_order(20);
         list = ringed(list, 1.0, k.line, SHADOW_LG);
         let view = st.view;
@@ -1070,14 +1070,15 @@ fn menu_item(
         .items_center()
         .px(8.0)
         .py(6.0)
-        .radius(4.0)
+        .radius(6.0)
         .child(say(label, BASE, if allowed { k.text_default } else { k.text_inactive }).grow(1.0));
     if allowed {
         let ctx2 = ctx.clone();
         let root = format!("{}-{}", ctx.key, back);
         item = item
             .cursor(Cursor::Pointer)
-            .hover_fill(k.tint)
+            .focus_highlight(k.tint)
+            .no_focus_ring()
             .role("menuitem")
             .focusable(true)
             .press_on_return()
