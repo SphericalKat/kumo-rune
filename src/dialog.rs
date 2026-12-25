@@ -92,7 +92,7 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// Sets the size of the Dialog.
+    /// The panel width. 384 points by default; `max_width` and the window can make it narrower.
     pub fn size(mut self, size: DialogSize) -> Self {
         self.size = size;
         self
@@ -158,7 +158,6 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// Builds the Dialog element for the theme.
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) {
         let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
         let desktop = w >= 640.0;
@@ -300,7 +299,6 @@ pub struct LayerDialogAction {
 }
 
 impl LayerDialogAction {
-    /// Creates a new LayerDialogAction.
     pub fn new(label: impl Into<String>) -> LayerDialogAction {
         LayerDialogAction {
             label: label.into(),
@@ -328,19 +326,19 @@ impl LayerDialogAction {
         self
     }
 
-    /// Sets the loading of the LayerDialogAction.
+    /// Shows a spinner and stops presses while work is pending.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
     }
 
-    /// Sets the disabled of the LayerDialogAction.
+    /// Dims the button and stops its press. The menu caret disables only when every menu item is disabled.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
-    /// Sets the callback that runs for the press event.
+    /// Runs when someone presses the action button.
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
@@ -354,7 +352,7 @@ impl LayerDialogAction {
         self
     }
 
-    /// Sets the callback that runs for the menu open event.
+    /// Runs with the menu's new open state.
     pub fn on_menu_open<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.menu_toggle = Some(crate::base::on(f));
         self
@@ -424,7 +422,8 @@ impl<'a> LayerDialog<'a> {
         }
     }
 
-    /// Sets the description of the LayerDialog.
+    /// Quiet text under the title. It is also read as the dialog's description and folds away when the
+    /// header condenses.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
@@ -442,13 +441,14 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
-    /// Sets the size of the LayerDialog.
+    /// The panel width on desktop. 576 points by default. On a phone the dialog fills the width.
     pub fn size(mut self, size: LayerDialogSize) -> Self {
         self.size = size;
         self
     }
 
-    /// Sets the align of the LayerDialog.
+    /// Where the dialog sits on desktop. Center by default; Top puts it 64 points from the top. On a
+    /// phone it always sits at the bottom.
     pub fn align(mut self, align: LayerDialogAlign) -> Self {
         self.align = align;
         self
@@ -472,13 +472,14 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
-    /// Sets the close label of the LayerDialog.
+    /// The accessible label of the header close button. "Close" by default; the button only shows
+    /// when there is no action.
     pub fn close_label(mut self, label: impl Into<String>) -> Self {
         self.close_label = Some(label.into());
         self
     }
 
-    /// Sets the action of the LayerDialog.
+    /// The main action in the footer. It adds the dismiss button and replaces the header close button.
     pub fn action(mut self, action: LayerDialogAction) -> Self {
         self.action = Some(action);
         self
@@ -507,7 +508,6 @@ impl<'a> LayerDialog<'a> {
         el().h(1.0).my(16.0).mx(if desktop { -18.0 } else { -16.0 }).fill(k.hairline).role("separator")
     }
 
-    /// Builds the LayerDialog element for the theme.
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) {
         let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
         let desktop = w >= 640.0;
