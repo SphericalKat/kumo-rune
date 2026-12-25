@@ -180,6 +180,8 @@ pub struct ArtifactsForkButton<'a> {
 }
 
 impl<'a> ArtifactsForkButton<'a> {
+    /// A fork button with the small size and the block's Fork label. Call `access` or `state_lens` so it can
+    /// open its dialog.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -213,11 +215,13 @@ impl<'a> ArtifactsForkButton<'a> {
         self
     }
 
+    /// The button style. Secondary by default.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = Some(variant);
         self
     }
 
+    /// The button size. Small by default.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -253,6 +257,8 @@ impl<'a> ArtifactsForkButton<'a> {
         self
     }
 
+    /// Draws the button and, when its dialog is open, the dialog into `layer`. Returns an empty element
+    /// outside a repository or when `can_fork` is off.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();
@@ -319,6 +325,8 @@ pub struct ArtifactsDeleteButton<'a> {
 }
 
 impl<'a> ArtifactsDeleteButton<'a> {
+    /// A delete button with the small size. It shows only a trash icon unless you call `label`. Call `access`
+    /// or `state_lens` so it can open its dialog.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -352,11 +360,13 @@ impl<'a> ArtifactsDeleteButton<'a> {
         self
     }
 
+    /// The button style. SecondaryDestructive by default.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = Some(variant);
         self
     }
 
+    /// The button size. Small by default.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -392,6 +402,8 @@ impl<'a> ArtifactsDeleteButton<'a> {
         self
     }
 
+    /// Draws the button and, when its dialog is open, the dialog into `layer`. Returns an empty element
+    /// outside a repository or when `can_delete` is off.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();
@@ -780,6 +792,8 @@ pub struct ArtifactsCloneButton<'a> {
 }
 
 impl<'a> ArtifactsCloneButton<'a> {
+    /// A clone button with the primary variant and the small size. Call `access` or `state_lens`; without a
+    /// lens the button renders nothing.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -823,16 +837,19 @@ impl<'a> ArtifactsCloneButton<'a> {
         self
     }
 
+    /// The button style. Primary by default. The button in an empty repository ignores it and stays primary.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// The button size. Small by default. The icon-only phone button ignores it and uses Size::Lg.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
     }
 
+    /// Replaces the button's text. The icon-only phone button uses it as its accessible label.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
@@ -868,6 +885,9 @@ impl<'a> ArtifactsCloneButton<'a> {
         self
     }
 
+    /// Draws the button and opens the clone popover in wide layouts or the clone sheet below 640 points.
+    /// Returns an empty element without a lens, outside a repository, when `can_clone` is off, or when the
+    /// loaded repository has no https remote.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();

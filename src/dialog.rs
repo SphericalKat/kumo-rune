@@ -38,7 +38,14 @@ impl DialogSize {
     }
 }
 
-/// A question or a form over the window.
+/// A modal dialog: a question or a form over the window.
+///
+/// ```
+/// # use kumo_rune::{Dialog, Theme};
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Dialog::new("saved", "Saved", false).text("Your changes are safe.").build(k, &mut layer);
+/// ```
 pub struct Dialog<'a> {
     key: String,
     open: bool,
@@ -85,6 +92,7 @@ impl<'a> Dialog<'a> {
         self
     }
 
+    /// The panel width. 384 points by default; `max_width` and the window can make it narrower.
     pub fn size(mut self, size: DialogSize) -> Self {
         self.size = size;
         self
@@ -318,16 +326,19 @@ impl LayerDialogAction {
         self
     }
 
+    /// Shows a spinner and stops presses while work is pending.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
     }
 
+    /// Dims the button and stops its press. The menu caret disables only when every menu item is disabled.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
+    /// Runs when someone presses the action button.
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
@@ -341,6 +352,7 @@ impl LayerDialogAction {
         self
     }
 
+    /// Runs with the menu's new open state.
     pub fn on_menu_open<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.menu_toggle = Some(crate::base::on(f));
         self
@@ -348,6 +360,22 @@ impl LayerDialogAction {
 }
 
 /// A dialog with a raised page inside a tinted frame.
+///
+/// Your app keeps the open flag and one `Ui` between frames.
+///
+/// ```
+/// # use kumo_rune::{LayerDialog, LayerDialogAction, Text, Theme, Ui};
+/// struct App { ui: Ui, open: bool }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), open: false };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let body = Text::new("Update the Worker settings.").build(k);
+/// let _ = LayerDialog::new(&app.ui, "edit-worker", "Edit Worker", body, app.open)
+///     .description("Changes apply on the next request.")
+///     .action(LayerDialogAction::new("Save").on_press(|s: &mut App| s.open = false))
+///     .on_close(|s: &mut App| s.open = false)
+///     .build(k, &mut layer);
+/// ```
 pub struct LayerDialog<'a> {
     ui: &'a Ui,
     key: String,
@@ -394,6 +422,8 @@ impl<'a> LayerDialog<'a> {
         }
     }
 
+    /// Quiet text under the title. It is also read as the dialog's description and folds away when the
+    /// header condenses.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
@@ -411,11 +441,14 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
+    /// The panel width on desktop. 576 points by default. On a phone the dialog fills the width.
     pub fn size(mut self, size: LayerDialogSize) -> Self {
         self.size = size;
         self
     }
 
+    /// Where the dialog sits on desktop. Center by default; Top puts it 64 points from the top. On a
+    /// phone it always sits at the bottom.
     pub fn align(mut self, align: LayerDialogAlign) -> Self {
         self.align = align;
         self
@@ -439,11 +472,14 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
+    /// The accessible label of the header close button. "Close" by default; the button only shows
+    /// when there is no action.
     pub fn close_label(mut self, label: impl Into<String>) -> Self {
         self.close_label = Some(label.into());
         self
     }
 
+    /// The main action in the footer. It adds the dismiss button and replaces the header close button.
     pub fn action(mut self, action: LayerDialogAction) -> Self {
         self.action = Some(action);
         self

@@ -627,6 +627,19 @@ fn add_to_range(
 ///
 /// The mode comes from the state: [`DatePickerState::new`] for one day, [`DatePickerState::new_multiple`] for several,
 /// [`DatePickerState::new_range`] for a range.
+/// Your app keeps a `DatePickerState` between frames.
+///
+/// ```
+/// # use kumo_rune::{DatePicker, DatePickerState, Theme};
+/// struct App { picker: DatePickerState }
+/// let mut app = App { picker: DatePickerState::new(None) };
+/// let k = Theme::light();
+/// let _ = DatePicker::new("start-date", &app.picker, |s: &mut App| &mut s.picker)
+///     .on_select(|s: &mut App, day| {
+///         if let Some(day) = day { s.picker.set_selected(Some(day)); }
+///     })
+///     .build(k);
+/// ```
 pub struct DatePicker {
     ctx: Ctx,
     state: DatePickerState,
@@ -772,11 +785,14 @@ impl DatePicker {
         self
     }
 
+    /// What the header shows. A month title by default; `Dropdown` adds menus for month and year.
     pub fn caption_layout(mut self, layout: CaptionLayout) -> Self {
         self.caption_layout = layout;
         self
     }
 
+    /// Where the previous and next buttons sit. At the top right by default; `Around` puts them at
+    /// the left of the first month and the right of the last.
     pub fn nav_layout(mut self, layout: NavLayout) -> Self {
         self.nav_layout = layout;
         self

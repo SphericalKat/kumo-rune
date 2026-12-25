@@ -20,9 +20,12 @@ use super::types::{
 /// How wide the file toolbar lays itself out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToolbarMode {
+    /// The full toolbar. Used from 768 points wide.
     #[default]
     Wide,
+    /// The compact toolbar. Used from 640 to 768 points wide, with its own sidebar toggle.
     Narrow,
+    /// The phone layout. Used below 640 points wide. The branch picker and file tree open as sheets in a 56 point bar.
     Mobile,
 }
 
@@ -31,8 +34,11 @@ pub enum ToolbarMode {
 pub enum RepoDialog {
     /// The phone action sheet.
     Actions,
+    /// The clone dialog. It shows the Git URL and a button that creates a token and copies the clone command.
     Clone,
+    /// The fork dialog. You name the new repository and the fork handler creates it.
     Fork,
+    /// The delete dialog. You type the repository name to confirm the delete handler.
     Delete,
 }
 
@@ -47,11 +53,19 @@ pub enum CompareView {
 /// The fields of the create or import form.
 #[derive(Clone, Debug, Default)]
 pub struct CreateForm {
+    /// The repository name in the create, import and fork forms. The delete form holds the typed confirmation here.
     pub name: TextEdit,
+    /// The repository description in the create and import forms. The fork, delete and clone forms hold the
+    /// repository owner here to mark which dialog is open.
     pub description: TextEdit,
+    /// The source repository URL in the import form. Only the import form uses it.
     pub url: TextEdit,
+    /// The source branch in the import form. Leave it empty for the repository's default branch. Only the
+    /// import form uses it.
     pub branch: TextEdit,
+    /// Whether an action started from a form still runs. The form disables its fields and shows its button as busy.
     pub pending: bool,
+    /// The error banner the create, import, fork, delete, clone and new-token forms show. Clearing it hides the banner.
     pub error: Option<String>,
 }
 
@@ -159,6 +173,7 @@ pub struct ArtifactsState {
     pub(crate) location_hook: std::cell::RefCell<LocationHook>,
     /// The repository list's search text.
     pub filter: TextEdit,
+    /// Whether the repository list's search field is open. It stays open when the query is empty.
     pub filtering: bool,
     /// The file finder is open.
     pub finder_open: bool,
@@ -170,11 +185,14 @@ pub struct ArtifactsState {
     pub recent_key: String,
     /// Open folders in the file tree.
     pub expanded: HashSet<String>,
+    /// Whether the file tree sidebar is open. It starts open. The narrow desktop layout uses
+    /// `narrow_sidebar_open` instead.
     pub sidebar_open: bool,
     /// The sidebar is open in the narrow desktop layout. It starts closed there.
     pub narrow_sidebar_open: bool,
     /// The pointer is over the sidebar button, so its divider leans the way it will move.
     pub(crate) sidebar_hover: bool,
+    /// The toolbar layout for the current width. The block updates it as the width changes.
     pub toolbar_mode: ToolbarMode,
     /// The repository menu's open dialog.
     pub repo_dialog: Option<RepoDialog>,
@@ -224,7 +242,9 @@ pub struct ArtifactsState {
     pub diff_mode: DiffMode,
     /// Files opened in a diff list, by path.
     pub expanded_files: HashSet<String>,
+    /// The open tab of the compare view: files or commits.
     pub compare_view: CompareView,
+    /// The fields of the open create, import, fork, delete, clone or new-token form.
     pub create_form: CreateForm,
     /// Bump this to reload the current place from the app's data.
     pub generation: u64,
@@ -552,6 +572,7 @@ impl ArtifactsState {
         self.navigate(None);
     }
 
+    /// Flips `sidebar_open`. It does not change `narrow_sidebar_open`.
     pub fn toggle_sidebar(&mut self) {
         self.sidebar_open = !self.sidebar_open;
     }

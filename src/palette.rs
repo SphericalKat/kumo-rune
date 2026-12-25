@@ -21,6 +21,14 @@ use crate::{Theme, icons};
 pub type HighlightRange = (usize, usize);
 
 /// Text with the matching parts of a search drawn on a warning background.
+///
+/// Your app keeps the search text and its matching ranges between frames.
+///
+/// ```
+/// # use kumo_rune::{HighlightedText, Theme};
+/// let k = Theme::light();
+/// let _ = HighlightedText::new("api gateway").highlights([(0, 2)]).build(k);
+/// ```
 pub struct HighlightedText {
     text: String,
     highlights: Vec<HighlightRange>,
@@ -29,6 +37,7 @@ pub struct HighlightedText {
 }
 
 impl HighlightedText {
+    /// Starts text with no highlighted ranges.
     pub fn new(text: impl Into<String>) -> HighlightedText {
         HighlightedText { text: text.into(), highlights: Vec::new(), font: BASE, color: None }
     }
@@ -130,6 +139,7 @@ pub struct ResultItem {
 }
 
 impl ResultItem {
+    /// Starts a result with only a title. The arrow shows by default.
     pub fn new(title: impl Into<String>) -> ResultItem {
         ResultItem {
             title: title.into(),
@@ -145,6 +155,7 @@ impl ResultItem {
         }
     }
 
+    /// Shows `icon` before the breadcrumbs and title.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -195,6 +206,7 @@ impl ResultItem {
         self
     }
 
+    /// Runs when someone presses the row. It does not run if the row is non-interactive.
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
@@ -410,6 +422,20 @@ fn result_row(item: &ResultItem, highlighted: bool, fade_on_mount: bool, k: &The
 }
 
 /// A command palette panel without the dialog around it, for swapping views in one dialog.
+///
+/// The app keeps `SuggestState` between frames: it holds the query, the open flag and the highlighted row.
+/// Put the panel inside [`CommandPaletteDialog`] when you need the modal shell.
+///
+/// ```
+/// # use kumo_rune::{CommandPalettePanel, SuggestState, Theme, icons};
+/// struct App { palette: SuggestState, picked: Option<String> }
+/// let app = App { palette: SuggestState::new(""), picked: None };
+/// let k = Theme::light();
+/// let panel = CommandPalettePanel::new("search", &app.palette, |s: &mut App| &mut s.palette)
+///     .group("Pages")
+///     .item(Some((&icons::HOUSE).into()), "Home", |s: &mut App| s.picked = Some("Home".to_owned()));
+/// # let _ = (panel.build(k), app.picked);
+/// ```
 pub struct CommandPalettePanel<'a> {
     key: String,
     state: &'a SuggestState,
@@ -464,6 +490,7 @@ impl<'a> CommandPalettePanel<'a> {
         }
     }
 
+    /// The placeholder text in the search field. "Type a command or search..." by default.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.placeholder = text.into();
         self
@@ -912,6 +939,13 @@ fn mount_dialog(
 }
 
 /// A modal dialog that can hold a command palette panel or any other view.
+///
+/// ```
+/// # use kumo_rune::{CommandPaletteDialog, Theme};
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = CommandPaletteDialog::new("search", false).build(k, &mut layer);
+/// ```
 pub struct CommandPaletteDialog {
     key: String,
     open: bool,
@@ -921,6 +955,7 @@ pub struct CommandPaletteDialog {
 }
 
 impl CommandPaletteDialog {
+    /// Starts a dialog for `key` that is open when `open` is true and has no content.
     pub fn new(key: impl Into<String>, open: bool) -> CommandPaletteDialog {
         CommandPaletteDialog { key: key.into(), open, content: None, close: None, focus_return: None }
     }
@@ -956,12 +991,29 @@ impl CommandPaletteDialog {
 }
 
 /// A window-wide search for commands and pages. Open it with [`SuggestState::open`].
+///
+/// The app keeps `SuggestState` between frames: it holds the query, the open flag and the highlighted row.
+///
+/// ```
+/// # use kumo_rune::{CommandPalette, SuggestState, Theme, icons};
+/// struct App { palette: SuggestState, picked: Option<String> }
+/// let app = App { palette: SuggestState::new(""), picked: None };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let palette = CommandPalette::new("search", &app.palette, |s: &mut App| &mut s.palette)
+///     .placeholder("Type a command or search...")
+///     .group("Pages")
+///     .item(Some((&icons::HOUSE).into()), "Home", |s: &mut App| s.picked = Some("Home".to_owned()));
+/// palette.build(k, &mut layer);
+/// # let _ = app.picked;
+/// ```
 pub struct CommandPalette<'a> {
     panel: CommandPalettePanel<'a>,
     close: Option<TxHandler>,
 }
 
 impl<'a> CommandPalette<'a> {
+    /// Starts a palette that closes its state on Escape or a press outside. It draws only while `state` is open.
     pub fn new<S: 'static>(
         key: impl Into<String>,
         state: &'a SuggestState,
@@ -975,41 +1027,49 @@ impl<'a> CommandPalette<'a> {
         CommandPalette { panel: CommandPalettePanel::with_access(key.into(), state, access), close: Some(close) }
     }
 
+    /// The placeholder text in the search field. "Type a command or search..." by default.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.panel = self.panel.placeholder(text);
         self
     }
 
+    /// The text that shows when nothing matches. "No results found" by default.
     pub fn empty(mut self, text: impl Into<String>) -> Self {
         self.panel = self.panel.empty(text);
         self
     }
 
+    /// Your own element in place of the empty message.
     pub fn empty_content(mut self, e: El) -> Self {
         self.panel = self.panel.empty_content(e);
         self
     }
 
+    /// Shows a spinner instead of the rows.
     pub fn loading(mut self, loading: bool) -> Self {
         self.panel = self.panel.loading(loading);
         self
     }
 
+    /// Your own element in place of the spinner.
     pub fn loading_content(mut self, e: El) -> Self {
         self.panel = self.panel.loading_content(e);
         self
     }
 
+    /// Replaces the search icon at the start of the field.
     pub fn leading(mut self, e: El) -> Self {
         self.panel = self.panel.leading(e);
         self
     }
 
+    /// An element after the field.
     pub fn trailing(mut self, e: El) -> Self {
         self.panel = self.panel.trailing(e);
         self
     }
 
+    /// The footer under the list.
     pub fn footer(mut self, content: El) -> Self {
         self.panel = self.panel.footer(content);
         self
@@ -1021,6 +1081,7 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// Starts a group. The items after it belong to it.
     pub fn group(mut self, label: impl Into<String>) -> Self {
         self.panel = self.panel.group(label);
         self
@@ -1032,6 +1093,7 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// Adds an item that runs `press` when someone chooses it.
     pub fn item<M>(
         mut self,
         icon: Option<IconSource>,
@@ -1048,26 +1110,31 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// Makes the item added last disabled.
     pub fn item_disabled(mut self) -> Self {
         self.panel = self.panel.item_disabled();
         self
     }
 
+    /// Adds a rich row with breadcrumbs, highlights and an icon.
     pub fn result_item(mut self, item: ResultItem) -> Self {
         self.panel = self.panel.result_item(item);
         self
     }
 
+    /// Keeps only the items your function accepts for the trimmed query. Every item shows by default.
     pub fn filter(mut self, filter: impl Fn(&str, &str) -> bool + 'static) -> Self {
         self.panel = self.panel.filter(filter);
         self
     }
 
+    /// Runs on Cmd+Enter or Ctrl+Enter with the index of the highlighted item.
     pub fn on_new_tab<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.panel = self.panel.on_new_tab(f);
         self
     }
 
+    /// Runs when the highlighted item changes, or with `None` when nothing is highlighted.
     pub fn on_highlight<S: 'static>(mut self, f: impl Fn(&mut S, Option<usize>) + 'static) -> Self {
         self.panel = self.panel.on_highlight(f);
         self

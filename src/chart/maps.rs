@@ -23,9 +23,19 @@ const ENTER_SECONDS: f64 = 0.5;
 const MAX_ZOOM_FACTOR: f32 = 8.0;
 
 /// The content of a map tooltip.
+///
+/// A tooltip is built for each hovered row; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::MapTooltip;
+/// let tip = MapTooltip::new("San Francisco").inline("SFO");
+/// # let _ = tip;
+/// ```
 #[derive(Clone, Debug)]
 pub struct MapTooltip {
+    /// The first line, in the default text colour. `None` leaves the line out.
     pub title: Option<String>,
+    /// The muted second line, or the same line when `inline` is set. `None` leaves it out.
     pub detail: Option<String>,
     /// One line, 12-point title and detail 8 points apart, instead of two stacked lines.
     pub inline: bool,
@@ -54,7 +64,28 @@ impl MapTooltip {
 type Accessor<'a, T, V> = Rc<dyn Fn(&T) -> V + 'a>;
 type Formatter<'a, T> = Rc<dyn Fn(&T) -> MapTooltip + 'a>;
 
-/// A bubble on a [`BubbleMap`].
+/// A map that draws a bubble at each row's longitude and latitude, sized by its value.
+///
+/// The app keeps `Ui` and the shared `MapGeoJson` between frames; `picked` is the app's own selection.
+///
+/// ```
+/// # use std::rc::Rc;
+/// # use kumo_rune::{BubbleMap, MapGeoJson, MapTooltip, Theme, Ui};
+/// struct App { ui: Ui, geo: Rc<MapGeoJson>, picked: Option<usize> }
+/// struct Office { city: &'static str, lon: f64, lat: f64, requests: f64 }
+/// let k = Theme::light();
+/// let geo = Rc::new(MapGeoJson::parse_compact("Square\t0,0 1,0 1,1 0,1\n"));
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), geo, picked: None };
+/// let offices = [Office { city: "London", lon: -0.12, lat: 51.5, requests: 1500.0 }];
+/// let map = BubbleMap::new(&app.ui, "requests", Rc::clone(&app.geo), &offices)
+///     .lng(|office| office.lon)
+///     .lat(|office| office.lat)
+///     .value(|office| office.requests)
+///     .name(|office| office.city.to_owned())
+///     .tooltip_formatter(|office| MapTooltip::new(office.city).inline("Europe"))
+///     .on_bubble_click(|s: &mut App, index| s.picked = Some(index));
+/// # let _ = map.build(k);
+/// ```
 pub struct BubbleMap<'a, T> {
     ui: &'a Ui,
     key: String,
@@ -552,7 +583,8 @@ pub(crate) struct Bubbles {
 type Leaving = (BubblePoint, f32);
 
 impl Bubbles {
-    /// Changes the map to `points` and returns the share and rank of every bubble at `now`, then the bubbles that are leaving.
+    /// Changes the map to `points` and returns the share and rank of every bubble at `now`, then the bubbles
+    /// that are leaving.
     fn set(
         &self,
         points: &[BubblePoint],
@@ -624,6 +656,24 @@ struct BubbleHit {
 }
 
 /// A region-shaded map. Data rows join to features by `name_property`.
+///
+/// The app keeps `Ui` and the shared `MapGeoJson` between frames; `picked` is the app's own selection.
+///
+/// ```
+/// # use std::rc::Rc;
+/// # use kumo_rune::{ChoroplethMap, MapGeoJson, Theme, Ui};
+/// struct App { ui: Ui, geo: Rc<MapGeoJson>, picked: Option<usize> }
+/// struct Country { name: &'static str, requests: f64 }
+/// let k = Theme::light();
+/// let geo = Rc::new(MapGeoJson::parse_compact("Square\t0,0 1,0 1,1 0,1\n"));
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), geo, picked: None };
+/// let traffic = [Country { name: "Square", requests: 4200.0 }];
+/// let map = ChoroplethMap::new(&app.ui, "traffic", Rc::clone(&app.geo), &traffic)
+///     .name(|country| country.name.to_owned())
+///     .value(|country| country.requests)
+///     .on_region_click(|s: &mut App, index| s.picked = Some(index));
+/// # let _ = map.build(k);
+/// ```
 pub struct ChoroplethMap<'a, T> {
     ui: &'a Ui,
     key: String,
@@ -906,15 +956,22 @@ impl<'a, T> ChoroplethMap<'a, T> {
             && let Some(memory) = mem
             && let Some(tip) = memory.tip.get()
             && let Some(index) = tip.bubble()
-            && let Some(&Some(row)) = feature_row.get(index)
-            && let (Some(row), Some(name), Some(&value)) = (self.data.get(row), names.get(row), values.get(row))
         {
-            let content = if let Some(format) = &self.tooltip_formatter {
-                format(row)
-            } else {
-                MapTooltip::new(name.clone()).detail((self.value_format)(value))
-            };
-            canvas = canvas.child(tooltip_el(content, memory, [tip.x, tip.y], [width.floor(), height.floor()], k));
+            canvas = canvas.child(
+                if let Some(&Some(row)) = feature_row.get(index)
+                    && let (Some(row), Some(name), Some(&value)) = (self.data.get(row), names.get(row), values.get(row))
+                {
+                    let content = if let Some(format) = &self.tooltip_formatter {
+                        format(row)
+                    } else {
+                        MapTooltip::new(name.clone()).detail((self.value_format)(value))
+                    };
+                    tooltip_el(content, memory, [tip.x, tip.y], [width.floor(), height.floor()], k)
+                } else {
+                    let [x, y] = tooltip_place([tip.x, tip.y], [0.0, 0.0], [width.floor(), height.floor()]);
+                    memory.float_empty(x, y)
+                },
+            );
         }
 
         if self.show_legend {
@@ -973,8 +1030,8 @@ impl<'a, T> ChoroplethMap<'a, T> {
                 drag_map(memory, &p, roam);
                 let target = hit_region(&geo_hit, &view, [p.x, p.y]);
                 memory.hover_on(target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y }));
-                let on_data = target.is_some_and(|index| rows_hit.get(index).is_some_and(Option::is_some));
-                memory.point_tip(memory.hover.get().filter(|_| on_data), tx);
+                // A region without a row has a tooltip too, but an empty one.
+                memory.point_tip(memory.hover.get(), tx);
                 (target, old)
             };
             if old_target != target {
@@ -1219,10 +1276,12 @@ fn shared_borders(geo: &MapGeoJson) -> Vec<Border> {
 /// Lays the colour of the lower region under each border of two regions. Without it the page shines through the
 /// soft edges of both, as a hairline that a browser does not show.
 fn close_borders(mut shape: Shape, borders: &[Border], view: &GeoView, fills: &[Color]) -> Shape {
-    let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Round);
     for border in borders {
         let color = under_color(fills[border.lower], fills[border.upper].a);
-        shape = shape.stroke_styled(view.ring(&border.points), false, 1.0, style.clone(), color);
+        // Rune cuts a longer stroke into triangles in every frame, but not a single segment.
+        for ends in view.ring(&border.points).windows(2) {
+            shape = shape.segment(ends[0], ends[1], 1.0, LineCap::Butt, color);
+        }
     }
     shape
 }
@@ -1341,8 +1400,7 @@ fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f
         }
         column
     };
-    let x = if pointer[0] + width + 20.0 + 2.0 > view[0] { pointer[0] - width - 20.0 } else { pointer[0] + 20.0 };
-    let y = if pointer[1] + height + 20.0 > view[1] { pointer[1] - height - 20.0 } else { pointer[1] + 20.0 };
+    let [x, y] = tooltip_place(pointer, [width, height], view);
     let shadow = Shadow { x: 1.0, y: 2.0, blur: 10.0, spread: 0.0, color: Color::BLACK.alpha(0.2), inset: false };
     let shell = el()
         .padding(8.0)
@@ -1355,6 +1413,14 @@ fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f
         .a11y_hidden()
         .child(content);
     memory.float(shell, x, y)
+}
+
+/// Where ECharts puts a tooltip: 20 points below and right of the pointer, or on the other side where that does not fit.
+fn tooltip_place(pointer: [f32; 2], [width, height]: [f32; 2], view: [f32; 2]) -> [f32; 2] {
+    [
+        if pointer[0] + width + 20.0 + 2.0 > view[0] { pointer[0] - width - 20.0 } else { pointer[0] + 20.0 },
+        if pointer[1] + height + 20.0 > view[1] { pointer[1] - height - 20.0 } else { pointer[1] + 20.0 },
+    ]
 }
 
 /// Formats a number with commas, as `Number.toLocaleString` does.

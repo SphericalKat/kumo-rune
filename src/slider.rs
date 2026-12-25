@@ -37,6 +37,12 @@ pub enum ThumbCollision {
 }
 
 /// A number, or a range between two numbers, on a track.
+///
+/// ```
+/// # use kumo_rune::{Slider, Theme};
+/// let k = Theme::light();
+/// let _ = Slider::new("volume", "Volume", 40.0).build(k);
+/// ```
 pub struct Slider {
     key: String,
     label: String,

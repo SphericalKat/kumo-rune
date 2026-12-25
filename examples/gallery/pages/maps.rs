@@ -151,22 +151,6 @@ const AVAILABILITY_LOCATIONS: [(&str, &str, f32, f32); 23] = [
     ("SYD", "Sydney", -33.87, 151.21),
 ];
 
-fn prefers_reduced_motion() -> bool {
-    if std::env::var_os("GALLERY_REDUCED_MOTION").is_some() {
-        return true;
-    }
-    let mut args = std::env::args();
-    while let Some(arg) = args.next() {
-        if arg == "--prefer" && args.next().is_some_and(|v| v.contains("reduce-motion")) {
-            return true;
-        }
-        if arg.starts_with("--prefer=") && arg.contains("reduce-motion") {
-            return true;
-        }
-    }
-    false
-}
-
 /// The Cloudflare availability locations globe.
 pub fn globe(s: &crate::State, k: &'static Theme) -> El {
     let markers = AVAILABILITY_LOCATIONS
@@ -183,7 +167,7 @@ pub fn globe(s: &crate::State, k: &'static Theme) -> El {
         .auto_rotate(true)
         .aria_label("Cloudflare availability locations")
         .is_dark_mode(k.dark)
-        .reduced_motion(prefers_reduced_motion())
+        .reduced_motion(s.reduced_motion.get())
         .build(k);
     el().max_w(576.0).w(300.0).max_w_frac(1.0).child(globe)
 }

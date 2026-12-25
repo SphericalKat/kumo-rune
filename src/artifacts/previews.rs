@@ -39,6 +39,7 @@ const DIFF_SNIFF_BYTES: usize = 16 * 1024;
 /// A preview renderer failed; the slot shows its error state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreviewError {
+    /// What went wrong, as `Display` shows it. The preview slot shows its own generic message instead.
     pub message: String,
 }
 
@@ -62,8 +63,12 @@ pub type PreviewTest = Rc<dyn Fn(&FileData) -> bool>;
 /// Which files a preview accepts.
 #[derive(Clone, Default)]
 pub struct ArtifactsPreviewMatch {
+    /// File names to match, ignoring case. A name includes its extension, such as `"package.json"`.
     pub names: Option<Vec<String>>,
+    /// Extensions to match, ignoring case and without the leading dot. A longer extension such as `"tar.gz"`
+    /// beats a shorter one.
     pub extensions: Option<Vec<String>>,
+    /// A last check on the loaded file. The preview matches only when it returns true.
     pub test: Option<PreviewTest>,
 }
 
@@ -72,16 +77,19 @@ impl ArtifactsPreviewMatch {
         ArtifactsPreviewMatch::default()
     }
 
+    /// Sets the file names to match. A name match beats any extension match.
     pub fn names(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.names = Some(names.into_iter().map(Into::into).collect());
         self
     }
 
+    /// Sets the extensions to match.
     pub fn extensions(mut self, extensions: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.extensions = Some(extensions.into_iter().map(Into::into).collect());
         self
     }
 
+    /// Sets the check on the loaded file. It runs after a name or extension match.
     pub fn test(mut self, test: impl Fn(&FileData) -> bool + 'static) -> Self {
         self.test = Some(Rc::new(test));
         self
@@ -97,17 +105,27 @@ pub enum PreviewNeeds {
 
 /// What a preview renderer receives.
 pub struct PreviewInput<'a> {
+    /// The file's path in the repository.
     pub path: &'a str,
+    /// The file's contents as text.
     pub text: &'a str,
+    /// The file's raw URL, when the app's data provides one.
     pub url: Option<&'a str>,
+    /// The file's size in bytes.
     pub size: u64,
+    /// The loaded file.
     pub file: &'a FileData,
+    /// The block's localized text.
     pub labels: &'a Labels,
+    /// The block's link handler, which Markdown links use.
     pub link: Option<&'a LinkHandler>,
     /// Gives a repository path inside Markdown its address, when the block links places.
     pub link_href: Option<&'a MarkdownHref>,
+    /// The theme the preview draws with.
     pub theme: &'a Theme,
+    /// The window UI, which keeps the pictures of image previews.
     pub ui: &'a Ui,
+    /// The app's open handler, shown as the Open button on PDF, audio, video and HTML cards.
     pub open: Option<&'a TxHandler>,
     /// Saves the file, for a preview that shows only a part of it.
     pub download: Option<&'a TxHandler>,
@@ -146,12 +164,22 @@ pub type PreviewRender = Rc<dyn for<'a> Fn(&PreviewInput<'a>) -> Result<PreviewS
 /// A file preview, shown beside the Code view.
 #[derive(Clone)]
 pub struct ArtifactsPreview {
+    /// The preview's name, such as `"markdown"`. The slot uses it in the key that remembers whether you chose
+    /// to show a large file.
     pub id: String,
+    /// Which files the preview accepts.
     pub r#match: ArtifactsPreviewMatch,
+    /// What the preview reads. A `Url` preview matches only files with a raw URL and is not subject to the
+    /// text size limit.
     pub needs: Option<PreviewNeeds>,
+    /// The largest file in bytes the preview accepts. Defaults to 1 MiB for text previews and no limit for
+    /// URL previews.
     pub max_bytes: Option<u64>,
+    /// The name shown in the preview tab and on the button that opens it. Defaults to the block's Preview label.
     pub label: Option<String>,
+    /// The icon file icons use for matching files. It wins over the built-in file glyph.
     pub icon: Option<IconSource>,
+    /// Draws the preview for a matched file.
     pub render: PreviewRender,
 }
 
@@ -167,21 +195,25 @@ impl ArtifactsPreview {
         ArtifactsPreview { id: id.into(), r#match, needs: None, max_bytes: None, label: None, icon: None, render }
     }
 
+    /// Sets what the preview reads. The default treats the file as text and skips binary files.
     pub fn needs(mut self, needs: PreviewNeeds) -> Self {
         self.needs = Some(needs);
         self
     }
 
+    /// Sets the largest file size in bytes the preview accepts.
     pub fn max_bytes(mut self, max_bytes: u64) -> Self {
         self.max_bytes = Some(max_bytes);
         self
     }
 
+    /// Sets the name shown in the preview tab and on the button that opens it.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
     }
 
+    /// Sets the icon file icons use for matching files.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -331,15 +363,28 @@ fn path_match_score(m: &ArtifactsPreviewMatch, name: &str, extensions: &[String]
 
 /// The built-in previews, keyed as in Kumo.
 pub struct Builtins {
+    /// The built-in Markdown preview. It matches `.md`, `.markdown` and `.mdx` files.
     pub markdown: ArtifactsPreview,
+    /// The built-in SVG preview. It matches `.svg` files and renders them from their text.
     pub svg: ArtifactsPreview,
+    /// The built-in image preview for PNG, JPEG, GIF, WebP, AVIF, ICO, BMP and animated PNG files. It reads
+    /// the file's raw URL.
     pub image: ArtifactsPreview,
+    /// The built-in CSV and TSV table preview. It accepts files up to 2 MiB.
     pub csv: ArtifactsPreview,
+    /// The built-in JSON tree preview. It matches `.json`, `.jsonc`, `.geojson` and `.webmanifest` files.
     pub json: ArtifactsPreview,
+    /// The built-in diff preview. It matches `.diff` and `.patch` files whose text looks like a unified patch.
     pub diff: ArtifactsPreview,
+    /// The built-in PDF card. It reads the file's raw URL and shows an Open button when the app sets `open`.
     pub pdf: ArtifactsPreview,
+    /// The built-in audio card for MP3, WAV, Ogg, M4A, FLAC, AAC and Opus files. It reads the file's raw URL
+    /// and shows an Open button when the app sets `open`.
     pub audio: ArtifactsPreview,
+    /// The built-in video card for MP4, WebM, MOV, M4V and OGV files. It reads the file's raw URL and shows
+    /// an Open button when the app sets `open`.
     pub video: ArtifactsPreview,
+    /// The built-in HTML card. It is opt-in and stays out of [`previews`].
     pub html: ArtifactsPreview,
 }
 

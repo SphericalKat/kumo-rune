@@ -39,6 +39,21 @@ enum ActionShape {
 }
 
 /// A banner call to action in the banner's accent colour. With [`BannerAction::href`] it is a link.
+///
+/// The action keeps nothing between frames; build it from your app state and pass it to [`Banner::cta`].
+///
+/// ```
+/// # use kumo_rune::{Banner, BannerAction, Theme};
+/// struct App { done: bool }
+/// # let app = App { done: false };
+/// let k = Theme::light();
+/// let _ = Banner::new("Update available")
+///     .description("Restart to apply it.")
+///     .cta(BannerAction::new("Restart").on_press(|s: &mut App| s.done = true))
+///     .cta(BannerAction::new("Later").secondary())
+///     .build(k);
+/// # let _ = app.done;
+/// ```
 pub struct BannerAction {
     label: String,
     content: Option<El>,
@@ -256,6 +271,12 @@ enum BannerItem {
 }
 
 /// A message across the width of its parent.
+///
+/// ```
+/// # use kumo_rune::{Banner, Theme};
+/// let k = Theme::light();
+/// let _ = Banner::new("Saved").build(k);
+/// ```
 pub struct Banner {
     title: Option<String>,
     description: Option<String>,

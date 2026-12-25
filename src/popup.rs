@@ -417,6 +417,16 @@ fn tab_owner(trigger: El, ui: &Ui, key: &str, open: bool, close: Option<TxHandle
 const HOVERED_TIP: EscapeBand = EscapeBand::new("hovered tooltip", -1);
 
 /// A name or a hint that shows while the pointer rests on a control, or while the keyboard focuses it.
+///
+/// ```
+/// # use kumo_rune::{Button, Theme, Tooltip, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let trigger = Button::new("Save").build(k);
+/// let _ = Tooltip::new(&app.ui, "save", "Save changes").build(trigger, k, &mut layer);
+/// ```
 pub struct Tooltip<'a> {
     ui: &'a Ui,
     key: String,
@@ -455,6 +465,7 @@ impl<'a> Tooltip<'a> {
         }
     }
 
+    /// The preferred side of the panel. Top by default.
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
         self
@@ -764,6 +775,17 @@ impl Tips {
 }
 
 /// A small panel beside its trigger.
+///
+/// ```
+/// # use kumo_rune::{Button, Text, Theme, Ui, Popover};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let trigger = Button::new("Info").build(k);
+/// let body = Text::new("Details").build(k);
+/// let _ = Popover::new(&app.ui, "info", false).content(body).build(trigger, k, &mut layer);
+/// ```
 pub struct Popover<'a> {
     ui: &'a Ui,
     key: String,
@@ -817,6 +839,7 @@ impl<'a> Popover<'a> {
         }
     }
 
+    /// The preferred side of the panel. Bottom by default.
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
         self
@@ -828,6 +851,7 @@ impl<'a> Popover<'a> {
         self
     }
 
+    /// The heading at the top of the panel. It is also the panel's accessible name.
     pub fn title(mut self, text: impl Into<String>) -> Self {
         self.title = Some(text.into());
         self
@@ -839,6 +863,7 @@ impl<'a> Popover<'a> {
         self
     }
 
+    /// The text under the title in the subtle colour. It is also the panel's accessible description.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
@@ -850,7 +875,8 @@ impl<'a> Popover<'a> {
         self
     }
 
-    /// Equal padding on every side. 16 by 12 unless you set it.
+    /// Sets the same padding on every side in points. Without it the padding is 16 points across and
+    /// 12 down.
     pub fn pad(mut self, points: f32) -> Self {
         self.pad = Some(points);
         self
@@ -1585,7 +1611,8 @@ fn default_origin(side: rune::Side) -> [f32; 2] {
 struct TipState {
     open: Option<(String, bool)>,
     /// The tooltip that goes without its motion, and until when it stays unseen before it is removed. An element leaves
-    /// the way it was last built, and `Tx::instant` would also take the motion from whatever else the same press changes.
+    /// the way it was last built, and `Tx::instant` would also take the motion from whatever else the same
+    /// press changes.
     cut: Option<(String, f64)>,
     /// Whether the open tooltip came without its motion.
     sudden: bool,

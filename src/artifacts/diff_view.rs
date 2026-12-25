@@ -138,7 +138,9 @@ pub enum DiffRow {
 /// How many hidden lines a gap has opened from its top and bottom.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Expansion {
+    /// How many hidden lines to show from the start of the gap. `usize::MAX` shows all.
     pub from_start: usize,
+    /// How many hidden lines to show from the end of the gap.
     pub from_end: usize,
 }
 
@@ -507,8 +509,11 @@ pub struct ArtifactsDiffLines<'a> {
 /// Which way a gap expands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExpandDirection {
+    /// Shows lines above the gap.
     Up,
+    /// Shows lines below the gap.
     Down,
+    /// Shows every hidden line in the gap.
     All,
 }
 
@@ -1136,12 +1141,15 @@ impl<'a> ArtifactsDiff<'a> {
         }
     }
 
+    /// Sets the diff layout. The input's `mode` is the default.
     pub fn mode(mut self, mode: DiffMode) -> Self {
         self.mode = mode;
         self
     }
 
-    /// Switches split and unified view: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
+    /// Runs with the chosen layout when the reader picks one in the header menu. Without it, the menu is hidden.
+    ///
+    /// Example: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
     pub fn on_mode_change<S: 'static>(self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
         self.on_mode_change_handler(Some(crate::base::on(f)))
     }
@@ -1169,12 +1177,15 @@ impl<'a> ArtifactsDiff<'a> {
         self
     }
 
+    /// The hidden lines opened in each gap of the built-in lines view.
     pub fn expansions(mut self, expansions: Option<&'a HashMap<usize, Expansion>>) -> Self {
         self.expansions = expansions;
         self
     }
 
-    /// Opens hidden lines: `.on_expand(|s: &mut App, (gap, direction)| s.open += 1)`.
+    /// Runs with the gap index and direction when a gap button is pressed.
+    ///
+    /// Example: `.on_expand(|s: &mut App, (gap, direction)| s.open += 1)`.
     pub fn on_expand<S: 'static>(self, f: impl Fn(&mut S, (usize, ExpandDirection)) + 'static) -> Self {
         self.on_expand_handler(Some(crate::base::on(f)))
     }
@@ -1184,11 +1195,13 @@ impl<'a> ArtifactsDiff<'a> {
         self
     }
 
+    /// The width of the diff body in points.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
     }
 
+    /// Builds the file card with its header and lines.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.labels;
         let input = self.input;
@@ -1779,12 +1792,15 @@ impl<'a> ArtifactsDiffList<'a> {
         }
     }
 
+    /// Sets the diff layout used by the cards and the options menu.
     pub fn mode(mut self, mode: DiffMode) -> Self {
         self.mode = mode;
         self
     }
 
-    /// Switches split and unified view: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
+    /// Runs with the chosen layout when the reader picks one in the toolbar. Without it, the options menu is hidden.
+    ///
+    /// Example: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
     pub fn on_mode_change<S: 'static>(self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
         self.on_mode_change_handler(Some(crate::base::on(f)))
     }
@@ -1794,27 +1810,33 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
+    /// The totals shown in the toolbar. Default sums the files in the list.
     pub fn stats(mut self, stats: Option<DiffStats>) -> Self {
         self.stats = stats;
         self
     }
 
+    /// Marks that some changed files were left out. Shows the truncation note and changes the file count.
     pub fn truncated(mut self, truncated: bool) -> Self {
         self.truncated = truncated;
         self
     }
 
+    /// How many changed files were left out. `None` or zero shows the file count as a lower bound.
     pub fn omitted_files(mut self, omitted_files: Option<usize>) -> Self {
         self.omitted_files = omitted_files;
         self
     }
 
+    /// The paths of files to show open. Default opens up to five small text files in a short list.
     pub fn expanded(mut self, expanded: Option<&'a HashSet<String>>) -> Self {
         self.expanded = expanded;
         self
     }
 
-    /// Opens or closes a file: `.on_toggle(|s: &mut App, path| s.open.insert(path))`.
+    /// Runs with the file's path when its header is pressed. Without it, headers do not open or close.
+    ///
+    /// Example: `.on_toggle(|s: &mut App, path| s.open.insert(path))`.
     pub fn on_toggle<S: 'static>(self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_toggle_handler(Some(crate::base::on(f)))
     }
@@ -1824,7 +1846,9 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
-    /// Expands every file: `.on_expand_all(|s: &mut App| s.open_all = true)`.
+    /// Runs when the reader chooses Expand all. Shows only when `on_collapse_all` is also set.
+    ///
+    /// Example: `.on_expand_all(|s: &mut App| s.open_all = true)`.
     pub fn on_expand_all<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_expand_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))))
     }
@@ -1834,7 +1858,9 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
-    /// Collapses every file: `.on_collapse_all(|s: &mut App| s.open_all = false)`.
+    /// Runs when the reader chooses Collapse all. Shows only when `on_expand_all` is also set.
+    ///
+    /// Example: `.on_collapse_all(|s: &mut App| s.open_all = false)`.
     pub fn on_collapse_all<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_collapse_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))))
     }
@@ -1844,16 +1870,19 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
+    /// A file path to show open, such as the result of a search.
     pub fn jump_to_path(mut self, jump_to_path: Option<String>) -> Self {
         self.jump_to_path = jump_to_path;
         self
     }
 
+    /// Hides the toolbar with the file count, totals and options menu.
     pub fn hide_toolbar(mut self, hide_toolbar: bool) -> Self {
         self.hide_toolbar = hide_toolbar;
         self
     }
 
+    /// Replaces the labels this list was built with.
     pub fn labels(self, labels: &'a Labels) -> Self {
         let mut this = self;
         this.labels = labels;
@@ -1878,11 +1907,13 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
+    /// The width the block lays itself out in, in points. The toolbar uses its narrow layout below 640.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
     }
 
+    /// The element key of the list. Default `"artifacts-diff-list"`.
     pub fn list_key(mut self, list_key: impl Into<String>) -> Self {
         self.list_key = list_key.into();
         self
@@ -1894,6 +1925,7 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
+    /// Builds the toolbar and one card for each changed file.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         self.build_inner(k, layer, false)
     }
@@ -2098,12 +2130,15 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         }
     }
 
+    /// Sets the diff layout used by the cards and the options menu.
     pub fn mode(mut self, mode: DiffMode) -> Self {
         self.list = self.list.mode(mode);
         self
     }
 
-    /// Switches split and unified view: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
+    /// Runs with the chosen layout when the reader picks one in the toolbar. Without it, the options menu is hidden.
+    ///
+    /// Example: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
     pub fn on_mode_change(mut self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
         self.list = self.list.on_mode_change_handler(Some(crate::base::on(f)));
         self
@@ -2114,27 +2149,33 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
+    /// The totals shown in the toolbar. Default sums the files in the list.
     pub fn stats(mut self, stats: Option<DiffStats>) -> Self {
         self.list = self.list.stats(stats);
         self
     }
 
+    /// Marks that some changed files were left out. Shows the truncation note and changes the file count.
     pub fn truncated(mut self, truncated: bool) -> Self {
         self.list = self.list.truncated(truncated);
         self
     }
 
+    /// How many changed files were left out. `None` or zero shows the file count as a lower bound.
     pub fn omitted_files(mut self, omitted_files: Option<usize>) -> Self {
         self.list = self.list.omitted_files(omitted_files);
         self
     }
 
+    /// The paths of files to show open. Default opens up to five small text files in a short list.
     pub fn expanded(mut self, expanded: Option<&'a HashSet<String>>) -> Self {
         self.list = self.list.expanded(expanded);
         self
     }
 
-    /// Opens or closes a file: `.on_toggle(|s: &mut App, path| s.open.insert(path))`.
+    /// Runs with the file's path when its header is pressed. Without it, headers do not open or close.
+    ///
+    /// Example: `.on_toggle(|s: &mut App, path| s.open.insert(path))`.
     pub fn on_toggle(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.list = self.list.on_toggle_handler(Some(crate::base::on(f)));
         self
@@ -2145,7 +2186,9 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
-    /// Expands every file: `.on_expand_all(|s: &mut App| s.open_all = true)`.
+    /// Runs when the reader chooses Expand all. Shows only when `on_collapse_all` is also set.
+    ///
+    /// Example: `.on_expand_all(|s: &mut App| s.open_all = true)`.
     pub fn on_expand_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.list = self.list.on_expand_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))));
         self
@@ -2156,7 +2199,9 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
-    /// Collapses every file: `.on_collapse_all(|s: &mut App| s.open_all = false)`.
+    /// Runs when the reader chooses Collapse all. Shows only when `on_expand_all` is also set.
+    ///
+    /// Example: `.on_collapse_all(|s: &mut App| s.open_all = false)`.
     pub fn on_collapse_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.list = self.list.on_collapse_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))));
         self
@@ -2167,11 +2212,13 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
+    /// A file path to show open, such as the result of a search.
     pub fn jump_to_path(mut self, jump_to_path: Option<String>) -> Self {
         self.list = self.list.jump_to_path(jump_to_path);
         self
     }
 
+    /// Hides the toolbar with the file count, totals and options menu.
     pub fn hide_toolbar(mut self, hide_toolbar: bool) -> Self {
         self.list = self.list.hide_toolbar(hide_toolbar);
         self
@@ -2195,17 +2242,20 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
+    /// The width the block lays itself out in, in points. Shows the changed-files tree beside the diff from 1024.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self.list = self.list.width(width);
         self
     }
 
+    /// The prefix for the browser's element keys. Default `"artifacts-diff-browser"`.
     pub fn browser_key(mut self, key: impl Into<String>) -> Self {
         self.browser_key = key.into();
         self
     }
 
+    /// Builds the changed-files tree and the diff list.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.list.labels;
         let files = self.list.files;
