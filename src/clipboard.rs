@@ -6,9 +6,7 @@ use rune::{
     el, row,
 };
 
-use crate::base::{
-    EASE, FAST, Size, browser_shift, focus_ring, glyph, is_chord, keyboard_rings, recolor, ringed, say, still,
-};
+use crate::base::{EASE, FAST, Size, focus_ring, glyph, is_chord, keyboard_rings, recolor, ringed, say, still};
 use crate::type_::{MONO, XS};
 use crate::{Text, Theme, Ui, icons};
 
@@ -171,10 +169,8 @@ impl<'a> ClipboardText<'a> {
         } else {
             copy
         };
-        let shift = browser_shift(font) + 0.6;
         let words =
             say(if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() }, font, k.text_default)
-                .offset(0.0, shift)
                 .truncate()
                 .selectable(true)
                 .grow(1.0)
@@ -289,21 +285,16 @@ impl<'a> InlineCopyText<'a> {
     pub fn build(self, k: &Theme) -> El {
         let done = self.ui.is_copied(&self.key);
         let lit = self.ui.inline_lit(self.key.as_str());
-        let mono_shift = browser_shift(MONO) + 0.6;
         let words = match self.content {
             Some(e) => e,
             None if self.quiet && self.in_group => {
-                say(self.value.clone(), MONO, if lit { k.text_default } else { k.text_subtle })
-                    .offset(0.0, mono_shift)
-                    .truncate()
+                say(self.value.clone(), MONO, if lit { k.text_default } else { k.text_subtle }).truncate()
             }
-            None if self.quiet => {
-                self.text.build(k).truncate().offset(0.0, mono_shift).group_color(k.text_default).color(if lit {
-                    k.text_default
-                } else {
-                    k.text_subtle
-                })
-            }
+            None if self.quiet => self.text.build(k).truncate().group_color(k.text_default).color(if lit {
+                k.text_default
+            } else {
+                k.text_subtle
+            }),
             None => self.text.build(k).truncate(),
         };
         let fade = Curve::tween_proportional(FAST, EASE);

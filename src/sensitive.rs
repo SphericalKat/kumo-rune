@@ -5,7 +5,7 @@ use rune::{
     el, row,
 };
 
-use crate::base::{EASE, FAST, On, Size, Wire, glyph, keyboard_rings, on, ringed, say, wired};
+use crate::base::{EASE, FAST, On, Size, Wire, field_width, glyph, keyboard_rings, on, ringed, say, wired};
 use crate::input::{bare, metrics};
 use crate::type_::XS;
 use crate::{Field, Theme, Ui, icons};
@@ -106,12 +106,13 @@ impl<'a> SensitiveInput<'a> {
     /// Draws the field.
     pub fn build(self, k: &Theme) -> El {
         let (h, pad, _, radius, font) = metrics(self.size);
-        let (pr, icon_size, natural) = match self.size {
-            Size::Xs => (20.0, 12.0, 165.0),
-            Size::Sm => (24.0, 12.0, 169.0),
-            Size::Base => (32.0, 16.0, 198.0),
-            Size::Lg => (40.0, 16.0, 206.0),
+        let (pr, icon_size) = match self.size {
+            Size::Xs => (20.0, 12.0),
+            Size::Sm => (24.0, 12.0),
+            Size::Base => (32.0, 16.0),
+            Size::Lg => (40.0, 16.0),
         };
+        let natural = field_width(font).0 + pr;
         let aria = self.label.clone().unwrap_or_else(|| "Sensitive value".into());
         let invalid = self.error.is_some();
         let has_value = !self.edit.text.is_empty();
