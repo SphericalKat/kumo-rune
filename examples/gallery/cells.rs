@@ -463,8 +463,6 @@ fn table(k: &'static Theme) -> Cells {
     ]
 }
 
-fn idle(_: &mut State) {}
-
 /// What a link to `#` does: Kumo's site jumps to the top.
 fn to_top(_: &mut State, tx: &mut Tx) {
     tx.scroll_to_instant("gallery-scroll-home", 0.0, 0.0);
