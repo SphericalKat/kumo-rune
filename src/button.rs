@@ -56,6 +56,7 @@ pub struct Button {
     external: bool,
     title: Option<String>,
     refresh: bool,
+    align_start: bool,
 }
 
 impl Button {
@@ -81,6 +82,7 @@ impl Button {
             external: false,
             title: None,
             refresh: false,
+            align_start: false,
         }
     }
 
@@ -186,6 +188,12 @@ impl Button {
     }
 
     /// Changes the finished element: a width, a margin, a handler the builder doesn't offer.
+    /// Packs the label at the start of a stretched button.
+    pub fn justify_start(mut self) -> Self {
+        self.align_start = true;
+        self
+    }
+
     pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
         self.wire.push(Box::new(f));
         self
@@ -287,7 +295,8 @@ impl Button {
         if let Some(c) = self.corner_override {
             corners = c;
         }
-        let mut e = row().items_center().justify_center().gap(gap).h(h);
+        let mut e = row().items_center().gap(gap).h(h);
+        e = if self.align_start { e.justify_start() } else { e.justify_center() };
         e = match (self.shape, self.size) {
             (Shape::Base, _) => e.pl(if self.icon.is_some() || self.loading { pad_icon } else { pad }).pr(pad),
             (_, Size::Xs) => e.size(14.0, 14.0),

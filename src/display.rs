@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    AnimExt, BoolHandler, Color, Cursor, Curve, El, GridTrack, IconSource, IntoPressHandler, Link as TextLink,
-    LinkPaint, Shadow, Shape, Side, Span, TextDecoration, TextStyle, Transition, TxHandler, col, el, oklch, row,
+    BoolHandler, Color, Cursor, Curve, El, GridTrack, IconSource, IntoPressHandler, Link as TextLink, LinkPaint,
+    Shadow, Shape, Side, Span, TextDecoration, TextStyle, Transition, TxHandler, col, el, oklch, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -25,6 +25,7 @@ pub struct Text {
     wrap: bool,
     truncate: bool,
     level: Option<u8>,
+    line: Option<f32>,
 }
 
 enum Ink {
@@ -55,6 +56,7 @@ impl Text {
             wrap: true,
             truncate: false,
             level: None,
+            line: None,
         }
     }
 
@@ -117,6 +119,12 @@ impl Text {
     /// Weight 600.
     pub fn semibold(mut self) -> Self {
         self.weight = 600.0;
+        self
+    }
+
+    /// The line height in points.
+    pub fn leading(mut self, px: f32) -> Self {
+        self.line = Some(px);
         self
     }
 
@@ -193,6 +201,7 @@ impl Text {
             }
         };
         let style = if self.tabular { crate::type_::tabular(style) } else { style };
+        let style = if let Some(px) = self.line { style.lh(px) } else { style };
         let e = say(self.words, style, ink);
         let e = if self.truncate {
             e.truncate().min_w(0.0)
@@ -1056,7 +1065,7 @@ impl Breadcrumbs {
     pub fn copies(mut self, ui: &Ui, key: impl Into<String>, text: impl Into<String>) -> Self {
         let key = key.into();
         let tip_key = format!("{key}-tip");
-        let tip = ui.tip.as_ref().filter(|(k, _)| *k == tip_key).map(|(_, keys)| *keys);
+        let tip = ui.tip_open(&tip_key).then(|| ui.tip_from_keys(&tip_key));
         self.copy = Some(Copy { lens: Rc::clone(&ui.lens), text: text.into(), done: ui.is_copied(&key), key, tip });
         self
     }
@@ -1175,26 +1184,44 @@ fn copy_tooltip(
     let tip_key = format!("{key}-tip");
     let open = tip.is_some();
     let from_keys = tip.unwrap_or(false);
-    let set = |keyboard: bool| {
+    let hover = {
         let (lens, key) = (Rc::clone(lens), tip_key.clone());
         BoolHandler::from_erased(move |s, on, tx: &mut rune::Tx| {
             let ui = lens(s);
-            if on && (!keyboard || tx.focus_visible()) {
-                ui.tip = Some((key.clone(), keyboard));
-            } else if !on && ui.tip.as_ref().is_some_and(|(k, _)| *k == key) {
-                ui.tip = None;
+            if on {
+                ui.tip_enter(&key, 0.6, tx);
+            } else {
+                ui.tip_leave(&key, 0.0, tx);
             }
         })
     };
-    let escape = set(false);
-    let press = set(false);
+    let focus = {
+        let (lens, key) = (Rc::clone(lens), tip_key.clone());
+        BoolHandler::from_erased(move |s, on, tx: &mut rune::Tx| {
+            if on {
+                if tx.focus_visible() {
+                    lens(s).tip_focus(&key, tx);
+                }
+            } else {
+                lens(s).tip_blur(&key, 0.0, tx);
+            }
+        })
+    };
+    let press = {
+        let (lens, key) = (Rc::clone(lens), tip_key.clone());
+        TxHandler::from_erased(move |s, tx| lens(s).tip_press(&key, tx))
+    };
     let mut trigger = trigger.chain_on_pressing_change_handler(BoolHandler::from_erased(move |s, down, tx| {
         if down {
-            press.call(s, false, tx);
+            press.call(s, tx);
         }
     }));
     if open {
-        trigger = trigger.chain_on_escape_handler(TxHandler::from_erased(move |s, tx| escape.call(s, false, tx)));
+        let escape = {
+            let (lens, key) = (Rc::clone(lens), tip_key.clone());
+            TxHandler::from_erased(move |s, tx| lens(s).tip_escape(&key, tx))
+        };
+        trigger = trigger.chain_on_escape_handler(escape);
     }
     let content = open.then(|| {
         let shape = Shape::new()
@@ -1209,15 +1236,15 @@ fn copy_tooltip(
             .radius(7.0 + ring)
             .border(1.0, k.line)
             .inert();
-        let mut panel = col().px(10.0).py(6.0).child(say(text.to_owned(), SM.tracking(-0.158), k.text_default)).inert();
+        let mut panel = col().px(10.0).py(6.0).child(say(text.to_owned(), SM, k.text_default)).inert();
         panel = panel.radius(6.0).fill(k.base).shadow_outside();
         for shadow in SHADOW_MD {
             panel = panel.box_shadow(*shadow);
         }
         let panel = panel.key(headless::tooltip_key(&tip_key)).child(edge).child(holder);
         let curve = Curve::tween(POPUP, EASE);
-        let delay = if from_keys { 0.0 } else { 0.6 };
-        panel.transition(Transition::scale(0.9)).transition_motion(curve.delay(delay), curve)
+        let _ = from_keys;
+        panel.transition(Transition::scale(0.9)).transition_motion(curve, curve)
     });
     let mut tip = headless::Tooltip::new(tip_key.clone())
         .label(text.to_owned())
@@ -1229,8 +1256,8 @@ fn copy_tooltip(
                 .margin(0.0)
                 .fit(false),
         )
-        .on_trigger_hover_handler(set(false))
-        .on_trigger_focus_handler(set(true));
+        .on_trigger_hover_handler(hover)
+        .on_trigger_focus_handler(focus);
     if let Some(content) = content {
         tip = tip.content(content);
     }
