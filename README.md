@@ -119,7 +119,7 @@ Your app owns the open, selected, checked, and typed values.
 A component reads them from your state and calls your callback with the next value.
 For example, `LayerDialog` takes `open` and `on_close`, `Switch` takes `on` and `on_change`, and `Tabs` takes `selected` and `on_change`.
 
-Some components also have a state of their own, such as `SelectState`, `DatePickerState`, `PageState`, `TagInputState`, `SuggestState`, and `SidebarState`.
+Some components also have a state of their own, such as `SelectState`, `DatePickerState`, `PageState`, `TagInputState`, `SuggestState`, `SidebarState`, `DeleteState`, and `GlobeState`.
 Keep that state in yours.
 Pass a reference to it and a closure that finds it: `|s: &mut State| &mut s.select`.
 
@@ -269,56 +269,56 @@ Run `cargo doc --open` in your project to see all of them.
 
 ## Differences from Kumo
 
+kumo-rune matches Kumo's looks and behavior except for the points below.
+These are the differences an app is likely to meet.
+Our working comparison table has the full list and measurements.
+
 ### Not included
 
-- `Menubar` and `DateRangePicker`: Kumo has deprecated them. Use `Tabs`, and `DatePicker` with `DatePickerState::new_range`.
-- Kumo's general `Chart`, which takes any ECharts options. Use the charts in the table above.
-- Syntax colours for all of Kumo's languages. `Code` knows TypeScript, TSX, JavaScript, JSX, JSON, JSONC, Bash, CSS, and Markdown.
+- `Menubar` and `DateRangePicker`: Kumo deprecates them. Use `Tabs` and `DatePicker` with `DatePickerState::new_range`.
+- Kumo's general `Chart`, which takes arbitrary ECharts options. Use the charts listed above.
 - `KumoLocaleProvider`, which translates the built-in words of all components at once. Pass your words to each component, for example with `.labels(...)`.
+- `Code` `values`: Kumo declares the prop and shows it in one example comment, but no Kumo renderer uses it. kumo-rune does not implement it.
 
-### Done another way
+### Choices that protect data or keyboard users
 
-These points differ so that everyone can use the component, or so that a secret does not stay on the screen.
+- `SensitiveInput` hides a copied value when focus moves away. Its focus returns to the field after the eye button hides it.
+- In a narrow window, the closed `Sidebar` drawer is skipped by Tab. Its button says "Expand sidebar" while the drawer is closed.
+- `Code` shows its copy button when the button has keyboard focus.
+- Tab reaches `TableOfContents` entries that only have a click handler.
+- Components follow the system setting for reduced motion.
 
-| Component | Kumo | kumo-rune |
-| --- | --- | --- |
-| `SensitiveInput` | A copied value stays readable after you click elsewhere. | The value hides. |
-| `SensitiveInput` | After you hide the value with the eye button, focus stays on that button, which is then invisible. | Focus goes to the field. |
-| `SensitiveInput` | The eye button shows the browser's outline and Kumo's ring. | It shows Kumo's ring. |
-| `Sidebar`, narrow window | The Tab key goes through the closed drawer. | Tab skips it. |
-| `Sidebar`, narrow window | The button says "Collapse sidebar" while the drawer is closed. | It says "Expand sidebar". |
-| `Code` | The copy button is invisible when it has keyboard focus. | It shows. |
-| `TableOfContents` | Tab skips entries that only have a click handler. | Tab stops at them. |
-| All | Some components ignore the system setting for reduced motion. | All of them follow it. |
+### Code colours
+
+`Code` uses Rune's `rune-highlights` crate instead of Shiki, so token boundaries and some colours differ from Kumo.
+On held-out sample files, about 12.1 to 14.1 % of characters differ in light colour and 9.0 to 11.6 % in dark colour.
 
 ### Caused by Rune
 
-| Component | Kumo | kumo-rune |
-| --- | --- | --- |
-| `Tabs` | The row bounces at its ends on a trackpad. | It stops. |
-| `Sidebar` | A row that scrolls under a still pointer lights up. | It lights up when the pointer moves. |
-| `InputGroup` | A full field scrolls by whole pixels. | It scrolls by parts of a pixel. |
-| `Button`, outline | When it turns off under the pointer, its text fades from the hover colour. | The text fades from the normal colour. |
-| `Link`, dark theme | The hover colour is `rgb(57, 114, 183)`, the resting underline `rgb(27, 52, 82)`. | They are `rgb(57, 114, 179)` and `rgb(26, 50, 77)`. |
-| `Slider`, `DatePicker` | The value label and the days can sit between two pixels, with soft edges. | They sit on whole pixels. |
-| `CloudflareLogo` | The browser smooths the edges. | Some edge pixels are up to a tenth lighter or darker. |
-| Focus ring | It shows after Shift alone, and stays on a click right after Tab. | It does neither. After any other key, it stays on the second click. |
-| Chinese, Japanese, and Korean text | The browser chooses the fonts. | The system chooses them. |
-| Selected text | The highlight has square corners. | The corners are rounded by about a point. |
-| Selected text in a `Badge` | The highlight covers the words. | It covers the padding too. |
-| Selected text in link buttons and in the ends of an `InputGroup` | You can select it. | You cannot. |
-| Copied text | An empty line separates two paragraphs. | A line break separates them. |
-| Text, long press or right click | The menu of the phone or the browser opens. | Rune's own menu opens. It has a command to copy. |
-| Text, finger swipe on a page that cannot scroll | Nothing is selected. | The text under the finger is selected. |
+Rune's rendering and input layer cause a few small differences:
 
-### The gallery and Kumo's website
+- `Tabs` does not bounce at its ends on a trackpad.
+- A `Sidebar` row lights on pointer movement, not while a still pointer sits over scrolling content.
+- `InputGroup` scrolling is by parts of a pixel; full fields scroll by a whole pixel.
+- An outline `Button` that turns off under the pointer fades from its normal text colour.
+- `Slider` values and `DatePicker` days sit on whole pixels instead of soft-edged subpixels.
+- `CloudflareLogo` edges differ by up to a tenth of a level.
+- A focus ring does not appear after Shift alone, and it waits for a second click after any other key.
+- Chinese, Japanese, and Korean text uses the system's chosen fonts.
+- Selected text has slightly rounded corners and covers padding in a `Badge`.
+- Link buttons and the ends of an `InputGroup` cannot be selected.
+- Copied text separates paragraphs with a line break instead of an empty line.
+- Long press or right click opens Rune's own menu, which can copy the text.
+- A finger swipe on a page that cannot scroll selects text under the finger.
 
-The gallery in this repository looks like https://kumo-ui.com/, with these exceptions:
+### The gallery
 
-- On the home page, the title of the closed `Collapsible` stays on the left. On the website it is centred and jumps when it opens.
-- `PageHeader` follows the source of the library. The website shows a copy with other letter spacing and a lighter line.
-- `Flow` nodes are 40 points high, as in an app. The website sets another line height on that page, which makes them 35.5 pixels high.
-- The search finds every page of the gallery, and Cmd+Enter opens a page in place in a native window.
+The gallery follows Kumo's site, with these differences:
+
+- The closed `Collapsible` title on the home page stays left instead of centred.
+- `PageHeader` follows the library source rather than the website's tighter copy.
+- `Flow` nodes are 40 points high, as in an app, instead of the website's 35.5.
+- Search finds every page, and Cmd+Enter opens a page in place in a native window.
 - The second bar of the menu icon ends 0.03 pixels beside the original.
 
 ## Browser builds
@@ -326,6 +326,13 @@ The gallery in this repository looks like https://kumo-ui.com/, with these excep
 In a browser, an animation that starts from a click or a key can skip its first part, up to a quarter of a second.
 The cause is a fault in Rune, [issue 12021](https://github.com/anomalyco/rune/issues/12021), and it lasts until Rune fixes that issue.
 Native apps are not affected.
+
+For a web app, build Rune without its default `embedded-mono` feature (`default-features = false`).
+With that feature on, fixed-width text uses Rune's built-in IBM Plex Mono instead of the browser's Menlo.
+
+Serve `highlights.wasm` beside `app.js`.
+Copy `crates/rune-highlights/vendor/highlights.wasm` from Rune's repository into that folder.
+Until it loads, `Code` blocks show plain text; they redraw with colours when it arrives.
 
 ## Run the gallery
 
