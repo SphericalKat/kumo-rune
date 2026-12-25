@@ -1210,9 +1210,7 @@ pub struct ArtifactsFileTree<'a, S: 'static> {
     data: &'a ArtifactsData,
     options: &'a ArtifactsOptions,
     labels: &'a Labels,
-    folders: Option<&'a FileTreeIndex>,
     current: Option<String>,
-    folder_error: Option<(String, ArtifactsError)>,
     retry: Option<TxHandler>,
     preview_icon: PreviewIcon,
     access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
@@ -1246,9 +1244,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             data,
             options,
             labels,
-            folders: None,
             current: None,
-            folder_error: None,
             retry: None,
             preview_icon: None,
             access,
@@ -1260,18 +1256,6 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
     /// The file to mark as showing. The default is `location.file`; a layout showing a folder README passes it here.
     pub fn current(mut self, path: impl Into<String>) -> Self {
         self.current = Some(path.into());
-        self
-    }
-
-    /// Loaded folders for the lazy fallback when the full path index failed.
-    pub fn folders(mut self, folders: &'a FileTreeIndex) -> Self {
-        self.folders = Some(folders);
-        self
-    }
-
-    /// The error of one failed folder read, shown as a toast.
-    pub fn folder_error(mut self, path: impl Into<String>, error: &ArtifactsError) -> Self {
-        self.folder_error = Some((path.into(), error.clone()));
         self
     }
 
@@ -1302,7 +1286,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
 
         let full_index = self.data.paths.data.as_deref().map(index_file_tree);
         let fallback = full_index.is_none() && self.data.paths.error.is_some();
-        let mut lazy = self.folders.cloned().unwrap_or_default();
+        let mut lazy = self.data.walk.folders.clone();
         if fallback
             && !lazy.contains("")
             && let Some(entries) = &self.data.tree.data
@@ -1323,11 +1307,13 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             || self.tree_state.query_key != query
             || self.tree_state.sheet.place != place;
         let error_key = self
+            .data
+            .walk
             .folder_error
             .as_ref()
             .map(|(path, error)| format!("{path}|{:?}|{:?}|{}", error.code, error.status, error.message))
             .unwrap_or_default();
-        let toast_needed = match &self.folder_error {
+        let toast_needed = match &self.data.walk.folder_error {
             Some(_) => self.tree_state.toast_key != error_key,
             None => self.tree_state.toast.is_some(),
         };
@@ -1374,7 +1360,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             let retry = self.retry.clone();
             let error_key = error_key.clone();
             let tree_lens = Rc::clone(&self.tree_lens);
-            if let Some((path, error)) = self.folder_error.clone() {
+            if let Some((path, error)) = self.data.walk.folder_error.clone() {
                 nav = nav.child(
                     el().key("artifacts-tree-toast")
                         .absolute(0.0, 0.0)
@@ -1548,14 +1534,10 @@ pub struct ArtifactsFileSheet<'a, S: 'static> {
     tree_state: &'a ArtifactsTreeState,
     data: &'a ArtifactsData,
     labels: &'a Labels,
-    folders: Option<&'a FileTreeIndex>,
     viewport_width: f32,
     viewport_height: f32,
     retry: Option<TxHandler>,
     keep_searching: Option<TxHandler>,
-    walking: bool,
-    complete: Option<bool>,
-    folders_read: Option<usize>,
     preview_icon: PreviewIcon,
     access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
     tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
@@ -1578,24 +1560,14 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             tree_state,
             data,
             labels,
-            folders: None,
             viewport_width: 390.0,
             viewport_height: 800.0,
             retry: None,
             keep_searching: None,
-            walking: false,
-            complete: None,
-            folders_read: None,
             preview_icon: None,
             access: Rc::new(access),
             tree_access: Rc::new(tree_access),
         }
-    }
-
-    /// Loaded folders for folder lists and search when the full path index is unavailable.
-    pub fn folders(mut self, folders: &'a FileTreeIndex) -> Self {
-        self.folders = Some(folders);
-        self
     }
 
     /// The window size, for the sheet's height and its layout above 640 points. The default is 390 by 800.
@@ -1612,26 +1584,8 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
     }
 
     /// Runs when an incomplete folder search asks to keep searching.
-    pub fn on_keep_searching<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
-        self.keep_searching = Some(handler.into_tx_handler());
-        self
-    }
-
-    /// Shows "Keep searching" loading while the folder walk runs.
-    pub fn walking(mut self, walking: bool) -> Self {
-        self.walking = walking;
-        self
-    }
-
-    /// Whether every path is known. The default is true when the full index loaded.
-    pub fn complete(mut self, complete: bool) -> Self {
-        self.complete = Some(complete);
-        self
-    }
-
-    /// How many folders the search has read so far. The default is the loaded folder count.
-    pub fn folders_read(mut self, folders_read: usize) -> Self {
-        self.folders_read = Some(folders_read);
+    pub fn on_keep_searching(mut self, handler: Option<TxHandler>) -> Self {
+        self.keep_searching = handler;
         self
     }
 
@@ -1672,11 +1626,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
         let query_edit = if synced { self.tree_state.sheet.query.clone() } else { TextEdit::default() };
         let query = query_edit.text.trim().to_owned();
         let searching = !query.is_empty();
-        let base = if synced && !self.tree_state.sheet.base.is_empty() {
-            self.tree_state.sheet.base.clone()
-        } else {
-            start.clone()
-        };
+        let base = if synced { self.tree_state.sheet.base.clone() } else { start.clone() };
         let count = self.data.paths.data.as_ref().map(Vec::len);
         let reference = if repo_state.current_ref.is_empty() {
             ref_label(&location.git_ref)
@@ -1737,13 +1687,9 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
 
         let current = file.clone();
         let full = self.data.paths.data.as_deref().map(index_file_tree);
-        let entries = folder_lookup(self.data, self.folders, full.as_ref(), &base, &location.path);
-        let known_paths: Option<Vec<String>> = match &self.data.paths.data {
-            Some(paths) => Some(paths.clone()),
-            None => self.folders.map(collect_paths),
-        };
-        let complete = self.complete.unwrap_or(self.data.paths.data.is_some());
-        let folders_read = self.folders_read.unwrap_or_else(|| self.folders.map(FileTreeIndex::len).unwrap_or(0));
+        let entries = folder_lookup(self.data, full.as_ref(), &base, &location.path);
+        let found = FileSearch::of(self.data);
+        let (known_paths, complete) = (found.paths, found.complete);
         let recent: Vec<String> = self
             .state
             .recent_files
@@ -1890,10 +1836,10 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                     ArtifactsMatches::new(known_paths.as_deref(), &self.state.recent_files, query.clone())
                         .row(row_builder)
                         .complete(complete)
-                        .folders_read(folders_read)
-                        .walking(self.walking)
+                        .folders_read(found.folders_read)
+                        .walking(found.walking)
                         .labels(labels);
-                if let Some(keep) = &self.keep_searching {
+                if let Some(keep) = self.keep_searching.as_ref().filter(|_| found.can_continue) {
                     matches = matches.on_keep_searching(keep.clone());
                 }
                 rows_area = rows_area.child(matches.build(k));
@@ -2038,12 +1984,11 @@ fn artifacts_label_build(name: &str, k: &Theme) -> El {
 
 fn folder_lookup(
     data: &ArtifactsData,
-    folders: Option<&FileTreeIndex>,
     full: Option<&FileTreeIndex>,
     path: &str,
     current_folder: &str,
 ) -> Option<Vec<TreeEntry>> {
-    if let Some(entries) = folders.and_then(|folders| folders.entries(path)) {
+    if let Some(entries) = data.walk.folders.entries(path) {
         return Some(folder_entries(entries));
     }
     if let Some(index) = full {
@@ -2066,6 +2011,49 @@ fn folder_entries(entries: &[TreeEntry]) -> Vec<TreeEntry> {
     sorted
 }
 
+/// What file search looks through: the full list, or the folders read so far when the list failed.
+pub(super) struct FileSearch {
+    /// `None` while the list loads.
+    pub paths: Option<Vec<String>>,
+    /// Every path is known.
+    pub complete: bool,
+    pub folders_read: usize,
+    pub walking: bool,
+    /// More folders can be read.
+    pub can_continue: bool,
+    /// A failure that "Try again" can fix.
+    pub inline_error: bool,
+    pub retrying: bool,
+}
+
+impl FileSearch {
+    pub fn of(data: &ArtifactsData) -> FileSearch {
+        let (paths, walk) = (&data.paths, &data.walk);
+        if paths.data.is_some() || paths.error.is_none() {
+            return FileSearch {
+                paths: paths.data.clone(),
+                complete: paths.data.is_some(),
+                folders_read: 0,
+                walking: false,
+                can_continue: false,
+                inline_error: false,
+                retrying: false,
+            };
+        }
+        let transient = |error: &Option<ArtifactsError>| error.as_ref().is_some_and(|error| !error.is_size_limit());
+        let walk_failed = transient(&walk.error);
+        FileSearch {
+            paths: Some(collect_paths(&walk.folders)),
+            complete: walk.complete,
+            folders_read: walk.folders.len(),
+            walking: walk.walking,
+            can_continue: !walk.complete && !walk_failed,
+            inline_error: walk_failed || (!walk.complete && transient(&paths.error)),
+            retrying: paths.fetching || (walk_failed && walk.walking),
+        }
+    }
+}
+
 fn collect_paths(index: &FileTreeIndex) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![String::new()];
@@ -2081,7 +2069,6 @@ fn collect_paths(index: &FileTreeIndex) -> Vec<String> {
                 }
                 let path = join_path(&folder, &entry.name);
                 if entry.kind == TreeEntryType::Tree {
-                    out.push(format!("{path}/"));
                     stack.push(path);
                 } else {
                     out.push(path);

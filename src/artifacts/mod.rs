@@ -28,6 +28,7 @@ mod util;
 pub use actions::{ArtifactsCloneButton, ArtifactsForkButton};
 pub use code::Highlighter;
 pub use commits::AvatarPhotos;
+pub use file_tree::FileTreeIndex;
 pub use labels::{FileStatusLabels, Labels, TokenStateLabels};
 pub(crate) use previews::PatchMemory;
 pub use previews::{

@@ -406,10 +406,7 @@ impl<'a, S: 'static> ArtifactsCommitRow<'a, S> {
         let subject_text = subject_or(&commit.message, &labels.no_message);
         let committed = to_millis(&commit.committed_at);
 
-        let subject_press = navigate_handler(
-            &self.access,
-            location_with(&location, commit.hash.clone(), None, Some(commit.hash.clone())),
-        );
+        let subject_press = navigate_handler(&self.access, location_with(&location, Some(commit.hash.clone())));
         let subject = subject_link(&subject_text, desktop, subject_press, self.nav.as_ref(), k);
 
         let shown = self.data.authors.shown(&commit.author);
@@ -737,18 +734,13 @@ fn navigate_handler<S: 'static>(access: &Access<S>, target: RepoLocation) -> TxH
     })
 }
 
-/// A place in the same repository: a commit view, a file or the files tab.
-fn location_with(
-    location: &ResolvedLocation,
-    git_ref: String,
-    file: Option<String>,
-    commit: Option<String>,
-) -> RepoLocation {
+/// The commits tab of the same repository and revision, or one commit in it.
+fn location_with(location: &ResolvedLocation, commit: Option<String>) -> RepoLocation {
     RepoLocation {
         namespace: location.namespace.clone(),
         repo: location.repo.clone(),
-        git_ref,
-        file,
+        git_ref: location.git_ref.clone(),
+        tab: Tab::Commits,
         commit,
         ..RepoLocation::default()
     }
@@ -1060,7 +1052,7 @@ fn commit_meta<S: 'static>(
     } else if let Some(parent) = parent {
         let short = short_hash(&parent);
         let mut row_parts = row().items_center().child(say(format!("{} ", labels.parent), XS, k.text_subtle));
-        let target = location_with(location, location.git_ref.clone(), None, Some(parent.clone()));
+        let target = location_with(location, Some(parent.clone()));
         let press = navigate_handler(access, target);
         row_parts = row_parts.child(simple_link(short, XS.mono(), k.text_link, press, None));
         let extra = commit.parents.len().saturating_sub(1);

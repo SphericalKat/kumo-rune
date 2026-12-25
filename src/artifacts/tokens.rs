@@ -6,6 +6,7 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
+use rune::time::LocalTime;
 use rune::{El, LiveRegion, StateAccess, TxHandler, col, el, row};
 
 use super::actions::{SheetAction, StateLens, state_lens};
@@ -575,54 +576,19 @@ fn token_time_value(time: &Timestamp) -> String {
     token_time(time.millis().unwrap_or(0))
 }
 
-/// `Dec 25, 2026, 3:58 PM`, the en-US medium date and short time in UTC.
+/// `Dec 25, 2026, 3:58 PM`, the en-US medium date and short time in the viewer's time zone.
 pub(super) fn token_time(ms: i64) -> String {
-    let (year, month, day, hour, minute) = utc_parts(ms);
-    let (h12, suffix) = twelve_hour(hour);
+    let at = LocalTime::at(ms);
     let name = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        .get((month - 1).max(0) as usize)
+        .get(at.month.saturating_sub(1) as usize)
         .copied()
         .unwrap_or("Jan");
-    format!("{name} {day}, {year}, {h12}:{minute:02} {suffix}")
+    format!("{name} {}, {}, {}", at.day, at.year, short_time(ms))
 }
 
-/// `3:58 PM`, the en-US short time in UTC.
+/// `3:58 PM`, the en-US short time in the viewer's time zone.
 pub(super) fn short_time(ms: i64) -> String {
-    let (_, _, _, hour, minute) = utc_parts(ms);
-    let (h12, suffix) = twelve_hour(hour);
-    format!("{h12}:{minute:02} {suffix}")
-}
-
-fn twelve_hour(hour: i64) -> (i64, &'static str) {
-    let hour = hour.rem_euclid(24);
-    if hour == 0 {
-        (12, "AM")
-    } else if hour < 12 {
-        (hour, "AM")
-    } else if hour == 12 {
-        (12, "PM")
-    } else {
-        (hour - 12, "PM")
-    }
-}
-
-fn utc_parts(ms: i64) -> (i64, i64, i64, i64, i64) {
-    let seconds = ms.div_euclid(1000);
-    let days = seconds.div_euclid(86_400);
-    let time = seconds.rem_euclid(86_400);
-    let (year, month, day) = civil_from_days(days);
-    (year, i64::from(month), i64::from(day), time / 3600, (time % 3600) / 60)
-}
-
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (if month <= 2 { year + 1 } else { year }, month as u32, day as u32)
+    let at = LocalTime::at(ms);
+    let hour = if at.hour % 12 == 0 { 12 } else { at.hour % 12 };
+    format!("{hour}:{:02} {}", at.minute, if at.hour < 12 { "AM" } else { "PM" })
 }

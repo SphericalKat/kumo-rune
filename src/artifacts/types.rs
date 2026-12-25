@@ -5,6 +5,7 @@
 
 use super::code::Highlighter;
 use super::commits::AvatarPhotos;
+use super::file_tree::FileTreeIndex;
 use super::previews::ArtifactsPreview;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -951,6 +952,25 @@ impl<T> ListResource<T> {
     }
 }
 
+/// Folders read one by one, for apps whose full file list failed to load.
+///
+/// The block uses it while `paths` has an error and no data: the tree and the phone sheet open these folders,
+/// and file search looks through them. Read the open folders in `ArtifactsState::expanded`, and more
+/// folders when `Artifacts::on_keep_searching` runs.
+#[derive(Clone, Debug, Default)]
+pub struct FolderWalk {
+    /// The folders read so far. The root folder is `""`.
+    pub folders: FileTreeIndex,
+    /// Every folder has been read, so a search that finds nothing is final.
+    pub complete: bool,
+    /// Folders are being read now.
+    pub walking: bool,
+    /// Why the search stopped early.
+    pub error: Option<ArtifactsError>,
+    /// The folder that could not be opened in the tree, and why.
+    pub folder_error: Option<(String, ArtifactsError)>,
+}
+
 /// Everything the block reads for the current place.
 #[derive(Clone, Debug, Default)]
 pub struct ArtifactsData {
@@ -960,6 +980,8 @@ pub struct ArtifactsData {
     pub tree: Resource<Vec<TreeEntry>>,
     pub file: Resource<FileData>,
     pub paths: Resource<Vec<String>>,
+    /// Folders read one by one, for when `paths` failed.
+    pub walk: FolderWalk,
     pub commits: ListResource<Commit>,
     pub commit: Resource<CommitDetail>,
     pub commit_diff: Resource<CommitDiff>,

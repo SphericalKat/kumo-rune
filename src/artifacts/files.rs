@@ -5,18 +5,19 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, IntoPressHandler, JustifySelf, Key,
-    KeyEvent, LinkHandler, ScrollSpec, Shadow, Tx, TxHandler, col, el, row,
+    Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key, KeyEvent,
+    LinkHandler, ScrollSpec, Shadow, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use super::code::{MAX_LINES, artifacts_code};
+use super::file_tree::FileSearch;
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::markdown::ArtifactsMarkdown;
 use super::previews::{
     ArtifactsPreview, MAX_PREVIEW_BYTES, PreviewSlot, file_byte_size, find_preview_for_file, find_preview_for_path,
-    preview_byte_limit,
+    find_preview_icon, preview_byte_limit,
 };
 use super::root::FileActionFn;
 use super::shared::{
@@ -455,9 +456,10 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
                     let labels = ctx.labels;
                     let access = Rc::clone(&ctx.access);
                     let labels = labels.clone();
+                    let previews = ctx.options.previews.clone();
                     let theme = *k;
                     let rows = DirectoryRows::new(entries)
-                        .render(move |entry| entry_row(entry, &folder, &labels, &access, &theme))
+                        .render(move |entry| entry_row(entry, &folder, &labels, &access, &previews, &theme))
                         .key(list_key)
                         .build(k);
                     body = body.child(rows);
@@ -637,7 +639,12 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .min_w(0.0)
                             .items_center()
                             .gap(6.0)
-                            .child(ArtifactsFileIcon::new(&path).size(14.0).build(k))
+                            .child(
+                                ArtifactsFileIcon::new(&path)
+                                    .preview(find_preview_icon(&ctx.options.previews, &path))
+                                    .size(14.0)
+                                    .build(k),
+                            )
                             .child(ArtifactsFileLabel::new(&name).style(weight(XS, 600.0)).build(k)),
                     );
                 }
@@ -713,7 +720,12 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                     };
                     parts.push(
                         ArtifactsEmpty::new(ctx.labels.binary_file.clone())
-                            .icon(ArtifactsFileIcon::new(&data.path).size(32.0).build(k))
+                            .icon(
+                                ArtifactsFileIcon::new(&data.path)
+                                    .preview(find_preview_icon(&ctx.options.previews, &data.path))
+                                    .size(32.0)
+                                    .build(k),
+                            )
                             .description(description)
                             .build(k),
                     );
@@ -947,7 +959,8 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             .items_center()
             .child(content.grid_place(0, 1, 0, 1));
         if let Some(finder) = self.finder {
-            grid = grid.child(finder.justify_self(JustifySelf::End).grid_place(0, 1, 0, 1));
+            let place = if finder_open { JustifySelf::Stretch } else { JustifySelf::End };
+            grid = grid.child(finder.justify_self(place).grid_place(0, 1, 0, 1));
         }
         let alternate = if ctx.state.toolbar_mode == ToolbarMode::Narrow { view_state.alternate.clone() } else { None };
         let mut outer = row().min_w(0.0).grow(1.0).shrink().items_center().gap(4.0).child(grid);
@@ -962,12 +975,8 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
 pub struct ArtifactsFinder<'a, S: 'static> {
     ctx: Ctx<'a, S>,
     on_reveal: Option<RevealFn<S>>,
-    complete: Option<bool>,
-    folders_read: usize,
-    walking: bool,
-    retrying: Option<bool>,
+    controls_key: String,
     keep_searching: Option<TxHandler>,
-    retry_search: Option<TxHandler>,
 }
 
 impl<'a, S: 'static> ArtifactsFinder<'a, S> {
@@ -983,12 +992,8 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
         ArtifactsFinder {
             ctx: Ctx::new(ui, state, data, options, labels, access),
             on_reveal: None,
-            complete: None,
-            folders_read: 0,
-            walking: false,
-            retrying: None,
+            controls_key: String::new(),
             keep_searching: None,
-            retry_search: None,
         }
     }
 
@@ -1010,39 +1015,15 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
         self
     }
 
-    /// Overrides whether every path is known. Set to `false` while folders are still being read.
-    pub fn complete(mut self, complete: bool) -> Self {
-        self.complete = Some(complete);
-        self
-    }
-
-    /// Folders read so far, for the incomplete-search message.
-    pub fn folders_read(mut self, folders: usize) -> Self {
-        self.folders_read = folders;
-        self
-    }
-
-    /// Shows the "Keep searching" button loading.
-    pub fn walking(mut self, walking: bool) -> Self {
-        self.walking = walking;
-        self
-    }
-
-    /// Overrides whether the inline retry shows a spinner.
-    pub fn retrying(mut self, retrying: bool) -> Self {
-        self.retrying = Some(retrying);
+    /// The key prefix of the toolbar whose search field this finder answers, for Arrow Up and Escape.
+    pub fn controls_key(mut self, key: impl Into<String>) -> Self {
+        self.controls_key = key.into();
         self
     }
 
     /// Runs when "Keep searching" is pressed.
-    pub fn on_keep_searching<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
-        self.keep_searching = Some(handler.into_tx_handler());
-        self
-    }
-
-    /// Runs when the inline "Try again" is pressed. The default reloads the current place.
-    pub fn on_retry_search<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
-        self.retry_search = Some(handler.into_tx_handler());
+    pub fn on_keep_searching(mut self, handler: Option<TxHandler>) -> Self {
+        self.keep_searching = handler;
         self
     }
 
@@ -1064,11 +1045,11 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
         let query_raw = ctx.state.finder_query.text.clone();
         let query_trim = query_raw.trim().to_owned();
         let idle = query_trim.is_empty();
-        let count = ctx.data.paths.data.as_ref().map_or(0, Vec::len);
-        let complete = self.complete.unwrap_or_else(|| ctx.data.paths.data.is_some());
-        let retrying = self.retrying.unwrap_or(ctx.data.paths.fetching);
-        let known: HashSet<&str> =
-            ctx.data.paths.data.as_ref().map(|paths| paths.iter().map(String::as_str).collect()).unwrap_or_default();
+        let search = FileSearch::of(ctx.data);
+        let paths = search.paths.as_deref();
+        let count = paths.map_or(0, <[String]>::len);
+        let complete = search.complete;
+        let known: HashSet<&str> = paths.map(|paths| paths.iter().map(String::as_str).collect()).unwrap_or_default();
         let recent: Vec<String> = ctx
             .state
             .recent_files
@@ -1079,7 +1060,6 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
             .take(5)
             .cloned()
             .collect();
-        let prefix = ctx.key.clone();
         let mut body: Option<El> = None;
         if ctx.data.paths.is_loading() && !idle {
             let skeleton =
@@ -1114,7 +1094,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             &query_raw,
                             ctx.labels,
                             &ctx.access,
-                            &prefix,
+                            &self.controls_key,
                             has_sidebar && self.on_reveal.is_some(),
                             index + 1 == recent.len(),
                             &self.on_reveal,
@@ -1138,8 +1118,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                         .child(say_pretty(text, SM, k.text_subtle).wrap().align(rune::Align::Center).w_full()),
                 );
             } else {
-                let all_matches =
-                    find_paths(ctx.data.paths.data.as_deref().unwrap_or(&[]), &query_raw, &ctx.state.recent_files);
+                let all_matches = find_paths(paths.unwrap_or(&[]), &query_raw, &ctx.state.recent_files);
                 let limit = if ctx.state.finder_limit_query == query_raw { ctx.state.finder_limit.max(1) } else { 50 };
                 let visible = all_matches.len().min(limit);
                 let keys: Rc<Vec<String>> = Rc::new((0..visible).map(|i| format!("match-row-{i}")).collect());
@@ -1150,54 +1129,51 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let row_query = query_raw.clone();
                 let row_labels = ctx.labels.clone();
                 let row_access = Rc::clone(&ctx.access);
-                let row_prefix = prefix.clone();
+                let row_prefix = self.controls_key.clone();
                 let row_reveal = self.on_reveal.clone();
                 let show_sidebar = has_sidebar && self.on_reveal.is_some();
                 let theme = *k;
                 let access = Rc::clone(&ctx.access);
                 let query_for_limit = query_raw.clone();
-                let matches =
-                    ArtifactsMatches::new(ctx.data.paths.data.as_deref(), &ctx.state.recent_files, query_raw.clone())
-                        .row(move |path| {
-                            let index = row_matches.iter().position(|item| item == path).unwrap_or(0);
-                            finder_row(
-                                path,
-                                index,
-                                &row_keys,
-                                &row_query,
-                                &row_labels,
-                                &row_access,
-                                &row_prefix,
-                                show_sidebar,
-                                index + 1 == row_total,
-                                &row_reveal,
-                                &theme,
-                            )
-                        })
-                        .limit(limit)
-                        .complete(complete)
-                        .folders_read(self.folders_read)
-                        .walking(self.walking)
-                        .labels(ctx.labels)
-                        .on_show_more(move |s: &mut S, next: usize| {
-                            let state = access(s);
-                            state.finder_limit_query = query_for_limit.clone();
-                            state.finder_limit = next;
-                        });
-                let matches = if let Some(keep) = self.keep_searching.clone() {
+                let matches = ArtifactsMatches::new(paths, &ctx.state.recent_files, query_raw.clone())
+                    .row(move |path| {
+                        let index = row_matches.iter().position(|item| item == path).unwrap_or(0);
+                        finder_row(
+                            path,
+                            index,
+                            &row_keys,
+                            &row_query,
+                            &row_labels,
+                            &row_access,
+                            &row_prefix,
+                            show_sidebar,
+                            index + 1 == row_total,
+                            &row_reveal,
+                            &theme,
+                        )
+                    })
+                    .limit(limit)
+                    .complete(complete)
+                    .folders_read(search.folders_read)
+                    .walking(search.walking)
+                    .labels(ctx.labels)
+                    .on_show_more(move |s: &mut S, next: usize| {
+                        let state = access(s);
+                        state.finder_limit_query = query_for_limit.clone();
+                        state.finder_limit = next;
+                    });
+                let matches = if let Some(keep) = self.keep_searching.clone().filter(|_| search.can_continue) {
                     matches.on_keep_searching(keep)
                 } else {
                     matches
                 };
                 out = out.child(matches.build(k));
             }
-            let inline_error = self.folders_read > 0 || self.keep_searching.is_some() || !complete;
-            if inline_error && ctx.data.paths.error.as_ref().is_some_and(|error| !error.is_size_limit()) {
-                let retry = self.retry_search.clone().unwrap_or_else(|| ctx.refresh());
+            if search.inline_error {
                 out = out.child(
                     ArtifactsFileListRetry::new()
-                        .on_retry(TxHandler::from_erased(move |mut s, tx| retry.call(s.reborrow(), tx)))
-                        .retrying(retrying)
+                        .on_retry(ctx.refresh())
+                        .retrying(search.retrying)
                         .labels(ctx.labels)
                         .build(k),
                 );
@@ -1400,7 +1376,14 @@ fn readme_section<S: 'static>(
     )
 }
 
-fn entry_row<S: 'static>(entry: &TreeEntry, folder: &str, labels: &Labels, access: &Access<S>, k: &Theme) -> El {
+fn entry_row<S: 'static>(
+    entry: &TreeEntry,
+    folder: &str,
+    labels: &Labels,
+    access: &Access<S>,
+    previews: &[ArtifactsPreview],
+    k: &Theme,
+) -> El {
     let is_folder = entry.kind == TreeEntryType::Tree;
     let path = join_path(folder, &entry.name);
     let mut inner = row().min_w(0.0).items_center().gap(10.0);
@@ -1410,7 +1393,7 @@ fn entry_row<S: 'static>(entry: &TreeEntry, folder: &str, labels: &Labels, acces
             .child(say(entry.name.clone(), SM, k.text_default).truncate().min_w(0.0).grow(1.0).shrink());
     } else {
         inner = inner
-            .child(ArtifactsFileIcon::new(&path).size(16.0).build(k))
+            .child(ArtifactsFileIcon::new(&path).preview(find_preview_icon(previews, &path)).size(16.0).build(k))
             .child(ArtifactsFileLabel::new(&entry.name).style(SM).build(k).min_w(0.0).grow(1.0).shrink());
     }
     if entry.kind == TreeEntryType::Gitlink {
@@ -1504,7 +1487,12 @@ fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: 
         .gap(20.0)
         .px(16.0)
         .py(if ctx.width >= 640.0 { 80.0 } else { 48.0 })
-        .child(ArtifactsFileIcon::new(&file.path).size(36.0).build(k))
+        .child(
+            ArtifactsFileIcon::new(&file.path)
+                .preview(find_preview_icon(&ctx.options.previews, &file.path))
+                .size(36.0)
+                .build(k),
+        )
         .child(words)
         .child(
             say_pretty(ctx.labels.large_file_hint.clone(), SM, k.text_subtle)
@@ -1706,7 +1694,13 @@ fn file_actions<S: 'static>(
             .pl(32.0)
             .pr(8.0)
             .py(8.0)
-            .child(ArtifactsFileIcon::new(&file.path).size(14.0).build(k).absolute(8.0, 11.0))
+            .child(
+                ArtifactsFileIcon::new(&file.path)
+                    .preview(find_preview_icon(&ctx.options.previews, &file.path))
+                    .size(14.0)
+                    .build(k)
+                    .absolute(8.0, 11.0),
+            )
             .child(say_pretty(base_name(&file.path), weight(SM.lh(20.0), 500.0), k.text_default).wrap().wrap_anywhere())
             .child(say(file_details(file, labels), XS, k.text_subtle));
         header = header.key(format!("{menu_key}-label"));

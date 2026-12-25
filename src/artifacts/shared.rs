@@ -1512,7 +1512,9 @@ impl<'a> ArtifactsSearchMorph<'a> {
             container = container.layer_opacity(0.5).inert();
         }
         let mut inside = row()
-            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
             .h_full()
             .items_center()
             .clip_rounded(6.0)

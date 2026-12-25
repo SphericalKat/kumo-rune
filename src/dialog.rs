@@ -599,21 +599,7 @@ impl<'a> LayerDialog<'a> {
             );
             body_view = body_view.child(bar);
         }
-        let mut primary = ringed(
-            col()
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .radius(8.0)
-                .clip_rounded(8.0)
-                .fill(k.base)
-                .child(head)
-                .child(body_view),
-            1.0,
-            k.fill,
-            &[],
-        );
+        let mut primary = col().w_full().grow(1.0).shrink().min_h(0.0).clip_rounded(8.0).child(head).child(body_view);
         let mut dismiss = Button::new(dismiss_label).disabled(self.dismiss_disabled);
         if let Some(close) = &close {
             dismiss = dismiss.on_press(close.clone());
@@ -670,7 +656,13 @@ impl<'a> LayerDialog<'a> {
                 .child(el().size(40.0, 4.0).radius(2.0).fill(k.fill).a11y_hidden());
             card = card.child(handle);
         }
-        card = card.child(primary);
+        // The clip sits inside the ring, or it would cut the ring off.
+        card = card.child(ringed(
+            col().w_full().grow(1.0).shrink().min_h(0.0).radius(8.0).fill(k.base).child(primary),
+            1.0,
+            k.fill,
+            &[],
+        ));
         if let Some(actions) = card_actions {
             card = card.child(actions);
         }

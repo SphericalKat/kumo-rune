@@ -606,7 +606,15 @@ impl<'a> ArtifactsDiffLines<'a> {
         let rows = Rc::new(rows);
         let virtual_rows = rows.len() > VIRTUALIZE_ROWS;
         let body = if input.mode == DiffMode::Split {
-            split_body(Rc::clone(&rows), virtual_rows, Rc::clone(&ctx), self.on_expand.clone(), name.clone(), k)
+            split_body(
+                Rc::clone(&rows),
+                virtual_rows,
+                Rc::clone(&ctx),
+                self.on_expand.clone(),
+                name.clone(),
+                self.width,
+                k,
+            )
         } else {
             unified_body(rows, virtual_rows, ctx, self.on_expand.clone(), name.clone(), k)
         };
@@ -657,6 +665,7 @@ fn split_body(
     ctx: Rc<RefCell<RowCtx>>,
     on_expand: Option<On<(usize, ExpandDirection)>>,
     name: String,
+    width: f32,
     k: &Theme,
 ) -> El {
     let build_side = |side: &'static str, k: &Theme| {
@@ -703,17 +712,22 @@ fn split_body(
     };
     let old = build_side("old", k);
     let new = build_side("new", k);
+    // Narrow blocks keep both sides readable and scroll them together.
+    let narrow = width <= 640.0;
     let grid = el()
         .w_full()
+        .min_w(if narrow { 544.0 } else { 0.0 })
         .grid_columns(&[rune::GridTrack::new(0.0, 1.0), rune::GridTrack::new(0.0, 1.0)])
         .child(old)
         .child(new);
-    el().role("group")
+    let body = el()
+        .role("group")
         .label(ctx.borrow().labels.changes_to(&name))
         .tab_index(0)
         .w_full()
         .focus_ring(2.0, -2.0, k.brand)
-        .child(grid)
+        .child(grid);
+    if narrow { body.scroll_x() } else { body }
 }
 
 fn unified_body(

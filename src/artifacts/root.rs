@@ -64,6 +64,7 @@ pub struct ArtifactsRepoParts<'a, S: 'static> {
     pub(crate) create_token: Option<CreateTokenFn<S>>,
     pub(crate) revoke_token: Option<RevokeTokenFn<S>>,
     pub(crate) load_more: Option<TxHandler>,
+    pub(crate) keep_searching: Option<TxHandler>,
     pub(crate) download: Option<FileActionFn<S>>,
     pub(crate) view_raw: Option<FileActionFn<S>>,
 }
@@ -100,6 +101,7 @@ pub struct Artifacts<'a, S: 'static> {
     create_token: Option<CreateTokenFn<S>>,
     revoke_token: Option<RevokeTokenFn<S>>,
     load_more: Option<TxHandler>,
+    keep_searching: Option<TxHandler>,
     download: Option<FileActionFn<S>>,
     view_raw: Option<FileActionFn<S>>,
 }
@@ -132,6 +134,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             create_token: None,
             revoke_token: None,
             load_more: None,
+            keep_searching: None,
             download: None,
             view_raw: None,
         }
@@ -248,6 +251,12 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         self
     }
 
+    /// Reads more folders when a file search has not seen every folder. See [`FolderWalk`](super::FolderWalk).
+    pub fn on_keep_searching<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.keep_searching = Some(handler.into_tx_handler());
+        self
+    }
+
     /// Builds the block; dialogs go into `layer`.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.labels.unwrap_or(&DEFAULT_LABELS);
@@ -277,6 +286,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     create_token: self.create_token,
                     revoke_token: self.revoke_token,
                     load_more: self.load_more,
+                    keep_searching: self.keep_searching,
                     download: self.download,
                     view_raw: self.view_raw,
                 };

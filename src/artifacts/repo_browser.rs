@@ -4,21 +4,22 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Color, Current, Cursor, Curve, Easing, EditLens, El, Icon, Key, KeyEvent, KeyHandler, LayoutHandler,
-    ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col, el, row,
+    Anim, AnimExt, Color, Current, Cursor, Curve, Easing, EditLens, El, Icon, IconSource, Key, KeyEvent, KeyHandler,
+    LayoutHandler, ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use super::actions::{ArtifactsCloneButton, ArtifactsForkButton, ArtifactsRepoMenu, StateLens, state_lens};
 use super::commits::{ArtifactsCommitView, ArtifactsCommits};
 use super::compare::ArtifactsCompare;
-use super::file_tree::{ArtifactsFileSheet, ArtifactsFileTree};
+use super::file_tree::{ArtifactsFileSheet, ArtifactsFileTree, FileSearch};
 use super::files::{
     ArtifactsFileControls, ArtifactsFileView, ArtifactsFiles, ArtifactsFinder, displayed_file_path,
     finder_input_key_handler,
 };
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
+use super::previews::find_preview_icon;
 use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_location};
 use super::root::{Access, ArtifactsRepoParts, FileActionFn};
 use super::shared::{
@@ -113,6 +114,7 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
             .viewport_width(self.viewport_width)
             .viewport_height(self.viewport_height)
             .on_download(self.download.clone())
+            .on_keep_searching(self.keep_searching.clone())
             .build(k, layer)
     }
 
@@ -1735,6 +1737,7 @@ pub(crate) struct ArtifactsPathBar<'a, S: 'static> {
     viewport_width: f32,
     viewport_height: f32,
     download: Option<FileActionFn<S>>,
+    keep_searching: Option<TxHandler>,
 }
 
 impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
@@ -1758,6 +1761,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
             viewport_width: 1024.0,
             viewport_height: DEFAULT_VIEWPORT_HEIGHT,
             download: None,
+            keep_searching: None,
         }
     }
 
@@ -1783,6 +1787,11 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
 
     pub(crate) fn on_download(mut self, download: Option<FileActionFn<S>>) -> Self {
         self.download = download;
+        self
+    }
+
+    pub(crate) fn on_keep_searching(mut self, handler: Option<TxHandler>) -> Self {
+        self.keep_searching = handler;
         self
     }
 
@@ -1899,7 +1908,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 let edit_acc = Rc::clone(&self.access);
                 let open_acc = Rc::clone(&self.access);
                 let key_acc = Rc::clone(&self.access);
-                let paths = self.data.paths.data.clone();
+                let paths = FileSearch::of(self.data).paths;
                 let recent = self.state.recent_files.clone();
                 let key_handler = finder_input_key_handler(move |s: &mut S| key_acc(s), paths, recent);
                 let finder_key = format!("{}-finder", self.key);
@@ -1966,6 +1975,9 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     move |s: &mut S| &mut tree_access(s).tree,
                 )
                 .viewport(self.viewport_width, self.viewport_height)
+                .on_retry(refresh_handler(&self.access))
+                .on_keep_searching(self.keep_searching.clone())
+                .preview_icon(preview_icon_of(self.options))
                 .build(k, layer)
                 .w_full();
                 group = group.child(el().absolute(48.0, 0.0).w((inner_width - 48.0).max(0.0)).child(sheet));
@@ -2144,7 +2156,9 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                             move |s: &mut S| view_access(s),
                         )
                         .key(format!("{prefix}-finder-page"))
+                        .controls_key(format!("{prefix}-path-bar"))
                         .width(width)
+                        .on_keep_searching(view.keep_searching.clone())
                         .build(k);
                     }
                     if file.is_some() {
@@ -2189,6 +2203,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                     let mut column = col().h_full().min_h(0.0).min_w(0.0).grow(1.0).shrink();
                     if finder_open {
                         let view_access = Rc::clone(&access);
+                        let reveal_access = Rc::clone(&access);
                         let finder = ArtifactsFinder::new(
                             view.ui,
                             view.state,
@@ -2198,7 +2213,14 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                             move |s: &mut S| view_access(s),
                         )
                         .key(format!("{prefix}-finder-page"))
+                        .controls_key(format!("{prefix}-path-bar"))
                         .width(width)
+                        .on_keep_searching(view.keep_searching.clone())
+                        .on_reveal(move |s: &mut S, path: &str| {
+                            let state = reveal_access(s);
+                            state.sidebar_open = true;
+                            state.tree.reveal(path);
+                        })
                         .build(k)
                         .h_full()
                         .scroll(ScrollSpec::default());
@@ -2257,7 +2279,9 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         labels,
                         move |s: &mut S| block_access(s),
                         move |s: &mut S| &mut tree_access(s).tree,
-                    );
+                    )
+                    .on_retry(refresh_handler(&access))
+                    .preview_icon(preview_icon_of(view.options));
                     if let Some(current) = readme_current {
                         tree = tree.current(current);
                     }
@@ -2275,4 +2299,14 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
             }
         }
     }
+}
+
+fn refresh_handler<S: 'static>(access: &Access<S>) -> TxHandler {
+    let access = Rc::clone(access);
+    TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).refresh())
+}
+
+fn preview_icon_of(options: &ArtifactsOptions) -> impl Fn(&str) -> Option<IconSource> + 'static {
+    let previews = options.previews.clone();
+    move |path| find_preview_icon(&previews, path)
 }
