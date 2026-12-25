@@ -275,7 +275,7 @@ impl<'a> SankeyChart<'a> {
         }
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
-        let raw_hover = mem.and_then(|m| m.hover.get());
+        let raw_hover = mem.and_then(|m| m.lit());
         let raw_tip = mem.and_then(|m| m.tip.get());
         let progress = mem.map_or(0.0, |m| m.entrance(now)) as f64;
 
@@ -286,15 +286,11 @@ impl<'a> SankeyChart<'a> {
             let clock = tx.clock();
             ui.now = clock;
             let memory = ui.charts.entry(layout_key.clone()).or_default();
-            memory.origin = [rect[0], rect[1]];
-            let width = rect[2];
-            if (memory.width - width).abs() > 0.01 {
-                memory.width = width;
-            }
+            memory.place(rect);
             memory.enter(clock, ENTER_SECONDS);
         });
 
-        let mut root = el().key(key.clone()).w_full().h(self.height).pixel_snap(false).on_layout_handler(layout);
+        let mut root = el().key(key.clone()).w_full().h(self.height).on_layout_handler(layout);
 
         if width <= 0.0 {
             return root;
@@ -359,12 +355,13 @@ impl<'a> SankeyChart<'a> {
         // The reveal stops 10 points after the last node; the rest of the labels appear when it ends.
         let reveal_width = if revealed { width } else { (chart.clip_w * progress) as f32 };
         let clipped = el()
+            .pixel_snap(false)
             .absolute(0.0, 0.0)
             .w(width)
             .h(self.height)
             .clip_rounded(0.0)
             .child(el().absolute(reveal_x, 0.0).w(reveal_width).h(self.height).clip_x().child(inner));
-        root = root.child(clipped);
+        let mut canvas = mem.map_or_else(el, |m| m.canvas()).child(clipped);
 
         if self.show_tooltip
             && let Some(memory) = mem
@@ -372,8 +369,9 @@ impl<'a> SankeyChart<'a> {
             && let Some(tip) =
                 chart.tooltip(hover, k, self.tooltip_formatter.as_deref(), &self.format_value, &self.nodes)
         {
-            root = root.child(memory.float(tooltip_shell(tip.border, tip.content, k), tip.x, tip.y));
+            canvas = canvas.child(memory.float(tooltip_shell(tip.border, tip.content, k), tip.x, tip.y));
         }
+        root = root.child(canvas);
 
         let geometry = Rc::new(chart.hit);
         let press_geometry = Rc::clone(&geometry);
@@ -385,9 +383,7 @@ impl<'a> SankeyChart<'a> {
             let ui = lens(s.reborrow());
             let memory = ui.charts.entry(move_key.clone()).or_default();
             let next = target.map(|target| ChartHover { target, x: p.x, y: p.y });
-            if memory.hover.get() != next {
-                memory.hover.set(next);
-            }
+            memory.hover_on(next);
             if !show_tooltip {
                 return;
             }
@@ -401,7 +397,7 @@ impl<'a> SankeyChart<'a> {
             }
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
-                memory.hover.set(None);
+                memory.hover_out();
                 if show_tooltip {
                     memory.point_tip(None, tx);
                 }
@@ -424,7 +420,7 @@ impl<'a> SankeyChart<'a> {
                 let target = point.and_then(|(x, y)| press_geometry.hit(x, y));
                 if let (Some(target), Some((x, y))) = (target, point) {
                     let hover = ChartHover { target, x, y };
-                    memory.hover.set(Some(hover));
+                    memory.hover_on(Some(hover));
                     if show_tooltip {
                         memory.point_tip(Some(hover), tx);
                     }

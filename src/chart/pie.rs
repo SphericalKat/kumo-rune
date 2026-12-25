@@ -111,7 +111,7 @@ impl<'a> PieChart<'a> {
         }
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
-        let hover = mem.and_then(|m| m.hover.get());
+        let hover = mem.and_then(|m| m.lit());
         let tip_hover = mem.and_then(|m| m.tip.get());
         let duration = (self.animation_duration / 1000.0) as f64;
 
@@ -122,14 +122,11 @@ impl<'a> PieChart<'a> {
             let clock = tx.clock();
             ui.now = clock;
             let memory = ui.charts.entry(layout_key.clone()).or_default();
-            memory.origin = [rect[0], rect[1]];
-            if (memory.width - rect[2]).abs() > 0.01 {
-                memory.width = rect[2];
-            }
+            memory.place(rect);
             memory.enter(clock, duration);
         });
 
-        let mut root = el().key(key.clone()).w_full().h(self.height).pixel_snap(false).on_layout_handler(layout);
+        let mut root = el().key(key.clone()).w_full().h(self.height).on_layout_handler(layout);
         if width <= 0.0 {
             return root;
         }
@@ -185,8 +182,8 @@ impl<'a> PieChart<'a> {
             }
             inner = inner.child(words);
         }
-        let clipped = el().absolute(0.0, 0.0).w(width).h(self.height).clip_rounded(0.0).child(inner);
-        root = root.child(clipped);
+        let clipped = el().pixel_snap(false).absolute(0.0, 0.0).w(width).h(self.height).clip_rounded(0.0).child(inner);
+        let mut canvas = mem.map_or_else(el, |m| m.canvas()).child(clipped);
 
         if self.show_tooltip
             && let Some(hover) = tip_hover
@@ -194,8 +191,9 @@ impl<'a> PieChart<'a> {
             && let Some((x, y, border, content)) =
                 targets.tooltip(index, hover, k, self.tooltip_formatter.as_deref(), &self.slices, self.height, width)
         {
-            root = root.child(memory.float(tooltip_shell(border, content, k), x, y));
+            canvas = canvas.child(memory.float(tooltip_shell(border, content, k), x, y));
         }
+        root = root.child(canvas);
 
         let hit = targets.hit(&shown);
         let show_tooltip = self.show_tooltip;
@@ -206,9 +204,7 @@ impl<'a> PieChart<'a> {
             let ui = lens(s.reborrow());
             let memory = ui.charts.entry(move_key.clone()).or_default();
             let next = target.map(|target| ChartHover { target, x: p.x, y: p.y });
-            if memory.hover.get() != next {
-                memory.hover.set(next);
-            }
+            memory.hover_on(next);
             if !show_tooltip {
                 return;
             }
@@ -222,14 +218,14 @@ impl<'a> PieChart<'a> {
             }
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
-                memory.hover.set(None);
+                memory.hover_out();
                 if show_tooltip {
                     memory.point_tip(None, tx);
                 }
             }
         });
         // ECharts shows a hand over its slices.
-        let cursor = if hovered.is_some() { Cursor::Pointer } else { Cursor::Default };
+        let cursor = if mem.is_some_and(|m| m.hover.get().is_some()) { Cursor::Pointer } else { Cursor::Default };
         root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).cursor(cursor)
     }
 

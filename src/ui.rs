@@ -124,6 +124,10 @@ pub(crate) struct ChartMemory {
     pub hidden: Undone<Vec<bool>>,
     pub highlighted: Undone<Option<String>>,
     pub hover: Cell<Option<ChartHover>>,
+    /// What the pointer was on last, whether it left the chart since, and whether that part stays without a highlight.
+    pub last: Cell<Option<ChartTarget>>,
+    pub outside: Cell<bool>,
+    pub muted: Cell<bool>,
     /// The tooltip's target and pointer position, and when it hides.
     pub tip: Cell<Option<ChartHover>>,
     pub hide_at: f64,
@@ -150,12 +154,13 @@ pub(crate) struct ChartMemory {
     pub motion: Motion,
     /// What a time series shows, and its move to new data or a new scale.
     pub scene: crate::chart::scene::Scene,
+    /// The series of a time series as ECharts holds them: those that new data dropped are still there.
+    pub held: RefCell<Vec<crate::chart::scene::Strand>>,
     /// The slices of a pie and the bubbles of a map, and their way to new data.
     pub slices: crate::chart::pie::Slices,
     pub bubbles: crate::chart::maps::Bubbles,
-    /// The series and point under the pointer in a time series, and the point of the lifted bar.
-    pub focus: Cell<Option<(usize, usize)>>,
-    pub lifted_bar: Option<usize>,
+    /// How the pointer makes the series of a time series look.
+    pub glows: RefCell<crate::chart::motion::Glows>,
     /// What the tooltip of a time series says, and where it stays after a change of colour scheme.
     pub rows: RefCell<crate::chart::timeseries::TooltipRows>,
     pub stale: Cell<Option<ChartHover>>,
@@ -265,6 +270,43 @@ impl ChartMemory {
         self.until.set(clock + self.duration.get());
     }
 
+    /// Remembers where the chart lies. As ECharts does, it counts its size in whole points.
+    pub(crate) fn place(&mut self, [x, y, w, h]: [f32; 4]) {
+        self.origin = [x, y];
+        self.width = w.round();
+        self.height = h.round();
+    }
+
+    /// The box that holds what the chart draws. A browser puts a canvas on whole pixels of the screen.
+    pub(crate) fn canvas(&self) -> El {
+        let [x, y] = self.origin.map(crate::base::to_pixel_edge);
+        el().key("canvas").absolute(x, y).w(self.width).h(self.height)
+    }
+
+    /// Remembers the part of the chart under the pointer.
+    ///
+    /// In ECharts, a pointer that leaves a chart and comes straight back to the same part does not highlight it.
+    pub(crate) fn hover_on(&self, next: Option<ChartHover>) {
+        self.hover.set(next);
+        let (target, left) = (next.map(|hover| hover.target), self.outside.replace(false));
+        if self.last.replace(target) != target {
+            self.muted.set(false);
+        } else if left {
+            self.muted.set(target.is_some());
+        }
+    }
+
+    /// Remembers that the pointer left the chart.
+    pub(crate) fn hover_out(&self) {
+        self.hover.set(None);
+        self.outside.set(true);
+    }
+
+    /// What to highlight.
+    pub(crate) fn lit(&self) -> Option<ChartHover> {
+        self.hover.get().filter(|_| !self.muted.get())
+    }
+
     /// Remembers what the pointer is on, and lets a tooltip go that stayed after a change of colour scheme.
     pub(crate) fn point_at(&self, next: Option<ChartHover>) {
         self.hover.set(next);
@@ -279,9 +321,12 @@ impl ChartMemory {
         let switched = self.dark.replace(Some(dark)).is_some_and(|old| old != dark);
         if switched {
             self.hover.set(None);
+            self.last.set(None);
+            self.held.take();
+            self.muted.set(false);
             self.tip.set(None);
             self.tip_shown.set(false);
-            self.focus.set(None);
+            self.glows.take();
             self.pan.set([0.0, 0.0]);
             self.zoom.set(0.0);
             self.motion.clear();

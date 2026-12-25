@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 use rune::Color;
 
+use crate::chart::scene::Strand;
+
 /// How long ECharts takes to change between hover states, in seconds.
 pub(crate) const STATE_SECONDS: f64 = 0.3;
 /// ECharts starts an animation on the frame after the change.
@@ -170,6 +172,101 @@ impl Motion {
 
     pub(crate) fn step(&self, clock: f64) -> bool {
         self.until.step(clock)
+    }
+}
+
+/// How the pointer makes a series look.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Glow {
+    #[default]
+    Plain,
+    Lifted,
+    Faded,
+}
+
+/// The part of a series under the pointer. A dot goes by its time, and a bar by its place in the data.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Part {
+    Line,
+    Area,
+    Dot(u64),
+    Bar(usize),
+}
+
+/// The looks of the series of a time series, as ECharts arrives at them.
+///
+/// Both the time under the pointer and the part under it set them, and the last one to change wins.
+#[derive(Default)]
+pub(crate) struct Glows {
+    /// The part under the pointer. It stays when the pointer leaves the chart, so coming straight back to the same part
+    /// is no change.
+    at: Option<(usize, Part)>,
+    time: Option<f64>,
+    /// Each series, and its dot.
+    looks: Vec<[Glow; 2]>,
+}
+
+impl Glows {
+    pub(crate) fn at(&self) -> Option<(usize, Part)> {
+        self.at
+    }
+
+    pub(crate) fn time(&self) -> Option<f64> {
+        self.time
+    }
+
+    /// How series `index` and its dot look.
+    pub(crate) fn look(&self, index: usize) -> [Glow; 2] {
+        self.looks.get(index).copied().unwrap_or_default()
+    }
+
+    /// Moves the pointer to `at` and `time`. `strands` says which series have a point at a time.
+    pub(crate) fn go(&mut self, at: Option<(usize, Part)>, time: Option<f64>, strands: &[Strand]) {
+        self.looks.resize(strands.len(), [Glow::Plain; 2]);
+        let crossed = self.at != at;
+        if let Some((index, part)) = self.at.filter(|_| crossed) {
+            for look in self.looks.iter_mut().flatten().filter(|look| **look == Glow::Faded) {
+                *look = Glow::Plain;
+            }
+            self.touch(index, part, Glow::Plain);
+        }
+        if self.time != time {
+            let has = |strand: &Strand, time: Option<f64>| time.is_some_and(|time| strand.at(time).is_some());
+            for (look, strand) in self.looks.iter_mut().zip(strands) {
+                if has(strand, time) {
+                    *look = [Glow::Lifted; 2];
+                } else if has(strand, self.time) {
+                    *look = [Glow::Plain; 2];
+                }
+            }
+            self.time = time;
+        }
+        if let Some((index, part)) = at.filter(|_| crossed) {
+            for (other, look) in self.looks.iter_mut().enumerate() {
+                if other != index {
+                    *look = [Glow::Faded; 2];
+                }
+            }
+            self.touch(index, part, Glow::Lifted);
+        }
+        self.at = at;
+    }
+
+    /// The pointer leaves the chart.
+    pub(crate) fn leave(&mut self) {
+        self.time = None;
+        self.looks.clear();
+    }
+
+    /// Bars follow the time alone.
+    fn touch(&mut self, index: usize, part: Part, glow: Glow) {
+        if let Some([series, dot]) = self.looks.get_mut(index) {
+            match part {
+                Part::Line | Part::Area => *series = glow,
+                Part::Dot(_) => *dot = glow,
+                Part::Bar(_) => {}
+            }
+        }
     }
 }
 

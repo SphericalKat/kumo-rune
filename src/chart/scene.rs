@@ -34,6 +34,13 @@ pub(crate) struct Strand {
     pub data: Vec<[f64; 2]>,
 }
 
+impl Strand {
+    /// The point at exactly `time`.
+    pub(crate) fn at(&self, time: f64) -> Option<[f64; 2]> {
+        self.data.iter().copied().find(|point| point[0] == time)
+    }
+}
+
 /// A tick by its axis and value, and its place: the exact position, the position of its line, and two edges of the plot.
 pub(crate) type Mark = ((bool, u64), [f32; 4]);
 
@@ -50,6 +57,8 @@ pub(crate) struct Stage {
 
 /// A strand as it looks at one moment.
 pub(crate) struct StrandView {
+    /// Its place among the strands of the chart.
+    pub index: usize,
     pub series: usize,
     pub unfinished: bool,
     pub points: Vec<[f32; 2]>,
@@ -151,6 +160,21 @@ impl Scene {
     }
 }
 
+/// Which of the `old` series each strand continues.
+///
+/// As in ECharts, a series with an unknown name continues the first one that nothing else continues.
+pub(crate) fn continued<'a>(old: impl Iterator<Item = &'a Key>, strands: &[Strand]) -> Vec<Option<usize>> {
+    let old: Vec<&Key> = old.collect();
+    let mut origins: Vec<Option<usize>> =
+        strands.iter().map(|strand| old.iter().position(|key| **key == strand.key)).collect();
+    for i in 0..origins.len() {
+        if origins[i].is_none() {
+            origins[i] = (0..old.len()).find(|j| !origins.contains(&Some(*j)));
+        }
+    }
+    origins
+}
+
 impl State {
     fn differs(&self, strands: &[Strand], stage: &Stage) -> bool {
         !self.marks.iter().map(|(id, place)| (*id, place.to())).eq(stage.marks.iter().copied())
@@ -176,16 +200,7 @@ impl State {
     fn apply(&mut self, strands: &[Strand], stage: &Stage, enter_at: f64, now: f64) {
         self.move_marks(&stage.marks, now);
         let mut old: Vec<Option<(Key, Shown)>> = std::mem::take(&mut self.strands).into_iter().map(Some).collect();
-        let mut origins: Vec<Option<usize>> = strands
-            .iter()
-            .map(|strand| old.iter().position(|old| old.as_ref().is_some_and(|old| old.0 == strand.key)))
-            .collect();
-        // As in ECharts, a series with an unknown name continues the first one that nothing else continues.
-        for i in 0..origins.len() {
-            if origins[i].is_none() {
-                origins[i] = (0..old.len()).find(|j| !origins.contains(&Some(*j)));
-            }
-        }
+        let origins = continued(old.iter().flatten().map(|old| &old.0), strands);
         for (strand, origin) in strands.iter().zip(origins) {
             let previous = origin.and_then(|j| old[j].take()).map_or(Shown::Hidden, |old| old.1);
             let shown = if !stage.visible[strand.series] {
@@ -275,8 +290,9 @@ impl State {
     }
 
     fn view(&self, strands: &[Strand], now: f64) -> SceneView {
-        let view = |(strand, (_, shown)): (&Strand, &(Key, Shown))| {
+        let view = |(index, (strand, (_, shown))): (usize, (&Strand, &(Key, Shown)))| {
             let mut view = StrandView {
+                index,
                 series: strand.series,
                 unfinished: strand.unfinished,
                 points: Vec::new(),
@@ -302,7 +318,7 @@ impl State {
             |(bar, color, fade): &(Tween<4>, Color, Tween<1>)| (bar.now(now), color.alpha(color.a * fade.now(now)[0]));
         SceneView {
             marks: self.marks.iter().map(|(_, place)| place.now(now)).collect(),
-            strands: strands.iter().zip(&self.strands).filter_map(view).collect(),
+            strands: strands.iter().zip(&self.strands).enumerate().filter_map(view).collect(),
             leaving: self.leaving.iter().map(faded).collect(),
         }
     }
