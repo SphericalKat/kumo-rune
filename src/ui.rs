@@ -28,6 +28,34 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// The clock at the last poll, for charts that animate from their mount.
+    pub(crate) now: f64,
+    /// The window size, for keeping chart tooltips inside it.
+    pub(crate) viewport: std::cell::Cell<[f32; 2]>,
+    /// Per-chart hover and drag state.
+    pub(crate) charts: HashMap<String, ChartState>,
+}
+
+/// What a chart remembers between frames.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ChartState {
+    pub(crate) born: Option<f64>,
+    pub(crate) done: bool,
+    pub(crate) looping: bool,
+    pub(crate) dirty: bool,
+    pub(crate) width: Option<f32>,
+    pub(crate) origin: [f32; 2],
+    pub(crate) hover: Option<ChartHover>,
+    pub(crate) brush: Option<[f32; 2]>,
+}
+
+/// Where the pointer is over a chart, and what it points at.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ChartHover {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) ts: f64,
+    pub(crate) marker: Option<usize>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -52,11 +80,28 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            now: 0.0,
+            viewport: std::cell::Cell::new([0.0, 0.0]),
+            charts: HashMap::new(),
         }
+    }
+
+    /// The window size, for keeping chart tooltips inside it.
+    pub fn set_viewport(&self, width: f32, height: f32) {
+        self.viewport.set([width, height]);
+    }
+
+    pub(crate) fn chart(&mut self, key: &str) -> &mut ChartState {
+        self.charts.entry(key.to_owned()).or_default()
+    }
+
+    pub(crate) fn chart_state(&self, key: &str) -> Option<ChartState> {
+        self.charts.get(key).copied()
     }
 
     /// Call this from the app's poll hook. It returns whether the view must be built again.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        self.now = clock;
         let before = self.toasts.len();
         if !self.toasts_open {
             self.toasts.retain(|t| t.due.is_none_or(|due| due > clock));
@@ -69,6 +114,25 @@ impl Ui {
         let folds = self.folding.len();
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
+        for chart in self.charts.values_mut() {
+            if chart.dirty {
+                chart.dirty = false;
+                changed = true;
+            }
+            if chart.looping {
+                tx.wake_at(clock + 1.0 / 60.0);
+                changed = true;
+            } else if let Some(born) = chart.born {
+                if !chart.done {
+                    changed = true;
+                    if clock >= born + 1.0 {
+                        chart.done = true;
+                    } else {
+                        tx.wake_at((clock + 1.0 / 60.0).min(born + 1.0));
+                    }
+                }
+            }
+        }
         self.wake(tx);
         changed
     }

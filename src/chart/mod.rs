@@ -1,8 +1,16 @@
 //! Charts, drawn with Rune's shapes.
 
-mod color;
+pub mod color;
+pub mod legend;
+pub mod timeseries;
+
 mod globe;
-mod legend;
 mod maps;
 mod sankey;
-mod timeseries;
+
+pub use color::{ChartPalette, MapColors, Semantic, Sequential, TextColor};
+pub use legend::{ChartLegend, LegendItem};
+pub use timeseries::{
+    ChartKind, FollowCursor, MarkerLineStyle, TimeseriesChart, TimeseriesData, TimeseriesMarker, TimeseriesThreshold,
+    TooltipMode,
+};
