@@ -242,9 +242,9 @@ pub(crate) fn order_layers(layer: Vec<El>) -> Vec<El> {
     }
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
     let mut roots: Vec<usize> = Vec::new();
-    for i in 0..groups.len() {
-        match owned[i] {
-            Some(p) => children[p].push(i),
+    for (i, owner) in owned.iter().enumerate() {
+        match owner {
+            Some(p) => children[*p].push(i),
             None => roots.push(i),
         }
     }
