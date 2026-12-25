@@ -81,7 +81,7 @@ pub fn header_classes(e: El, k: &Theme) -> El {
         .py(12.0)
 }
 
-/// Applies the shared title row layout; style its text as 16-point semibold in `text_default`.
+/// Applies the shared title row layout; style its text as 14-point semibold in `text_default`.
 pub fn title_classes(e: El) -> El {
     e.min_w(0.0).items_center().gap(8.0)
 }
@@ -1089,13 +1089,13 @@ impl<'a> DirectoryRows<'a> {
                 self.row_height,
                 move |_: StateRef<'_>, index| Cow::Owned(keys[index].name.clone()),
                 move |_: StateRef<'_>, index| {
-                    directory_row(&rows[index], index, count, &prefix, Rc::clone(&nav), &render)
+                    directory_row(&rows[index], index, count, &prefix, Rc::clone(&nav), &render, true)
                 },
             )
         } else {
             let mut list = list_classes(col()).key(list_key.clone()).role("list");
             for (index, entry) in entries.iter().enumerate() {
-                list = list.child(directory_row(entry, index, count, &list_key, Rc::clone(&entries), &render));
+                list = list.child(directory_row(entry, index, count, &list_key, Rc::clone(&entries), &render, false));
             }
             list
         };
@@ -1441,7 +1441,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
         if open {
             input = input.grow(1.0).shrink().min_w(0.0);
         } else {
-            input = input.w(0.0).grow(0.0).a11y_hidden();
+            input = input.w(0.0).grow(0.0).inert().a11y_hidden();
         }
 
         let cancel_body = row()
@@ -1688,7 +1688,7 @@ impl<'a> ArtifactsMatches<'a> {
             list = list.child(
                 el().key(index.to_string())
                     .role("listitem")
-                    .position_in_set(index + 1, matches.len())
+                    .position_in_set(index + 1, count)
                     .on_key_any(move |event, tx| {
                         let next = match event.key {
                             Key::Home => 0,
@@ -1862,6 +1862,7 @@ fn directory_row(
     list_key: &str,
     entries: Rc<Vec<TreeEntry>>,
     render: &Rc<dyn Fn(&TreeEntry) -> El>,
+    windowed: bool,
 ) -> El {
     let row = render(entry).key(format!("{list_key}-row-{index}"));
     let scope = list_key.to_owned();
@@ -1869,7 +1870,7 @@ fn directory_row(
         .key(entry.name.clone())
         .role("listitem")
         .position_in_set(index + 1, count)
-        .on_key_any(move |event, tx| directory_key(event, &entries, index, count, &scope, tx));
+        .on_key_any(move |event, tx| directory_key(event, &entries, index, count, &scope, windowed, tx));
     wrapper.child(row)
 }
 
@@ -1879,6 +1880,7 @@ fn directory_key(
     index: usize,
     count: usize,
     list_key: &str,
+    windowed: bool,
     tx: &mut Tx,
 ) -> bool {
     if !matches!(event.key, Key::Down | Key::Up | Key::Home | Key::End) {
@@ -1895,6 +1897,9 @@ fn directory_key(
     }
     if dest < 0 || dest as usize >= count || dest as usize == index {
         return false;
+    }
+    if windowed {
+        tx.scroll_into_view_in(list_key.to_owned(), entries[dest as usize].name.clone());
     }
     tx.focus(format!("{list_key}-row-{dest}"), true);
     true
