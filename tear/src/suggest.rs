@@ -165,26 +165,27 @@ fn check_palette(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 format!("ran went {before_ran} to {}", s.ran)
             })?;
         }
-        if matches!(act, Act::Click(_) | Act::SlowClick(_))
-            && let Some(spot) = act.clicked()
-        {
-            match spot {
-                "Archive" => rule("clicking-a-disabled-command-does-nothing", s.ran == before_ran && open, || {
-                    format!("ran went {before_ran} to {}, open is {open}", s.ran)
-                })?,
-                "Build" | "Deploy" | "Home" if app.hit => {
-                    rule("clicking-a-command-runs-it-and-closes", s.ran == before_ran + 1 && !open, || {
-                        format!("clicked {spot}, ran went {before_ran} to {}, open is {open}", s.ran)
-                    })?;
-                }
-                _ => {}
-            }
-        }
     } else {
         rule("palette-closed-leaves-no-rows", rows == 0, || format!("{rows} rows stay"))?;
         rule("palette-returns-focus", s.ran == 0 && s.highlight.is_none() || focus.is_some(), || {
             "nothing has focus after a command".into()
         })?;
+    }
+    if before_open
+        && matches!(act, Act::Click(_) | Act::SlowClick(_))
+        && let Some(spot) = act.clicked()
+    {
+        match spot {
+            "Archive" => rule("clicking-a-disabled-command-does-nothing", s.ran == before_ran && open, || {
+                format!("ran went {before_ran} to {}, open is {open}", s.ran)
+            })?,
+            "Build" | "Deploy" | "Home" if app.hit => {
+                rule("clicking-a-command-runs-it-and-closes", s.ran == before_ran + 1 && !open, || {
+                    format!("clicked {spot}, ran went {before_ran} to {}, open is {open}", s.ran)
+                })?;
+            }
+            _ => {}
+        }
     }
     if matches!(act, Act::Key(k) if k == "Escape") && before_open {
         rule("escape-closes-the-palette", !open, || "the palette stays open".into())?;
