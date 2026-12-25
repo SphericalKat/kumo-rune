@@ -23,9 +23,6 @@ pub enum ThumbAlignment {
     Center,
     /// The whole thumb stays on the track. This is the default.
     Edge,
-    /// Same as [`ThumbAlignment::Edge`]. Kumo applies it after the page loads in the browser, and this crate draws only
-    /// on the client, so it draws the same as `Edge`.
-    EdgeClientOnly,
 }
 
 /// What happens when you drag a thumb of a range into the other thumb.
@@ -506,7 +503,7 @@ fn collide(mode: ThumbCollision, values: [f32; 2], index: usize, next: f32, span
     }
 }
 
-/// Where a press at `x` takes a thumb: the high one or not, and how far from its middle the press is, if it is on
+/// Which of two thumbs a press at `x` takes: the high one or not, and how far from its middle the press is, if it is on
 /// the thumb at all. Of two thumbs under the pointer the last used one is on top, but at the end of the track only the
 /// low one can still move.
 fn grabbed(x: f32, [low, high]: [f32; 2], last_low: bool, at_end: bool) -> (bool, Option<f32>) {
