@@ -26,6 +26,8 @@ pub struct Ui {
     pub(crate) toasts: Vec<ToastItem>,
     pub(crate) toast_count: u64,
     pub(crate) toasts_open: bool,
+    /// Folds that are closing, and when each is shut.
+    folding: HashMap<String, f64>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -49,6 +51,7 @@ impl Ui {
             toasts: Vec::new(),
             toast_count: 0,
             toasts_open: false,
+            folding: HashMap::new(),
         }
     }
 
@@ -63,6 +66,9 @@ impl Ui {
             self.copied = None;
             changed = true;
         }
+        let folds = self.folding.len();
+        self.folding.retain(|_, shut| *shut > clock);
+        changed |= self.folding.len() != folds;
         self.wake(tx);
         changed
     }
@@ -106,9 +112,24 @@ impl Ui {
         self.copied.as_ref().is_some_and(|(k, _)| k == key)
     }
 
+    /// Keeps the content of a fold in the layout until its height reaches zero.
+    pub(crate) fn fold(&mut self, key: &str, open: bool, seconds: f32, tx: &mut Tx) {
+        if open {
+            self.folding.remove(key);
+        } else {
+            self.folding.insert(key.to_owned(), tx.clock() + f64::from(seconds));
+            self.wake(tx);
+        }
+    }
+
+    pub(crate) fn is_folding(&self, key: &str) -> bool {
+        self.folding.contains_key(key)
+    }
+
     fn wake(&self, tx: &mut Tx) {
         let toasts = self.toasts.iter().filter(|_| !self.toasts_open).filter_map(|t| t.due);
-        if let Some(due) = toasts.chain(self.copied.as_ref().map(|c| c.1)).min_by(f64::total_cmp) {
+        let rest = self.copied.iter().map(|c| c.1).chain(self.folding.values().copied());
+        if let Some(due) = toasts.chain(rest).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }
     }

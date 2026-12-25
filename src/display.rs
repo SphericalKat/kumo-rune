@@ -1,13 +1,16 @@
+use std::rc::Rc;
+
 use rune::{
     Color, Cursor, Curve, El, GridTrack, IconSource, IntoPressHandler, Shape, Span, TextDecoration, TextStyle,
     TxHandler, col, el, row,
 };
+use rune_headless as headless;
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, SHADOW_SM, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, ringed, say, still, wired,
+    EASE, EASE_OUT, FAST, POPUP, SHADOW_SM, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, ringed, say, still, wired,
 };
 use crate::type_::{BASE, LG, MD, MONO, SM, XL, XS, XXL, tabular, weight};
-use crate::{Theme, icons};
+use crate::{Button, Theme, Ui, icons};
 
 /// Text in Kumo's sizes and colours. One line until [`Text::wrap`].
 pub struct Text {
@@ -478,14 +481,24 @@ impl Meter {
 
 enum Crumb {
     Link(String, Option<IconSource>, TxHandler),
-    Page(String),
+    Page(String, Option<IconSource>),
+    Loading,
 }
 
 /// Where a page sits in the app.
 #[derive(Default)]
 pub struct Breadcrumbs {
     items: Vec<Crumb>,
-    size: Option<Size>,
+    small: bool,
+    compact: bool,
+    copy: Option<Copy>,
+}
+
+struct Copy {
+    lens: headless::Lens<Ui>,
+    key: String,
+    text: String,
+    done: bool,
 }
 
 impl Breadcrumbs {
@@ -510,33 +523,55 @@ impl Breadcrumbs {
 
     /// The page you are on.
     pub fn page(mut self, label: impl Into<String>) -> Self {
-        self.items.push(Crumb::Page(label.into()));
+        self.items.push(Crumb::Page(label.into(), None));
+        self
+    }
+
+    pub fn icon_page(mut self, icon: impl Into<IconSource>, label: impl Into<String>) -> Self {
+        self.items.push(Crumb::Page(label.into(), Some(icon.into())));
+        self
+    }
+
+    /// A placeholder for a page whose name is still loading.
+    pub fn loading(mut self) -> Self {
+        self.items.push(Crumb::Loading);
         self
     }
 
     /// `Sm` is 40 points tall with smaller text. The default is 48.
     pub fn size(mut self, size: Size) -> Self {
-        self.size = Some(size);
+        self.small = matches!(size, Size::Xs | Size::Sm);
+        self
+    }
+
+    /// Shows only the last two crumbs after "...". Kumo does this in windows narrower than 640 points.
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+
+    /// Adds a button that copies `text`. It shows while the pointer is over the crumbs.
+    pub fn copies(mut self, ui: &Ui, key: impl Into<String>, text: impl Into<String>) -> Self {
+        let key = key.into();
+        self.copy = Some(Copy { lens: Rc::clone(&ui.lens), text: text.into(), done: ui.is_copied(&key), key });
         self
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let small = matches!(self.size, Some(Size::Xs | Size::Sm));
-        let (h, gap, font) = if small { (40.0, 2.0, SM) } else { (48.0, 4.0, BASE) };
-        self.trail(gap, font, k).h(h)
-    }
-
-    /// The crumbs with "/" between them, only as tall as the text.
-    pub fn build_inline(self, k: &Theme) -> El {
-        self.trail(4.0, SM, k)
-    }
-
-    fn trail(self, gap: f32, font: TextStyle, k: &Theme) -> El {
-        let mut e = row().role("navigation").label("Breadcrumbs").items_center().gap(gap);
-        for (i, crumb) in self.items.into_iter().enumerate() {
-            if i > 0 {
-                e = e.child(say("/", font, k.text_inactive).a11y_hidden());
+        let (h, gap, font) = if self.small { (40.0, 2.0, SM) } else { (48.0, 4.0, BASE) };
+        let mut e = row().role("navigation").label("Breadcrumbs").h(h).mr(16.0).items_center().gap(gap).hover_group();
+        let mut items = self.items;
+        let mut first = true;
+        if self.compact && items.len() > 2 {
+            items.drain(..items.len() - 2);
+            e = e.child(say("...", font, k.text_subtle).a11y_hidden());
+            first = false;
+        }
+        for crumb in items {
+            if !first {
+                e = e.child(glyph(&icons::CRUMB, 24.0, k.text_inactive));
             }
+            first = false;
             e = e.child(match crumb {
                 Crumb::Link(label, icon, press) => focus_ring(row(), k)
                     .items_center()
@@ -548,14 +583,34 @@ impl Breadcrumbs {
                     .press_on_return()
                     .cursor(Cursor::Pointer)
                     .on_press(press)
-                    .children(icon.map(|i| glyph(i, font.size, k.text_subtle)))
+                    .children(icon.map(|i| glyph(i, 16.0, k.text_subtle)))
                     .child(say(label, font, k.text_subtle).a11y_hidden()),
-                Crumb::Page(label) => {
-                    say(label, weight(font, 500.0), k.text_default).truncate().shrink().current(rune::Current::Page)
-                }
+                Crumb::Page(label, icon) => row()
+                    .items_center()
+                    .gap(4.0)
+                    .shrink()
+                    .children(icon.map(|i| glyph(i, 16.0, k.text_default)))
+                    .child(say(label, weight(font, 500.0), k.text_default).truncate().shrink())
+                    .current(rune::Current::Page),
+                Crumb::Loading => row().w(125.0).shrink().items_center().child(crate::SkeletonLine::new(1.0).build(k)),
             });
         }
-        e
+        e.children(self.copy.map(|c| {
+            let (icon, ink) =
+                if c.done { (&icons::CHECK_BOLD, k.text_success) } else { (&icons::COPY, k.text_default) };
+            let Copy { lens, key, text, .. } = c;
+            Button::icon_only(icon, "Copy to clipboard")
+                .ghost()
+                .size(Size::Sm)
+                .ink(ink)
+                .key(key.clone())
+                .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy(&key, &text, tx)))
+                .with(|e| {
+                    let motion = Curve::tween(POPUP, EASE);
+                    e.group_opacity(0.0, 1.0).group_motion(motion, motion)
+                })
+                .build(k)
+        }))
     }
 }
 

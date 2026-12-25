@@ -100,16 +100,6 @@ impl Dialog {
             let actions = self.actions.into_iter().map(|b| b.build(k));
             content = content.child(row().w_full().justify_end().gap(8.0).mt(32.0).children(actions));
         }
-        let view = col().w_full().shrink().radius(12.0).scroll(ScrollSpec::default()).child(content);
-        let width = match self.size {
-            DialogSize::Sm => 288.0,
-            DialogSize::Base => 384.0,
-            DialogSize::Lg => 512.0,
-            DialogSize::Xl => 768.0,
-        };
-        let panel = col().w_full().max_w(width).shrink().radius(12.0).fill(k.base).child(view);
-        let panel = ringed(panel, 1.0, k.line, SHADOW_DIALOG);
-        let place = col().items_center().px(16.0).pt(64.0).pb(32.0);
         let mut dialog = headless::Dialog::new(self.key).label(self.title).open(true);
         if self.alert {
             dialog = dialog.role("alertdialog").click_outside(false);
@@ -117,7 +107,7 @@ impl Dialog {
         if let Some(text) = self.text {
             dialog = dialog.description(text);
         }
-        mount(dialog, panel, Transition::scale(0.9), place, self.close, k, layer);
+        mount(dialog, panel(self.size, content, k), self.close, k, layer);
     }
 }
 
@@ -167,20 +157,40 @@ impl LayerDialog {
         let panel = ringed(panel, 1.0, k.line, SHADOW_DIALOG).child(ringed(page, 1.0, k.fill, &[]));
         let place = col().center().px(16.0).py(48.0);
         let dialog = headless::Dialog::new(self.key).label(self.title).open(true);
-        mount(dialog, panel, Transition::offset(0.0, 8.0).combined(Transition::opacity()), place, self.close, k, layer);
+        let from = Transition::offset(0.0, 8.0).combined(Transition::opacity());
+        mount_with(dialog, panel, from, Curve::tween(POPUP, EASE), place, self.close, k, layer);
     }
 }
 
-fn mount(
+/// The surface of a dialog. Tall content scrolls inside it.
+pub(crate) fn panel(size: DialogSize, content: El, k: &Theme) -> El {
+    let view = col().w_full().shrink().radius(12.0).clip_rounded(12.0).scroll(ScrollSpec::default()).child(content);
+    let width = match size {
+        DialogSize::Sm => 288.0,
+        DialogSize::Base => 384.0,
+        DialogSize::Lg => 512.0,
+        DialogSize::Xl => 768.0,
+    };
+    ringed(col().w_full().max_w(width).shrink().radius(12.0).fill(k.base).child(view), 1.0, k.line, SHADOW_DIALOG)
+}
+
+/// Puts a [`panel`] over the window, 64 points from the top.
+pub(crate) fn mount(dialog: headless::Dialog, panel: El, close: Option<TxHandler>, k: &Theme, layer: &mut Vec<El>) {
+    let place = col().items_center().px(16.0).pt(64.0).pb(32.0);
+    mount_with(dialog, panel, Transition::scale(0.9), Curve::tween(POPUP, EASE), place, close, k, layer);
+}
+
+#[expect(clippy::too_many_arguments, reason = "two callers with their own motion and place")]
+fn mount_with(
     mut dialog: headless::Dialog,
     panel: El,
     from: Transition,
+    curve: Curve,
     place: El,
     close: Option<TxHandler>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
-    let curve = Curve::tween(POPUP, EASE);
     let scrim = el().fill(k.recessed.alpha(0.8)).transition(Transition::opacity()).transition_motion(curve, curve);
     if let Some(close) = close {
         dialog = dialog.on_close_handler(close);

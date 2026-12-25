@@ -161,6 +161,7 @@ fn toggles(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Collapsible",
             Collapsible::new(
+                &s.ui,
                 "collapsible",
                 "What is Kumo?",
                 Text::new("Kumo is Cloudflare's component library.").build(k),
@@ -261,7 +262,7 @@ fn navigation(s: &State, k: &'static Theme) -> Cells {
         ),
         ("CloudflareLogo", CloudflareLogo::new(192.0).build(k)),
         ("Toast", Button::new("Give me a toast").on_press(|s: &mut State| s.toast_pending += 1).build(k)),
-        ("Pagination", Pagination::new("pagination", &s.page, 10, |s: &mut State| &mut s.page).build(k)),
+        ("Pagination", Pagination::new("pagination", &s.pager, 10, |s: &mut State| &mut s.pager).build(k)),
         (
             "InputArea",
             InputArea::new(&s.area)
@@ -302,7 +303,7 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     .build(k),
             ),
         ),
-        ("Breadcrumbs", Breadcrumbs::new().link("Home", idle).link("Docs", idle).page("Page").build_inline(k)),
+        ("Breadcrumbs", Breadcrumbs::new().link("Home", idle).link("Docs", idle).page("Page").build(k)),
         ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k)),
         ("CommandPalette", {
             CommandPalette::new("commands", &s.palette, |s: &mut State| &mut s.palette)

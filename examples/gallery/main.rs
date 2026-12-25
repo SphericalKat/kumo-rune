@@ -2,6 +2,7 @@
 //! `cargo run --example gallery` opens the window.
 
 mod cells;
+mod pages;
 
 use kumo_rune::{
     DatePickerState, DateValue, PageState, SelectState, SuggestState, TagInputState, Theme, Toast, ToastVariant, Ui,
@@ -10,6 +11,11 @@ use kumo_rune::{
 use rune::{App, AppSpec, Cx, El, GridTrack, ScrollSpec, TextEdit, Tx, col, el, text};
 
 pub struct State {
+    /// The open page, or nothing for the grid of every component.
+    page: Option<String>,
+    /// Only this demo, alone in the window, to compare it with the original.
+    demo: Option<usize>,
+    pages: pages::States,
     dark: Option<bool>,
     text: TextEdit,
     invalid: TextEdit,
@@ -34,7 +40,7 @@ pub struct State {
     layer_dialog_open: bool,
     toast_pending: u32,
     tab: usize,
-    page: PageState,
+    pager: PageState,
     slider: (f32, f32),
     date: DatePickerState,
     palette: SuggestState,
@@ -43,6 +49,9 @@ pub struct State {
 
 fn init() -> State {
     State {
+        page: std::env::var("GALLERY_PAGE").ok(),
+        demo: std::env::var("GALLERY_DEMO").ok().and_then(|d| d.parse().ok()),
+        pages: pages::States::default(),
         dark: None,
         text: TextEdit::default(),
         invalid: TextEdit::new("Invalid!"),
@@ -67,7 +76,7 @@ fn init() -> State {
         layer_dialog_open: false,
         toast_pending: 0,
         tab: 0,
-        page: PageState::new(1),
+        pager: PageState::new(1),
         slider: (25.0, 75.0),
         date: DatePickerState::with_focus(None, DateValue::new(2026, 12, 25).unwrap()),
         palette: SuggestState::default(),
@@ -91,6 +100,15 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let k = Theme::of(s.dark.unwrap_or(cx.system_dark()));
     let mut layer = Vec::new();
+    if let Some(slug) = &s.page {
+        let demos = pages::demos(slug, s, k, &mut layer);
+        let page = match s.demo {
+            Some(i) => el().w_full().h_full().padding(24.0).center().children(demos.into_iter().nth(i).map(|d| d.1)),
+            None => page(demos, k),
+        };
+        toasts(&s.ui, k, &mut layer);
+        return kumo_rune::root(page.fill(k.canvas), layer);
+    }
     let columns = match cx.window_width() {
         w if w >= 1400.0 => 4,
         w if w >= 900.0 => 3,
@@ -111,6 +129,17 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let page = col().w_full().h_full().fill(k.canvas).scroll(ScrollSpec::default()).child(grid);
     toasts(&s.ui, k, &mut layer);
     kumo_rune::root(page, layer)
+}
+
+/// The demos of one component, one under the other.
+fn page(demos: pages::Demos, k: &Theme) -> El {
+    let demos = demos.into_iter().map(|(name, demo)| {
+        let title = text(name).font(rune::TextStyle { weight: 500.0, ..type_::BASE }).color(k.text_subtle);
+        let stage = el().w_full().min_h(120.0).padding(24.0).center().child(demo);
+        col().w_full().gap(8.0).child(title).child(stage.radius(8.0).border(1.0, k.hairline).border_layout())
+    });
+    let list = col().w_full().max_w(736.0).gap(32.0).px(24.0).py(48.0).children(demos);
+    col().w_full().h_full().items_center().scroll(ScrollSpec::default()).child(list)
 }
 
 fn open_select(s: &mut State) {

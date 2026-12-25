@@ -1,8 +1,7 @@
 use std::rc::Rc;
 
 use rune::{
-    Color, Cursor, Curve, Edge, EditLens, El, Key, KeyEvent, KeyHandler, StateAccess, TextEdit, Transition, TxHandler,
-    col, el, row,
+    Anim, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, StateAccess, TextEdit, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
@@ -10,7 +9,7 @@ use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, on, ri
 use crate::input::bare;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
-use crate::{Button, Theme, icons};
+use crate::{Button, Theme, Ui, icons};
 
 /// A row of pages, one of them open.
 pub struct Tabs {
@@ -283,17 +282,33 @@ impl<'a> Pagination<'a> {
 }
 
 /// A title that folds its content away.
-pub struct Collapsible {
+pub struct Collapsible<'a> {
+    ui: &'a Ui,
     key: String,
     title: String,
     open: bool,
     content: El,
+    trigger: Option<El>,
     toggle: Option<On<bool>>,
 }
 
-impl Collapsible {
-    pub fn new(key: impl Into<String>, title: impl Into<String>, content: El, open: bool) -> Collapsible {
-        Collapsible { key: key.into(), title: title.into(), open, content, toggle: None }
+impl<'a> Collapsible<'a> {
+    /// `key` must be unique in the window.
+    pub fn new(
+        ui: &'a Ui,
+        key: impl Into<String>,
+        title: impl Into<String>,
+        content: El,
+        open: bool,
+    ) -> Collapsible<'a> {
+        Collapsible { ui, key: key.into(), title: title.into(), open, content, trigger: None, toggle: None }
+    }
+
+    /// Replaces the title and its caret with an element of your own. The content then opens at once and has no line
+    /// beside it.
+    pub fn trigger(mut self, trigger: El) -> Self {
+        self.trigger = Some(trigger);
+        self
     }
 
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
@@ -303,32 +318,54 @@ impl Collapsible {
 
     pub fn build(self, k: &Theme) -> El {
         let curve = Curve::tween(FAST, EASE_OUT);
-        let caret = glyph(&icons::CARET_DOWN_BOLD, 12.0, k.text_default)
-            .mx(2.0)
-            .rotate(if self.open { std::f32::consts::PI } else { 0.0 })
-            .rotate_motion(curve);
-        let trigger = row()
-            .items_center()
-            .gap(4.0)
-            .unselectable()
-            .cursor(Cursor::Pointer)
-            .focus_ring(2.0, 0.0, k.brand)
-            .child(say(self.title.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden())
-            .child(caret);
+        let custom = self.trigger.is_some();
+        let trigger = self.trigger.unwrap_or_else(|| {
+            let caret = glyph(&icons::CARET_DOWN_BOLD, 12.0, k.text_default)
+                .mx(2.0)
+                .animated_changes()
+                .rotate(if self.open { std::f32::consts::PI } else { 0.0 })
+                .rotate_motion(curve);
+            row()
+                .items_center()
+                .gap(4.0)
+                .unselectable()
+                .cursor(Cursor::Pointer)
+                .focus_ring(2.0, 0.0, k.brand)
+                .child(say(self.title.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden())
+                .child(caret)
+        });
         let mut fold = headless::Disclosure::new(self.key.clone(), self.open).label(self.title).trigger(trigger);
         if let Some(toggle) = self.toggle {
-            let toggle = toggle(!self.open);
-            fold = fold.on_toggle_handler(TxHandler::from_erased(move |s, tx| {
-                tx.motion_curve(curve);
+            let (lens, key, open) = (Rc::clone(&self.ui.lens), self.key.clone(), !self.open);
+            let toggle = toggle(open);
+            fold = fold.on_toggle_handler(TxHandler::from_erased(move |mut s, tx| {
+                if !custom {
+                    lens(s.reborrow()).fold(&key, open, FAST, tx);
+                }
                 toggle.call(s, tx);
             }));
         }
-        if self.open {
-            let line = el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(2.0).fill(k.fill);
-            let body = col().w_full().pt(4.0).pr(4.0).pb(4.0).pl(18.0).child(line).child(self.content);
-            let from = Transition::reveal(Edge::Bottom).combined(Transition::opacity()).hold_layout();
-            fold = fold.content(col().py(8.0).child(body).transition(from).transition_motion(curve, curve));
+        if custom {
+            let content = self.open.then_some(self.content);
+            return col().w_full().items_start().child(fold.build()).children(content);
         }
-        fold.build()
+        let line = el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(2.0).fill(k.fill);
+        let body = col().w_full().gap(16.0).pt(4.0).pr(4.0).pb(4.0).pl(18.0).child(line).child(self.content);
+        let mut panel = col()
+            .key(format!("{}-panel", self.key))
+            .animated_changes()
+            .animated_height_auto(self.open, curve)
+            .opacity(if self.open { 1.0 } else { 0.0 })
+            .opacity_motion(curve)
+            .self_stretch()
+            .child(col().w_full().py(8.0).child(body).frame_motion(Anim::INSTANT));
+        if !self.open {
+            panel = panel.inert().a11y_hidden();
+            // A shut panel takes no width, as if it were not there.
+            if !self.ui.is_folding(&self.key) {
+                panel = panel.w(0.0);
+            }
+        }
+        col().items_start().child(fold.build()).child(panel)
     }
 }

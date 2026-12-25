@@ -49,7 +49,18 @@ pub(crate) fn still(e: El) -> El {
 
 pub(crate) fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     let words: String = words.into();
-    text(words).font(style).color(color)
+    text(words).font(style).color(color).offset(0.0, browser_shift(style))
+}
+
+/// How far a browser draws a line of text below where Rune does.
+///
+/// A browser rounds the font's ascent and descent to whole points, and rounds the space above the line down.
+pub(crate) fn browser_shift(style: TextStyle) -> f32 {
+    // The ascent and descent of Inter and of Menlo, for a font size of 1.
+    let (up, down) = if style.family == rune::Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
+    let (up, down, line) = (up * style.size, down * style.size, style.line_px());
+    let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
+    browser - ((line - up - down) / 2.0 + up)
 }
 
 pub(crate) fn glyph(i: impl Into<IconSource>, size: f32, color: Color) -> El {
