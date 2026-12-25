@@ -96,6 +96,12 @@ pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
 }
 
+/// The way from this place to the nearest pixel edge of the screen.
+pub(crate) fn to_pixel_edge(place: f32) -> f32 {
+    let scale = SCREEN_SCALE.get();
+    (place * scale).round() / scale - place
+}
+
 /// This many points, rounded to whole pixels of the screen, but at least one pixel.
 pub(crate) fn whole_pixels(points: f32) -> f32 {
     let scale = SCREEN_SCALE.get();
