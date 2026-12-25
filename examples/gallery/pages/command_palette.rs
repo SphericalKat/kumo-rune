@@ -81,7 +81,7 @@ fn hint(k: &Theme, keys: &str, label: &str) -> El {
         .border(1.0, k.hairline)
         .border_layout()
         .child(Text::new(keys).font(style).secondary().build(k));
-    row().items_center().gap(8.0).child(cap).child(Text::new(label).font(type_::XS.tracking(-0.16)).secondary().build(k))
+    row().items_center().gap(8.0).child(cap).child(Text::new(label).font(type_::XS).secondary().build(k))
 }
 
 fn footer(k: &Theme, left: (&str, &str), right: (&str, &str)) -> El {

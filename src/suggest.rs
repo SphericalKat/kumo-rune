@@ -18,6 +18,8 @@ pub struct SuggestState {
     pub edit: TextEdit,
     pub(crate) open: bool,
     pub(crate) active: Option<usize>,
+    /// The item index the palette last reported to `on_highlight`.
+    pub(crate) reported: Option<usize>,
     /// The list shows every option until someone types.
     all: bool,
     width: f32,
@@ -42,11 +44,13 @@ impl SuggestState {
     pub fn show(&mut self) {
         self.open = true;
         self.active = Some(0);
+        self.reported = None;
     }
 
     pub fn close(&mut self) {
         self.open = false;
         self.active = None;
+        self.reported = None;
     }
 
     pub fn toggle(&mut self) {

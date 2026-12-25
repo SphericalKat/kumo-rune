@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Color, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
-    PointerHandler, ScrollSpec, Span, TextStyle, Transition, TxHandler, col, el, row,
+    Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
+    PointerHandler, ScrollSpec, Span, Transition, TxHandler, col, el, row,
 };
 use rune_headless::Lens;
 
@@ -14,20 +14,18 @@ use crate::type_::{BASE, MD, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Theme, icons};
 
-/// A start and an end character index into a string, both included.
+/// A start and an end index into a string, both included. Ranges count UTF-16 units, as JavaScript does.
 pub type HighlightRange = (usize, usize);
 
 /// Text with the matching parts of a search drawn on a warning background.
 pub struct HighlightedText {
     text: String,
     highlights: Vec<HighlightRange>,
-    style: Option<TextStyle>,
-    color: Option<Color>,
 }
 
 impl HighlightedText {
     pub fn new(text: impl Into<String>) -> HighlightedText {
-        HighlightedText { text: text.into(), highlights: Vec::new(), style: None, color: None }
+        HighlightedText { text: text.into(), highlights: Vec::new() }
     }
 
     /// Matching ranges, with both ends included. Overlapping and touching ranges join.
@@ -36,20 +34,8 @@ impl HighlightedText {
         self
     }
 
-    pub fn style(mut self, style: TextStyle) -> Self {
-        self.style = Some(style);
-        self
-    }
-
-    pub fn color(mut self, color: Color) -> Self {
-        self.color = Some(color);
-        self
-    }
-
     pub fn build(self, k: &Theme) -> El {
-        let style = self.style.unwrap_or(tracked(BASE));
-        let color = self.color.unwrap_or(k.text_default);
-        let len = self.text.chars().count();
+        let len = self.text.chars().map(char::len_utf16).sum::<usize>();
         let ranges: Vec<HighlightRange> = merge_highlights(self.highlights)
             .into_iter()
             .filter_map(|(start, end)| {
@@ -58,23 +44,19 @@ impl HighlightedText {
                 (start < end).then_some((start, end))
             })
             .collect();
-        if ranges.is_empty() {
-            return say(self.text, style, color);
-        }
         let spans: Vec<Span> = ranges
             .into_iter()
-            .map(|(start, end)| {
-                let start = char_to_byte(&self.text, start);
-                let end = char_to_byte(&self.text, end);
-                Span::new(start, end).bg(fade(k.warning, 0.5), 0.0)
+            .filter_map(|(start, end)| {
+                let start = utf16_start(&self.text, start);
+                let end = utf16_end(&self.text, end);
+                (start < end).then(|| Span::new(start, end).bg(fade(k.warning, 0.5), 0.0))
             })
             .collect();
-        say(self.text, style, color).spans(spans)
+        if spans.is_empty() {
+            return say(self.text, BASE, k.text_default);
+        }
+        say(self.text, BASE, k.text_default).spans(spans)
     }
-}
-
-fn tracked(style: TextStyle) -> TextStyle {
-    style.tracking(-0.16)
 }
 
 fn merge_highlights(mut ranges: Vec<HighlightRange>) -> Vec<HighlightRange> {
@@ -90,8 +72,30 @@ fn merge_highlights(mut ranges: Vec<HighlightRange>) -> Vec<HighlightRange> {
     merged
 }
 
-fn char_to_byte(text: &str, index: usize) -> usize {
-    text.char_indices().nth(index).map_or(text.len(), |(byte, _)| byte)
+fn utf16_start(text: &str, unit: usize) -> usize {
+    let mut seen = 0;
+    for (byte, ch) in text.char_indices() {
+        if unit <= seen || unit < seen + ch.len_utf16() {
+            return byte;
+        }
+        seen += ch.len_utf16();
+    }
+    text.len()
+}
+
+fn utf16_end(text: &str, unit: usize) -> usize {
+    let mut seen = 0;
+    for (byte, ch) in text.char_indices() {
+        if unit <= seen {
+            return byte;
+        }
+        let next = seen + ch.len_utf16();
+        if unit <= next {
+            return byte + ch.len_utf8();
+        }
+        seen = next;
+    }
+    text.len()
 }
 
 /// A rich row with breadcrumbs, highlighted matches, an icon and a description.
@@ -105,7 +109,6 @@ pub struct ResultItem {
     show_arrow: bool,
     external: bool,
     non_interactive: bool,
-    disabled: bool,
     press: Option<TxHandler>,
 }
 
@@ -121,7 +124,6 @@ impl ResultItem {
             show_arrow: true,
             external: false,
             non_interactive: false,
-            disabled: false,
             press: None,
         }
     }
@@ -176,11 +178,6 @@ impl ResultItem {
         self
     }
 
-    pub fn disabled(mut self) -> Self {
-        self.disabled = true;
-        self
-    }
-
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
@@ -213,6 +210,9 @@ fn shown_indices(entries: &[Entry], filter: Option<&Filter>, query: &str, loadin
     if loading {
         return Vec::new();
     }
+    if query.is_empty() {
+        return (0..entries.len()).collect();
+    }
     (0..entries.len()).filter(|&i| filter.is_none_or(|filter| filter(entries[i].label(), query))).collect()
 }
 
@@ -238,6 +238,15 @@ fn step_position(current: Option<usize>, shown: &[usize], entries: &[Entry], dow
         }
     }
     None
+}
+
+fn report_highlight(state: &mut SuggestState, flat: Option<usize>) -> Option<Option<usize>> {
+    if state.reported == flat {
+        None
+    } else {
+        state.reported = flat;
+        Some(flat)
+    }
 }
 
 fn row_key(key: &str, option: usize) -> String {
@@ -284,17 +293,17 @@ impl RowContext {
             let (state, entries, shown, highlight) =
                 (Rc::clone(&self.state), Rc::clone(&self.entries), Rc::clone(&self.shown), self.on_highlight.clone());
             e = e.on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, _event, tx| {
-                let changed = {
+                let report = {
                     let st = state(s.reborrow());
                     if active_position(st.active, &shown, &entries) == Some(at) {
-                        false
+                        None
                     } else {
                         st.active = Some(at);
-                        true
+                        report_highlight(st, Some(flat))
                     }
                 };
-                if changed && let Some(cb) = &highlight {
-                    cb(Some(flat)).call(s, tx);
+                if let Some(flat) = report && let Some(cb) = &highlight {
+                    cb(flat).call(s, tx);
                 }
             }));
         }
@@ -305,22 +314,23 @@ impl RowContext {
     }
 }
 
-fn simple_row(icon: Option<&IconSource>, label: &str, highlighted: bool, k: &Theme) -> El {
+fn simple_row(icon: Option<&IconSource>, label: &str, disabled: bool, highlighted: bool, k: &Theme) -> El {
     let mut body = row().w_full().items_center().gap(12.0);
     if let Some(icon) = icon {
         body = body.child(glyph(icon.clone(), 16.0, k.text_subtle));
     }
-    body = body.child(say(label.to_owned(), tracked(BASE), k.text_default).a11y_hidden());
-    row()
+    body = body.child(say(label.to_owned(), BASE, k.text_default).a11y_hidden());
+    let row = row()
         .w_full()
         .items_center()
         .gap(12.0)
         .px(8.0)
         .py(6.0)
         .radius(8.0)
-        .cursor(Cursor::Pointer)
-        .child(highlight_overlay(highlighted, k))
-        .child(body)
+        .cursor(if disabled { Cursor::Default } else { Cursor::Pointer })
+        .child(highlight_overlay(highlighted && !disabled, k))
+        .child(body);
+    if disabled { row.layer_opacity(0.5) } else { row }
 }
 
 fn result_row(item: &ResultItem, highlighted: bool, k: &Theme) -> El {
@@ -346,10 +356,10 @@ fn result_row(item: &ResultItem, highlighted: bool, k: &Theme) -> El {
     if item.external {
         line = line.child(glyph(&icons::ARROW_SQUARE_OUT, 14.0, k.text_subtle));
     }
-    if let Some(description) = &item.description {
+    if let Some(description) = item.description.as_deref().filter(|description| !description.is_empty()) {
         line = line
-            .child(say("\u{2014}", tracked(MD), k.text_subtle).a11y_hidden())
-            .child(say(description.clone(), SM, k.text_subtle).truncate().a11y_hidden());
+            .child(say("\u{2014}", MD, k.text_subtle).a11y_hidden())
+            .child(say(description.to_owned(), SM, k.text_subtle).truncate().a11y_hidden());
     }
     let middle = col().grow(1.0).shrink().min_w(0.0).child(line);
     content = content.child(middle);
@@ -360,7 +370,7 @@ fn result_row(item: &ResultItem, highlighted: bool, k: &Theme) -> El {
             .opacity_motion(item_motion());
         content = content.child(arrow);
     }
-    if item.disabled { content.layer_opacity(0.5) } else { content }
+    content
 }
 
 /// A command palette panel without the dialog around it, for swapping views in one dialog.
@@ -495,8 +505,8 @@ impl<'a> CommandPalettePanel<'a> {
 
     /// Adds a rich row with breadcrumbs, highlights and an icon.
     pub fn result_item(mut self, item: ResultItem) -> Self {
-        let (disabled, press) = (item.disabled, item.press.clone());
-        self.entries.push(Entry { body: ItemBody::Result(item), disabled, press });
+        let press = item.press.clone().filter(|_| !item.non_interactive);
+        self.entries.push(Entry { body: ItemBody::Result(item), disabled: false, press });
         self
     }
 
@@ -524,12 +534,12 @@ impl<'a> CommandPalettePanel<'a> {
         self
     }
 
-    /// The panel, with the dialog surface around it.
+    /// The panel, without the dialog around it.
     pub fn build(self, k: &Theme) -> El {
-        self.build_panel(k, true)
+        self.build_panel(k)
     }
 
-    fn build_panel(self, k: &Theme, framed: bool) -> El {
+    fn build_panel(self, k: &Theme) -> El {
         let CommandPalettePanel {
             key,
             state,
@@ -570,7 +580,7 @@ impl<'a> CommandPalettePanel<'a> {
             on_new_tab,
             on_highlight.clone(),
         );
-        let field = bare(&state.edit, tracked(BASE), k, &placeholder)
+        let field = bare(&state.edit, BASE, k, &placeholder)
             .key(field_key)
             .grow(1.0)
             .shrink()
@@ -584,13 +594,14 @@ impl<'a> CommandPalettePanel<'a> {
             .on_input_change_handler(TxHandler::from_erased(move |mut s, tx| {
                 let (state, entries, filter, loading, highlight) =
                     (Rc::clone(&typed.0), Rc::clone(&typed.1), typed.2.clone(), typed.3, typed.4.clone());
-                let flat = {
+                let report = {
                     let st = state(s.reborrow());
                     st.active = Some(0);
                     let shown = shown_indices(&entries, filter.as_ref(), st.edit.text.trim(), loading);
-                    active_position(st.active, &shown, &entries).map(|at| shown[at])
+                    let flat = active_position(st.active, &shown, &entries).map(|at| shown[at]);
+                    report_highlight(st, flat)
                 };
-                if let Some(cb) = &highlight {
+                if let Some(flat) = report && let Some(cb) = &highlight {
                     cb(flat).call(s, tx);
                 }
             }))
@@ -651,13 +662,14 @@ impl<'a> CommandPalettePanel<'a> {
                         let Some(next) = step_position(current, &shown, &entries, down) else {
                             return false;
                         };
-                        {
+                        let flat = shown[next];
+                        let report = {
                             let st = state(s.reborrow());
                             st.active = Some(next);
-                        }
-                        let flat = shown[next];
-                        if let Some(cb) = &highlight {
-                            cb(Some(flat)).call(s.reborrow(), tx);
+                            report_highlight(st, Some(flat))
+                        };
+                        if let Some(flat) = report && let Some(cb) = &highlight {
+                            cb(flat).call(s.reborrow(), tx);
                         }
                         tx.scroll_into_view_in(list_key.clone(), row_key(&key, flat));
                         true
@@ -708,7 +720,7 @@ impl<'a> CommandPalettePanel<'a> {
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
                         let row = match &entry.body {
-                            ItemBody::Simple { icon, label } => simple_row(icon.as_ref(), label, highlighted, k),
+                            ItemBody::Simple { icon, label } => simple_row(icon.as_ref(), label, entry.disabled, highlighted, k),
                             ItemBody::Result(item) => result_row(item, highlighted, k),
                         };
                         children.push(rows.bind(row, flat, at, shown.len()));
@@ -721,13 +733,13 @@ impl<'a> CommandPalettePanel<'a> {
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
                         let row = match &entry.body {
-                            ItemBody::Simple { icon, label } => simple_row(icon.as_ref(), label, highlighted, k),
+                            ItemBody::Simple { icon, label } => simple_row(icon.as_ref(), label, entry.disabled, highlighted, k),
                             ItemBody::Result(item) => result_row(item, highlighted, k),
                         };
                         items = items.child(rows.bind(row, flat, at, shown.len()));
                     }
                     let heading =
-                        say(label.clone(), weight(tracked(XS), 600.0), k.text_subtle).px(8.0).pt(4.0).a11y_hidden();
+                        say(label.clone(), weight(XS, 600.0), k.text_subtle).px(8.0).pt(4.0).a11y_hidden();
                     let group =
                         col().key(group_key).w_full().gap(8.0).role("group").label(label).child(heading).child(items);
                     children.push(group);
@@ -736,7 +748,7 @@ impl<'a> CommandPalettePanel<'a> {
             let listbox = col().key(listbox_key).role("listbox").label("Results").w_full().gap(12.0).children(children);
             if shown.is_empty() {
                 let content =
-                    empty_content.unwrap_or_else(|| say(empty_text, tracked(MD), k.text_subtle).a11y_hidden());
+                    empty_content.unwrap_or_else(|| say(empty_text, MD, k.text_subtle).a11y_hidden());
                 let empty = col().w_full().padding(32.0).items_center().child(content);
                 col().w_full().child(listbox).child(el().role("status").w_full().child(empty))
             } else {
@@ -768,7 +780,7 @@ impl<'a> CommandPalettePanel<'a> {
                 .corners([0.0, 0.0, 8.0, 8.0])
                 .child(content)
         });
-        let mut panel = col()
+        col()
             .w_full()
             .max_h_frac(0.6)
             .radius(8.0)
@@ -776,11 +788,7 @@ impl<'a> CommandPalettePanel<'a> {
             .fill(k.elevated)
             .child(header)
             .child(list)
-            .children(footer);
-        if framed {
-            panel = ringed(panel.max_w(672.0), 1.0, k.line, SHADOW_XS);
-        }
-        panel
+            .children(footer)
     }
 }
 
@@ -830,27 +838,18 @@ pub struct CommandPaletteDialog {
     key: String,
     open: bool,
     content: Option<El>,
-    surface: bool,
     close: Option<TxHandler>,
     focus_return: Option<String>,
 }
 
 impl CommandPaletteDialog {
     pub fn new(key: impl Into<String>, open: bool) -> CommandPaletteDialog {
-        CommandPaletteDialog { key: key.into(), open, content: None, surface: false, close: None, focus_return: None }
+        CommandPaletteDialog { key: key.into(), open, content: None, close: None, focus_return: None }
     }
 
-    /// Your own content. It gets the dialog's card surface.
+    /// The content inside the dialog's card surface, such as a panel or another view.
     pub fn content(mut self, e: El) -> Self {
         self.content = Some(e);
-        self.surface = false;
-        self
-    }
-
-    /// A panel built by [`CommandPalettePanel::build`], which already has its surface.
-    pub fn panel(mut self, e: El) -> Self {
-        self.content = Some(e);
-        self.surface = true;
         self
     }
 
@@ -867,17 +866,14 @@ impl CommandPaletteDialog {
     }
 
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
-        let popup = self.open.then(|| {
-            let raw = self.content.unwrap_or_else(col);
-            if self.surface {
-                raw
-            } else {
-                let card = col().w_full().max_w(672.0).radius(8.0).clip_rounded(8.0).fill(k.base).child(raw);
-                ringed(card, 1.0, k.line, SHADOW_XS)
-            }
-        });
+        let popup = self.open.then(|| surface(self.content.unwrap_or_else(col), k));
         mount_dialog(self.key, popup, self.close, self.focus_return, k, layer);
     }
+}
+
+fn surface(content: El, k: &Theme) -> El {
+    let card = col().w_full().max_w(672.0).radius(8.0).clip_rounded(8.0).fill(k.base).child(content);
+    ringed(card, 1.0, k.line, SHADOW_XS)
 }
 
 /// A window-wide search for commands and pages. Open it with [`SuggestState::open`].
@@ -989,7 +985,7 @@ impl<'a> CommandPalette<'a> {
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let key = self.panel.key.clone();
         let open = self.panel.state.open;
-        let panel = open.then(|| self.panel.build_panel(k, true));
+        let panel = open.then(|| surface(self.panel.build_panel(k), k));
         mount_dialog(key, panel, self.close, None, k, layer);
     }
 }
