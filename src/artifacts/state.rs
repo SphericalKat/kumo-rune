@@ -155,6 +155,8 @@ pub struct ArtifactsState {
     pub repo_dialog: Option<RepoDialog>,
     /// The clone popover or sheet is open.
     pub clone_open: bool,
+    /// The clone popover has lost its body and leaves with the next frame.
+    pub(crate) clone_emptied: bool,
     /// The repository list's New repository menu is open.
     pub new_repo_menu_open: bool,
     /// The repository switcher menu in the header is open.
@@ -232,6 +234,7 @@ impl Default for ArtifactsState {
             toolbar_mode: ToolbarMode::Wide,
             repo_dialog: None,
             clone_open: false,
+            clone_emptied: false,
             new_repo_menu_open: false,
             switcher_open: false,
             ref_picker_open: None,
@@ -313,6 +316,7 @@ impl ArtifactsState {
         self.file_menu_open = false;
         self.repo_dialog = None;
         self.clone_open = false;
+        self.clone_emptied = false;
         self.token_sheet = None;
         self.token_confirm = None;
         if leaving_create {
