@@ -1,4 +1,4 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use rune::time::{UNIX_EPOCH, system_now};
 
 use kumo_rune::{
     ChartKind, ChartLegend, ChartPalette, FollowCursor, LayerCard, MarkerLineStyle, Select, SelectState, Semantic,
@@ -22,7 +22,7 @@ impl Default for State {
     fn default() -> State {
         let (now, data) = load_data();
         State {
-            now: now.unwrap_or_else(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64)),
+            now: now.unwrap_or_else(|| system_now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64)),
             data,
             follow: SelectState::new(),
             follow_x: false,
