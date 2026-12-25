@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use rune::time::{UNIX_EPOCH, system_now};
 
 use kumo_rune::{
@@ -14,7 +15,9 @@ pub struct State {
     follow: SelectState,
     follow_x: bool,
     hovered: Option<String>,
-    hidden: [bool; 4],
+    hidden: Cell<[bool; 4]>,
+    /// The colour scheme of the last view. As on Kumo's page, another one empties the legend selection.
+    dark: Cell<Option<bool>>,
     range: Option<(f64, f64)>,
 }
 
@@ -27,7 +30,8 @@ impl Default for State {
             follow: SelectState::new(),
             follow_x: false,
             hovered: None,
-            hidden: [false; 4],
+            hidden: Cell::new([false; 4]),
+            dark: Cell::new(None),
             range: None,
         }
     }
@@ -129,7 +133,7 @@ fn perf_items(page: &State, k: &Theme, highlight: bool, click: bool) -> Vec<El> 
                 .unit("ms")
                 .inactive(match (highlight, click) {
                     (true, _) => page.hovered.as_deref().is_some_and(|h| h != *name),
-                    (_, true) => page.hidden.get(i).copied().unwrap_or(false),
+                    (_, true) => page.hidden.get()[i],
                     _ => false,
                 });
             if highlight {
@@ -147,16 +151,18 @@ fn perf_items(page: &State, k: &Theme, highlight: bool, click: bool) -> Vec<El> 
                 let n = *name;
                 item = item.on_press(move |s: &mut crate::State| {
                     let p = state(s);
+                    let mut hidden = p.hidden.get();
                     let is_isolated = PERF.iter().enumerate().all(|(j, (sn, _))| {
                         if *sn == n {
-                            !p.hidden[j]
+                            !hidden[j]
                         } else {
-                            p.hidden[j]
+                            hidden[j]
                         }
                     });
                     for (j, (sn, _)) in PERF.iter().enumerate() {
-                        p.hidden[j] = if is_isolated { false } else { *sn != n };
+                        hidden[j] = !is_isolated && *sn != n;
                     }
+                    p.hidden.set(hidden);
                 });
             }
             let mut built = item.build(k);
@@ -534,12 +540,15 @@ fn demo_highlight(s: &crate::State, k: &Theme) -> El {
 
 fn demo_click(s: &crate::State, k: &Theme) -> El {
     let page = state_ref(s);
+    if page.dark.replace(Some(k.dark)).is_some_and(|old| old != k.dark) {
+        page.hidden.set([false; 4]);
+    }
     let legend_row = row().mb(8.0).px(8.0).children(perf_items(page, k, false, true));
     let chart = TimeseriesChart::new(&s.ui, "ts-legend-click", legend_data(page, 13, page.now, k)).viewport(vp(s))
         .x_name("Time (UTC)")
         .height(300.0)
         .enable_legend_selection(true)
-        .hidden(page.hidden.iter().copied())
+        .hidden(page.hidden.get())
         .build(k);
     LayerCard::new("Read latency", col().w_full().gap(8.0).child(legend_row).child(chart), k).build(k)
 }

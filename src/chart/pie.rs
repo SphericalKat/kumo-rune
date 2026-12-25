@@ -106,13 +106,13 @@ impl<'a> PieChart<'a> {
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);
+        if let Some(memory) = mem {
+            memory.scheme(dark, ui.now);
+        }
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
-        let hover = mem.and_then(|m| m.hover);
-        let tip_hover = mem.and_then(|m| m.tip);
-        if let Some(memory) = mem {
-            memory.entrance(dark, now);
-        }
+        let hover = mem.and_then(|m| m.hover.get());
+        let tip_hover = mem.and_then(|m| m.tip.get());
         let duration = (self.animation_duration / 1000.0) as f64;
 
         let lens = Rc::clone(&ui.lens);
@@ -206,8 +206,8 @@ impl<'a> PieChart<'a> {
             let ui = lens(s.reborrow());
             let memory = ui.charts.entry(move_key.clone()).or_default();
             let next = target.map(|target| ChartHover { target, x: p.x, y: p.y });
-            if memory.hover != next {
-                memory.hover = next;
+            if memory.hover.get() != next {
+                memory.hover.set(next);
             }
             if !show_tooltip {
                 return;
@@ -222,7 +222,7 @@ impl<'a> PieChart<'a> {
             }
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
-                memory.hover = None;
+                memory.hover.set(None);
                 if show_tooltip {
                     memory.point_tip(None, tx);
                 }

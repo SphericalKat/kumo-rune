@@ -270,11 +270,14 @@ impl<'a> SankeyChart<'a> {
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);
+        if let Some(memory) = mem {
+            memory.scheme(dark, ui.now);
+        }
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
-        let raw_hover = mem.and_then(|m| m.hover);
-        let raw_tip = mem.and_then(|m| m.tip);
-        let progress = mem.map_or(0.0, |m| m.entrance(dark, now)) as f64;
+        let raw_hover = mem.and_then(|m| m.hover.get());
+        let raw_tip = mem.and_then(|m| m.tip.get());
+        let progress = mem.map_or(0.0, |m| m.entrance(now)) as f64;
 
         let lens = Rc::clone(&ui.lens);
         let layout_key = key.clone();
@@ -382,8 +385,8 @@ impl<'a> SankeyChart<'a> {
             let ui = lens(s.reborrow());
             let memory = ui.charts.entry(move_key.clone()).or_default();
             let next = target.map(|target| ChartHover { target, x: p.x, y: p.y });
-            if memory.hover != next {
-                memory.hover = next;
+            if memory.hover.get() != next {
+                memory.hover.set(next);
             }
             if !show_tooltip {
                 return;
@@ -398,7 +401,7 @@ impl<'a> SankeyChart<'a> {
             }
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
-                memory.hover = None;
+                memory.hover.set(None);
                 if show_tooltip {
                     memory.point_tip(None, tx);
                 }
@@ -415,12 +418,13 @@ impl<'a> SankeyChart<'a> {
                 let memory = ui.charts.entry(press_key.clone()).or_default();
                 let point = memory
                     .hover
+                    .get()
                     .map(|h| (h.x, h.y))
                     .or_else(|| press_point.map(|p| (p.x - memory.origin[0], p.y - memory.origin[1])));
                 let target = point.and_then(|(x, y)| press_geometry.hit(x, y));
                 if let (Some(target), Some((x, y))) = (target, point) {
                     let hover = ChartHover { target, x, y };
-                    memory.hover = Some(hover);
+                    memory.hover.set(Some(hover));
                     if show_tooltip {
                         memory.point_tip(Some(hover), tx);
                     }
@@ -442,7 +446,7 @@ impl<'a> SankeyChart<'a> {
             }
         });
         // ECharts shows a hand over its links, and the arrow over its nodes.
-        let on_link = mem.and_then(|m| m.hover).is_some_and(|hover| matches!(hover.target, ChartTarget::Link(_)));
+        let on_link = mem.and_then(|m| m.hover.get()).is_some_and(|hover| matches!(hover.target, ChartTarget::Link(_)));
         let cursor = if on_link { Cursor::Pointer } else { Cursor::Default };
         root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press).cursor(cursor)
     }

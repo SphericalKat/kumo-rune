@@ -278,15 +278,15 @@ impl<'a, T> BubbleMap<'a, T> {
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);
+        if let Some(memory) = mem {
+            memory.scheme(dark, ui.now);
+        }
         let width = mem.map_or(0.0, |m| m.width);
         let height = mem.map_or(0.0, |m| m.height);
         let now = ui.now;
-        let hover = mem.and_then(|m| m.hover);
+        let hover = mem.and_then(|m| m.hover.get());
         let hover_index = hover.and_then(|h| h.bubble());
-        if let Some(memory) = mem {
-            memory.entrance(dark, now);
-        }
-        let pan = mem.map_or([0.0, 0.0], |m| m.pan);
+        let pan = mem.map_or([0.0, 0.0], |m| m.pan.get());
         let zoom_extra = mem.map_or(1.0, zoom_factor);
         let aspect = self
             .height
@@ -382,7 +382,7 @@ impl<'a, T> BubbleMap<'a, T> {
 
         if self.show_tooltip
             && let Some(memory) = mem
-            && let Some(tip) = memory.tip
+            && let Some(tip) = memory.tip.get()
             && let Some(index) = tip.bubble()
             && let Some(point) = points.get(index)
             && let Some(row) = self.data.get(index)
@@ -420,7 +420,7 @@ impl<'a, T> BubbleMap<'a, T> {
                     [p.w, p.h],
                     pointer_center,
                     pointer_zoom,
-                    memory.pan,
+                    memory.pan.get(),
                     zoom_factor(memory),
                 );
                 drag_map(memory, &p, roam);
@@ -430,9 +430,9 @@ impl<'a, T> BubbleMap<'a, T> {
             {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
-                old = memory.hover.and_then(|h| h.bubble());
-                memory.hover = target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y });
-                memory.point_tip(memory.hover, tx);
+                old = memory.hover.get().and_then(|h| h.bubble());
+                memory.hover.set(target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y }));
+                memory.point_tip(memory.hover.get(), tx);
             }
             if old != target
                 && let Some(cb) = &hover_cb
@@ -455,8 +455,8 @@ impl<'a, T> BubbleMap<'a, T> {
                 let ui = lens(s.reborrow());
                 if let Some(memory) = ui.charts.get_mut(&leave_key) {
                     memory.last_pointer = None;
-                    old = memory.hover.and_then(|h| h.bubble());
-                    memory.hover = None;
+                    old = memory.hover.get().and_then(|h| h.bubble());
+                    memory.hover.set(None);
                     memory.point_tip(None, tx);
                 } else {
                     old = None;
@@ -479,7 +479,7 @@ impl<'a, T> BubbleMap<'a, T> {
             let Some(point) = tx.press_point() else { return };
             let (pan, zoom_extra) = {
                 let ui = lens(s.reborrow());
-                ui.charts.get(&press_key).map_or(([0.0, 0.0], 1.0), |m| (m.pan, zoom_factor(m)))
+                ui.charts.get(&press_key).map_or(([0.0, 0.0], 1.0), |m| (m.pan.get(), zoom_factor(m)))
             };
             let view =
                 map_view(press_projection.as_ref(), [point.w, point.h], press_center, press_zoom, pan, zoom_extra);
@@ -491,7 +491,7 @@ impl<'a, T> BubbleMap<'a, T> {
         });
 
         root = root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press);
-        let on_data = mem.is_some_and(|memory| memory.hover.is_some());
+        let on_data = mem.is_some_and(|memory| memory.hover.get().is_some());
         root = root.cursor(map_cursor(on_data, self.roam));
         if self.roam {
             let wheel_key = key.clone();
@@ -811,12 +811,15 @@ impl<'a, T> ChoroplethMap<'a, T> {
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);
+        if let Some(memory) = mem {
+            memory.scheme(dark, ui.now);
+        }
         let width = mem.map_or(0.0, |m| m.width);
         let height = mem.map_or(0.0, |m| m.height);
         let now = ui.now;
-        let hover = mem.and_then(|m| m.hover);
+        let hover = mem.and_then(|m| m.hover.get());
         let hover_index = hover.and_then(|h| h.bubble());
-        let pan = mem.map_or([0.0, 0.0], |m| m.pan);
+        let pan = mem.map_or([0.0, 0.0], |m| m.pan.get());
         let zoom_extra = mem.map_or(1.0, zoom_factor);
         let aspect = self
             .height
@@ -894,7 +897,7 @@ impl<'a, T> ChoroplethMap<'a, T> {
 
         if self.show_tooltip
             && let Some(memory) = mem
-            && let Some(tip) = memory.tip
+            && let Some(tip) = memory.tip.get()
             && let Some(index) = tip.bubble()
             && let Some(&Some(row)) = feature_row.get(index)
             && let (Some(row), Some(name), Some(&value)) = (self.data.get(row), names.get(row), values.get(row))
@@ -950,20 +953,20 @@ impl<'a, T> ChoroplethMap<'a, T> {
             let (target, old_target) = {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
-                let old = memory.hover.and_then(|h| h.bubble());
+                let old = memory.hover.get().and_then(|h| h.bubble());
                 let view = map_view(
                     pointer_projection.as_ref(),
                     [p.w, p.h],
                     pointer_center,
                     pointer_zoom,
-                    memory.pan,
+                    memory.pan.get(),
                     zoom_factor(memory),
                 );
                 drag_map(memory, &p, roam);
                 let target = hit_region(&geo_hit, &view, [p.x, p.y]);
-                memory.hover = target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y });
+                memory.hover.set(target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y }));
                 let on_data = target.is_some_and(|index| rows_hit.get(index).is_some_and(Option::is_some));
-                memory.point_tip(memory.hover.filter(|_| on_data), tx);
+                memory.point_tip(memory.hover.get().filter(|_| on_data), tx);
                 (target, old)
             };
             if old_target != target {
@@ -992,9 +995,9 @@ impl<'a, T> ChoroplethMap<'a, T> {
                 let ui = lens(s.reborrow());
                 if let Some(memory) = ui.charts.get_mut(&leave_key) {
                     memory.last_pointer = None;
-                    let old = memory.hover.and_then(|h| h.bubble());
+                    let old = memory.hover.get().and_then(|h| h.bubble());
                     old_row = old.and_then(|index| leave_rows.get(index).copied().flatten());
-                    memory.hover = None;
+                    memory.hover.set(None);
                     memory.point_tip(None, tx);
                 } else {
                     old_row = None;
@@ -1018,7 +1021,7 @@ impl<'a, T> ChoroplethMap<'a, T> {
             let Some(point) = tx.press_point() else { return };
             let (pan, zoom_extra) = {
                 let ui = lens(s.reborrow());
-                ui.charts.get(&press_key).map_or(([0.0, 0.0], 1.0), |m| (m.pan, zoom_factor(m)))
+                ui.charts.get(&press_key).map_or(([0.0, 0.0], 1.0), |m| (m.pan.get(), zoom_factor(m)))
             };
             let view =
                 map_view(press_projection.as_ref(), [point.w, point.h], press_center, press_zoom, pan, zoom_extra);
@@ -1030,7 +1033,7 @@ impl<'a, T> ChoroplethMap<'a, T> {
             }
         });
         root = root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press);
-        let region = mem.and_then(|memory| memory.hover).and_then(|hover| hover.bubble());
+        let region = mem.and_then(|memory| memory.hover.get()).and_then(|hover| hover.bubble());
         let on_data = region.is_some_and(|index| feature_row.get(index).is_some_and(Option::is_some));
         root = root.cursor(map_cursor(on_data, self.roam));
         if self.roam {
@@ -1066,7 +1069,7 @@ fn map_cursor(on_data: bool, roam: bool) -> Cursor {
 }
 
 fn zoom_factor(memory: &ChartMemory) -> f32 {
-    if memory.zoom > 0.0 { memory.zoom } else { 1.0 }
+    if memory.zoom.get() > 0.0 { memory.zoom.get() } else { 1.0 }
 }
 
 fn map_view(
@@ -1086,8 +1089,8 @@ fn drag_map(memory: &mut ChartMemory, p: &PointerEvent, roam: bool) {
         && roam
         && p.pressing
     {
-        memory.pan[0] += p.x - last[0];
-        memory.pan[1] += p.y - last[1];
+        memory.pan.get_mut()[0] += p.x - last[0];
+        memory.pan.get_mut()[1] += p.y - last[1];
     }
 }
 
@@ -1108,9 +1111,9 @@ fn zoom_by(memory: &mut ChartMemory, turned: f32, at: [f32; 2], base_zoom: f32) 
     let ratio = next / old;
     let cx = memory.width / 2.0;
     let cy = memory.height / 2.0;
-    memory.pan[0] = at[0] - cx - (at[0] - cx - memory.pan[0]) * ratio;
-    memory.pan[1] = at[1] - cy - (at[1] - cy - memory.pan[1]) * ratio;
-    memory.zoom = next;
+    memory.pan.get_mut()[0] = at[0] - cx - (at[0] - cx - memory.pan.get()[0]) * ratio;
+    memory.pan.get_mut()[1] = at[1] - cy - (at[1] - cy - memory.pan.get()[1]) * ratio;
+    memory.zoom.set(next);
     true
 }
 

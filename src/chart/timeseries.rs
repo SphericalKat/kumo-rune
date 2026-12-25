@@ -355,6 +355,9 @@ impl<'a> TimeseriesChart<'a> {
     }
 
     /// Hides the series whose flag is `true`, as a legend selection does.
+    ///
+    /// A switch between light and dark shows all series again, until you pass other flags.
+    /// Reset your own flags at the same time, so your legend matches the chart.
     pub fn hidden(mut self, hidden: impl IntoIterator<Item = bool>) -> Self {
         self.hidden = hidden.into_iter().collect();
         self
@@ -390,7 +393,7 @@ impl<'a> TimeseriesChart<'a> {
         out
     }
 
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(mut self, k: &Theme) -> El {
         let key = self.key.clone();
         let lens = Rc::clone(&self.ui.lens);
         let ui = self.ui;
@@ -399,13 +402,23 @@ impl<'a> TimeseriesChart<'a> {
         let loaded = ui.charts.get(&key);
         let width = loaded.map_or(0.0, |m| m.width);
         let origin = loaded.map_or([0.0, 0.0], |m| m.origin);
-        let hover = loaded.and_then(|m| m.hover);
-        let brush = loaded.and_then(|m| m.brush);
-        let undotted = loaded.and_then(|m| m.undotted);
-
         if self.loading {
             return self.build_loading(k, &key, &lens, now);
         }
+
+        if let Some(mem) = loaded {
+            let pointed = mem.hover.get();
+            let switched = mem.scheme(k.dark, now);
+            // Kumo draws this tooltip itself, so it stays as it was until the pointer moves.
+            if switched && pointed.is_some() {
+                mem.stale.set(pointed);
+            }
+            self.hidden = mem.hidden.pass(self.hidden, switched);
+            self.highlighted = mem.highlighted.pass(self.highlighted, switched);
+        }
+        let hover = loaded.and_then(|m| m.hover.get());
+        let brush = loaded.and_then(|m| m.brush);
+        let undotted = loaded.and_then(|m| m.undotted);
 
         let visible = self.visible();
         let axis_text = ChartPalette::text(TextColor::Primary, k);
@@ -417,7 +430,7 @@ impl<'a> TimeseriesChart<'a> {
         let layout =
             Layout::new(&self, &visible, width, height, axis_text, axis_line, grid_line, marker_label_bg, k.dark);
         let highlight = self.highlighted.as_ref().and_then(|name| self.data.iter().position(|s| s.name == *name));
-        let focused = loaded.and_then(|m| m.focus).map(|f| f.0).or(highlight);
+        let focused = loaded.and_then(|m| m.focus.get()).map(|f| f.0).or(highlight);
         let on_axis = hover.is_some_and(|h| matches!(h.target, crate::ui::ChartTarget::Axis));
         let marker = hover.and_then(|h| match h.target {
             crate::ui::ChartTarget::Marker(index) => Some(index),
@@ -431,7 +444,6 @@ impl<'a> TimeseriesChart<'a> {
                 mem.duration.set(ENTER_SECONDS);
                 mem.restart(now);
             }
-            mem.entrance(k.dark, now);
             // Series hide and return one at a time, in order, so a line starts from the scale before the last step.
             let mut stages = Vec::new();
             let mut shown: Vec<bool> =
@@ -461,7 +473,7 @@ impl<'a> TimeseriesChart<'a> {
                 let line = self.kind == ChartKind::Line;
                 let lifted = line && !dimmed(i) && (on_axis || focused == Some(i));
                 let bars = if line { 0 } else { self.data[i].data.len() };
-                let lifted_bar = mem.lifted_bar.filter(|_| mem.focus.is_some_and(|f| f.0 == i));
+                let lifted_bar = mem.lifted_bar.filter(|_| mem.focus.get().is_some_and(|f| f.0 == i));
                 SeriesLook {
                     opacity: mem.motion.state(Channel::Opacity, i, if dimmed(i) { 0.1 } else { 1.0 }, now),
                     dimmed: dimmed(i),
@@ -531,8 +543,11 @@ impl<'a> TimeseriesChart<'a> {
             root = root.child(child);
         }
 
-        if let Some(h) = hover {
-            let tip = build_tooltip(&self, &layout, h, k, origin, viewport, follow, boundary);
+        let stale = loaded.and_then(|m| m.stale.get());
+        if let Some(mem) = loaded
+            && let Some(h) = hover.or(stale)
+        {
+            let tip = build_tooltip(&self, &layout, h, mem, k, origin, viewport, follow, boundary);
             root = root.child(tip);
         }
 
@@ -566,12 +581,15 @@ impl<'a> TimeseriesChart<'a> {
             move |mut s: StateAccess<'_>, ev: PointerEvent, _: &mut Tx| {
                 let ui = lens_hover(s.reborrow());
                 let c = ui.charts.entry(key_hover.clone()).or_default();
+                if c.stale.get().is_some() {
+                    c.undotted = None;
+                }
                 let m = nearest_marker(&lh, &markers_hover, ev.x, ev.y);
                 let g = lh.grid;
                 let inside = g.contains(ev.x, ev.y);
                 if m.is_none() && !inside {
                     set_focus(c, None);
-                    c.hover = None;
+                    c.point_at(None);
                     return;
                 }
                 let target = match m {
@@ -583,11 +601,12 @@ impl<'a> TimeseriesChart<'a> {
                 }
                 let shown = c
                     .hover
+                    .get()
                     .filter(|_| c.undotted.is_none())
                     .filter(|h| matches!(h.target, crate::ui::ChartTarget::Axis))
                     .map(|h| h.x);
-                let focus = c.focus.map(|f| f.0);
-                c.hover = Some(ChartHover { target, x: ev.x, y: ev.y });
+                let focus = c.focus.get().map(|f| f.0);
+                c.point_at(Some(ChartHover { target, x: ev.x, y: ev.y }));
                 if let Some(b) = c.brush {
                     c.brush = Some([b[0], ev.x]);
                 }
@@ -606,12 +625,12 @@ impl<'a> TimeseriesChart<'a> {
                 let ui = lens_leave(s.reborrow());
                 let c = ui.charts.entry(key_leave.clone()).or_default();
                 set_focus(c, None);
-                c.hover = None;
+                c.point_at(None);
             }
         }));
 
         // ECharts shows a hand over its bars, and the arrow over its lines.
-        if self.kind == ChartKind::Bar && ui.charts.get(&key).is_some_and(|c| c.focus.is_some()) {
+        if self.kind == ChartKind::Bar && ui.charts.get(&key).is_some_and(|c| c.focus.get().is_some()) {
             root = root.cursor(Cursor::Pointer);
         }
 
@@ -637,13 +656,13 @@ impl<'a> TimeseriesChart<'a> {
                         match drag.phase {
                             rune::Phase::Down => {
                                 c.brush = Some([drag.x, drag.x]);
-                                c.hover = hover;
+                                c.point_at(hover);
                             }
                             rune::Phase::Move => {
                                 if let Some(b) = c.brush {
                                     c.brush = Some([b[0], drag.x]);
                                 }
-                                c.hover = hover;
+                                c.point_at(hover);
                             }
                             rune::Phase::Up => {
                                 if let Some([a, b]) = c.brush {
@@ -651,7 +670,7 @@ impl<'a> TimeseriesChart<'a> {
                                     done = Some(lc2.times_at(a.min(b), a.max(b)));
                                     c.undotted = Some(lc2.nearest_timestamp(&data_drag, &vis_drag, drag.x));
                                 }
-                                c.hover = hover;
+                                c.point_at(hover);
                             }
                         }
                         set_focus(c, None);
@@ -707,12 +726,12 @@ impl<'a> TimeseriesChart<'a> {
 ///
 /// ECharts lifts the bar under the pointer, except when the pointer came straight from another series.
 fn set_focus(c: &mut crate::ui::ChartMemory, next: Option<(usize, usize)>) {
-    if c.focus == next {
+    if c.focus.get() == next {
         return;
     }
-    let crossed = c.focus.zip(next).is_some_and(|(old, new)| old.0 != new.0);
+    let crossed = c.focus.get().zip(next).is_some_and(|(old, new)| old.0 != new.0);
     c.lifted_bar = next.filter(|_| !crossed).map(|n| n.1);
-    c.focus = next;
+    c.focus.set(next);
 }
 
 /// The series and point under the pointer. A line has no points of its own, so its point is 0.
@@ -1663,6 +1682,14 @@ struct TooltipRow {
     color: Color,
 }
 
+/// What the tooltip says: a time, the series rows it shows, and how many more there are.
+#[derive(Clone, Default)]
+pub(crate) struct TooltipRows {
+    time: f64,
+    rows: Vec<TooltipRow>,
+    hidden: usize,
+}
+
 fn tooltip_rows(data: &[TimeseriesData], visible: &[bool], ts: f64) -> Vec<TooltipRow> {
     let mut seen = Vec::new();
     let mut rows = Vec::new();
@@ -1694,6 +1721,7 @@ fn build_tooltip(
     chart: &TimeseriesChart,
     l: &Layout,
     h: ChartHover,
+    mem: &crate::ui::ChartMemory,
     k: &Theme,
     origin: [f32; 2],
     viewport: [f32; 2],
@@ -1701,6 +1729,12 @@ fn build_tooltip(
     boundary: Option<[f32; 4]>,
 ) -> El {
     let visible = chart.visible();
+    let latest = |rows: &dyn Fn() -> TooltipRows| {
+        if mem.stale.get().is_none() {
+            mem.rows.replace(rows());
+        }
+        mem.rows.borrow().clone()
+    };
     let format_ts = |ts: f64| -> String {
         match &chart.tooltip_timestamp_format {
             Some(f) => f(ts),
@@ -1761,8 +1795,11 @@ fn build_tooltip(
                 list = list.child(item);
             }
             content = content.child(list);
-            let all = tooltip_rows(&chart.data, &visible, c.timestamp);
-            let (rows, hidden) = limit_rows(all, chart.tooltip_max_items);
+            let TooltipRows { rows, hidden, .. } = latest(&|| {
+                let all = tooltip_rows(&chart.data, &visible, c.timestamp);
+                let (rows, hidden) = limit_rows(all, chart.tooltip_max_items);
+                TooltipRows { time: c.timestamp, rows, hidden }
+            });
             if !rows.is_empty() {
                 est_h += 17.0; // mt8 + border 1 + pt8
                 let section = series_rows(&rows, hidden, &format_val, k, &mut est_w, &mut est_h);
@@ -1776,33 +1813,26 @@ fn build_tooltip(
             }
         }
     } else {
-        let ts = l.nearest_timestamp(&chart.data, &visible, h.x);
-        let ts_text = format_ts(ts);
+        let TooltipRows { time, rows, hidden } = latest(&|| {
+            let time = l.nearest_timestamp(&chart.data, &visible, h.x);
+            let all = tooltip_rows(&chart.data, &visible, time);
+            let (rows, hidden) = if chart.tooltip_mode == TooltipMode::Single {
+                let cursor_value =
+                    l.y_min + (1.0 - ((h.y - l.grid.y) / l.grid.h.max(f32::EPSILON)) as f64) * (l.y_max - l.y_min);
+                let away = |row: &TooltipRow| (row.value - cursor_value).abs();
+                (all.into_iter().min_by(|a, b| away(a).total_cmp(&away(b))).into_iter().collect(), 0)
+            } else {
+                limit_rows(all, chart.tooltip_max_items)
+            };
+            TooltipRows { time, rows, hidden }
+        });
+        if let ([row], TooltipMode::Single) = (rows.as_slice(), chart.tooltip_mode) {
+            identity = format!("axis-{}", row.name);
+        }
+        let ts_text = format_ts(time);
         est_w = est_w.max(inter_width(&ts_text, 600));
         content = content.child(say(ts_text, weight(XS, 600.0), k.text_default).mb(4.0));
         est_h += 20.0;
-        let all = tooltip_rows(&chart.data, &visible, ts);
-        let (rows, hidden) = if chart.tooltip_mode == TooltipMode::Single {
-            let cursor_value =
-                l.y_min + (1.0 - ((h.y - l.grid.y) / l.grid.h.max(f32::EPSILON)) as f64) * (l.y_max - l.y_min);
-            if !all.is_empty() {
-                let mut best = 0usize;
-                let mut best_d = f64::INFINITY;
-                for (i, row) in all.iter().enumerate() {
-                    let d = (row.value - cursor_value).abs();
-                    if d < best_d {
-                        best_d = d;
-                        best = i;
-                    }
-                }
-                identity = format!("axis-{}", all[best].name);
-                (vec![all[best].clone()], 0)
-            } else {
-                (Vec::new(), 0)
-            }
-        } else {
-            limit_rows(all, chart.tooltip_max_items)
-        };
         let section = series_rows(&rows, hidden, &format_val, k, &mut est_w, &mut est_h);
         content = content.child(section);
     }
