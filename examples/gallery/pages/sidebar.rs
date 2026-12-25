@@ -1271,7 +1271,18 @@ fn quick_search(k: &Theme) -> El {
         .press_on_return()
         .child(glyph(&icons::MAGNIFYING_GLASS, 16.0, k.text_default).shrink_by(0.0))
         .child(say("Quick search...", type_::SM, k.text_default).grow(1.0).truncate().shrink())
-        .child(say("\u{2318}K", type_::XS, k.text_subtle).shrink_by(0.0));
+        .child(
+            // Kumo's site puts a box around every `kbd` on its pages.
+            row()
+                .shrink_by(0.0)
+                .px(6.0)
+                .py(2.0)
+                .radius(4.0)
+                .border(1.0, k.hairline)
+                .border_layout()
+                .fill(k.base)
+                .child(say("\u{2318}K", rune::TextStyle::new(11.375, 400.0).lh(15.1667), k.text_subtle)),
+        );
     ringed(e, 1.0, k.line, &[shadow])
 }
 

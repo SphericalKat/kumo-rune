@@ -408,7 +408,8 @@ impl<'a> SidebarTrigger<'a> {
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let open = ctx.is_open();
-        let line_x = if open { 0.75 } else { 7.875 };
+        // Kumo's icon follows the desktop state, also while the sidebar is a mobile sheet.
+        let line_x = if ctx.state.open { 0.75 } else { 7.875 };
         let curve = Curve::tween_proportional(ctx.animation(), SIDEBAR_EASE);
         let line = glyph(&PANEL_LINE, 18.0, k.text_subtle)
             .key(ctx.keyed("trigger-line"))
