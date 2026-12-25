@@ -20,6 +20,7 @@ pub struct State {
     page_clicks: u32,
     seen_page_clicks: Cell<u32>,
     clock: Cell<f64>,
+    action_at: Cell<f64>,
     closed_at: Cell<Option<f64>>,
     was_open: Cell<bool>,
 }
@@ -37,6 +38,7 @@ fn init() -> State {
         page_clicks: 0,
         seen_page_clicks: Cell::new(0),
         clock: Cell::new(0.0),
+        action_at: Cell::new(0.0),
         closed_at: Cell::new(None),
         was_open: Cell::new(false),
     }
@@ -165,6 +167,7 @@ fn dialogs(s: &State, _: &mut Cx<State>) -> El {
 
 fn note_dialogs(s: &State) {
     s.seen_page_clicks.set(s.page_clicks);
+    s.action_at.set(s.clock.get());
     if s.was_open.get() && !s.dialog {
         s.closed_at.set(Some(s.clock.get()));
     }
