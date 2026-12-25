@@ -601,7 +601,17 @@ impl<'a> Tooltip<'a> {
             );
             let origin = self.ui.popups.origin(&self.key, self.side);
             let curve = Curve::tween_proportional(POPUP, EASE);
+            let escape = {
+                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+                TxHandler::from_erased(move |s, tx| lens(s).popups.tip_press(&key, tx))
+            };
             hover_panel(panel, self.ui, &self.key)
+                .focusable(true)
+                .tab_index(-1)
+                .no_focus_ring()
+                .on_press(TxHandler::from_erased(|_, _| {}))
+                .chain_on_escape_handler(escape)
+                .escape_band(HOVERED_TIP)
                 .origin(origin[0], origin[1])
                 .transition(Transition::scale(0.9))
                 .transition_motion(curve, curve)
