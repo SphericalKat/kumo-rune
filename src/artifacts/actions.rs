@@ -8,7 +8,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Cursor, Curve, El, Icon, IconSource, LiveRegion, ScrollSpec, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
+    BoolHandler, Color, Cursor, Curve, El, Icon, IconSource, Key, KeyEvent, KeyHandler, LiveRegion, ScrollSpec,
+    StateAccess, TextEdit, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
@@ -1514,16 +1515,59 @@ fn clone_body(
     let icon: &Icon = if token_error.is_some() { &icons::ARROWS_CLOCKWISE } else { &icons::COPY };
     let opacity = if copied_time.is_some() { 0.0 } else { 1.0 };
     let curve = Curve::tween_proportional(0.15, EASE);
+    let held = state.focus_stop.as_deref() == Some("clone-copy-anchor");
+    let press = {
+        let lens = Rc::clone(lens);
+        TxHandler::from_erased(move |mut s, tx| {
+            if tx.focus_within("clone-copy-anchor-control") {
+                lens(s.reborrow()).focus_stop = Some("clone-copy-anchor".into());
+                tx.focus("clone-copy-anchor", false);
+            }
+            copy.call(s.reborrow(), tx);
+        })
+    };
     let button = Button::new(label)
         .primary()
         .size(size)
         .loading(pending)
         .icon(icon)
-        .key("clone-copy-button")
-        .on_press(copy)
+        .key("clone-copy-anchor-control")
+        .on_press(press)
         .with(move |e| e.w_full().opacity(opacity).opacity_motion(curve).animated_changes())
         .build(k);
-    let mut wrapper = el().key("clone-button-wrap").w_full().shrink().child(button);
+    let mut wrapper = el().key("clone-copy-anchor-place").w_full().shrink().child(button);
+    if held {
+        let lens = Rc::clone(lens);
+        wrapper = wrapper.child(
+            el().key("clone-copy-anchor")
+                .pin(Some(0.0), Some(0.0), None, None)
+                .size(1.0, 1.0)
+                .fill(Color::TRANSPARENT)
+                .role("none")
+                .focusable(true)
+                .tab_index(-1)
+                .no_focus_ring()
+                .hover_passes_below()
+                .wheel_passes_below()
+                .a11y_hidden()
+                .chain_on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _tx| {
+                    if !on {
+                        let state = lens(s.reborrow());
+                        if state.focus_stop.as_deref() == Some("clone-copy-anchor") {
+                            state.focus_stop = None;
+                        }
+                    }
+                }))
+                .on_key_handler(KeyHandler::from_erased(move |_s, ev: &KeyEvent, tx: &mut Tx| {
+                    if ev.key == Key::Tab && ev.mods.shift {
+                        tx.focus("clone-copy-anchor-control", true);
+                        true
+                    } else {
+                        false
+                    }
+                })),
+        );
+    }
     if let Some(time) = copied_time {
         let text = labels.copied_until(&time);
         wrapper = wrapper.child(
