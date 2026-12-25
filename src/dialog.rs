@@ -158,21 +158,11 @@ impl<'a> Dialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             if let Some(ui) = self.ui {
-                ui.closing_shield(&self.key, layer);
+                ui.closing_shield(&self.key, 0.15, layer);
             }
             return;
         }
-        let on_close = self.close.take().map(|close| {
-            if let Some(ui) = self.ui {
-                let (lens, key) = (Rc::clone(&ui.lens), self.key.clone());
-                TxHandler::from_erased(move |mut s, tx| {
-                    lens(s.reborrow()).begin_close(&key, 0.15, tx);
-                    close.call(s, tx);
-                })
-            } else {
-                close
-            }
-        });
+        let on_close = self.close.take();
         let cap_h = (h - if desktop { 96.0 } else { 64.0 }).max(0.0);
         let width = self.max_width.map_or_else(|| self.size.width(), |m| m.min(self.size.width()));
         let max_w = width.min((w - 32.0).max(0.0));
@@ -223,6 +213,12 @@ impl<'a> Dialog<'a> {
             k.line,
             SHADOW_DIALOG,
         );
+        let panel = if let Some(ui) = self.ui {
+            let (lens, key) = (Rc::clone(&ui.lens), self.key.clone());
+            panel.on_mount_handler(TxHandler::from_erased(move |mut s, _tx| lens(s.reborrow()).show_dialog(&key)))
+        } else {
+            panel
+        };
         let curve = Curve::tween_proportional(0.15, EASE);
         mount_with(
             dialog,
@@ -466,25 +462,15 @@ impl<'a> LayerDialog<'a> {
         };
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
-            self.ui.closing_shield(&self.key, layer);
+            let seconds = if desktop { 0.2 } else { self.ui.sheet(&self.key).leaving.unwrap_or(0.4) as f64 };
+            self.ui.closing_shield(&self.key, seconds, layer);
             return;
         }
         let condensed = self.ui.condensed(&self.key);
         let close_label = self.close_label.take().unwrap_or_else(|| "Close".into());
         let dismiss_label =
             self.dismiss_label.take().unwrap_or_else(|| if self.alert { "Cancel".into() } else { "Close".into() });
-        let ui_lens = Rc::clone(&self.ui.lens);
-        let ui_key = self.key.clone();
-        let close = self.close.take().map(|close| {
-            let lens = Rc::clone(&ui_lens);
-            let key = ui_key.clone();
-            TxHandler::from_erased(move |mut s, tx| {
-                let ui = lens(s.reborrow());
-                ui.begin_close(&key, if desktop { 0.2 } else { ui.sheet(&key).leaving.unwrap_or(0.4) }.into(), tx);
-                ui.clear_dialog(&key);
-                close.call(s, tx);
-            })
-        });
+        let close = self.close.take();
         let sheet = self.ui.sheet(&self.key);
 
         let px = if desktop { 18.0 } else { 16.0 };
@@ -720,6 +706,10 @@ impl<'a> LayerDialog<'a> {
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
         let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
             lens(s.reborrow()).set_panel_rect(&key, rect);
+        }));
+        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+        let card = card.on_mount_handler(TxHandler::from_erased(move |mut s, _tx| {
+            lens(s.reborrow()).show_dialog(&key);
         }));
         mount_with(
             dialog,
