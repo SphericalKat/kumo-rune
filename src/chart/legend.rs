@@ -6,7 +6,7 @@ use crate::Theme;
 use crate::base::say;
 use crate::type_::{XS, weight};
 
-const VALUE: TextStyle = TextStyle::new(18.0, 500.0).lh(18.0);
+const VALUE: TextStyle = TextStyle::new(16.0, 500.0).lh(16.0);
 const LEADING_XS: TextStyle = TextStyle::new(12.0, 400.0).lh(12.0);
 
 /// The shimmer sweep on a skeleton bar.
@@ -112,7 +112,7 @@ impl LegendItem {
 
     pub fn build(self, k: &Theme) -> El {
         let dim = |e: El| if self.inactive { e.opacity(0.5) } else { e };
-        let root = if self.loading {
+        let mut root = if self.loading {
             if self.large {
                 let dot = el().size(8.0, 8.0).radius(4.0).fill(k.fill);
                 let top = row().items_center().gap(8.0).child(dot).child(skeleton(48.0, 12.0, k));
@@ -147,8 +147,10 @@ impl LegendItem {
         if self.loading {
             return root;
         }
+        if !self.name.is_empty() {
+            root = root.key(format!("legend-{}", self.name));
+        }
         let interactive = self.press.is_some();
-        let mut root = root;
         if interactive {
             root = root.role("button").focusable(true).cursor(Cursor::Pointer);
             if let Some(press) = self.press {

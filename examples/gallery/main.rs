@@ -98,6 +98,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
+    s.ui.set_viewport(cx.window_width(), cx.window_height());
     let k = Theme::of(s.dark.unwrap_or(cx.system_dark()));
     let mut layer = Vec::new();
     if let Some(slug) = &s.page {

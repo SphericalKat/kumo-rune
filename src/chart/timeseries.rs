@@ -744,7 +744,7 @@ impl Layout {
             std::mem::swap(&mut y_min, &mut y_max);
         }
 
-        let y_values = value_ticks(y_min, y_max, chart.y_tick_count, chart.y_min_interval, has_thresholds);
+        let (y_values, y_min, y_max) = value_ticks(y_min, y_max, chart.y_tick_count, chart.y_min_interval, has_thresholds);
         let y_labels: Vec<String> = y_values
             .iter()
             .map(|v| match &chart.y_tick_format {
@@ -760,7 +760,7 @@ impl Layout {
             24.0f32.max(max_y_w + 18.0)
         };
         let grid_bottom = if chart.x_name.is_some() { h - 47.0 } else { h - 24.0 };
-        let grid = Rect { x: grid_x, y: 24.0, w: (w - 24.0 - grid_x).max(0.0), h: (grid_bottom - 24.0).max(0.0) };
+        let raw_w = (w - 24.0 - grid_x).max(0.0);
 
         let n_points = if kind == ChartKind::Bar {
             chart
@@ -774,18 +774,39 @@ impl Layout {
         } else {
             0
         };
-        let band = (kind == ChartKind::Bar && n_points > 0).then(|| grid.w / n_points as f32);
 
         let x_ticks_raw = time_ticks(xmin, xmax, chart.x_tick_count);
-        let mut x_ticks: Vec<XTick> = x_ticks_raw
-            .into_iter()
+        let mut labels: Vec<(String, bool, bool, f64)> = x_ticks_raw
+            .iter()
             .map(|t| {
                 let (label, bold) = match &chart.x_tick_format {
                     Some(f) => (f(t.value), false),
                     None => (format_time_tick(t.value, t.unit, t.level), t.level >= 1),
                 };
+                (label, bold, t.not_nice, t.value)
+            })
+            .collect();
+        // ECharts' outer bounds shrink the grid so x labels stay inside the canvas.
+        let raw_band = (kind == ChartKind::Bar && n_points > 0).then(|| raw_w / n_points as f32);
+        let raw_grid = Rect { x: grid_x, y: 24.0, w: raw_w, h: (grid_bottom - 24.0).max(0.0) };
+        let (mut over_l, mut over_r) = (0.0f32, 0.0f32);
+        for (label, _, _, v) in &labels {
+            let cx = map_x(&raw_grid, raw_band, [xmin, xmax], *v);
+            let half = sans_width(label) / 2.0;
+            over_l = over_l.max(0.0 - (cx - half) + 3.0);
+            over_r = over_r.max((cx + half) - w + 3.0);
+        }
+        over_l = over_l.clamp(0.0, raw_w * 0.25);
+        over_r = over_r.clamp(0.0, raw_w * 0.25);
+        let grid = Rect { x: grid_x + over_l, y: 24.0, w: (raw_w - over_l - over_r).max(0.0), h: (grid_bottom - 24.0).max(0.0) };
+        let band = (kind == ChartKind::Bar && n_points > 0).then(|| grid.w / n_points as f32);
+
+        let mut x_ticks: Vec<XTick> = x_ticks_raw
+            .into_iter()
+            .zip(labels.drain(..))
+            .map(|(t, (label, bold, not_nice, _))| {
                 let x = map_x(&grid, band, [xmin, xmax], t.value);
-                XTick { value: t.value, level: t.level, unit: t.unit, not_nice: t.not_nice, x, label, bold, show: !t.not_nice }
+                XTick { value: t.value, level: t.level, unit: t.unit, not_nice, x, label, bold, show: !t.not_nice }
             })
             .collect();
         // Hide overlapping x labels.
@@ -1046,7 +1067,10 @@ fn draw_chart(
     if grid.w <= 0.0 || grid.h <= 0.0 {
         return;
     }
-    let snap = |v: f32| -> f32 { (v - 0.5).round() + 0.5 };
+    let snap = |v: f32| -> f32 {
+        let d = (v * 2.0).round();
+        if ((d as i64) + 1) % 2 == 0 { d / 2.0 } else { (d + 1.0) / 2.0 }
+    };
     let dash_style = |cap: LineCap, join: LineJoin, dash: Option<[f32; 2]>| {
         let mut st = StrokeStyle::new().with_cap(cap).with_join(join);
         if let Some(d) = dash {
@@ -1684,7 +1708,7 @@ fn round_to(x: f64, precision: i32) -> f64 {
     format!("{:.*}", p, x).parse::<f64>().unwrap_or(x)
 }
 
-fn value_ticks(min: f64, max: f64, split_number: Option<usize>, min_interval: Option<f64>, fixed: bool) -> Vec<f64> {
+fn value_ticks(min: f64, max: f64, split_number: Option<usize>, min_interval: Option<f64>, fixed: bool) -> (Vec<f64>, f64, f64) {
     let split = split_number.unwrap_or(5).max(1) as f64;
     let span = max - min;
     let mut interval = nice_round(span / split);
@@ -1734,7 +1758,7 @@ fn value_ticks(min: f64, max: f64, split_number: Option<usize>, min_interval: Op
     } else {
         ticks.push(ext_min);
     }
-    ticks
+    (ticks, ext_min, ext_max)
 }
 
 fn format_y_tick(v: f64) -> String {
@@ -2229,9 +2253,9 @@ fn hide_overlapping(ticks: &mut [XTick]) {
     order.sort_by(|&a, &b| ticks[b].level.cmp(&ticks[a].level));
     let mut shown: Vec<(f32, f32)> = Vec::new();
     for &i in &order {
-        let w = sans_width(&ticks[i].label).max(6.0);
-        let (l, r) = (ticks[i].x - w / 2.0, ticks[i].x + w / 2.0);
-        let overlaps = shown.iter().any(|&(sl, sr)| l < sr + 0.6 && r + 0.6 > sl);
+        let w = sans_width(&ticks[i].label).max(6.0) + 4.0;
+        let (l, r) = (ticks[i].x - w / 2.0 - 0.6, ticks[i].x + w / 2.0 + 0.6);
+        let overlaps = shown.iter().any(|&(sl, sr)| l < sr && r > sl);
         if overlaps {
             ticks[i].show = false;
         } else {
