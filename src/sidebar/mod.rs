@@ -97,7 +97,7 @@ pub struct SidebarConfig {
     pub contained: bool,
     /// How long the expand, collapse and fold animations take, in milliseconds. 250 by default.
     pub animation_ms: f32,
-    /// The `viewport_width` below which the sidebar becomes a mobile sheet. 768 by default.
+    /// The window width below which the sidebar becomes a mobile sheet. 768 by default.
     pub mobile_breakpoint: f32,
     /// Makes the mobile sheet fill its container's width and hides the backdrop. Off by default.
     pub full_screen_on_mobile: bool,
@@ -187,7 +187,7 @@ impl SidebarConfig {
         self
     }
 
-    /// The `viewport_width` below which the sidebar becomes a mobile sheet. 768 by default.
+    /// The window width below which the sidebar becomes a mobile sheet. 768 by default.
     pub fn mobile_breakpoint(mut self, width: f32) -> Self {
         self.mobile_breakpoint = width;
         self
@@ -260,7 +260,7 @@ impl Default for SidebarState {
 }
 
 impl SidebarState {
-    /// Open on the desktop, closed on mobile, 256 points wide.
+    /// Open on the desktop, closed on mobile. It is 256 points wide when resizable.
     pub fn new() -> SidebarState {
         SidebarState::default()
     }

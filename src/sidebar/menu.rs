@@ -93,7 +93,8 @@ impl<'a> SidebarGroupLabel<'a> {
         self
     }
 
-    /// Draws the heading, or a one point divider between groups while the desktop sidebar is collapsed. The first label gets 8 points of top margin and the others 16.
+    /// Draws the heading, or a one point divider between groups while the desktop sidebar is collapsed. The
+    /// first label gets 8 points of top margin and the others 16.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let mobile = ctx.is_mobile();
@@ -282,7 +283,8 @@ impl<'a> SidebarMenuButton<'a> {
         self
     }
 
-    /// `Size::Xs` and `Size::Sm` give the compact row: 28 points tall with 8 points of side padding. Other sizes give the base row: 34 points tall with 12 points of side padding.
+    /// `Size::Xs` and `Size::Sm` give the compact row: 28 points tall with 8 points of side padding. Other sizes
+    /// give the base row: 34 points tall with 12 points of side padding.
     pub fn size(mut self, size: crate::Size) -> Self {
         self.size = size;
         self
@@ -306,7 +308,8 @@ impl<'a> SidebarMenuButton<'a> {
         self
     }
 
-    /// Runs when the button is pressed. If the button also triggers a collapsible section, the section toggle runs after it.
+    /// Runs when the button is pressed. If the button also triggers a collapsible section, the section toggle
+    /// runs after it.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
@@ -534,7 +537,8 @@ impl<'a> SidebarMenuBadge<'a> {
         SidebarMenuBadge { ctx, text: text.into() }
     }
 
-    /// Draws an 11 point pill with a dashed hairline border and 6 points of side padding. It hides while the sidebar is collapsed.
+    /// Draws an 11 point pill with a dashed hairline border and 6 points of side padding. It hides while the
+    /// sidebar is collapsed.
     pub fn build(self, k: &Theme) -> El {
         let font = TextStyle { size: 11.0, weight: 500.0, ..SM }.lh(11.0);
         row()
@@ -668,7 +672,8 @@ impl<'a> SidebarMenuSubButton<'a> {
         self
     }
 
-    /// Runs when the button is pressed. If the button also triggers a collapsible section, the section toggle runs after it.
+    /// Runs when the button is pressed. If the button also triggers a collapsible section, the section toggle
+    /// runs after it.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
@@ -856,7 +861,8 @@ impl<'a> SidebarMenuChevron<'a> {
         self
     }
 
-    /// Draws a 12 point caret that points down when `open` is true. It is hidden while the sidebar is collapsed, brightens on hover and takes the strong text colour on focus.
+    /// Draws a 12 point caret that points down when `open` is true. It is hidden while the sidebar is collapsed,
+    /// brightens on hover and takes the strong text colour on focus.
     pub fn build(self, k: &Theme) -> El {
         let curve: Anim = Curve::tween_proportional(0.2, EASE);
         let mut icon = recolor(
@@ -918,7 +924,8 @@ impl<'a> SidebarMenuCollapsible<'a> {
         }
     }
 
-    /// Sets the main menu button that toggles the section. It gets the expanded and controls attributes and a press handler. If you set a sub trigger too, this one wins.
+    /// Sets the main menu button that toggles the section. It gets the expanded and controls attributes and a
+    /// press handler. If you set a sub trigger too, this one wins.
     pub fn trigger(mut self, button: SidebarMenuButton<'a>) -> Self {
         self.trigger_menu = Some(button);
         self
@@ -942,7 +949,8 @@ impl<'a> SidebarMenuCollapsible<'a> {
         self
     }
 
-    /// Runs with the next open state when someone presses the trigger, or when keyboard focus opens or closes the section.
+    /// Runs with the next open state when someone presses the trigger, or when keyboard focus opens or closes
+    /// the section.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -960,7 +968,9 @@ impl<'a> SidebarMenuCollapsible<'a> {
         self
     }
 
-    /// Draws the trigger and the collapsing panel. The panel stays inert and hidden from assistive technology while closed. On desktop it hides whenever the sidebar is collapsed; on mobile it shows only while the sheet is open.
+    /// Draws the trigger and the collapsing panel. The panel stays inert and hidden from assistive technology
+    /// while closed. On desktop it hides whenever the sidebar is collapsed; on mobile it shows only while the
+    /// sheet is open.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let key = self.key;
@@ -1113,13 +1123,15 @@ impl<'a> SidebarSlidingViews<'a> {
         self
     }
 
-    /// Stores the slide direction. It has no effect: the views slide by their position in the list either way, as Kumo does.
+    /// Stores the slide direction. It has no effect: the views slide by their position in the list either way,
+    /// as Kumo does.
     pub fn direction(mut self, direction: SidebarSlideDirection) -> Self {
         self.direction = direction;
         self
     }
 
-    /// Draws the views in a row shifted so the active view shows. Views other than the active one are inert and hidden from assistive technology. An `active_key` that matches no view shows the first view.
+    /// Draws the views in a row shifted so the active view shows. Views other than the active one are inert and
+    /// hidden from assistive technology. An `active_key` that matches no view shows the first view.
     pub fn build(self, _k: &Theme) -> El {
         let ctx = self.ctx;
         let _ = self.direction;

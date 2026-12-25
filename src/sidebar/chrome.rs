@@ -136,7 +136,9 @@ impl<'a> SidebarContent<'a> {
         self
     }
 
-    /// Draws the scrolling viewport with 14 points of side padding when expanded and 11 when collapsed, 12 points above and below, and a fade at each edge where more content is hidden. A named view keeps its own scroll offset.
+    /// Draws the scrolling viewport with 14 points of side padding when expanded and 11 when collapsed, 12 points
+    /// above and below, and a fade at each edge where more content is hidden. A named view keeps its own scroll
+    /// offset.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let view = self.view;
@@ -321,7 +323,9 @@ impl<'a> SidebarFooter<'a> {
         self
     }
 
-    /// Draws a 48 point row with a top hairline and the sidebar's width. Its side padding is 11 points collapsed and 16 expanded, unless `padding_x` fixes it. With the inset variant it also gets a right border when collapsed.
+    /// Draws a 48 point row with a top hairline and the sidebar's width. Its side padding is 11 points collapsed
+    /// and 16 expanded, unless `padding_x` fixes it. With the inset variant it also gets a right border when
+    /// collapsed.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let collapsed = ctx.is_collapsed();
@@ -384,7 +388,8 @@ impl<'a> SidebarLoading<'a> {
         self
     }
 
-    /// Draws two groups of shimmering placeholder rows. Each group has a heading bar and each row has an icon square and a label bar; collapsed sidebars show only the icon squares.
+    /// Draws two groups of shimmering placeholder rows. Each group has a heading bar and each row has an icon
+    /// square and a label bar; collapsed sidebars show only the icon squares.
     pub fn build(self, k: &Theme) -> El {
         let collapsed = self.ctx.is_collapsed();
         let groups: [[f32; 3]; 2] = [[112.0, 160.0, 96.0], [96.0, 144.0, 128.0]];
@@ -432,7 +437,8 @@ impl<'a> SidebarTrigger<'a> {
         SidebarTrigger { ctx }
     }
 
-    /// Draws a 34 point button that toggles the sidebar. Its label reads "Collapse sidebar" or "Expand sidebar" from the open state, and the panel line follows the desktop open state even while a mobile sheet shows.
+    /// Draws a 34 point button that toggles the sidebar. Its label reads "Collapse sidebar" or "Expand sidebar"
+    /// from the open state, and the panel line follows the desktop open state even while a mobile sheet shows.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let open = ctx.is_open();
@@ -482,7 +488,8 @@ impl<'a> SidebarClose<'a> {
         SidebarClose { ctx }
     }
 
-    /// Draws a small ghost X button that closes the mobile sheet. On desktop the sidebar stays as it is, but the button still calls `on_open_change(false)`.
+    /// Draws a small ghost X button that closes the mobile sheet. On desktop the sidebar stays as it is, but the
+    /// button still calls `on_open_change(false)`.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         Button::icon_only(&icons::X, "Close navigation")
@@ -508,7 +515,8 @@ impl<'a> SidebarRail<'a> {
         SidebarRail { ctx }
     }
 
-    /// Draws a 16 point invisible strip centred on the sidebar's edge that toggles the sidebar when pressed. A 2 point brand-tinted line shows on hover. The strip is hidden below 640 points.
+    /// Draws a 16 point invisible strip centred on the sidebar's edge that toggles the sidebar when pressed. A
+    /// 2 point brand-tinted line shows on hover. The strip is hidden below 640 points.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let line = el().absolute(8.0, 0.0).w(2.0).h_full().fill(Color::TRANSPARENT).group_fill(k.brand.alpha(0.2));
@@ -545,7 +553,9 @@ impl<'a> SidebarResizeHandle<'a> {
         SidebarResizeHandle { ctx }
     }
 
-    /// Draws a 12 point drag strip on the sidebar's edge, hidden when `resizable` is false or the window is below 640 points. Dragging past `min_width` opens the sidebar; dragging inward below `min_width` collapses it. Arrow keys change the width by 10 points, Home collapses and End opens at `max_width`.
+    /// Draws a 12 point drag strip on the sidebar's edge, hidden when `resizable` is false or the window is below
+    /// 640 points. Dragging past `min_width` opens the sidebar; dragging inward below `min_width` collapses it.
+    /// Arrow keys change the width by 10 points, Home collapses and End opens at `max_width`.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         if !ctx.config.resizable {
