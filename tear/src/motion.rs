@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use rune::ElementInfo;
 use tear_host::Failure;
 
+use crate::driver::SIZE;
 use crate::kumo::KUMO;
 
 pub const FRAME: f64 = 1.0 / 60.0;
@@ -523,7 +524,9 @@ impl Watch {
     /// Holds everything that Kumo does not animate to its place.
     fn lands(&mut self, frame: &Frame, i: usize, listed: &[What]) {
         let part = &frame.parts[i];
-        if !part.paints || part.opacity < 0.01 {
+        let [x, y, w, h] = part.rect;
+        let outside = x >= SIZE.0 || y >= SIZE.1 || x + w <= 0.0 || y + h <= 0.0;
+        if !part.paints || part.opacity < 0.01 || outside {
             self.stills.remove(&part.path);
             return;
         }

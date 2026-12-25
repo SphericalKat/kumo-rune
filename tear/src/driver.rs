@@ -44,7 +44,7 @@ pub struct Step {
     then: Option<u32>,
 }
 
-const SIZE: (f32, f32) = (600.0, 500.0);
+pub const SIZE: (f32, f32) = (600.0, 500.0);
 const ENV: Env = Env { system_dark: false, scale: 2.0 };
 
 type Check<S> = fn(&App<S>, &Act) -> Result<(), Failure>;
