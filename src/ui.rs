@@ -34,6 +34,8 @@ pub struct Ui {
     /// Folds that show any of their content: the open ones, and the closing ones until they are shut.
     pub(crate) unfolded: Rc<RefCell<HashSet<String>>>,
     dialogs: DialogState,
+    /// Dialog keys built in the current or last frame, to clear stale shown records.
+    seen_dialogs: RefCell<HashSet<String>>,
     /// Fields the person resized, by key.
     resized: HashMap<String, (f32, f32)>,
     /// Groups that contain focus, by key.
@@ -548,6 +550,7 @@ impl Ui {
             sensitive: SensitiveState::default(),
             unfolded: Rc::default(),
             dialogs: DialogState::default(),
+            seen_dialogs: RefCell::new(HashSet::new()),
             resized: HashMap::new(),
             focused: HashSet::new(),
             flags: HashMap::new(),
@@ -566,6 +569,12 @@ impl Ui {
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.now = clock;
         let mut changed = crate::base::set_screen_scale(tx.scale());
+        {
+            let seen = self.seen_dialogs.borrow();
+            self.dialogs.shown.retain(|k| seen.contains(k));
+            drop(seen);
+            self.seen_dialogs.borrow_mut().clear();
+        }
         changed |= self.popups.tick(clock, &self.invisible, tx);
         changed |= dropdown::poll(&mut self.menus, clock, tx);
         if self.visibility_dirty {
@@ -862,6 +871,10 @@ impl Ui {
         if !same {
             self.dialogs.panel.insert(key.to_owned(), rect);
         }
+    }
+
+    pub(crate) fn mark_dialog_built(&self, key: &str) {
+        self.seen_dialogs.borrow_mut().insert(key.to_owned());
     }
 
     pub(crate) fn show_dialog(&mut self, key: &str) {

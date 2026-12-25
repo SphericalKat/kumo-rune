@@ -153,6 +153,9 @@ impl<'a> Dialog<'a> {
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) {
         let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
         let desktop = w >= 640.0;
+        if let Some(ui) = self.ui {
+            ui.mark_dialog_built(&self.key);
+        }
         let top = if desktop { 64.0 } else { 32.0 };
         let place = col().w_full().h_full().items_center().px(16.0).pt(top);
         if !self.open {
@@ -454,6 +457,7 @@ impl<'a> LayerDialog<'a> {
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) {
         let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
         let desktop = w >= 640.0;
+        self.ui.mark_dialog_built(&self.key);
         let place = col().w_full().h_full().items_center();
         let place = match self.align {
             _ if !desktop => place.justify_end(),
