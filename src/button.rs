@@ -469,7 +469,7 @@ impl Button {
                 }
             }
         };
-        let at_once = |e: El| e.group_motion(Anim::INSTANT, Anim::INSTANT);
+        let swap = |e: El, rest: f32, lit: f32| hover_swap(e, corners, rest, lit);
         // These two keep the border of the hover while the pointer stays after a click.
         let hover_wins = !off && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::SecondaryDestructive);
         e = e.no_focus_ring();
@@ -478,7 +478,7 @@ impl Button {
         } else {
             if let Some(color) = pointer {
                 let ring = ring_overlay(corners, 1.0, color).focus_ring_always();
-                e = e.child(if hover_wins { at_once(ring.group_opacity(1.0, 0.0)) } else { ring });
+                e = e.child(if hover_wins { swap(ring, 1.0, 0.0) } else { ring });
             }
             let ring = ring_overlay(corners, 2.0, keyboard).ml(self.ring_left);
             if hover_wins && self.accent.is_none() {
@@ -494,8 +494,8 @@ impl Button {
                     .focus_ring(1.0, 0.0, hovered)
                     .inert()
                     .a11y_hidden();
-                e = e.children(keyboard_rings(ring).map(|r| at_once(r.group_opacity(1.0, 0.0))));
-                e = e.children(keyboard_rings(outer).map(|r| at_once(r.group_opacity(0.0, 1.0))));
+                e = e.children(keyboard_rings(ring).map(|r| swap(r, 1.0, 0.0)));
+                e = e.children(keyboard_rings(outer).map(|r| swap(r, 0.0, 1.0)));
             } else {
                 e = e.children(keyboard_rings(ring));
             }
@@ -583,12 +583,27 @@ pub(crate) fn instead_of(line: Color, color: Color, page: Color) -> Color {
 
 /// A ring that changes colour under the pointer, which a shadow can't do.
 fn hover_edge(rest: Color, hovered: Color, corners: [f32; 4]) -> El {
-    el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-        .corners(corners.map(|r| if r > 0.0 { r + 1.0 } else { 0.0 }))
-        .border(1.0, rest)
-        .group_border(hovered)
+    let edge = |color| {
+        el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+            .corners(corners.map(|r| if r > 0.0 { r + 1.0 } else { 0.0 }))
+            .border(1.0, color)
+            .inert()
+    };
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(corners)
+        .child(hover_swap(edge(rest), corners, 1.0, 0.0))
+        .child(hover_swap(edge(hovered), corners, 0.0, 1.0))
+}
+
+/// Shows `e` at the opacity `rest` or, under the pointer group, at `lit`, at once and whatever the group's own motion.
+///
+/// Rune gives an inert part with a `group_motion` no hover, so this puts `e` in a part with the button's shape.
+fn hover_swap(e: El, corners: [f32; 4], rest: f32, lit: f32) -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(corners)
+        .group_opacity(rest, lit)
         .group_motion(Anim::INSTANT, Anim::INSTANT)
-        .inert()
+        .child(e)
 }
 
 enum GroupItem<'a> {
