@@ -3,7 +3,7 @@ use std::rc::Rc;
 use rune::{Cursor, EditLens, El, IntoPressHandler, LiveRegion, TextEdit, TxHandler, col, el, rich, row};
 use rune_headless::Lens;
 
-use crate::base::{Size, focus_ring, glyph, say, still};
+use crate::base::{Size, focus_ring, glyph, say, say_pretty, still};
 use crate::type_::{BASE, MD, MONO, XXL, weight};
 use crate::ui::lens;
 use crate::{Banner, BannerVariant, Breadcrumbs, Button, Dialog, DialogSize, Input, Tabs, Theme, Ui, icons};
@@ -135,7 +135,7 @@ impl ResourceListPage {
             .child(
                 row().mb(6.0).items_center().gap(6.0).children(self.icon).child(heading(self.title, k).wrap().shrink()),
             )
-            .children(self.description.filter(|_| md).map(|d| say(d, MD, k.text_subtle).wrap()));
+            .children(self.description.filter(|_| md).map(|d| say_pretty(d, MD, k.text_subtle).wrap()));
         let list = col().child(self.content);
         let (body, below) = if wide {
             let mut body = row().w_full().gap(32.0).items_start().child(list.grow(1.0).shrink().flex_basis(0.0));
@@ -292,7 +292,9 @@ impl<'a> DeleteResource<'a> {
         let head = line(row(), [0.0, 0.0, 1.0, 0.0])
             .items_center()
             .justify_between()
-            .child(say(title.clone(), weight(MD, 600.0), k.text_default).wrap().shrink().role("heading").level(2))
+            .child(
+                say_pretty(title.clone(), weight(MD, 600.0), k.text_default).wrap().shrink().role("heading").level(2),
+            )
             .child(
                 Button::icon_only(&icons::X, "Close")
                     .ghost()

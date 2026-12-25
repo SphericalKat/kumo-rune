@@ -260,7 +260,11 @@ const COPIED_SECS: f64 = 1.5;
 
 impl Ui {
     /// `access` reaches this value in your state.
+    ///
+    /// This turns on Rune's pretty wrapping for the whole app: a paragraph does not end on one short word. Kumo needs it
+    /// for dialogs and descriptions. Use [`El::wrap_greedy`] to keep your own text out of it.
     pub fn new<S: 'static>(access: impl for<'a> Fn(&'a mut S) -> &'a mut Ui + 'static) -> Ui {
+        rune::text::set_pretty_wrap(true);
         Ui {
             lens: std::rc::Rc::new(pin(move |s| access(s.downcast::<S>()))),
             tips: TipState::default(),
@@ -407,7 +411,6 @@ impl Ui {
     pub(crate) fn copy(&mut self, key: &str, text: &str, tx: &mut Tx) {
         self.copy_for(key, text, COPIED_SECS, tx);
     }
-
 
     pub(crate) fn copy_within(&mut self, key: &str, text: &str, seconds: f64, tx: &mut Tx) {
         self.copy_for(key, text, seconds, tx);

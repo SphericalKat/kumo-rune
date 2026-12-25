@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, GridTrack, TextStyle, col, el, row, row_reverse};
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{On, glyph, on, say, still};
+use crate::base::{On, glyph, on, say, say_pretty, still};
 use crate::choice::{Focus, Hover, control_box};
 use crate::field::Label;
 use crate::icons;
@@ -362,7 +362,7 @@ impl CheckboxGroup {
             say(self.legend.clone(), style, color)
         });
         let error = self.error.map(|e| say(e, SM, k.text_danger));
-        let description = self.description.map(|d| say(d, SM.lh(17.875), k.text_subtle).wrap());
+        let description = self.description.map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap());
         let mut root = col().role("group").label(self.legend).gap(if self.appearance == CheckboxAppearance::Card {
             8.0
         } else {
@@ -461,7 +461,7 @@ fn card_item(
         .shrink()
         .gap(2.0)
         .child(say(item.label.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden())
-        .children(item.description.clone().map(|d| say(d, SM.lh(17.875), k.text_subtle).wrap().a11y_hidden()));
+        .children(item.description.clone().map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap().a11y_hidden()));
     let fill = if item.checked && !item.mixed && !item.invalid { k.tint } else { k.base };
     let mut e = if control_first { row_reverse() } else { row() };
     e = e

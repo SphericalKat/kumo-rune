@@ -2,7 +2,7 @@ use rune::{Color, Cursor, Curve, El, Shadow, Spring, TextStyle, col, el, row, ro
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{EASE_OUT, On, POPUP, Size, on, say, still};
+use crate::base::{EASE_OUT, On, POPUP, Size, on, say, say_pretty, still};
 use crate::field::Label;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
@@ -284,7 +284,7 @@ impl SwitchGroup {
             say(self.legend.clone(), style, color)
         });
         let error = self.error.map(|e| say(e, SM, k.text_danger));
-        let description = self.description.map(|d| say(d, SM.lh(17.875), k.text_subtle).wrap());
+        let description = self.description.map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap());
         col()
             .role("group")
             .label(self.legend)

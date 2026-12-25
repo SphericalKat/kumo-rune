@@ -7,8 +7,8 @@ use rune::{
 };
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, oklab_gradient, ringed, say, still, toward,
-    wired,
+    EASE, EASE_OUT, FAST, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, oklab_gradient, ringed, say, say_pretty,
+    still, toward, wired,
 };
 use crate::type_::{BASE, LG, MD, MONO, MONO_LG, SM, XS, tabular, weight};
 use crate::{Theme, Ui, icons};
@@ -23,6 +23,7 @@ pub struct Text {
     weight: f32,
     tabular: bool,
     truncate: bool,
+    pretty: bool,
     level: Option<u8>,
     line: Option<f32>,
 }
@@ -46,6 +47,7 @@ impl Text {
             weight: 400.0,
             tabular: false,
             truncate: false,
+            pretty: false,
             level: None,
             line: None,
         }
@@ -127,6 +129,12 @@ impl Text {
         self
     }
 
+    /// Keeps a paragraph from ending on one short word. Kumo does this for all text in a dialog.
+    pub fn pretty(mut self) -> Self {
+        self.pretty = true;
+        self
+    }
+
     pub fn build(self, k: &Theme) -> El {
         let ink = match self.ink {
             Ink::Default => k.text_default,
@@ -150,7 +158,7 @@ impl Text {
         };
         let style = if self.tabular { crate::type_::tabular(style) } else { style };
         let style = if let Some(px) = self.line { style.lh(px) } else { style };
-        let e = say(self.words, style, ink);
+        let e = if self.pretty { say_pretty(self.words, style, ink) } else { say(self.words, style, ink) };
         let e = if self.truncate { e.truncate().min_w(0.0) } else { e.wrap() };
         match self.level {
             Some(level) => e.role("heading").level(level.into()),
