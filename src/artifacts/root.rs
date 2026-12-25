@@ -390,28 +390,29 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     })),
             );
         }
-        let copy_dialog_key = format!("{dialog_key}-copy-failed");
-        let window = rune::memo::window_size().unwrap_or((1024.0, 768.0));
-        if let Some(failure) = &self.state.copy_failed {
-            let close_lens = state_lens(move |s: &mut S| dialog_access(s));
-            let field = crate::Input::new(&failure.edit).read_only(true).label(labels.copy_failed.clone()).build(k);
-            let body = col().w_full().min_w(0.0).child(field);
-            crate::dialog::LayerDialog::new(
-                self.ui,
-                copy_dialog_key,
-                labels.copy_failed.clone(),
-                body,
-                self.state.copy_failed_open,
-            )
-            .size(crate::dialog::LayerDialogSize::Sm)
-            .close_label(labels.close.clone())
-            .on_close(TxHandler::from_erased(move |mut s, _tx| {
-                close_lens(s.reborrow()).copy_failed_open = false;
-            }))
-            .build(k, layer);
-        } else {
-            super::shared::closed_dialog(self.ui, copy_dialog_key, window, k, layer);
+        let failure = &self.state.copy_failed;
+        let (close, edit) = (Rc::clone(&dialog_access), Rc::clone(&dialog_access));
+        let field = crate::Input::new(&failure.edit)
+            .mono()
+            .read_only(true)
+            .label(labels.copy_failed.clone())
+            .on_edit(move |s: &mut S| &mut edit(s).copy_failed.edit)
+            .with(|e| e.autofocus())
+            .build(k);
+        let mut dialog = crate::LayerDialog::new(
+            self.ui,
+            format!("{dialog_key}-copy-failed"),
+            labels.copy_failed.clone(),
+            field,
+            failure.open,
+        )
+        .size(crate::LayerDialogSize::Sm)
+        .close_label(labels.close.clone())
+        .on_close(move |s: &mut S| close(s).copy_failed.open = false);
+        if let Some(owner) = &failure.owner {
+            dialog = dialog.trigger_key(owner.clone());
         }
+        dialog.build(k, layer);
         // An open dialog keeps presses from the page's own watcher. Popovers and menus use the handler themselves.
         for item in layer[first_layer..].iter_mut().filter(|item| item.handlers.on_any_press.is_none()) {
             let e = std::mem::replace(item, el());

@@ -419,10 +419,12 @@ pub fn copy_text(
             tx.wake_at(due);
         } else {
             clear_copied(hole(s.reborrow()), &key);
-            let state = state_lens(s.reborrow());
-            state.copy_failed =
-                Some(super::state::CopyFailure { text: hand.clone(), edit: rune::TextEdit::new(&hand) });
-            state.copy_failed_open = true;
+            // The control itself or the wrapper right around it carries the key.
+            let owner = tx
+                .focused_path()
+                .and_then(|path| path.rsplit('/').take(2).find(|part| !part.starts_with('#')).map(str::to_owned));
+            state_lens(s.reborrow()).copy_failed =
+                super::state::CopyFailure { open: true, edit: rune::TextEdit::new(&hand), owner };
         }
     });
 }

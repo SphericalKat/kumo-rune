@@ -164,11 +164,13 @@ impl fmt::Debug for LocationHook {
     }
 }
 
-/// The text a refused clipboard copy offers to copy by hand.
-#[derive(Clone, Debug)]
-pub struct CopyFailure {
-    pub text: String,
-    pub(crate) edit: TextEdit,
+/// The dialog that offers a text to copy by hand after the clipboard refused it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CopyFailure {
+    pub open: bool,
+    pub edit: TextEdit,
+    /// The control that asked for the copy.
+    pub owner: Option<String>,
 }
 
 /// The place in the block and the open controls.
@@ -223,10 +225,7 @@ pub struct ArtifactsState {
     pub parents_open: bool,
     /// The repository description shows every line.
     pub description_expanded: bool,
-    /// The text a refused clipboard copy offers to copy by hand.
-    pub copy_failed: Option<CopyFailure>,
-    /// Whether the manual-copy dialog is open.
-    pub(crate) copy_failed_open: bool,
+    pub(crate) copy_failed: CopyFailure,
     /// The file tree remembers open folders, focus and scroll.
     pub tree: ArtifactsTreeState,
     /// The diff views remember the open options menu and changed-files browser.
@@ -314,8 +313,7 @@ impl Default for ArtifactsState {
             ref_highlight: 0,
             parents_open: false,
             description_expanded: false,
-            copy_failed: None,
-            copy_failed_open: false,
+            copy_failed: CopyFailure::default(),
             tree: ArtifactsTreeState::new(),
             diff: DiffViewState::new(),
             file_menu_open: false,
@@ -473,8 +471,7 @@ impl ArtifactsState {
         if !same_place {
             self.description_expanded = false;
         }
-        self.copy_failed = None;
-        self.copy_failed_open = false;
+        self.copy_failed.open = false;
         self.file_menu_open = false;
         self.repo_dialog = None;
         self.clone_open = false;
