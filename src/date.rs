@@ -7,7 +7,7 @@ use rune::{
 };
 use rune_headless::{CalendarDay, CalendarMonth, DateRange, DateValue, Lens, MonthGrid, Weekday};
 
-use crate::base::{EASE, FAST, SHADOW_LG, focus_ring, glyph, recolor, ringed, say, still};
+use crate::base::{EASE, FAST, SHADOW_LG, focus_ring, glyph, hover_wash, recolor, ringed, say, still};
 use crate::type_::{BASE, XS, tabular, weight};
 use crate::ui::lens;
 use crate::{Theme, icons};
@@ -1229,6 +1229,14 @@ fn day_cell(
         [6.0; 4]
     };
     let fade = Curve::tween_proportional(FAST, EASE);
+    let hover = if off {
+        None
+    } else if middle {
+        Some(k.interact)
+    } else {
+        Some(k.tint)
+    };
+    let hover_fill = hover.map(|color| hover_wash(btn_corners, color, fade));
     let fill = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .corners(btn_corners)
@@ -1243,18 +1251,11 @@ fn day_cell(
         .corners(btn_corners)
         .fill(Color::TRANSPARENT)
         .hover_motion(fade, fade)
+        .children(hover_fill)
         .child(fill)
         .child(recolor(say(date.day().to_string(), font, ink), Property::TextColor, ink, fade).a11y_hidden());
-    // The look of a selected day covers this, so the fill under it stays that of a plain day.
-    let hover = if off {
-        None
-    } else if middle {
-        Some(k.interact)
-    } else {
-        Some(k.tint)
-    };
-    if let Some(hover) = hover {
-        button = button.hover_fill(hover);
+    if hover.is_some() {
+        button = button.hover_group_pointer();
     }
     let label = date.full_label();
     if off {

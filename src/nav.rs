@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use rune::live::Property;
 use rune::{
     Anim, BoolHandler, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler,
     OverscrollBehavior, ScrollPos, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
@@ -7,8 +8,8 @@ use rune::{
 use rune_headless::{self as headless, Lens};
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, keyboard_rings, landed, oklab_stops, on, ringed, say,
-    selection_color, smooth_scroll, still,
+    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, hover_ink, keyboard_rings, landed, oklab_stops, on,
+    recolor, ringed, say, selection_color, smooth_scroll, still,
 };
 use crate::display::browser_focus;
 use crate::input::bare;
@@ -134,10 +135,10 @@ impl<'a> Tabs<'a> {
             .inert()
             .a11y_hidden();
         let mark = if self.underline {
-            el().pin(Some(0.0), None, None, Some(0.0)).h(2.0).fill(k.brand)
+            recolor(el().pin(Some(0.0), None, None, Some(0.0)).h(2.0).fill(k.brand), Property::Fill, k.brand, slide)
         } else {
             let mark = el().pin(Some(0.0), Some(0.0), None, Some(0.0)).radius(radius).fill(k.base);
-            ringed(mark, 1.0, k.line, SHADOW_SM)
+            recolor(ringed(mark, 1.0, k.line, SHADOW_SM), Property::Fill, k.base, slide)
         };
         if scroll.widths.len() == self.tabs.len() {
             let left = scroll.widths[..selected].iter().sum::<f32>() + gap * selected as f32;
@@ -406,9 +407,12 @@ fn scroll_button(
         button = button.a11y_hidden();
     }
     let color_motion = Curve::tween_proportional(FAST, EASE);
-    let icon = glyph(if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT }, 14.0, k.text_subtle)
-        .group_color(k.text_default)
-        .group_motion(color_motion, color_motion);
+    let icon = hover_ink(
+        glyph(if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT }, 14.0, k.text_subtle),
+        k.text_subtle,
+        k.text_default,
+        color_motion,
+    );
     let inner = row()
         .size(span, span)
         .radius(inner_radius)

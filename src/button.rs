@@ -1,9 +1,8 @@
-use rune::live::Property;
 use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
 use crate::base::{
-    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, recolor, ringed, say, still,
+    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, hover_ink, keyboard_rings, oklab_gradient, ringed, say, still,
     toward, wired,
 };
 use crate::loader::spinner;
@@ -418,7 +417,7 @@ impl Button {
         let colors = Curve::tween_proportional(FAST, EASE);
         // The keys keep the icon and the label when a disabled button loses its hover ring.
         let outline = self.variant == ButtonVariant::Outline;
-        let hover_ink = outline && !off && self.accent.is_none();
+        let lit = if off || self.accent.is_some() { ink } else { k.text_strong };
         let mut content = Vec::new();
         if self.loading && !self.refresh {
             content.push(spinner(if self.size == Size::Lg { 16.0 } else { 14.0 }, ink));
@@ -427,21 +426,17 @@ impl Button {
             if self.refresh && self.loading {
                 g = g.looping(LoopSpec::rotation(1.0));
             }
-            if hover_ink {
-                g = g.group_color(k.text_strong).group_motion(colors, colors);
-            }
-            if outline {
-                g = recolor(g.key("icon"), Property::TextColor, ink, colors);
-            }
             if let Some(sequence) = self.icon_sequence {
                 g = g.sequence(sequence);
+            }
+            if outline {
+                g = hover_ink(g, ink, lit, colors).key("icon");
             }
             content.push(g);
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
-            let words = if hover_ink { words.group_color(k.text_strong).group_motion(colors, colors) } else { words };
-            let words = if outline { recolor(words.key("label"), Property::TextColor, ink, colors) } else { words };
+            let words = if outline { hover_ink(words, ink, lit, colors).key("label") } else { words };
             content.push(words);
         }
         if emphasis {
