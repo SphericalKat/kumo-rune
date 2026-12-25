@@ -51,36 +51,27 @@ fn default_labels() -> DateLabels {
 /// How many dates someone chooses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DateMode {
-    /// Chooses the single option.
     #[default]
     Single,
-    /// Chooses the multiple option.
     Multiple,
-    /// Chooses the range option.
     Range,
 }
 
 /// What the calendar header shows: a month title, or dropdowns.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CaptionLayout {
-    /// Chooses the label option.
     #[default]
     Label,
-    /// Chooses the dropdown option.
     Dropdown,
-    /// Chooses the dropdown months option.
     DropdownMonths,
-    /// Chooses the dropdown years option.
     DropdownYears,
 }
 
 /// Where the previous and next buttons sit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NavLayout {
-    /// Chooses the after option.
     #[default]
     After,
-    /// Chooses the around option.
     Around,
 }
 
@@ -199,7 +190,6 @@ impl DatePickerState {
         }
     }
 
-    /// Configures the mode of the DatePickerState.
     pub fn mode(&self) -> DateMode {
         self.mode
     }
@@ -229,7 +219,6 @@ impl DatePickerState {
         self.range
     }
 
-    /// Returns whether the DatePickerState is range mode.
     pub fn is_range_mode(&self) -> bool {
         self.mode == DateMode::Range
     }
@@ -796,13 +785,14 @@ impl DatePicker {
         self
     }
 
-    /// Sets the caption layout of the DatePicker.
+    /// What the header shows. A month title by default; `Dropdown` adds menus for month and year.
     pub fn caption_layout(mut self, layout: CaptionLayout) -> Self {
         self.caption_layout = layout;
         self
     }
 
-    /// Sets the nav layout of the DatePicker.
+    /// Where the previous and next buttons sit. At the top right by default; `Around` puts them at
+    /// the left of the first month and the right of the last.
     pub fn nav_layout(mut self, layout: NavLayout) -> Self {
         self.nav_layout = layout;
         self
@@ -906,7 +896,6 @@ impl DatePicker {
         self
     }
 
-    /// Builds the DatePicker element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let mut ctx = self.ctx.clone();
         if matches!(self.caption_layout, CaptionLayout::Dropdown | CaptionLayout::DropdownYears) {
