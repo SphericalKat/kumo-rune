@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use rune::{Color, Curve, El, GridTrack, LineFill, Span, TxHandler, col, el, row};
 
-use crate::display::browser_focus;
 use crate::base::{EASE, FAST, Size};
+use crate::display::browser_focus;
 use crate::type_::MONO;
 use crate::{Button, Theme, Ui};
 

@@ -89,9 +89,7 @@ pub use ui::Ui;
 /// Colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
 /// [`rune::El::animated_changes`] on the element that moves.
 pub fn root(page: rune::El, layer: Vec<rune::El>) -> rune::El {
-    let page = page
-        .instant_changes()
-        .motion(rune::Spring::NONE)
-        .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    let page =
+        page.instant_changes().motion(rune::Spring::NONE).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     rune_headless::root(page, base::order_layers(layer))
 }

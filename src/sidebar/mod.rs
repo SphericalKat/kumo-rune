@@ -8,10 +8,12 @@ pub use chrome::*;
 #[allow(unused_imports)]
 pub use menu::*;
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::LazyLock;
 
-use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Tx, TxHandler, Velocity, col, el, row};
+use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Tx, TxHandler, col, el, row};
 use rune_headless::Lens;
 
 use crate::Theme;
@@ -201,6 +203,8 @@ pub struct SidebarState {
     fade_top: Live<f32>,
     fade_bottom: Live<f32>,
     scrollbar_thumb: Live<[f32; 4]>,
+    /// How much of each folding part shows, by key.
+    folds: Rc<RefCell<HashMap<String, Live<f32>>>>,
 }
 
 impl Default for SidebarState {
@@ -224,6 +228,7 @@ impl Default for SidebarState {
             fade_top: Live::new(0.0),
             fade_bottom: Live::new(0.0),
             scrollbar_thumb: Live::new([1.0, 1.0, 4.0, 0.0]),
+            folds: Rc::default(),
         }
     }
 }
@@ -302,6 +307,14 @@ impl SidebarState {
 }
 
 pub(crate) const SIDEBAR_EASE: Easing = Easing::cubic(0.77, 0.0, 0.175, 1.0);
+/// [`SIDEBAR_EASE`] squared, for content that opens or shuts. See [`SidebarContext::fold_clip`].
+static FOLD_OPEN: LazyLock<Vec<[f32; 2]>> = LazyLock::new(|| fold_stops(|e| e * e));
+static FOLD_SHUT: LazyLock<Vec<[f32; 2]>> = LazyLock::new(|| fold_stops(|e| 1.0 - (1.0 - e) * (1.0 - e)));
+
+fn fold_stops(shown: impl Fn(f32) -> f32) -> Vec<[f32; 2]> {
+    (0..=64u8).map(|i| f32::from(i) / 64.0).map(|x| [x, shown(SIDEBAR_EASE.eval(x))]).collect()
+}
+
 pub(crate) const SIDEBAR_WIDTH: f32 = 260.0;
 pub(crate) const SIDEBAR_ICON_WIDTH: f32 = 57.0;
 
@@ -398,14 +411,25 @@ impl SidebarContext {
         if self.state.resizing { Anim::INSTANT } else { self.side_curve() }
     }
 
-    /// The sidebar's width curve without the drag override. A resizable width can retarget to
-    /// a third value mid-flight, which CSS runs for the full duration.
+    /// The sidebar's width curve without the drag override.
     pub(crate) fn side_curve(&self) -> Anim {
-        if self.config.resizable {
-            Curve::tween(self.animation(), SIDEBAR_EASE).merge().velocity(Velocity::Zero)
-        } else {
-            Curve::tween_proportional(self.animation(), SIDEBAR_EASE)
-        }
+        Curve::tween_proportional(self.animation(), SIDEBAR_EASE)
+    }
+
+    /// Clips `content` inside a part whose height folds with [`Self::side_curve`].
+    ///
+    /// Kumo folds with `grid-template-rows: 0fr`. CSS applies the fraction twice: the part keeps `f` of its
+    /// height, and the content shows only `f * f` of it.
+    pub(crate) fn fold_clip(&self, key: String, shown: bool, content: El) -> El {
+        let target = if shown { 1.0 } else { 0.0 };
+        let mut folds = self.state.folds.borrow_mut();
+        let live = folds.entry(key).or_insert_with(|| Live::new(target));
+        live.set(target);
+        let easing = Easing::Piecewise(if shown { FOLD_OPEN.as_slice() } else { FOLD_SHUT.as_slice() });
+        content
+            .clip_rounded(0.0)
+            .origin(0.5, 0.0)
+            .live_h_frac(live.smooth_with(Curve::tween_proportional(self.animation(), easing)))
     }
 
     /// A transition that uses the default ease.

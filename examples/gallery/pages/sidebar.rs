@@ -377,7 +377,7 @@ fn full_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     let sb = Sidebar::new("full", st, |s: &mut crate::State| &mut page(s).full, cfg);
     let ctx = sb.context();
     let collapsed = !ctx.is_mobile() && ctx.is_collapsed();
-    let search_motion = Curve::tween_proportional(ctx.animation(), Easing::EASE);
+    let search_motion = Curve::tween_proportional(ctx.animation(), Easing::cubic(0.4, 0.0, 0.2, 1.0));
 
     let search = SidebarMenuButton::new(&ctx, "Quick search\u{2026}")
         .icon(&icons::MAGNIFYING_GLASS)

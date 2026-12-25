@@ -1,7 +1,6 @@
 //! The groups, menus, badges and sliding views of a sidebar.
 
 use std::f32::consts::FRAC_PI_2;
-use std::rc::Rc;
 
 use rune::{
     Anim, AnimExt, BoolHandler, Color, Cursor, Curve, El, IconSource, IntoPressHandler, Side, TextStyle, TxHandler,
@@ -755,7 +754,6 @@ impl<'a> SidebarMenuChevron<'a> {
 
 /// A collapsible section inside a menu.
 pub struct SidebarMenuCollapsible<'a> {
-    ui: &'a Ui,
     ctx: &'a SidebarContext,
     key: String,
     open: bool,
@@ -769,9 +767,8 @@ pub struct SidebarMenuCollapsible<'a> {
 
 impl<'a> SidebarMenuCollapsible<'a> {
     /// `key` must be unique in the window.
-    pub fn new(ui: &'a Ui, ctx: &'a SidebarContext, key: impl Into<String>, open: bool) -> SidebarMenuCollapsible<'a> {
+    pub fn new(_ui: &'a Ui, ctx: &'a SidebarContext, key: impl Into<String>, open: bool) -> SidebarMenuCollapsible<'a> {
         SidebarMenuCollapsible {
-            ui,
             ctx,
             key: key.into(),
             open,
@@ -823,11 +820,9 @@ impl<'a> SidebarMenuCollapsible<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
-        let ui = self.ui;
         let key = self.key;
         let is_open = self.open;
         let auto_scroll = self.auto_scroll;
-        let duration = ctx.animation();
         let mobile = ctx.is_mobile();
         let shown = is_open && if mobile { ctx.is_open() } else { !ctx.is_collapsed() };
         let motion = side_motion(ctx);
@@ -835,10 +830,9 @@ impl<'a> SidebarMenuCollapsible<'a> {
         let wrapper_key = ctx.keyed(&format!("collapse-{key}"));
         let viewport = ctx.viewport_key();
 
-        let (access, ui_lens, on_toggle) = (ctx.access.clone(), Rc::clone(&ui.lens), self.toggle.clone());
+        let (access, on_toggle) = (ctx.access.clone(), self.toggle.clone());
         let toggle_handler = {
-            let (access, ui_lens, on_toggle, key, auto_scroll) =
-                (access.clone(), Rc::clone(&ui_lens), on_toggle.clone(), key.clone(), auto_scroll);
+            let (access, on_toggle, key, auto_scroll) = (access.clone(), on_toggle.clone(), key.clone(), auto_scroll);
             TxHandler::from_erased(move |mut s, tx| {
                 let next = !is_open;
                 {
@@ -852,7 +846,6 @@ impl<'a> SidebarMenuCollapsible<'a> {
                         }
                     }
                 }
-                ui_lens(s.reborrow()).fold(&key, next, duration, tx);
                 if let Some(cb) = &on_toggle {
                     cb(next).call(s, tx);
                 }
@@ -873,7 +866,7 @@ impl<'a> SidebarMenuCollapsible<'a> {
             .role("region")
             .animated_changes()
             .animated_height_auto(shown, complete_motion)
-            .child(landed(col().w_full().min_w(0.0).clip_rounded(0.0).children(self.content)));
+            .child(landed(ctx.fold_clip(content_key.clone(), shown, col().w_full().min_w(0.0).children(self.content))));
         let complete = self.complete;
         if complete.is_some() || auto_scroll {
             let (access, content_key, viewport, key) =
@@ -899,7 +892,7 @@ impl<'a> SidebarMenuCollapsible<'a> {
         }
 
         let focus_handler = {
-            let (access, ui_lens, toggle, key) = (access, ui_lens, on_toggle, key);
+            let (access, toggle, key) = (access, on_toggle, key);
             BoolHandler::from_erased(move |mut s, inside, tx| {
                 let (expand, collapse) = {
                     let st = access(s.reborrow());
@@ -920,12 +913,10 @@ impl<'a> SidebarMenuCollapsible<'a> {
                     }
                 };
                 if expand {
-                    ui_lens(s.reborrow()).fold(&key, true, duration, tx);
                     if let Some(cb) = &toggle {
                         cb(true).call(s, tx);
                     }
                 } else if collapse {
-                    ui_lens(s.reborrow()).fold(&key, false, duration, tx);
                     if let Some(cb) = &toggle {
                         cb(false).call(s, tx);
                     }
