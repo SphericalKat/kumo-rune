@@ -329,7 +329,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .on_change(|s, id| state(s).language = id.to_owned())
     .build(k, layer);
 
-    let paragraph = |text: &str| Text::new(text).size(Size::Lg).leading(20.0).build(k).offset(0.0, 1.0);
+    let paragraph = |text: &str| Text::new(text).size(Size::Lg).leading(19.5).build(k);
     let loading = Select::new(&s.ui, "select-loading", &page.open[18], |s: &mut crate::State| {
         &mut state(s).open[18]
     })

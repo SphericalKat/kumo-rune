@@ -912,7 +912,6 @@ impl<'a> Autocomplete<'a> {
                             keys.close(s);
                         } else if !state.edit.text.is_empty() {
                             state.edit.clear();
-                            drop(state);
                             if let Some(f) = &changed_on_key {
                                 f(s, "");
                             }
@@ -1316,7 +1315,8 @@ impl<'a> Combobox<'a> {
             .disabled(disabled)
             .w_full()
             .h(h)
-            .select_all_on_focus(true)
+            // Only Tab selects the text. The arrow opens the list as it moves the focus here.
+            .select_all_on_focus(!state.open)
             .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pr)
@@ -1326,10 +1326,8 @@ impl<'a> Combobox<'a> {
                 state.active = None;
                 let empty = state.edit.text.is_empty();
                 state.open = true;
-                if empty {
-                    if let Some(f) = &clear_change_input {
-                        f(s, None);
-                    }
+                if empty && let Some(f) = &clear_change_input {
+                    f(s, None);
                 }
             }))
             .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)))
@@ -1391,7 +1389,6 @@ impl<'a> Combobox<'a> {
                     state.edit.clear();
                     state.all = true;
                     state.active = None;
-                    drop(state);
                     tx.focus(clear_focus.clone(), false);
                     if let Some(f) = &clear_change {
                         f(s, None);
@@ -1405,7 +1402,7 @@ impl<'a> Combobox<'a> {
             caret
         } else {
             let toggle = wire.clone();
-            caret.on_press(TxHandler::from_erased(move |mut s, tx| {
+            caret.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
                 let state = (toggle.state)(s.reborrow());
                 if state.open {
                     toggle.close(s);
@@ -1420,9 +1417,9 @@ impl<'a> Combobox<'a> {
         };
         trailing.push(caret);
         let mut box_el = if self.body.bare {
-            still(row()).key(anchor.clone()).focus_within_ring(1.5, 0.0, k.focus_soft())
+            still(row()).key(anchor).focus_within_ring(1.5, 0.0, k.focus_soft())
         } else {
-            field_box(row(), k, radius, invalid).key(anchor.clone())
+            field_box(row(), k, radius, invalid).key(anchor)
         }
         .child(input.shrink())
         .children(trailing);
@@ -1493,7 +1490,7 @@ impl<'a> Combobox<'a> {
         let toggle = wire.clone();
         let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
-        btn = btn.on_press(TxHandler::from_erased(move |mut s, tx| {
+        btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
             let opened = {
                 let state = (toggle.state)(s.reborrow());
                 if state.open {
@@ -1507,10 +1504,8 @@ impl<'a> Combobox<'a> {
                     true
                 }
             };
-            if opened {
-                if let Some(key) = &search_focus_press {
-                    tx.focus(key.clone(), false);
-                }
+            if opened && let Some(key) = &search_focus_press {
+                tx.focus(key.clone(), false);
             }
         }));
         let keys = wire.clone();
@@ -1576,7 +1571,7 @@ impl<'a> Combobox<'a> {
         let toggle = wire.clone();
         let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
-        btn = btn.on_press(TxHandler::from_erased(move |mut s, tx| {
+        btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
             let opened = {
                 let state = (toggle.state)(s.reborrow());
                 if state.open {
@@ -1590,10 +1585,8 @@ impl<'a> Combobox<'a> {
                     true
                 }
             };
-            if opened {
-                if let Some(key) = &search_focus_press {
-                    tx.focus(key.clone(), false);
-                }
+            if opened && let Some(key) = &search_focus_press {
+                tx.focus(key.clone(), false);
             }
         }));
         let keys = wire.clone();
@@ -1690,7 +1683,6 @@ impl<'a> Combobox<'a> {
                     Key::Backspace if state.edit.text.is_empty() && !chosen_now.is_empty() => {
                         let next = chosen_now[..chosen_now.len() - 1].to_vec();
                         state.active = None;
-                        drop(state);
                         if let Some(f) = &change_many {
                             f(s, &next);
                         }
@@ -1733,7 +1725,7 @@ impl<'a> Combobox<'a> {
                 .py(4.0)
                 .child(glyph(&icons::X, 10.0, k.text_default));
             if !disabled {
-                remove = remove.on_press(TxHandler::from_erased(move |mut s, tx| {
+                remove = remove.on_press(TxHandler::from_erased(move |s, tx| {
                     let next: Vec<String> = current.iter().filter(|x| **x != id).cloned().collect();
                     tx.focus(focus.clone(), false);
                     if let Some(f) = &remove_change {
