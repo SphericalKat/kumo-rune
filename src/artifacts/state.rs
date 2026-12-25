@@ -207,6 +207,10 @@ pub struct ArtifactsState {
     pub(crate) tab_before: Option<Tab>,
     /// Whether the last press on a tab went back to the tab before.
     pub(crate) tab_returns: bool,
+    /// The branch label's last target (Commits is open), when it last changed, and the reversing factor of that change.
+    pub(crate) branch_label_open: Option<bool>,
+    pub(crate) branch_label_since: f64,
+    pub(crate) branch_label_factor: f32,
 }
 
 /// How far the repository's tabs are scrolled, and how far they can go.
@@ -262,11 +266,50 @@ impl Default for ArtifactsState {
             tab_strip: TabStrip::default(),
             tab_before: None,
             tab_returns: false,
+            branch_label_open: None,
+            branch_label_since: 0.0,
+            branch_label_factor: 1.0,
         }
     }
 }
 
 impl ArtifactsState {
+    /// Records a tab press that may switch the branch label, with the time and factor CSS uses for the new transition.
+    pub(crate) fn note_branch_label(&mut self, was_open: bool, now: f64) {
+        let open = self.repo_location().is_some_and(|location| location.tab == Tab::Commits);
+        if self.branch_label_open != Some(was_open) {
+            self.branch_label_open = Some(was_open);
+            self.branch_label_since = now - 10.0;
+            self.branch_label_factor = 1.0;
+        }
+        if open == was_open {
+            return;
+        }
+        let since = (now - self.branch_label_since).max(0.0);
+        let old_factor = self.branch_label_factor.clamp(0.0, 1.0);
+        let p = if was_open {
+            let fade = 0.075 * f64::from(old_factor);
+            if since <= 0.125 {
+                0.0
+            } else if fade <= 1e-9 {
+                1.0
+            } else {
+                f64::from(rune::Easing::EASE_OUT.eval(((since - 0.125) / fade).min(1.0) as f32))
+            }
+        } else {
+            let fade = 0.075 * f64::from(old_factor);
+            if fade <= 1e-9 {
+                1.0
+            } else {
+                f64::from(rune::Easing::EASE_OUT.eval((since / fade).min(1.0) as f32))
+            }
+        };
+        let f_new = (p * f64::from(old_factor) + (1.0 - f64::from(old_factor))).abs().clamp(0.0, 1.0);
+        self.branch_label_open = Some(open);
+        self.branch_label_since = now;
+        self.branch_label_factor = f_new as f32;
+    }
+
     /// The repository list, with the sidebar open and the split diff layout.
     pub fn new() -> ArtifactsState {
         ArtifactsState::default()

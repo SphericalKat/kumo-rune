@@ -56,35 +56,66 @@ const SIDEBAR_DIVIDER: Icon = Icon::svg(
 const SWITCHER_LIMIT: usize = 50;
 const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
-/// The branch label: flat for 125 ms, then `EASE_OUT` over the last 75 ms of a 200 ms tween.
-const LABEL_IN: [[f32; 2]; 26] = [
-    [0.000000, 0.000000],
-    [0.625000, 0.000000],
-    [0.640625, 0.149963],
-    [0.656250, 0.263871],
-    [0.671875, 0.359242],
-    [0.687500, 0.441554],
-    [0.703125, 0.513719],
-    [0.718750, 0.577573],
-    [0.734375, 0.634386],
-    [0.750000, 0.685094],
-    [0.765625, 0.730414],
-    [0.781250, 0.770918],
-    [0.796875, 0.807067],
-    [0.812500, 0.839245],
-    [0.828125, 0.867776],
-    [0.843750, 0.892936],
-    [0.859375, 0.914964],
-    [0.875000, 0.934068],
-    [0.890625, 0.950431],
-    [0.906250, 0.964216],
-    [0.921875, 0.975569],
-    [0.937500, 0.984619],
-    [0.953125, 0.991485],
-    [0.968750, 0.996274],
-    [0.984375, 0.999082],
-    [1.000000, 1.000000],
-];
+/// The branch label's opening curve: flat for 125 ms, then CSS ease-out over 75 ms times the reversing factor.
+const LABEL_POINTS: usize = 26;
+const LABEL_FACTORS: usize = 201;
+
+const fn label_ease_out(x: f32) -> f32 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if x >= 1.0 {
+        return 1.0;
+    }
+    let mut lo = 0.0f32;
+    let mut hi = 1.0f32;
+    let mut i = 0;
+    while i < 32 {
+        let u = (lo + hi) * 0.5;
+        let m = 1.0 - u;
+        let xx = 3.0 * 0.58 * u * u * m + u * u * u;
+        if xx < x {
+            lo = u;
+        } else {
+            hi = u;
+        }
+        i += 1;
+    }
+    let u = (lo + hi) * 0.5;
+    let m = 1.0 - u;
+    3.0 * u * u * m + u * u * u
+}
+
+const fn label_open_table(step: usize) -> [[f32; 2]; LABEL_POINTS] {
+    let f = step as f32 / (LABEL_FACTORS - 1) as f32;
+    let total = 0.125 + 0.075 * f;
+    let flat = if total > 0.0 { 0.125 / total } else { 1.0 };
+    let mut table = [[0.0f32; 2]; LABEL_POINTS];
+    let mut i = 0;
+    while i < LABEL_POINTS {
+        let x = i as f32 / (LABEL_POINTS - 1) as f32;
+        let y = if f <= 0.0 {
+            1.0
+        } else if x <= flat {
+            0.0
+        } else {
+            label_ease_out((x - flat) / (1.0 - flat))
+        };
+        table[i] = [x, y];
+        i += 1;
+    }
+    table
+}
+
+static LABEL_OPEN: [[[f32; 2]; LABEL_POINTS]; LABEL_FACTORS] = {
+    let mut all = [[[0.0f32; 2]; LABEL_POINTS]; LABEL_FACTORS];
+    let mut s = 0;
+    while s < LABEL_FACTORS {
+        all[s] = label_open_table(s);
+        s += 1;
+    }
+    all
+};
 const DEFAULT_VIEWPORT_HEIGHT: f32 = 768.0;
 
 type ForkFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError>>;
@@ -826,8 +857,10 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                     next.head = current.git_ref.clone();
                 }
             }
+            let was_open = current.tab == Tab::Commits;
             state.navigate(Some(Location::Repo(next)));
             state.arrival = false;
+            state.note_branch_label(was_open, tx.clock());
         }));
         let tablist = tabs.build_tablist();
         // CSS shortens a move only when it turns back to where it began.
@@ -1602,9 +1635,19 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
         let icon_box =
             row().w(40.0).shrink_by(0.0).justify_center().child(glyph(&icons::GIT_BRANCH, 14.0, k.text_default));
         let label_curve: Anim = if expanded {
-            Curve::tween(0.2, Easing::Piecewise(&LABEL_IN)).blend(Blend::Merge).velocity(Velocity::Zero)
+            let stored = self.state.branch_label_open == Some(true);
+            let factor = if stored { self.state.branch_label_factor.clamp(0.0, 1.0) } else { 1.0 };
+            let step = ((factor * (LABEL_FACTORS - 1) as f32).round() as usize).min(LABEL_FACTORS - 1);
+            let quantized = step as f32 / (LABEL_FACTORS - 1) as f32;
+            Curve::tween(0.125 + 0.075 * quantized, Easing::Piecewise(&LABEL_OPEN[step]))
+                .blend(Blend::Merge)
+                .velocity(Velocity::Zero)
         } else {
-            Curve::tween_proportional(0.075, EASE_OUT)
+            let stored = self.state.branch_label_open == Some(false);
+            let factor = if stored { self.state.branch_label_factor.clamp(0.0, 1.0) } else { 1.0 };
+            Curve::tween(0.075 * factor, Easing::cubic(0.0, 0.0, 0.58, 1.0))
+                .blend(Blend::Merge)
+                .velocity(Velocity::Zero)
         };
         let label_row = row()
             .min_w(0.0)

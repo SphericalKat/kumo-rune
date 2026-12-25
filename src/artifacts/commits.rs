@@ -743,8 +743,11 @@ fn status_name(status: ArtifactsStatus) -> &'static str {
 
 fn navigate_handler<S: 'static>(access: &Access<S>, target: RepoLocation) -> TxHandler {
     let access = Rc::clone(access);
-    TxHandler::new(move |s: &mut S, _tx: &mut Tx| {
-        access(s).navigate(Some(Location::Repo(target.clone())));
+    TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+        let state = access(s);
+        let was_open = state.repo_location().is_some_and(|location| location.tab == Tab::Commits);
+        state.navigate(Some(Location::Repo(target.clone())));
+        state.note_branch_label(was_open, tx.clock());
     })
 }
 
