@@ -455,7 +455,7 @@ impl<'a> Tooltip<'a> {
         }
     }
 
-    /// Sets the side of the Tooltip.
+    /// The preferred side of the panel. Top by default.
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
         self
@@ -521,7 +521,6 @@ impl<'a> Tooltip<'a> {
         self
     }
 
-    /// Builds the Tooltip element for the theme.
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
         let popups = &self.ui.popups;
         let wires = TipWires {
@@ -799,7 +798,6 @@ pub struct Popover<'a> {
 }
 
 impl<'a> Popover<'a> {
-    /// Creates a new Popover.
     pub fn new(ui: &'a Ui, key: impl Into<String>, open: bool) -> Popover<'a> {
         Popover {
             ui,
@@ -824,7 +822,7 @@ impl<'a> Popover<'a> {
         }
     }
 
-    /// Sets the side of the Popover.
+    /// The preferred side of the panel. Bottom by default.
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
         self
@@ -836,13 +834,13 @@ impl<'a> Popover<'a> {
         self
     }
 
-    /// Sets the title of the Popover.
+    /// The heading at the top of the panel. It is also the panel's accessible name.
     pub fn title(mut self, text: impl Into<String>) -> Self {
         self.title = Some(text.into());
         self
     }
 
-    /// Sets the description of the Popover.
+    /// The text under the title in the subtle colour. It is also the panel's accessible description.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
@@ -931,7 +929,6 @@ impl<'a> Popover<'a> {
         }))
     }
 
-    /// Builds the Popover element for the theme.
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
         let on_close = self.close.clone();
         let visible = self.ui.is_visible(&self.key);

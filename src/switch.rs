@@ -57,7 +57,7 @@ impl<'a> Switch<'a> {
         self
     }
 
-    /// Sets the size of the Switch.
+    /// The height of the track. Base by default.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -69,7 +69,7 @@ impl<'a> Switch<'a> {
         self
     }
 
-    /// Sets the disabled of the Switch.
+    /// Dims the switch and stops toggles.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -113,13 +113,12 @@ impl<'a> Switch<'a> {
         self
     }
 
-    /// Sets the callback that runs for the change event.
+    /// Runs with the new state after someone toggles it. It does not run while disabled or read-only.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
     }
 
-    /// Builds the Switch element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let mut control = switch_control(self.on, self.size, self.neutral, self.disabled, false, k);
         if self.disabled {
@@ -172,7 +171,6 @@ pub struct SwitchGroup {
 }
 
 impl SwitchGroup {
-    /// Creates a new SwitchGroup.
     pub fn new(legend: impl Into<String>) -> SwitchGroup {
         SwitchGroup {
             legend: legend.into(),
@@ -186,7 +184,6 @@ impl SwitchGroup {
         }
     }
 
-    /// Sets the item of the SwitchGroup.
     pub fn item(mut self, label: impl Into<String>, checked: bool) -> Self {
         self.items.push(SwitchItem {
             label: label.into(),
@@ -216,7 +213,7 @@ impl SwitchGroup {
         self
     }
 
-    /// Sets the item size of the SwitchGroup.
+    /// The height of the track of the switch added last.
     pub fn item_size(mut self, size: Size) -> Self {
         if let Some(item) = self.items.last_mut() {
             item.size = Some(size);
@@ -252,13 +249,13 @@ impl SwitchGroup {
         self
     }
 
-    /// Sets the description of the SwitchGroup.
+    /// A hint under the switches.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
-    /// Sets the error of the SwitchGroup.
+    /// A message under the switches in the danger colour. It does not colour the switches.
     pub fn error(mut self, text: Option<impl Into<String>>) -> Self {
         self.error = text.map(Into::into);
         self
@@ -276,7 +273,6 @@ impl SwitchGroup {
         self
     }
 
-    /// Builds the SwitchGroup element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let items = self
             .items
