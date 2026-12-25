@@ -62,7 +62,7 @@ pub(crate) fn still(e: El) -> El {
     e.instant_changes().hover_motion_within(Anim::INSTANT, Anim::INSTANT)
 }
 
-/// Text placed on the same baseline as a browser.
+/// Text that breaks its lines as a browser does. Rune and a browser on the same screen agree on the baseline.
 pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     say_pretty(words, style, color).wrap_greedy()
 }
@@ -70,22 +70,7 @@ pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
 /// Like [`say`], but a paragraph does not end on one short word. This is `text-wrap: pretty` in CSS.
 pub fn say_pretty(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     let words: String = words.into();
-    text(words).font(style).color(color).offset(0.0, browser_shift(style))
-}
-
-/// How far a browser draws a line of text below where Rune does.
-///
-/// Both round the font's ascent and descent, and round the space above the line down. A browser rounds to whole points,
-/// Rune to the pixels of the screen, so the two agree on a 1x screen and can differ by half a point on a 2x screen.
-pub(crate) fn browser_shift(style: TextStyle) -> f32 {
-    // The ascent and descent of Inter and of Menlo, for a font size of 1.
-    let (up, down) = if style.family == rune::Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
-    let baseline = |scale: f32| {
-        let (up, down) = ((up * style.size * scale).round(), (down * style.size * scale).round());
-        (up + ((style.line_px() * scale - up - down) / 2.0).floor()) / scale
-    };
-    // Rune rounds the shifted baseline again. Three quarters of the way reaches the right pixel on both screens.
-    (baseline(1.0) - baseline(2.0)) * 0.75
+    text(words).font(style).color(color)
 }
 
 pub(crate) fn glyph(i: impl Into<IconSource>, size: f32, color: Color) -> El {

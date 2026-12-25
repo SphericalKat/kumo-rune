@@ -4,7 +4,7 @@ use rune::{
     Color, Cursor, Drag, DragHandler, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle, Tx, col, icon, row, text_input,
 };
 
-use crate::base::{Size, Wire, browser_shift, selection_color, wired};
+use crate::base::{Size, Wire, selection_color, wired};
 use crate::input::{field_box, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Theme, Ui};
@@ -143,7 +143,6 @@ impl<'a> InputArea<'a> {
             .w_full()
             .px(px)
             .py(8.0)
-            .offset(0.0, browser_shift(font))
             .selection_color(selection_color(k));
         let field = wired(field, self.wire);
 

@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use rune::{BoolHandler, Color, Cursor, El, IconSource, TextEdit, TextStyle, Tx, col, el, row, text};
 
-use crate::base::{Size, Wire, browser_shift, glyph, ringed, say, selection_color, still, wired};
+use crate::base::{Size, Wire, glyph, ringed, say, selection_color, still, wired};
 use crate::input::{bare, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Button, Theme, Ui, icons};
@@ -241,7 +241,6 @@ impl<'a> InputGroup<'a> {
             .disabled(self.disabled)
             .color(if self.disabled { k.text_inactive } else { k.text_default })
             .caret_color(if self.disabled { k.text_inactive } else { k.text_default })
-            .offset(0.0, browser_shift(t.font))
             .selection_color(selection_color(k))
             .select_all_on_focus(true);
         field = wired(field, self.wire);
@@ -258,7 +257,7 @@ impl<'a> InputGroup<'a> {
         let value = self.edit.text.clone();
         let placeholder = self.placeholder.clone();
         let sized = |field: El, height: f32| -> El {
-            let field = field.h(height).pt(((height - line) / 2.0).ceil());
+            let field = field.h(height).pt((height - line) / 2.0);
             if !has_suffix {
                 return field;
             }

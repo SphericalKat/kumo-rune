@@ -1,7 +1,7 @@
 use rune::{Color, Cursor, El, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
 
 use crate::Theme;
-use crate::base::{Size, Wire, browser_shift, focus_ring, ringed, selection_color, still, wired};
+use crate::base::{Size, Wire, focus_ring, ringed, selection_color, still, wired};
 use crate::type_::{BASE, XS};
 
 /// Height, side padding, inner padding, radius and text for a field size.
@@ -162,9 +162,8 @@ impl<'a> Input<'a> {
             .invalid(self.invalid)
             .disabled(self.disabled)
             .h(h)
-            .pt(((h - line) / 2.0).ceil())
+            .pt((h - line) / 2.0)
             .px(pad)
-            .offset(0.0, browser_shift(font))
             .selection_color(selection_color(k))
             .select_all_on_focus(true);
         let e = match self.width {
