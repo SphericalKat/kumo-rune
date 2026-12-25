@@ -216,6 +216,8 @@ pub struct ArtifactsState {
     pub(crate) branch_label_since: f64,
     pub(crate) branch_label_factor: f32,
     pub(crate) branch_label_serial: u64,
+    /// The label's opacity at the last turn, which a label turning open fades in from.
+    pub(crate) branch_label_opacity: f32,
 }
 
 /// How far the repository's tabs are scrolled, and how far they can go.
@@ -277,9 +279,13 @@ impl Default for ArtifactsState {
             branch_label_since: 0.0,
             branch_label_factor: 1.0,
             branch_label_serial: 0,
+            branch_label_opacity: 0.0,
         }
     }
 }
+
+/// Kumo's `ease-out` class on the branch label: cubic-bezier(0, 0, 0.2, 1).
+pub(crate) const BRANCH_LABEL_EASE: rune::Easing = rune::Easing::cubic(0.0, 0.0, 0.2, 1.0);
 
 impl ArtifactsState {
     /// Records a tab press that may switch the branch label, with the time and factor CSS uses for the new transition.
@@ -302,12 +308,13 @@ impl ArtifactsState {
         } else if fade <= 1e-9 {
             1.0
         } else {
-            f64::from(crate::base::EASE_OUT.eval((active / fade).min(1.0) as f32))
+            f64::from(BRANCH_LABEL_EASE.eval((active / fade).min(1.0) as f32))
         };
         let f_new = (p * f64::from(old_factor) + (1.0 - f64::from(old_factor))).abs().clamp(0.0, 1.0);
         self.branch_label_open = Some(open);
         self.branch_label_since = now;
         self.branch_label_factor = f_new as f32;
+        self.branch_label_opacity = if was_open { p as f32 } else { (1.0 - p) as f32 };
         if open {
             self.branch_label_serial = self.branch_label_serial.wrapping_add(1);
         }

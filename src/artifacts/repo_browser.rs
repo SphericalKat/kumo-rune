@@ -33,7 +33,8 @@ use super::tokens::ArtifactsTokens;
 use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
 use crate::base::smooth_scroll;
-use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
+use super::state::BRANCH_LABEL_EASE;
+use crate::base::{EASE, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::nav::tab_scroll_target;
@@ -1619,19 +1620,21 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             .animated_changes()
             .frame_motion(Anim::INSTANT);
         if expanded {
+            let from = if stored { self.state.branch_label_opacity.clamp(0.0, 1.0) } else { 0.0 };
             let enter = Transition::asymmetric(
-                Transition { insertion: rune::Effect::opacity(1.0 - factor), ..Transition::opacity() },
+                Transition { insertion: rune::Effect::opacity(from), ..Transition::opacity() },
                 Transition::none(),
             );
             label_row = label_row
                 .opacity(1.0)
                 .transition(enter)
-                .transition_motion(Curve::tween(0.075 * factor, EASE_OUT).delay(0.125), Anim::INSTANT);
+                .transition_motion(Curve::tween(0.075 * factor, BRANCH_LABEL_EASE).delay(0.125), Anim::INSTANT);
         } else {
             label_row = label_row
                 .opacity(0.0)
-                .opacity_motion(Curve::tween(0.075 * factor, EASE_OUT).blend(Blend::Merge).velocity(Velocity::Zero))
-                .transition(Transition::none());
+                .opacity_motion(Curve::tween(0.075 * factor, BRANCH_LABEL_EASE).blend(Blend::Merge).velocity(Velocity::Zero))
+                .transition(Transition::none())
+                .transition_motion(Anim::INSTANT, Anim::INSTANT);
         }
         let label_row = label_row
             .child(
