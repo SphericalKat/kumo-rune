@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -137,9 +137,12 @@ pub(crate) struct ChartMemory {
     pub last_pointer: Option<[f32; 2]>,
     /// The start and end of a time-series range drag, in local points.
     pub brush: Option<[f32; 2]>,
-    /// The time-series layout the last frame drew, and when the current update began.
-    pub series_from: Option<[f32; 4]>,
-    pub series_changed: f64,
+    /// The time-series drawing pose, the previous pose it moves from, and when the move began.
+    pub pose_ok: Cell<bool>,
+    pub pose_from: Cell<[f32; 8]>,
+    pub pose_to: Cell<[f32; 8]>,
+    pub pose_at: Cell<f64>,
+    pub pose_until: Cell<f64>,
     /// The time-series series under the pointer, when emphasis began, and the one fading out.
     pub emph: Option<usize>,
     pub emph_at: f64,
@@ -325,7 +328,7 @@ impl Ui {
         let mut active = false;
         let mut wake_tip: Option<f64> = None;
         for chart in self.charts.values_mut() {
-            if chart.until > clock {
+            if chart.until > clock || chart.pose_until.get() > clock {
                 active = true;
             } else if chart.until > 0.0 {
                 chart.until = 0.0;

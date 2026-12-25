@@ -1143,22 +1143,22 @@ fn scale_color(stops: &[Color], value: f64, min: f64, max: f64) -> Color {
     Color::srgb_u8(channel(0), channel(1), channel(2))
 }
 
-fn arial(size: f32, weight: f32, line_height: f32) -> TextStyle {
+pub(crate) fn arial(size: f32, weight: f32, line_height: f32) -> TextStyle {
     TextStyle::new(size, weight).family(Family::Named("Arial")).lh(line_height)
 }
 
-fn arial_shift(style: TextStyle) -> f32 {
+pub(crate) fn arial_shift(style: TextStyle) -> f32 {
     let (up, down) = (0.9052734, 0.2119141);
     let (up, down, line) = (up * style.size, down * style.size, style.line_px());
     let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
     browser - ((line - up - down) / 2.0 + up)
 }
 
-fn arial_text(words: impl Into<String>, style: TextStyle, color: Color) -> El {
+pub(crate) fn arial_text(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     text(words.into()).font(style).color(color).offset(0.0, arial_shift(style))
 }
 
-fn measure_text(words: &str, style: TextStyle) -> f32 {
+pub(crate) fn measure_text(words: &str, style: TextStyle) -> f32 {
     rune::text::measure(words, &[], style, None).0
 }
 

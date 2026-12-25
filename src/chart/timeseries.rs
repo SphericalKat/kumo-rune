@@ -14,8 +14,13 @@ use crate::type_::{XS, weight};
 use crate::ui::ChartHover;
 use crate::{Theme, Ui};
 
-const LABEL: TextStyle = TextStyle::new(12.0, 400.0).lh(12.0);
-const LABEL_BOLD: TextStyle = TextStyle::new(12.0, 700.0).lh(12.0);
+fn label_style(bold: bool) -> TextStyle {
+    crate::chart::maps::arial(12.0, if bold { 700.0 } else { 400.0 }, 12.0)
+}
+
+fn label_text(words: impl Into<String>, bold: bool, color: Color) -> El {
+    crate::chart::maps::arial_text(words, label_style(bold), color)
+}
 
 /// Visual style of each series.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -381,6 +386,45 @@ impl<'a> TimeseriesChart<'a> {
 
         let layout =
             Layout::new(&self, &visible, width, height, axis_text, axis_line, grid_line, marker_label_bg, k.dark);
+        let cur_pose = [
+            layout.grid.x,
+            layout.grid.y,
+            layout.grid.w,
+            layout.grid.h,
+            layout.y_min as f32,
+            layout.y_max as f32,
+            0.0,
+            0.0,
+        ];
+        let mut prev_pose: Option<([f32; 8], f32)> = None;
+        if let Some(mem) = ui.charts.get(&key) {
+            if !mem.pose_ok.get() {
+                mem.pose_ok.set(true);
+                mem.pose_from.set(cur_pose);
+                mem.pose_to.set(cur_pose);
+                mem.pose_at.set(now);
+            } else if mem.pose_to.get() != cur_pose {
+                let old = mem.pose_to.get();
+                let from = if mem.pose_until.get() > now && mem.pose_from.get() != old {
+                    // Start again from the pose on screen.
+                    let t = ((now - mem.pose_at.get()) / 0.5).clamp(0.0, 1.0) as f32;
+                    let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
+                    std::array::from_fn(|i| mem.pose_from.get()[i] + (old[i] - mem.pose_from.get()[i]) * e)
+                } else {
+                    old
+                };
+                mem.pose_from.set(from);
+                mem.pose_to.set(cur_pose);
+                mem.pose_at.set(now);
+                mem.pose_until.set(now + 0.5);
+            }
+            let until = mem.pose_until.get();
+            if until > now {
+                let t = ((now - mem.pose_at.get()) / 0.5).clamp(0.0, 1.0) as f32;
+                let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
+                prev_pose = Some((mem.pose_from.get(), e));
+            }
+        }
         let layout = Rc::new(layout);
         let brush_active = self.on_time_range_change.is_some();
         let highlighted = self.highlighted.clone();
@@ -420,6 +464,7 @@ impl<'a> TimeseriesChart<'a> {
                     emph,
                     emph_at,
                     emph_left,
+                    prev: prev_pose,
                 },
             );
             s
@@ -594,7 +639,6 @@ impl<'a> TimeseriesChart<'a> {
                     }
                 },
             ))
-
     }
 }
 
@@ -636,11 +680,8 @@ fn emphasis_at(
                     let (a, b) = (pair[0], pair[1]);
                     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
                     let len2 = dx * dx + dy * dy;
-                    let t = if len2 > 1e-9 {
-                        (((x - a[0]) * dx + (y - a[1]) * dy) / len2).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
+                    let t =
+                        if len2 > 1e-9 { (((x - a[0]) * dx + (y - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
                     let (px, py) = (a[0] + dx * t, a[1] + dy * t);
                     let d = ((x - px).powi(2) + (y - py).powi(2)).sqrt();
                     if d <= 6.0 && best.is_none_or(|(bd, _)| d < bd) {
@@ -661,7 +702,8 @@ fn emphasis_at(
             if x < left || x > left + bar_w {
                 return None;
             }
-            let v = l.y_min + (1.0 - ((y - grid.y) / grid.h.max(f32::EPSILON)).clamp(0.0, 1.0)) as f64 * (l.y_max - l.y_min);
+            let v = l.y_min
+                + (1.0 - ((y - grid.y) / grid.h.max(f32::EPSILON)).clamp(0.0, 1.0)) as f64 * (l.y_max - l.y_min);
             let mut stack = 0.0f64;
             for (i, series) in data.iter().enumerate() {
                 if !visible.get(i).copied().unwrap_or(true) {
@@ -901,7 +943,7 @@ impl Layout {
         let raw_band = (kind == ChartKind::Bar && n_points > 0).then(|| raw_w / n_points as f32);
         let raw_grid = Rect { x: grid_x, y: 24.0, w: raw_w, h: (grid_bottom - 24.0).max(0.0) };
         let (mut over_l, mut over_r) = (0.0f32, 0.0f32);
-        for (label, _, _, v) in &labels {
+        for (label, _bold, _, v) in &labels {
             let cx = map_x(&raw_grid, raw_band, [xmin, xmax], *v);
             let half = sans_width(label) / 2.0;
             over_l = over_l.max(0.0 - (cx - half) + 3.0);
@@ -1039,42 +1081,44 @@ impl Layout {
         Some([x - 21.0, self.grid.y + 5.0, 16.0, w + 8.0])
     }
 
-    fn texts(&self, k: &Theme) -> Vec<El> {
+    fn texts(&self, _k: &Theme) -> Vec<El> {
         let mut out = Vec::new();
         if self.grid.w <= 0.0 {
             return out;
         }
-        // Y axis labels.
         for t in &self.y_ticks {
-            let text = say(t.label.clone(), LABEL, self.axis_text);
-            out.push(right_aligned(text, self.grid.x - 15.0, t.y, sans_width(&t.label) + 24.0));
+            let style = label_style(false);
+            let w = crate::chart::maps::measure_text(&t.label, style);
+            let text = crate::chart::maps::arial_text(t.label.clone(), style, self.axis_text);
+            out.push(right_aligned(text, self.grid.x - 15.0, t.y, w + 24.0));
         }
-        // X axis labels.
         for t in &self.x_ticks {
             if !t.show {
                 continue;
             }
-            let style = if t.bold { LABEL_BOLD } else { LABEL };
-            let text = say(t.label.clone(), style, self.axis_text);
-            out.push(centered(text, t.x, self.grid.bottom() + 14.0, sans_width(&t.label) + 24.0));
+            let style = label_style(t.bold);
+            let w = crate::chart::maps::measure_text(&t.label, style);
+            let text = crate::chart::maps::arial_text(t.label.clone(), style, self.axis_text);
+            out.push(centered(text, t.x, self.grid.bottom() + 14.0, w + 24.0));
         }
-        // Axis names.
         if let Some(name) = &self.x_name {
-            let text = say(name.clone(), LABEL, self.axis_text);
-            out.push(centered(text, self.grid.x + self.grid.w / 2.0, self.h - 11.0, sans_width(name) + 24.0));
+            let style = label_style(false);
+            let w = crate::chart::maps::measure_text(name, style);
+            let text = crate::chart::maps::arial_text(name.clone(), style, self.axis_text);
+            out.push(centered(text, self.grid.x + self.grid.w / 2.0, self.h - 11.0, w + 24.0));
         }
         if let Some(name) = &self.y_name {
-            let text = say(name.clone(), LABEL, self.axis_text).rotate(-PI / 2.0);
+            let text = label_text(name.clone(), false, self.axis_text).rotate(-PI / 2.0);
             out.push(rotated_center(text, 14.0, self.grid.y + self.grid.h / 2.0));
         }
-        // Threshold labels.
         for (t, y) in self.thresholds.iter().zip(&self.threshold_y) {
             if let Some(label) = &t.label {
-                let text = say(label.clone(), LABEL, t.color);
-                out.push(right_aligned(text, self.grid.right() - 5.0, *y - 11.0, sans_width(label) + 24.0));
+                let style = label_style(false);
+                let w = crate::chart::maps::measure_text(label, style);
+                let text = crate::chart::maps::arial_text(label.clone(), style, t.color);
+                out.push(right_aligned(text, self.grid.right() - 5.0, *y - 11.0, w + 24.0));
             }
         }
-        // Marker labels, rotated to read down the line.
         for (idx, c) in self.marker_clusters.iter().enumerate() {
             let Some(label) = &c.label else { continue };
             if label.is_empty() {
@@ -1083,8 +1127,9 @@ impl Layout {
             let x = self.marker_label_y[idx];
             let color = c.color.unwrap_or(self.axis_text);
             let bg = self.marker_label_bg;
-            let w = sans_width(label);
-            let text = say(label.clone(), LABEL, color).rotate(PI / 2.0);
+            let style = label_style(false);
+            let w = crate::chart::maps::measure_text(label, style);
+            let text = crate::chart::maps::arial_text(label.clone(), style, color).rotate(PI / 2.0);
             let card = col()
                 .px(4.0)
                 .py(2.0)
@@ -1092,7 +1137,7 @@ impl Layout {
                 .fill(bg)
                 .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 8.0, spread: 0.0, color: bg, inset: false })
                 .child(text);
-            let cx = x - 13.0;
+            let cx = x - 11.5;
             let cy = self.grid.y + 9.0 + w / 2.0;
             out.push(
                 col()
@@ -1105,7 +1150,6 @@ impl Layout {
                     .child(card),
             );
         }
-        let _ = k;
         out
     }
 }
@@ -1157,6 +1201,7 @@ struct DrawOpts<'a> {
     emph: Option<usize>,
     emph_at: f64,
     emph_left: Option<(usize, f64)>,
+    prev: Option<([f32; 8], f32)>,
 }
 
 fn series_alpha(o: &DrawOpts, i: usize, name: &str) -> f32 {
@@ -1236,15 +1281,15 @@ fn draw_chart(
                 None => Vec::new(),
             };
             let complete = complete_points(&series.data, &before, &after);
-            let pts = screen_points(l, &complete);
+            let pts = screen_points(l, &complete, o);
             let mut_alpha = dim;
             draw_area(s, l, &pts, series.color, mut_alpha, clip_right);
             if !before.is_empty() {
-                let pts = screen_points(l, &before);
+                let pts = screen_points(l, &before, o);
                 draw_area(s, l, &pts, series.color, mut_alpha, clip_right);
             }
             if !after.is_empty() {
-                let pts = screen_points(l, &after);
+                let pts = screen_points(l, &after, o);
                 draw_area(s, l, &pts, series.color, mut_alpha, clip_right);
             }
         }
@@ -1295,12 +1340,12 @@ fn draw_chart(
                 None => Vec::new(),
             };
             let complete = complete_points(&series.data, &before, &after);
-            draw_line(s, l, &complete, color, clip_right, None);
+            draw_line(s, l, &complete, color, clip_right, None, o);
             if !before.is_empty() {
-                draw_line(s, l, &before, color, clip_right, Some([4.0, 2.0]));
+                draw_line(s, l, &before, color, clip_right, Some([4.0, 2.0]), o);
             }
             if !after.is_empty() {
-                draw_line(s, l, &after, color, clip_right, Some([4.0, 2.0]));
+                draw_line(s, l, &after, color, clip_right, Some([4.0, 2.0]), o);
             }
         }
     }
@@ -1402,8 +1447,19 @@ fn complete_points(data: &[[f64; 2]], before: &[[f64; 2]], after: &[[f64; 2]]) -
     if end <= start { Vec::new() } else { data[start..end].to_vec() }
 }
 
-fn screen_points(l: &Layout, pts: &[[f64; 2]]) -> Vec<[f32; 2]> {
-    pts.iter().map(|p| [l.map_x(p[0]), l.map_y(p[1])]).collect()
+fn screen_points(l: &Layout, pts: &[[f64; 2]], o: &DrawOpts) -> Vec<[f32; 2]> {
+    let cur: Vec<[f32; 2]> = pts.iter().map(|p| [l.map_x(p[0]), l.map_y(p[1])]).collect();
+    let Some((old, t)) = o.prev else { return cur };
+    let old_grid = Rect { x: old[0], y: old[1], w: old[2], h: old[3] };
+    let span = ((old[5] - old[4]) as f64).max(f64::EPSILON);
+    pts.iter()
+        .zip(cur)
+        .map(|(p, c)| {
+            let ox = map_x(&old_grid, l.band, l.x_extent, p[0]);
+            let oy = old_grid.y + old_grid.h * (1.0 - (((p[1] - old[4] as f64) / span).clamp(0.0, 1.0)) as f32);
+            [ox + (c[0] - ox) * t, oy + (c[1] - oy) * t]
+        })
+        .collect()
 }
 
 fn clip_line_x(pts: &[[f32; 2]], right: f32) -> Vec<[f32; 2]> {
@@ -1468,9 +1524,9 @@ fn draw_line(
     color: Color,
     clip_right: f32,
     dash: Option<[f32; 2]>,
+    o: &DrawOpts,
 ) {
-    let _ = l;
-    let pts = screen_points(l, data);
+    let pts = screen_points(l, data, o);
     let pts = clip_line_x(&pts, clip_right);
     if pts.len() < 2 {
         return;
