@@ -337,7 +337,8 @@ fn simple_row(icon: Option<&IconSource>, label: &str, disabled: bool, highlighte
     if let Some(icon) = icon {
         body = body.child(glyph(icon.clone(), 16.0, k.text_subtle));
     }
-    body = body.child(say(label.to_owned(), BASE, k.text_default).a11y_hidden());
+    let label = say(label.to_owned(), BASE, k.text_default).a11y_hidden();
+    body = body.child(recolor(label, Property::TextColor, k.text_default, item_motion()));
     item_row(body, disabled, highlighted, k)
 }
 
