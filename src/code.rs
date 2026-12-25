@@ -441,7 +441,10 @@ fn language_colors(lang: CodeLang) -> &'static [(&'static str, u32, u32)] {
         CodeLang::Diff => &[
             ("attribute", 0x24292EFF, 0xFFFFFFFF),
             ("constant", 0x24292EFF, 0xFFFFFFFF),
+            ("function", 0x005CC5FF, 0xFFFFFFFF),
+            ("keyword", 0x24292EFF, 0xFFFFFFFF),
             ("number", 0x24292EFF, 0xFFFFFFFF),
+            ("variable.parameter", 0x005CC5FF, 0xFFFFFFFF),
         ],
         CodeLang::Graphql => &[
             ("constant", 0x005CC5FF, 0xFFC799FF),
@@ -459,6 +462,7 @@ fn language_colors(lang: CodeLang) -> &'static [(&'static str, u32, u32)] {
             ("type.builtin", 0xD73A49FF, 0xA0A0A0FF),
         ],
         CodeLang::Html => &[
+            ("attribute", 0x6F42C1FF, 0xFFC799FF),
             ("property", 0x005CC5FF, 0xFFFFFFFF),
             ("selector.pseudo", 0x6F42C1FF, 0xFFC799FF),
             ("tag", 0x22863AFF, 0xFFC799FF),
