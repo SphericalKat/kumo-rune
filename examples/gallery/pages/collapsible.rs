@@ -103,7 +103,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .gap(16.0)
         .child(Field::new("Email", email).build(k))
         .child(Field::new("Team name", team).build(k))
-        .child(Button::new("Save settings").with(El::w_full).build(k));
+        .child(Button::new("Save settings").with(El::w_fit).build(k));
     let accordion = ACCORDION.iter().enumerate().map(|(i, (key, title, text))| {
         Collapsible::new(&s.ui, *key, *title, words(text), page.accordion == Some(i))
             .on_toggle(move |s: &mut crate::State, open| state(s).accordion = open.then_some(i))
