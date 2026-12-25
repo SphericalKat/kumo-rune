@@ -69,6 +69,8 @@ struct Wiring {
     state: Lens<SuggestState>,
     labels: Rc<[String]>,
     choose: Choose,
+    /// The label of a combobox's choice, which its field shows again when the list closes.
+    chosen: Option<Rc<str>>,
 }
 
 impl Wiring {
@@ -78,6 +80,14 @@ impl Wiring {
 
     fn list_key(&self) -> String {
         format!("{}-list", self.key)
+    }
+
+    fn close(&self, s: StateAccess<'_>) {
+        let state = (self.state)(s);
+        state.close();
+        if let Some(label) = self.chosen.as_deref().filter(|label| *label != state.edit.text) {
+            state.edit.replace_text(label);
+        }
     }
 
     /// Moves the highlight for an arrow, Home or End.
@@ -148,6 +158,8 @@ struct Suggest<'a> {
     current: Option<usize>,
     /// Shows every option when the field is pressed or an arrow opens the list.
     browse: bool,
+    /// Runs when someone empties the field.
+    clear: Option<TxHandler>,
 }
 
 impl Suggest<'_> {
@@ -181,7 +193,7 @@ impl Suggest<'_> {
         }
 
         let (typed, blur, keys, measure) = (wire.clone(), wire.clone(), wire.clone(), wire.clone());
-        let browse = self.browse;
+        let (browse, clear) = (self.browse, self.clear);
         let extra = if trailing.is_empty() { pad } else { 48.0 };
         let field = bare(&self.state.edit, font, k, &self.placeholder)
             .key(format!("{}-field", wire.key))
@@ -193,18 +205,23 @@ impl Suggest<'_> {
             .pt(((h - font.line_px()) / 2.0).ceil())
             .pl(pad)
             .pr(extra)
-            .on_input_change_handler(TxHandler::from_erased(move |s, _| {
-                let state = (typed.state)(s);
+            .on_input_change_handler(TxHandler::from_erased(move |mut s, tx| {
+                let state = (typed.state)(s.reborrow());
                 (state.all, state.active) = (false, None);
-                state.open = !state.edit.text.is_empty() && !state.matches(&typed.labels).is_empty();
+                let empty = state.edit.text.is_empty();
+                state.open = !empty && !state.matches(&typed.labels).is_empty();
+                if let Some(clear) = clear.as_ref().filter(|_| empty) {
+                    clear.call(s, tx);
+                }
             }))
-            .on_focus_lost_handler(TxHandler::from_erased(move |s, _| (blur.state)(s).close()))
+            .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)))
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 let state = (keys.state)(s.reborrow());
                 match &ev.key {
-                    Key::Escape if state.open => state.close(),
+                    Key::Escape if state.open => keys.close(s),
                     Key::Down | Key::Up if !state.open => {
-                        (state.open, state.all, state.active) = (true, browse, None);
+                        (state.all, state.active) = (browse, None);
+                        state.open = !state.matches(&keys.labels).is_empty();
                         keys.step(s, &ev.key, tx);
                     }
                     Key::Enter if state.open => keys.pick_active(s, tx),
@@ -216,10 +233,10 @@ impl Suggest<'_> {
         let field = wire.bind_field(field, self.state, self.name);
         let field = if browse {
             let open = wire.clone();
-            field.on_input_press_handler(InputPressHandler::from_erased(move |s, _, _| {
-                let state = (open.state)(s);
+            field.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, _| {
+                let state = (open.state)(s.reborrow());
                 if state.open {
-                    state.close()
+                    open.close(s)
                 } else {
                     state.show_all()
                 }
@@ -264,6 +281,7 @@ impl<'a> Autocomplete<'a> {
             disabled: false,
             current: None,
             browse: false,
+            clear: None,
         };
         Autocomplete { key: key.into(), access: lens(access), options: Vec::new(), choose: None, body }
     }
@@ -310,7 +328,12 @@ impl<'a> Autocomplete<'a> {
                 f(s, &words[i], tx);
             }
         });
-        self.body.build(Wiring { key: self.key, state: self.access, labels, choose }, Vec::new(), k, layer)
+        self.body.build(
+            Wiring { key: self.key, state: self.access, labels, choose, chosen: None },
+            Vec::new(),
+            k,
+            layer,
+        )
     }
 }
 
@@ -389,6 +412,9 @@ impl<'a> Combobox<'a> {
                 f(s, Some(&ids[i]));
             }
         });
+        let label = current.map_or("", |i| labels[i].as_str()).into();
+        let wire =
+            Wiring { key: self.key.clone(), state: Rc::clone(&self.access), labels, choose, chosen: Some(label) };
         let part = |name: &str, icon: IconSource, right: f32, color: Color| {
             still(row())
                 .role("button")
@@ -399,6 +425,8 @@ impl<'a> Combobox<'a> {
                 .child(glyph(icon, 16.0, color))
         };
         let field_key = format!("{}-field", self.key);
+        let emptied = self.choose.clone().filter(|_| current.is_some());
+        let clear = emptied.map(|f| TxHandler::from_erased(move |s, _| f(s, None)));
         let mut trailing = Vec::new();
         if current.is_some() && !self.body.disabled {
             let (state, chosen, focus) = (Rc::clone(&self.access), self.choose, field_key.clone());
@@ -415,11 +443,11 @@ impl<'a> Combobox<'a> {
         }
         let mut caret = part("Show options", (&icons::CARET_UP_DOWN).into(), 8.0, k.text_subtle);
         if !self.body.disabled {
-            let state = Rc::clone(&self.access);
-            caret = caret.on_press(TxHandler::from_erased(move |s, tx| {
-                let field = state(s);
+            let wire = wire.clone();
+            caret = caret.on_press(TxHandler::from_erased(move |mut s, tx| {
+                let field = (wire.state)(s.reborrow());
                 if field.open {
-                    field.close()
+                    wire.close(s)
                 } else {
                     field.show_all()
                 }
@@ -427,8 +455,7 @@ impl<'a> Combobox<'a> {
             }));
         }
         trailing.push(caret);
-        let body = Suggest { current, ..self.body };
-        body.build(Wiring { key: self.key, state: self.access, labels, choose }, trailing, k, layer)
+        Suggest { current, clear, ..self.body }.build(wire, trailing, k, layer)
     }
 }
 
@@ -505,7 +532,7 @@ impl<'a> CommandPalette<'a> {
             state(s.reborrow()).close();
             presses[i].call(s, tx);
         });
-        let wire = Wiring { key: self.key, state: self.access, labels, choose };
+        let wire = Wiring { key: self.key, state: self.access, labels, choose, chosen: None };
         let shown = self.state.matches(&wire.labels);
 
         let (typed, keys) = (wire.clone(), wire.clone());

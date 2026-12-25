@@ -395,7 +395,7 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "SensitiveInput",
             el().w(215.0).child(
-                SensitiveInput::new("secret", &s.secret, s.revealed)
+                SensitiveInput::new(&s.ui, "secret", &s.secret, s.revealed)
                     .label("Secret")
                     .on_reveal(|s: &mut State, on| s.revealed = on)
                     .on_edit(|s: &mut State| &mut s.secret)

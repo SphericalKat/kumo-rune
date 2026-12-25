@@ -1,12 +1,12 @@
 use rune::{
-    Color, Cursor, El, IconSource, IntoPressHandler, Key, KeyEvent, TextEdit, TextStyle, Tx, TxHandler, el, row,
-    text_input,
+    BoolHandler, ClipboardContent, Color, Cursor, El, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
+    LiveRegion, TextEdit, TextStyle, Tx, TxHandler, row, text_input,
 };
 use std::rc::Rc;
 
 use crate::base::{Access, EASE, FAST, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, on, ringed, say, still, wired};
 use crate::type_::{BASE, SM, XS};
-use crate::{Button, Theme, icons};
+use crate::{Button, Theme, Ui, icons};
 
 /// Height, side padding, inner padding, radius and text for a field size.
 pub(crate) fn metrics(size: Size) -> (f32, f32, f32, f32, TextStyle) {
@@ -339,9 +339,20 @@ impl TagInputState {
     pub fn new<T: Into<String>>(tags: impl IntoIterator<Item = T>) -> TagInputState {
         TagInputState { tags: tags.into_iter().map(Into::into).collect(), edit: TextEdit::default() }
     }
+
+    /// Turns the typed text into tags. A comma or a line break separates them.
+    fn commit(&mut self) {
+        for tag in self.edit.text.split([',', '\n']).map(str::trim).filter(|t| !t.is_empty()) {
+            if !self.tags.iter().any(|t| t == tag) {
+                self.tags.push(tag.to_owned());
+            }
+        }
+        self.edit.clear();
+    }
 }
 
-/// A field that turns what you type into tags. Return adds one; Backspace in an empty field removes the last.
+/// A field that turns what you type into tags. Return, Tab, a comma or leaving the field adds one; Backspace in an empty
+/// field removes the last.
 pub struct TagInput<'a, S> {
     key: String,
     state: &'a TagInputState,
@@ -405,6 +416,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
                         }
                     },
                 );
+            let remove = remove.with(|e| e.preserve_focus_on_press(true));
             let chip = row()
                 .key(format!("tag-{i}-{tag}"))
                 .items_center()
@@ -418,7 +430,8 @@ impl<'a, S: 'static> TagInput<'a, S> {
                 .child(remove.build(k));
             e = e.child(ringed(chip, 1.0, k.hairline, &[]));
         }
-        let (edit, keys) = (Rc::clone(&self.access), self.access);
+        let (edit, keys, paste, blur) =
+            (Rc::clone(&self.access), Rc::clone(&self.access), Rc::clone(&self.access), self.access);
         let field = bare(&self.state.edit, BASE, k, &self.placeholder)
             .placeholder(self.placeholder.clone(), fade(k.text_default, 0.5))
             .key(field_key)
@@ -430,25 +443,32 @@ impl<'a, S: 'static> TagInput<'a, S> {
             .on_edit(rune::edit_access(move |s: &mut S| &mut edit(s).edit))
             .on_input_key(move |s: &mut S, ev: &KeyEvent, _: &mut Tx| {
                 let state = keys(s);
-                match ev.key {
-                    Key::Enter => {
-                        let tag = state.edit.text.trim().to_owned();
-                        if !tag.is_empty() && !state.tags.contains(&tag) {
-                            state.tags.push(tag);
-                        }
-                        state.edit.clear();
-                        true
-                    }
-                    Key::Backspace if state.edit.text.is_empty() => state.tags.pop().is_some(),
-                    _ => false,
+                let empty = state.edit.text.is_empty();
+                match &ev.key {
+                    Key::Backspace if empty => return state.tags.pop().is_some(),
+                    Key::Enter | Key::Tab if !empty => state.commit(),
+                    Key::Text(t) if t == "," && !empty => state.commit(),
+                    _ => return false,
                 }
-            });
+                true
+            })
+            .on_input_paste(move |s: &mut S, content: &ClipboardContent, _: &mut Tx| {
+                let state = paste(s);
+                let many = content.text().contains([',', '\n']);
+                if many {
+                    state.edit.insert(content.text());
+                    state.commit();
+                }
+                many
+            })
+            .on_focus_lost(move |s: &mut S, _: &mut Tx| blur(s).commit());
         e.child(field)
     }
 }
 
 /// A field that hides its value until someone selects it.
 pub struct SensitiveInput<'a> {
+    ui: &'a Ui,
     key: String,
     edit: &'a TextEdit,
     revealed: bool,
@@ -458,8 +478,10 @@ pub struct SensitiveInput<'a> {
 }
 
 impl<'a> SensitiveInput<'a> {
-    pub fn new(key: impl Into<String>, edit: &'a TextEdit, revealed: bool) -> SensitiveInput<'a> {
+    /// `key` must be unique in the window.
+    pub fn new(ui: &'a Ui, key: impl Into<String>, edit: &'a TextEdit, revealed: bool) -> SensitiveInput<'a> {
         SensitiveInput {
+            ui,
             key: key.into(),
             edit,
             revealed,
@@ -486,34 +508,77 @@ impl<'a> SensitiveInput<'a> {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let value = self.edit.text.clone();
+        let has_value = !self.edit.text.is_empty();
         let toggle = |to: bool| self.reveal.as_ref().map(|f| f(to));
-        let copy = say("Copy", XS, Color::WHITE);
-        let copy = focus_ring(row(), k)
-            .key("copy")
-            .role("button")
-            .label("Copy to clipboard")
-            .focusable(true)
-            .press_on_return()
-            .px(8.0)
-            .py(2.0)
-            .corners([6.0, 6.0, 0.0, 0.0])
-            .fill(k.brand)
-            .hover_brightness(1.2)
-            .cursor(Cursor::Pointer)
-            .on_press(TxHandler::any(move |tx| tx.copy(value.clone())))
-            .child(copy);
-        let motion = rune::Curve::tween(FAST, EASE);
-        let tab = el()
-            .pin(None, Some(-21.0), Some(8.0), None)
-            .animated_changes()
-            .group_opacity(0.0, 1.0)
-            .group_motion(motion, motion)
-            .child(copy);
+        // Hides the value, and keeps the keyboard in the field.
+        let hide = toggle(false).map(|hide| {
+            let key = self.key.clone();
+            TxHandler::from_erased(move |s, tx| {
+                hide.call(s, tx);
+                if has_value {
+                    let ring = tx.focus_visible();
+                    tx.focus_in(key.clone(), "mask", ring);
+                }
+            })
+        });
 
-        let mut e = field_box(row(), k, 8.0, false).key(self.key).w_full().h(36.0).items_center().hover_group();
+        let mut e = field_box(row(), k, 8.0, false).key(self.key.clone()).w_full().h(36.0).items_center().hover_group();
+        if let Some(hide) = toggle(false).filter(|_| self.revealed && has_value) {
+            let (left, away) = (hide.clone(), hide);
+            e = e
+                .on_focus_within_change_handler(BoolHandler::from_erased(move |s, inside, tx| {
+                    if !inside {
+                        left.call(s, tx);
+                    }
+                }))
+                .on_focus_lost_handler(away);
+        }
+        if self.revealed || !has_value {
+            let mut field = bare(self.edit, BASE, k, "").label(self.label).key("value").grow(1.0).shrink();
+            if let Some(show) = toggle(true).filter(|_| !self.revealed) {
+                field = field.on_input_change_handler(show);
+            }
+            if let Some(hide) = hide.clone().filter(|_| self.revealed) {
+                field = field.on_input_key_handler(KeyHandler::from_erased(move |s, ev: &KeyEvent, tx| {
+                    let escape = ev.key == Key::Escape;
+                    if escape {
+                        hide.call(s, tx);
+                    }
+                    escape
+                }));
+            }
+            e = e.child(wired(field, self.wire).h(36.0).pt(8.0).pl(12.0).pr(8.0));
+        } else {
+            let mut mask = row()
+                .key("mask")
+                .role("button")
+                .label(format!("{}, hidden. Select to show it.", self.label))
+                .focusable(true)
+                .focus_ring(0.0, 0.0, Color::TRANSPARENT)
+                .press_on_return()
+                .hover_group()
+                .w_full()
+                .h_full()
+                .px(12.0)
+                .items_center()
+                .cursor(Cursor::Pointer)
+                .child(say("••••••••", BASE, k.text_default).group_opacity(1.0, 0.0).a11y_hidden())
+                .child(
+                    say("Click to reveal", BASE, k.text_subtle)
+                        .absolute(12.0, 8.0)
+                        .group_opacity(0.0, 1.0)
+                        .a11y_hidden(),
+                );
+            if let Some(show) = toggle(true) {
+                let key = self.key.clone();
+                mask = mask.on_press(TxHandler::from_erased(move |s, tx| {
+                    show.call(s, tx);
+                    tx.focus_in(key.clone(), "value", false);
+                }));
+            }
+            e = e.child(mask);
+        }
         if self.revealed {
-            let field = bare(self.edit, BASE, k, "").label(self.label).key("value").grow(1.0).shrink();
             let mut eye = focus_ring(row(), k)
                 .key("toggle")
                 .role("button")
@@ -523,37 +588,41 @@ impl<'a> SensitiveInput<'a> {
                 .radius(4.0)
                 .cursor(Cursor::Pointer)
                 .child(glyph(&icons::EYE_SLASH, 16.0, k.text_subtle).hover_group().group_color(k.text_default));
-            if let Some(hide) = toggle(false) {
+            if let Some(hide) = hide {
                 eye = eye.on_press(hide);
             }
-            e = e.child(wired(field, self.wire).h(36.0).pt(8.0).pl(12.0).pr(8.0)).child(eye.mr(12.0));
-        } else {
-            let hidden = if self.edit.text.is_empty() { "" } else { "••••••••" };
-            let mut mask = row()
-                .key("mask")
-                .role("button")
-                .label(format!("{}, hidden. Select to show it.", self.label))
-                .focusable(true)
-                .focus_ring(0.0, 0.0, Color::TRANSPARENT)
-                .press_on_return()
-                .w_full()
-                .h_full()
-                .px(12.0)
-                .items_center()
-                .cursor(Cursor::Pointer)
-                .child(say(hidden, BASE, k.text_default).group_opacity(1.0, 0.0).a11y_hidden())
-                .child(
-                    say("Click to reveal", BASE, k.text_subtle)
-                        .absolute(12.0, 8.0)
-                        .group_opacity(0.0, 1.0)
-                        .a11y_hidden(),
-                );
-            if let Some(show) = toggle(true) {
-                mask = mask.on_press(show);
-            }
-            e = e.child(mask);
+            e = e.child(eye.mr(12.0));
         }
-        e.child(tab)
+        if !has_value {
+            return e;
+        }
+
+        let copied = self.ui.is_copied(&self.key);
+        let (lens, id, value) = (Rc::clone(&self.ui.lens), self.key, self.edit.text.clone());
+        // Rune sends no presses to an element with no opacity. At rest this one is too faint to
+        // paint, but still takes the pointer: a slow hand crosses the point between it and the field.
+        let rest = if self.edit.focused { 1.0 } else { 0.0015 };
+        let motion = rune::Curve::tween(FAST, EASE);
+        let copy = focus_ring(row(), k)
+            .key("copy")
+            .role("button")
+            .label(if copied { "Copied" } else { "Copy to clipboard" })
+            .live_region(LiveRegion::Polite)
+            .focusable(true)
+            .press_on_return()
+            .pin(None, Some(-21.0), Some(8.0), None)
+            .animated_changes()
+            .group_opacity(rest, 1.0)
+            .group_motion(motion, motion)
+            .px(8.0)
+            .py(2.0)
+            .corners([6.0, 6.0, 0.0, 0.0])
+            .fill(k.brand)
+            .hover_brightness(1.2)
+            .cursor(Cursor::Pointer)
+            .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy(&id, &value, tx)))
+            .child(say(if copied { "Copied" } else { "Copy" }, XS, Color::WHITE));
+        e.child(copy)
     }
 }
 

@@ -137,6 +137,16 @@ impl<'a> Tooltip<'a> {
                 }
             })
         };
+        let (escape, press) = (set(&self.ui.lens, false), set(&self.ui.lens, false));
+        let mut trigger = trigger.chain_on_pressing_change_handler(BoolHandler::from_erased(move |s, down, tx| {
+            if down {
+                press.call(s, false, tx);
+            }
+        }));
+        if state.is_some() {
+            // The panel takes no input, so Rune sends it no Escape.
+            trigger = trigger.chain_on_escape_handler(TxHandler::from_erased(move |s, tx| escape.call(s, false, tx)));
+        }
         let content = open.then(|| {
             let panel = col().px(10.0).py(6.0).child(say(self.text.clone(), SM, k.text_default)).inert();
             let panel = arrowed(panel, self.ui, &self.key, headless::tooltip_key(&self.key), self.side, 6.0, k);
