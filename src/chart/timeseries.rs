@@ -50,6 +50,19 @@ pub enum MarkerLineStyle {
 }
 
 /// One series of `[timestamp_ms, value]` points.
+///
+/// A series is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{ChartPalette, Semantic, Theme, TimeseriesData};
+/// let k = Theme::light();
+/// let series = TimeseriesData::new(
+///     "Requests",
+///     ChartPalette::semantic(Semantic::Neutral, &k),
+///     [[1_700_000_000_000.0, 120.0], [1_700_000_060_000.0, 140.0]],
+/// );
+/// # let _ = series;
+/// ```
 #[derive(Clone, Debug)]
 pub struct TimeseriesData {
     /// The name text.
@@ -68,6 +81,17 @@ impl TimeseriesData {
 }
 
 /// A vertical reference marker on the time axis.
+///
+/// A marker is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{MarkerLineStyle, TimeseriesMarker};
+/// let marker = TimeseriesMarker::new(1_700_000_000_000.0)
+///     .label("Deploy")
+///     .description("New version released")
+///     .line_style(MarkerLineStyle::Dotted);
+/// # let _ = marker;
+/// ```
 #[derive(Clone, Debug)]
 pub struct TimeseriesMarker {
     /// The timestamp value.
@@ -114,6 +138,15 @@ impl TimeseriesMarker {
 }
 
 /// A horizontal threshold line on the value axis.
+///
+/// A threshold is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{ChartPalette, Semantic, Theme, TimeseriesThreshold};
+/// let k = Theme::light();
+/// let limit = TimeseriesThreshold::new(100.0, ChartPalette::semantic(Semantic::Warning, &k)).label("Limit");
+/// # let _ = limit;
+/// ```
 #[derive(Clone, Debug)]
 pub struct TimeseriesThreshold {
     /// The value value.
@@ -158,6 +191,34 @@ pub enum FollowCursor {
 }
 
 /// A time-series line or stacked bar chart.
+///
+/// The app keeps `Ui` between frames; it holds the chart's hover, drag and time-range state.
+///
+/// ```
+/// # use kumo_rune::{
+/// #     ChartPalette, MarkerLineStyle, Semantic, Theme, TimeseriesChart, TimeseriesData, TimeseriesMarker,
+/// #     TimeseriesThreshold, Ui,
+/// # };
+/// struct App { ui: Ui, range: (f64, f64) }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), range: (0.0, 0.0) };
+/// let k = Theme::light();
+/// let now = 1_700_000_000_000.0;
+/// let requests = TimeseriesData::new(
+///     "Requests",
+///     ChartPalette::semantic(Semantic::Neutral, &k),
+///     [[now - 60_000.0, 120.0], [now, 140.0]],
+/// );
+/// let errors = TimeseriesData::new(
+///     "Errors",
+///     ChartPalette::semantic(Semantic::Attention, &k),
+///     [[now - 60_000.0, 3.0], [now, 5.0]],
+/// );
+/// let chart = TimeseriesChart::new(&app.ui, "requests", [requests, errors])
+///     .markers([TimeseriesMarker::new(now - 30_000.0).label("Deploy").line_style(MarkerLineStyle::Dotted)])
+///     .thresholds([TimeseriesThreshold::new(100.0, ChartPalette::semantic(Semantic::Warning, &k)).label("Limit")])
+///     .on_time_range_change(|s: &mut App, from, to| s.range = (from, to));
+/// # let _ = chart.build(&k);
+/// ```
 pub struct TimeseriesChart<'a> {
     ui: &'a Ui,
     key: String,

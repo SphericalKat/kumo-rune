@@ -56,6 +56,17 @@ const MAP_SCALE_LIGHT: [u32; 5] = [0xC8DEFB, 0x8FBDF6, 0x4290F0, 0x1E60BE, 0x0A3
 const MAP_SCALE_DARK: [u32; 5] = [0x26456C, 0x2C68BE, 0x4290F0, 0x79AEF4, 0xBBD6FA];
 
 /// Kumo's chart palette: series colours, semantic colours and scales.
+///
+/// The palette is fixed for a theme; the app can ask for colours each frame and keeps nothing between them.
+///
+/// ```
+/// # use kumo_rune::{ChartPalette, Semantic, Sequential, Theme};
+/// let k = Theme::light();
+/// let series = ChartPalette::color(0, k);
+/// let errors = ChartPalette::semantic(Semantic::Attention, k);
+/// let steps = ChartPalette::sequential(Sequential::Blues, k);
+/// # let _ = (series, errors, steps);
+/// ```
 pub struct ChartPalette;
 
 impl ChartPalette {

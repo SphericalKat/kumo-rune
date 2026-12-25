@@ -59,6 +59,14 @@ impl From<String> for TooltipValue {
 }
 
 /// A node of a Sankey chart.
+///
+/// A node is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::SankeyNode;
+/// let node = SankeyNode::new("Users").value(103600.0).tooltip("Sessions", 1250.0).tooltip("Plan", "Pro");
+/// # let _ = node;
+/// ```
 #[derive(Clone, Debug)]
 pub struct SankeyNode {
     /// The name text.
@@ -97,6 +105,14 @@ impl SankeyNode {
 }
 
 /// A link from one node to another, by node index.
+///
+/// A link is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::SankeyLink;
+/// let link = SankeyLink::new(0, 1, 100.0);
+/// # let _ = link;
+/// ```
 #[derive(Clone, Debug)]
 pub struct SankeyLink {
     /// The source value.
@@ -135,6 +151,16 @@ pub enum LinkColor {
 }
 
 /// The content and size of a custom tooltip.
+///
+/// A tooltip is built when it shows; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{ChartTooltip, Text, Theme};
+/// let k = Theme::light();
+/// let content = Text::new("100 MB").build(k);
+/// let tip = ChartTooltip::new(content, 120.0, 40.0);
+/// # let _ = tip;
+/// ```
 pub struct ChartTooltip {
     /// The content element.
     pub content: El,
@@ -153,16 +179,46 @@ impl ChartTooltip {
 
 /// The item a Sankey tooltip describes.
 pub enum SankeyTooltipParams {
-    /// The pointer is over a node, its name, node data, and colour.
-    Node { name: String, node: SankeyNode, color: Color },
-    /// The pointer is over a link, its name, end nodes, and flow value.
-    Link { name: String, source: String, target: String, value: f64 },
+    /// The pointer is over a node.
+    Node {
+        /// The node's name.
+        name: String,
+        /// The node as the chart receives it, with its value, colour and extra tooltip rows.
+        node: SankeyNode,
+        /// The node's fill colour.
+        color: Color,
+    },
+    /// The pointer is over a link.
+    Link {
+        /// The link's name, written as `source → target`.
+        name: String,
+        /// The source node's name.
+        source: String,
+        /// The target node's name.
+        target: String,
+        /// The flow value.
+        value: f64,
+    },
 }
 
 type Click = Rc<dyn Fn(StateAccess<'_>, usize)>;
 type Formatter = Rc<dyn Fn(SankeyTooltipParams) -> Option<ChartTooltip>>;
 
 /// A Sankey diagram of flows between nodes.
+///
+/// The app keeps `Ui` between frames for hover state, and its own selection if it needs one.
+///
+/// ```
+/// # use kumo_rune::{SankeyChart, SankeyLink, SankeyNode, Theme, Ui};
+/// struct App { ui: Ui, selected: Option<usize> }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), selected: None };
+/// let k = Theme::light();
+/// let nodes = vec![SankeyNode::new("Users").value(100.0), SankeyNode::new("Apps").value(100.0)];
+/// let links = vec![SankeyLink::new(0, 1, 100.0)];
+/// let chart = SankeyChart::new(&app.ui, "requests", nodes, links)
+///     .on_node_click(|s: &mut App, index| s.selected = Some(index));
+/// # let _ = chart.build(&k);
+/// ```
 pub struct SankeyChart<'a> {
     ui: &'a Ui,
     key: String,

@@ -24,6 +24,14 @@ const START_ANGLE: f64 = 1.5 * PI;
 const HOVER_GROWTH: f64 = 5.0;
 
 /// One slice of a pie chart.
+///
+/// A slice is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::PieSlice;
+/// let slice = PieSlice::new("Cache", 70.0);
+/// # let _ = slice;
+/// ```
 #[derive(Clone, Debug)]
 pub struct PieSlice {
     /// The name text.
@@ -54,6 +62,17 @@ pub struct PieTooltipParams {
 type Formatter = Rc<dyn Fn(PieTooltipParams) -> Option<ChartTooltip>>;
 
 /// A pie chart, drawn natively.
+///
+/// The app keeps `Ui` between frames; it holds the chart's hover state.
+///
+/// ```
+/// # use kumo_rune::{PieChart, PieSlice, Theme, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let slices = vec![PieSlice::new("Cache", 70.0), PieSlice::new("Origin", 30.0)];
+/// let _ = PieChart::new(&app.ui, "traffic", slices).height(300.0).build(&k);
+/// ```
 pub struct PieChart<'a> {
     ui: &'a Ui,
     key: String,
