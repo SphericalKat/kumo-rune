@@ -298,7 +298,7 @@ impl<S: 'static> Host for Model<S> {
             hurried: false,
             unseen: 0.0,
             moving: true,
-            watch: Watch::default(),
+            watch: Watch::new(self.id),
         };
         app.run(0.4);
         Ok(app)
@@ -307,15 +307,17 @@ impl<S: 'static> Host for Model<S> {
     fn act(&self, app: &mut App<S>, step: Step, _: &HostCtx) -> Result<Value, Failure> {
         (self.note)(&app.rt.state);
         app.apply(&step);
+        if step.then.is_none() {
+            let mut faults = vec![(self.check)(app, &step.act)];
+            if std::env::var_os("TEAR_OWN").is_none() {
+                faults.extend(self.same_as_fresh(app));
+            }
+            for fault in faults.into_iter().filter_map(Result::err) {
+                app.watch.report(fault.name.as_deref().unwrap_or("unnamed"), fault.message);
+            }
+        }
         if let Some(fault) = app.watch.fault.take() {
             return Err(fault);
-        }
-        let survey = ["TEAR_RULE", "TEAR_SURVEY"].iter().any(|v| std::env::var_os(v).is_some());
-        if step.then.is_none() && !survey {
-            (self.check)(app, &step.act)?;
-            if std::env::var_os("TEAR_OWN").is_none() {
-                self.same_as_fresh(app)?;
-            }
         }
         Ok(json!({ "copied": app.copied, "focus": app.focus().map(|e| e.key.or(e.label)) }))
     }
@@ -328,7 +330,7 @@ impl<S: 'static> Host for Model<S> {
 
 impl<S: 'static> Model<S> {
     /// Draws the same state in a window without a past and compares.
-    fn same_as_fresh(&self, app: &mut App<S>) -> Result<(), Failure> {
+    fn same_as_fresh(&self, app: &mut App<S>) -> [Result<(), Failure>; 2] {
         let state = std::mem::replace(&mut app.rt.state, (self.init)());
         let mut fresh = Runtime::new(state, self.view, SIZE, app.rt.env());
         for _ in 0..4 {
@@ -351,10 +353,10 @@ impl<S: 'static> Model<S> {
             .collect();
         let frame = Frame::new(fresh.clock(), fresh.elements());
         app.rt.state = std::mem::replace(&mut fresh.state, (self.init)());
-        rule("the-screen-shows-the-state", missing.is_empty(), || {
+        let shown = rule("the-screen-shows-the-state", missing.is_empty(), || {
             format!("{missing:?} is missing. The same state shows it in a fresh window")
-        })?;
-        app.watch.last().map_or(Ok(()), |now| same_as_fresh(now, &frame))
+        });
+        [shown, app.watch.last().map_or(Ok(()), |now| same_as_fresh(now, &frame))]
     }
 }
 

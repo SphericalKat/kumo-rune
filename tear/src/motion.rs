@@ -233,8 +233,6 @@ impl Css {
 struct Track {
     now: Css,
     before: Css,
-    /// The same turn, begun one frame later.
-    late: Css,
     /// The colours at both ends of a fill, once seen at rest.
     ends: [Option<Color>; 2],
     log: VecDeque<String>,
@@ -265,6 +263,7 @@ struct Still {
 
 #[derive(Default)]
 pub struct Watch {
+    model: &'static str,
     last: Option<Frame>,
     tracks: HashMap<(String, usize), Track>,
     runs: HashMap<(String, usize), Run>,
@@ -287,6 +286,10 @@ pub struct Watch {
 }
 
 impl Watch {
+    pub fn new(model: &'static str) -> Watch {
+        Watch { model, ..Watch::default() }
+    }
+
     pub fn see(&mut self, frame: Frame) {
         if self.touched {
             self.key_until = if self.by_key { frame.time + 0.1 } else { f64::NEG_INFINITY };
@@ -339,21 +342,28 @@ impl Watch {
         self.last.as_ref().map_or(frame.time, |l| l.time.max(self.quiet))
     }
 
+    /// Takes a motion fault. `TEAR_OWN` leaves the models' own rules alone in the run.
     fn fail(&mut self, name: &str, message: String) {
-        // `TEAR_OWN` leaves the models' own rules alone in the run.
-        if std::env::var_os("TEAR_OWN").is_some() {
+        if std::env::var_os("TEAR_OWN").is_none() {
+            self.report(name, message);
+        }
+    }
+
+    /// Keeps the first fault of a step, which ends the run. Two variables stop a fault from hiding the next one:
+    /// `TEAR_RULE` and `TEAR_PART` count only faults whose rule and message hold their text, and `TEAR_SURVEY` names a
+    /// file that collects every fault, and lets the run go on.
+    pub fn report(&mut self, name: &str, message: String) {
+        let asked = |var, text: &str| std::env::var(var).map_or(true, |want| text.contains(&want));
+        if !asked("TEAR_RULE", name) || !asked("TEAR_PART", &message) {
             return;
         }
-        // `TEAR_RULE` looks for one rule and `TEAR_PART` at some elements only, to find a fault behind another one.
-        let asked = |var, text: &str| std::env::var(var).map_or(true, |want| text.contains(&want));
-        let wanted = asked("TEAR_RULE", name) && asked("TEAR_PART", &message);
-        // `TEAR_SURVEY` names a file that collects every motion fault, and lets the run go on.
         if let Some(file) = std::env::var_os("TEAR_SURVEY") {
             use std::io::Write;
             let mut file =
                 std::fs::OpenOptions::new().append(true).create(true).open(file).expect("the survey file opens");
-            file.write_all(format!("{name}\t{message}\n").as_bytes()).expect("the survey is written");
-        } else if wanted && self.fault.is_none() {
+            let line = format!("{}\t{name}\t{}\n", self.model, message.replace(['\t', '\n'], " "));
+            file.write_all(line.as_bytes()).expect("the survey is written");
+        } else if self.fault.is_none() {
             self.fault = Some(Failure::assert(name, message));
         }
     }
@@ -368,21 +378,13 @@ impl Watch {
         let before = self.before(frame);
         let track = self.tracks.entry((part.path.clone(), n)).or_insert_with(|| {
             let rest = Css::rest(if first || !m.enters { goal } else { goal_of(frame, i, false) });
-            Track {
-                now: rest,
-                before: rest,
-                late: rest,
-                ends: [None; 2],
-                log: VecDeque::new(),
-                missed: false,
-                seen: 0.0,
-            }
+            Track { now: rest, before: rest, ends: [None; 2], log: VecDeque::new(), missed: false, seen: 0.0 }
         });
         track.seen = frame.time;
-        if (goal - track.now.to).abs() > 0.05 {
+        let turned = (goal - track.now.to).abs() > 0.05;
+        if turned {
             track.before = track.now;
             track.now = track.before.turn(m, goal, ms, before);
-            track.late = track.before.turn(m, goal, ms, before + FRAME);
         }
         let (own, _) = frame.boxes(i);
         let shape = |v: f32| match m.what {
@@ -423,15 +425,26 @@ impl Watch {
         if m.keys == Keys::Either && frame.time <= self.key_until && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);
             track.before = track.now;
-            track.late = track.now;
         }
-        let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
-        for step in 0..=16 {
-            let t = frame.time + (f64::from(step) / 8.0 - 1.0) * FRAME;
-            for turn in [&track.now, &track.late] {
-                let css = if t < turn.begin { &track.before } else { turn };
-                let v = shape(css.at(m.ease, t));
+        let band = |now: &Css, before: &Css| {
+            let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
+            for step in 0..=16 {
+                let t = frame.time + (f64::from(step) / 8.0 - 1.0) * FRAME;
+                let v = shape(if t < now.begin { before } else { now }.at(m.ease, t));
                 (low, high) = (low.min(v), high.max(v));
+            }
+            (low, high)
+        };
+        let misses = |(low, high): (f32, f32)| seen < low - slack || seen > high + slack;
+        let (mut low, mut high) = band(&track.now, &track.before);
+        if turned && misses((low, high)) {
+            // A browser shows one more frame of the old motion and turns then. A part that did so follows that curve
+            // from here on. A part that turned at once does not get the extra frame.
+            let late = track.before.turn(m, goal, ms, frame.time);
+            let wide = band(&late, &track.before);
+            if !misses(wide) {
+                track.now = late;
+                (low, high) = wide;
             }
         }
         let since = (frame.time - track.now.begin) * 1000.0;
@@ -439,7 +452,7 @@ impl Watch {
         if track.log.len() > 7 {
             track.log.pop_front();
         }
-        let off = seen < low - slack || seen > high + slack;
+        let off = misses((low, high));
         // One frame off can be a late measurement. Two are a fault, unless the first one is already the end.
         let finished = off && since < ms * 0.4 && (seen - shape(goal)).abs() <= slack;
         let fault = off && (track.missed || finished);
@@ -535,9 +548,7 @@ impl Watch {
         let far = |(step, time): &&(f32, f64)| judged && *step > total * (most(*time) + 0.15);
         let jump = run.steps.iter().find(far).copied();
         let named = format!("{:?} of {}", m.what, part.path);
-        // A change of course may show one frame after the action.
-        let grace = if run.whole { 2.5 } else { 3.5 };
-        if moves && took > m.ms.max(m.out) + grace * FRAME * 1000.0 {
+        if moves && took > m.ms.max(m.out) + 2.5 * FRAME * 1000.0 {
             self.fail(
                 "a-motion-ends-on-time",
                 format!("{named} still changes after {took:.0} ms, Kumo takes {:.0}", m.ms),
