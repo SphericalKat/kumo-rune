@@ -90,7 +90,7 @@ impl ToastAction {
 /// A short message in the corner of the window. Show it with [`Ui::toast`].
 #[derive(Clone)]
 ///
-/// Keep one `Ui` in your app state; `Ui::toast` adds a toast and returns its id.
+/// Your app keeps one `Ui`; `Ui::toast` adds a toast and returns its id.
 ///
 /// ```
 /// # use kumo_rune::{Theme, Toast, ToastAction, Ui};

@@ -638,7 +638,7 @@ fn add_to_range(
 ///
 /// The mode comes from the state: [`DatePickerState::new`] for one day, [`DatePickerState::new_multiple`] for several,
 /// [`DatePickerState::new_range`] for a range.
-/// Keep a `DatePickerState` in your app state between frames.
+/// Your app keeps a `DatePickerState` between frames.
 ///
 /// ```
 /// # use kumo_rune::{DatePicker, DatePickerState, Theme};

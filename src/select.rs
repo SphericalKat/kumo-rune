@@ -366,7 +366,7 @@ fn single_char(text: &str) -> bool {
 }
 
 /// A dropdown that picks one value, or several, from a list.
-/// Keep the open `SelectState` and the chosen ids in your app state between frames.
+/// Your app keeps the open `SelectState` and the chosen ids between frames.
 ///
 /// ```
 /// # use kumo_rune::{Select, SelectOption, SelectState, Theme, Ui};

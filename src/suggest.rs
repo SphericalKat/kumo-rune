@@ -630,7 +630,7 @@ fn field_ring(k: &Theme, invalid: bool) -> (Color, Color) {
 
 /// A text field that suggests ways to finish what you type.
 ///
-/// Keep a `SuggestState` and the chosen text in your app state between frames.
+/// Your app keeps a `SuggestState` and the chosen text between frames.
 ///
 /// ```
 /// # use kumo_rune::{Autocomplete, SuggestState, Theme};
@@ -907,7 +907,7 @@ impl<'a> Autocomplete<'a> {
 
 /// One choice from a long list that you search by typing.
 ///
-/// Keep a `SuggestState` and the chosen option id in your app state between frames.
+/// Your app keeps a `SuggestState` and the chosen option id between frames.
 ///
 /// ```
 /// # use kumo_rune::{Combobox, SuggestState, Theme};

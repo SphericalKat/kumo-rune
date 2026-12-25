@@ -337,8 +337,24 @@ In a browser, an animation that starts from a click or a key can skip its first 
 The cause is a fault in Rune, [issue 12021](https://github.com/anomalyco/rune/issues/12021), and it lasts until Rune fixes that issue.
 Native apps are not affected.
 
-For a web app, build Rune without its default `embedded-mono` feature (`default-features = false`).
-With that feature on, fixed-width text uses Rune's built-in IBM Plex Mono instead of the browser's Menlo.
+For a web app, use this dependency block in `Cargo.toml`.
+It leaves Rune's default fonts off, including `embedded-mono`, so fixed-width text uses the browser's Menlo instead of Rune's built-in IBM Plex Mono.
+
+```toml
+[dependencies]
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.2.0" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
+    "a11y-tree", "aat", "accessibility", "animated", "animated-icons",
+    "app-drag", "autohint", "bmp", "cpu-boot", "css-grid",
+    "devtools", "full-runtime", "gif", "headless", "icc",
+    "ico", "icons", "jpeg", "json", "jspi",
+    "layer-effects", "media", "memory-inspect", "partial-damage", "png",
+    "retained-paint", "spellcheck", "svg", "svg-raster", "svg-text",
+    "terminal-grid", "text-edit", "text-full", "text-selection", "tt-hinting",
+    "uber-shaders", "virtual-list", "web-browser", "web-video", "webp",
+    "wgsl-compiler",
+] }
+```
 
 Serve `highlights.wasm` beside `app.js`.
 Copy `crates/rune-highlights/vendor/highlights.wasm` from Rune's repository into that folder.

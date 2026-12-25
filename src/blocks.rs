@@ -10,7 +10,7 @@ use crate::{Breadcrumbs, Button, Dialog, DialogSize, Input, Tabs, Theme, Ui, ico
 
 /// The top of a page: where it is, what it is, and its tabs.
 ///
-/// No state of its own: keep breadcrumbs and the open tab in your app state between frames.
+/// Your app keeps the breadcrumbs and open tab between frames.
 ///
 /// ```
 /// # use kumo_rune::{Breadcrumbs, PageHeader, Theme};
@@ -97,7 +97,7 @@ fn heading(words: String, k: &Theme) -> El {
 
 /// A page that lists resources, with help beside the list in wide windows.
 ///
-/// No state of its own: keep the page content and selection in your app state between frames.
+/// Your app keeps the page content and selection between frames.
 ///
 /// ```
 /// # use kumo_rune::{ResourceListPage, Text, Theme};
@@ -213,7 +213,7 @@ impl DeleteState {
 
 /// A dialog that asks for the name of a resource before it deletes it.
 ///
-/// Keep a `DeleteState` and your own deleting flag in your app state between frames.
+/// Your app keeps a `DeleteState` and its own deleting flag between frames.
 ///
 /// ```
 /// # use kumo_rune::{DeleteResource, DeleteState, Theme, Ui};

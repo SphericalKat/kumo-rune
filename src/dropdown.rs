@@ -203,7 +203,7 @@ type Close = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
 
 /// A menu of commands under a trigger.
 ///
-/// Keep whether the menu is open and any result in your app state between frames.
+/// Your app keeps whether the menu is open and any result between frames.
 ///
 /// ```
 /// # use kumo_rune::{Button, Dropdown, DropdownItem, Theme, Ui};

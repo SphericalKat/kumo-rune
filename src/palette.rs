@@ -21,6 +21,14 @@ use crate::{Theme, icons};
 pub type HighlightRange = (usize, usize);
 
 /// Text with the matching parts of a search drawn on a warning background.
+///
+/// Your app keeps the search text and its matching ranges between frames.
+/// ///
+/// /// ```
+/// /// # use kumo_rune::{HighlightedText, Theme};
+/// /// let k = Theme::light();
+/// /// let _ = HighlightedText::new("api gateway").highlights([(0, 2)]).build(k);
+/// /// ```
 pub struct HighlightedText {
     text: String,
     highlights: Vec<HighlightRange>,

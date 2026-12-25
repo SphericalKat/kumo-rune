@@ -13,7 +13,7 @@ use crate::{Field, Theme, Ui, icons};
 const COPIED_SECS: f64 = 2.0;
 
 /// A field that hides its value until someone selects it.
-/// Keep the `TextEdit` and whether the value is revealed in your app state between frames.
+/// Your app keeps the `TextEdit` and whether the value is revealed between frames.
 ///
 /// ```
 /// # use kumo_rune::{SensitiveInput, Theme, Ui};
