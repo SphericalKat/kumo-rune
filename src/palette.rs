@@ -6,7 +6,7 @@ use rune::{
 };
 use rune_headless::Lens;
 
-use crate::base::{EASE, FAST, On, POPUP, SHADOW_XS, fade, glyph, on, ringed, say};
+use crate::base::{EASE, FAST, On, POPUP, SHADOW_XS, fade, glyph, on, ringed, say, still};
 use crate::input::bare;
 use crate::loader::Loader;
 use crate::suggest::SuggestState;
@@ -791,9 +791,9 @@ impl<'a> CommandPalettePanel<'a> {
             .radius(8.0)
             .clip_rounded(8.0)
             .fill(k.elevated)
-            .child(header)
-            .child(list)
-            .children(footer)
+            .child(still(header))
+            .child(still(list))
+            .children(footer.map(still))
     }
 }
 
@@ -814,9 +814,11 @@ fn mount_dialog(
             .fill(k.overlay)
             .opacity(0.8)
             .a11y_hidden()
+            .animated_changes()
             .transition(Transition::opacity())
             .transition_motion(curve, curve);
         let mut panel = content
+            .animated_changes()
             .key(format!("{key}-dialog"))
             .role("dialog")
             .label("Command palette")
@@ -880,7 +882,7 @@ impl CommandPaletteDialog {
                 .radius(8.0)
                 .clip_rounded(8.0)
                 .fill(k.base)
-                .child(self.content.unwrap_or_else(col));
+                .child(still(self.content.unwrap_or_else(col)));
             ringed(card, 1.0, k.line, SHADOW_XS)
         });
         mount_dialog(self.key, popup, self.close, self.focus_return, k, layer);

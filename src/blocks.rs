@@ -271,7 +271,7 @@ impl<'a> DeleteResource<'a> {
 
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         if !self.state.open {
-            self.ui.closing_shield(&self.key, layer);
+            Dialog::new(self.key, "", false).ui(self.ui).build(k, layer);
             return;
         }
         let copy_key = format!("{}-name", self.key);
