@@ -1219,10 +1219,12 @@ fn shared_borders(geo: &MapGeoJson) -> Vec<Border> {
 /// Lays the colour of the lower region under each border of two regions. Without it the page shines through the
 /// soft edges of both, as a hairline that a browser does not show.
 fn close_borders(mut shape: Shape, borders: &[Border], view: &GeoView, fills: &[Color]) -> Shape {
-    let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Round);
     for border in borders {
         let color = under_color(fills[border.lower], fills[border.upper].a);
-        shape = shape.stroke_styled(view.ring(&border.points), false, 1.0, style.clone(), color);
+        // Rune cuts a longer stroke into triangles in every frame, but not a single segment.
+        for ends in view.ring(&border.points).windows(2) {
+            shape = shape.segment(ends[0], ends[1], 1.0, LineCap::Butt, color);
+        }
     }
     shape
 }
