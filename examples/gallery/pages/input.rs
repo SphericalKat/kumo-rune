@@ -73,7 +73,7 @@ fn label(
             .build(k);
         l = l.trailing(Tooltip::new(ui, key, tip).build(button, k, layer));
     }
-    l.build(k)
+    l.build(k).unselectable()
 }
 
 fn field(label: Option<El>, control: El, under: Option<El>) -> El {

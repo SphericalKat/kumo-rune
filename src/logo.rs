@@ -2,6 +2,7 @@ use rune::{Color as Ink, Cursor, Curve, El, Shadow, Shape, Span, rich, row};
 
 use crate::Theme;
 use crate::base::{EASE, FAST, SHADOW_SM};
+use crate::display::fading_outline;
 use crate::type_::{SM, weight};
 
 const ORANGE: u32 = 0xff5e1f;
@@ -84,8 +85,14 @@ impl CloudflareLogo {
                 shape = shape.fill_svg(path, text);
             }
         }
-        let height = self.width * h / w;
-        rune::el().size(self.width, height).role("img").label("Cloudflare logo").shape(shape.view_box(w, h))
+        let scale = self.width / w;
+        let height = h * scale;
+        // Rune rounds a drawing's box to screen pixels and stretches the drawing into it, which blurs its edges.
+        // A box of whole points keeps its size.
+        let (wide, high) = (self.width.ceil(), height.ceil());
+        let shape = shape.view_box(wide / scale, high / scale);
+        let drawing = rune::el().absolute(0.0, 0.0).size(wide, high).shape(shape);
+        rune::el().size(self.width, height).role("img").label("Cloudflare logo").child(drawing)
     }
 }
 
@@ -146,7 +153,7 @@ impl PoweredByCloudflare {
         let words = rich("Powered by Cloudflare", vec![Span::new(11, 21).weight(600.0)]).font(style).color(fg).nowrap();
         let logo =
             CloudflareLogo::new(16.0 * 49.0 / 22.0).variant(CloudflareLogoVariant::Glyph).color(self.color).build(k);
-        let curve = Curve::tween(FAST, EASE);
+        let curve = Curve::tween_proportional(FAST, EASE);
         let hover_shadow = row()
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(8.0)
@@ -155,9 +162,8 @@ impl PoweredByCloudflare {
             .box_shadow(SHADOW_SM[1])
             .group_opacity(0.0, 1.0)
             .group_motion(curve, curve)
-            .inert()
             .a11y_hidden();
-        row()
+        let link = row()
             .w_fit()
             .items_center()
             .gap(8.0)
@@ -170,10 +176,15 @@ impl PoweredByCloudflare {
             .box_shadow(Shadow { spread: 1.0, color: ring, inset: true, ..Shadow::default() })
             .hover_group_pointer()
             .cursor(Cursor::Pointer)
+            .role("link")
+            .label("Powered by Cloudflare")
+            .focusable(true)
+            .press_on_return()
             .href(self.href)
             .child(logo)
             .child(words)
-            .child(hover_shadow)
+            .child(hover_shadow);
+        fading_outline(link, 8.0, fg, k)
     }
 }
 

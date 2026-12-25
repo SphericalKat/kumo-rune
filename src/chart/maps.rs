@@ -545,6 +545,9 @@ pub(crate) struct Bubbles {
     until: Until,
 }
 
+/// A bubble that goes, and its opacity.
+type Leaving = (BubblePoint, f32);
+
 impl Bubbles {
     /// Changes the map to `points` and returns the share and rank of every bubble at `now`, then the bubbles that are leaving.
     fn set(
@@ -553,7 +556,7 @@ impl Bubbles {
         size: [f32; 2],
         started: Option<f64>,
         now: f64,
-    ) -> (Vec<(f32, usize)>, Vec<(BubblePoint, f32)>) {
+    ) -> (Vec<(f32, usize)>, Vec<Leaving>) {
         let mut state = self.state.borrow_mut();
         let settling = started.is_some_and(|started| now - started < SETTLE_SECONDS);
         if state.started != started || (state.size != size && settling) {

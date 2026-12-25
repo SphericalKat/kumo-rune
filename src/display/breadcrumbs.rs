@@ -151,7 +151,7 @@ impl<'a> Breadcrumbs<'a> {
         if let Some(Copy { ui, key, text }) = self.copy {
             let (icon, ink) =
                 if ui.is_copied(&key) { (&icons::CHECK_BOLD, k.text_success) } else { (&icons::COPY, k.text_default) };
-            let motion = Curve::tween(FAST, EASE);
+            let motion = Curve::tween_proportional(FAST, EASE);
             let face = row()
                 .key(format!("{key}-face"))
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

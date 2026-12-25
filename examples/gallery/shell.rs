@@ -10,6 +10,7 @@ use rune::{
 use crate::State;
 use crate::cells;
 use crate::pages::{self, Demos};
+use crate::search;
 
 /// The width where the sidebar becomes the phone drawer.
 pub const LG: f32 = 1024.0;
@@ -25,7 +26,7 @@ pub const GROUPS: usize = 3;
 const EASE: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
 const EASE_OUT: Easing = Easing::cubic(0.0, 0.0, 0.2, 1.0);
 /// CSS `transition-colors` in Kumo.
-const COLORS: Anim = Curve::tween_proportional(0.1, EASE);
+pub const COLORS: Anim = Curve::tween_proportional(0.1, EASE);
 const SLIDE: f32 = 0.3;
 /// A link's height and margin. A browser cuts both to 64ths of a pixel.
 const LINK: f32 = 34.5625;
@@ -55,7 +56,7 @@ pub fn site_spacing(mut e: El) -> El {
 }
 
 /// A text of the page frame.
-fn say(words: &str, style: TextStyle, color: Color) -> El {
+pub fn say(words: &str, style: TextStyle, color: Color) -> El {
     kumo_rune::say(words, site_style(style), color)
 }
 
@@ -314,6 +315,7 @@ fn nav_body(s: &State, k: &Theme) -> El {
     let active = s.page.as_deref();
     let mut content = col()
         .w_full()
+        .child(search::button(k))
         .child(col().w_full().gap(1.0).child(nav_link("home", "Home", false, active.is_none(), k)))
         .child(el().w_full().h(1.0).my(16.0).fill(k.hairline));
     let all = groups();
@@ -621,7 +623,8 @@ fn home_scroll(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     };
     let grid = el()
         .w_full()
-        .grid_columns(&vec![GridTrack::fr(1.0); columns])
+        // Equal columns, also when a cell cannot get that narrow.
+        .grid_columns(&vec![GridTrack::minmax(GridTrack::fixed(0.0), GridTrack::fr(1.0)); columns])
         .gap(1.0)
         .fill(k.hairline)
         .children(home_cells(s, k, layer));

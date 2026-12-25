@@ -153,7 +153,7 @@ impl Slider {
             None => root.w_full(),
         };
         if !self.label.is_empty() {
-            root = root.child(say(self.label.clone(), weight(font, 500.0), k.text_default));
+            root = root.child(say(self.label.clone(), weight(font, 500.0), k.text_default).unselectable());
         }
 
         let mut keys = None;

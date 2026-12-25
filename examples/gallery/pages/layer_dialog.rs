@@ -319,17 +319,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .font(type_::BASE)
         .color(k.text_subtle)
-        .wrap()
-        .offset(0.0, 0.4075);
-        let label_before = "Type ";
-        let label_text = format!("Type {name} to confirm");
-        let label = rich(
-            label_text,
-            vec![Span::new(label_before.len(), label_before.len() + name.len()).weight(500.0).color(k.text_default)],
-        )
-        .font(type_::BASE)
-        .color(k.text_default)
-        .offset(0.0, 0.4075);
+        .wrap();
+        let label = rune::text(format!("Type {name} to confirm")).font(rune::TextStyle { weight: 500.0, ..type_::BASE }).color(k.text_default);
         let input_el = Input::new(&p.confirmation)
             .placeholder(name)
             .label(format!("Type {name} to confirm"))
