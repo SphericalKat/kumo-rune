@@ -1806,9 +1806,6 @@ fn finder_row<S: 'static>(
     let folder = parent_path(path);
     let name = base_name(path);
     let mut visual = row().min_w(0.0).grow(1.0).shrink().items_center().gap(10.0).pl(16.0).pr(4.0).py(10.0);
-    if !last {
-        visual = visual.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
-    }
     visual = visual
         .cursor(Cursor::Pointer)
         .hover_fill(k.tint)
@@ -1871,9 +1868,14 @@ fn finder_row<S: 'static>(
         .gap(4.0)
         .pr(8.0)
         .hover_group()
-        .hover_fill(k.tint)
+        .hover_fill(k.tint);
+    let mut anchor = row().grow(1.0).min_w(0.0).shrink().items_center();
+    if !last {
+        anchor = anchor.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
+    }
+    item = item
         .child(el().absolute(0.0, 0.0).w_full().h_full().fill(Color::TRANSPARENT).group_fill(k.tint).inert())
-        .child(row_button);
+        .child(anchor.child(row_button));
     if reveal && let Some(reveal) = on_reveal {
         let reveal = Rc::clone(reveal);
         let target = path.to_owned();

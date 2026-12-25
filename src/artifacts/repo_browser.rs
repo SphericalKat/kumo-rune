@@ -932,11 +932,12 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
             .min_w(0.0)
             .grow(1.0)
             .shrink()
+            .mr(16.0)
             .items_center()
             .gap(2.0);
         if let Some(current) = current {
             crumbs = crumbs
-                .child(crumb_link(location.repo.clone(), String::new(), labels, Rc::clone(&self.access), k))
+                .child(crumb_link(location.repo.clone(), String::new(), 0.25, labels, Rc::clone(&self.access), k))
                 .child(glyph(&icons::CRUMB, 24.0, k.text_inactive));
             if depth > 2 {
                 crumbs = crumbs.child(self.parent_folders(&folders, k, layer)).child(glyph(
@@ -946,7 +947,7 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 ));
             } else {
                 for (name, path) in folders {
-                    crumbs = crumbs.child(crumb_link(name, path, labels, Rc::clone(&self.access), k)).child(glyph(
+                    crumbs = crumbs.child(crumb_link(name, path, 0.18, labels, Rc::clone(&self.access), k)).child(glyph(
                         &icons::CRUMB,
                         24.0,
                         k.text_inactive,
@@ -1032,12 +1033,13 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
     }
 }
 
-fn crumb_link<S: 'static>(label: String, path: String, labels: &Labels, access: Access<S>, k: &Theme) -> El {
+fn crumb_link<S: 'static>(label: String, path: String, max_frac: f32, labels: &Labels, access: Access<S>, k: &Theme) -> El {
     let visual = still(row())
+        .min_w(0.0)
         .cursor(Cursor::Pointer)
         .hover_group_pointer()
         .radius(2.0)
-        .child(say(label.clone(), SM, k.text_subtle).truncate().group_color(k.text_default));
+        .child(say(label.clone(), SM, k.text_subtle).truncate().min_w(0.0).group_color(k.text_default));
     let _ = labels;
     headless::Button::new(focus_ring(visual, k))
         .label(label)
@@ -1051,6 +1053,7 @@ fn crumb_link<S: 'static>(label: String, path: String, labels: &Labels, access: 
             }
         }))
         .build()
+        .max_w_frac(max_frac)
 }
 
 // =============================================================================
@@ -1970,7 +1973,15 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     k.line,
                     &[crate::base::SHADOW_XS[0]],
                 )
-                .child(icon);
+                .child(icon)
+                .child(
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .radius(6.0)
+                        .focus_ring(1.0, 0.0, pointer_focus_ring(k))
+                        .focus_ring_always()
+                        .inert()
+                        .a11y_hidden(),
+                );
                 let toggle = headless::Button::new(focus_ring(still(visual), k))
                     .label(label.clone())
                     .expanded(sidebar_open)
@@ -2026,7 +2037,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 let paths = FileSearch::of(self.data).paths;
                 let recent = self.state.recent_files.clone();
                 let key_handler =
-                    finder_input_key_handler(controls_key.clone(), move |s: &mut S| key_acc(s), paths, recent);
+                    finder_input_key_handler(self.key.clone(), move |s: &mut S| key_acc(s), paths, recent);
                 let finder_key = format!("{}-finder", self.key);
                 let morph = ArtifactsSearchMorph::new(finder_key, self.state.finder_open, &self.state.finder_query)
                     .label(labels.find_file_by_name.clone())
@@ -2450,4 +2461,14 @@ fn refresh_handler<S: 'static>(access: &Access<S>) -> TxHandler {
 fn preview_icon_of(options: &ArtifactsOptions) -> impl Fn(&str) -> Option<IconSource> + 'static {
     let previews = options.previews.clone();
     move |path| find_preview_icon(&previews, path)
+}
+
+/// Kumo's `focus:ring-kumo-focus/50` on a button border, mixed in sRGB over the toolbar surface.
+fn pointer_focus_ring(k: &Theme) -> rune::Color {
+    let top = k.focus_soft();
+    let below = if k.dark { k.base } else { k.canvas };
+    let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    let decode = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    let mix = |t: f32, b: f32| decode(encode(t) * top.a + encode(b) * (1.0 - top.a));
+    rune::Color { r: mix(top.r, below.r), g: mix(top.g, below.g), b: mix(top.b, below.b), a: 1.0 }
 }
