@@ -33,36 +33,36 @@ pub struct SidebarHeader<'a> {
 }
 
 impl<'a> SidebarHeader<'a> {
-    /// Creates a new SidebarHeader.
+    /// A header with a 4 point gap and 12 points of side padding.
     pub fn new(ctx: &'a SidebarContext) -> SidebarHeader<'a> {
         SidebarHeader { ctx, gap: 4.0, px: 12.0, children: Vec::new() }
     }
 
-    /// Sets the gap of the SidebarHeader.
+    /// The space between children in points. 4 by default.
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = gap;
         self
     }
 
-    /// Sets the pixels of the SidebarHeader.
+    /// The side padding in points. 12 by default.
     pub fn px(mut self, px: f32) -> Self {
         self.px = px;
         self
     }
 
-    /// Sets the child of the SidebarHeader.
+    /// Adds one child at the end.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
-    /// Sets the children of the SidebarHeader.
+    /// Adds each child at the end, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
-    /// Builds the SidebarHeader element for the theme.
+    /// Draws a 58 point row with a bottom hairline, centred children and clipped overflow.
     pub fn build(self, k: &Theme) -> El {
         row()
             .key(self.ctx.keyed("header"))
@@ -113,7 +113,7 @@ impl Default for ContentScroll {
 }
 
 impl<'a> SidebarContent<'a> {
-    /// Creates a new SidebarContent.
+    /// A content area that shares the default scroll offset until you call `view`.
     pub fn new(ctx: &'a SidebarContext) -> SidebarContent<'a> {
         SidebarContent { ctx, view: String::new(), children: Vec::new() }
     }
@@ -124,19 +124,19 @@ impl<'a> SidebarContent<'a> {
         self
     }
 
-    /// Sets the child of the SidebarContent.
+    /// Adds one child at the end.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
-    /// Sets the children of the SidebarContent.
+    /// Adds each child at the end, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
-    /// Builds the SidebarContent element for the theme.
+    /// Draws the scrolling viewport with 14 points of side padding when expanded and 11 when collapsed, 12 points above and below, and a fade at each edge where more content is hidden. A named view keeps its own scroll offset.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let view = self.view;
@@ -298,30 +298,30 @@ pub struct SidebarFooter<'a> {
 }
 
 impl<'a> SidebarFooter<'a> {
-    /// Creates a new SidebarFooter.
+    /// A footer with no children. Its padding follows the collapsed state until you call `padding_x`.
     pub fn new(ctx: &'a SidebarContext) -> SidebarFooter<'a> {
         SidebarFooter { ctx, padding_x: None, children: Vec::new() }
     }
 
-    /// Fixes the side padding in both open and collapsed states.
+    /// Fixes the side padding in points in both open and collapsed states.
     pub fn padding_x(mut self, padding: f32) -> Self {
         self.padding_x = Some(padding);
         self
     }
 
-    /// Sets the child of the SidebarFooter.
+    /// Adds one child at the end.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
-    /// Sets the children of the SidebarFooter.
+    /// Adds each child at the end, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
-    /// Builds the SidebarFooter element for the theme.
+    /// Draws a 48 point row with a top hairline and the sidebar's width. Its side padding is 11 points collapsed and 16 expanded, unless `padding_x` fixes it. With the inset variant it also gets a right border when collapsed.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let collapsed = ctx.is_collapsed();
@@ -373,18 +373,18 @@ pub struct SidebarLoading<'a> {
 }
 
 impl<'a> SidebarLoading<'a> {
-    /// Creates a new SidebarLoading.
+    /// A loading placeholder with the label "Loading".
     pub fn new(ctx: &'a SidebarContext) -> SidebarLoading<'a> {
         SidebarLoading { ctx, label: "Loading".into() }
     }
 
-    /// Sets the label of the SidebarLoading.
+    /// The accessible status label announced to assistive technology. "Loading" by default.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
     }
 
-    /// Builds the SidebarLoading element for the theme.
+    /// Draws two groups of shimmering placeholder rows. Each group has a heading bar and each row has an icon square and a label bar; collapsed sidebars show only the icon squares.
     pub fn build(self, k: &Theme) -> El {
         let collapsed = self.ctx.is_collapsed();
         let groups: [[f32; 3]; 2] = [[112.0, 160.0, 96.0], [96.0, 144.0, 128.0]];
@@ -428,12 +428,11 @@ pub struct SidebarTrigger<'a> {
 }
 
 impl<'a> SidebarTrigger<'a> {
-    /// Creates a new SidebarTrigger.
     pub fn new(ctx: &'a SidebarContext) -> SidebarTrigger<'a> {
         SidebarTrigger { ctx }
     }
 
-    /// Builds the SidebarTrigger element for the theme.
+    /// Draws a 34 point button that toggles the sidebar. Its label reads "Collapse sidebar" or "Expand sidebar" from the open state, and the panel line follows the desktop open state even while a mobile sheet shows.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let open = ctx.is_open();
@@ -479,12 +478,11 @@ pub struct SidebarClose<'a> {
 }
 
 impl<'a> SidebarClose<'a> {
-    /// Creates a new SidebarClose.
     pub fn new(ctx: &'a SidebarContext) -> SidebarClose<'a> {
         SidebarClose { ctx }
     }
 
-    /// Builds the SidebarClose element for the theme.
+    /// Draws a small ghost X button that closes the mobile sheet. On desktop the sidebar stays as it is, but the button still calls `on_open_change(false)`.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         Button::icon_only(&icons::X, "Close navigation")
@@ -506,12 +504,11 @@ pub struct SidebarRail<'a> {
 }
 
 impl<'a> SidebarRail<'a> {
-    /// Creates a new SidebarRail.
     pub fn new(ctx: &'a SidebarContext) -> SidebarRail<'a> {
         SidebarRail { ctx }
     }
 
-    /// Builds the SidebarRail element for the theme.
+    /// Draws a 16 point invisible strip centred on the sidebar's edge that toggles the sidebar when pressed. A 2 point brand-tinted line shows on hover. The strip is hidden below 640 points.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let line = el().absolute(8.0, 0.0).w(2.0).h_full().fill(Color::TRANSPARENT).group_fill(k.brand.alpha(0.2));
@@ -544,12 +541,11 @@ pub struct SidebarResizeHandle<'a> {
 }
 
 impl<'a> SidebarResizeHandle<'a> {
-    /// Creates a new SidebarResizeHandle.
     pub fn new(ctx: &'a SidebarContext) -> SidebarResizeHandle<'a> {
         SidebarResizeHandle { ctx }
     }
 
-    /// Builds the SidebarResizeHandle element for the theme.
+    /// Draws a 12 point drag strip on the sidebar's edge, hidden when `resizable` is false or the window is below 640 points. Dragging past `min_width` opens the sidebar; dragging inward below `min_width` collapses it. Arrow keys change the width by 10 points, Home collapses and End opens at `max_width`.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         if !ctx.config.resizable {
@@ -735,12 +731,11 @@ pub struct SidebarSeparator<'a> {
 }
 
 impl<'a> SidebarSeparator<'a> {
-    /// Creates a new SidebarSeparator.
     pub fn new(ctx: &'a SidebarContext) -> SidebarSeparator<'a> {
         SidebarSeparator { ctx }
     }
 
-    /// Builds the SidebarSeparator element for the theme.
+    /// Draws a full-width hairline with 8 points of side padding and 12 points above and below.
     pub fn build(self, k: &Theme) -> El {
         col().key(self.ctx.keyed("separator")).w_full().my(12.0).px(8.0).child(el().w_full().h(1.0).fill(k.line))
     }
