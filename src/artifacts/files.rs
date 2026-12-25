@@ -10,6 +10,7 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
+use super::actions::StateLens;
 use super::code::{MAX_LINES, artifacts_code};
 use super::file_tree::FileSearch;
 use super::labels::Labels;
@@ -1567,10 +1568,14 @@ fn copy_path_button<S: 'static>(ctx: &Ctx<'_, S>, path: &str, k: &Theme, layer: 
     let label = if copied { ctx.labels.copied.clone() } else { ctx.labels.copy_path.clone() };
     let icon: IconSource = if copied { (&icons::CHECK).into() } else { (&icons::COPY).into() };
     let ui_lens = Rc::clone(&ctx.ui.lens);
+    let state_for_copy: StateLens = super::actions::state_lens({
+        let access = Rc::clone(&ctx.access);
+        move |s| access(s)
+    });
     let text = path.to_owned();
     let copy_key = key.clone();
-    let press = TxHandler::from_erased(move |mut s, tx| {
-        copy_text(ui_lens(s.reborrow()), &copy_key, &text, tx);
+    let press = TxHandler::from_erased(move |_s, tx| {
+        copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &copy_key, &text, tx);
     });
     let button =
         Button::icon_only(icon, label.clone()).variant(ButtonVariant::Ghost).size(Size::Sm).on_press(press).build(k);
@@ -1820,13 +1825,17 @@ fn file_actions<S: 'static>(
         }
         if let Some(key) = &copy_key {
             let ui_lens = Rc::clone(&ctx.ui.lens);
+            let state_for_copy: StateLens = super::actions::state_lens({
+                let access = Rc::clone(&ctx.access);
+                move |s| access(s)
+            });
             let key = key.clone();
             let path = file.path.clone();
             items.push((
                 (&icons::COPY).into(),
                 labels.copy_path.clone(),
-                TxHandler::from_erased(move |mut s, tx| {
-                    copy_text(ui_lens(s.reborrow()), &key, &path, tx);
+                TxHandler::from_erased(move |_s, tx| {
+                    copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &path, tx);
                 }),
             ));
         }

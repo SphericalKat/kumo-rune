@@ -401,12 +401,26 @@ impl ArtifactsFileLabel {
     }
 }
 
-/// Copies `text` and keeps the copied state for 1.6 seconds under `key`.
-pub fn copy_text(ui: &mut Ui, key: &str, text: &str, tx: &mut Tx) {
-    tx.copy(text);
-    let due = tx.clock() + COPY_FEEDBACK_SECS;
-    ui.copied = Some((key.to_owned(), due));
-    tx.wake_at(due);
+/// Copies `text` and keeps the copied state for 1.6 seconds under `key` once the clipboard took it.
+/// A refused copy opens the manual-copy dialog with `text` instead.
+pub fn copy_text(ui_lens: rune_headless::Lens<Ui>, state_lens: StateLens, key: &str, text: &str, tx: &mut Tx) {
+    let key = key.to_owned();
+    let hand = text.to_owned();
+    let hole = Rc::clone(&ui_lens);
+    Ui::copy_then(text, tx, move |mut s, tx, worked| {
+        if worked {
+            let ui = hole(s.reborrow());
+            let due = tx.clock() + COPY_FEEDBACK_SECS;
+            ui.copied = Some((key.clone(), due));
+            tx.wake_at(due);
+        } else {
+            clear_copied(hole(s.reborrow()), &key);
+            let state = state_lens(s.reborrow());
+            state.copy_failed =
+                Some(super::state::CopyFailure { text: hand.clone(), edit: rune::TextEdit::new(&hand) });
+            tx.wake_at(tx.clock() + 0.001);
+        }
+    });
 }
 
 /// True while `key` is showing copied feedback.

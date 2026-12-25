@@ -324,6 +324,8 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         if self.repository.is_none() && has_file_sidebar {
             root = root.h_full();
         }
+        let dialog_access = Rc::clone(&self.access);
+        let dialog_key = self.key.clone();
         let content = match &self.state.location {
             Some(Location::Repo(_)) => {
                 let parts = ArtifactsRepoParts {
@@ -387,6 +389,24 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                         tx.animated();
                     })),
             );
+        }
+        if let Some(failure) = &self.state.copy_failed {
+            let close_lens = state_lens(move |s: &mut S| dialog_access(s));
+            let field = crate::Input::new(&failure.edit).read_only(true).label(labels.copy_failed.clone()).build(k);
+            let body = col().w_full().min_w(0.0).child(field);
+            crate::dialog::LayerDialog::new(
+                self.ui,
+                format!("{}-copy-failed", dialog_key),
+                labels.copy_failed.clone(),
+                body,
+                true,
+            )
+            .size(crate::dialog::LayerDialogSize::Sm)
+            .close_label(labels.close.clone())
+            .on_close(TxHandler::from_erased(move |mut s, _tx| {
+                close_lens(s.reborrow()).copy_failed = None;
+            }))
+            .build(k, layer);
         }
         for item in &mut layer[first_layer..] {
             let e = std::mem::replace(item, el());
