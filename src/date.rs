@@ -11,6 +11,7 @@ use crate::type_::{BASE, XS, tabular, weight};
 use crate::ui::lens;
 use crate::{Theme, icons};
 
+const SLIDE_SECS: f32 = 0.2;
 const CELL: f32 = 32.0;
 const CELL_W: f32 = 36.0;
 const MONTH_GAP: f32 = 16.0;
@@ -46,6 +47,7 @@ pub enum NavLayout {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Slide {
+    started: f64,
     stamp: u64,
     months: Vec<CalendarMonth>,
     dir: i8,
@@ -226,31 +228,49 @@ impl DatePickerState {
         self.focused = date;
     }
 
-    fn navigate(&mut self, delta: i32, months: usize, start: Option<CalendarMonth>, end: Option<CalendarMonth>) {
+    fn navigate(
+        &mut self,
+        delta: i32,
+        months: usize,
+        start: Option<CalendarMonth>,
+        end: Option<CalendarMonth>,
+        clock: f64,
+    ) {
         let Some(raw) = self.view.add_months(delta) else { return };
         let target = clamp_month(raw, start, end);
         if target != self.view {
-            self.turn_to(target, months);
+            self.turn_to(target, months, clock);
         }
     }
 
-    fn show(&mut self, target: CalendarMonth, months: usize, start: Option<CalendarMonth>, end: Option<CalendarMonth>) {
+    fn show(
+        &mut self,
+        target: CalendarMonth,
+        months: usize,
+        start: Option<CalendarMonth>,
+        end: Option<CalendarMonth>,
+        clock: f64,
+    ) {
         let target = clamp_month(target, start, end);
         if target == self.view {
             self.menu = None;
             self.typed.clear();
             return;
         }
-        self.turn_to(target, months);
+        self.turn_to(target, months, clock);
     }
 
-    fn turn_to(&mut self, target: CalendarMonth, months: usize) {
-        self.slide = Some(Slide {
-            stamp: self.stamp,
-            months: visible_months(self.view, months),
-            dir: if target > self.view { 1 } else { -1 },
-        });
-        self.stamp += 1;
+    fn turn_to(&mut self, target: CalendarMonth, months: usize, clock: f64) {
+        // A slide that still runs goes on and shows the new month in the pane that moves in, as in Kumo.
+        if !self.slide.as_ref().is_some_and(|slide| clock < slide.started + f64::from(SLIDE_SECS)) {
+            self.slide = Some(Slide {
+                started: clock,
+                stamp: self.stamp,
+                months: visible_months(self.view, months),
+                dir: if target > self.view { 1 } else { -1 },
+            });
+            self.stamp += 1;
+        }
         self.view = target;
         self.menu = None;
         let shown = visible_months(self.view, months);
@@ -427,9 +447,9 @@ impl Ctx {
         format!("{}-day-{:04}-{:02}-{:02}", self.key, date.year(), date.month(), date.day())
     }
 
-    fn key_next(&self, s: StateAccess<'_>, delta: i32) {
+    fn key_next(&self, s: StateAccess<'_>, delta: i32, clock: f64) {
         let st = (self.lens)(s);
-        st.navigate(delta, self.months, self.start_month, self.end_month);
+        st.navigate(delta, self.months, self.start_month, self.end_month, clock);
     }
 
     fn can_prev(&self, view: CalendarMonth) -> bool {
@@ -731,7 +751,7 @@ impl DatePicker {
         let week_cols = if self.week_numbers { 8.0 } else { 7.0 };
         let pane_w = week_cols * CELL_W;
         let months_w = visible.len() as f32 * pane_w + (visible.len().saturating_sub(1)) as f32 * MONTH_GAP;
-        let curve = Curve::tween(0.2, SLIDE_EASE);
+        let curve = Curve::tween(SLIDE_SECS, SLIDE_EASE);
 
         let mut months = if stacked { col().gap(MONTH_GAP) } else { row().gap(MONTH_GAP) };
         months = months.key(format!("{}-months", ctx.key));
@@ -1046,7 +1066,7 @@ fn menu_item(ctx: &Ctx, back: String, label: String, target: CalendarMonth, k: &
             .press_on_return()
             .on_press(TxHandler::from_erased(move |mut s, tx| {
                 let st = (ctx2.lens)(s.reborrow());
-                st.show(target, months, start, end);
+                st.show(target, months, start, end, tx.clock());
                 tx.focus(root.clone(), true);
             }));
     } else {
@@ -1079,7 +1099,7 @@ fn options_for(
     all
 }
 
-fn choose_typed(ctx: &Ctx, mut s: StateAccess<'_>, kind: u8, text: &str) {
+fn choose_typed(ctx: &Ctx, mut s: StateAccess<'_>, kind: u8, text: &str, clock: f64) {
     let st = (ctx.lens)(s.reborrow());
     let view = st.view;
     let all = options_for(kind, view, ctx.start_month, ctx.end_month);
@@ -1097,12 +1117,12 @@ fn choose_typed(ctx: &Ctx, mut s: StateAccess<'_>, kind: u8, text: &str) {
     if kind == 1 {
         st.typed = prefix;
         if matches.len() == 1 || st.typed.len() >= 4 {
-            st.show(first, ctx.months, ctx.start_month, ctx.end_month);
+            st.show(first, ctx.months, ctx.start_month, ctx.end_month, clock);
             st.typed.clear();
         }
     } else {
         st.typed.clear();
-        st.show(first, ctx.months, ctx.start_month, ctx.end_month);
+        st.show(first, ctx.months, ctx.start_month, ctx.end_month, clock);
     }
 }
 
@@ -1131,7 +1151,7 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
         }))
         .on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| match &ev.key {
             Key::Text(text) => {
-                choose_typed(&ctx3, s.reborrow(), kind, text);
+                choose_typed(&ctx3, s.reborrow(), kind, text, tx.clock());
                 tx.focus(format!("{}-{}", ctx3.key, root_key(pane, kind)), true);
                 true
             }
@@ -1161,8 +1181,8 @@ fn nav_button(ctx: &Ctx, view: CalendarMonth, next: bool, k: &Theme) -> El {
     if enabled {
         let ctx2 = ctx.clone();
         b = focus_ring(b, k).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_fill(k.tint).on_press(
-            TxHandler::from_erased(move |mut s, _| {
-                ctx2.key_next(s.reborrow(), delta);
+            TxHandler::from_erased(move |mut s, tx| {
+                ctx2.key_next(s.reborrow(), delta, tx.clock());
             }),
         );
     } else {
@@ -1197,17 +1217,15 @@ fn day_cell(
     let today = ctx.today == Some(date);
     let filled = selected && !middle;
     let bold = today && !selected && !outside;
-    let ink = if off {
-        k.text_inactive
-    } else if middle {
-        k.text_default
-    } else if outside {
+    // The colour of the number outside a selection. Inside a range it is the default colour, except for a disabled day.
+    let ink = if off || outside {
         k.text_inactive
     } else if today {
         k.text_link
     } else {
         k.text_default
     };
+    let quiet = middle && !off && ink != k.text_default;
     let font = weight(tabular(BASE), if bold { 600.0 } else { 400.0 });
     let btn_corners = if start && !end && col != 6 {
         [6.0, 0.0, 0.0, 6.0]
@@ -1221,25 +1239,24 @@ fn day_cell(
     let shown = |look: El, on: bool| {
         look.inert().a11y_hidden().animated_changes().opacity(if on { 1.0 } else { 0.0 }).opacity_motion(fade)
     };
+    let number = date.day().to_string();
+    let over = |ink: Color, on: bool| {
+        let pinned = row().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center();
+        shown(pinned.child(say(number.clone(), font, ink)), on)
+    };
     let mut button = still(row())
         .size(CELL, CELL)
         .center()
         .corners(btn_corners)
         .fill(Color::TRANSPARENT)
         .hover_motion(fade, fade)
+        .child(shown(say(number.clone(), font, ink), !quiet))
+        .children((!off && ink != k.text_default).then(|| over(k.text_default, quiet)))
         .child(shown(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(btn_corners).fill(k.contrast),
             filled,
         ))
-        .child(shown(say(date.day().to_string(), font, ink), !filled))
-        .child(shown(
-            row().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(say(
-                date.day().to_string(),
-                font,
-                k.text_inverse,
-            )),
-            filled,
-        ));
+        .child(over(k.text_inverse, filled));
     // The look of a selected day covers this, so the fill under it stays that of a plain day.
     let hover = if off {
         None
