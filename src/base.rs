@@ -50,20 +50,25 @@ pub(crate) fn still(e: El) -> El {
     e.instant_changes().hover_motion_within(Anim::INSTANT, Anim::INSTANT)
 }
 
-pub(crate) fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
+/// Text placed on the same baseline as a browser.
+pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     let words: String = words.into();
     text(words).font(style).color(color).offset(0.0, browser_shift(style))
 }
 
 /// How far a browser draws a line of text below where Rune does.
 ///
-/// A browser rounds the font's ascent and descent to whole points, and rounds the space above the line down.
+/// Both round the font's ascent and descent, and round the space above the line down. A browser rounds to whole points,
+/// Rune to the pixels of the screen, so the two agree on a 1x screen and can differ by half a point on a 2x screen.
 pub(crate) fn browser_shift(style: TextStyle) -> f32 {
     // The ascent and descent of Inter and of Menlo, for a font size of 1.
     let (up, down) = if style.family == rune::Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
-    let (up, down, line) = (up * style.size, down * style.size, style.line_px());
-    let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
-    browser - ((line - up - down) / 2.0 + up)
+    let baseline = |scale: f32| {
+        let (up, down) = ((up * style.size * scale).round(), (down * style.size * scale).round());
+        (up + ((style.line_px() * scale - up - down) / 2.0).floor()) / scale
+    };
+    // Rune rounds the shifted baseline again. Three quarters of the way reaches the right pixel on both screens.
+    (baseline(1.0) - baseline(2.0)) * 0.75
 }
 
 pub(crate) fn glyph(i: impl Into<IconSource>, size: f32, color: Color) -> El {
@@ -84,6 +89,23 @@ pub(crate) fn oklab_gradient(e: El, top: Color, bottom: Color) -> El {
         (t, Color::from_oklab(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)))
     });
     e.linear_gradient(PI, stops)
+}
+
+/// Stops interpolated in OKLab between each pair of `(position, colour)` stops.
+pub(crate) fn oklab_stops(stops: &[(f32, Color)]) -> Vec<(f32, Color)> {
+    let mut out = Vec::new();
+    for pair in stops.windows(2) {
+        let ((t0, c0), (t1, c1)) = (pair[0], pair[1]);
+        let (a, b) = (c0.to_oklab(), c1.to_oklab());
+        for i in 0..8 {
+            let f = i as f32 / 8.0;
+            out.push((t0 + (t1 - t0) * f, Color::from_oklab(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * f))));
+        }
+    }
+    if let Some(&(t, c)) = stops.last() {
+        out.push((t, c));
+    }
+    out
 }
 
 /// CSS `color-mix(in oklch, color, white|black <amount>)`: the hue stays, lightness and chroma move.

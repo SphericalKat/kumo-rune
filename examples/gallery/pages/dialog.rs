@@ -1,5 +1,6 @@
 use kumo_rune::{
-    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Select, SelectState, SuggestState, Theme, icons, type_,
+    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Placement, Select, SelectState, SuggestState, Theme,
+    icons, type_,
 };
 use rune::{El, Span, TextStyle, TxHandler, col, el, rich, row};
 
@@ -380,7 +381,8 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
     }
     {
         let close = close_handler(9);
-        let dropdown = Dropdown::new("dialog-dropdown", "Actions", p.menu_open)
+        let dropdown = Dropdown::new(&s.ui, "dialog-dropdown", "Actions", p.menu_open)
+            .placement(Placement::BottomStart)
             .item(DropdownItem::new("Edit"))
             .item(DropdownItem::new("Duplicate"))
             .separator()

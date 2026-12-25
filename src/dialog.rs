@@ -585,7 +585,7 @@ impl<'a> LayerDialog<'a> {
         }
         let hover = fade(k.fill, 0.5);
         dismiss = if desktop { dismiss.ghost().with(move |e| e.hover_fill(hover)) } else { dismiss };
-        let action_el = self.action.take().map(|a| build_action(a, &self.key, k, layer));
+        let action_el = self.action.take().map(|a| build_action(a, self.ui, &self.key, k, layer));
         let mut card_actions = None;
         if let Some(primary_action) = action_el {
             let actions =
@@ -712,7 +712,7 @@ impl<'a> LayerDialog<'a> {
     }
 }
 
-fn build_action(a: LayerDialogAction, key: &str, k: &Theme, layer: &mut Vec<El>) -> El {
+fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut Vec<El>) -> El {
     let variant = a.variant;
     let mut button = Button::new(a.label).variant(variant).loading(a.loading).disabled(a.disabled);
     if let Some(press) = a.press {
@@ -723,7 +723,7 @@ fn build_action(a: LayerDialogAction, key: &str, k: &Theme, layer: &mut Vec<El>)
     }
     let menu_disabled = a.disabled && a.menu.iter().all(DropdownItem::is_disabled);
     let caret = Button::icon_only(&icons::CARET_DOWN, a.menu_label.clone()).variant(variant).disabled(menu_disabled);
-    let mut menu = Dropdown::new(format!("{key}-menu"), a.menu_label.clone(), a.menu_open);
+    let mut menu = Dropdown::new(ui, format!("{key}-menu"), a.menu_label.clone(), a.menu_open);
     if let Some(toggle) = a.menu_toggle {
         menu = menu.on_open_handler(toggle);
     }

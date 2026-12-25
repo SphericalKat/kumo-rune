@@ -42,7 +42,7 @@ fn page(children: Vec<El>, layer: Vec<El>) -> El {
 fn popups(s: &State, _: &mut Cx<State>) -> El {
     let k = Theme::of(false);
     let mut layer = Vec::new();
-    let menu = Dropdown::new("menu", "Menu", s.menu)
+    let menu = Dropdown::new(&s.ui, "menu", "Menu", s.menu)
         .item(DropdownItem::new("One").on_press(|s: &mut State| s.ran += 1))
         .item(DropdownItem::new("Two").disabled(true))
         .item(DropdownItem::new("Three").on_press(|s: &mut State| s.ran += 1))

@@ -9,17 +9,17 @@ use crate::ui::lens;
 use crate::{Banner, BannerVariant, Breadcrumbs, Button, Dialog, DialogSize, Input, Tabs, Theme, Ui, icons};
 
 /// The top of a page: where it is, what it is, and its tabs.
-pub struct PageHeader {
+pub struct PageHeader<'a> {
     breadcrumbs: Breadcrumbs,
     title: Option<String>,
     description: Option<String>,
-    tabs: Option<Tabs>,
+    tabs: Option<Tabs<'a>>,
     actions: Vec<El>,
     gap: f32,
 }
 
-impl PageHeader {
-    pub fn new(breadcrumbs: Breadcrumbs) -> PageHeader {
+impl<'a> PageHeader<'a> {
+    pub fn new(breadcrumbs: Breadcrumbs) -> PageHeader<'a> {
         PageHeader { breadcrumbs, title: None, description: None, tabs: None, actions: Vec::new(), gap: 8.0 }
     }
 
@@ -33,7 +33,7 @@ impl PageHeader {
         self
     }
 
-    pub fn tabs(mut self, tabs: Tabs) -> Self {
+    pub fn tabs(mut self, tabs: Tabs<'a>) -> Self {
         self.tabs = Some(tabs);
         self
     }
@@ -58,14 +58,14 @@ impl PageHeader {
 
     pub fn build(self, k: &Theme) -> El {
         let lined = |e: El| e.w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.line).border_layout();
-        let mut e = col().w_full().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k)));
+        let mut e = col().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k)));
         if self.title.is_some() || self.description.is_some() {
             let title = self.title.map(|t| heading(t, k).wrap());
             let text = self.description.map(|d| say(d, BASE, k.text_subtle).wrap().max_w(PROSE));
             e = e.child(col().w_full().gap(8.0).py(12.0).pl(12.0).children(title).children(text));
         }
         if let Some(tabs) = self.tabs {
-            let bar = lined(row()).items_center().justify_between().pt(4.0).pb(12.0).pl(12.0);
+            let bar = lined(row()).w_full().items_center().justify_between().pt(4.0).pb(12.0).pl(12.0);
             let actions = row().items_center().gap(8.0).children(self.actions);
             e = e.child(bar.child(tabs.build(k)).child(actions));
         }
@@ -74,7 +74,7 @@ impl PageHeader {
 }
 
 /// CSS `65ch` in 14-point Inter.
-const PROSE: f32 = 588.0;
+const PROSE: f32 = 573.193;
 
 fn heading(words: String, k: &Theme) -> El {
     say(words, weight(XXL, 600.0), k.text_default).role("heading").level(1)
