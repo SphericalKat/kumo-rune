@@ -1153,7 +1153,7 @@ pub(super) fn scroll_table(
     ui: Option<&Ui>,
     k: &Theme,
 ) -> El {
-    let (tracks, grid_width) = match ui.and_then(|ui| ui.measured_width(&key)) {
+    let (tracks, grid_width) = match ui.and_then(|ui| ui.artifacts.measured_width(&key)) {
         Some(available) => table_tracks(&sizes.mins, &sizes.maxs, available),
         None => {
             let track = |&width: &f32| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr(width));
@@ -1177,10 +1177,10 @@ pub(super) fn scroll_table(
         scroll = scroll.on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
             let width = rect[2];
             let ui = lens(s);
-            if ui.measured_width(&key).is_some_and(|known| (known - width).abs() < 0.01) {
+            if ui.artifacts.measured_width(&key).is_some_and(|known| (known - width).abs() < 0.01) {
                 tx.live_only();
             } else {
-                ui.set_measured_width(&key, width);
+                ui.artifacts.set_measured_width(&key, width);
             }
         }));
     }

@@ -492,7 +492,7 @@ type Render = Rc<dyn Fn(&FileTreeItem) -> Option<El>>;
 /// # struct App { tree: FileTreeState }
 /// # fn view(s: &App, k: &Theme) -> El {
 /// FileTree::new("files", &s.tree, |s: &mut App| &mut s.tree)
-///     .paths(["README.md", "src/app.ts"])
+///     .paths(vec!["README.md".to_owned(), "src/app.ts".to_owned()])
 ///     .compact_folders(true)
 ///     .sticky_folders(true)
 ///     .height(256.0)

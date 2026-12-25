@@ -537,7 +537,7 @@ impl<'a> ArtifactsDiffLines<'a> {
         self
     }
 
-    pub fn on_expand(mut self, on_expand: Option<On<(usize, ExpandDirection)>>) -> Self {
+    pub(crate) fn on_expand_handler(mut self, on_expand: Option<On<(usize, ExpandDirection)>>) -> Self {
         self.on_expand = on_expand;
         self
     }
@@ -1082,6 +1082,18 @@ fn hatch_pixels(color: Color) -> Pixels {
 }
 
 /// One file's diff in a card with its header and options menu.
+///
+/// ```
+/// # use kumo_rune::artifacts::{ArtifactsDiff, DiffMode, DiffViewState, ExpandDirection, Labels, RenderDiffInput};
+/// # use kumo_rune::Theme;
+/// # struct App { diff: DiffViewState, mode: DiffMode, open: usize }
+/// let state = DiffViewState::new();
+/// let labels = Labels::default();
+/// let _ = ArtifactsDiff::new(RenderDiffInput::default(), &labels, &state, |s: &mut App| &mut s.diff)
+///     .on_mode_change(|s: &mut App, mode: DiffMode| s.mode = mode)
+///     .on_expand(|s: &mut App, (_gap, _direction): (usize, ExpandDirection)| s.open += 1)
+///     .build(&Theme::light(), &mut Vec::new());
+/// ```
 pub struct ArtifactsDiff<'a> {
     input: RenderDiffInput,
     mode: DiffMode,
@@ -1129,7 +1141,12 @@ impl<'a> ArtifactsDiff<'a> {
         self
     }
 
-    pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
+    /// Switches split and unified view: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
+    pub fn on_mode_change<S: 'static>(self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
+        self.on_mode_change_handler(Some(crate::base::on(f)))
+    }
+
+    pub(crate) fn on_mode_change_handler(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
         self.on_mode_change = on_mode_change;
         self
     }
@@ -1157,7 +1174,12 @@ impl<'a> ArtifactsDiff<'a> {
         self
     }
 
-    pub fn on_expand(mut self, on_expand: Option<On<(usize, ExpandDirection)>>) -> Self {
+    /// Opens hidden lines: `.on_expand(|s: &mut App, (gap, direction)| s.open += 1)`.
+    pub fn on_expand<S: 'static>(self, f: impl Fn(&mut S, (usize, ExpandDirection)) + 'static) -> Self {
+        self.on_expand_handler(Some(crate::base::on(f)))
+    }
+
+    pub(crate) fn on_expand_handler(mut self, on_expand: Option<On<(usize, ExpandDirection)>>) -> Self {
         self.on_expand = on_expand;
         self
     }
@@ -1188,7 +1210,7 @@ impl<'a> ArtifactsDiff<'a> {
         } else {
             ArtifactsDiffLines::new(lines_input, labels)
                 .expansions(self.expansions)
-                .on_expand(self.on_expand.clone())
+                .on_expand_handler(self.on_expand.clone())
                 .width(self.width)
                 .stop((self.access.clone(), self.state.focus_stop.clone()))
                 .tips(tips)
@@ -1494,7 +1516,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
         self
     }
 
-    pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
+    pub(crate) fn on_mode_change_handler(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
         self.on_mode_change = on_mode_change;
         self
     }
@@ -1504,12 +1526,12 @@ impl<'a> ArtifactsDiffToolbar<'a> {
         self
     }
 
-    pub fn on_expand_all(mut self, on_expand_all: Option<On<()>>) -> Self {
+    pub(crate) fn on_expand_all_handler(mut self, on_expand_all: Option<On<()>>) -> Self {
         self.on_expand_all = on_expand_all;
         self
     }
 
-    pub fn on_collapse_all(mut self, on_collapse_all: Option<On<()>>) -> Self {
+    pub(crate) fn on_collapse_all_handler(mut self, on_collapse_all: Option<On<()>>) -> Self {
         self.on_collapse_all = on_collapse_all;
         self
     }
@@ -1723,7 +1745,7 @@ fn file_card(
         } else {
             ArtifactsDiffLines::new(input, labels)
                 .expansions(Some(&map))
-                .on_expand(handler)
+                .on_expand_handler(handler)
                 .width(width)
                 .tips(tips.clone())
                 .stop(stop.clone())
@@ -1739,6 +1761,21 @@ fn file_card(
 }
 
 /// Every changed file of a commit or compare, with totals, expansion and the layout switch.
+///
+/// ```
+/// # use kumo_rune::artifacts::{ArtifactsDiffList, DiffFile, DiffMode, DiffViewState, Labels};
+/// # use kumo_rune::Theme;
+/// # struct App { diff: DiffViewState, mode: DiffMode, open: bool, open_path: Option<String> }
+/// let files = [DiffFile::default()];
+/// let state = DiffViewState::new();
+/// let labels = Labels::default();
+/// let _ = ArtifactsDiffList::new(&files, DiffMode::Split, &labels, &state, |s: &mut App| &mut s.diff)
+///     .on_mode_change(|s: &mut App, mode: DiffMode| s.mode = mode)
+///     .on_toggle(|s: &mut App, path: String| s.open_path = Some(path))
+///     .on_expand_all(|s: &mut App| s.open = true)
+///     .on_collapse_all(|s: &mut App| s.open = false)
+///     .build(&Theme::light(), &mut Vec::new());
+/// ```
 pub struct ArtifactsDiffList<'a> {
     files: &'a [DiffFile],
     mode: DiffMode,
@@ -1814,7 +1851,12 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
-    pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
+    /// Switches split and unified view: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
+    pub fn on_mode_change<S: 'static>(self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
+        self.on_mode_change_handler(Some(crate::base::on(f)))
+    }
+
+    pub(crate) fn on_mode_change_handler(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
         self.on_mode_change = on_mode_change;
         self
     }
@@ -1839,17 +1881,32 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
-    pub fn on_toggle(mut self, on_toggle: Option<On<String>>) -> Self {
+    /// Opens or closes a file: `.on_toggle(|s: &mut App, path| s.open.insert(path))`.
+    pub fn on_toggle<S: 'static>(self, f: impl Fn(&mut S, String) + 'static) -> Self {
+        self.on_toggle_handler(Some(crate::base::on(f)))
+    }
+
+    pub(crate) fn on_toggle_handler(mut self, on_toggle: Option<On<String>>) -> Self {
         self.on_toggle = on_toggle;
         self
     }
 
-    pub fn on_expand_all(mut self, on_expand_all: Option<On<()>>) -> Self {
+    /// Expands every file: `.on_expand_all(|s: &mut App| s.open_all = true)`.
+    pub fn on_expand_all<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_expand_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))))
+    }
+
+    pub(crate) fn on_expand_all_handler(mut self, on_expand_all: Option<On<()>>) -> Self {
         self.on_expand_all = on_expand_all;
         self
     }
 
-    pub fn on_collapse_all(mut self, on_collapse_all: Option<On<()>>) -> Self {
+    /// Collapses every file: `.on_collapse_all(|s: &mut App| s.open_all = false)`.
+    pub fn on_collapse_all<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_collapse_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))))
+    }
+
+    pub(crate) fn on_collapse_all_handler(mut self, on_collapse_all: Option<On<()>>) -> Self {
         self.on_collapse_all = on_collapse_all;
         self
     }
@@ -1974,10 +2031,10 @@ impl<'a> ArtifactsDiffList<'a> {
                     .stats(self.stats)
                     .truncated(self.truncated)
                     .omitted_files(self.omitted_files)
-                    .on_mode_change(self.on_mode_change.clone())
+                    .on_mode_change_handler(self.on_mode_change.clone())
                     .any_expanded(any_expanded)
-                    .on_expand_all(self.on_expand_all.clone())
-                    .on_collapse_all(on_collapse_all.clone())
+                    .on_expand_all_handler(self.on_expand_all.clone())
+                    .on_collapse_all_handler(on_collapse_all.clone())
                     .ui(self.ui)
                     .width(self.width)
                     .build(k, layer),
@@ -2070,6 +2127,21 @@ impl<'a> ArtifactsDiffList<'a> {
 }
 
 /// The changed-files tree beside the diff list on wide screens.
+///
+/// ```
+/// # use kumo_rune::artifacts::{ArtifactsDiffBrowser, DiffFile, DiffMode, DiffViewState, Labels};
+/// # use kumo_rune::Theme;
+/// # struct App { diff: DiffViewState, mode: DiffMode, open: bool, open_path: Option<String> }
+/// let files = [DiffFile::default()];
+/// let state = DiffViewState::new();
+/// let labels = Labels::default();
+/// let _ = ArtifactsDiffBrowser::new(&files, DiffMode::Split, &labels, &state, |s: &mut App| &mut s.diff)
+///     .on_mode_change(|s: &mut App, mode: DiffMode| s.mode = mode)
+///     .on_toggle(|s: &mut App, path: String| s.open_path = Some(path))
+///     .on_expand_all(|s: &mut App| s.open = true)
+///     .on_collapse_all(|s: &mut App| s.open = false)
+///     .build(&Theme::light(), &mut Vec::new());
+/// ```
 pub struct ArtifactsDiffBrowser<'a, S: 'static> {
     list: ArtifactsDiffList<'a>,
     width: f32,
@@ -2103,8 +2175,14 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
-    pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
-        self.list = self.list.on_mode_change(on_mode_change);
+    /// Switches split and unified view: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
+    pub fn on_mode_change(mut self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
+        self.list = self.list.on_mode_change_handler(Some(crate::base::on(f)));
+        self
+    }
+
+    pub(crate) fn on_mode_change_handler(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
+        self.list = self.list.on_mode_change_handler(on_mode_change);
         self
     }
 
@@ -2128,18 +2206,36 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
-    pub fn on_toggle(mut self, on_toggle: Option<On<String>>) -> Self {
-        self.list = self.list.on_toggle(on_toggle);
+    /// Opens or closes a file: `.on_toggle(|s: &mut App, path| s.open.insert(path))`.
+    pub fn on_toggle(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
+        self.list = self.list.on_toggle_handler(Some(crate::base::on(f)));
         self
     }
 
-    pub fn on_expand_all(mut self, on_expand_all: Option<On<()>>) -> Self {
-        self.list = self.list.on_expand_all(on_expand_all);
+    pub(crate) fn on_toggle_handler(mut self, on_toggle: Option<On<String>>) -> Self {
+        self.list = self.list.on_toggle_handler(on_toggle);
         self
     }
 
-    pub fn on_collapse_all(mut self, on_collapse_all: Option<On<()>>) -> Self {
-        self.list = self.list.on_collapse_all(on_collapse_all);
+    /// Expands every file: `.on_expand_all(|s: &mut App| s.open_all = true)`.
+    pub fn on_expand_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.list = self.list.on_expand_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))));
+        self
+    }
+
+    pub(crate) fn on_expand_all_handler(mut self, on_expand_all: Option<On<()>>) -> Self {
+        self.list = self.list.on_expand_all_handler(on_expand_all);
+        self
+    }
+
+    /// Collapses every file: `.on_collapse_all(|s: &mut App| s.open_all = false)`.
+    pub fn on_collapse_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.list = self.list.on_collapse_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))));
+        self
+    }
+
+    pub(crate) fn on_collapse_all_handler(mut self, on_collapse_all: Option<On<()>>) -> Self {
+        self.list = self.list.on_collapse_all_handler(on_collapse_all);
         self
     }
 

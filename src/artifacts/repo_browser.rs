@@ -2034,16 +2034,16 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
             .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
             .border_layout();
 
-        let inner_width = self.ui.measured_width(&self.key).unwrap_or(width) - 32.0;
+        let inner_width = self.ui.artifacts.measured_width(&self.key).unwrap_or(width) - 32.0;
         if compact {
             let lens = Rc::clone(&self.ui.lens);
             let key = self.key.clone();
             bar = bar.on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
                 let ui = lens(s);
-                if ui.measured_width(&key).is_some_and(|known| (known - rect[2]).abs() < 0.01) {
+                if ui.artifacts.measured_width(&key).is_some_and(|known| (known - rect[2]).abs() < 0.01) {
                     tx.live_only();
                 } else {
-                    ui.set_measured_width(&key, rect[2]);
+                    ui.artifacts.set_measured_width(&key, rect[2]);
                 }
             }));
         }
@@ -2148,7 +2148,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     .label(labels.find_file_by_name.clone())
                     .placeholder(labels.find_file_by_name.clone())
                     .cancel_label(labels.cancel_search.clone())
-                    .open_width(self.ui.measured_width(&finder_cell_key(&controls_key)).unwrap_or(256.0))
+                    .open_width(self.ui.artifacts.measured_width(&finder_cell_key(&controls_key)).unwrap_or(256.0))
                     .on_edit(move |s: &mut S| &mut edit_acc(s).finder_query)
                     .on_open_change(move |s: &mut S, open| {
                         let state = open_acc(s);
@@ -2590,5 +2590,5 @@ fn refresh_handler<S: 'static>(access: &Access<S>) -> TxHandler {
 
 /// Kumo's `focus:ring-kumo-focus/50` on a button border, mixed in sRGB over the toolbar surface.
 fn pointer_focus_ring(k: &Theme) -> rune::Color {
-    crate::button::over(k.focus_soft(), if k.dark { k.base } else { k.canvas })
+    crate::base::over(k.focus_soft(), if k.dark { k.base } else { k.canvas })
 }

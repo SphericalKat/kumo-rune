@@ -404,33 +404,22 @@ fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
 
 fn render_svg(input: &PreviewInput) -> Result<El, PreviewError> {
     let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
-    let images = ui.preview_images();
-    let key = format!("svg:{}:{}", input.path, input.text.len());
-    let bytes: std::sync::Arc<[u8]> = std::sync::Arc::from(input.text.as_bytes());
-    let image = images.svg(&key, bytes, 480.0, 2.0);
-    picture(images, &key, &image, base_name(input.path).as_str(), input)
+    let image = ui.artifacts.images().svg(input.text, crate::base::screen_scale(), ui.now);
+    let image = image.ok_or_else(|| PreviewError::new("Image has no data"))?;
+    picture(&image, base_name(input.path).as_str(), input)
 }
 
 fn render_image(input: &PreviewInput) -> Result<El, PreviewError> {
     let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
-    let images = ui.preview_images();
     let url = input.url.ok_or_else(|| PreviewError::new("Image URL unavailable"))?;
-    let bytes = data_url_bytes(url).ok_or_else(|| PreviewError::new("Only data URLs can be drawn"))?;
-    let key = format!("raster:{}:{}", input.path, bytes.len());
-    let image = images.raster(&key, bytes.into());
-    picture(images, &key, &image, base_name(input.path).as_str(), input)
+    let image = ui.artifacts.images().raster(url, ui.now);
+    let image = image.ok_or_else(|| PreviewError::new("Only data URLs can be drawn"))?;
+    picture(&image, base_name(input.path).as_str(), input)
 }
 
-fn picture(
-    images: &crate::ui::PreviewImages,
-    key: &str,
-    image: &Image,
-    name: &str,
-    input: &PreviewInput,
-) -> Result<El, PreviewError> {
+fn picture(image: &Image, name: &str, input: &PreviewInput) -> Result<El, PreviewError> {
     let k = input.theme;
     if let Some(error) = image.error() {
-        images.drawn(key);
         let message = error.to_string();
         // Rune's ImageError is only a String (`rune-image/src/lib.rs:501`), with no kind. Match the shortest
         // stable words of every codec stub (`need rune's \`...\` feature`), so an absent decoder shows the
@@ -447,7 +436,6 @@ fn picture(
     if !image.is_ready() {
         return Ok(ArtifactsLoading::new().label(input.labels.loading_preview.clone()).build(k));
     }
-    images.drawn(key);
     let [width, height] = image.intrinsic_size().ok_or_else(|| PreviewError::new("Image has no size"))?;
     if !(width > 0.0 && height > 0.0) {
         return Err(PreviewError::new("Image has no size"));
@@ -466,7 +454,7 @@ fn picture(
     Ok(frame)
 }
 
-fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
+pub(super) fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
     let rest = url.strip_prefix("data:")?;
     let (meta, payload) = rest.split_once(',')?;
     if meta.ends_with(";base64") { decode_base64(payload) } else { Some(percent_decode(payload)) }
@@ -565,11 +553,11 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
     input.text.hash(&mut hasher);
     let key = format!("{}:{:x}", input.path, hasher.finish());
     let empty = PatchMemory::default();
-    let memory = ui.preview_patch(&key).unwrap_or(&empty);
+    let memory = ui.artifacts.preview_patch(&key).unwrap_or(&empty);
     let expanded = memory.expanded.clone().unwrap_or_else(|| initially_expanded(&files));
     let patch: Lens<PatchMemory> = {
         let lens = Rc::clone(&ui.lens);
-        Rc::new(move |s| lens(s).preview_patch_mut(&key))
+        Rc::new(move |s| lens(s).artifacts.preview_patch_mut(&key))
     };
     let diff: Lens<DiffViewState> = {
         let patch = Rc::clone(&patch);
@@ -603,10 +591,10 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
     let mode = memory.mode.unwrap_or(DiffMode::Split);
     let list = ArtifactsDiffList::from_lens(&files, mode, input.labels, &memory.diff, diff)
         .expanded(Some(&expanded))
-        .on_mode_change(Some(on_mode))
-        .on_toggle(Some(on_toggle))
-        .on_expand_all(Some(Rc::new(move |()| open_all.clone())))
-        .on_collapse_all(Some(Rc::new(move |()| close_all.clone())))
+        .on_mode_change_handler(Some(on_mode))
+        .on_toggle_handler(Some(on_toggle))
+        .on_expand_all_handler(Some(Rc::new(move |()| open_all.clone())))
+        .on_collapse_all_handler(Some(Rc::new(move |()| close_all.clone())))
         .ui(Some(ui))
         .render_diff(input.render_diff.cloned())
         .render_file_icon(input.render_file_icon.cloned())
@@ -1156,7 +1144,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
     let entries = value.entries();
     let shown = &entries[..entries.len().min(MAX_JSON_ENTRIES)];
     let memory_key = format!("{}:{}", input.path, key_path);
-    let open = input.ui.map_or(depth < 2, |ui| ui.json_open(&memory_key, depth < 2));
+    let open = input.ui.map_or(depth < 2, |ui| ui.artifacts.json_open(&memory_key, depth < 2));
     let mut content = String::new();
     let mut spans = Vec::new();
     if let Some(label) = &label {
@@ -1186,7 +1174,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
         let lens = Rc::clone(&ui.lens);
         let key = memory_key.clone();
         summary = summary.on_press(TxHandler::from_erased(move |s, _tx| {
-            lens(s).set_json_open(&key, !open);
+            lens(s).artifacts.set_json_open(&key, !open);
         }));
     }
     let summary = summary.child(marker).child(el().min_w(0.0).grow(1.0).shrink().child(summary_text));
@@ -1491,14 +1479,14 @@ impl<'a> PreviewSlot<'a> {
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
         let consent_key = format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path);
-        let shown = ui.is_some_and(|ui| ui.preview_shown(&consent_key));
+        let shown = ui.is_some_and(|ui| ui.artifacts.preview_shown(&consent_key));
         if size > preview_byte_limit(preview) && !shown {
             let mut button = Button::new(labels.show_anyway.clone()).size(Size::Sm);
             if let Some(ui) = ui {
                 let lens = Rc::clone(&ui.lens);
                 let key = consent_key.clone();
                 button = button.on_press(TxHandler::from_erased(move |s, _tx| {
-                    lens(s).show_preview(&key);
+                    lens(s).artifacts.show_preview(&key);
                 }));
             }
             return ArtifactsEmpty::new(labels.too_large_to_preview(&format_bytes(size)))

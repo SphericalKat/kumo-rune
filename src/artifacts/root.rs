@@ -306,8 +306,8 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let first_layer = layer.len();
         self.state.set_location_hook(self.on_location_change.clone().unwrap_or_default());
-        self.ui.artifacts_refresh.register(&self.key, self.refresh_interval, self.ui.now);
-        let refresh_due = self.ui.artifacts_refresh.due(&self.key);
+        self.ui.artifacts.refresh.register(&self.key, self.refresh_interval, self.ui.now);
+        let refresh_due = self.ui.artifacts.refresh.due(&self.key);
         let refresh_ui = if refresh_due { Some(std::rc::Rc::clone(&self.ui.lens)) } else { None };
         let refresh_lens = if refresh_due {
             let access = std::rc::Rc::clone(&self.access);
@@ -382,7 +382,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     .a11y_hidden()
                     .on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
                         let ui = ui_lens(s.reborrow());
-                        ui.artifacts_refresh.clear_due(&refresh_key);
+                        ui.artifacts.refresh.clear_due(&refresh_key);
                         lens(s.reborrow()).refresh();
                         tx.animated();
                     })),
