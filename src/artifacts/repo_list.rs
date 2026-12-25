@@ -24,7 +24,7 @@ use crate::display::surface;
 use crate::type_::{BASE, MD, SM, XS, weight};
 use crate::{
     Badge, BadgeVariant, Banner, BannerVariant, Button, ButtonVariant, Dropdown, DropdownItem, Field, Input, Label,
-    Theme, icons,
+    Theme, Ui, icons,
 };
 
 const FILE_PLUS: Icon = Icon::svg(
@@ -34,6 +34,7 @@ const FILE_PLUS: Icon = Icon::svg(
 
 /// The repository list card and its create or import form.
 pub(crate) struct ArtifactsRepoList<'a, S: 'static> {
+    ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
     options: &'a ArtifactsOptions,
@@ -48,6 +49,7 @@ pub(crate) struct ArtifactsRepoList<'a, S: 'static> {
 
 impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
     pub(crate) fn new(
+        ui: &'a Ui,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
@@ -55,6 +57,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         access: Access<S>,
     ) -> ArtifactsRepoList<'a, S> {
         ArtifactsRepoList {
+            ui,
             state,
             data,
             options,
@@ -236,7 +239,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         .size(Size::Sm)
                         .icon(&icons::PLUS)
                         .key(format!("{prefix}-new"));
-                    let menu = Dropdown::new(menu_key.clone(), labels.new_repository.clone(), open)
+                    let menu = Dropdown::new(self.ui, menu_key.clone(), labels.new_repository.clone(), open)
                         .width(208.0)
                         .on_open_change(move |s: &mut S, open| acc_menu(s).new_repo_menu_open = open)
                         .item(DropdownItem::new(labels.create_from_scratch.clone()).icon(&FILE_PLUS).on_press(

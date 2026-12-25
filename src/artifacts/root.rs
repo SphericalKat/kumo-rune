@@ -229,7 +229,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     load_more: self.load_more,
                 })
             }),
-            _ => ArtifactsRepoList::new(self.state, self.data, self.options, labels, self.access)
+            _ => ArtifactsRepoList::new(self.ui, self.state, self.data, self.options, labels, self.access)
                 .key(self.key)
                 .width(self.width)
                 .children(self.create_repo, self.import_repo)

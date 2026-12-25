@@ -5,7 +5,7 @@ use kumo_rune::artifacts::{
     ErrorCode, FileContents, FileData, FileStatusLabels, Labels, ListResource, Location, Page, Person, RefEntry, Refs,
     Repo, RepoLocation, Resource, Tab, Timestamp, TreeEntry, now_millis,
 };
-use kumo_rune::{Badge, BadgeVariant, Field, Select, SelectState, Size, Text, Theme};
+use kumo_rune::{Badge, BadgeVariant, Select, SelectState, Size, Text, Theme};
 use rune::LayoutHandler;
 use rune::{El, Span, StateAccess, col, rich, row};
 
@@ -288,23 +288,22 @@ fn state_artifacts(
 }
 
 fn load_states(page: &State, ui: &kumo_rune::Ui, k: &Theme, layer: &mut Vec<El>) -> El {
-    let select = Select::new("artifacts-load-select", "Repository list", &page.load.select, |s: &mut crate::State| {
-        &mut state(s).load.select
-    })
-    .size(Size::Sm)
-    .width(192.0)
-    .option("ready", "Loaded")
-    .option("loading", "Loading")
-    .option("error", "Failed")
-    .option("empty", "Empty")
-    .current(Some(page.load.mode.id()))
-    .on_change(|s: &mut crate::State, id| {
-        let load = &mut state(s).load;
-        load.mode = LoadMode::from_id(id);
-        load.artifacts = ArtifactsState::new();
-    })
-    .build(k, layer);
-    let field = Field::new("Repository list", select).build(k);
+    let select =
+        Select::new(ui, "artifacts-load-select", &page.load.select, |s: &mut crate::State| &mut state(s).load.select)
+            .label("Repository list")
+            .size(Size::Sm)
+            .width(192.0)
+            .option("ready", "Loaded")
+            .option("loading", "Loading")
+            .option("error", "Failed")
+            .option("empty", "Empty")
+            .current(Some(page.load.mode.id()))
+            .on_change(|s: &mut crate::State, id| {
+                let load = &mut state(s).load;
+                load.mode = LoadMode::from_id(id);
+                load.artifacts = ArtifactsState::new();
+            })
+            .build(k, layer);
     let data = load_data(page);
     let options = ArtifactsOptions { can_create: true, ..ArtifactsOptions::default() };
     let artifacts =
@@ -321,7 +320,7 @@ fn load_states(page: &State, ui: &kumo_rune::Ui, k: &Theme, layer: &mut Vec<El>)
             })
             .build(k, layer)
             .min_h(280.0);
-    col().w_full().gap(12.0).on_layout_handler(measure()).child(field).child(artifacts)
+    col().w_full().gap(12.0).on_layout_handler(measure()).child(select).child(artifacts)
 }
 
 fn load_data(page: &State) -> ArtifactsData {
@@ -613,10 +612,8 @@ fn composed_layout(page: &State, width: f32, k: &Theme) -> El {
         .border(1.0, k.hairline)
         .border_layout()
         .padding(16.0)
-        .child(Text::new("À propos").medium().build(k))
-        .child(
-            Text::new("Une barre latérale à vous, dans le même contexte.").secondary().size(Size::Sm).wrap().build(k),
-        )
+        .child(Text::new("À propos").bold().build(k))
+        .child(Text::new("Une barre latérale à vous, dans le même contexte.").secondary().size(Size::Sm).build(k))
         .child(row().flex_wrap().gap(8.0).child(Badge::new(tab.as_str(), BadgeVariant::Secondary).build(k)));
     if width >= 768.0 {
         row().w_full().items_start().gap(16.0).child(left.grow(1.0)).child(aside.w(256.0).shrink_by(0.0))

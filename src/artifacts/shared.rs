@@ -15,7 +15,8 @@ use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
 use crate::base::{EASE_OUT, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, still};
-use crate::input::{InputGroup, bare};
+use crate::InputGroup;
+use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
 use crate::type_::{BASE, LG, SM, XS, weight};
 use crate::{Button, ButtonVariant, Loader, Theme, Ui, icons};
@@ -405,7 +406,7 @@ impl ArtifactsSkeletonShape {
     /// Builds the bar.
     pub fn build(self, k: &Theme) -> El {
         let percent = self.width.round().clamp(0.0, 100.0);
-        let mut e = SkeletonLine::new(percent / 100.0).timing(1.5, self.delay).build(k);
+        let mut e = SkeletonLine::new().width(percent / 100.0).timing(1.5, self.delay).build(k);
         if let Some((width, height)) = self.size {
             e = e.w(width).h(height);
         }
