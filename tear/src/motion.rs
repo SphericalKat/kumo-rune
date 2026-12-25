@@ -276,7 +276,7 @@ pub struct Watch {
     /// Since when each leaving part leaves.
     leaving: HashMap<String, f64>,
     /// Parts that have mounted and were not visible yet.
-    unshown: HashSet<String>,
+    unshown: HashMap<String, f64>,
     stills: HashMap<String, Still>,
     known: HashMap<String, Vec<usize>>,
     /// Whether the input since the last frame came from the keyboard.
@@ -316,9 +316,12 @@ impl Watch {
         }
         let time = frame.time;
         let known: HashSet<&str> = self.last.iter().flat_map(|l| &l.parts).map(|p| p.path.as_str()).collect();
-        let faint =
-            |p: &&Part| p.opacity < 0.01 && (!known.contains(p.path.as_str()) || self.unshown.contains(&p.path));
-        self.unshown = frame.parts.iter().filter(faint).map(|p| p.path.clone()).collect();
+        // Only for its first frames. A part that waits unseen on the screen has a history like any other.
+        let mounted = |p: &Part| {
+            let since = if known.contains(p.path.as_str()) { *self.unshown.get(&p.path)? } else { time };
+            (p.opacity < 0.01 && time - since < 3.0 * FRAME).then(|| (p.path.clone(), since))
+        };
+        self.unshown = frame.parts.iter().filter_map(mounted).collect();
         let since = |p: &Part| (p.path.clone(), self.leaving.get(&p.path).copied().unwrap_or(time));
         self.leaving = frame.parts.iter().filter(|p| p.leaving).map(since).collect();
         self.tracks.retain(|_, t| t.seen == time);
@@ -501,13 +504,13 @@ impl Watch {
         let before = self.before(frame);
         let free = m.keys == Keys::Either && frame.time <= self.key_until;
         // A part that has just mounted may be measured first, unseen. Its motion starts where it shows.
-        if part.opacity < 0.01 && m.what != What::Opacity || self.unshown.contains(&part.path) {
+        if part.opacity < 0.01 && m.what != What::Opacity || self.unshown.contains_key(&part.path) {
             self.runs.remove(&(part.path.clone(), n));
         }
         // A part that was there but not followed, as while its list scrolls, may be in the middle of a motion.
         let key = (part.path.clone(), n);
         let shown_before = !self.runs.contains_key(&key)
-            && !self.unshown.contains(&part.path)
+            && !self.unshown.contains_key(&part.path)
             && self.last.as_ref().is_some_and(|l| l.parts.iter().any(|p| p.path == part.path));
         let run = self.runs.entry(key).or_insert(Run {
             at: value,
