@@ -102,6 +102,12 @@ pub(crate) fn whole_pixels(points: f32) -> f32 {
     (points * scale).round().max(1.0) / scale
 }
 
+/// A place in the window, rounded to the pixels of the screen as Floating UI does it: halves go down and right.
+pub(crate) fn whole_place(points: f32) -> f32 {
+    let scale = SCREEN_SCALE.get();
+    (points * scale + 0.5).floor() / scale
+}
+
 /// The width a browser gives 20 characters of a field without a width: `(input, textarea)`.
 ///
 /// It rounds the average width of a character to the pixels of the screen, so the width depends on the screen.

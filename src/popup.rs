@@ -8,7 +8,7 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, on, ringed, say, watch_window};
+use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, on, ringed, say, watch_window, whole_place};
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 use crate::{Button, Theme};
@@ -585,7 +585,7 @@ impl<'a> Tooltip<'a> {
             .trigger(trigger)
             .floating(
                 FloatingPlacement::new(centered(placed_side, self.align))
-                    .gap(self.gap)
+                    .gap(self.ui.popups.whole_gap(&self.key, placed_side, self.gap))
                     .margin(5.0)
                     // Kumo caps the tooltip's width, never its height, so it may overhang the window bottom.
                     .fit(false),
@@ -803,7 +803,7 @@ impl<'a> Popover<'a> {
         let placed_side = self.ui.popups.side(&self.key, self.side);
         let mut pop = headless::Popover::new(self.key.clone()).open(open).modal(false).trigger(trigger).floating(
             FloatingPlacement::new(centered(placed_side, self.align))
-                .gap(8.0)
+                .gap(self.ui.popups.whole_gap(&self.key, placed_side, 8.0))
                 .margin(if self.fit { 4.5 } else { 5.0 })
                 .fit(self.fit),
         );
@@ -937,6 +937,20 @@ impl PopupState {
     /// The side the popup with `key` landed on.
     pub(crate) fn side(&self, key: &str, preferred: rune::Side) -> rune::Side {
         self.sides.get(key).copied().unwrap_or(preferred)
+    }
+
+    /// The gap that puts the popup with `key` on a whole pixel of the screen, as Floating UI rounds its place. Rune
+    /// rounds each edge on its own, and a place between two pixels the other way.
+    fn whole_gap(&self, key: &str, side: Side, gap: f32) -> f32 {
+        let Some([[x, y, w, h], [.., pw, ph]]) = self.rects.get(key) else { return gap };
+        let away = |edge: f32| whole_place(edge + gap) - edge;
+        let toward = |edge: f32, size: f32| edge - size - whole_place(edge - size - gap);
+        match side {
+            Side::Bottom => away(y + h),
+            Side::Right => away(x + w),
+            Side::Top => toward(*y, *ph),
+            Side::Left => toward(*x, *pw),
+        }
     }
 
     /// Records where the popup with `key` landed.
