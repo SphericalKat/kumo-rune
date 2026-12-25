@@ -5,10 +5,10 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Color, Current, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key,
-    KeyEvent, LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
+    Anim, AnimExt, Color, Current, Cursor, Curve, El, GridTrack, Icon, IconSource, JustifySelf, Key, KeyEvent,
+    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
 };
-use rune_headless::{self as headless, FloatingPlacement, Placement};
+use rune_headless as headless;
 
 use super::code::{MAX_LINES, artifacts_code};
 use super::file_tree::FileSearch;
@@ -22,9 +22,9 @@ use super::root::{FileActionFn, moved, moved_lens, moved_replace};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsFileListRetry, ArtifactsMatches,
     ArtifactsSkeleton, ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus,
-    DirectoryRows, MatchedText, ResourceStateOptions, SKELETON_WIDTHS, closes_popup, copy_text, footer_classes,
-    interactive_row_classes, is_copied, list_classes, match_row_key, on_row_key, popup_below, resource_state,
-    row_classes, search_morph_input_key, search_morph_trigger_key, stale_error, status_of, tipped,
+    DirectoryRows, MatchedText, ResourceStateOptions, SKELETON_WIDTHS, copy_text, footer_classes,
+    interactive_row_classes, is_copied, list_classes, match_row_key, on_row_key, resource_state, row_classes,
+    search_morph_input_key, search_morph_trigger_key, stale_error, status_of, tipped,
 };
 use super::state::{ArtifactsState, ToolbarMode};
 use super::types::{
@@ -37,12 +37,11 @@ use super::util::{
     join_path, linked, parent_path, resolve_location, split_lines,
 };
 use crate::base::{
-    EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, ringed, say, say_pretty,
-    still, toward,
+    EASE, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, ringed, say, say_pretty, still, toward,
 };
 use crate::popup::Tips;
 use crate::type_::{BASE, LG, SM, XS, weight};
-use crate::{Badge, BadgeVariant, Button, ButtonVariant, Theme, Tooltip, Ui, icons};
+use crate::{Badge, BadgeVariant, Button, ButtonVariant, Dropdown, DropdownItem, Theme, Tooltip, Ui, icons};
 
 type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
 
@@ -1770,11 +1769,6 @@ fn file_actions<S: 'static>(
         .size(Size::Sm)
         .icon_size(14.0);
     if file.is_some() {
-        let access = Rc::clone(&ctx.access);
-        trigger = trigger.on_press(move |s: &mut S| {
-            let state = access(s);
-            state.file_menu_open = !open;
-        });
         if open {
             let tint = k.tint;
             trigger = trigger.with(move |e| e.fill(tint));
@@ -1782,104 +1776,56 @@ fn file_actions<S: 'static>(
     } else {
         trigger = trigger.disabled(true).ink(k.text_default).with(|e| e.layer_opacity(1.0).busy(true));
     }
-    let trigger = trigger.build(k).press_on_return();
-    let trigger = tipped(ctx.ui, &menu_key, labels.file_actions.clone(), trigger, k, layer);
+    let trigger = trigger.build(k);
+    let tip = Tooltip::new(ctx.ui, format!("{menu_key}-tip"), labels.file_actions.clone()).disabled(open);
     let Some(file) = file else {
-        return trigger;
+        return tip.build(trigger, k, layer);
     };
-    let close = {
+    let access = Rc::clone(&ctx.access);
+    let mut menu = Dropdown::new(ctx.ui, menu_key.clone(), labels.file_actions.clone(), open)
+        .side_offset(6.0)
+        .width(256.0)
+        .on_open_change(move |s: &mut S, open| access(s).file_menu_open = open);
+    let header = col()
+        .key(format!("{menu_key}-label"))
+        .gap(4.0)
+        .pl(32.0)
+        .pr(8.0)
+        .py(8.0)
+        .child(options_file_icon(&file.path, ctx.options, 14.0, k).absolute(8.0, 11.0))
+        .child(say_pretty(base_name(&file.path), weight(SM.lh(20.0), 500.0), k.text_default).wrap().wrap_anywhere())
+        .child(say(file_details(file, labels), XS, k.text_subtle));
+    menu = menu.header(header, 56.0).separator();
+    let item = |icon: IconSource, label: &str| {
+        DropdownItem::new(label).leading(glyph(icon, 14.0, k.text_default).shrink_by(0.0))
+    };
+    if let Some(alternate) = alternate {
         let access = Rc::clone(&ctx.access);
-        TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).file_menu_open = false)
-    };
-    let mut pop = headless::Popover::new(menu_key.clone())
-        .open(open)
-        .role("menu")
-        .label(labels.file_actions.clone())
-        .has_popup(Some(HasPopup::Menu))
-        .trigger(trigger)
-        .floating(FloatingPlacement::new(Placement::BottomEnd).gap(6.0));
-    pop = pop.on_close_handler(closes_popup(close.clone()));
-    if open {
-        let mut items: Vec<(IconSource, String, TxHandler)> = Vec::new();
-        if let Some(alternate) = &alternate {
-            let access = Rc::clone(&ctx.access);
-            let path = file.path.clone();
-            let next = alternate.next;
-            items.push((
-                alternate.icon.clone(),
-                alternate.label.clone(),
-                TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-                    moved(s, tx, &access, |state| show_view_in(state, &path, next));
-                }),
-            ));
-        }
-        if let Some(key) = &copy_key {
-            let ui_lens = Rc::clone(&ctx.ui.lens);
-            let key = key.clone();
-            let path = file.path.clone();
-            items.push((
-                (&icons::COPY).into(),
-                labels.copy_path.clone(),
-                TxHandler::from_erased(move |mut s, tx| {
-                    copy_text(ui_lens(s.reborrow()), &key, &path, tx);
-                }),
-            ));
-        }
-        if can_download(file)
-            && let Some(download) = &ctx.on_download
-        {
-            let download = Rc::clone(download);
-            let data = file.clone();
-            items.push((
-                (&icons::DOWNLOAD_SIMPLE).into(),
-                labels.download.clone(),
-                TxHandler::new(move |s: &mut S, tx: &mut Tx| download(s, &data, tx)),
-            ));
-        }
-        let count = items.len();
-        let mut rows = col().w_full().padding(6.0).role("group");
-        let mut header = col()
-            .gap(4.0)
-            .pl(32.0)
-            .pr(8.0)
-            .py(8.0)
-            .child(options_file_icon(&file.path, ctx.options, 14.0, k).absolute(8.0, 11.0))
-            .child(say_pretty(base_name(&file.path), weight(SM.lh(20.0), 500.0), k.text_default).wrap().wrap_anywhere())
-            .child(say(file_details(file, labels), XS, k.text_subtle));
-        header = header.key(format!("{menu_key}-label"));
-        rows = rows.child(header).child(el().h(1.0).my(4.0).mx(-4.0).fill(k.hairline).role("separator"));
-        for (at, (icon, label, press)) in items.into_iter().enumerate() {
-            let visual = row()
-                .w_full()
-                .items_center()
-                .gap(8.0)
-                .px(8.0)
-                .py(6.0)
-                .radius(6.0)
-                .unselectable()
-                .focus_highlight(k.tint)
-                .no_focus_ring()
-                .child(glyph(icon, 14.0, k.text_default).shrink_by(0.0))
-                .child(say(label.clone(), BASE, k.text_default).a11y_hidden().grow(1.0).shrink());
-            let close_item = close.clone();
-            let item = headless::MenuItem::new(at.to_string(), label)
-                .visual(visual)
-                .build_menu_item(format!("{menu_key}-item-{at}"), at == 0)
-                .position_in_set(at + 1, count)
-                .press_on_return()
-                .on_press(TxHandler::from_erased(move |mut s, tx| {
-                    close_item.call(s.reborrow(), tx);
-                    press.call(s, tx);
-                }));
-            rows = rows.child(item);
-        }
-        let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
-        let surface = ringed(col().min_w(144.0).w(256.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
-            .focus_group()
-            .child(view);
-        pop = pop.content(popup_below(surface, true, 6.0, 33.0 * count as f32 + 80.0, 0.95));
+        let (path, next) = (file.path.clone(), alternate.next);
+        menu = menu.item(item(alternate.icon, &alternate.label).on_press(move |s: &mut S, tx: &mut Tx| {
+            moved(s, tx, &access, |state| show_view_in(state, &path, next));
+        }));
     }
-    pop.build(layer)
+    if let Some(key) = copy_key {
+        let ui_lens = Rc::clone(&ctx.ui.lens);
+        let path = file.path.clone();
+        menu = menu.item(item((&icons::COPY).into(), &labels.copy_path).on_press(TxHandler::from_erased(
+            move |mut s, tx| {
+                copy_text(ui_lens(s.reborrow()), &key, &path, tx);
+            },
+        )));
+    }
+    if can_download(file)
+        && let Some(download) = &ctx.on_download
+    {
+        let (download, data) = (Rc::clone(download), file.clone());
+        menu = menu.item(
+            item((&icons::DOWNLOAD_SIMPLE).into(), &labels.download)
+                .on_press(move |s: &mut S, tx: &mut Tx| download(s, &data, tx)),
+        );
+    }
+    let trigger = menu.build(trigger, k, layer);
+    tip.build(trigger, k, layer)
 }
 
 #[allow(clippy::too_many_arguments)]

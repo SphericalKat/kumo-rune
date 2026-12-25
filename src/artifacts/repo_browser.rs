@@ -26,8 +26,8 @@ use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_l
 use super::root::{Access, ArtifactsRepoParts, FileActionFn, moved, moved_lens};
 use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
-    FocusStop, closed_dialog, closes_on_outside_press, closes_popup, on_row_key, popup_below, sheet_body_classes,
-    sheet_row_classes, tipped,
+    FocusStop, closed_dialog, closes_on_outside_press, closes_popup, on_row_key, sheet_body_classes, sheet_row_classes,
+    tipped,
 };
 use super::state::BRANCH_LABEL_EASE;
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
@@ -40,7 +40,10 @@ use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::nav::tab_scroll_target;
 use crate::type_::{BASE, MD, SM, XS, weight};
-use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Popover, Theme, Tooltip, Ui, icons};
+use crate::{
+    Banner, BannerVariant, Button, ButtonVariant, Dropdown, DropdownItem, InputGroup, Popover, Theme, Tooltip, Ui,
+    icons,
+};
 
 /// Where the tabs fade out when more of them lie beyond the edge.
 const TAB_FADE: f32 = 48.0;
@@ -579,7 +582,6 @@ struct RepoSwitcher<'a, S: 'static> {
 impl<S: 'static> RepoSwitcher<'_, S> {
     fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.labels;
-        let repo_name = self.location.repo.clone();
         let open = self.state.switcher_open;
         let visual = still(row())
             .h(26.0)
@@ -594,126 +596,63 @@ impl<S: 'static> RepoSwitcher<'_, S> {
             .hover_group_pointer()
             .cursor(Cursor::Pointer)
             .unselectable()
-            .child(say(repo_name.clone(), weight(XS, 500.0), k.text_default).truncate().min_w(0.0))
+            .child(say(self.location.repo.clone(), weight(XS, 500.0), k.text_default).truncate().min_w(0.0))
             .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).shrink_by(0.0));
+        let trigger =
+            headless::Button::new(focus_ring(still(visual), k)).label(labels.switch_repository.clone()).build();
         let acc = Rc::clone(&self.access);
-        let toggle_open = open;
-        let trigger = headless::Button::new(focus_ring(still(visual), k))
-            .label(labels.switch_repository.clone())
-            .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                acc(s).switcher_open = !toggle_open;
-            }))
-            .build();
-        let trigger = tipped(self.ui, &self.key, labels.switch_repository.clone(), trigger, k, layer);
-        let close_acc = Rc::clone(&self.access);
-        let close = TxHandler::new(move |s: &mut S, _: &mut Tx| {
-            close_acc(s).switcher_open = false;
-        });
-        let mut pop = headless::Popover::new(self.key.clone())
-            .open(open)
-            .role("menu")
-            .label(labels.switch_repository.clone())
-            .has_popup(Some(rune::HasPopup::Menu))
-            .trigger(trigger)
-            .floating(FloatingPlacement::new(Placement::BottomStart).gap(8.0))
-            .on_close_handler(closes_popup(close.clone()));
-        if open {
-            let items = self.data.repos.data.as_ref();
-            let error = self.data.repos.error.is_some();
-            let rows = if items.is_none() && !error {
-                col().padding(6.0).child(row().px(8.0).py(6.0).child(say(labels.loading.clone(), BASE, k.text_subtle)))
-            } else {
-                let current_namespace = self.location.namespace.as_deref();
-                let others: Vec<&Repo> = items
-                    .map(|page| page.items.as_slice())
-                    .unwrap_or(&[])
-                    .iter()
-                    .filter(|repo| {
-                        repo.name != repo_name
-                            || (repo.namespace.is_some() && repo.namespace.as_deref() != current_namespace)
-                    })
-                    .collect();
-                let shown: Vec<&Repo> = others.iter().take(SWITCHER_LIMIT).copied().collect();
-                let mut names: std::collections::HashSet<&str> = std::collections::HashSet::new();
-                names.insert(repo_name.as_str());
-                let mut duplicates: std::collections::HashSet<&str> = std::collections::HashSet::new();
-                for repo in &shown {
-                    if names.contains(repo.name.as_str()) {
-                        duplicates.insert(repo.name.as_str());
-                    }
-                    names.insert(repo.name.as_str());
-                }
-                let has_more = self.data.repos.data.as_ref().is_some_and(|page| page.has_more);
-                let more = error || others.len() > shown.len() || has_more;
-                let mut list = col().w_full().padding(6.0);
-                let mut at = 0;
-                for repo in &shown {
-                    let mut words = col().min_w(0.0).max_w(320.0).gap(2.0);
-                    words = words.child(say(repo.name.clone(), BASE, k.text_default).truncate());
-                    if duplicates.contains(repo.name.as_str())
-                        && let Some(description) =
-                            repo.description.as_deref().filter(|description| !description.is_empty())
-                    {
-                        words = words.child(say(description, XS, k.text_subtle).truncate());
-                    }
-                    let visual = still(row())
-                        .w_full()
-                        .items_center()
-                        .px(8.0)
-                        .py(6.0)
-                        .radius(6.0)
-                        .unselectable()
-                        .focus_highlight(k.tint)
-                        .no_focus_ring()
-                        .child(words.a11y_hidden());
-                    let acc = Rc::clone(&self.access);
-                    let namespace = repo.namespace.clone();
-                    let name = repo.name.clone();
-                    let item = headless::MenuItem::new(at.to_string(), name.clone())
-                        .visual(visual)
-                        .build_menu_item(format!("{}-item-{at}", self.key), at == 0)
-                        .position_in_set(at + 1, shown.len().max(1))
-                        .press_on_return()
-                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-                            moved(s, tx, &acc, |state| state.open_repo(namespace.clone(), name.clone()));
-                        }));
-                    list = list.child(item);
-                    at += 1;
-                }
-                if more || shown.is_empty() {
-                    if !shown.is_empty() {
-                        list = list.child(el().h(1.0).my(4.0).mx(-4.0).fill(k.hairline).role("separator"));
-                    }
-                    let acc = Rc::clone(&self.access);
-                    let visual = still(row())
-                        .w_full()
-                        .items_center()
-                        .px(8.0)
-                        .py(6.0)
-                        .radius(6.0)
-                        .unselectable()
-                        .focus_highlight(k.tint)
-                        .no_focus_ring()
-                        .child(say(labels.all_repositories.clone(), BASE, k.text_default).a11y_hidden());
-                    let item = headless::MenuItem::new(at.to_string(), labels.all_repositories.clone())
-                        .visual(visual)
-                        .build_menu_item(format!("{}-item-{at}", self.key), shown.is_empty())
-                        .position_in_set(at + 1, at + 1)
-                        .press_on_return()
-                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-                            moved(s, tx, &acc, |state| state.navigate(None));
-                        }));
-                    list = list.child(item);
-                }
-                list
-            };
-            let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
-            let surface = ringed(col().min_w(144.0).max_w(360.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
-                .focus_group()
-                .child(view);
-            pop = pop.content(popup_below(surface, false, 8.0, 200.0, 0.95));
+        let menu = Dropdown::new(self.ui, self.key.clone(), labels.switch_repository.clone(), open)
+            .align(rune::Align::Start)
+            .on_open_change(move |s: &mut S, open| acc(s).switcher_open = open);
+        let trigger = self.items(menu, k).build(trigger, k, layer);
+        Tooltip::new(self.ui, format!("{}-tip", self.key), labels.switch_repository.clone())
+            .disabled(open)
+            .build(trigger, k, layer)
+    }
+
+    fn items<'m>(&self, mut menu: Dropdown<'m>, k: &Theme) -> Dropdown<'m> {
+        let labels = self.labels;
+        let current = self.location.repo.as_str();
+        let page = self.data.repos.data.as_ref();
+        let error = self.data.repos.error.is_some();
+        if page.is_none() && !error {
+            return menu.item(DropdownItem::new(labels.loading.clone()).disabled(true));
         }
-        pop.build(layer)
+        let others: Vec<&Repo> = page
+            .map_or(&[][..], |page| page.items.as_slice())
+            .iter()
+            .filter(|repo| {
+                repo.name != current || (repo.namespace.is_some() && repo.namespace != self.location.namespace)
+            })
+            .collect();
+        let shown = &others[..others.len().min(SWITCHER_LIMIT)];
+        for repo in shown {
+            // A name that shows twice needs its description to tell the two apart.
+            let twice = repo.name == current || shown.iter().filter(|other| other.name == repo.name).count() > 1;
+            let mut words =
+                col().min_w(0.0).max_w(320.0).gap(2.0).child(say(repo.name.clone(), BASE, k.text_default).truncate());
+            if let Some(text) = repo.description.as_deref().filter(|text| twice && !text.is_empty()) {
+                words = words.child(say(text, XS, k.text_subtle).truncate());
+            }
+            let acc = Rc::clone(&self.access);
+            let (namespace, name) = (repo.namespace.clone(), repo.name.clone());
+            menu =
+                menu.item(DropdownItem::new(repo.name.clone()).body(words).on_press(move |s: &mut S, tx: &mut Tx| {
+                    moved(s, tx, &acc, |state| state.open_repo(namespace.clone(), name.clone()));
+                }));
+        }
+        if error || others.len() > shown.len() || page.is_some_and(|page| page.has_more) || shown.is_empty() {
+            if !shown.is_empty() {
+                menu = menu.separator();
+            }
+            let acc = Rc::clone(&self.access);
+            menu = menu.item(DropdownItem::new(labels.all_repositories.clone()).on_press(
+                move |s: &mut S, tx: &mut Tx| {
+                    moved(s, tx, &acc, |state| state.navigate(None));
+                },
+            ));
+        }
+        menu
     }
 }
 

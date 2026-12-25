@@ -16,7 +16,7 @@ use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
 use crate::base::{
-    EASE, EASE_OUT, POPUP, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
+    EASE, EASE_OUT, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
 };
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
@@ -2040,17 +2040,6 @@ pub(crate) fn closed_dialog(ui: &Ui, key: String, (width, height): (f32, f32), k
 /// A trigger with the tooltip Kumo gives every button that has a `title`.
 pub(crate) fn tipped(ui: &Ui, key: &str, text: impl Into<String>, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
     crate::Tooltip::new(ui, format!("{key}-tip"), text).build(trigger, k, layer)
-}
-
-/// A popup below its button: it grows from the corner at the button's edge, `gap` points above it.
-///
-/// `height` is the popup's own height. It only sets how far the corner lies above the popup, so a close guess does.
-pub(super) fn popup_below(surface: El, at_end: bool, gap: f32, height: f32, scale: f32) -> El {
-    let curve = Curve::tween_proportional(POPUP, EASE);
-    surface
-        .origin(if at_end { 1.0 } else { 0.0 }, -gap / height.max(1.0))
-        .transition(Transition::scale(scale))
-        .transition_motion(curve, curve)
 }
 
 /// Closes a popup at once after a key, as Kumo does. A click outside lets it fade.
