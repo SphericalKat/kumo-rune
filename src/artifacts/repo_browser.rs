@@ -25,7 +25,7 @@ use super::previews::options_file_icon;
 use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_location};
 use super::root::{Access, ArtifactsRepoParts, FileActionFn, moved, moved_lens};
 use super::shared::{
-    ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
+    ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText, FocusStop,
     closed_dialog, closes_on_outside_press, closes_popup, on_row_key, popup_below, sheet_body_classes,
     sheet_row_classes, tipped,
 };
@@ -2538,6 +2538,14 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                     } else {
                         under.h_full().min_h(0.0)
                     };
+                    let stop = FocusStop::new(
+                        view.state,
+                        lens_of(&access),
+                        format!("{prefix}-path-bar-finder-stop"),
+                    );
+                    if let Some(marker) = stop.marker() {
+                        column = column.child(marker);
+                    }
                     column.child(under)
                 };
 
