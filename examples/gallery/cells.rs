@@ -239,7 +239,7 @@ fn navigation(s: &State, k: &'static Theme) -> Cells {
     vec![
         (
             "Tabs",
-            Tabs::new("tabs", "Pages", s.tab)
+            Tabs::new(&s.ui, "tabs", "Pages", s.tab)
                 .tab("Home")
                 .tab("About")
                 .tab("Contact")

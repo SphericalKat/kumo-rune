@@ -42,13 +42,13 @@ pub use dialog::{Dialog, DialogSize, LayerDialog};
 pub use display::{
     Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, CloudflareLogo, Code,
     Column, Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text,
-    Token, kbd, surface,
+    TocGroup, Token, kbd, surface,
 };
 pub use field::{Field, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, pressable, search_input};
 pub use loader::{Loader, SkeletonLine};
-pub use nav::{Collapsible, PageState, Pagination, Tabs};
+pub use nav::{Collapsible, PageSelector, PageState, Pagination, Parts, Tabs};
 pub use popup::{Dropdown, DropdownItem, Popover, Select, Tooltip};
 pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};
 pub use slider::Slider;

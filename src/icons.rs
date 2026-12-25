@@ -360,3 +360,15 @@ pub const EXTERNAL_DARK: Icon = Icon::svg(
     "external_dark",
     r##"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H8.8C7.11984 4 6.27976 4 5.63803 4.32698C5.07354 4.6146 4.6146 5.07354 4.32698 5.63803C4 6.27976 4 7.11984 4 8.8V15.2C4 16.8802 4 17.7202 4.32698 18.362C4.6146 18.9265 5.07354 19.3854 5.63803 19.673C6.27976 20 7.11984 20 8.8 20H15.2C16.8802 20 17.7202 20 18.362 19.673C18.9265 19.3854 19.3854 18.9265 19.673 18.362C20 17.7202 20 16.8802 20 15.2V15"/><path d="M14 4H20M20 4V10M20 4L11 13"/></svg>"##,
 );
+
+/// The chevron on a tab strip's start scroll button.
+pub(crate) const SCROLL_LEFT: Icon = Icon::svg(
+    "scroll_left",
+    r##"<svg viewBox="0 0 16 16" fill="none"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.25 4.25L5.75 8L9.25 11.75"/></svg>"##,
+);
+
+/// The chevron on a tab strip's end scroll button.
+pub(crate) const SCROLL_RIGHT: Icon = Icon::svg(
+    "scroll_right",
+    r##"<svg viewBox="0 0 16 16" fill="none"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.75 4.25L10.25 8L6.75 11.75"/></svg>"##,
+);

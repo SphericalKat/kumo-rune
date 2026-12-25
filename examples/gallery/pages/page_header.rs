@@ -25,7 +25,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         house("Workers & Pages").page("cloudflare-dev-platform"),
     )
     .tabs(
-        Tabs::new("page-header-hero", "Page Header", page.hero)
+        Tabs::new(&s.ui, "page-header-hero", "Page Header", page.hero)
             .tab("Overview")
             .tab("Metrics")
             .tab("Deployments")
@@ -42,7 +42,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let with_icons = PageHeader::new(house("Home").icon_page(&icons::GEAR, "Settings")).build(k);
     let with_tabs = PageHeader::new(links().page("Settings"))
         .tabs(
-            Tabs::new("page-header-tabs", "Page Header", page.with_tabs)
+            Tabs::new(&s.ui, "page-header-tabs", "Page Header", page.with_tabs)
                 .tab("General")
                 .tab("Security")
                 .tab("Notifications")
@@ -51,7 +51,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .build(k);
     let with_actions = PageHeader::new(links().link("Projects", idle).page("My Project"))
         .tabs(
-            Tabs::new("page-header-actions", "Page Header", page.with_actions)
+            Tabs::new(&s.ui, "page-header-actions", "Page Header", page.with_actions)
                 .tab("Overview")
                 .tab("Settings")
                 .on_change(|s: &mut crate::State, i| state(s).with_actions = i),
@@ -71,7 +71,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .title("Page title")
         .description("Action-led, value-oriented description of what this page does.")
         .tabs(
-            Tabs::new("page-header-complete", "Page Header", page.complete)
+            Tabs::new(&s.ui, "page-header-complete", "Page Header", page.complete)
                 .tab("Overview")
                 .tab("Analytics")
                 .tab("Settings")
