@@ -29,12 +29,13 @@ use super::shared::{
     closed_dialog, closes_on_outside_press, closes_popup, on_row_key, popup_below, sheet_body_classes,
     sheet_row_classes, tipped,
 };
+use super::state::BRANCH_LABEL_EASE;
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
 use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
 use crate::base::smooth_scroll;
-use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
+use crate::base::{EASE, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::nav::tab_scroll_target;
@@ -55,35 +56,6 @@ const SIDEBAR_DIVIDER: Icon = Icon::svg(
 const SWITCHER_LIMIT: usize = 50;
 const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
-/// The branch label: flat for 125 ms, then `EASE_OUT` over the last 75 ms of a 200 ms tween.
-const LABEL_IN: [[f32; 2]; 26] = [
-    [0.000000, 0.000000],
-    [0.625000, 0.000000],
-    [0.640625, 0.149963],
-    [0.656250, 0.263871],
-    [0.671875, 0.359242],
-    [0.687500, 0.441554],
-    [0.703125, 0.513719],
-    [0.718750, 0.577573],
-    [0.734375, 0.634386],
-    [0.750000, 0.685094],
-    [0.765625, 0.730414],
-    [0.781250, 0.770918],
-    [0.796875, 0.807067],
-    [0.812500, 0.839245],
-    [0.828125, 0.867776],
-    [0.843750, 0.892936],
-    [0.859375, 0.914964],
-    [0.875000, 0.934068],
-    [0.890625, 0.950431],
-    [0.906250, 0.964216],
-    [0.921875, 0.975569],
-    [0.937500, 0.984619],
-    [0.953125, 0.991485],
-    [0.968750, 0.996274],
-    [0.984375, 0.999082],
-    [1.000000, 1.000000],
-];
 const DEFAULT_VIEWPORT_HEIGHT: f32 = 768.0;
 
 pub(super) fn lens_of<S: 'static>(access: &Access<S>) -> StateLens {
@@ -849,10 +821,14 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                     next.head = current.git_ref.clone();
                 }
             }
+            let was_open = current.tab == Tab::Commits;
+            let now = tx.clock();
             moved_lens(s, tx, &lens, |state| {
                 state.navigate(Some(Location::Repo(next)));
                 state.arrival = false;
+                state.note_branch_label(was_open, now);
             });
+            release_branch_label(tx, &lens);
         }));
         let tablist = tabs.build_tablist();
         // CSS shortens a move only when it turns back to where it began.
@@ -1692,11 +1668,13 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
 
         let icon_box =
             row().w(40.0).shrink_by(0.0).justify_center().child(glyph(&icons::GIT_BRANCH, 14.0, k.text_default));
-        let label_curve: Anim = if expanded {
-            Curve::tween(0.2, Easing::Piecewise(&LABEL_IN)).blend(Blend::Merge).velocity(Velocity::Zero)
-        } else {
-            Curve::tween_proportional(0.075, EASE_OUT)
-        };
+        let stored = self.state.branch_label_open == Some(expanded);
+        let factor = if stored { self.state.branch_label_factor.clamp(0.0, 1.0) } else { 1.0 };
+        // A turn back to open keeps the opacity for one frame, which ends the old fade, and then waits and fades in.
+        let held = expanded && stored && self.state.branch_label_held;
+        let wait = if expanded && stored { self.state.branch_label_wait } else { 0.0 };
+        let fade =
+            Curve::tween(0.075 * factor, BRANCH_LABEL_EASE).delay(wait).blend(Blend::Merge).velocity(Velocity::Zero);
         let label_row = row()
             .min_w(0.0)
             .grow(1.0)
@@ -1705,9 +1683,17 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             .gap(8.0)
             .key(format!("{}-label", self.key))
             .animated_changes()
+            .transition(Transition::none())
             .frame_motion(Anim::INSTANT)
-            .opacity(if expanded { 1.0 } else { 0.0 })
-            .opacity_motion(label_curve)
+            .opacity(if held {
+                1.0 - factor
+            } else if expanded {
+                1.0
+            } else {
+                0.0
+            })
+            .opacity_motion(if held { Anim::INSTANT } else { fade });
+        let label_row = label_row
             .child(
                 ArtifactsFileLabel::new(name.clone()).style(weight(BASE.lh(20.0), 500.0)).build(k).grow(1.0).min_w(0.0),
             )
@@ -2235,6 +2221,15 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
         }
         bar
     }
+}
+
+/// Lets a branch label that turned open fade in from the next frame on.
+pub(super) fn release_branch_label(tx: &mut Tx, lens: &StateLens) {
+    let lens = Rc::clone(lens);
+    tx.after_presented_erased(move |mut s, _, tx| {
+        tx.animated();
+        lens(s.reborrow()).release_branch_label(tx.clock());
+    });
 }
 
 /// The split-panel icon: the divider slides one point toward where a press takes it.
