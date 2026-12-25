@@ -289,6 +289,7 @@ pub(crate) struct ToastItem {
     pub bump_start: Option<f64>,
     pub update_key: u32,
     pub auto_bump: bool,
+    added_at: f64,
     pub limited: bool,
     pub natural_h: f32,
     pub measured: bool,
@@ -346,6 +347,7 @@ impl ToastItem {
             bump_start: None,
             update_key: 0,
             auto_bump: true,
+            added_at: clock,
             limited: false,
             natural_h: 0.0,
             measured: false,
@@ -386,15 +388,15 @@ impl ToastItem {
         self.drag = None;
     }
 
-    fn retarget(&mut self, clock: f64, target: [f32; 6]) {
+    fn retarget(&mut self, clock: f64, target: [f32; 6], start: f64) {
         let [tx, ty, ts, to, th, tc] = target;
         if self.force_retarget || !self.initialized {
-            self.x = Trans::new(self.vis_x, tx, clock, MOVE_SECS, Ease::Move);
-            self.y = Trans::new(self.vis_y, ty, clock, MOVE_SECS, Ease::Move);
-            self.scale = Trans::new(self.vis_scale, ts, clock, MOVE_SECS, Ease::Move);
-            self.opacity = Trans::new(self.vis_opacity, to, clock, FADE_SECS, Ease::Soft);
-            self.h = Trans::new(self.vis_h, th, clock, HEIGHT_SECS, Ease::Soft);
-            self.content = Trans::new(self.vis_content, tc, clock, CONTENT_SECS, Ease::Content);
+            self.x = Trans::new(self.vis_x, tx, start, MOVE_SECS, Ease::Move);
+            self.y = Trans::new(self.vis_y, ty, start, MOVE_SECS, Ease::Move);
+            self.scale = Trans::new(self.vis_scale, ts, start, MOVE_SECS, Ease::Move);
+            self.opacity = Trans::new(self.vis_opacity, to, start, FADE_SECS, Ease::Soft);
+            self.h = Trans::new(self.vis_h, th, start, HEIGHT_SECS, Ease::Soft);
+            self.content = Trans::new(self.vis_content, tc, start, CONTENT_SECS, Ease::Content);
             self.tgt = target;
             self.force_retarget = false;
             return;
@@ -573,10 +575,11 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             t.vis_content = 1.0;
             t.force_retarget = true;
             t.initialized = true;
-            t.retarget(clock, target);
+            let start = t.added_at;
+            t.retarget(clock, target, start);
             changed = true;
         } else {
-            t.retarget(clock, target);
+            t.retarget(clock, target, clock);
         }
 
         let (old_x, old_y, old_s, old_o, old_h, old_c) =
