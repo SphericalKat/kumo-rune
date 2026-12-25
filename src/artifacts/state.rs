@@ -81,6 +81,10 @@ pub struct ArtifactsState {
     pub ref_query: TextEdit,
     /// The phone branch sheet is open.
     pub branch_sheet_open: bool,
+    /// The highlighted row in the branch picker or sheet, counted across groups.
+    pub ref_highlight: usize,
+    /// The parent folders popover above the breadcrumbs is open.
+    pub parents_open: bool,
     /// The repository description shows every line.
     pub description_expanded: bool,
     /// The file tree remembers open folders, focus and scroll.
@@ -130,6 +134,8 @@ impl Default for ArtifactsState {
             ref_picker_open: false,
             ref_query: TextEdit::default(),
             branch_sheet_open: false,
+            ref_highlight: 0,
+            parents_open: false,
             description_expanded: false,
             tree: ArtifactsTreeState::new(),
             diff: DiffViewState::new(),
@@ -186,7 +192,9 @@ impl ArtifactsState {
         self.switcher_open = false;
         self.ref_picker_open = false;
         self.ref_query = TextEdit::default();
+        self.ref_highlight = 0;
         self.branch_sheet_open = false;
+        self.parents_open = false;
         if !same_place {
             self.description_expanded = false;
         }
@@ -273,6 +281,8 @@ impl ArtifactsState {
         self.branch_sheet_open = false;
         self.ref_picker_open = false;
         self.ref_query = TextEdit::default();
+        self.ref_highlight = 0;
+        self.parents_open = false;
     }
 
     /// Opens one commit on the commits tab.

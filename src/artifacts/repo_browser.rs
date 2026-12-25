@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Color, Cursor, Curve, Easing, EditLens, El, Key, KeyEvent, KeyHandler, ScrollSpec, Tx, TxHandler, col, el, row,
+    Color, Current, Cursor, Curve, Easing, EditLens, El, Icon, Key, KeyEvent, KeyHandler, ScrollSpec, Tx, TxHandler,
+    col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -37,6 +38,10 @@ use crate::{Banner, BannerVariant, Button, ButtonVariant, Theme, Ui, icons};
 const SWITCHER_LIMIT: usize = 50;
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
 const SHEET_VIEWPORT_HEIGHT: f32 = 768.0;
+const DOTS_THREE_BOLD: Icon = Icon::svg(
+    "dots_three_bold",
+    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M112,60a16,16,0,1,1,16,16A16,16,0,0,1,112,60Zm16,52a16,16,0,1,0,16,16A16,16,0,0,0,128,112Zm0,68a16,16,0,1,0,16,16A16,16,0,0,0,128,180Z"/></svg>"##,
+);
 
 type ForkFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError>>;
 type DeleteFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError>>;
@@ -690,15 +695,19 @@ impl<S: 'static> RepoSwitcher<'_, S> {
     }
 }
 
-// Placeholders; later parts replace them.
+// =============================================================================
+// RepoTabs: Files, Compare, Commits, Tokens
+// =============================================================================
+
+/// Files, Compare (when the root has `compare`), Commits and Tokens.
 pub(crate) struct ArtifactsRepoTabs<'a, S: 'static> {
-    _state: &'a ArtifactsState,
-    _data: &'a ArtifactsData,
-    _options: &'a ArtifactsOptions,
-    _labels: &'a Labels,
-    _access: Access<S>,
-    _key: String,
-    _width: f32,
+    state: &'a ArtifactsState,
+    data: &'a ArtifactsData,
+    options: &'a ArtifactsOptions,
+    labels: &'a Labels,
+    access: Access<S>,
+    key: String,
+    width: f32,
 }
 
 impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
@@ -709,30 +718,277 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         labels: &'a Labels,
         access: Access<S>,
     ) -> ArtifactsRepoTabs<'a, S> {
-        ArtifactsRepoTabs {
-            _state: state,
-            _data: data,
-            _options: options,
-            _labels: labels,
-            _access: access,
-            _key: String::new(),
-            _width: 0.0,
-        }
+        ArtifactsRepoTabs { state, data, options, labels, access, key: "artifacts-tabs".into(), width: 1024.0 }
     }
 
     pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
-        self._key = key.into();
+        self.key = key.into();
         self
     }
 
-    pub(crate) fn width(mut self, width: f32) -> Self {
-        self._width = width;
+    pub(crate) fn width(mut self, points: f32) -> Self {
+        self.width = points;
         self
     }
 
-    pub(crate) fn build(self, _k: &Theme) -> El {
-        el()
+    pub(crate) fn build(self, k: &Theme) -> El {
+        let _ = self.data;
+        let Some(location) = self.state.repo_location().cloned() else {
+            return el();
+        };
+        let labels = self.labels;
+        let options = self.options;
+        let compact = is_compact(self.width);
+        let mut items: Vec<(Tab, String, &'static Icon)> = vec![(Tab::Files, labels.files.clone(), &icons::FOLDER)];
+        if options.has_compare {
+            items.push((Tab::Compare, labels.compare.clone(), &icons::GIT_DIFF));
+        }
+        items.push((Tab::Commits, labels.commits.clone(), &icons::GIT_COMMIT));
+        if options.has_tokens {
+            items.push((Tab::Tokens, labels.tokens.clone(), &icons::LOCK_SIMPLE));
+        }
+        if compact {
+            items.retain(|(tab, _, _)| *tab != Tab::Tokens || location.tab == Tab::Tokens);
+        }
+        let order: Vec<Tab> = items.iter().map(|(tab, _, _)| *tab).collect();
+        let selected = order.iter().position(|tab| *tab == location.tab).unwrap_or(0);
+        let font = weight(BASE, 500.0);
+        let mut marks_slots: Vec<El> = Vec::new();
+        for (tab, text, _) in &items {
+            let mut slot = row().h(2.0).px(8.0).gap(6.0).child(el().size(14.0, 2.0)).child(say(
+                text.clone(),
+                font,
+                Color::TRANSPARENT,
+            ));
+            if *tab == location.tab {
+                let mark = el()
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .h(2.0)
+                    .fill(k.brand)
+                    .matched(format!("{}-mark", self.key))
+                    .matched_motion(Curve::tween(0.2, EASE));
+                slot = slot.child(mark);
+            }
+            marks_slots.push(slot);
+        }
+        let _ = advance;
+        let tabs_el = items.into_iter().map(|(tab, text, icon)| {
+            let visual = still(row())
+                .h(24.0)
+                .items_center()
+                .gap(6.0)
+                .px(8.0)
+                .radius(4.0)
+                .cursor(Cursor::Pointer)
+                .unselectable()
+                .child(glyph(icon, 14.0, k.text_default))
+                .child(say(text.clone(), font, k.text_default).nowrap().a11y_hidden());
+            let visual = focus_ring(visual, k).hover_fill(k.tint);
+            headless::TabItem::new(tab.as_str().to_owned(), text).trigger(visual)
+        });
+        let lens = lens_of(&self.access);
+        let mut tabs = headless::Tabs::new(self.key.clone())
+            .label(labels.repository_tabs.clone())
+            .selected(selected)
+            .activation(headless::TabActivation::Manual)
+            .tabs(tabs_el)
+            .tablist(row().w_full().h(37.0).px(12.0).pt(8.0).gap(16.0).items_start());
+        tabs = tabs.on_select_handler(Rc::new(move |mut s, index: usize, _, _tx: &mut Tx| {
+            let Some(tab) = order.get(index).copied() else {
+                return;
+            };
+            let state = lens(s.reborrow());
+            let current = location.clone();
+            if tab == current.tab {
+                return;
+            }
+            let mut next = RepoLocation::new(current.repo.clone());
+            next.namespace = current.namespace.clone();
+            next.git_ref = current.git_ref.clone();
+            next.tab = tab;
+            if tab == Tab::Compare {
+                if current.tab == Tab::Compare {
+                    next.base = current.base.clone();
+                    next.head = current.head.clone();
+                    next.compare_mode = current.compare_mode;
+                } else {
+                    next.head = current.git_ref.clone();
+                }
+            }
+            state.navigate(Some(Location::Repo(next)));
+            state.arrival = false;
+        }));
+        let tablist = tabs.build_tablist();
+        let marks = row().absolute(12.0, 35.0).h(2.0).gap(16.0).inert().a11y_hidden().children(marks_slots);
+        col()
+            .w_full()
+            .min_w(0.0)
+            .shrink_by(0.0)
+            .h(38.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
+            .border_layout()
+            .child(el().w_full().h_full().child(tablist).child(marks))
     }
+}
+
+// =============================================================================
+// Breadcrumbs
+// =============================================================================
+
+/// The repository root and folder crumbs above the files.
+pub(crate) struct ArtifactsBreadcrumbs<'a, S: 'static> {
+    state: &'a ArtifactsState,
+    labels: &'a Labels,
+    access: Access<S>,
+    key: String,
+}
+
+impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
+    pub(crate) fn new(state: &'a ArtifactsState, labels: &'a Labels, access: Access<S>) -> ArtifactsBreadcrumbs<'a, S> {
+        ArtifactsBreadcrumbs { state, labels, access, key: "artifacts-breadcrumbs".into() }
+    }
+
+    pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
+    }
+
+    pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let Some(location) = self.state.repo_location().cloned() else {
+            return el();
+        };
+        let labels = self.labels;
+        let raw_path = location.file.clone().filter(|file| !file.is_empty()).unwrap_or_else(|| location.path.clone());
+        let is_file = location.file.as_deref().is_some_and(|file| !file.is_empty());
+        let mut parts: Vec<&str> = raw_path.split('/').filter(|part| !part.is_empty()).collect();
+        let depth = if is_file { parts.len().saturating_sub(1) } else { parts.len() };
+        let current = parts.pop().map(str::to_owned);
+        let folders: Vec<(String, String)> =
+            parts.iter().enumerate().map(|(index, name)| ((*name).to_owned(), parts[..=index].join("/"))).collect();
+        let mut crumbs = row()
+            .role("navigation")
+            .label(labels.path.clone())
+            .h(40.0)
+            .min_w(0.0)
+            .grow(1.0)
+            .shrink()
+            .items_center()
+            .gap(2.0);
+        if let Some(current) = current {
+            crumbs = crumbs
+                .child(crumb_link(location.repo.clone(), String::new(), labels, Rc::clone(&self.access), k))
+                .child(glyph(&icons::CRUMB, 24.0, k.text_inactive));
+            if depth > 2 {
+                crumbs = crumbs.child(self.parent_folders(&folders, k, layer)).child(glyph(
+                    &icons::CRUMB,
+                    24.0,
+                    k.text_inactive,
+                ));
+            } else {
+                for (name, path) in folders {
+                    crumbs = crumbs.child(crumb_link(name, path, labels, Rc::clone(&self.access), k)).child(glyph(
+                        &icons::CRUMB,
+                        24.0,
+                        k.text_inactive,
+                    ));
+                }
+            }
+            let label = if is_file {
+                ArtifactsFileLabel::new(current.clone()).style(weight(SM, 500.0)).build(k)
+            } else {
+                say(current.clone(), weight(SM, 500.0), k.text_default).truncate()
+            };
+            crumbs = crumbs.child(row().min_w(0.0).items_center().gap(4.0).current(Current::Page).child(label));
+        } else {
+            crumbs = crumbs.child(row().items_center().current(Current::Page).child(say(
+                location.repo.clone(),
+                weight(SM, 500.0),
+                k.text_default,
+            )));
+        }
+        crumbs
+    }
+
+    fn parent_folders(&self, folders: &[(String, String)], k: &Theme, layer: &mut Vec<El>) -> El {
+        let open = self.state.parents_open;
+        let acc = Rc::clone(&self.access);
+        let toggle = open;
+        let trigger = Button::icon_only(&DOTS_THREE_BOLD, self.labels.parent_folders.clone())
+            .ghost()
+            .size(Size::Sm)
+            .icon_size(14.0)
+            .key(format!("{}-trigger", self.key))
+            .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
+                acc(s).parents_open = !toggle;
+            }))
+            .build(k);
+        let close_acc = Rc::clone(&self.access);
+        let close = TxHandler::new(move |s: &mut S, _: &mut Tx| {
+            close_acc(s).parents_open = false;
+        });
+        let mut pop = headless::Popover::new(format!("{}-popover", self.key))
+            .open(open)
+            .label(self.labels.parent_folders.clone())
+            .trigger(trigger)
+            .floating(FloatingPlacement::new(Placement::BottomStart).gap(6.0))
+            .on_close_handler(close.clone());
+        if open {
+            let mut list = col().w_full().padding(4.0);
+            for (name, path) in folders {
+                let visual = still(row())
+                    .w_full()
+                    .h(26.0)
+                    .items_center()
+                    .gap(8.0)
+                    .px(8.0)
+                    .radius(6.0)
+                    .cursor(Cursor::Pointer)
+                    .hover_fill(k.tint)
+                    .hover_group_pointer()
+                    .child(glyph(&icons::FOLDER, 14.0, k.text_subtle).shrink_by(0.0))
+                    .child(say(name.clone(), weight(XS, 500.0), k.text_default).truncate().min_w(0.0));
+                let acc = Rc::clone(&self.access);
+                let path = path.clone();
+                let item = headless::Button::new(focus_ring(still(visual), k))
+                    .label(name.clone())
+                    .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
+                        let state = acc(s);
+                        state.parents_open = false;
+                        state.open_folder(path.clone());
+                    }))
+                    .build();
+                let _ = &close;
+                list = list.child(item);
+            }
+            let view = col().w(208.0).max_h(352.0).shrink().radius(8.0).scroll(ScrollSpec::default()).child(list);
+            let surface = ringed(col().w_full().shrink().radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
+                .focus_group()
+                .child(view);
+            pop = pop.content(popup_motion(surface, 0.95));
+        }
+        pop.build(layer)
+    }
+}
+
+fn crumb_link<S: 'static>(label: String, path: String, labels: &Labels, access: Access<S>, k: &Theme) -> El {
+    let visual = still(row())
+        .cursor(Cursor::Pointer)
+        .hover_group_pointer()
+        .radius(2.0)
+        .child(say(label.clone(), SM, k.text_subtle).truncate().group_color(k.text_default));
+    let _ = labels;
+    headless::Button::new(focus_ring(visual, k))
+        .label(label)
+        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
+            let path = path.clone();
+            let state = access(s);
+            if path.is_empty() {
+                state.open_folder("");
+            } else {
+                state.open_folder(path);
+            }
+        }))
+        .build()
 }
 
 pub(crate) struct ArtifactsPathBar<'a, S: 'static> {
