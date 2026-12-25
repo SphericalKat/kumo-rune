@@ -11,6 +11,23 @@ use rune::{
 };
 
 use super::{SIDEBAR_EASE, SidebarContext};
+
+#[derive(Clone, Copy)]
+struct MenuActive;
+
+fn is_active(e: &El) -> bool {
+    e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<MenuActive>()))
+}
+
+fn has_active(e: &El) -> bool {
+    is_active(e) || e.children.iter().any(has_active)
+}
+
+#[derive(Clone)]
+struct GroupLabelText(String);
+
+struct SidebarGroupTag;
+
 use crate::base::{EASE, On, Wire, glyph, landed, on, recolor, say, wired};
 use crate::type_::{SM, weight};
 use crate::{Theme, Ui, icons};
@@ -63,7 +80,7 @@ impl SidebarGroup {
     }
 
     pub fn build(self, _k: &Theme) -> El {
-        col().w_full().min_w(0.0).gap(1.0).children(self.children)
+        col().w_full().min_w(0.0).gap(1.0).data(SidebarGroupTag).children(self.children)
     }
 }
 
@@ -71,81 +88,105 @@ impl SidebarGroup {
 pub struct SidebarGroupLabel<'a> {
     ctx: &'a SidebarContext,
     label: String,
-    first: bool,
 }
 
 impl<'a> SidebarGroupLabel<'a> {
     pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarGroupLabel<'a> {
-        SidebarGroupLabel { ctx, label: label.into(), first: false }
-    }
-
-    /// Marks this label as the first group's label: less top margin, and no divider while collapsed.
-    pub fn first(mut self) -> Self {
-        self.first = true;
-        self
+        SidebarGroupLabel { ctx, label: label.into() }
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let ctx = self.ctx;
-        let mobile = ctx.is_mobile();
-        let shown = mobile || !ctx.is_collapsed();
-        let line_on = !self.first && !mobile && ctx.is_collapsed();
-        let text_h = SM.line_px();
-        let top = if self.first { 8.0 } else { 16.0 };
-        let content_h = top + text_h + 8.0;
-        let expanded_total = 1.0 + content_h;
-        let collapsed_total = if self.first { 1.0 } else { 25.0 };
-        let margin_off = if self.first { 0.0 } else { 12.0 };
-        let motion: Anim = if mobile { Anim::INSTANT } else { side_motion(ctx) };
-        let outer_h = if shown { expanded_total } else { collapsed_total };
-        let clip_h = if shown { content_h } else { 0.0 };
-        let offset_y = if shown { 0.0 } else { margin_off };
-        let line_opacity = if line_on { 1.0 } else { 0.0 };
-        let font = weight(SM, 500.0);
-
-        let inner = row()
-            .key(ctx.keyed(&format!("group-label-inner-{}", self.label)))
-            .w_full()
-            .px(12.0)
-            .pt(top)
-            .pb(8.0)
-            .child(say(self.label.clone(), font, k.text_subtle).truncate().shrink());
-        let clip = col()
-            .key(ctx.keyed(&format!("group-label-clip-{}", self.label)))
-            .w_full()
-            .min_w(0.0)
-            .clip_rounded(0.0)
-            .frame_motion(Anim::INSTANT)
-            .animated_changes()
-            .instant_entrances()
-            .animated_height(clip_h, motion)
-            .child(landed(inner));
-        let line = recolor(
-            el().key(ctx.keyed(&format!("group-label-line-{}", self.label))).w_full().h(1.0).fill(k.line),
-            Property::Fill,
-            k.line,
-            motion,
-        )
-        .opacity(line_opacity)
-        .opacity_motion(motion)
-        .frame_motion(Anim::INSTANT);
-        let border_box = col()
-            .key(ctx.keyed(&format!("group-label-box-{}", self.label)))
-            .w_full()
-            .offset(0.0, offset_y)
-            .offset_motion(motion)
-            .frame_motion(Anim::INSTANT)
-            .child(clip)
-            .child(line);
-        col()
-            .key(ctx.keyed(&format!("group-label-{}", self.label)))
-            .w_full()
-            .min_w(0.0)
-            .animated_changes()
-            .instant_entrances()
-            .animated_height(outer_h, motion)
-            .child(border_box)
+        build_group_label(self.ctx, k, self.label, false)
     }
+}
+
+fn build_group_label(ctx: &SidebarContext, k: &Theme, label_text: String, first: bool) -> El {
+    let mobile = ctx.is_mobile();
+    let shown = mobile || !ctx.is_collapsed();
+    let line_on = !first && !mobile && ctx.is_collapsed();
+    let text_h = SM.line_px();
+    let top = if first { 8.0 } else { 16.0 };
+    let content_h = top + text_h + 8.0;
+    let expanded_total = 1.0 + content_h;
+    let collapsed_total = if first { 1.0 } else { 25.0 };
+    let margin_off = if first { 0.0 } else { 12.0 };
+    let motion: Anim = if mobile { Anim::INSTANT } else { side_motion(ctx) };
+    let outer_h = if shown { expanded_total } else { collapsed_total };
+    let clip_h = if shown { content_h } else { 0.0 };
+    let offset_y = if shown { 0.0 } else { margin_off };
+    let line_opacity = if line_on { 1.0 } else { 0.0 };
+    let font = weight(SM, 500.0);
+
+    let inner = row()
+        .key(ctx.keyed(&format!("group-label-inner-{label_text}")))
+        .w_full()
+        .px(12.0)
+        .pt(top)
+        .pb(8.0)
+        .child(say(label_text.clone(), font, k.text_subtle).truncate().shrink());
+    let clip = col()
+        .key(ctx.keyed(&format!("group-label-clip-{label_text}")))
+        .w_full()
+        .min_w(0.0)
+        .clip_rounded(0.0)
+        .frame_motion(Anim::INSTANT)
+        .animated_changes()
+        .instant_entrances()
+        .animated_height(clip_h, motion)
+        .child(landed(inner));
+    let line = recolor(
+        el().key(ctx.keyed(&format!("group-label-line-{label_text}"))).w_full().h(1.0).fill(k.line),
+        Property::Fill,
+        k.line,
+        motion,
+    )
+    .opacity(line_opacity)
+    .opacity_motion(motion)
+    .frame_motion(Anim::INSTANT);
+    let border_box = col()
+        .key(ctx.keyed(&format!("group-label-box-{label_text}")))
+        .w_full()
+        .offset(0.0, offset_y)
+        .offset_motion(motion)
+        .frame_motion(Anim::INSTANT)
+        .child(clip)
+        .child(line);
+    let label = col()
+        .key(ctx.keyed(&format!("group-label-{label_text}")))
+        .w_full()
+        .min_w(0.0)
+        .animated_changes()
+        .instant_entrances()
+        .animated_height(outer_h, motion)
+        .child(border_box);
+    if first { label } else { label.data(GroupLabelText(label_text)) }
+}
+
+/// Gives the label of the first group in a content list the first-group spacing, as Kumo's `:first-child` does.
+pub(super) fn mark_first_group(children: &mut [El], ctx: &SidebarContext, k: &Theme) {
+    let Some(first) = children.first_mut() else { return };
+    if !first.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<SidebarGroupTag>())) {
+        return;
+    }
+    replace_first_label(first, ctx, k);
+}
+
+fn replace_first_label(e: &mut El, ctx: &SidebarContext, k: &Theme) -> bool {
+    let text = e
+        .cold
+        .rare_get()
+        .and_then(|r| r.data.iter().find_map(|d| d.downcast_ref::<GroupLabelText>()))
+        .map(|t| t.0.clone());
+    if let Some(text) = text {
+        *e = build_group_label(ctx, k, text, true);
+        return true;
+    }
+    for child in &mut e.children {
+        if replace_first_label(child, ctx, k) {
+            return true;
+        }
+    }
+    false
 }
 
 /// A list of menu items.
@@ -352,7 +393,9 @@ impl<'a> SidebarMenuButton<'a> {
         let ink = k.text_default;
         let font = if small { SM } else { weight(SM, 500.0) };
         let icon_size = if small { 14.0 } else { 16.0 };
-        let rest = if self.active { k.tint } else { Color::TRANSPARENT };
+        let active = self.active;
+        let active_child = self.children.iter().any(has_active);
+        let rest = if active && !active_child { k.tint } else { Color::TRANSPARENT };
         let shift = if ctx.is_collapsed() { -3.0 } else { 0.0 };
         let shift_motion: Anim = Curve::tween_proportional(ctx.animation(), EASE);
         let label = self.label.clone();
@@ -491,6 +534,9 @@ impl<'a> SidebarMenuButton<'a> {
         };
         if let Some(press) = press {
             button = button.on_press(press);
+        }
+        if active {
+            button = button.data(MenuActive);
         }
         wired(button, self.wire)
     }
@@ -769,6 +815,9 @@ impl<'a> SidebarMenuSubButton<'a> {
         if let Some(press) = press {
             button = button.on_press(press);
         }
+        if self.active {
+            button = button.data(MenuActive);
+        }
         wired(button, self.wire)
     }
 }
@@ -945,6 +994,7 @@ impl<'a> SidebarMenuCollapsible<'a> {
         } else {
             self.trigger_sub.map(|button| button.build_trigger(k, is_open, content_key.clone(), toggle_handler))
         };
+        let active_inside = trigger.as_ref().is_some_and(has_active) || self.content.iter().any(has_active);
 
         let complete_motion = motion.completion(if shown { 2 } else { 1 });
         let mut panel = col()
@@ -995,7 +1045,8 @@ impl<'a> SidebarMenuCollapsible<'a> {
                         } else {
                             (false, false)
                         }
-                    } else if st.keyboard_expanded.remove(&key) {
+                    } else if st.keyboard_expanded.contains(&key) && !active_inside {
+                        st.keyboard_expanded.remove(&key);
                         (false, true)
                     } else {
                         (false, false)
@@ -1021,30 +1072,16 @@ impl<'a> SidebarMenuCollapsible<'a> {
     }
 }
 
-/// How [`SidebarSlidingViews`] names its slide direction. Kumo accepts the prop and slides by key order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SidebarSlideDirection {
-    #[default]
-    Left,
-    Right,
-}
-
 /// Horizontal navigation surfaces that slide when the active key changes.
 pub struct SidebarSlidingViews<'a> {
     ctx: &'a SidebarContext,
     active: String,
     views: Vec<(String, El)>,
-    direction: SidebarSlideDirection,
 }
 
 impl<'a> SidebarSlidingViews<'a> {
     pub fn new(ctx: &'a SidebarContext, active_key: impl Into<String>) -> SidebarSlidingViews<'a> {
-        SidebarSlidingViews {
-            ctx,
-            active: active_key.into(),
-            views: Vec::new(),
-            direction: SidebarSlideDirection::Left,
-        }
+        SidebarSlidingViews { ctx, active: active_key.into(), views: Vec::new() }
     }
 
     pub fn view(mut self, value: impl Into<String>, content: El) -> Self {
@@ -1052,14 +1089,8 @@ impl<'a> SidebarSlidingViews<'a> {
         self
     }
 
-    pub fn direction(mut self, direction: SidebarSlideDirection) -> Self {
-        self.direction = direction;
-        self
-    }
-
     pub fn build(self, _k: &Theme) -> El {
         let ctx = self.ctx;
-        let _ = self.direction;
         let active_index =
             self.views.iter().position(|(value, _)| *value == self.active).map(|i| i as i32).unwrap_or(-1);
         let width = if ctx.is_mobile() {

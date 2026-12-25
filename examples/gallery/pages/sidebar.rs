@@ -35,10 +35,6 @@ fn label(ctx: &SidebarContext, k: &Theme, text: &str) -> El {
     SidebarGroupLabel::new(ctx, text).build(k)
 }
 
-fn label_first(ctx: &SidebarContext, k: &Theme, text: &str) -> El {
-    SidebarGroupLabel::new(ctx, text).first().build(k)
-}
-
 fn menu(ctx: &SidebarContext, k: &Theme, children: Vec<El>) -> El {
     SidebarMenu::new(ctx).children(children).build(k)
 }
@@ -543,7 +539,7 @@ fn basic_demo(s: &crate::State, k: &'static Theme) -> El {
                     &ctx,
                     k,
                     vec![
-                        label_first(&ctx, k, "Overview"),
+                        label(&ctx, k, "Overview"),
                         menu(
                             &ctx,
                             k,
@@ -751,7 +747,7 @@ fn right_demo(s: &crate::State, k: &'static Theme) -> El {
                     &ctx,
                     k,
                     vec![
-                        label_first(&ctx, k, "Details"),
+                        label(&ctx, k, "Details"),
                         menu(
                             &ctx,
                             k,
@@ -921,7 +917,7 @@ fn auto_scroll_demo(s: &crate::State, k: &'static Theme) -> El {
                     &ctx,
                     k,
                     vec![
-                        label_first(&ctx, k, "Overview"),
+                        label(&ctx, k, "Overview"),
                         menu(
                             &ctx,
                             k,
@@ -998,7 +994,7 @@ fn completion_demo(s: &crate::State, k: &'static Theme) -> El {
                     &ctx,
                     k,
                     vec![
-                        label_first(&ctx, k, "Overview"),
+                        label(&ctx, k, "Overview"),
                         menu(
                             &ctx,
                             k,
@@ -1169,7 +1165,7 @@ fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
             &ctx,
             k,
             vec![
-                label_first(&ctx, k, "Account"),
+                label(&ctx, k, "Account"),
                 menu(
                     &ctx,
                     k,
@@ -1189,7 +1185,7 @@ fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
             &ctx,
             k,
             vec![
-                label_first(&ctx, k, "Zone"),
+                label(&ctx, k, "Zone"),
                 menu(
                     &ctx,
                     k,
@@ -1255,7 +1251,7 @@ fn mobile_demo(s: &crate::State, k: &'static Theme) -> El {
                     &ctx,
                     k,
                     vec![
-                        label_first(&ctx, k, "Overview"),
+                        label(&ctx, k, "Overview"),
                         menu(
                             &ctx,
                             k,

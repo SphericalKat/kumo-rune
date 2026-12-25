@@ -437,14 +437,16 @@ impl SidebarContext {
     }
 
     pub(crate) fn set_open_mobile_handler(&self, open: bool) -> TxHandler {
-        let (access, cb) = (self.access.clone(), self.on_open_change.clone());
+        let (access, cb, is_mobile) = (self.access.clone(), self.on_open_change.clone(), self.is_mobile);
         TxHandler::from_erased(move |mut s, tx| {
             {
                 let st = access(s.reborrow());
                 st.open_mobile = open;
-                st.armed_mobile = Some(open);
+                if is_mobile {
+                    st.armed_mobile = Some(open);
+                }
             }
-            if let Some(cb) = &cb {
+            if is_mobile && let Some(cb) = &cb {
                 cb(open).call(s, tx);
             }
         })

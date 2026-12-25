@@ -123,9 +123,10 @@ impl<'a> SidebarContent<'a> {
         self
     }
 
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(mut self, k: &Theme) -> El {
         let ctx = self.ctx;
         let view = self.view;
+        super::menu::mark_first_group(&mut self.children, ctx, k);
         let keyed = |part: &str| ctx.keyed(&if view.is_empty() { part.to_owned() } else { format!("{part}-{view}") });
         let collapsed = ctx.is_collapsed();
         let extra = if collapsed { 0.0 } else { 3.0 };
