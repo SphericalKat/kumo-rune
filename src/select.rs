@@ -8,7 +8,7 @@ use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
-use crate::base::{SHADOW_LG, SHADOW_XS, Size, fade, glyph, ringed, say, still};
+use crate::base::{SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, ringed, say, still};
 use crate::field::Label;
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
@@ -741,13 +741,15 @@ impl<'a> Select<'a> {
         // The scrim takes the pointer from the trigger while the list is open.
         let hovered = open && remembered.as_ref().is_some_and(|m| m.over_trigger);
         if self.bare {
-            trigger = if off { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
+            trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger };
+            trigger = if off { trigger } else { trigger.hover_fill(k.tint) };
         } else {
             let edge = if self.flat { k.hairline } else { ring_color };
             let corner = if self.flat { 0.0 } else { radius };
             trigger = trigger.radius(corner).fill(if off { fade(k.control, 0.5) } else { k.control });
             trigger = ringed(trigger, 1.0, edge, SHADOW_XS);
-            trigger = if off { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
+            trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger };
+            trigger = if off { trigger } else { trigger.hover_fill(k.tint) };
         }
         if hovered {
             trigger = trigger.fill(k.tint);
@@ -971,7 +973,7 @@ impl<'a> Select<'a> {
         if highlight.is_none() {
             surface = surface.autofocus();
             if remembered.as_ref().is_some_and(|m| m.by_key) {
-                surface = surface.focus_ring(2.0, -1.0, k.brand).focus_ring_always();
+                surface = browser_outline(surface, 8.0, true, k);
             }
         }
         if let Some(i) = highlight {

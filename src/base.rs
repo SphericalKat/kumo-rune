@@ -5,7 +5,7 @@ use std::rc::Rc;
 use rune::live::{Bound, Property};
 use rune::{
     Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, PointerHandler, Shadow,
-    Spring, TextStyle, Transition, Tx, TxHandler, icon, text,
+    Spring, TextStyle, Transition, Tx, TxHandler, el, icon, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -64,6 +64,21 @@ pub(crate) fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El 
 thread_local! {
     /// The pixels per point of the screen, as [`crate::Ui::poll`] last saw them.
     static SCREEN_SCALE: Cell<f32> = const { Cell::new(2.0) };
+}
+
+/// The browser's own focus outline, which Kumo's parts without a ring of their own show. It lies under later children.
+/// With `always` it also shows when a press gave the focus.
+pub(crate) fn browser_outline(e: El, radius: f32, always: bool, k: &Theme) -> El {
+    let (accent, halo) = if k.dark {
+        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
+    } else {
+        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
+    };
+    let layer = |width: f32, offset: f32, color: Color| {
+        let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).focus_ring(width, offset, color);
+        if always { e.focus_ring_always() } else { e }.motion(Spring::NONE).inert()
+    };
+    e.child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
 /// Remembers the screen's scale, and says whether it changed.

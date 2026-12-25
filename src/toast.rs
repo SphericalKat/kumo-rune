@@ -6,7 +6,7 @@ use rune::{
     PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
 };
 
-use crate::base::{SHADOW_LG, Size, fade, glyph, ringed, say};
+use crate::base::{SHADOW_LG, Size, browser_outline, fade, glyph, ringed, say};
 use crate::type_::{BASE, MD, XS, weight};
 use crate::{Button, ButtonVariant, Theme, Ui, icons};
 
@@ -1086,8 +1086,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .role("dialog")
         .label(label)
         .focusable(true)
-        .focus_ring(1.0, 0.0, Color::srgb_u8(0, 95, 204))
-        .focus_ring_radius(12.0)
+        .no_focus_ring()
         .live_region(LiveRegion::Polite)
         .transition(Transition::none())
         .instant_changes()
@@ -1102,8 +1101,8 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .on_escape_handler(TxHandler::from_erased(move |mut s, tx| {
             let clock = tx.clock();
             dismiss(lens_escape(s.reborrow()), &esc_key, clock);
-        }))
-        .child(surface);
+        }));
+    root = browser_outline(root, 12.0, false, k).child(surface);
     if item.limited || item.vis_opacity <= 0.001 {
         root = root.inert();
     }
