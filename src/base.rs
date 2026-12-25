@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, Shadow, Spring, TextStyle,
-    Transition, Tx, TxHandler, icon, text,
+    Anim, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, SelectionStyle,
+    Shadow, Spring, TextStyle, Transition, Tx, TxHandler, icon, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -222,6 +222,37 @@ pub(crate) fn colors_at_once(mut e: El) -> El {
     }
     e.children = std::mem::take(&mut e.children).into_iter().map(colors_at_once).collect();
     if e.cold.rare_get().is_none_or(|r| r.motion.is_none()) { e.motion(Spring::NONE) } else { e }
+}
+
+/// Lets people select the texts in `e`, as on a web page, with the highlight of Chrome in `highlight`.
+///
+/// A text inside something that takes a press or a drag stays out, as in a button or a link. So does everything
+/// inside [`El::unselectable`], which stands for `user-select: none`.
+pub(crate) fn selectable_texts(mut e: El, highlight: Color) -> El {
+    let presses = e.handlers.get().is_some_and(|h| {
+        h.on_press.is_some()
+            || h.rare_get().is_some_and(|r| r.on_drag.is_some())
+            || matches!(h.cursor, Some(Cursor::Pointer | Cursor::NotAllowed))
+    });
+    if presses || e.cold.a11y.unselectable || e.cold.input.is_some() {
+        return e;
+    }
+    e.children = std::mem::take(&mut e.children).into_iter().map(|e| selectable_texts(e, highlight)).collect();
+    if e.text.is_some() { selectable(e, highlight) } else { e }
+}
+
+fn selectable(text: El, highlight: Color) -> El {
+    text.selectable(true).selection_style(SelectionStyle::new(highlight))
+}
+
+/// A text inside something to press that people can select too: a click presses, a drag selects.
+pub(crate) fn pressable_text(text: El, k: &Theme) -> El {
+    selectable(text, page_highlight(k.dark))
+}
+
+/// What Chrome lays over a page's selected text: one see-through colour, whatever is behind the text.
+pub(crate) fn page_highlight(dark: bool) -> Color {
+    if dark { Color::srgb(0x3e638b).alpha(0.8) } else { Color::srgb(0x80bcfd).alpha(0.6) }
 }
 
 /// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.

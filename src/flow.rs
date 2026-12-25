@@ -6,7 +6,7 @@ use rune::{
     col, el,
 };
 
-use crate::base::{On, SHADOW_SM, fade, on, ringed, say};
+use crate::base::{On, SHADOW_SM, fade, on, page_highlight, ringed, say, selectable_texts};
 use crate::{Theme, Ui};
 
 const DEFAULT_PAD_X: f32 = 16.0;
@@ -531,7 +531,9 @@ impl<'a> Flow<'a> {
             }
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let start_pan = (pan_x, pan_y);
-            wrapper = wrapper.on_drag_any(move |drag: &mut Drag, tx: &mut Tx| {
+            // Behind the nodes, not around them: Rune gives a drag to the element around a text, which then cannot be selected.
+            let ground = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+            let ground = ground.on_drag_any(move |drag: &mut Drag, tx: &mut Tx| {
                 let (lens, key) = (Rc::clone(&lens), key.clone());
                 match drag.phase {
                     Phase::Down => {
@@ -595,6 +597,7 @@ impl<'a> Flow<'a> {
                     }
                 }
             });
+            wrapper.children.insert(0, ground);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let pan = (pan_x, pan_y);
             wrapper = wrapper.on_wheel_any(move |ev: WheelEvent, tx: &mut Tx| {
@@ -758,7 +761,8 @@ fn build_node(node: FlowNode, id: &str, ui: &Ui, key: &str, k: &Theme) -> El {
         ringed(base, 1.0, k.line, SHADOW_SM).child(inner)
     };
     let e = attach_node_measure(e, ui, key, id);
-    e.cursor(Cursor::Default).role("listitem")
+    // The canvas takes drags, but not on a node: there a drag selects text, as in Kumo.
+    selectable_texts(e.cursor(Cursor::Default).role("listitem"), page_highlight(k.dark))
 }
 
 fn attach_node_measure(el: El, ui: &Ui, key: &str, node_id: &str) -> El {

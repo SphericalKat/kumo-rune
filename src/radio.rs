@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, GridTrack, StateAccess, TextStyle, Tx, col, el, ro
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{On, SHADOW_XS, keyboard_rings, on, ringed, say, say_pretty, still};
+use crate::base::{On, SHADOW_XS, keyboard_rings, on, pressable_text, ringed, say, say_pretty, still};
 use crate::choice::{Focus, Hover, control_box};
 use crate::type_::{BASE, SM, weight};
 
@@ -285,7 +285,7 @@ fn option_label(option: &RadioOption, card: bool, k: &Theme) -> El {
         return label.clone();
     }
     let style = if card { weight(BASE, 500.0) } else { BASE };
-    say(option.label.clone(), style, k.text_default).a11y_hidden()
+    pressable_text(say(option.label.clone(), style, k.text_default).a11y_hidden(), k)
 }
 
 fn list_row(option: &RadioOption, checked: bool, group: &RadioGroup, k: &Theme) -> El {

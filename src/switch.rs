@@ -3,7 +3,7 @@ use rune::{Color, Cursor, Curve, El, Shadow, Spring, TextStyle, col, el, row, ro
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{EASE_OUT, On, POPUP, Size, keyboard_rings, on, recolor, say, say_pretty, still};
+use crate::base::{EASE_OUT, On, POPUP, Size, keyboard_rings, on, pressable_text, recolor, say, say_pretty, still};
 use crate::field::Label;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
@@ -260,7 +260,8 @@ impl SwitchGroup {
                 let blocked = item.disabled || self.disabled;
                 let control =
                     switch_control(item.checked, item.size.unwrap_or(Size::Base), item.neutral, blocked, true, k);
-                let label = say(item.label.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden();
+                let label =
+                    pressable_text(say(item.label.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden(), k);
                 let cursor = if item.disabled { Cursor::NotAllowed } else { Cursor::Pointer };
                 let mut visual = still(label_row(control, label, self.control_first)).cursor(cursor).focus_ring(
                     0.0,
