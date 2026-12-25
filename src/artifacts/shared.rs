@@ -1875,7 +1875,13 @@ struct MarkedSpans {
     decorations: Vec<TextDecoration>,
 }
 
-fn marked_spans(text: &str, positions: &std::collections::HashSet<usize>, ink: Color, k: &Theme, size: f32) -> MarkedSpans {
+fn marked_spans(
+    text: &str,
+    positions: &std::collections::HashSet<usize>,
+    ink: Color,
+    k: &Theme,
+    size: f32,
+) -> MarkedSpans {
     let chars: Vec<char> = text.chars().collect();
     let mut offsets = Vec::with_capacity(chars.len() + 1);
     let mut at = 0usize;
@@ -1895,9 +1901,8 @@ fn marked_spans(text: &str, positions: &std::collections::HashSet<usize>, ink: C
                 let range = offsets[start]..offsets[i];
                 if marked {
                     spans.push(Span::new(range.start, range.end).color(k.text_strong).bg(k.warning_tint, 0.0));
-                    decorations.push(
-                        TextDecoration::underline(range).color(k.brand).offset(2.0 - size * 348.0 / 2048.0),
-                    );
+                    decorations
+                        .push(TextDecoration::underline(range).color(k.brand).offset(2.0 - size * 348.0 / 2048.0));
                 } else {
                     spans.push(Span::new(range.start, range.end).color(ink));
                 }
