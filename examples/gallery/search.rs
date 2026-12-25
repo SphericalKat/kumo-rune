@@ -99,14 +99,13 @@ static BOOK: Icon = Icon::svg(
 
 /// The button above the links.
 pub fn button(k: &Theme) -> El {
-    // The ring is a shadow in Kumo, so it lies outside the box.
+    // The ring is a shadow in Kumo, so it lies outside the box. Rune does not run a group motion on an inert element.
     let ring = el()
         .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
         .radius(9.0)
         .border(1.0, k.line)
         .group_border(k.hairline)
-        .group_motion(COLORS, COLORS)
-        .inert();
+        .group_motion(COLORS, COLORS);
     row()
         .key("search-button")
         .w_full()
