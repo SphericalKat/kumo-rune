@@ -1,4 +1,4 @@
-use rune::{Cursor, El, IntersectionEntry, IntersectionSpec, IntoPressHandler, Tx, TxHandler, col, el, row};
+use rune::{Color, Cursor, El, IntersectionEntry, IntersectionSpec, IntoPressHandler, Tx, TxHandler, col, el, row};
 
 use crate::Theme;
 use crate::base::{say, still};
@@ -313,7 +313,6 @@ fn toc_title(label: String, k: &Theme) -> El {
 }
 
 fn toc_item(content: ItemContent, current: bool, press: Option<TxHandler>, indent: f32, k: &Theme) -> El {
-    let bar = if current { k.brand } else { k.hairline };
     let ink = if current { k.text_default } else { k.text_subtle };
     let font = SM.lh(20.0);
     let (label, body) = match content {
@@ -330,10 +329,15 @@ fn toc_item(content: ItemContent, current: bool, press: Option<TxHandler>, inden
         }
         ItemContent::Custom(content) => (None, el().grow(1.0).min_w(0.0).py(2.0).pl(indent).child(content)),
     };
-    let mut line = el().w(2.0).h(24.0).fill(bar);
-    if !current {
-        line = line.group_fill(k.line);
-    }
+    let line = if current {
+        el().w(2.0).h(24.0).fill(k.brand)
+    } else {
+        // Kumo's hover border is see-through line colour laid over the list's hairline rule, not over the page.
+        el().w(2.0)
+            .h(24.0)
+            .fill(k.hairline)
+            .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(Color::TRANSPARENT).group_fill(k.line))
+    };
     let mut item = still(row()).cursor(Cursor::Pointer).hover_group_pointer().w_full().child(line).child(body);
     if let Some(label) = label {
         item = item.label(label);
