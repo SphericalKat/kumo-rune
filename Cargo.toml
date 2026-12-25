@@ -10,11 +10,11 @@ readme = "README.md"
 publish = false
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["text-full", "text-edit", "woff2", "icons", "animated-icons", "css-grid", "png", "jpeg", "gif", "webp", "bmp", "ico", "avif", "svg", "svg-raster", "svg-text"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["text-full", "text-edit", "woff2", "icons", "animated-icons", "css-grid"] }
 rune-headless = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 
 [dev-dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = true }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = true, features = ["svg-text"] }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -99,7 +99,7 @@ impl PreviewImages {
             }
         }
         options = options.fallback_family(if system_sans { "Arial" } else { crate::type_::FAMILIES.0 });
-        let _ = ImageCache::set_default_svg_fonts_if_unset(&options);
+        let _ = ImageCache::set_default_svg_fonts(&options);
         PreviewImages { cache: ImageCache::new(Arc::new(|| {})), pictures: RefCell::new(HashMap::new()) }
     }
 
