@@ -5,16 +5,28 @@ use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Current, Cursor, Curve, El, Icon, Key, KeyEvent, KeyHandler, LayoutHandler, ScrollSpec,
-    StateAccess, TextStyle, Tx, TxHandler, col, el, row,
+    BoolHandler, Color, Current, Cursor, Curve, El, HasPopup, Icon, IntoPressHandler, Key, KeyEvent,
+    KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit, TextStyle, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
-use super::types::{TreeEntry, TreeEntryType};
-use crate::base::{EASE, FAST, On, glyph, on, say};
-use crate::type_::{SM, XS, weight};
+use super::glyphs::ArtifactsFileIcon;
+use super::labels::Labels;
+use super::shared::{
+    ArtifactsFileLabel, ArtifactsMatches, ArtifactsSheetGroup, ArtifactsSheetSearch, ArtifactsSkeletonText, DirectoryRows,
+    MatchedText, SKELETON_WIDTHS, sheet_body_classes, sheet_row_classes,
+};
+use super::state::ArtifactsState;
+use super::types::{
+    ArtifactsData, ArtifactsError, ArtifactsOptions, TreeEntry, TreeEntryType,
+};
+use super::util::{
+    base_name, derive_repo_state, find_paths, find_readme, join_path, parent_path, ref_label, resolve_location,
+};
+use crate::base::{EASE, FAST, On, SHADOW_XS, glyph, on, ringed, say, still};
+use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
-use crate::{Theme, icons};
+use crate::{LayerDialog, Theme, Toast, ToastVariant, Ui, icons};
 
 const OVERSCAN: usize = 6;
 const INSET: f32 = 6.0;
@@ -357,6 +369,8 @@ pub struct FileTreeState {
     scroll: f32,
     width: f32,
     height: f32,
+    /// The part of the viewport height below whole points, added to the content so the scroll range matches.
+    extra: f32,
     request: Option<Reveal>,
     typed_text: String,
     typed_at: f64,
@@ -380,6 +394,7 @@ impl Default for FileTreeState {
             scroll: 0.0,
             width: 256.0,
             height: 320.0,
+            extra: 0.0,
             request: None,
             typed_text: String::new(),
             typed_at: 0.0,
@@ -718,7 +733,7 @@ impl<'a> FileTree<'a> {
             expanded_change: self.expanded_change,
         });
 
-        let mut spacer = el().key(format!("{}-space", self.key)).w_full().h(total);
+        let mut spacer = el().key(format!("{}-space", self.key)).w_full().h(total + state.extra);
 
         if let Some(reveal) = request {
             let probe_wire = Rc::clone(&wire);
@@ -1067,8 +1082,9 @@ impl Wiring {
         {
             let state = (self.access)(s.reborrow());
             let scroll = pos.offset[1].max(0.0);
-            let width = if pos.viewport[0] > 0.0 { pos.viewport[0] } else { state.width };
-            let height = if pos.viewport[1] > 0.0 { pos.viewport[1] } else { state.height };
+            let width = if pos.viewport[0] > 0.0 { pos.viewport[0].round() } else { state.width };
+            let height = if pos.viewport[1] > 0.0 { pos.viewport[1].round() } else { state.height };
+            let extra = if pos.viewport[1] > 0.0 { pos.viewport[1] - height } else { state.extra };
             if (state.scroll - scroll).abs() > 0.01 {
                 state.scroll = scroll;
             }
@@ -1077,6 +1093,9 @@ impl Wiring {
             }
             if (state.height - height).abs() > 0.01 {
                 state.height = height;
+            }
+            if (state.extra - extra).abs() > 0.001 {
+                state.extra = extra;
             }
             if self.target.is_empty() && !state.last_target.is_empty() {
                 state.last_target.clear();
@@ -1100,83 +1119,890 @@ fn row_key(key: &str, path: &str) -> String {
 
 /// The width of `label` at the density's text style, as the tree measures it for compact rows.
 fn measure_label(label: &str, density: FileTreeDensity) -> f32 {
-    let em: f32 = label.chars().map(advance).sum();
-    em * density.style().size
-}
-
-/// The width of one character in Inter Regular, as a fraction of the font size.
-fn advance(c: char) -> f32 {
-    match c {
-        'a' => 0.565,
-        'b' => 0.605,
-        'c' => 0.545,
-        'd' => 0.605,
-        'e' => 0.565,
-        'f' => 0.355,
-        'g' => 0.605,
-        'h' => 0.59,
-        'i' | 'l' => 0.255,
-        'j' => 0.255,
-        'k' => 0.555,
-        'm' => 0.88,
-        'n' => 0.59,
-        'o' => 0.6,
-        'p' | 'q' => 0.605,
-        'r' => 0.38,
-        's' => 0.515,
-        't' => 0.365,
-        'u' => 0.59,
-        'v' => 0.54,
-        'w' => 0.805,
-        'x' => 0.53,
-        'y' => 0.54,
-        'z' => 0.505,
-        'A' => 0.635,
-        'B' => 0.625,
-        'C' => 0.66,
-        'D' => 0.665,
-        'E' => 0.565,
-        'F' => 0.54,
-        'G' => 0.685,
-        'H' => 0.675,
-        'I' => 0.26,
-        'J' => 0.5,
-        'K' => 0.605,
-        'L' => 0.52,
-        'M' => 0.795,
-        'N' => 0.665,
-        'O' | 'Q' => 0.69,
-        'P' => 0.605,
-        'R' => 0.615,
-        'S' => 0.585,
-        'T' => 0.565,
-        'U' => 0.665,
-        'V' => 0.615,
-        'W' => 0.895,
-        'X' => 0.595,
-        'Y' => 0.585,
-        'Z' => 0.565,
-        '0'..='9' => 0.615,
-        ' ' => 0.26,
-        '.' | ',' | ':' | ';' | '!' => 0.29,
-        '\'' => 0.2,
-        '"' => 0.3,
-        '/' | '-' | '\\' => 0.36,
-        '_' => 0.52,
-        '(' | ')' | '[' | ']' => 0.35,
-        '@' => 0.85,
-        '%' => 0.85,
-        '#' | '+' | '=' | '<' | '>' | '~' | '^' => 0.6,
-        '&' => 0.68,
-        '$' => 0.6,
-        '*' => 0.45,
-        '|' => 0.3,
-        '`' => 0.3,
-        _ => 0.58,
-    }
+    rune::text::measure(label, &[], density.style(), None).0
 }
 
 const FOLDER_FILL: Icon = Icon::svg(
     "folder-fill",
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M216,72H131.31L104,44.69A15.88,15.88,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.41,15.41,0,0,0,39.39,216h177.5A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40Z"/></svg>"##,
 );
+
+/// The open state of the phone file sheet.
+#[derive(Clone, Debug)]
+struct SheetState {
+    open: bool,
+    rows_ready: bool,
+    picked: bool,
+    place: String,
+    query: TextEdit,
+    base: String,
+}
+
+impl Default for SheetState {
+    fn default() -> SheetState {
+        SheetState {
+            open: false,
+            rows_ready: false,
+            picked: false,
+            place: String::new(),
+            query: TextEdit::default(),
+            base: String::new(),
+        }
+    }
+}
+
+impl SheetState {
+    fn fresh(place: &str, base: &str) -> SheetState {
+        SheetState { place: place.to_owned(), base: base.to_owned(), ..SheetState::default() }
+    }
+}
+
+/// Per-window state for [`ArtifactsFileTree`] and [`ArtifactsFileSheet`].
+#[derive(Clone, Debug, Default)]
+pub struct ArtifactsTreeState {
+    tree: FileTreeState,
+    matches: FileTreeState,
+    ref_key: String,
+    query_key: String,
+    sheet: SheetState,
+    toast: Option<u64>,
+    toast_key: String,
+}
+
+impl ArtifactsTreeState {
+    pub fn new() -> ArtifactsTreeState {
+        ArtifactsTreeState::default()
+    }
+
+    /// Opens the folder's ancestors, scrolls to `path` and focuses its row without selecting it.
+    pub fn reveal(&mut self, path: impl AsRef<str>) {
+        self.tree.reveal(path.as_ref());
+    }
+
+    /// The state of the desktop tree, for reading or resetting.
+    pub fn tree(&self) -> &FileTreeState {
+        &self.tree
+    }
+
+    /// The phone file sheet is open.
+    pub fn is_sheet_open(&self) -> bool {
+        self.sheet.open
+    }
+
+    /// Starts the filtered tree fresh. The next build expands every match.
+    pub fn reset_filter(&mut self) {
+        self.matches = FileTreeState::new();
+        self.query_key.clear();
+    }
+}
+
+fn project_tree<S: 'static>(
+    access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
+) -> impl for<'b> Fn(&'b mut S) -> &'b mut FileTreeState + 'static {
+    move |s| &mut access(s).tree
+}
+
+fn project_matches<S: 'static>(
+    access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
+) -> impl for<'b> Fn(&'b mut S) -> &'b mut FileTreeState + 'static {
+    move |s| &mut access(s).matches
+}
+
+fn project_query<S: 'static>(
+    access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
+) -> impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static {
+    move |s| &mut access(s).sheet.query
+}
+
+/// The desktop repository sidebar: a virtualized file tree with lazy folder fallback.
+pub struct ArtifactsFileTree<'a, S: 'static> {
+    ui: &'a Ui,
+    state: &'a ArtifactsState,
+    tree_state: &'a ArtifactsTreeState,
+    data: &'a ArtifactsData,
+    options: &'a ArtifactsOptions,
+    labels: &'a Labels,
+    folders: Option<&'a FileTreeIndex>,
+    current: Option<String>,
+    folder_error: Option<(String, ArtifactsError)>,
+    retry: Option<TxHandler>,
+    access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
+    tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
+    tree_lens: Lens<ArtifactsTreeState>,
+}
+
+impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
+    /// `access` and `tree_access` reach the block state and [`ArtifactsTreeState`] in your state.
+    pub fn new(
+        ui: &'a Ui,
+        state: &'a ArtifactsState,
+        tree_state: &'a ArtifactsTreeState,
+        data: &'a ArtifactsData,
+        options: &'a ArtifactsOptions,
+        labels: &'a Labels,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
+        tree_access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState + 'static,
+    ) -> ArtifactsFileTree<'a, S> {
+        let access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState> = Rc::new(access);
+        let tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState> = Rc::new(tree_access);
+        let tree_lens = lens({
+            let tree_access = Rc::clone(&tree_access);
+            move |s: &mut S| tree_access(s)
+        });
+        ArtifactsFileTree {
+            ui,
+            state,
+            tree_state,
+            data,
+            options,
+            labels,
+            folders: None,
+            current: None,
+            folder_error: None,
+            retry: None,
+            access,
+            tree_access,
+            tree_lens,
+        }
+    }
+
+    /// The file to mark as showing. The default is `location.file`; a layout showing a folder README passes it here.
+    pub fn current(mut self, path: impl Into<String>) -> Self {
+        self.current = Some(path.into());
+        self
+    }
+
+    /// Loaded folders for the lazy fallback when the full path index failed.
+    pub fn folders(mut self, folders: &'a FileTreeIndex) -> Self {
+        self.folders = Some(folders);
+        self
+    }
+
+    /// The error of one failed folder read, shown as a toast.
+    pub fn folder_error(mut self, path: impl Into<String>, error: &ArtifactsError) -> Self {
+        self.folder_error = Some((path.into(), error.clone()));
+        self
+    }
+
+    /// Runs when the toast's "Try again" is pressed.
+    pub fn on_retry<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.retry = Some(handler.into_tx_handler());
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let Some(location) = self.state.repo_location().cloned() else {
+            return el().key("artifacts-file-tree").size(0.0, 0.0).a11y_hidden();
+        };
+        let labels = self.labels;
+        let git_ref = location.git_ref.clone();
+        let query = self.state.finder_query.text.trim().to_owned();
+        let place = format!("{}\n{}", location.git_ref, location.file.clone().unwrap_or_else(|| location.path.clone()));
+        let start = match &location.file {
+            Some(file) => parent_path(file),
+            None => location.path.clone(),
+        };
+
+        let full_index = self.data.paths.data.as_deref().map(index_file_tree);
+        let fallback = full_index.is_none() && self.data.paths.error.is_some();
+        let mut lazy = self.folders.cloned().unwrap_or_default();
+        if fallback && !lazy.contains("") {
+            if let Some(entries) = &self.data.tree.data {
+                lazy.set("", entries.clone());
+            }
+        }
+        let ready = full_index.is_some() || (fallback && lazy.contains(""));
+        let busy = self.data.paths.data.is_none() && self.data.paths.error.is_none();
+        let filter = self.options.filter_tree_on_search && full_index.is_some() && !query.is_empty();
+        let matches_index = if filter {
+            let paths = self.data.paths.data.as_deref().unwrap_or(&[]);
+            Some(index_file_tree(&find_paths(paths, &query, &[])))
+        } else {
+            None
+        };
+
+        let sync_needed = self.tree_state.ref_key != git_ref
+            || self.tree_state.query_key != query
+            || self.tree_state.sheet.place != place;
+        let error_key = self
+            .folder_error
+            .as_ref()
+            .map(|(path, error)| format!("{path}|{:?}|{:?}|{}", error.code, error.status, error.message))
+            .unwrap_or_default();
+        let toast_needed = match &self.folder_error {
+            Some(_) => self.tree_state.toast_key != error_key,
+            None => self.tree_state.toast.is_some(),
+        };
+
+        let current = self.current.clone().or_else(|| location.file.clone());
+
+        let mut nav = col()
+            .key("artifacts-file-tree")
+            .role("navigation")
+            .label(labels.files.clone())
+            .w_full()
+            .h_full()
+            .min_h(0.0)
+            .clip_y()
+            .busy(busy);
+
+        if sync_needed {
+            let (git_ref, query, place, start) = (git_ref.clone(), query.clone(), place.clone(), start.clone());
+            let sync_access = Rc::clone(&self.tree_access);
+            nav = nav.child(
+                el()
+                    .key("artifacts-tree-sync")
+                    .absolute(0.0, 0.0)
+                    .size(1.0, 1.0)
+                    .inert()
+                    .a11y_hidden()
+                    .on_layout_tx(move |s: &mut S, _, _| {
+                        let st = (sync_access)(s);
+                        if st.ref_key != git_ref {
+                            st.tree = FileTreeState::new();
+                            st.matches = FileTreeState::new();
+                            st.ref_key = git_ref.clone();
+                            st.query_key.clear();
+                        }
+                        if st.query_key != query {
+                            st.matches = FileTreeState::new();
+                            st.query_key = query.clone();
+                        }
+                        if st.sheet.place != place {
+                            st.sheet = SheetState::fresh(&place, &start);
+                        }
+                    }),
+            );
+        }
+        if toast_needed {
+            let ui_lens = Rc::clone(&self.ui.lens);
+            let labels_owned: Labels = labels.clone();
+            let retry = self.retry.clone();
+            let error_key = error_key.clone();
+            let tree_lens = Rc::clone(&self.tree_lens);
+            if let Some((path, error)) = self.folder_error.clone() {
+                nav = nav.child(
+                    el()
+                        .key("artifacts-tree-toast")
+                        .absolute(0.0, 0.0)
+                        .size(1.0, 1.0)
+                        .inert()
+                        .a11y_hidden()
+                        .on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
+                            let title = if path.is_empty() {
+                                labels_owned.list_files_failed.clone()
+                            } else {
+                                labels_owned.open_folder_failed(&path)
+                            };
+                            let before = (ui_lens)(s.reborrow()).toast_count;
+                            {
+                                let mut toast = Toast::new(title).variant(ToastVariant::Error).seconds(None);
+                                if let Some(retry) = retry.clone().filter(|_| !error.is_size_limit()) {
+                                    toast = toast.action(labels_owned.try_again.clone(), retry);
+                                }
+                                (ui_lens)(s.reborrow()).toast(toast, tx);
+                            }
+                            let id = {
+                                let ui = (ui_lens)(s.reborrow());
+                                (ui.toast_count > before).then_some(ui.toast_count)
+                            };
+                            let st = (tree_lens)(s);
+                            st.toast = id;
+                            st.toast_key = error_key.clone();
+                        })),
+                );
+            } else {
+                nav = nav.child(
+                    el()
+                        .key("artifacts-tree-toast-clear")
+                        .absolute(0.0, 0.0)
+                        .size(1.0, 1.0)
+                        .inert()
+                        .a11y_hidden()
+                        .on_layout_handler(LayoutHandler::from_erased(move |mut s, _, _| {
+                            let id = {
+                                let st = (tree_lens)(s.reborrow());
+                                let id = st.toast.take();
+                                if id.is_some() {
+                                    st.toast_key.clear();
+                                }
+                                id
+                            };
+                            if let Some(id) = id {
+                                (ui_lens)(s).dismiss(id);
+                            }
+                        })),
+                );
+            }
+        }
+
+        if let Some(matches) = matches_index {
+            let main = build_artifacts_tree(
+                "artifacts-tree",
+                &self.tree_state.tree,
+                project_tree::<S>(Rc::clone(&self.tree_access)),
+                full_index.unwrap_or_default(),
+                false,
+                fallback,
+                current.clone(),
+                location.path.clone(),
+                labels,
+                Rc::clone(&self.access),
+                k,
+            );
+            let matched = build_artifacts_tree(
+                "artifacts-tree-matches",
+                &self.tree_state.matches,
+                project_matches::<S>(Rc::clone(&self.tree_access)),
+                matches,
+                true,
+                false,
+                current,
+                location.path.clone(),
+                labels,
+                Rc::clone(&self.access),
+                k,
+            );
+            nav = nav
+                .child(col().w_full().grow(1.0).min_h(0.0).hidden(true).child(main))
+                .child(matched);
+        } else if ready {
+            let paths = if let Some(index) = full_index { index } else { lazy };
+            let main = build_artifacts_tree(
+                "artifacts-tree",
+                &self.tree_state.tree,
+                project_tree::<S>(Rc::clone(&self.tree_access)),
+                paths,
+                false,
+                fallback,
+                current,
+                location.path.clone(),
+                labels,
+                Rc::clone(&self.access),
+                k,
+            );
+            nav = nav.child(main);
+        } else if !fallback || self.state.sidebar_open {
+            let rows = SKELETON_WIDTHS.iter().take(8).enumerate().map(|(i, width)| {
+                ArtifactsSkeletonText::new(*width).delay(i as f64 * 0.08).build(k)
+            });
+            nav = nav.child(col().w_full().a11y_hidden().gap(8.0).padding(12.0).children(rows));
+        }
+        nav
+    }
+}
+
+#[expect(clippy::too_many_arguments, reason = "the tree takes the block's state and its callbacks")]
+fn build_artifacts_tree<'a, S: 'static>(
+    key: &str,
+    state: &'a FileTreeState,
+    access: impl for<'b> Fn(&'b mut S) -> &'b mut FileTreeState + 'static,
+    paths: FileTreeIndex,
+    matches: bool,
+    fallback: bool,
+    current: Option<String>,
+    directory: String,
+    labels: &'a Labels,
+    block: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
+    k: &Theme,
+) -> El {
+    let theme = *k;
+    let select_access = Rc::clone(&block);
+    let expanded_access = Rc::clone(&block);
+    let mut tree = FileTree::new(key, state, access)
+        .paths(paths)
+        .compact_folders(!fallback)
+        .sticky_folders(true)
+        .default_expand_all(matches)
+        .label(labels.files.clone())
+        .directory(directory)
+        .on_select(move |s: &mut S, path: String| {
+            (select_access)(s).open_file(path);
+        })
+        .render_icon(move |item| {
+            (!item.directory).then(|| ArtifactsFileIcon::new(item.path.clone()).size(16.0).build(&theme))
+        })
+        .render_label(move |item| {
+            (!item.directory).then(|| {
+                row()
+                    .min_w(0.0)
+                    .grow(1.0)
+                    .shrink()
+                    .child(ArtifactsFileLabel::new(item.label.clone()).style(SM).build(&theme))
+            })
+        });
+    if fallback && !matches {
+        tree = tree.on_expanded_change(move |s: &mut S, paths: Vec<String>| {
+            (expanded_access)(s).expanded = paths.into_iter().collect();
+        });
+    }
+    if let Some(current) = current {
+        tree = tree.selected(current);
+    } else {
+        tree = tree.no_selection();
+    }
+    tree.build(k)
+}
+
+/// The phone file sheet: a button naming the open file or folder and the sheet it opens.
+pub struct ArtifactsFileSheet<'a, S: 'static> {
+    ui: &'a Ui,
+    state: &'a ArtifactsState,
+    tree_state: &'a ArtifactsTreeState,
+    data: &'a ArtifactsData,
+    labels: &'a Labels,
+    folders: Option<&'a FileTreeIndex>,
+    viewport_height: f32,
+    retry: Option<TxHandler>,
+    access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
+    tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
+}
+
+impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
+    /// `access` and `tree_access` reach the block state and [`ArtifactsTreeState`] in your state.
+    pub fn new(
+        ui: &'a Ui,
+        state: &'a ArtifactsState,
+        tree_state: &'a ArtifactsTreeState,
+        data: &'a ArtifactsData,
+        labels: &'a Labels,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
+        tree_access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState + 'static,
+    ) -> ArtifactsFileSheet<'a, S> {
+        ArtifactsFileSheet {
+            ui,
+            state,
+            tree_state,
+            data,
+            labels,
+            folders: None,
+            viewport_height: 800.0,
+            retry: None,
+            access: Rc::new(access),
+            tree_access: Rc::new(tree_access),
+        }
+    }
+
+    /// Loaded folders for folder lists and search when the full path index is unavailable.
+    pub fn folders(mut self, folders: &'a FileTreeIndex) -> Self {
+        self.folders = Some(folders);
+        self
+    }
+
+    /// The window height used to size the sheet body. The default is 800.
+    pub fn viewport_height(mut self, height: f32) -> Self {
+        self.viewport_height = height;
+        self
+    }
+
+    /// Runs when an incomplete folder search asks to keep searching.
+    pub fn on_retry<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.retry = Some(handler.into_tx_handler());
+        self
+    }
+
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let Some(location) = self.state.repo_location().cloned() else {
+            return el().key("artifacts-file-sheet").size(0.0, 0.0).a11y_hidden();
+        };
+        let labels = self.labels;
+        let resolved = resolve_location(&location);
+        let readme = self.data.tree.data.as_deref().and_then(find_readme);
+        let repo_state = derive_repo_state(
+            Some(&resolved),
+            self.data.refs.data.as_ref(),
+            self.data.repo.data.as_ref(),
+            readme,
+            self.data.file.data.as_ref(),
+        );
+        let file = location.file.clone().or(repo_state.readme_path.clone());
+        let path = file.clone().unwrap_or_else(|| location.path.clone());
+        let name = {
+            let base = base_name(&path);
+            if base.is_empty() { location.repo.clone() } else { base }
+        };
+        let place = format!("{}\n{}", location.git_ref, location.file.clone().unwrap_or_else(|| location.path.clone()));
+        let start = match &location.file {
+            Some(file) => parent_path(file),
+            None => location.path.clone(),
+        };
+        let synced = self.tree_state.sheet.place == place;
+        let open = synced && self.tree_state.sheet.open;
+        let rows_ready = synced && self.tree_state.sheet.rows_ready;
+        let query_edit = if synced { self.tree_state.sheet.query.clone() } else { TextEdit::default() };
+        let query = query_edit.text.trim().to_owned();
+        let searching = !query.is_empty();
+        let base = if synced && !self.tree_state.sheet.base.is_empty() {
+            self.tree_state.sheet.base.clone()
+        } else {
+            start.clone()
+        };
+        let count = self.data.paths.data.as_ref().map(Vec::len);
+        let reference = if repo_state.current_ref.is_empty() {
+            ref_label(&location.git_ref)
+        } else {
+            ref_label(&repo_state.current_ref)
+        };
+        let description = match count {
+            Some(count) => labels.file_sheet_description(&reference, count),
+            None => reference,
+        };
+
+        let trigger_key = "artifacts-file-sheet-trigger".to_owned();
+        let trigger_aria = labels.files_button(if path.is_empty() { &location.repo } else { &path });
+        let trigger_icon = match &file {
+            Some(file) => ArtifactsFileIcon::new(file.clone()).size(20.0).build(k),
+            None => glyph(&icons::FOLDER, 20.0, k.text_default),
+        };
+        let label_el = ArtifactsLabel_build(&name, k);
+        let trigger_content = still(row())
+            .h(40.0)
+            .min_w(0.0)
+            .pl(12.0)
+            .pr(12.0)
+            .gap(8.0)
+            .items_center()
+            .radius(8.0)
+            .fill(k.base)
+            .hover_fill(k.tint)
+            .focus_ring(2.0, 0.0, k.brand)
+            .cursor(Cursor::Pointer)
+            .unselectable()
+            .child(trigger_icon)
+            .child(label_el)
+            .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle));
+        let trigger_content = ringed(trigger_content, 1.0, k.line, SHADOW_XS);
+        let (ta_open, place_open, start_open) = (Rc::clone(&self.tree_access), place.clone(), start.clone());
+        let open_press = TxHandler::new(move |s: &mut S, _tx| {
+            let st = (ta_open)(s);
+            let sheet = &mut st.sheet;
+            sheet.picked = false;
+            sheet.open = true;
+            sheet.rows_ready = true;
+            sheet.place = place_open.clone();
+            sheet.query = TextEdit::default();
+            sheet.base = start_open.clone();
+        });
+        let trigger = headless::Button::new(trigger_content)
+            .label(trigger_aria)
+            .has_popup(HasPopup::Dialog)
+            .on_press(open_press)
+            .build()
+            .key(trigger_key.clone());
+
+        if !open {
+            return trigger;
+        }
+
+        let current = file.clone();
+        let entries = folder_lookup(self.data, self.folders, &base, &location.path);
+        let known_paths: Option<Vec<String>> = match &self.data.paths.data {
+            Some(paths) => Some(paths.clone()),
+            None => self.folders.map(collect_paths),
+        };
+        let complete = self.data.paths.data.is_some();
+        let folders_read = self.folders.map(FileTreeIndex::len).unwrap_or(0);
+        let recent: Vec<String> = self
+            .state
+            .recent_files
+            .iter()
+            .filter(|recent| Some(*recent) != current.as_ref())
+            .filter(|recent| {
+                !complete || known_paths.as_ref().is_none_or(|known| known.iter().any(|path| path == *recent))
+            })
+            .take(3)
+            .cloned()
+            .collect();
+
+        let pick_access = Rc::clone(&self.access);
+        let pick_tree = Rc::clone(&self.tree_access);
+        let pick: Rc<dyn Fn(&mut S, &str)> = Rc::new(move |s: &mut S, path: &str| {
+            {
+                let st = (pick_tree)(s);
+                st.sheet.picked = true;
+                st.sheet.open = false;
+                st.sheet.rows_ready = false;
+            }
+            (pick_access)(s).open_file(path);
+        });
+        let go_access = Rc::clone(&self.tree_access);
+        let go: Rc<dyn Fn(&mut S, &str, &mut Tx)> = Rc::new(move |s: &mut S, next: &str, tx: &mut Tx| {
+            {
+                let st = (go_access)(s);
+                st.sheet.base = next.to_owned();
+                st.sheet.rows_ready = true;
+                st.sheet.query = TextEdit::default();
+            }
+            tx.focus_when_shown(format!("sheet-{next}-row-0"), true);
+        });
+
+        let file_row = {
+            let pick = Rc::clone(&pick);
+            let current = current.clone();
+            let query = query.clone();
+            let theme = *k;
+            move |row_path: &str, folder_path: Option<String>| -> El {
+                let pressed = Rc::clone(&pick);
+                let row_path_owned = row_path.to_owned();
+                let icon = ArtifactsFileIcon::new(row_path.to_owned()).size(20.0).build(&theme);
+                let mut label_col = col()
+                    .min_w(0.0)
+                    .grow(1.0)
+                    .shrink()
+                    .child(ArtifactsFileLabel::new(base_name(row_path)).query(query.clone()).build(&theme));
+                if let Some(folder) = folder_path {
+                    label_col = label_col.child(
+                        MatchedText::new(folder, query.clone())
+                            .style(SM)
+                            .color(theme.text_subtle)
+                            .build(&theme)
+                            .truncate(),
+                    );
+                }
+                let content = sheet_row_classes(row(), &theme).child(icon).child(label_col);
+                let content = if Some(row_path_owned.as_str()) == current.as_deref() {
+                    content.fill(theme.tint)
+                } else {
+                    content
+                };
+                headless::Button::new(content)
+                    .label(row_path_owned.clone())
+                    .on_press(TxHandler::new(move |s: &mut S, _tx| {
+                        pressed(s, &row_path_owned);
+                    }))
+                    .build()
+            }
+        };
+
+        let mut body = sheet_body_classes(col(), self.viewport_height).w_full().min_h(0.0);
+        let enter_pick = Rc::clone(&pick);
+        let enter_paths = known_paths.clone();
+        let enter_recent = self.state.recent_files.clone();
+        let enter_query = query.clone();
+        let search = ArtifactsSheetSearch::new(&query_edit)
+            .label(labels.find_file_by_name.clone())
+            .placeholder(labels.find_file.clone())
+            .on_edit(project_query::<S>(Rc::clone(&self.tree_access)))
+            .on_key(move |s: &mut S, ev, tx| {
+                if ev.key != Key::Enter || enter_query.trim().is_empty() {
+                    return false;
+                }
+                let found = enter_paths
+                    .as_deref()
+                    .and_then(|paths| find_paths(paths, &enter_query, &enter_recent).into_iter().next());
+                if let Some(path) = found {
+                    enter_pick(s, &path);
+                    let _ = tx;
+                    return true;
+                }
+                false
+            });
+        body = body.child(search.build(k));
+
+        let mut rows_area = col().w_full().min_h(0.0).grow(1.0).scroll(ScrollSpec::default()).px(16.0);
+        if rows_ready {
+            if searching {
+                let row_builder = move |path: &str| -> El { file_row(path, Some(parent_path(path))) };
+                let mut matches =
+                    ArtifactsMatches::new(known_paths.as_deref(), &self.state.recent_files, query.clone())
+                        .row(row_builder)
+                        .complete(complete)
+                        .folders_read(folders_read)
+                        .labels(labels);
+                if !complete {
+                    if let Some(retry) = &self.retry {
+                        matches = matches.on_keep_searching(retry.clone());
+                    }
+                }
+                rows_area = rows_area.child(matches.build(k));
+            } else {
+                if let Some(group) = ArtifactsSheetGroup::new(labels.recent_files.clone())
+                    .children(recent.iter().map(|path| file_row(path, Some(parent_path(path)))))
+                    .build(k)
+                {
+                    rows_area = rows_area.child(group);
+                }
+                rows_area = rows_area.child(sheet_path(&base, &location.repo, labels, k, Rc::clone(&go)));
+                if let Some(entries) = entries {
+                    if entries.is_empty() {
+                        rows_area = rows_area.child(
+                            say(labels.empty_folder.clone(), SM, k.text_subtle)
+                                .py(24.0)
+                                .w_full()
+                                .align(rune::Align::Center),
+                        );
+                    }
+                    let current_name = current
+                        .as_ref()
+                        .filter(|current| parent_path(current) == base)
+                        .map(|current| base_name(current));
+                    let list_key = format!("sheet-{base}");
+                    let row_base = base.clone();
+                    let row_go = Rc::clone(&go);
+                    let row_pick = Rc::clone(&pick);
+                    let row_current = current_name.clone();
+                    let row_theme = *k;
+                    let list = DirectoryRows::new(&entries)
+                        .key(list_key)
+                        .current(current_name.clone().unwrap_or_default())
+                        .render(move |entry| {
+                            if entry.kind == TreeEntryType::Tree {
+                                let next = join_path(&row_base, &entry.name);
+                                let go = Rc::clone(&row_go);
+                                let content = sheet_row_classes(row(), &row_theme)
+                                    .child(glyph(&FOLDER_FILL, 20.0, Color::srgb(0xf6821f)))
+                                    .child(say(entry.name.clone(), BASE, row_theme.text_default).truncate().grow(1.0).shrink())
+                                    .child(glyph(&icons::CARET_RIGHT, 16.0, row_theme.text_subtle));
+                                headless::Button::new(content)
+                                    .label(entry.name.clone())
+                                    .on_press(TxHandler::new(move |s: &mut S, tx| {
+                                        go(s, &next, tx);
+                                    }))
+                                    .build()
+                            } else {
+                                let path = join_path(&row_base, &entry.name);
+                                let pressed = Rc::clone(&row_pick);
+                                let icon = ArtifactsFileIcon::new(path.clone()).size(20.0).build(&row_theme);
+                                let mut content = sheet_row_classes(row(), &row_theme)
+                                    .child(icon)
+                                    .child(
+                                        ArtifactsFileLabel::new(entry.name.clone())
+                                            .style(BASE)
+                                            .build(&row_theme)
+                                            .truncate()
+                                            .grow(1.0)
+                                            .shrink(),
+                                    );
+                                if row_current.as_deref() == Some(entry.name.as_str()) {
+                                    content = content.fill(row_theme.tint);
+                                }
+                                headless::Button::new(content)
+                                    .label(entry.name.clone())
+                                    .on_press(TxHandler::new(move |s: &mut S, _tx| {
+                                        pressed(s, &path);
+                                    }))
+                                    .build()
+                            }
+                        })
+                        .build(k);
+                    rows_area = rows_area.child(list);
+                } else {
+                    let rows = SKELETON_WIDTHS.iter().take(6).enumerate().map(|(i, width)| {
+                        ArtifactsSkeletonText::new(*width / 2.0).delay(i as f64 * 0.08).build(k)
+                    });
+                    rows_area = rows_area.child(col().w_full().gap(16.0).py(12.0).children(rows));
+                }
+            }
+        }
+        body = body.child(rows_area);
+
+        let close_tree = Rc::clone(&self.tree_access);
+        let close_key = trigger_key.clone();
+        let close = TxHandler::new(move |s: &mut S, tx| {
+            let picked = {
+                let st = (close_tree)(s);
+                let picked = st.sheet.picked;
+                st.sheet.open = false;
+                st.sheet.rows_ready = false;
+                picked
+            };
+            if !picked {
+                tx.focus(close_key.clone(), true);
+            }
+        });
+        LayerDialog::new("artifacts-file-sheet", labels.files.clone(), body, true)
+            .description(description)
+            .on_close(close)
+            .build(k, layer);
+        let _ = self.ui;
+        trigger
+    }
+}
+
+fn ArtifactsLabel_build(name: &str, k: &Theme) -> El {
+    ArtifactsFileLabel::new(name).style(weight(BASE, 500.0)).build(k).grow(1.0).min_w(0.0).shrink()
+}
+
+fn folder_lookup(
+    data: &ArtifactsData,
+    folders: Option<&FileTreeIndex>,
+    path: &str,
+    current_folder: &str,
+) -> Option<Vec<TreeEntry>> {
+    if let Some(entries) = folders.and_then(|folders| folders.entries(path)) {
+        return Some(entries.to_vec());
+    }
+    if path == current_folder {
+        return data.tree.data.clone();
+    }
+    None
+}
+
+fn collect_paths(index: &FileTreeIndex) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![String::new()];
+    let mut seen = HashSet::new();
+    while let Some(folder) = stack.pop() {
+        if !seen.insert(folder.clone()) {
+            continue;
+        }
+        if let Some(entries) = index.entries(&folder) {
+            for entry in entries {
+                if entry.kind == TreeEntryType::Gitlink {
+                    continue;
+                }
+                let path = join_path(&folder, &entry.name);
+                if entry.kind == TreeEntryType::Tree {
+                    out.push(format!("{path}/"));
+                    stack.push(path);
+                } else {
+                    out.push(path);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn sheet_path<S: 'static>(
+    base: &str,
+    repo: &str,
+    labels: &Labels,
+    k: &Theme,
+    go: Rc<dyn Fn(&mut S, &str, &mut Tx)>,
+) -> El {
+    let crumbs: Vec<&str> = if base.is_empty() { Vec::new() } else { base.split('/').collect() };
+    let mut nav = row()
+        .w_full()
+        .flex_wrap()
+        .items_center()
+        .gap(4.0)
+        .pt(12.0)
+        .pb(4.0)
+        .role("navigation")
+        .label(labels.path.clone());
+    let parts: Vec<String> = std::iter::once(repo.to_owned()).chain(crumbs.iter().map(|part| (*part).to_owned())).collect();
+    for (index, part) in parts.iter().enumerate() {
+        let target = crumbs.iter().take(index).copied().collect::<Vec<_>>().join("/");
+        let last = index == crumbs.len();
+        if index > 0 {
+            nav = nav.child(say("/", weight(XS, 500.0), k.text_subtle).a11y_hidden());
+        }
+        if last {
+            nav = nav.child(say(part.clone(), weight(XS, 500.0), k.text_default).current(Current::Location));
+        } else {
+            let go = Rc::clone(&go);
+            let target_owned = target.clone();
+            let button = headless::Button::new(
+                say(part.clone(), weight(XS, 500.0), k.text_link).focus_ring(2.0, -2.0, k.brand),
+            )
+            .label(part.clone())
+            .on_press(TxHandler::new(move |s: &mut S, tx| {
+                go(s, &target_owned, tx);
+            }))
+            .build();
+            nav = nav.child(button);
+        }
+    }
+    nav
+}
