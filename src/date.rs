@@ -1276,6 +1276,7 @@ fn day_cell(
         .opacity(if filled { 1.0 } else { 0.0 })
         .opacity_motion(fade)
         .inert();
+    let fill = recolor(fill, Property::Fill, k.contrast, fade);
     let mut button = still(row())
         .size(CELL, CELL)
         .center()
