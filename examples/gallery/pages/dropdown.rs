@@ -36,6 +36,9 @@ pub struct State {
     sub_hover_off_open: bool,
     sub_hover_delays: bool,
     sub_hover_delays_open: bool,
+    hover_both: bool,
+    hover_both_open: bool,
+    hover_both_sub: bool,
 }
 
 impl Default for State {
@@ -73,6 +76,9 @@ impl Default for State {
             sub_hover_off_open: false,
             sub_hover_delays: false,
             sub_hover_delays_open: false,
+            hover_both: false,
+            hover_both_open: false,
+            hover_both_sub: false,
         }
     }
 }
@@ -382,6 +388,32 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     .build(k),
             ),
     );
+    let hover_both = Dropdown::new(&s.ui, "dd-hover-both", "Hover menu with submenu", page.hover_both)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new()
+                .item(DropdownItem::new("Delta"))
+                .item(DropdownItem::new("Epsilon"))
+                .delay(0.1)
+                .close_delay(0.2)
+                .on_open_change(|s: &mut crate::State, open| state(s).hover_both_sub = open),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .open_on_hover(true)
+        .delay(0.1)
+        .close_delay(0.2)
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_both_open = open)
+        .build(Button::new("Hover menu with submenu"), k, layer);
+    let hover_both_demo = col().items_start().gap(8.0).child(hover_both).child(
+        row()
+            .child(Text::new("Open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_both_open { "true" } else { "false" }).size(Size::Sm).build(k)),
+    ).child(
+        row()
+            .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_both_sub { "true" } else { "false" }).size(Size::Sm).build(k)),
+    );
     vec![
         ("Default", basic),
         ("Basic Dropdown", basic2),
@@ -403,6 +435,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Hover Delays", hover_slow_demo),
         ("Submenu Hover Off", sub_hover_off_demo),
         ("Submenu Hover Delays", sub_hover_delays_demo),
+        ("Hover Menu With Submenu", hover_both_demo),
     ]
 }
 

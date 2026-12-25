@@ -995,9 +995,8 @@ impl<'a> Select<'a> {
                         && hover.is_open(s.reborrow())
                         && hover.highlight(s.reborrow()) == Some(i)
                     {
-                        let over_other = tx
-                            .hovered()
-                            .is_some_and(|k| k.contains("-option-") && !k.ends_with(row_key.as_str()));
+                        let over_other =
+                            tx.hovered().is_some_and(|k| k.contains("-option-") && !k.ends_with(row_key.as_str()));
                         if !over_other {
                             let mut old = None;
                             hover.set_mem(s.reborrow(), |mem| {
