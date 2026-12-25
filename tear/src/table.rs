@@ -130,6 +130,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
+        note: |_| {},
+        drags: &[],
         spots: &["Select all rows", "Select Alpha", "Select Beta", "Select Gamma"],
         keys: &["Tab", "BackTab", "Space", "Enter"],
         texts: &[],

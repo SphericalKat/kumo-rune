@@ -69,6 +69,8 @@ pub fn model() -> Model<State> {
         },
         view,
         poll: Some(poll),
+        note: |_| {},
+        drags: &[],
         spots: &["copy", "mask", "value", "toggle", "Other"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Backspace"],
         texts: &["x"],

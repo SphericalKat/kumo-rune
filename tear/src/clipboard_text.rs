@@ -80,6 +80,8 @@ pub fn model() -> Model<State> {
         init: || State { ui: Ui::new(|s: &mut State| &mut s.ui), dark: false },
         view,
         poll: Some(poll),
+        note: |_| {},
+        drags: &[],
         spots: &["Theme", "Copy to clipboard", "Copied"],
         keys: &["Tab", "BackTab", "Enter", "Space"],
         texts: &["a"],

@@ -73,14 +73,14 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     rule("submenu-items-need-the-menu", !app.at("Email").is_some() || s.menu, || {
         "submenu items are on screen while the menu is closed".into()
     })?;
-    if app.hit && matches!(act, Act::Click(_) | Act::SlowClick(_)) {
+    if matches!(act, Act::Click(_) | Act::SlowClick(_)) {
         match act.clicked() {
             Some("Paste") => {
                 rule("disabled-item-does-nothing", s.ran == before_runs && s.menu, || {
                     format!("ran went {before_runs} to {} and menu is {}", s.ran, s.menu)
                 })?;
             }
-            Some("Cut") => {
+            Some("Cut") | Some("Email") if app.hit => {
                 rule("choosing-an-item-runs-it", s.ran == before_runs + 1, || {
                     format!("ran went {before_runs} to {}", s.ran)
                 })?;
@@ -94,19 +94,20 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                     format!("ran went {before_runs} to {}", s.ran)
                 })?;
             }
-            Some("Bold") => {
+            Some("Bold") if app.hit => {
                 rule("checkbox-item-toggles", s.bold != before_bold, || {
                     format!("bold stayed {before_bold} (was {before_bold})")
                 })?;
                 rule("checkbox-item-keeps-the-menu-open", s.menu, || "the menu closed".into())?;
                 rule("checkbox-item-does-not-run-a-command", s.ran == before_runs, || "Cut's action ran".into())?;
             }
-            Some("Small") | Some("Medium") | Some("Large") => {
-                let want = match act.clicked() {
-                    Some("Small") => 0,
-                    Some("Large") => 1,
-                    _ => before_size,
-                };
+            Some("Medium") => {
+                rule("disabled-radio-item-changes-nothing", s.size == before_size && s.menu, || {
+                    format!("chose disabled Medium, size went {before_size} to {}", s.size)
+                })?;
+            }
+            Some("Small") | Some("Large") if app.hit => {
+                let want = if act.clicked() == Some("Small") { 0 } else { 1 };
                 rule("radio-item-chooses-the-value", s.size == want, || {
                     format!("chose {:?}, size is {} want {want}", act.clicked(), s.size)
                 })?;
@@ -159,6 +160,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
+        note: |_| {},
+        drags: &[],
         spots: &["Menu", "Cut", "Paste", "Share", "Email", "Sms", "Copy link", "Small", "Medium", "Large", "Bold"],
         keys: &["Tab", "BackTab", "Enter", "Space", "Escape", "Up", "Down", "Left", "Right"],
         texts: &[],
