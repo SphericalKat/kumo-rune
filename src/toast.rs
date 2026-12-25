@@ -433,6 +433,9 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     if !tx.focus_within("kumo-toasts") {
         ui.toasts.prev_focus = tx.focused().map(str::to_owned);
     }
+    if tx.focused() == Some("kumo-toasts") {
+        ui.toasts.f6_spent = false;
+    }
     let mut changed = std::mem::take(&mut ui.toasts.dirty);
     let before_len = ui.toasts.items.len();
 
@@ -971,8 +974,13 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
             if !restore {
                 return false;
             }
-            let prev = lens_region(s.reborrow()).toasts.prev_focus.clone();
+            let mut ui = lens_region(s.reborrow());
+            if ui.toasts.f6_spent {
+                return false;
+            }
+            let prev = ui.toasts.prev_focus.clone();
             if let Some(key) = prev {
+                ui.toasts.f6_spent = true;
                 tx.focus(key, true);
                 true
             } else {
@@ -1215,6 +1223,8 @@ pub(crate) struct Toasts {
     pub(crate) dirty: bool,
     /// Where focus was before it entered the toasts.
     pub(crate) prev_focus: Option<String>,
+    /// F6 returned focus once; a second F6 on a toast is left to Rune.
+    pub(crate) f6_spent: bool,
     /// Clipboard toasts anchored to their copy button.
     pub(crate) clipboard: Vec<ClipboardToast>,
 }
