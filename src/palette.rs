@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
 use rune::{
-    Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, PointerHandler,
-    ScrollSpec, Span, Transition, TxHandler, col, el, row,
+    Anim, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
+    PointerHandler, ScrollSpec, Span, Transition, TxHandler, col, el, row,
 };
 use rune_headless::Lens;
 
-use crate::base::{EASE, FAST, On, POPUP, SHADOW_XS, fade, glyph, on, ringed, say};
+use crate::base::{EASE, FAST, On, POPUP, SHADOW_XS, fade, glyph, on, ringed, say, still};
 use crate::input::bare;
 use crate::loader::Loader;
 use crate::suggest::SuggestState;
@@ -253,8 +253,8 @@ fn row_key(key: &str, option: usize) -> String {
     format!("{key}-option-{option}")
 }
 
-fn item_motion() -> Curve {
-    Curve::tween(FAST, EASE)
+fn item_motion() -> Anim {
+    Curve::tween_proportional(FAST, EASE)
 }
 
 fn highlight_overlay(highlighted: bool, k: &Theme) -> El {
@@ -791,9 +791,9 @@ impl<'a> CommandPalettePanel<'a> {
             .radius(8.0)
             .clip_rounded(8.0)
             .fill(k.elevated)
-            .child(header)
-            .child(list)
-            .children(footer)
+            .child(still(header))
+            .child(still(list))
+            .children(footer.map(still))
     }
 }
 
@@ -805,7 +805,7 @@ fn mount_dialog(
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
-    let curve = Curve::tween(POPUP, EASE);
+    let curve = Curve::tween_proportional(POPUP, EASE);
     let mut host = col().key(format!("{key}-layer")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center();
     if let Some(content) = content {
         let scrim = el()
@@ -814,9 +814,11 @@ fn mount_dialog(
             .fill(k.overlay)
             .opacity(0.8)
             .a11y_hidden()
+            .animated_changes()
             .transition(Transition::opacity())
             .transition_motion(curve, curve);
         let mut panel = content
+            .animated_changes()
             .key(format!("{key}-dialog"))
             .role("dialog")
             .label("Command palette")
@@ -872,15 +874,10 @@ impl CommandPaletteDialog {
 
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let popup = self.open.then(|| {
-            let card = col()
-                .w_full()
-                .max_w(672.0)
-                .max_h_frac(0.6)
-                .shrink()
-                .radius(8.0)
-                .clip_rounded(8.0)
-                .fill(k.base)
-                .child(self.content.unwrap_or_else(col));
+            let content = still(self.content.unwrap_or_else(col));
+            // The clip would cut off the ring, so the ring is on an element around it.
+            let clip = col().w_full().shrink().min_h(0.0).radius(8.0).clip_rounded(8.0).fill(k.base).child(content);
+            let card = col().w_full().max_w(672.0).max_h_frac(0.6).shrink().radius(8.0).child(clip);
             ringed(card, 1.0, k.line, SHADOW_XS)
         });
         mount_dialog(self.key, popup, self.close, self.focus_return, k, layer);
@@ -996,7 +993,11 @@ impl<'a> CommandPalette<'a> {
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let key = self.panel.key.clone();
         let open = self.panel.state.open;
-        let panel = open.then(|| ringed(self.panel.build(k).max_h_frac(0.6).max_w(672.0), 1.0, k.line, SHADOW_XS));
+        // The clip of the panel would cut off the ring, so the ring is on an element around it.
+        let panel = open.then(|| {
+            let card = col().w_full().max_w(672.0).max_h_frac(0.6).shrink().radius(8.0).child(self.panel.build(k));
+            ringed(card, 1.0, k.line, SHADOW_XS)
+        });
         mount_dialog(key, panel, self.close, None, k, layer);
     }
 }

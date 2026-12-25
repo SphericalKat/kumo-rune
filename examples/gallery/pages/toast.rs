@@ -13,14 +13,9 @@ struct Due {
     action: Pending,
 }
 
+#[derive(Default)]
 pub struct State {
     due: Vec<Due>,
-}
-
-impl Default for State {
-    fn default() -> State {
-        State { due: Vec::new() }
-    }
 }
 
 fn state(s: &mut crate::State) -> &mut State {

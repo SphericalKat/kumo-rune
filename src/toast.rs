@@ -6,7 +6,7 @@ use rune::{
     PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
 };
 
-use crate::base::{SHADOW_LG, Size, fade, glyph, ringed, say};
+use crate::base::{SHADOW_LG, Size, browser_outline, fade, glyph, ringed, say};
 use crate::type_::{BASE, MD, XS, weight};
 use crate::{Button, ButtonVariant, Theme, Ui, icons};
 
@@ -293,6 +293,8 @@ pub(crate) struct ToastItem {
     pub limited: bool,
     pub natural_h: f32,
     pub measured: bool,
+    /// Its own content changed the height: this toast takes it at once, and the others move to it.
+    resized: bool,
     pub drag: Option<DragState>,
     pub timer: Timer,
     pub initialized: bool,
@@ -350,6 +352,7 @@ impl ToastItem {
             added_at: clock,
             limited: false,
             natural_h: 0.0,
+            resized: false,
             measured: false,
             drag: None,
             timer,
@@ -388,7 +391,7 @@ impl ToastItem {
         self.drag = None;
     }
 
-    fn retarget(&mut self, clock: f64, target: [f32; 6], start: f64) {
+    fn retarget(&mut self, target: [f32; 6], start: f64) {
         let [tx, ty, ts, to, th, tc] = target;
         if self.force_retarget || !self.initialized {
             self.x = Trans::new(self.vis_x, tx, start, MOVE_SECS, Ease::Move);
@@ -402,22 +405,24 @@ impl ToastItem {
             return;
         }
         if (self.tgt[0] - tx).abs() > 0.01 {
-            self.x = Trans::new(self.x.sample(clock), tx, clock, MOVE_SECS, Ease::Move);
+            self.x = Trans::new(self.x.sample(start), tx, start, MOVE_SECS, Ease::Move);
         }
         if (self.tgt[1] - ty).abs() > 0.01 {
-            self.y = Trans::new(self.y.sample(clock), ty, clock, MOVE_SECS, Ease::Move);
+            self.y = Trans::new(self.y.sample(start), ty, start, MOVE_SECS, Ease::Move);
         }
         if (self.tgt[2] - ts).abs() > 0.0005 {
-            self.scale = Trans::new(self.scale.sample(clock), ts, clock, MOVE_SECS, Ease::Move);
+            self.scale = Trans::new(self.scale.sample(start), ts, start, MOVE_SECS, Ease::Move);
         }
         if (self.tgt[3] - to).abs() > 0.001 {
-            self.opacity = Trans::new(self.opacity.sample(clock), to, clock, FADE_SECS, Ease::Soft);
+            self.opacity = Trans::new(self.opacity.sample(start), to, start, FADE_SECS, Ease::Soft);
         }
         if (self.tgt[4] - th).abs() > 0.01 {
-            self.h = Trans::new(self.h.sample(clock), th, clock, HEIGHT_SECS, Ease::Soft);
+            let from = if self.resized { th } else { self.h.sample(start) };
+            self.h = Trans::new(from, th, start, HEIGHT_SECS, Ease::Soft);
         }
+        self.resized = false;
         if (self.tgt[5] - tc).abs() > 0.001 {
-            self.content = Trans::new(self.content.sample(clock), tc, clock, CONTENT_SECS, Ease::Content);
+            self.content = Trans::new(self.content.sample(start), tc, start, CONTENT_SECS, Ease::Content);
         }
         self.tgt = target;
     }
@@ -495,6 +500,10 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         offset_y += t.natural_h.max(0.0);
     }
 
+    // The stack waits for the height of an arriving toast, then moves as if it had started together with it.
+    let measuring = ui.toasts.items.iter().any(|t| !t.measured && !t.ending);
+    let start =
+        ui.toasts.items.iter().filter(|t| t.measured && !t.initialized).map(|t| t.added_at).fold(clock, f64::min);
     let mut active_anim = false;
     for (i, t) in ui.toasts.items.iter_mut().enumerate() {
         let (vis_idx, off_y, limited, idx_var) = meta[i];
@@ -575,11 +584,10 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             t.vis_content = 1.0;
             t.force_retarget = true;
             t.initialized = true;
-            let start = t.added_at;
-            t.retarget(clock, target, start);
+            t.retarget(target, start);
             changed = true;
-        } else {
-            t.retarget(clock, target, clock);
+        } else if !measuring {
+            t.retarget(target, start);
         }
 
         let (old_x, old_y, old_s, old_o, old_h, old_c) =
@@ -990,6 +998,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
             if let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == layout_key) {
                 let h = rect[3] + 24.0;
                 if !t.measured || (t.natural_h - h).abs() > 0.01 {
+                    t.resized = t.measured;
                     t.natural_h = h;
                     t.measured = true;
                     ui.toasts.dirty = true;
@@ -1077,8 +1086,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .role("dialog")
         .label(label)
         .focusable(true)
-        .focus_ring(1.0, 0.0, Color::srgb_u8(0, 95, 204))
-        .focus_ring_radius(12.0)
+        .no_focus_ring()
         .live_region(LiveRegion::Polite)
         .transition(Transition::none())
         .instant_changes()
@@ -1093,8 +1101,8 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .on_escape_handler(TxHandler::from_erased(move |mut s, tx| {
             let clock = tx.clock();
             dismiss(lens_escape(s.reborrow()), &esc_key, clock);
-        }))
-        .child(surface);
+        }));
+    root = browser_outline(root, 12.0, false, k).child(surface);
     if item.limited || item.vis_opacity <= 0.001 {
         root = root.inert();
     }

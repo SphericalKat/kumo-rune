@@ -197,7 +197,7 @@ pub struct DeleteResource<'a> {
     error: Option<String>,
     delete: Option<TxHandler>,
     on_close: Option<TxHandler>,
-    viewport: (f32, f32),
+    viewport: Option<(f32, f32)>,
 }
 
 impl<'a> DeleteResource<'a> {
@@ -223,13 +223,13 @@ impl<'a> DeleteResource<'a> {
             error: None,
             delete: None,
             on_close: None,
-            viewport: (1024.0, 768.0),
+            viewport: None,
         }
     }
 
-    /// The window size, for the responsive dialog bounds.
+    /// The size to fit the dialog to. The window's, unless you set it.
     pub fn viewport(mut self, width: f32, height: f32) -> Self {
-        self.viewport = (width, height);
+        self.viewport = Some((width, height));
         self
     }
 
@@ -271,7 +271,7 @@ impl<'a> DeleteResource<'a> {
 
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         if !self.state.open {
-            self.ui.closing_shield(&self.key, layer);
+            Dialog::new(self.key, "", false).ui(self.ui).build(k, layer);
             return;
         }
         let copy_key = format!("{}-name", self.key);
@@ -322,13 +322,14 @@ impl<'a> DeleteResource<'a> {
         } else {
             self.state.typed.text == self.name
         };
+        // In Kumo the words share the baseline of the name, which is 1 higher than its middle.
         let ask = row()
             .flex_wrap()
             .items_center()
             .gap(4.0)
-            .child(say("Type", BASE, k.text_default))
+            .child(say("Type", BASE, k.text_default).offset(0.0, -1.0))
             .child(name_button(self.ui, copy_key, &self.name, k))
-            .child(say("to confirm:", BASE, k.text_default));
+            .child(say("to confirm:", BASE, k.text_default).offset(0.0, -1.0));
         let typed = Rc::clone(&self.lens);
         let field = Input::new(&self.state.typed)
             .key(format!("{}-field", self.key))
@@ -355,13 +356,15 @@ impl<'a> DeleteResource<'a> {
             .gap(12.0)
             .child(Button::new("Cancel").disabled(self.deleting).on_press(close.clone()).build(k))
             .child(delete.build(k));
-        Dialog::new(self.key.clone(), title, true)
+        let mut dialog = Dialog::new(self.key.clone(), title, true)
             .size(DialogSize::Base)
             .content(col().w_full().child(head).child(body).child(foot))
             .on_close(close)
-            .ui(self.ui)
-            .viewport(self.viewport.0, self.viewport.1)
-            .build(k, layer);
+            .ui(self.ui);
+        if let Some((width, height)) = self.viewport {
+            dialog = dialog.viewport(width, height);
+        }
+        dialog.build(k, layer);
     }
 }
 

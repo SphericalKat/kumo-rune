@@ -2,10 +2,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{BoolHandler, StateAccess, Tx};
+use rune::{BoolHandler, Side, StateAccess, Tx};
 use rune_headless::Lens;
 
-use crate::popup::PopupState;
+use crate::dropdown;
+use crate::popup::{Bridge, PopupState};
 use crate::toast::{self, ClipboardToast, Toast};
 
 /// What the library remembers for one window: the open tooltip, the toasts and the last copy.
@@ -73,13 +74,16 @@ pub(crate) enum ChartTarget {
 pub(crate) struct SelectMem {
     pub active: bool,
     pub highlight: Option<usize>,
-    pub opened_by_key: bool,
     pub typing: String,
     pub typing_at: f64,
     pub anchor: Option<[f32; 4]>,
     pub pointer_focus: bool,
     pub keyboard_focus: bool,
     pub force_ring: bool,
+    /// A key was used since the list opened, so the focus ring shows.
+    pub by_key: bool,
+    /// The pointer is over the trigger of the open list.
+    pub over_trigger: bool,
 }
 
 /// A chart's hovered item and the pointer's local position.
@@ -195,8 +199,28 @@ pub(crate) struct MenuMemory {
     pub popup_rect: Option<[f32; 4]>,
     /// The window's size, for working out where a popup lands before it is drawn.
     pub window: Option<(f32, f32)>,
-    /// The submenu trigger's laid-out rect.
-    pub sub_rect: Option<[f32; 4]>,
+    /// The laid-out rect of each submenu trigger, by its id.
+    pub sub_rects: HashMap<String, [f32; 4]>,
+    /// The open submenu's laid-out rect, and the side of its trigger it is on.
+    pub sub_panel: Option<([f32; 4], Side)>,
+    /// Whether the keyboard moved the highlight last. The highlighted row then shows the focus ring.
+    pub ring: bool,
+    /// The highlighted item's element.
+    pub lit: Option<String>,
+    /// The item under the pointer.
+    pub under: Option<String>,
+    /// The submenu that opens once the pointer has stayed on its trigger.
+    pub sub_due: Option<(String, f64)>,
+    /// Whether the pointer opened the submenu and has not been in it.
+    pub sub_hovered: bool,
+    /// The pointer's way from the submenu's trigger to the submenu.
+    pub bridge: Option<Bridge>,
+    /// Whether the pointer has just left the submenu's trigger. The next move tells where.
+    pub leaving: bool,
+    /// Where the pointer was last seen.
+    pub pointer: [f32; 2],
+    /// When a press on the trigger opened the menu.
+    pub opened_at: f64,
 }
 
 /// Copy and focus state of sensitive inputs, inline copies and their reveals.
@@ -212,13 +236,81 @@ pub(crate) struct SensitiveState {
     focus: HashSet<String>,
 }
 
+/// How long the scrollbar of a dialog stays after the last scroll, in seconds.
+const SCROLLBAR_SECS: f64 = 0.5;
+
+/// A drag on a phone sheet, as Base UI's drawer follows it. Speeds are in points per millisecond.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Sheet {
+    /// How far the sheet is below its place.
+    pub y: f32,
+    pub swiping: bool,
+    /// The seconds the sheet takes to leave after a swipe that closes it.
+    pub leaving: Option<f32>,
+    /// The pointer's travel and the time at the first move. The sheet follows from there.
+    start: Option<(f32, f64)>,
+    last: Option<(f32, f64)>,
+    rested: bool,
+    speed: f32,
+}
+
+impl Sheet {
+    pub(crate) fn grab(&mut self) {
+        *self = Sheet { swiping: true, ..Sheet::default() };
+    }
+
+    pub(crate) fn pull(&mut self, travel: f32, now: f64) {
+        let (from, _) = *self.start.get_or_insert((travel, now));
+        let travel = travel - from;
+        self.y = if travel < 0.0 { -(-travel).sqrt() } else { travel };
+        if let Some((y, at)) = self.last.filter(|(_, at)| now > *at) {
+            // One move that hardly moves can come right before the release and does not count.
+            let resting = (self.y - y).abs() < 1.0;
+            if resting && !std::mem::replace(&mut self.rested, resting) {
+                return;
+            }
+            self.rested = resting;
+            self.speed = (self.y - y) / millis(at, now).max(4.0);
+        }
+        self.last = Some((self.y, now));
+    }
+
+    /// Ends the drag. Returns whether the sheet closes; if not, it goes back to its place.
+    pub(crate) fn release(&mut self, height: f32, now: f64) -> bool {
+        self.swiping = false;
+        let average = self.start.map_or(0.0, |(_, at)| self.y / millis(at, now).max(50.0));
+        if self.y <= 0.0 || (average < 0.5 && self.y <= (height * 0.5).max(10.0)) {
+            self.y = 0.0;
+            return false;
+        }
+        let recent = self.last.is_some_and(|(_, at)| millis(at, now) <= 80.0);
+        let speed = if recent && self.speed != 0.0 { self.speed } else { average };
+        let left = height - self.y;
+        let share = if left <= 0.0 || speed <= 0.2 {
+            1.0
+        } else {
+            0.1 + 0.9 * ((left / speed.min(4.0)).clamp(80.0, 360.0) - 80.0) / 280.0
+        };
+        self.leaving = Some(share * 0.4);
+        true
+    }
+}
+
+fn millis(from: f64, to: f64) -> f32 {
+    ((to - from) * 1000.0) as f32
+}
+
 /// Measured geometry and scroll state of dialogs and sheets.
 #[derive(Default)]
 struct DialogState {
     /// Dialogs whose description is condensed.
     condensed: HashSet<String>,
     desc_h: HashMap<String, f32>,
-    sheet_drag: HashMap<String, f32>,
+    sheets: HashMap<String, Sheet>,
+    /// Dialogs whose content has the pointer over it.
+    hovered: HashSet<String>,
+    /// Dialogs whose content scrolled, and when their scrollbar goes.
+    scrolled: HashMap<String, f64>,
     scroll: HashMap<String, [f32; 3]>,
     panel: HashMap<String, [f32; 4]>,
     /// Dialogs playing their closing animation, and when each finishes.
@@ -259,8 +351,9 @@ impl Ui {
     /// Call this from the app's poll hook. It returns whether the view must be built again.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.now = clock;
-        let rescaled = crate::base::set_screen_scale(tx.scale());
-        let mut changed = rescaled | self.popups.tick(clock, &self.invisible, tx);
+        let mut changed = crate::base::set_screen_scale(tx.scale());
+        changed |= self.popups.tick(clock, &self.invisible, tx);
+        changed |= dropdown::poll(&mut self.menus, clock, tx);
         if self.visibility_dirty {
             self.visibility_dirty = false;
             changed = true;
@@ -277,6 +370,9 @@ impl Ui {
         let closing = self.dialogs.closing.len();
         self.dialogs.closing.retain(|_, until| *until > clock);
         changed |= self.dialogs.closing.len() != closing;
+        let scrolled = self.dialogs.scrolled.len();
+        self.dialogs.scrolled.retain(|_, until| *until > clock);
+        changed |= self.dialogs.scrolled.len() != scrolled;
         let before_timers = self.timers.len();
         let mut due = Vec::new();
         self.timers.retain(|timer| {
@@ -354,7 +450,7 @@ impl Ui {
         anchor: &str,
         text: &str,
         copied_text: &str,
-        side: rune::Side,
+        side: Side,
         seconds: f64,
         tx: &mut Tx,
     ) {
@@ -483,15 +579,24 @@ impl Ui {
         self.dialogs.desc_h.insert(key.to_owned(), height);
     }
 
-    pub(crate) fn sheet_drag(&self, key: &str) -> f32 {
-        self.dialogs.sheet_drag.get(key).copied().unwrap_or(0.0)
+    pub(crate) fn sheet(&self, key: &str) -> Sheet {
+        self.dialogs.sheets.get(key).copied().unwrap_or_default()
     }
 
-    pub(crate) fn set_sheet_drag(&mut self, key: &str, y: f32) {
-        if y <= 0.0 {
-            self.dialogs.sheet_drag.remove(key);
+    pub(crate) fn sheet_mut(&mut self, key: &str) -> &mut Sheet {
+        self.dialogs.sheets.entry(key.to_owned()).or_default()
+    }
+
+    /// Whether the scrollbar of the dialog's content shows.
+    pub(crate) fn bar_shown(&self, key: &str) -> bool {
+        self.dialogs.hovered.contains(key) || self.dialogs.scrolled.contains_key(key)
+    }
+
+    pub(crate) fn set_bar_hover(&mut self, key: &str, on: bool) {
+        if on {
+            self.dialogs.hovered.insert(key.to_owned());
         } else {
-            self.dialogs.sheet_drag.insert(key.to_owned(), y);
+            self.dialogs.hovered.remove(key);
         }
     }
 
@@ -499,7 +604,11 @@ impl Ui {
         self.dialogs.scroll.get(key).copied()
     }
 
-    pub(crate) fn set_scroll_pos(&mut self, key: &str, pos: [f32; 3]) {
+    pub(crate) fn set_scroll_pos(&mut self, key: &str, pos: [f32; 3], tx: &mut Tx) {
+        if self.dialogs.scroll.get(key).is_some_and(|old| (old[0] - pos[0]).abs() >= 0.01) {
+            self.dialogs.scrolled.insert(key.to_owned(), tx.clock() + SCROLLBAR_SECS);
+            self.wake(tx);
+        }
         let same = self.dialogs.scroll.get(key).is_some_and(|old| {
             (old[0] - pos[0]).abs() < 0.01 && (old[1] - pos[1]).abs() < 0.01 && (old[2] - pos[2]).abs() < 0.01
         });
@@ -547,7 +656,9 @@ impl Ui {
     pub(crate) fn clear_dialog(&mut self, key: &str) {
         self.dialogs.condensed.remove(key);
         self.dialogs.desc_h.remove(key);
-        self.dialogs.sheet_drag.remove(key);
+        self.dialogs.sheets.remove(key);
+        self.dialogs.hovered.remove(key);
+        self.dialogs.scrolled.remove(key);
         self.dialogs.scroll.remove(key);
     }
 
@@ -597,7 +708,7 @@ impl Ui {
             .chain(self.timers.iter().map(|t| t.2))
             .chain(self.toasts.clipboard.iter().map(|t| t.due));
         let pops = self.popups.next_due();
-        let closings = self.dialogs.closing.values().copied();
+        let closings = self.dialogs.closing.values().chain(self.dialogs.scrolled.values()).copied();
         if let Some(due) = rest.chain(pops).chain(closings).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }
