@@ -217,7 +217,7 @@ pub(crate) fn smooth_scroll(key: impl Into<String>, axis: usize, to: f32, tx: &m
     let scale = tx.scale();
     tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
         if let Some(pos) = pos {
-            glide_from_scaled(key.clone(), axis, &pos, to, start, scale, tx);
+            glide_from_scaled(key, axis, &pos, to, start, scale, tx);
         }
     });
 }
