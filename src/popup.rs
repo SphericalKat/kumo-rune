@@ -534,9 +534,17 @@ impl<'a> Tooltip<'a> {
         let placed_side = self.ui.popups.side(&self.key, self.side);
         let (pad_x, pad_y) = self.pad;
         let content = open.then(|| {
+            // Kumo gives a wrapped tooltip the whole available width; Rune shrinks it to its longest line.
+            let stretch = self.content.is_none().then_some(()).and_then(|()| {
+                let avail = rune::memo::window_size().map_or(f32::INFINITY, |(w, _)| w - 10.0);
+                (rune::text::measure(&self.text, &[], SM, None).0 + 2.0 * pad_x > avail).then_some(avail)
+            });
             let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM, k.text_default).wrap());
             let body_key = format!("{}-body", self.key);
             let mut panel = col().px(pad_x).py(pad_y).child(body.key(body_key.clone()));
+            if let Some(w) = stretch {
+                panel = panel.w(w);
+            }
             if self.open {
                 let (lens, key, group) = (Rc::clone(&self.ui.lens), self.key.clone(), self.group.clone());
                 panel = panel.on_mount_handler(TxHandler::from_erased(move |s, _| {
