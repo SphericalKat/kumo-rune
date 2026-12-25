@@ -22,6 +22,9 @@ pub struct State {
     close_on_click: bool,
     close_check: bool,
     close_radio: &'static str,
+    hover_off: bool,
+    tracked: bool,
+    highlighted: Option<String>,
 }
 
 impl Default for State {
@@ -45,6 +48,9 @@ impl Default for State {
             close_on_click: false,
             close_check: true,
             close_radio: "one",
+            hover_off: false,
+            tracked: false,
+            highlighted: None,
         }
     }
 }
@@ -211,6 +217,29 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )])
         .on_open_change(|s: &mut crate::State, open| state(s).close_on_click = open)
         .build(Button::new("Close on click"), k, layer);
+    let hover_off = Dropdown::new(&s.ui, "dd-hover-off", "Hover off", page.hover_off)
+        .item(DropdownItem::new("Alpha"))
+        .item(DropdownItem::new("Beta"))
+        .item(DropdownItem::new("Gamma"))
+        .highlight_item_on_hover(false)
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_off = open)
+        .build(Button::new("Hover off"), k, layer);
+    let tracked = Dropdown::new(&s.ui, "dd-tracked", "Track highlight", page.tracked)
+        .item(DropdownItem::new("Alpha"))
+        .item(DropdownItem::new("Beta"))
+        .item(DropdownItem::new("Gamma"))
+        .on_item_highlighted(|s: &mut crate::State, item| state(s).highlighted = item.map(str::to_owned))
+        .on_open_change(|s: &mut crate::State, open| state(s).tracked = open)
+        .build(Button::new("Track highlight"), k, layer);
+    let tracked_demo = col().items_start().gap(8.0).child(tracked).child(
+        row()
+            .child(Text::new("Highlighted: ").size(Size::Sm).secondary().build(k))
+            .child(
+                Text::new(page.highlighted.clone().unwrap_or_else(|| "none".into()))
+                    .size(Size::Sm)
+                    .build(k),
+            ),
+    );
     vec![
         ("Default", basic),
         ("Basic Dropdown", basic2),
@@ -222,6 +251,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Navigation Links", links),
         ("Long List", long),
         ("Close on Click", close_on_click),
+        ("Highlight Item On Hover Off", hover_off),
+        ("Item Highlighted", tracked_demo),
     ]
 }
 

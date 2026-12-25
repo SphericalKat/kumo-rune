@@ -201,6 +201,7 @@ impl DropdownItem {
 }
 
 type Close = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
+type Highlight = Rc<dyn Fn(StateAccess<'_>, Option<&str>)>;
 
 /// A menu of commands under a trigger.
 pub struct Dropdown<'a> {
@@ -215,6 +216,8 @@ pub struct Dropdown<'a> {
     entries: Vec<Entry>,
     label: String,
     toggle: Option<On<bool>>,
+    highlight_on_hover: bool,
+    highlight: Option<Highlight>,
 }
 
 impl<'a> Dropdown<'a> {
@@ -232,6 +235,8 @@ impl<'a> Dropdown<'a> {
             entries: Vec::new(),
             label: label.into(),
             toggle: None,
+            highlight_on_hover: true,
+            highlight: None,
         }
     }
 
@@ -316,6 +321,18 @@ impl<'a> Dropdown<'a> {
         self
     }
 
+    /// Highlights rows under the pointer. On by default.
+    pub fn highlight_item_on_hover(mut self, on: bool) -> Self {
+        self.highlight_on_hover = on;
+        self
+    }
+
+    /// Runs with the label of the highlighted row, or `None` when no row is highlighted.
+    pub fn on_item_highlighted<S: 'static>(mut self, f: impl Fn(&mut S, Option<&str>) + 'static) -> Self {
+        self.highlight = Some(Rc::new(move |s: StateAccess<'_>, item| f(s.downcast::<S>(), item)));
+        self
+    }
+
     pub fn build(self, trigger: impl IntoTrigger, k: &Theme, layer: &mut Vec<El>) -> El {
         let key = self.key.clone();
         let content_key = headless::content_key(&key);
@@ -323,6 +340,8 @@ impl<'a> Dropdown<'a> {
         let lens = Rc::clone(&self.ui.lens);
         let memory = self.ui.menus.get(&key).cloned().unwrap_or_default();
         let visible = self.ui.is_visible(&key);
+        let highlight = self.highlight.clone();
+        let highlight_on_hover = self.highlight_on_hover;
 
         // Measures the window so the popup's landing point and origin are known before it opens.
         let bounds_key = format!("{key}-bounds");
@@ -413,8 +432,8 @@ impl<'a> Dropdown<'a> {
             }));
         }
 
-        let close = closer(toggle.as_ref(), &lens, &key, &anchor_key, false);
-        let escape_close = closer(toggle.as_ref(), &lens, &key, &anchor_key, true);
+        let close = closer(toggle.as_ref(), &lens, &key, &anchor_key, false, highlight.clone());
+        let escape_close = closer(toggle.as_ref(), &lens, &key, &anchor_key, true, highlight.clone());
         // Rune makes a popup that it has to shorten up to one point too short. The smaller margin makes up for it.
         let room = memory
             .trigger_rect
@@ -446,6 +465,8 @@ impl<'a> Dropdown<'a> {
                 k,
                 in_sub: false,
                 default_target: default_target.as_deref(),
+                highlight_on_hover,
+                highlight: highlight.clone(),
             };
             let iconed = has_icons(&self.entries);
             let count = interactive_count(&self.entries);
@@ -778,7 +799,13 @@ pub(crate) fn poll(menus: &mut HashMap<String, MenuMemory>, clock: f64, tx: &mut
     for (key, m) in menus.iter_mut() {
         if let Some((id, due)) = m.sub_due.clone() {
             if due <= clock {
+                let row = format!("{}-item-{}", headless::content_key(key), id);
+                let lit = m.lit.as_deref() == Some(row.as_str());
+                let previous = m.active.clone();
                 m.open_sub(&id, true);
+                if !lit {
+                    m.active = previous;
+                }
                 tx.animated();
                 changed = true;
             } else {
@@ -806,6 +833,8 @@ struct Ctx<'a> {
     k: &'a Theme,
     in_sub: bool,
     default_target: Option<&'a str>,
+    highlight_on_hover: bool,
+    highlight: Option<Highlight>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -847,11 +876,12 @@ fn build_rows(
                     mi = mi.radio(item.selected);
                 }
                 let mut e = mi.build_menu_item(key_el.clone(), active).position_in_set(at, count).press_on_return();
+                let label = item.label.clone();
                 if item.disabled {
-                    rows.push(track_focus(e.aria_disabled(true), ctx, &key_el));
+                    rows.push(track_focus(e.aria_disabled(true), ctx, &key_el, &id, &label, None));
                     continue;
                 }
-                e = bind_hover(e, ctx, prefix, &id, false);
+                e = bind_hover(e, ctx, prefix, &id, &label, false);
                 let keep_open = match item.close_on_click {
                     Some(close) => !close,
                     None => item.check.is_some() || item.radio || item.href.is_some(),
@@ -860,7 +890,18 @@ fn build_rows(
                 let toggle = item.toggle.clone();
                 let checked = item.check.unwrap_or(false);
                 let press = item.press.clone();
+                let (hl_lens, hl_key, hl_row, hl_cb, hl_label) =
+                    (Rc::clone(ctx.lens), ctx.top_key.to_owned(), key_el.clone(), ctx.highlight.clone(), label);
                 let press = TxHandler::from_erased(move |mut s, tx| {
+                    {
+                        let m = (hl_lens)(s.reborrow()).menus.entry(hl_key.clone()).or_default();
+                        if m.lit.as_deref() != Some(hl_row.as_str()) {
+                            m.lit = Some(hl_row.clone());
+                            if let Some(h) = &hl_cb {
+                                h(s.reborrow(), Some(hl_label.as_str()));
+                            }
+                        }
+                    }
                     if let Some(close) = &close {
                         if tx.by_keys() {
                             tx.instant();
@@ -892,14 +933,31 @@ fn build_rows(
                         .build_menu_item(key_el.clone(), active)
                         .position_in_set(at, count)
                         .press_on_return();
+                    let label = item.label.clone();
                     if item.disabled {
-                        e = track_focus(e.aria_disabled(true), ctx, &key_el);
+                        e = track_focus(e.aria_disabled(true), ctx, &key_el, &id, &label, None);
                     } else {
-                        e = bind_hover(e, ctx, prefix, &id, false);
+                        e = bind_hover(e, ctx, prefix, &id, &label, false);
                         let close = if item.close_on_click == Some(true) { ctx.close.cloned() } else { None };
                         let press = item.press.clone();
-                        if close.is_some() || press.is_some() {
+                        if close.is_some() || press.is_some() || !ctx.highlight_on_hover {
+                            let (hl_lens, hl_key, hl_row, hl_cb, hl_label) = (
+                                Rc::clone(ctx.lens),
+                                ctx.top_key.to_owned(),
+                                key_el.clone(),
+                                ctx.highlight.clone(),
+                                label,
+                            );
                             let wrapped = TxHandler::from_erased(move |mut s, tx| {
+                                {
+                                    let m = (hl_lens)(s.reborrow()).menus.entry(hl_key.clone()).or_default();
+                                    if m.lit.as_deref() != Some(hl_row.as_str()) {
+                                        m.lit = Some(hl_row.clone());
+                                        if let Some(h) = &hl_cb {
+                                            h(s.reborrow(), Some(hl_label.as_str()));
+                                        }
+                                    }
+                                }
                                 if let Some(close) = &close {
                                     close(s.reborrow(), tx);
                                 }
@@ -907,7 +965,7 @@ fn build_rows(
                                     press.call(s, tx);
                                 }
                             });
-                            wires.presses.push((key_el, wrapped.clone()));
+                            wires.presses.push((key_el.clone(), wrapped.clone()));
                             e = e.on_press(wrapped);
                         }
                     }
@@ -928,8 +986,9 @@ fn build_rows(
                     .expanded(is_open)
                     .visual(visual);
                 let mut e = mi.build_menu_item(key_el.clone(), active).position_in_set(at, count).press_on_return();
+                let label = trigger.label.clone();
                 if trigger.disabled {
-                    rows.push(track_focus(e.aria_disabled(true), ctx, &key_el));
+                    rows.push(track_focus(e.aria_disabled(true), ctx, &key_el, &id, &label, None));
                     continue;
                 }
                 let first_id = first_id(&entries);
@@ -942,13 +1001,29 @@ fn build_rows(
                         }
                     });
                 });
-                e = bind_hover(e, ctx, prefix, &id, true);
+                e = bind_hover(e, ctx, prefix, &id, &label, true);
                 let sub_key = format!("{}-sub-{id}", ctx.top_key);
                 let first_key = first_id.clone().map(|f| format!("{sub_key}-item-{f}"));
                 let (lens, top_key, sub_id, first) =
                     (Rc::clone(ctx.lens), ctx.top_key.to_owned(), id.clone(), first_key.clone());
+                let (hl_lens, hl_key, hl_row, hl_cb, hl_label) = (
+                    Rc::clone(ctx.lens),
+                    ctx.top_key.to_owned(),
+                    key_el.clone(),
+                    ctx.highlight.clone(),
+                    label,
+                );
                 e = e.on_press(TxHandler::from_erased(move |mut s, tx| {
                     let by_keys = tx.by_keys() || tx.focus_visible();
+                    {
+                        let m = (hl_lens)(s.reborrow()).menus.entry(hl_key.clone()).or_default();
+                        if m.lit.as_deref() != Some(hl_row.as_str()) {
+                            m.lit = Some(hl_row.clone());
+                            if let Some(h) = &hl_cb {
+                                h(s.reborrow(), Some(hl_label.as_str()));
+                            }
+                        }
+                    }
                     let m = (lens)(s.reborrow()).menus.entry(top_key.clone()).or_default();
                     let open = m.sub.as_deref() == Some(sub_id.as_str());
                     if open && by_keys {
@@ -994,6 +1069,8 @@ fn submenu_popup(
         k: ctx.k,
         in_sub: true,
         default_target: None,
+        highlight_on_hover: ctx.highlight_on_hover,
+        highlight: None,
     };
     let mut rows = Vec::new();
     let mut nested = Vec::new();
@@ -1093,53 +1170,110 @@ fn is_active(ctx: &Ctx<'_>, id: &str, at: usize) -> bool {
 }
 
 /// Moves the highlight with the pointer. The focus is the highlight, and off the rows it goes to the menu itself.
-fn bind_hover(e: El, ctx: &Ctx<'_>, menu: &str, id: &str, opens_sub: bool) -> El {
+fn bind_hover(e: El, ctx: &Ctx<'_>, menu: &str, id: &str, label: &str, opens_sub: bool) -> El {
     let row = format!("{menu}-item-{id}");
-    let e = track_focus(e, ctx, &row);
-    let (lens, key, menu, id, in_sub) =
-        (Rc::clone(ctx.lens), ctx.top_key.to_owned(), menu.to_owned(), id.to_owned(), ctx.in_sub);
-    e.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx| {
-        let m = lens(s).menus.entry(key.clone()).or_default();
-        let sub_open = !in_sub && m.sub.as_deref() == Some(id.as_str());
+    let e = track_focus(e, ctx, &row, id, label, opens_sub.then_some(id));
+    let (lens, key, menu, id, in_sub, hover_on, cb) = (
+        Rc::clone(ctx.lens),
+        ctx.top_key.to_owned(),
+        menu.to_owned(),
+        id.to_owned(),
+        ctx.in_sub,
+        ctx.highlight_on_hover,
+        ctx.highlight.clone(),
+    );
+    e.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
+        let sub_open = {
+            let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
+            !in_sub && m.sub.as_deref() == Some(id.as_str())
+        };
         if on {
-            m.under = Some(row.clone());
-            m.active = Some(id.clone());
-            if !in_sub && !sub_open {
-                m.close_sub();
-                m.sub_due = opens_sub.then(|| (id.clone(), tx.clock() + SUBMENU_DELAY));
-                if opens_sub {
-                    tx.wake_at(tx.clock() + SUBMENU_DELAY);
+            {
+                let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
+                m.under = Some(row.clone());
+                if hover_on {
+                    m.active = Some(id.clone());
+                }
+                if !in_sub && !sub_open {
+                    m.close_sub();
+                    m.sub_due = opens_sub.then(|| (id.clone(), tx.clock() + SUBMENU_DELAY));
+                    if opens_sub {
+                        tx.wake_at(tx.clock() + SUBMENU_DELAY);
+                    }
+                }
+                m.bridge = None;
+                if hover_on {
+                    tx.focus(row.clone(), m.ring);
                 }
             }
-            m.bridge = None;
-            tx.focus(row.clone(), m.ring);
-        } else if m.under.as_ref() == Some(&row) {
-            m.under = None;
-            m.sub_due = None;
-            tx.focus(menu.clone(), m.ring);
-            if sub_open && m.sub_hovered {
-                m.leaving = true;
-                let mut bridge = Bridge::new(m.pointer);
-                bridge.close_at = Some(tx.clock() + BRIDGE_WAIT);
-                m.bridge = Some(bridge);
-                tx.wake_at(tx.clock() + BRIDGE_WAIT);
+        } else {
+            let mut report_none = false;
+            {
+                let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
+                if m.under.as_ref() == Some(&row) {
+                    m.under = None;
+                    if m.sub_due.as_ref().is_some_and(|(sid, _)| sid == &id) {
+                        m.sub_due = None;
+                    }
+                    let over_row = tx.hovered().is_some_and(|k| k.contains("-item-"));
+                    if hover_on {
+                        tx.focus(menu.clone(), m.ring);
+                        if !over_row && m.lit.as_deref() == Some(row.as_str()) {
+                            m.lit = None;
+                            report_none = true;
+                        }
+                    }
+                    if sub_open && m.sub_hovered {
+                        m.leaving = true;
+                        let mut bridge = Bridge::new(m.pointer);
+                        bridge.close_at = Some(tx.clock() + BRIDGE_WAIT);
+                        m.bridge = Some(bridge);
+                        tx.wake_at(tx.clock() + BRIDGE_WAIT);
+                    }
+                }
+            }
+            if report_none && let Some(h) = &cb {
+                h(s, None);
             }
         }
     }))
 }
 
 /// Remembers the highlighted row, and shows the focus ring on it if the keyboard was used last.
-fn track_focus(e: El, ctx: &Ctx<'_>, row: &str) -> El {
-    let (lens, key, row) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), row.to_owned());
-    e.chain_on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
-        let m = lens(s).menus.entry(key.clone()).or_default();
-        if on {
-            m.lit = Some(row.clone());
-            if m.ring && !tx.focus_visible() {
-                tx.focus(row.clone(), true);
+fn track_focus(e: El, ctx: &Ctx<'_>, row: &str, id: &str, label: &str, sub_id: Option<&str>) -> El {
+    let (lens, key, row, id, label, sub_row, cb) = (
+        Rc::clone(ctx.lens),
+        ctx.top_key.to_owned(),
+        row.to_owned(),
+        id.to_owned(),
+        label.to_owned(),
+        sub_id.map(str::to_owned),
+        ctx.highlight.clone(),
+    );
+    e.chain_on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, tx: &mut Tx| {
+        let mut report = false;
+        {
+            let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
+            if on {
+                let old = m.lit.clone();
+                if old.as_deref() != Some(row.as_str()) {
+                    m.lit = Some(row.clone());
+                    let from_sub = old.as_deref().is_some_and(|l| l.contains("-sub-"));
+                    let same_active = m.active.as_deref() == Some(id.as_str());
+                    report = !(from_sub && same_active);
+                }
+                if m.ring && !tx.focus_visible() {
+                    tx.focus(row.clone(), true);
+                }
+            } else if m.lit.as_ref() == Some(&row) {
+                let keep = sub_row.as_ref().is_some_and(|id| m.sub.as_deref() == Some(id.as_str()));
+                if !keep {
+                    m.lit = None;
+                }
             }
-        } else if m.lit.as_ref() == Some(&row) {
-            m.lit = None;
+        }
+        if report && let Some(h) = &cb {
+            h(s, Some(label.as_str()));
         }
     }))
 }
@@ -1229,13 +1363,25 @@ fn subtrigger_visual(item: &DropdownItem, iconed: bool, lit: bool, open: bool, k
     if item.disabled { visual.layer_opacity(0.5) } else { visual }
 }
 
-fn closer(toggle: Option<&On<bool>>, lens: &Lens<Ui>, key: &str, trigger: &str, instant: bool) -> Option<Close> {
+fn closer(
+    toggle: Option<&On<bool>>,
+    lens: &Lens<Ui>,
+    key: &str,
+    trigger: &str,
+    instant: bool,
+    highlight: Option<Highlight>,
+) -> Option<Close> {
     let toggle = toggle?.clone();
     let (lens, key, trigger) = (Rc::clone(lens), key.to_owned(), trigger.to_owned());
     Some(Rc::new(move |mut s, tx| {
-        {
+        let was_lit = {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
+            let lit = m.lit.take();
             m.reset();
+            lit
+        };
+        if was_lit.is_some() && let Some(h) = &highlight {
+            h(s.reborrow(), None);
         }
         if instant {
             tx.instant();
