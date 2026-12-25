@@ -4,6 +4,7 @@ use rune::{BoolHandler, Color, Cursor, El, StateAccess, TextStyle, TxHandler, co
 
 use crate::Theme;
 use crate::base::say;
+use crate::display::browser_outline;
 use crate::loader::shimmer_line;
 use crate::type_::{XS, weight};
 
@@ -168,12 +169,9 @@ impl LegendItem {
         if !self.name.is_empty() {
             root = root.key(format!("legend-{}", self.name));
         }
-        let interactive = self.press.is_some();
-        if interactive {
-            root = root.role("button").focusable(true).cursor(Cursor::Pointer);
-            if let Some(press) = self.press {
-                root = root.on_press(press);
-            }
+        root = root.role("button");
+        if let Some(press) = self.press {
+            root = browser_outline(root, k).focusable(true).press_on_return().cursor(Cursor::Pointer).on_press(press);
         }
         if let Some(hover) = self.hover {
             root = root.on_hover_change_handler(hover);
