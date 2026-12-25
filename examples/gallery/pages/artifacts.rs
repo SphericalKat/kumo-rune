@@ -278,7 +278,7 @@ impl Default for State {
         State {
             width: 0.0,
             load: LoadStates { select: SelectState::new(), mode: LoadMode::Ready, artifacts: ArtifactsState::new() },
-            hero: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], match art_case().as_str() { "fails" => DemoMode::Fails, "older" => DemoMode::OlderFail, _ => DemoMode::Normal }), RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0])),
+            hero: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal), RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0])),
             repository: ArtifactsState::at(Some(RepoLocation::new("docs").into())),
             state_demo: ArtifactsState::new(),
             hash: HashScene {
@@ -324,36 +324,6 @@ fn measure() -> LayoutHandler {
     })
 }
 
-pub fn debug_key(ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
-    eprintln!("DBGKEY {:?} mods={:?} focused={:?} path={:?} text={} vis={}", ev.key, ev.mods, tx.focused(), tx.focused_path(), tx.text_focused(), tx.focus_visible());
-    if ev.key == rune::Key::Function(7) { tx.focus("artifacts-hero-load-anchor", false); }
-    if ev.key == rune::Key::Function(8) {
-        eprintln!("DBGM begin focused={:?} path={:?} vis={}", tx.focused(), tx.focused_path().map(|p| p.rsplit('/').take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("/")), tx.focus_visible());
-        const SCAN: &[&str] = &[
-            "artifacts-hero-root", "artifacts-hero-load-anchor", "artifacts-hero-load-anchor-place", "artifacts-hero-load-anchor-control",
-            "artifacts-hero-row-0", "artifacts-hero-row-1", "artifacts-hero-row-2", "artifacts-hero-row-3",
-            "artifacts-hero-row-4", "artifacts-hero-row-5", "artifacts-hero-row-6", "artifacts-hero-row-7",
-            "artifacts-hero-row-8", "artifacts-hero-row-9", "artifacts-hero-row-10", "artifacts-hero-row-11",
-            "diff-file-0", "diff-file-1", "diff-file-2", "diff-gap-README.md-0", "diff-gap-README.md-0-place", "diff-gap-README.md-0-control",
-            "diff-gap-README.md-1", "diff-gap-README.md-1-place", "diff-gap-README.md-1-control", "diff-gap-README.md-2", "diff-gap-README.md-2-place", "diff-gap-README.md-2-control",
-        ];
-        for key in SCAN {
-            let key = *key;
-            tx.read_layout(key, move |_: &mut crate::State, rect: Option<[f32; 4]>, _| eprintln!("DBGM layout {key} {:?}", rect.map(|r| r.map(|v| (v * 10.0).round() / 10.0))));
-        }
-        tx.read_scroll_offset("gallery-scroll-artifacts", |_: &mut crate::State, pos: Option<rune::ScrollPos>, _| match pos {
-            Some(p) => eprintln!("DBGM scroll off={:.1} max={:.1} viewport={:.1} drawn={:.1}", p.offset[1], p.max[1], p.viewport[1], p.drawn[1]),
-            None => eprintln!("DBGM scroll none"),
-        });
-        tx.read_scroll_offset("diff-file-0", |_: &mut crate::State, pos: Option<rune::ScrollPos>, _| match pos {
-            Some(p) => eprintln!("DBGM listscroll off={:.1} max={:.1} viewport={:.1} drawn={:.1}", p.offset[1], p.max[1], p.viewport[1], p.drawn[1]),
-            None => eprintln!("DBGM listscroll none"),
-        });
-        eprintln!("DBGM queued");
-    }
-    false
-}
-
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let page = &s.pages.artifacts;
     let window = s.window.get();
@@ -379,7 +349,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k, layer)
         .min_h(560.0);
     let hero = col().w_full().on_layout_handler(measure()).child(hero);
-    let hero = col().w_full().key("artifacts-hero-root").child(hero);
 
     // 1. Repository: the starter loaders inside one repository.
     let repo_options = base_options();
@@ -724,82 +693,12 @@ fn scene_data(scene: &DemoScene, options: &ArtifactsOptions) -> ArtifactsData {
     let mut data = scene.api.load(scene.artifacts.location.as_ref(), options);
     let query = scene.artifacts.filter.text.trim().to_lowercase();
     data.repos = match repos_page(&scene.api, options, &query, scene.pages) {
-        Ok(page) if art_case() == "morefail" && scene.artifacts.generation == 0 && scene.pages > 1 => {
-            let first: Vec<Repo> = page.items.iter().take(4).cloned().collect();
-            let failed = Page { items: first, cursor: page.cursor.clone(), has_more: true, partial: false, total_count: page.total_count };
-            ListResource::stale(failed, ArtifactsError::new("503 Service Unavailable: the next page failed."), kumo_rune::artifacts::LoadFailure::More)
-        }
         Ok(page) => ListResource::ready(page),
         Err(error) => ListResource::failed(error),
     };
-    case_data(scene, &mut data);
     scene.hold_back(&mut data);
     data
 }
-
-
-fn art_case() -> String { std::env::var("ART_CASE").unwrap_or_default() }
-
-fn case_data(scene: &DemoScene, data: &mut ArtifactsData) {
-    use kumo_rune::artifacts::{FolderWalk, TreeEntryType};
-    let case = art_case();
-    let Some(Location::Repo(at)) = &scene.artifacts.location else { return };
-    let ns = at.namespace.clone().unwrap_or_default();
-    match case.as_str() {
-        "walk" | "toast" => {
-            data.paths = Resource::failed(ArtifactsError::new("501 Not Implemented"));
-            let mut walk = FolderWalk { complete: scene.artifacts.finder_open, ..FolderWalk::default() };
-            let read = |path: &str| scene.api.tree(&ns, &at.repo, &at.git_ref, path).ok();
-            if let Some(entries) = read("") { walk.folders.set("", entries); }
-            let mut want: Vec<String> = scene.artifacts.expanded.iter().cloned().collect();
-            if scene.artifacts.finder_open { want.extend(["src".into(), "src/routes".into(), "src/lib".into(), "test".into(), "tests".into(), "docs".into(), "data".into(), "assets".into(), ".github".into(), ".github/workflows".into()]); }
-            for path in want {
-                if case == "toast" && scene.artifacts.generation == 0 && !scene.artifacts.finder_open {
-                    walk.folder_error = Some((path, ArtifactsError::new("504 Gateway Timeout")));
-                } else if let Some(entries) = read(&path) && !entries.is_empty() { walk.folders.set(path, entries); }
-            }
-            data.walk = walk;
-        }
-        "many" => {
-            data.paths = Resource::failed(ArtifactsError::new("501 Not Implemented"));
-            let entry = |name: String, kind| TreeEntry { name, kind, ..TreeEntry::default() };
-            let mut root: Vec<TreeEntry> = (0..100).map(|i| entry(format!("dir-{i:03}"), TreeEntryType::Tree)).collect();
-            root.push(entry("README.md".into(), TreeEntryType::Blob));
-            data.tree = Resource::ready(root.clone());
-            let mut walk = FolderWalk::default();
-            walk.folders.set("", root);
-            let all = scene.pages > 1;
-            if scene.artifacts.finder_open {
-                for i in 0..if all { 100 } else { 64 } { walk.folders.set(format!("dir-{i:03}"), vec![entry(format!("file-{i:03}.ts"), TreeEntryType::Blob)]); }
-            }
-            walk.complete = all;
-            data.walk = walk;
-        }
-        "big" if at.file.as_deref().is_some_and(|f| f.ends_with(".ts")) => {
-            data.file = Resource::ready(FileData { path: at.file.clone().unwrap_or_default(), file: FileContents { contents: (0..12000).map(|i| format!("const line{i} = {i};")).collect::<Vec<_>>().join("\n") }, size: Some(300_000), ..FileData::default() });
-        }
-        "stall" => {
-            *data = ArtifactsData { repo: data.repo.clone(), refs: data.refs.clone(), ..ArtifactsData::default() };
-        }
-        "photos" => {
-            let person = kumo_rune::artifacts::Person { name: String::new(), email: "maya@example.com".into(), ..Default::default() };
-            data.authors.set_direct(&person, Some(kumo_rune::artifacts::Author { avatar_url: Some("x".into()), ..Default::default() }));
-        }
-        "md" => if at.tab == Tab::Files { data.file = Resource::ready(FileData { path: "README.md".into(), file: FileContents { contents: std::fs::read_to_string("/private/var/folders/54/tnzn8jvj6q5glgyn8lzr55_00000gn/T/opencode/hunt/w/artifacts/sample.md").unwrap_or_default() }, size: Some(900), ..FileData::default() }); }
-        "deep" => {
-            if let Some(paths) = data.paths.data.as_mut() { paths.push("one/two/three/four/x.ts".into()); }
-            if at.file.as_deref() == Some("one/two/three/four/x.ts") {
-                data.file = Resource::ready(FileData { path: "one/two/three/four/x.ts".into(), file: FileContents { contents: "const x = 1;".into() }, size: Some(12), ..FileData::default() });
-            }
-        }
-        "toobig" => data.file = Resource::failed(ArtifactsError::new("File too large").status(413)),
-        "stale" => {
-            data.tokens.error = Some(ArtifactsError::new("503 Service Unavailable"));
-        }
-        _ => {}
-    }
-}
-
 
 #[expect(clippy::too_many_arguments, reason = "the demos share one builder")]
 fn demo_artifacts<'a>(
@@ -845,11 +744,10 @@ fn demo_artifacts<'a>(
                 Ok(None)
             })
             .on_download(|_, file, tx| download(file, tx))
-            .on_keep_searching(move |s: &mut crate::State| field(s).pages = 2)
             .on_load_more(move |s: &mut crate::State| {
                 let scene = field(s);
                 if scene.replies.is_empty() {
-                    scene.ask(if art_case() == "moreslow" { 2.2 } else { USUAL }, Task::More);
+                    scene.ask(USUAL, Task::More);
                 }
             });
     if let Some(labels) = labels {
@@ -960,10 +858,6 @@ fn composed_layout(
 /// What every demo shares: code coloured by the library's own small highlighter.
 fn base_options() -> ArtifactsOptions {
     ArtifactsOptions {
-        photos: (art_case() == "photos").then(|| {
-            let pixels = rune::Pixels::from_rgba(1, 1, vec![249, 115, 22, 255]);
-            std::rc::Rc::new(move |_: &str| Some(pixels.clone())) as _
-        }),
         highlighter: Some(std::rc::Rc::new(|code, language| {
             CodeLang::from_name(language).map_or_else(Vec::new, |lang| highlight(code, lang))
         })),

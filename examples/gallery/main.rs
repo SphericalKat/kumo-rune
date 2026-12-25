@@ -184,8 +184,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         toasts(&s.ui, k, &mut layer);
         let layer = if s.bare { layer } else { layer.into_iter().map(shell::site_spacing).collect() };
-        let root = kumo_rune::root(page.fill(k.canvas), layer);
-        return if s.demo.is_some() { root.on_key_any(|ev, tx| pages::artifacts::debug_key(ev, tx)) } else { root };
+        return kumo_rune::root(page.fill(k.canvas), layer);
     }
     if !s.bare {
         let home = shell::home(s, k, &mut layer);
