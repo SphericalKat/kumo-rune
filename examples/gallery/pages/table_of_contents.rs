@@ -1,5 +1,5 @@
-use kumo_rune::{Size, TableOfContents, TableOfContentsActive, Text, Theme, icons, type_};
-use rune::{Easing, El, ScrollSpec, TextStyle, Tx, col, el, row};
+use kumo_rune::{Size, TableOfContents, TableOfContentsActive, Text, Theme, icons, smooth_scroll, type_};
+use rune::{El, ScrollSpec, TextStyle, Tx, col, el, row};
 
 use super::Demos;
 
@@ -43,43 +43,6 @@ const HELPER_IDS: [&str; 4] = ["a", "b", "last", "missing"];
 const HELPER_VIEW0: &str = "toc-helper-0-scroll";
 const HELPER_VIEW64: &str = "toc-helper-64-scroll";
 
-/// Scrolls the Scrollspy demo as CSS `scroll-behavior: smooth` does in Chrome, for `sqrt(distance) / 60` seconds.
-fn smooth_scroll(to: f32, tx: &mut Tx) {
-    smooth_scroll_in(SPY_VIEW.to_owned(), to, tx);
-}
-
-fn smooth_scroll_in(view: String, to: f32, tx: &mut Tx) {
-    let start = tx.clock();
-    tx.read_scroll_offset_erased(view.clone(), move |_, pos, tx| {
-        if let Some(pos) = pos {
-            let to = to.round().min(pos.max[1].floor());
-            scroll_frame(view, pos.offset[1], pos.offset[1], to, start, tx);
-        }
-    });
-}
-
-/// Moves one frame closer to `to`. It stops when something else moves the view away from `last`.
-fn scroll_frame(view: String, from: f32, last: f32, to: f32, start: f64, tx: &mut Tx) {
-    tx.after_presented_erased(move |_, _, tx| {
-        tx.live_only();
-        let now = tx.clock();
-        let inner = view.clone();
-        tx.read_scroll_offset_erased(view.clone(), move |_, pos, tx| {
-            tx.live_only();
-            let seconds = (to - from).abs().sqrt() / 60.0;
-            if seconds == 0.0 || pos.is_none_or(|pos| (pos.offset[1] - last).abs() > 1.0) {
-                return;
-            }
-            let part = ((now - start) as f32 / seconds).min(1.0);
-            let at = from + (to - from) * Easing::cubic(0.4, 0.0, 0.0, 1.0).eval(part);
-            tx.scroll_to_instant(view.clone(), 0.0, at);
-            if part < 1.0 {
-                scroll_frame(inner, from, at, to, start, tx);
-            }
-        });
-    });
-}
-
 fn wrapper(e: El) -> El {
     el().w(192.0).child(e)
 }
@@ -95,7 +58,7 @@ fn helper_demo(page: &State, offset: f32, k: &Theme) -> El {
         toc.item(*label, spy.is_active(id), move |s: &mut crate::State, tx: &mut Tx| {
             let spy = if offset == 0.0 { &mut state(s).helper0 } else { &mut state(s).helper64 };
             spy.select_section(id, tx);
-            smooth_scroll_in(view_name.clone(), target, tx);
+            smooth_scroll(view_name.clone(), target, tx);
         })
     });
     let active_index = spy.ids().iter().position(|id| Some(id.as_str()) == spy.active_id()).unwrap_or(5) as f32;
@@ -155,7 +118,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         toc.item(*title, page.spy.is_active(title), move |s: &mut crate::State, tx: &mut Tx| {
             state(s).spy.select_section(*title, tx);
             let target = (16.0 + SECTION * i as f32 - 8.0).max(0.0);
-            smooth_scroll(target, tx);
+            smooth_scroll(SPY_VIEW, target, tx);
         })
     });
     let sections = SPY.iter().map(|title| {
