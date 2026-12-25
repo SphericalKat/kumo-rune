@@ -12,7 +12,8 @@ use rune_headless::Lens;
 use crate::artifacts::PatchMemory;
 use crate::chart::motion::Motion;
 use crate::dropdown;
-use crate::popup::{Bridge, PopupState};
+use crate::dropdown::hover::{Hover, Sub};
+use crate::popup::PopupState;
 use crate::toast::{self, ClipboardToast, Toast};
 
 /// What the library remembers for one window: the open tooltip, the toasts and the last copy.
@@ -493,8 +494,6 @@ pub(crate) struct TabScroll {
 pub(crate) struct MenuMemory {
     /// The highlighted item's id.
     pub active: Option<String>,
-    /// The id of the submenu trigger whose submenu is open.
-    pub sub: Option<String>,
     /// Whether the keyboard opened the menu, which highlights its first item.
     pub by_keys: bool,
     /// Whether the keyboard opened the menu with Up, which highlights its last item.
@@ -507,26 +506,20 @@ pub(crate) struct MenuMemory {
     pub window: Option<(f32, f32)>,
     /// The laid-out rect of each submenu trigger, by its id.
     pub sub_rects: HashMap<String, [f32; 4]>,
-    /// The open submenu's laid-out rect, and the side of its trigger it is on.
-    pub sub_panel: Option<([f32; 4], Side)>,
     /// Whether the keyboard moved the highlight last. The highlighted row then shows the focus ring.
     pub ring: bool,
     /// The highlighted item's element.
     pub lit: Option<String>,
     /// The item under the pointer.
     pub under: Option<String>,
-    /// The submenu that opens once the pointer has stayed on its trigger.
-    pub sub_due: Option<(String, f64)>,
-    /// Whether the pointer opened the submenu and has not been in it.
-    pub sub_hovered: bool,
-    /// The pointer's way from the submenu's trigger to the submenu.
-    pub bridge: Option<Bridge>,
-    /// Whether the pointer has just left the submenu's trigger. The next move tells where.
-    pub leaving: bool,
     /// Where the pointer was last seen.
     pub pointer: [f32; 2],
     /// When a press on the trigger opened the menu.
     pub opened_at: f64,
+    /// Hover state of the menu.
+    pub hover: Hover,
+    /// Submenu state.
+    pub sub: Sub,
 }
 
 /// Copy and focus state of sensitive inputs, inline copies and their reveals.
