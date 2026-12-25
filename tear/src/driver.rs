@@ -146,7 +146,12 @@ impl<S> App<S> {
 
     fn frame(&mut self, seconds: f64) {
         // Toasts move by a timer that wakes for every frame, which the runtime does not count as motion.
-        let moving = self.rt.frame(seconds) || self.rt.next_wake().is_some_and(|wait| wait.as_secs_f64() < 1.1 * FRAME);
+        let mut moving =
+            self.rt.frame(seconds) || self.rt.next_wake().is_some_and(|wait| wait.as_secs_f64() < 1.1 * FRAME);
+        for id in self.rt.core_mut().take_after_presented() {
+            self.rt.core_mut().answer_after_presented(id, rune::PresentedOutcome::Presented(None));
+            moving = true;
+        }
         self.unseen += seconds;
         // A frame like the one before says nothing new. A pointer on its way is seen 60 times a second.
         let new = moving || self.moving || self.watch.touched || self.unseen > 6.0 * FRAME;

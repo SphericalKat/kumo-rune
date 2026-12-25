@@ -61,6 +61,8 @@ impl Frame {
             let fill = color(e.effective_fill);
             let above = e.parent.and_then(|p| parts.get(p));
             let up = above.is_some_and(|p| p.free);
+            // The library puts a scrollbar's thumb where the scroll is, whatever its layout. Kumo has no transition there.
+            let goal = if fits("*-scrollbar-thumb", &path) { e.rect } else { e.target };
             let hidden = above.is_some_and(|p| p.hidden) || (e.target[2] <= 0.0 && e.target[3] <= 0.0);
             parts.push(Part {
                 path,
@@ -69,7 +71,7 @@ impl Frame {
                 inert: e.inert,
                 expanded: e.expanded,
                 rect: e.rect,
-                goal: e.target,
+                goal,
                 scrolled: e.scrolled,
                 opacity: e.opacity,
                 scale: e.scale,
@@ -697,13 +699,15 @@ fn mix_layers(parts: &mut [Part], writes: impl Fn(usize) -> bool, same: impl Fn(
         std::array::from_fn(|n| top[n] * share + under[n] * (1.0 - share * top[3]))
     };
     let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.6);
+    // The lit copy of a text can be bolder and so wider.
+    let starts = |a: [f32; 4], b: [f32; 4]| near([a[0], a[1], 0.0, a[3]], [b[0], b[1], 0.0, b[3]]);
     let named = |path: &str| KUMO.iter().any(|m| matches!(m.what, What::Fill | What::Opacity) && fits(m.at, path));
     for up in 0..parts.len() {
         let share = |parts: &[Part], i: usize| parts[i].opacity / parts[up].opacity.max(0.001);
         if let [a, b] = below[up][..]
             && writes(a)
             && same(a, b)
-            && near(parts[a].goal, parts[b].goal)
+            && starts(parts[a].goal, parts[b].goal)
             && below[a].is_empty()
             && below[b].is_empty()
         {
