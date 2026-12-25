@@ -405,32 +405,27 @@ fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
 fn render_svg(input: &PreviewInput) -> Result<El, PreviewError> {
     let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
     let images = ui.artifacts.images();
-    let key = format!("svg:{}:{}", input.path, input.text.len());
-    let bytes: std::sync::Arc<[u8]> = std::sync::Arc::from(input.text.as_bytes());
-    let image = images.svg(&key, bytes, 480.0, 2.0);
-    picture(images, &key, &image, base_name(input.path).as_str(), input)
+    let image = images.svg(input.text, crate::base::screen_scale());
+    picture(images, &image, base_name(input.path).as_str(), input)
 }
 
 fn render_image(input: &PreviewInput) -> Result<El, PreviewError> {
     let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
     let images = ui.artifacts.images();
     let url = input.url.ok_or_else(|| PreviewError::new("Image URL unavailable"))?;
-    let bytes = data_url_bytes(url).ok_or_else(|| PreviewError::new("Only data URLs can be drawn"))?;
-    let key = format!("raster:{}:{}", input.path, bytes.len());
-    let image = images.raster(&key, bytes.into());
-    picture(images, &key, &image, base_name(input.path).as_str(), input)
+    let image = images.raster(url).map_err(|_| PreviewError::new("Only data URLs can be drawn"))?;
+    picture(images, &image, base_name(input.path).as_str(), input)
 }
 
 fn picture(
     images: &crate::artifacts::PreviewImages,
-    key: &str,
     image: &Image,
     name: &str,
     input: &PreviewInput,
 ) -> Result<El, PreviewError> {
     let k = input.theme;
     if let Some(error) = image.error() {
-        images.drawn(key);
+        images.drawn(image);
         let message = error.to_string();
         // Rune's ImageError is only a String (`rune-image/src/lib.rs:501`), with no kind. Match the shortest
         // stable words of every codec stub (`need rune's \`...\` feature`), so an absent decoder shows the
@@ -447,7 +442,7 @@ fn picture(
     if !image.is_ready() {
         return Ok(ArtifactsLoading::new().label(input.labels.loading_preview.clone()).build(k));
     }
-    images.drawn(key);
+    images.drawn(image);
     let [width, height] = image.intrinsic_size().ok_or_else(|| PreviewError::new("Image has no size"))?;
     if !(width > 0.0 && height > 0.0) {
         return Err(PreviewError::new("Image has no size"));
@@ -466,7 +461,7 @@ fn picture(
     Ok(frame)
 }
 
-fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
+pub(super) fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
     let rest = url.strip_prefix("data:")?;
     let (meta, payload) = rest.split_once(',')?;
     if meta.ends_with(";base64") { decode_base64(payload) } else { Some(percent_decode(payload)) }

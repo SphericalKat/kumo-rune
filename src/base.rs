@@ -117,6 +117,11 @@ pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
 }
 
+/// The screen's scale in device pixels per point.
+pub(crate) fn screen_scale() -> f32 {
+    SCREEN_SCALE.get()
+}
+
 /// The way from this place to the nearest pixel edge of the screen.
 pub(crate) fn to_pixel_edge(place: f32) -> f32 {
     let scale = SCREEN_SCALE.get();

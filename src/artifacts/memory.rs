@@ -1,6 +1,6 @@
 //! What the Artifacts block remembers between frames.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -70,60 +70,179 @@ impl ArtifactsMemory {
         self.measured_widths.insert(key.to_owned(), width);
     }
 
-    /// True while a requested picture is still decoding. Keeps the frame loop awake until it lands.
+    /// Ends the frame: true while a requested picture is still decoding. Keeps the frame loop awake until it lands.
     pub(crate) fn pending(&self, tx: &mut Tx) -> bool {
-        self.images.pending(tx)
+        self.images.end_frame(tx)
     }
+}
+
+/// The most pictures kept at once.
+const MAX_PICTURES: usize = 8;
+/// The most bytes of picture source kept at once.
+const MAX_PICTURE_BYTES: usize = 32 * 1024 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Raster,
+    Svg,
 }
 
 /// Pictures decoded for previews, owned by the window's [`crate::Ui`].
 pub(crate) struct PreviewImages {
     cache: ImageCache,
-    pictures: RefCell<HashMap<String, Picture>>,
+    pictures: RefCell<Vec<Picture>>,
+    used: Cell<u64>,
 }
 
+#[derive(Clone)]
 struct Picture {
-    image: Image,
+    kind: Kind,
+    content: String,
+    scale: f32,
+    image: Option<Image>,
+    bytes: usize,
+    used: u64,
+    asked_last: bool,
+    asked_now: bool,
     drawn: bool,
+}
+
+fn is_settled(image: &Image) -> bool {
+    image.is_ready() || image.error().is_some()
 }
 
 impl PreviewImages {
     fn new() -> PreviewImages {
-        PreviewImages { cache: ImageCache::new(Arc::new(|| {})), pictures: RefCell::new(HashMap::new()) }
+        PreviewImages {
+            cache: ImageCache::new(Arc::new(|| {})),
+            pictures: RefCell::new(Vec::new()),
+            used: Cell::new(0),
+        }
     }
 
-    /// Decodes raster bytes, or reuses the last decode for `key`.
-    pub(crate) fn raster(&self, key: &str, bytes: Arc<[u8]>) -> Image {
-        if let Some(picture) = self.pictures.borrow().get(key) {
-            return picture.image.clone();
+    /// Decodes a base64 or percent-encoded image data URL, or reuses the decode for the same URL text.
+    ///
+    /// Returns an error when the URL is not a supported data URL.
+    pub(crate) fn raster(&self, url: &str) -> Result<Image, ()> {
+        if let Some(picture) = self.find(Kind::Raster, url, 0.0) {
+            return picture.image.clone().ok_or(());
         }
-        let image = self.cache.load(bytes);
-        self.pictures.borrow_mut().insert(key.to_owned(), Picture { image: image.clone(), drawn: false });
-        image
+        let Some(bytes) = super::previews::data_url_bytes(url) else {
+            self.store(Kind::Raster, url.to_owned(), 0.0, None, url.len(), true);
+            return Err(());
+        };
+        let image = self.cache.load(Arc::<[u8]>::from(bytes));
+        self.store(Kind::Raster, url.to_owned(), 0.0, Some(image.clone()), url.len(), false);
+        Ok(image)
     }
 
-    /// Rasterizes SVG text at `size` points and `scale` device pixels per point.
-    pub(crate) fn svg(&self, key: &str, bytes: Arc<[u8]>, size: f32, scale: f32) -> Image {
-        if let Some(picture) = self.pictures.borrow().get(key) {
-            return picture.image.clone();
+    /// Rasterizes SVG text at `size` points and `scale` device pixels per point, or reuses a picture
+    /// of the same text and scale. While a new scale decodes, the old picture stays on screen.
+    pub(crate) fn svg(&self, text: &str, scale: f32) -> Image {
+        if let Some(picture) = self.find(Kind::Svg, text, scale) {
+            let image = picture.image.clone().expect("SVG picture has an image");
+            if is_settled(&image) {
+                return image;
+            }
+            if let Some(old) = self.find_other_scale(text, scale) {
+                return old.image.clone().expect("old SVG picture has an image");
+            }
+            return image;
         }
-        let image = self.cache.svg(bytes, size, scale);
-        self.pictures.borrow_mut().insert(key.to_owned(), Picture { image: image.clone(), drawn: false });
+        let old = self.find_other_scale(text, scale);
+        let bytes: Arc<[u8]> = Arc::from(text.as_bytes());
+        let image = self.cache.svg(bytes, 480.0, scale);
+        self.store(Kind::Svg, text.to_owned(), scale, Some(image.clone()), text.len(), false);
+        if let Some(old) = old {
+            return old.image.clone().expect("old SVG picture has an image");
+        }
         image
     }
 
     /// Marks the picture shown ready or failed, so the next poll stops asking for a repaint.
-    pub(crate) fn drawn(&self, key: &str) {
-        if let Some(picture) = self.pictures.borrow_mut().get_mut(key) {
-            picture.drawn = true;
+    pub(crate) fn drawn(&self, image: &Image) {
+        let id = image.id();
+        for picture in self.pictures.borrow_mut().iter_mut() {
+            if picture.image.as_ref().is_some_and(|kept| kept.id() == id) {
+                picture.drawn = true;
+            }
         }
     }
 
-    /// True while a requested picture is still decoding. Keeps the frame loop awake until it lands.
-    fn pending(&self, tx: &mut Tx) -> bool {
-        let pending = self.pictures.borrow().values().any(|picture| !picture.drawn);
+    fn find(&self, kind: Kind, content: &str, scale: f32) -> Option<Picture> {
+        let mut pictures = self.pictures.borrow_mut();
+        let index = pictures
+            .iter()
+            .position(|p| p.kind == kind && p.scale.to_bits() == scale.to_bits() && p.content == content)?;
+        let used = self.used.get() + 1;
+        self.used.set(used);
+        let picture = &mut pictures[index];
+        picture.used = used;
+        picture.asked_now = true;
+        Some(picture.clone())
+    }
+
+    fn find_other_scale(&self, text: &str, scale: f32) -> Option<Picture> {
+        let mut pictures = self.pictures.borrow_mut();
+        let candidates =
+            |p: &&Picture| p.kind == Kind::Svg && p.scale.to_bits() != scale.to_bits() && p.content == text;
+        let settled = pictures
+            .iter()
+            .filter(candidates)
+            .filter(|p| p.image.as_ref().is_some_and(is_settled))
+            .max_by_key(|p| p.used);
+        let pick = settled.or_else(|| pictures.iter().filter(candidates).max_by_key(|p| p.used))?;
+        let index = pictures.iter().position(|p| std::ptr::eq(p, pick))?;
+        let used = self.used.get() + 1;
+        self.used.set(used);
+        let picture = &mut pictures[index];
+        picture.used = used;
+        picture.asked_now = true;
+        Some(picture.clone())
+    }
+
+    fn store(&self, kind: Kind, content: String, scale: f32, image: Option<Image>, bytes: usize, drawn: bool) {
+        if bytes > MAX_PICTURE_BYTES {
+            return;
+        }
+        let used = self.used.get() + 1;
+        self.used.set(used);
+        let mut pictures = self.pictures.borrow_mut();
+        if kind == Kind::Svg {
+            for picture in pictures.iter_mut() {
+                if picture.kind == Kind::Svg && picture.content == content && picture.scale.to_bits() != scale.to_bits()
+                {
+                    // A newer scale replaces this one, so waiting on it no longer matters.
+                    picture.drawn = true;
+                }
+            }
+        }
+        pictures.push(Picture { kind, content, scale, image, bytes, used, asked_last: true, asked_now: true, drawn });
+        while pictures.len() > MAX_PICTURES || pictures.iter().map(|p| p.bytes).sum::<usize>() > MAX_PICTURE_BYTES {
+            let Some(index) = pictures
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| !p.asked_now && !p.asked_last)
+                .min_by_key(|(_, p)| p.used)
+                .map(|(i, _)| i)
+            else {
+                break;
+            };
+            if let Some(image) = pictures.remove(index).image {
+                self.cache.evict(image.id());
+            }
+        }
+    }
+
+    fn end_frame(&self, tx: &mut Tx) -> bool {
+        let mut pictures = self.pictures.borrow_mut();
+        let pending = pictures.iter().any(|picture| !picture.drawn);
         if pending {
             tx.wake_after(std::time::Duration::ZERO);
+        }
+        for picture in pictures.iter_mut() {
+            picture.asked_last = picture.asked_now;
+            picture.asked_now = false;
         }
         pending
     }
