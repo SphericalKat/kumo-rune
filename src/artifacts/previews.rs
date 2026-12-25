@@ -18,7 +18,7 @@ use super::diff::{format_unified_patch, parse_unified_patch};
 use super::diff_view::{ArtifactsDiffList, DiffViewState, initially_expanded};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
-use super::markdown::{ArtifactsMarkdown, ColumnSizes, aligned_shift, say_aligned, scroll_table};
+use super::markdown::{ArtifactsMarkdown, ColumnSizes, plain_text, scroll_table};
 use super::shared::{ArtifactsEmpty, ArtifactsLoading, footer_classes};
 use super::types::{DiffFile, DiffFileKind, DiffMode, FileData};
 use super::util::{base_name, format_bytes};
@@ -583,7 +583,7 @@ fn render_json(input: &PreviewInput) -> Result<El, PreviewError> {
 fn preview_limit(text: &str, input: &PreviewInput) -> El {
     let k = input.theme;
     let bar = footer_classes(row().flex_wrap().items_center().gap(12.0).fill(k.base).sticky_bottom(0.0), k);
-    let bar = bar.child(say_aligned(text.to_owned(), XS, k.text_subtle).role("status"));
+    let bar = bar.child(plain_text(text.to_owned(), XS, k.text_subtle).role("status"));
     let Some(download) = input.download else {
         return bar;
     };
@@ -621,7 +621,7 @@ fn delimited_table(input: &PreviewInput) -> El {
             if shown.is_empty() {
                 cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
             }
-            let words = say_aligned(text.to_owned(), table_font(true), k.text_default);
+            let words = plain_text(text.to_owned(), table_font(true), k.text_default);
             cells.push(cell.child(words.wrap().wrap_greedy().min_w(0.0).grow(1.0).shrink()));
         }
         for (index, data) in shown.iter().enumerate() {
@@ -634,7 +634,7 @@ fn delimited_table(input: &PreviewInput) -> El {
                 if index % 2 == 1 {
                     cell = cell.fill(k.elevated);
                 }
-                let words = say_aligned(text.to_owned(), table_font(false), k.text_default);
+                let words = plain_text(text.to_owned(), table_font(false), k.text_default);
                 cells.push(cell.child(words.wrap().wrap_greedy().min_w(0.0).grow(1.0).shrink()));
             }
         }
@@ -1083,9 +1083,10 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
         content.push_str(&scalar);
         let color = if matches!(value, Json::String(_)) { k.text_success } else { k.text_warning };
         spans.push(Span::new(start, content.len()).color(color));
-        return el().w_full().min_h(20.0).child(
-            rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap().wrap_greedy(),
-        );
+        return el()
+            .w_full()
+            .min_h(20.0)
+            .child(rich(content, spans).font(font).color(k.text_default).wrap().wrap_greedy());
     }
     let list = value.is_array();
     let entries = value.entries();
@@ -1104,8 +1105,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
     content.push_str(&input.labels.json_entries(entries.len(), list));
     content.push(' ');
     spans.push(Span::new(count_start, content.len()).color(k.text_subtle));
-    let summary_text =
-        rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap().wrap_greedy();
+    let summary_text = rich(content, spans).font(font).color(k.text_default).wrap().wrap_greedy();
     let triangle = if open { [[0.0, 7.0], [7.5, 7.0], [3.75, 13.5]] } else { [[0.0, 6.5], [6.5, 10.25], [0.0, 14.0]] };
     let color = k.text_subtle;
     let marker = el().w(12.7).h(20.0).shrink().shape_with(move |_, _| Shape::new().fill(triangle, color));
@@ -1137,7 +1137,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
         if depth > 0 && shown.len() < entries.len() {
             children = children.child(
                 el().w_full().min_h(20.0).child(
-                    say_aligned(input.labels.more_json_entries(entries.len() - shown.len()), font, k.text_subtle)
+                    plain_text(input.labels.more_json_entries(entries.len() - shown.len()), font, k.text_subtle)
                         .wrap()
                         .wrap_greedy(),
                 ),
@@ -1146,7 +1146,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
         node = node.child(
             el().ml(6.0).border_sides([0.0, 0.0, 0.0, 1.0], k.hairline).border_layout().pl(16.0).child(children),
         );
-        node = node.child(el().w_full().min_h(20.0).child(say_aligned(
+        node = node.child(el().w_full().min_h(20.0).child(plain_text(
             if list { "]" } else { "}" }.to_owned(),
             font,
             k.text_default,

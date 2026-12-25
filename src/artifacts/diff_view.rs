@@ -23,7 +23,7 @@ use super::shared::ArtifactsFileLabel;
 use super::shared::{closes_popup, popup_below};
 use super::types::{ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffStats, RenderDiffInput};
 use super::util::base_name;
-use crate::base::{On, SHADOW_LG, Size, browser_shift, fade, glyph, ringed, say, say_pretty, still};
+use crate::base::{On, SHADOW_LG, Size, fade, glyph, ringed, say, say_pretty, still};
 use crate::code::Token;
 use crate::display::{Badge, BadgeVariant};
 use crate::type_::{BASE, SM, XS, weight};
@@ -52,7 +52,7 @@ const HEADER_HEIGHT: f32 = 41.0;
 const MENLO_CH: f32 = 7.224_609_4;
 
 fn diff_say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
-    rune::text(words.into()).font(style).color(color).offset(0.0, browser_shift(style) + 0.5)
+    rune::text(words.into()).font(style).color(color)
 }
 
 const DIFF_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(20.0).mono();
@@ -789,15 +789,14 @@ fn gap_row(
         .items_center()
         .border_sides([1.0, 0.0, 1.0, 0.0], k.hairline)
         .border_layout()
-        .fill(k.elevated)
-        .offset(0.0, 0.5);
+        .fill(k.elevated);
     if !controls {
         return bar.a11y_hidden();
     }
     let mut buttons = row().h_full().shrink().items_center().gap(2.0).px(4.0).w(width);
     let button = |icon: &'static rune::Icon, label: &str, direction: ExpandDirection, ctx_gap: usize| {
         let handler = on_expand.as_ref().map(|f| f((ctx_gap, direction)));
-        let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs).with(|e| e.offset(0.0, 0.5));
+        let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs);
         if let Some(handler) = handler {
             b = b.on_press(handler);
         }
@@ -813,15 +812,10 @@ fn gap_row(
         buttons = buttons.child(button(&ARROWS_OUT_LINE_VERTICAL, &ctx.labels.expand_all, ExpandDirection::All, *gap));
     }
     let text = header.clone().unwrap_or_else(|| ctx.labels.hidden_lines(*hidden));
-    let content = row()
-        .h_full()
-        .items_center()
-        .fill(k.elevated)
-        .sticky_left(0.0)
-        .paint_order(1)
-        .offset(0.0, -0.5)
-        .child(buttons)
-        .child(el().px(8.0).min_w(0.0).shrink().child(diff_say(text, DIFF_MONO, k.text_subtle).nowrap().truncate()));
+    let content =
+        row().h_full().items_center().fill(k.elevated).sticky_left(0.0).paint_order(1).child(buttons).child(
+            el().px(8.0).min_w(0.0).shrink().child(diff_say(text, DIFF_MONO, k.text_subtle).nowrap().truncate()),
+        );
     bar.child(content)
 }
 
@@ -1456,7 +1450,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
                 .items_center()
                 .gap(12.0)
                 .child(say(file_count, weight(XS, 500.0), k.text_default).nowrap())
-                .child(diff_stats_text(totals.additions, totals.deletions, labels, k).offset(0.0, -0.5));
+                .child(diff_stats_text(totals.additions, totals.deletions, labels, k));
             let mut controls = row().items_center().gap(12.0);
             if has_leading {
                 controls = controls.pt(6.5).pb(5.5);

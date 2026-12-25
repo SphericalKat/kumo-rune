@@ -4,19 +4,19 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use rune::text;
 use rune::text::advance;
 use rune::{
     Color, El, GridTrack, LayoutHandler, Link, LinkHandler, Span, SpanBox, TextDecoration, TextStyle, Tx, col, el,
     rich, row,
 };
-use rune::{Family, text};
 
 use super::labels::Labels;
 use super::util::parent_path;
 use crate::Theme;
 use crate::Ui;
 use crate::base::ringed;
-use crate::type_::{BASE, weight};
+use crate::type_::{BASE, tabular, weight};
 
 /// Safe Markdown for repository files: no raw HTML and no remote images.
 ///
@@ -83,7 +83,7 @@ impl ArtifactsMarkdown {
                 .min_w(0.0)
                 .px(16.0)
                 .py(14.0)
-                .child(say_aligned(self.source, body(), k.text_default).wrap().wrap_anywhere());
+                .child(plain_text(self.source, body(), k.text_default).wrap().wrap_anywhere());
         }
         let handler = self.link.unwrap_or_else(|| {
             LinkHandler::any(|id, tx| {
@@ -509,28 +509,13 @@ fn match_italic(text: &str, at: usize) -> Option<(usize, &str)> {
     None
 }
 
-/// Places text on the browser baseline. Rune snaps its baseline to half a point;
-/// a browser keeps the fractional leading of line heights such as 21.125.
-pub(super) fn say_aligned(words: impl Into<String>, style: TextStyle, color: Color) -> El {
-    text(words.into()).font(style).color(color).offset(0.0, aligned_shift(style)).pixel_snap_offset(false)
+pub(super) fn plain_text(words: impl Into<String>, style: TextStyle, color: Color) -> El {
+    text(words.into()).font(style).color(color)
 }
 
-fn say_nudged(words: impl Into<String>, style: TextStyle, color: Color, nudge: f32) -> El {
-    if nudge == 0.0 {
-        return say_aligned(words, style, color);
-    }
-    text(words.into()).font(style).color(color).offset(0.0, aligned_shift(style) + nudge).pixel_snap_offset(false)
-}
-
-pub(super) fn aligned_shift(style: TextStyle) -> f32 {
-    let (up, down) = if style.family == Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
-    let (up, down, line) = (up * style.size, down * style.size, style.line_px());
-    let browser = up.round() + (line - up.round() - down.round()) / 2.0;
-    let rune = (line - up - down) / 2.0 + up;
-    let snapped = (rune * 2.0).floor() / 2.0;
-    let mono = if style.family == Family::Mono { 0.5 } else { 0.0 };
-    browser - snapped + mono
-}
+/// Inline code is a little smaller than the words around it, and stands this far inside its fill.
+const CODE_SIZE: f32 = 0.9;
+const CODE_PAD: f32 = 4.0;
 
 fn body() -> TextStyle {
     TextStyle { size: 13.0, ..BASE }.lh(21.125)
@@ -549,7 +534,7 @@ fn table_font(header: bool) -> TextStyle {
     if header { weight(style, 600.0) } else { style }
 }
 
-fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: &LinkHandler, nudge: f32) -> El {
+fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: &LinkHandler) -> El {
     let mut content = String::new();
     let mut spans: Vec<Span> = Vec::new();
     let mut decorations: Vec<TextDecoration> = Vec::new();
@@ -593,11 +578,11 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
         let mut span = Span::new(start, end);
         let mut any = false;
         if piece.code {
-            span = span.mono().size(font.size * 0.875).weight(500.0);
+            span = span.mono().size(font.size * CODE_SIZE);
             span = span.color(if linked { k.text_link } else { ink });
             boxes.push((
                 start..end,
-                SpanBox::new().bg(k.base).border(k.hairline, 1.0).radius(4.0).pad_x(7.0, 6.5).pad_y(3.5, 3.5),
+                SpanBox::new().bg(k.recessed).radius(4.0).pad_x(CODE_PAD, CODE_PAD).pad_y(2.0, 2.0),
             ));
             any = true;
         } else if linked {
@@ -625,15 +610,11 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
     }
     let tags = html_tag_ranges(&content);
     let text = if content.is_empty() {
-        say_nudged(String::new(), font, ink, nudge)
+        plain_text(String::new(), font, ink)
     } else if spans.is_empty() && boxes.is_empty() {
-        say_nudged(content.clone(), font, ink, nudge)
+        plain_text(content.clone(), font, ink)
     } else {
-        rich(content.clone(), spans)
-            .font(font)
-            .color(ink)
-            .offset(0.0, aligned_shift(font) - 0.5 + nudge)
-            .pixel_snap_offset(false)
+        rich(content.clone(), spans).font(font).color(ink)
     };
     let text = if tags.is_empty() { text } else { text.no_wrap_ranges(tags) };
     let text = if boxes.is_empty() { text } else { text.span_boxes(boxes) };
@@ -695,14 +676,14 @@ fn inline_width(pieces: &[Piece], font: TextStyle) -> f32 {
     let mut width = 0.0;
     for piece in pieces {
         let style = if piece.code {
-            TextStyle { size: font.size * 0.875, weight: 500.0, ..font }.mono()
+            TextStyle { size: font.size * CODE_SIZE, ..font }.mono()
         } else {
             let style = if piece.bold { weight(font, 600.0) } else { font };
             if piece.italic { style.italic() } else { style }
         };
         width += advance(&piece.text, style);
         if piece.code {
-            width += 14.0;
+            width += 2.0 * CODE_PAD;
         }
     }
     width
@@ -712,7 +693,7 @@ fn inline_min_width(pieces: &[Piece], font: TextStyle) -> f32 {
     let mut width = 0.0_f32;
     for piece in pieces {
         let style = if piece.code {
-            TextStyle { size: font.size * 0.875, weight: 500.0, ..font }.mono()
+            TextStyle { size: font.size * CODE_SIZE, ..font }.mono()
         } else {
             let style = if piece.bold { weight(font, 600.0) } else { font };
             if piece.italic { style.italic() } else { style }
@@ -720,7 +701,7 @@ fn inline_min_width(pieces: &[Piece], font: TextStyle) -> f32 {
         for word in piece.text.split_whitespace() {
             let mut word_width = advance(word, style);
             if piece.code {
-                word_width += 14.0;
+                word_width += 2.0 * CODE_PAD;
             }
             width = width.max(word_width);
         }
@@ -743,38 +724,8 @@ fn inline(
     handler: &LinkHandler,
     k: &Theme,
 ) -> El {
-    inline_nudged(text, font, ink, path, labels, handler, k, 0.0)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn inline_nudged(
-    text: &str,
-    font: TextStyle,
-    ink: Color,
-    path: &str,
-    labels: &Labels,
-    handler: &LinkHandler,
-    k: &Theme,
-    nudge: f32,
-) -> El {
-    inline_nudged_wrap(text, font, ink, path, labels, handler, k, nudge, false)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn inline_nudged_wrap(
-    text: &str,
-    font: TextStyle,
-    ink: Color,
-    path: &str,
-    labels: &Labels,
-    handler: &LinkHandler,
-    k: &Theme,
-    nudge: f32,
-    anywhere: bool,
-) -> El {
     let pieces = inline_pieces(text, path, &labels.image);
-    let el = inline_el(&pieces, font, ink, k, handler, nudge).wrap();
-    if anywhere { el.wrap_anywhere() } else { el }
+    inline_el(&pieces, font, ink, k, handler).wrap()
 }
 
 struct Block {
@@ -826,7 +777,6 @@ fn render_blocks(
     let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = normalized.split('\n').collect();
     let mut blocks = Vec::new();
-    let mut after_list = false;
     let mut i = 0usize;
     while i < lines.len() {
         let line = lines[i];
@@ -843,11 +793,9 @@ fn render_blocks(
             }
             i += 1;
             blocks.push(Block { el: code_block(&code.join("\n"), ink, labels, k), mt: 16.0, mb: 16.0 });
-            after_list = false;
             continue;
         }
         if let Some((level, content)) = heading(line) {
-            after_list = false;
             let font = heading_font(level);
             let mut heading_ink = ink;
             if level == 6 {
@@ -876,21 +824,19 @@ fn render_blocks(
             continue;
         }
         if is_rule(line) {
-            after_list = false;
             blocks.push(Block { el: el().w_full().h(1.0).fill(k.hairline).role("separator"), mt: 24.0, mb: 24.0 });
             i += 1;
             continue;
         }
         if line.trim_start().starts_with('>') {
-            after_list = false;
             let mut quote: Vec<&str> = Vec::new();
             while i < lines.len() && lines[i].trim_start().starts_with('>') {
                 quote.push(strip_quote(lines[i]));
                 i += 1;
             }
-            let inner = render_blocks(&quote.join("\n"), path, k.text_default, labels, handler, k, ui);
+            let inner = render_blocks(&quote.join("\n"), path, k.text_subtle, labels, handler, k, ui);
             let (content, inner_top, inner_bottom) = stack_inner(inner);
-            let e = el().w_full().border_sides([0.0, 0.0, 0.0, 2.0], k.brand).border_layout().pl(16.0).child(content);
+            let e = el().w_full().border_sides([0.0, 0.0, 0.0, 2.0], k.line).border_layout().pl(16.0).child(content);
             blocks.push(Block { el: e, mt: 16.0_f32.max(inner_top), mb: 16.0_f32.max(inner_bottom) });
             continue;
         }
@@ -909,19 +855,23 @@ fn render_blocks(
             let mut list = col().w_full().gap(4.0);
             for (n, item) in items.iter().enumerate() {
                 let text = task_text(item);
-                let content = inline_nudged(&text, body(), ink, path, labels, handler, k, -0.5);
-                let marker_text = if ordered { format!("{}.", n + 1) } else { "•".to_owned() };
-                let marker = say_nudged(marker_text, body(), ink, -0.5).unselectable();
+                let content = inline(&text, body(), ink, path, labels, handler, k);
+                // A browser draws the dot itself, and sets the numbers in digits of one width.
+                let marker = if ordered {
+                    let digits = tabular(body());
+                    el().pr(3.5).child(plain_text(format!("{}.", n + 1), digits, ink).nowrap().unselectable())
+                } else {
+                    el().pt(9.0).pr(7.5).child(el().size(4.0, 4.0).radius(2.0).fill(ink))
+                };
                 list = list.child(
                     row()
                         .w_full()
                         .items_start()
-                        .child(row().w(20.0).shrink().justify_end().pr(10.0).child(marker))
+                        .child(row().w(20.0).shrink().justify_end().child(marker))
                         .child(el().min_w(0.0).grow(1.0).shrink().child(content)),
                 );
             }
             blocks.push(Block { el: list, mt: 12.0, mb: 12.0 });
-            after_list = true;
             continue;
         }
         if line.trim_start().starts_with('|') && lines.get(i + 1).is_some_and(|next| is_table_separator(next)) {
@@ -933,7 +883,6 @@ fn render_blocks(
                 i += 1;
             }
             blocks.push(Block { el: table(&head, &rows, path, labels, handler, k, ui), mt: 16.0, mb: 16.0 });
-            after_list = false;
             continue;
         }
         let mut paragraph: Vec<&str> = Vec::new();
@@ -946,13 +895,7 @@ fn render_blocks(
             i += 1;
         }
         let text = paragraph.join(" ");
-        let nudge = if after_list { -0.5 } else { 0.0 };
-        after_list = false;
-        blocks.push(Block {
-            el: inline_nudged(&text, body(), ink, path, labels, handler, k, nudge),
-            mt: 12.0,
-            mb: 12.0,
-        });
+        blocks.push(Block { el: inline(&text, body(), ink, path, labels, handler, k), mt: 12.0, mb: 12.0 });
     }
     blocks
 }
@@ -970,7 +913,7 @@ fn fence_marker(line: &str) -> Option<&'static str> {
 
 fn code_block(code: &str, ink: Color, labels: &Labels, k: &Theme) -> El {
     let font = TextStyle { size: 12.0, ..BASE }.lh(20.0).mono();
-    let body = say_nudged(code.to_owned(), font, ink, -0.5).nowrap();
+    let body = plain_text(code.to_owned(), font, ink).nowrap();
     let pre = el()
         .w_full()
         .radius(6.0)
@@ -1238,7 +1181,7 @@ fn table_cell_text(
     handler: &LinkHandler,
     k: &Theme,
 ) -> El {
-    inline_nudged_wrap(text, font, ink, path, labels, handler, k, 0.5, false).min_w(0.0).grow(1.0).shrink()
+    inline(text, font, ink, path, labels, handler, k).min_w(0.0).grow(1.0).shrink()
 }
 
 fn table_key(path: &str, head: &[String], rows: &[Vec<String>]) -> String {
