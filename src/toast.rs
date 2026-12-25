@@ -514,7 +514,7 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         .toasts
         .items
         .iter()
-        .filter(|t| !t.arrived)
+        .filter(|t| !t.arrived && !t.ending)
         .min_by(|a, b| a.added_at.total_cmp(&b.added_at).then(a.seq.cmp(&b.seq)))
         .map(|t| (t.added_at, t.seq))
     {
@@ -524,7 +524,7 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         apply_arrival(&mut ui.toasts.items, seq, at, expanded);
         changed = true;
     }
-    let measuring = ui.toasts.items.iter().any(|t| !t.arrived);
+    let measuring = ui.toasts.items.iter().any(|t| !t.arrived && !t.ending);
     let mut active_anim = false;
     for (i, t) in ui.toasts.items.iter_mut().enumerate() {
         let (vis_idx, off_y, limited, idx_var) = meta[i];
@@ -560,20 +560,8 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
                 }
             }
         } else {
-            tx_c = if expanded || vis_idx == 0 { 1.0 } else { 0.0 };
-            tx_o = if limited { 0.0 } else { 1.0 };
-            if expanded {
-                tx_h = own_h;
-                tx_s = 1.0;
-                tx_x = 0.0;
-                tx_y = -off_y - idx * GAP;
-            } else {
-                let hvar = if frontmost > 0.0 { frontmost } else { own_h };
-                tx_h = hvar;
-                tx_s = (1.0 - idx * 0.1).max(0.0);
-                tx_x = 0.0;
-                tx_y = -idx * PEEK - (1.0 - tx_s) * hvar;
-            }
+            let front = if frontmost > 0.0 { frontmost } else { own_h };
+            [tx_x, tx_y, tx_s, tx_o, tx_h, tx_c] = resting_place(vis_idx, off_y, expanded, front, own_h);
         }
         if t.limited != limited {
             t.limited = limited;
@@ -695,6 +683,19 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
+/// Where the toast with `index` newer ones in front of it rests: x, y, scale, opacity, height, opacity of its content.
+/// `offset` is the height of the newer ones together, `front` the height of the newest.
+fn resting_place(index: usize, offset: f32, expanded: bool, front: f32, own: f32) -> [f32; 6] {
+    let opacity = if index >= 3 { 0.0 } else { 1.0 };
+    let place = index as f32;
+    if expanded {
+        return [0.0, -offset - place * GAP, 1.0, opacity, own, 1.0];
+    }
+    let scale = (1.0 - place * 0.1).max(0.0);
+    let content = if index == 0 { 1.0 } else { 0.0 };
+    [0.0, -place * PEEK - (1.0 - scale) * front, scale, opacity, front, content]
+}
+
 /// Starts an arriving toast at its add time and turns the older toasts toward their new places at that same time.
 fn apply_arrival(items: &mut [ToastItem], seq: u64, at: f64, expanded: bool) {
     let Some(kpos) = items.iter().position(|t| t.seq == seq) else { return };
@@ -721,16 +722,8 @@ fn apply_arrival(items: &mut [ToastItem], seq: u64, at: f64, expanded: bool) {
             continue;
         }
         let own_h = j.natural_h.max(0.0);
-        let idxf = idx as f32;
-        let target = if expanded {
-            [0.0, -off_y - idxf * GAP, 1.0, 1.0, own_h, 1.0]
-        } else {
-            let hvar = if k_h > 0.0 { k_h } else { own_h };
-            let s = (1.0 - idxf * 0.1).max(0.0);
-            let o = if idx >= 3 { 0.0 } else { 1.0 };
-            let c = if idx == 0 { 1.0 } else { 0.0 };
-            [0.0, -idxf * PEEK - (1.0 - s) * hvar, s, o, hvar, c]
-        };
+        let front = if k_h > 0.0 { k_h } else { own_h };
+        let target = resting_place(idx, off_y, expanded, front, own_h);
         j.retarget(target, at);
     }
     if let Some(k) = items.iter_mut().find(|t| t.seq == seq) {
