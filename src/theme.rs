@@ -28,6 +28,8 @@ pub struct Theme {
     pub control: Color,
     pub interact: Color,
     pub fill: Color,
+    /// The fill of a small control under the pointer.
+    pub fill_hover: Color,
     /// The 1-point ring around surfaces.
     pub line: Color,
     /// Quieter dividers.
@@ -128,6 +130,7 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     control: Color::srgb(0xffffff),
     interact: oklch(0.87, 0.0, 0.0),
     fill: oklch(0.922, 0.0, 0.0),
+    fill_hover: oklch(0.965, 0.0, 0.0),
     line: oklcha(0.145, 0.0, 0.0, 0.1),
     hairline: oklch(0.935, 0.0, 0.0),
     focus: oklch(0.15, 0.0, 0.0),
@@ -203,6 +206,7 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     control: oklch(0.205, 0.0, 0.0),
     interact: oklch(0.371, 0.0, 0.0),
     fill: oklch(0.269, 0.0, 0.0),
+    fill_hover: oklch(0.371, 0.0, 0.0),
     line: oklch(0.32, 0.0, 0.0),
     hairline: oklch(0.269, 0.0, 0.0),
     focus: oklch(0.935, 0.0, 0.0),
