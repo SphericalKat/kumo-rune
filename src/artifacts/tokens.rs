@@ -178,6 +178,8 @@ impl<'a> ArtifactsTokens<'a> {
                 let stop = FocusStop::new(self.state, Rc::clone(&lens), "token-revoke-anchor");
                 if let Some(marker) = stop.marker() {
                     list = list.child(marker);
+                } else {
+                    list = list.child(el().key("token-revoke-anchor").size(0.0, 0.0).inert().a11y_hidden());
                 }
                 for (index, token) in sorted.iter().enumerate() {
                     let row = token_row(
