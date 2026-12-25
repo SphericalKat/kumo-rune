@@ -1,5 +1,5 @@
 use kumo_rune::{Button, Popover, Size, Text, Theme, icons};
-use rune::{El, ScrollSpec, Side, col, row};
+use rune::{El, ScrollSpec, Side, col, el, row};
 
 use super::Demos;
 
@@ -249,9 +249,12 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
                     .py(8.0)
                     .child(Text::new(status).size(Size::Sm).secondary().build(k)),
             )
-            .child(row().w(48.0).px(16.0).py(8.0).child(actions));
-        if i < data.len() - 1 {
-            line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
+            .child(row().w(48.0).px(16.0).py(8.0).items_center().child(actions))
+            // As in a browser's table, each of two rows has half of the line between them.
+            .pt(if i > 0 { 0.5 } else { 0.0 })
+            .pb(if i < data.len() - 1 { 0.5 } else { 0.0 });
+        if i > 0 {
+            line = line.child(el().absolute(0.0, -0.5).w_full().h(1.0).fill(k.hairline));
         }
         let pop = Popover::new(&s.ui, format!("pop-row-{i}"), selected)
             .side(Side::Bottom)
