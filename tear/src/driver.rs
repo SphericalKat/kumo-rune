@@ -177,11 +177,16 @@ impl<S> App<S> {
             }
         }
         self.pointer = (x1, y1);
-        // A part in motion can leave the place where the pointer went.
-        self.hit = self.at(spot).is_some_and(|e| {
+        self.hit = self.under(spot);
+    }
+
+    /// Whether the pointer is on the spot. A part in motion can leave the place where the pointer went.
+    fn under(&self, spot: &str) -> bool {
+        let (px, py) = self.pointer;
+        self.at(spot).is_some_and(|e| {
             let [x, y, w, h] = e.rect;
-            !e.disabled && (x..=x + w).contains(&x1) && (y..=y + h).contains(&y1)
-        });
+            !e.disabled && (x..=x + w).contains(&px) && (y..=y + h).contains(&py)
+        })
     }
 
     fn apply(&mut self, step: &Step) {
@@ -196,6 +201,8 @@ impl<S> App<S> {
                 self.rt.pointer_down(x, y);
                 self.touch(false);
                 self.run(f64::from(step.hold + 1) * FRAME);
+                // A click needs the part under the pointer at the press and at the release, as in a browser.
+                self.hit &= self.under(spot);
                 self.rt.pointer_up(x, y);
                 self.touch(false);
             }

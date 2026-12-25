@@ -14,8 +14,6 @@ pub const MOVES: &[Move] = &[
     // track is timed instead; it sits in a keyed parent "themed" of the buttons model.
     timed("track", What::Fill, 150.0, OUT),
     timed("themed", What::Fill, 150.0, OUT),
-    timed("themed", What::Border, 150.0, OUT),
-    timed("track", What::Border, 150.0, OUT),
     // sensitive-input.tsx:447, `transition-opacity`
     timed("secret/copy", What::Opacity, 100.0, DEFAULT),
     // switch.tsx:348, the thumb's colour, 150 ms ease-out
@@ -25,14 +23,12 @@ pub const MOVES: &[Move] = &[
         f.parts[i].goal[0] - f.parts[f.parts[i].parent.unwrap_or(i)].goal[0]
     }),
     timed("themed/thumb/#0", What::Fill, 150.0, OUT),
-    // button.tsx:82, an outline button's background, text, icon and ring, `transition-colors`
-    timed("outline", What::Fill, 100.0, DEFAULT),
-    timed("outline", What::Border, 100.0, DEFAULT),
+    // button.tsx:82, an outline button's text and icon, `transition-colors`. Its ring is a shadow, which that leaves
+    // out, and its background is clear.
     timed("outline/label", What::TextColor, 100.0, DEFAULT),
     timed("outline/icon", What::TextColor, 100.0, DEFAULT),
     // link.tsx:47, :52, :58, `transition-colors`
-    timed("link", What::TextColor, 100.0, DEFAULT),
-    timed("link", What::Border, 100.0, DEFAULT),
+    timed("link/#0", What::TextColor, 100.0, DEFAULT),
     // clipboard-text.tsx:317, :326, :336, `transition-all duration-200`
     timed("clip-copy", What::Fill, 200.0, DEFAULT),
     // Its left border is a line of its own in ours.
@@ -45,7 +41,6 @@ pub const MOVES: &[Move] = &[
     timed("clip-check-glyph", What::TextColor, 200.0, DEFAULT),
     // date-picker.tsx:77, `transition-colors` of a day
     timed("date-day-*", What::Fill, 100.0, DEFAULT),
-    timed("date-day-*", What::Border, 100.0, DEFAULT),
     timed("date-day-*/*", What::TextColor, 100.0, DEFAULT),
     // the same class on the days that cannot be chosen, which have no key in ours
     timed("date-tab-*/#0/*/*/#0/#1", What::TextColor, 100.0, DEFAULT),

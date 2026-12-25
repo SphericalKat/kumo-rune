@@ -256,6 +256,8 @@ struct Run {
     begin: f64,
     /// The way made in each frame, and the seconds it took.
     steps: Vec<(f32, f64)>,
+    /// The last step with its direction.
+    last: Color,
     on: bool,
     /// Not cut into by an action.
     whole: bool,
@@ -290,6 +292,7 @@ pub struct Watch {
     pub by_key: bool,
     /// Whether anything happened since the last frame.
     pub touched: bool,
+    touched_at: f64,
     key_until: f64,
     pub fault: Option<Failure>,
 }
@@ -301,6 +304,7 @@ impl Watch {
 
     pub fn see(&mut self, frame: Frame) {
         if self.touched {
+            self.touched_at = frame.time;
             self.key_until = if self.by_key { frame.time + 0.1 } else { f64::NEG_INFINITY };
         }
         for i in 0..frame.parts.len() {
@@ -524,6 +528,7 @@ impl Watch {
             from: value,
             begin: before,
             steps: Vec::new(),
+            last: Color::default(),
             on: false,
             whole: true,
             moved: if shown_before { frame.time } else { f64::NEG_INFINITY },
@@ -533,7 +538,15 @@ impl Watch {
         let step = gap(&run.at, &value);
         let moves = step > slack * if run.on { 0.1 } else { 1.0 };
         let old = std::mem::replace(&mut run.at, value);
-        if moves && (!run.on || self.touched) {
+        // An action may turn a motion back a frame or two later, once the state has changed. Without an action near it,
+        // a way back is a flash and is judged.
+        let way: Color = std::array::from_fn(|n| value[n] - old[n]);
+        let back = run.on && way.iter().zip(run.last).map(|(a, b)| a * b).sum::<f32>() < 0.0;
+        let turned = self.touched || back && frame.time - self.touched_at < 3.5 * FRAME;
+        if moves {
+            run.last = way;
+        }
+        if moves && (!run.on || turned) {
             // A turn holds still for a frame or two. What follows is the rest of a motion, not a new one.
             let rested = frame.time - run.moved > 5.0 * FRAME;
             (run.whole, run.from, run.begin) = (!run.on && rested, old, before);
