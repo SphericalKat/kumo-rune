@@ -7,7 +7,7 @@ use rune::{
 };
 use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
 
-use crate::base::{SHADOW_LG, Size, glyph, ringed, say, still};
+use crate::base::{SHADOW_LG, Size, glyph, ringed, say, selection_color, still};
 use crate::input::{bare, field_box, metrics};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -450,6 +450,7 @@ impl PopupWire {
             .pt(8.0)
             .pl(12.0)
             .pr(12.0)
+            .selection_color(selection_color(k))
             .autofocus()
             .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).search))
             .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
@@ -790,6 +791,7 @@ impl<'a> Autocomplete<'a> {
             .disabled(disabled)
             .w_full()
             .h(h)
+            .selection_color(selection_color(k))
             .select_all_on_focus(true)
             .pt((h - font.line_px()) / 2.0)
             .pl(pad)
@@ -1218,6 +1220,7 @@ impl<'a> Combobox<'a> {
             .disabled(disabled)
             .w_full()
             .h(h)
+            .selection_color(selection_color(k))
             // Only Tab selects the text. The arrow opens the list as it moves the focus here.
             .select_all_on_focus(!state.open)
             .pt((h - font.line_px()) / 2.0)
@@ -1554,6 +1557,7 @@ impl<'a> Combobox<'a> {
             .invalid(invalid)
             .disabled(disabled)
             .h(font.line_px() + 8.0)
+            .selection_color(selection_color(k))
             .select_all_on_focus(true)
             .pt(4.0)
             .pl(8.0)
