@@ -87,18 +87,22 @@ pub use ui::Ui;
 
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.
 ///
-/// Hover colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
+/// Colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
 /// [`rune::El::animated_changes`] on the element that moves.
+///
+/// People can select text by dragging, as on a web page, except inside buttons, links and other things to press.
+/// The highlight fits a dark page when `page` has a dark fill. Call [`rune::El::unselectable`] to keep text out.
 pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
-    let page =
-        base::colors_at_once(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    let highlight = base::page_highlight(page.vis.fill.a > 0.0 && page.vis.fill.luminance() < 0.2);
+    let finish = |e| base::selectable_texts(base::colors_at_once(e), highlight);
+    let page = finish(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     let watches = base::take_watches(&mut layer);
-    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(base::colors_at_once(e))).collect();
+    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(finish(e))).collect();
     if cfg!(target_arch = "wasm32") {
         layer.push(first_fade());
     }
     let layer = base::order_layers(layer).into_iter().map(base::watch_keys);
-    let root = base::watch_presses(base::watch_keys(rune_headless::root(page, layer)));
+    let root = base::watch_presses(base::watch_keys(rune_headless::root(page, layer))).selection_group(true);
     watches.into_iter().fold(root, |root, watch| root.chain_on_pointer_move_local_handler(watch))
 }
 

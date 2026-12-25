@@ -196,8 +196,6 @@ impl SkeletonLine {
             self.min_width + (sample(self.seed, 1) * f64::from(self.max_width - self.min_width + 1.0)).floor() as f32;
         let duration = cents(self.min_duration, self.max_duration, self.seed, 2);
         let delay = cents(self.min_delay, self.max_delay, self.seed, 3);
-        let sweep = LoopSpec::slide(duration, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::EASE_IN_OUT);
-        let sweep = LoopSpec { delay, ..sweep };
         let with_width = |e: El| match self.width_points {
             Some(points) => e.w(points),
             None => e.w_frac(width_percent / 100.0),
@@ -206,23 +204,13 @@ impl SkeletonLine {
             SkeletonVariant::Default => {
                 let ink = if k.dark { Color::WHITE } else { Color::BLACK };
                 let peak = if k.dark { 0.05 } else { 0.08 };
-                let shine = || {
-                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).linear_gradient(
-                        FRAC_PI_2,
-                        [(0.0, ink.alpha(0.0)), (0.5, ink.alpha(peak)), (1.0, ink.alpha(0.0))],
-                    )
-                };
-                // Until its delay ends, a CSS animation leaves the shine at rest in the middle.
-                let waiting = (delay > 0.0)
-                    .then(|| shine().looping(LoopSpec::sequence(Sequence::new(HIDDEN).delay(delay).release())));
                 with_width(el())
                     .h(self.height)
                     .radius(2.0)
                     .clip_rounded(2.0)
                     .fill(k.skeleton)
                     .a11y_hidden()
-                    .children(waiting)
-                    .child(shine().looping(sweep))
+                    .children(shimmer(ink, peak, duration, delay))
             }
             SkeletonVariant::Sketch => {
                 let fill = el()
@@ -230,18 +218,7 @@ impl SkeletonLine {
                     .radius(8.0)
                     .clip_rounded(8.0)
                     .fill(k.recessed)
-                    .child(
-                        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                            .linear_gradient(
-                                FRAC_PI_2,
-                                [
-                                    (0.0, k.contrast.alpha(0.0)),
-                                    (0.5, k.contrast.alpha(0.08)),
-                                    (1.0, k.contrast.alpha(0.0)),
-                                ],
-                            )
-                            .looping(sweep),
-                    );
+                    .children(shimmer(k.contrast, 0.08, duration, delay));
                 with_width(el())
                     .h(self.height)
                     .a11y_hidden()
@@ -258,6 +235,23 @@ impl SkeletonLine {
             None => line,
         }
     }
+}
+
+/// Shows until its delay is over, then goes.
+static WAITING: [Beat; 2] = [Beat::new(0.0), Beat::new(0.001).opacity(0.0)];
+
+/// The highlight that sweeps over a skeleton. While it waits for its first sweep it rests in the middle, as a CSS
+/// animation without `animation-fill-mode` does.
+fn shimmer(ink: Color, peak: f32, duration: f64, delay: f64) -> [El; 2] {
+    let shine = || {
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .linear_gradient(FRAC_PI_2, [(0.0, ink.alpha(0.0)), (0.5, ink.alpha(peak)), (1.0, ink.alpha(0.0))])
+    };
+    let sweep = LoopSpec::slide(duration, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::EASE_IN_OUT);
+    [
+        shine().looping(LoopSpec { delay, ..sweep }),
+        shine().looping(LoopSpec::sequence(Sequence::new(&WAITING).delay(delay))),
+    ]
 }
 
 fn cents(min: f64, max: f64, seed: u64, salt: u64) -> f64 {
@@ -278,13 +272,13 @@ fn mix(mut z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// A skeleton bar of a fixed size and corner radius.
-pub(crate) fn shimmer_line(width: f32, height: f32, radius: f32, k: &Theme) -> El {
+/// A skeleton bar of a fixed size and corner radius. Its sweep starts and lasts as `seed` says.
+pub(crate) fn shimmer_line(width: f32, height: f32, radius: f32, seed: u64, k: &Theme) -> El {
     let (ink, peak) = if k.dark { (Color::WHITE, 0.05) } else { (Color::BLACK, 0.08) };
-    let sweep = LoopSpec::slide(1.5, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::EASE_IN_OUT);
-    let shine = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .linear_gradient(FRAC_PI_2, [(0.0, ink.alpha(0.0)), (0.5, ink.alpha(peak)), (1.0, ink.alpha(0.0))])
-        .looping(sweep);
-    el().w(width).h(height).radius(radius).clip_rounded(radius).fill(k.skeleton).a11y_hidden().child(shine)
+    el().w(width).h(height).radius(radius).clip_rounded(radius).fill(k.skeleton).a11y_hidden().children(shimmer(
+        ink,
+        peak,
+        cents(1.3, 1.7, seed, 2),
+        cents(0.0, 0.5, seed, 3),
+    ))
 }

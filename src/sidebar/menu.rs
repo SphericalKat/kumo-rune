@@ -1,7 +1,6 @@
 //! The groups, menus, badges and sliding views of a sidebar.
 
 use std::f32::consts::FRAC_PI_2;
-use std::rc::Rc;
 
 use rune::{
     Anim, AnimExt, BoolHandler, Color, Cursor, Curve, El, IconSource, IntoPressHandler, Side, TextStyle, TxHandler,
@@ -9,7 +8,7 @@ use rune::{
 };
 
 use super::{SIDEBAR_EASE, SidebarContext};
-use crate::base::{EASE, On, Wire, glyph, on, say, wired};
+use crate::base::{EASE, On, Wire, glyph, landed, on, say, wired};
 use crate::type_::{SM, weight};
 use crate::{Theme, Ui, icons};
 
@@ -99,7 +98,6 @@ impl<'a> SidebarGroupLabel<'a> {
             .px(12.0)
             .pt(top)
             .pb(8.0)
-            .frame_motion(Anim::INSTANT)
             .child(say(self.label.clone(), font, k.text_subtle).truncate().shrink());
         let clip = col()
             .key(ctx.keyed(&format!("group-label-clip-{}", self.label)))
@@ -108,8 +106,9 @@ impl<'a> SidebarGroupLabel<'a> {
             .clip_rounded(0.0)
             .frame_motion(Anim::INSTANT)
             .animated_changes()
+            .instant_entrances()
             .animated_height(clip_h, motion)
-            .child(inner);
+            .child(landed(inner));
         let line = el()
             .key(ctx.keyed(&format!("group-label-line-{}", self.label)))
             .w_full()
@@ -131,6 +130,7 @@ impl<'a> SidebarGroupLabel<'a> {
             .w_full()
             .min_w(0.0)
             .animated_changes()
+            .instant_entrances()
             .animated_height(outer_h, motion)
             .child(border_box)
     }
@@ -337,12 +337,11 @@ impl<'a> SidebarMenuButton<'a> {
     ) -> El {
         let ctx = self.ctx;
         let small = matches!(self.size, crate::Size::Xs | crate::Size::Sm);
-        let collapsed = collapsed(ctx);
         let ink = k.text_default;
         let font = if small { SM } else { weight(SM, 500.0) };
         let icon_size = if small { 14.0 } else { 16.0 };
         let rest = if self.active { k.tint } else { Color::TRANSPARENT };
-        let shift = if collapsed { -3.0 } else { 0.0 };
+        let shift = if ctx.is_collapsed() { -3.0 } else { 0.0 };
         let shift_motion: Anim = Curve::tween_proportional(ctx.animation(), EASE);
         let label = self.label.clone();
         let button_key = ctx.keyed(&format!("menu-button-{label}"));
@@ -368,9 +367,10 @@ impl<'a> SidebarMenuButton<'a> {
             .gap(12.0)
             .offset(shift, 0.0)
             .offset_motion(shift_motion)
-            .animated_changes();
+            .animated_changes()
+            .instant_entrances();
         if let Some(icon) = self.icon.take() {
-            content = content.child(
+            content = content.child(landed(
                 glyph(icon, icon_size, ink)
                     .key(ctx.keyed(&format!("menu-icon-{label}")))
                     .shrink_by(0.0)
@@ -378,9 +378,9 @@ impl<'a> SidebarMenuButton<'a> {
                     .group_color(k.text_strong)
                     .group_focus_within(button_key.clone())
                     .group_motion(color_curve, color_curve),
-            );
+            ));
         }
-        content = content.child(
+        content = content.child(landed(
             row()
                 .key(ctx.keyed(&format!("menu-label-{label}")))
                 .grow(1.0)
@@ -398,7 +398,7 @@ impl<'a> SidebarMenuButton<'a> {
                         .group_motion(color_curve, color_curve),
                 )
                 .children(extras),
-        );
+        ));
 
         let mut button = row()
             .key(button_key)
@@ -476,7 +476,7 @@ impl<'a> SidebarMenuBadge<'a> {
             .border_dash(3.0, 2.0)
             .border_layout()
             .unselectable()
-            .hidden(collapsed(self.ctx))
+            .hidden(self.ctx.is_collapsed())
             .child(say(self.text, font, k.text_strong))
     }
 }
@@ -625,7 +625,7 @@ impl<'a> SidebarMenuSubButton<'a> {
         let label = self.label.clone();
         let button_key = ctx.keyed(&format!("sub-button-{label}"));
         let hover_key = ctx.keyed(&format!("sub-hover-{label}"));
-        let color_curve: Anim = Curve::tween(0.15, EASE).into();
+        let color_curve: Anim = Curve::tween_proportional(0.15, EASE);
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
             extras.push(
@@ -645,15 +645,16 @@ impl<'a> SidebarMenuSubButton<'a> {
             .gap(8.0)
             .clip_rounded(0.0)
             .animated_changes()
-            .child(
+            .instant_entrances()
+            .child(landed(
                 say(self.label.clone(), font, ink)
                     .truncate()
                     .shrink()
                     .group_color(k.text_strong)
                     .group_focus_within(button_key.clone())
                     .group_motion(color_curve, color_curve),
-            )
-            .children(extras);
+            ))
+            .children(extras.into_iter().map(landed));
         let mut button = row()
             .key(button_key)
             .w_full()
@@ -735,9 +736,10 @@ impl<'a> SidebarMenuChevron<'a> {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let curve: Anim = Curve::tween(0.2, EASE).into();
+        let curve: Anim = Curve::tween_proportional(0.2, EASE);
         let mut icon = glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
             .animated_changes()
+            .instant_entrances()
             .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
             .rotate_motion(curve)
             .group_opacity(0.4, 1.0)
@@ -746,7 +748,7 @@ impl<'a> SidebarMenuChevron<'a> {
             icon = icon.group_color(k.text_strong).group_focus_within(key).group_motion(curve, curve);
         }
         let mut wrap =
-            row().grow(1.0).shrink_by(0.0).min_w(12.0).justify_end().items_center().hidden(collapsed(self.ctx));
+            row().grow(1.0).shrink_by(0.0).min_w(12.0).justify_end().items_center().hidden(self.ctx.is_collapsed());
         if let Some(key) = self.hover_key {
             wrap = wrap.hover_group_shared(key);
         }
@@ -760,7 +762,6 @@ impl<'a> SidebarMenuChevron<'a> {
 
 /// A collapsible section inside a menu.
 pub struct SidebarMenuCollapsible<'a> {
-    ui: &'a Ui,
     ctx: &'a SidebarContext,
     key: String,
     open: bool,
@@ -774,9 +775,8 @@ pub struct SidebarMenuCollapsible<'a> {
 
 impl<'a> SidebarMenuCollapsible<'a> {
     /// `key` must be unique in the window.
-    pub fn new(ui: &'a Ui, ctx: &'a SidebarContext, key: impl Into<String>, open: bool) -> SidebarMenuCollapsible<'a> {
+    pub fn new(_ui: &'a Ui, ctx: &'a SidebarContext, key: impl Into<String>, open: bool) -> SidebarMenuCollapsible<'a> {
         SidebarMenuCollapsible {
-            ui,
             ctx,
             key: key.into(),
             open,
@@ -828,11 +828,9 @@ impl<'a> SidebarMenuCollapsible<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
-        let ui = self.ui;
         let key = self.key;
         let is_open = self.open;
         let auto_scroll = self.auto_scroll;
-        let duration = ctx.animation();
         let mobile = ctx.is_mobile();
         let shown = is_open && if mobile { ctx.is_open() } else { !ctx.is_collapsed() };
         let motion = side_motion(ctx);
@@ -840,10 +838,9 @@ impl<'a> SidebarMenuCollapsible<'a> {
         let wrapper_key = ctx.keyed(&format!("collapse-{key}"));
         let viewport = ctx.viewport_key();
 
-        let (access, ui_lens, on_toggle) = (ctx.access.clone(), Rc::clone(&ui.lens), self.toggle.clone());
+        let (access, on_toggle) = (ctx.access.clone(), self.toggle.clone());
         let toggle_handler = {
-            let (access, ui_lens, on_toggle, key, auto_scroll) =
-                (access.clone(), Rc::clone(&ui_lens), on_toggle.clone(), key.clone(), auto_scroll);
+            let (access, on_toggle, key, auto_scroll) = (access.clone(), on_toggle.clone(), key.clone(), auto_scroll);
             TxHandler::from_erased(move |mut s, tx| {
                 let next = !is_open;
                 {
@@ -857,7 +854,6 @@ impl<'a> SidebarMenuCollapsible<'a> {
                         }
                     }
                 }
-                ui_lens(s.reborrow()).fold(&key, next, duration, tx);
                 if let Some(cb) = &on_toggle {
                     cb(next).call(s, tx);
                 }
@@ -877,8 +873,9 @@ impl<'a> SidebarMenuCollapsible<'a> {
             .min_w(0.0)
             .role("region")
             .animated_changes()
+            .instant_entrances()
             .animated_height_auto(shown, complete_motion)
-            .child(col().w_full().min_w(0.0).clip_rounded(0.0).frame_motion(Anim::INSTANT).children(self.content));
+            .child(landed(ctx.fold_clip(content_key.clone(), shown, col().w_full().min_w(0.0).children(self.content))));
         let complete = self.complete;
         if complete.is_some() || auto_scroll {
             let (access, content_key, viewport, key) =
@@ -904,7 +901,7 @@ impl<'a> SidebarMenuCollapsible<'a> {
         }
 
         let focus_handler = {
-            let (access, ui_lens, toggle, key) = (access, ui_lens, on_toggle, key);
+            let (access, toggle, key) = (access, on_toggle, key);
             BoolHandler::from_erased(move |mut s, inside, tx| {
                 let (expand, collapse) = {
                     let st = access(s.reborrow());
@@ -925,15 +922,11 @@ impl<'a> SidebarMenuCollapsible<'a> {
                     }
                 };
                 if expand {
-                    ui_lens(s.reborrow()).fold(&key, true, duration, tx);
                     if let Some(cb) = &toggle {
                         cb(true).call(s, tx);
                     }
-                } else if collapse {
-                    ui_lens(s.reborrow()).fold(&key, false, duration, tx);
-                    if let Some(cb) = &toggle {
-                        cb(false).call(s, tx);
-                    }
+                } else if collapse && let Some(cb) = &toggle {
+                    cb(false).call(s, tx);
                 }
             })
         };
@@ -1008,6 +1001,7 @@ impl<'a> SidebarSlidingViews<'a> {
             .min_h(0.0)
             .shrink_by(0.0)
             .animated_changes()
+            .instant_entrances()
             .offset(shift, 0.0)
             .offset_motion(motion);
         for (value, content) in self.views {
@@ -1021,7 +1015,7 @@ impl<'a> SidebarSlidingViews<'a> {
             if !active {
                 view = view.inert().a11y_hidden();
             }
-            track = track.child(view);
+            track = track.child(landed(view));
         }
         row()
             .key(ctx.keyed("sliding-views"))

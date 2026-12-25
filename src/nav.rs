@@ -6,7 +6,10 @@ use rune::{
 };
 use rune_headless::{self as headless, Lens};
 
-use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, oklab_stops, on, ringed, say, still};
+use crate::base::{
+    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, landed, oklab_stops, on, ringed, say, smooth_scroll, still,
+};
+use crate::display::browser_outline;
 use crate::input::bare;
 use crate::type_::{BASE, SM, XS, tabular, weight};
 use crate::ui::lens;
@@ -120,7 +123,7 @@ impl<'a> Tabs<'a> {
         };
         let scroll = self.ui.tabs.get(&self.key).cloned().unwrap_or_default();
         let (overflow, can_start, can_end) = (scroll.overflowing, scroll.start, scroll.end);
-        let slide = Curve::tween(0.2, EASE);
+        let slide = Curve::tween_proportional(0.2, EASE);
         let list_key = format!("{}-list", self.key);
         let marks_h = if self.underline { root_h - 1.0 } else { h };
         let mut marks = row()
@@ -129,30 +132,33 @@ impl<'a> Tabs<'a> {
             .gap(gap)
             .inert()
             .a11y_hidden();
-        for (i, tab) in self.tabs.iter().enumerate() {
-            let ghost = match &tab.content {
-                Some(content) => content.clone().inert().a11y_hidden().layer_opacity(0.0),
-                None => say(tab.label.clone(), font, Color::TRANSPARENT),
-            };
-            let mut slot = row().h(marks_h).px(pad).child(ghost);
-            if i == selected {
-                let mark = if self.underline {
-                    el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(2.0).fill(k.brand)
-                } else {
-                    let mark = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(k.base);
-                    ringed(mark, 1.0, k.line, SHADOW_SM)
+        let mark = if self.underline {
+            el().pin(Some(0.0), None, None, Some(0.0)).h(2.0).fill(k.brand)
+        } else {
+            let mark = el().pin(Some(0.0), Some(0.0), None, Some(0.0)).radius(radius).fill(k.base);
+            ringed(mark, 1.0, k.line, SHADOW_SM)
+        };
+        if scroll.widths.len() == self.tabs.len() {
+            let left = scroll.widths[..selected].iter().sum::<f32>() + gap * selected as f32;
+            let mark = mark.key(format!("{}-mark", self.key)).animated_changes().mount_whole();
+            let mark = mark.offset(left, 0.0).offset_motion(slide).animated_width(scroll.widths[selected], slide);
+            marks = marks.child(mark);
+        } else {
+            // The first frame, before the tabs are measured.
+            for (i, tab) in self.tabs.iter().enumerate() {
+                let ghost = match &tab.content {
+                    Some(content) => content.clone().inert().a11y_hidden().layer_opacity(0.0),
+                    None => say(tab.label.clone(), font, Color::TRANSPARENT),
                 };
-                slot = slot.child(
-                    mark.key(format!("{}-mark", self.key))
-                        .matched(format!("{}-mark", self.key))
-                        .matched_in_place()
-                        .matched_motion(slide),
-                );
+                let slot = row().h(marks_h).px(pad).child(ghost);
+                let here = (i == selected).then(|| mark.clone().pin(Some(0.0), None, Some(0.0), Some(0.0)));
+                marks = marks.child(slot.children(here));
             }
-            marks = marks.child(slot);
         }
         let ui_lens = Rc::clone(&self.ui.lens);
         let st_key = self.key.clone();
+        let count = self.tabs.len();
+        let inset = if self.underline { 0.0 } else { 2.0 };
         let items = self.tabs.into_iter().enumerate().map(|(i, tab)| {
             let ink = if i == selected { k.text_default } else { k.text_subtle };
             let mut e = still(row())
@@ -179,19 +185,27 @@ impl<'a> Tabs<'a> {
             if tab.disabled {
                 e = e.layer_opacity(0.5);
             }
-            let ui_lens = Rc::clone(&ui_lens);
-            let st_key = st_key.clone();
+            let (layout_lens, layout_key) = (Rc::clone(&ui_lens), st_key.clone());
             e = e.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, tx| {
                 let width = rect[2];
-                let ui = ui_lens(s.reborrow());
-                let state = ui.tabs.entry(st_key.clone()).or_default();
-                if state.widths.len() <= i {
-                    state.widths.resize(i + 1, 0.0);
-                }
+                let ui = layout_lens(s.reborrow());
+                let state = ui.tabs.entry(layout_key.clone()).or_default();
+                state.widths.resize(count, 0.0);
                 if (state.widths[i] - width).abs() > 0.01 {
                     state.widths[i] = width;
                 } else {
                     tx.live_only();
+                }
+            }));
+            // A browser scrolls a tab that the keyboard focuses into view at once.
+            let (ui_lens, st_key, view_key) = (Rc::clone(&ui_lens), self.key.clone(), list_key.clone());
+            e = e.chain_on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx| {
+                let target = ui_lens(s).tabs.get(&st_key).and_then(|state| {
+                    let target = tab_scroll_target(state.viewport, &state.widths, state.offset, i, inset, gap)?;
+                    Some(target.round().clamp(0.0, state.max))
+                });
+                if let Some(target) = target.filter(|_| on && tx.focus_visible()) {
+                    tx.scroll_to_instant(view_key.clone(), target, 0.0);
                 }
             }));
             headless::TabItem::new(i.to_string(), tab.label).aria_disabled(tab.disabled).trigger(e)
@@ -208,18 +222,15 @@ impl<'a> Tabs<'a> {
             .tablist(row().gap(gap).h(h).w_fit());
         let (change, ui_lens, st_key, view_key) =
             (self.change, Rc::clone(&self.ui.lens), self.key.clone(), list_key.clone());
-        let (underline, gap) = (self.underline, gap);
         tabs = tabs.on_select_handler(Rc::new(move |mut s, i, _, tx| {
             let target = {
                 let ui = ui_lens(s.reborrow());
-                ui.tabs.get(&st_key).and_then(|state| {
-                    let pad = if underline { 0.0 } else { 2.0 };
-                    tab_scroll_target(state.viewport, &state.widths, state.offset, i, pad, gap)
-                        .map(|target| (target, (target - state.offset).abs()))
-                })
+                ui.tabs
+                    .get(&st_key)
+                    .and_then(|state| tab_scroll_target(state.viewport, &state.widths, state.offset, i, inset, gap))
             };
-            if let Some((target, distance)) = target {
-                ui_lens(s.reborrow()).scroll_later(view_key.clone(), target, scroll_spring(distance), tx);
+            if let Some(target) = target {
+                smooth_scroll(view_key.clone(), 0, target, tx);
             }
             if let Some(f) = &change {
                 f(i).call(s.reborrow(), tx);
@@ -233,7 +244,7 @@ impl<'a> Tabs<'a> {
             .shrink()
             .scroll_margin(48.0)
             .scroll_mouse_drag(true)
-            .overscroll_behavior_x(OverscrollBehavior::Contain)
+            .overscroll_behavior_x(OverscrollBehavior::None)
             .cursor(if overflow { Cursor::Grab } else { Cursor::Default });
         if self.underline {
             view = view.h(root_h - 1.0);
@@ -305,10 +316,6 @@ impl<'a> Tabs<'a> {
     }
 }
 
-pub(crate) fn scroll_spring(distance: f32) -> rune::Spring {
-    rune::Spring::new((0.06 + 0.00052 * distance.abs()).clamp(0.06, 0.22), 0.0)
-}
-
 fn tabs_scroll_size(viewport: f32, widths: &[f32]) -> f32 {
     let container = viewport.round();
     let mut total = 0.0;
@@ -376,8 +383,9 @@ fn scroll_button(
         .items_center()
         .linear_gradient(angle, oklab_stops(&stops))
         .animated_changes()
+        .instant_entrances()
         .opacity(if visible { 1.0 } else { 0.0 })
-        .opacity_motion(Curve::tween(0.15, EASE))
+        .opacity_motion(Curve::tween_proportional(0.15, EASE))
         .role("button")
         .label(label)
         .focusable(visible)
@@ -393,7 +401,7 @@ fn scroll_button(
             let distance = tabs_scroll_size(viewport, &widths);
             let target = if left { (offset - distance).max(0.0) } else { offset + distance };
             let target = target.clamp(0.0, max);
-            ui.scroll_later(view_key.clone(), target, scroll_spring(target - offset), tx);
+            smooth_scroll(view_key.clone(), 0, target, tx);
         }));
     if left {
         button = button.justify_start();
@@ -403,7 +411,7 @@ fn scroll_button(
     if !visible {
         button = button.a11y_hidden();
     }
-    let color_motion = Curve::tween(FAST, EASE);
+    let color_motion = Curve::tween_proportional(FAST, EASE);
     let icon = glyph(if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT }, 14.0, k.text_subtle)
         .group_color(k.text_default)
         .group_motion(color_motion, color_motion);
@@ -416,7 +424,7 @@ fn scroll_button(
         .focus_ring_for(ckey, 2.0, 0.0, k.brand)
         .child(icon);
     let inner = if left { inner.ml(4.0) } else { inner.mr(4.0) };
-    button.child(inner)
+    button.child(landed(inner))
 }
 
 /// The open page of a [`Pagination`] and the number being typed.
@@ -1030,33 +1038,26 @@ impl<'a> Collapsible<'a> {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let curve = Curve::tween(FAST, EASE_OUT);
+        let curve = Curve::tween_proportional(FAST, EASE_OUT);
         let custom = self.trigger.is_some();
         let trigger = self.trigger.unwrap_or_else(|| {
             let caret = glyph(&icons::CARET_DOWN_BOLD, 12.0, k.text_default)
                 .mx(2.0)
                 .animated_changes()
+                .instant_entrances()
                 .rotate(if self.open { std::f32::consts::PI } else { 0.0 })
                 .rotate_motion(curve);
-            row()
+            browser_outline(row(), k)
                 .items_center()
                 .gap(4.0)
                 .unselectable()
                 .cursor(Cursor::Pointer)
-                .focus_ring(2.0, 0.0, k.brand)
                 .child(say(self.title.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden())
                 .child(caret)
         });
         let mut fold = headless::Disclosure::new(self.key.clone(), self.open).label(self.title).trigger(trigger);
         if let Some(toggle) = self.toggle {
-            let (lens, key, open) = (Rc::clone(&self.ui.lens), self.key.clone(), !self.open);
-            let toggle = toggle(open);
-            fold = fold.on_toggle_handler(TxHandler::from_erased(move |mut s, tx| {
-                if !custom {
-                    lens(s.reborrow()).fold(&key, open, FAST, tx);
-                }
-                toggle.call(s, tx);
-            }));
+            fold = fold.on_toggle_handler(toggle(!self.open));
         }
         if custom {
             let content = self.open.then_some(self.content);
@@ -1067,15 +1068,26 @@ impl<'a> Collapsible<'a> {
         let mut panel = col()
             .key(format!("{}-panel", self.key))
             .animated_changes()
-            .animated_height_auto(self.open, curve)
+            .instant_entrances()
+            .animated_height_auto(self.open, Anim { token: if self.open { 2 } else { 1 }, ..curve })
             .opacity(if self.open { 1.0 } else { 0.0 })
             .opacity_motion(curve)
             .self_stretch()
-            .child(col().w_full().py(8.0).child(body).frame_motion(Anim::INSTANT));
-        if !self.open {
+            .child(landed(col().w_full().py(8.0).child(body)));
+        let unfolded = &self.ui.unfolded;
+        if self.open {
+            unfolded.borrow_mut().insert(self.key.clone());
+        } else {
             panel = panel.inert().a11y_hidden();
             // A shut panel takes no width, as if it were not there.
-            if !self.ui.is_folding(&self.key) {
+            if unfolded.borrow().contains(&self.key) {
+                let (unfolded, key) = (Rc::clone(unfolded), self.key.clone());
+                panel = panel.on_anim_complete_handler(move |_, token, finished, _| {
+                    if finished && token == 1 {
+                        unfolded.borrow_mut().remove(&key);
+                    }
+                });
+            } else {
                 panel = panel.w(0.0);
             }
         }

@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, PointerHandler, Shadow,
-    Spring, TextStyle, Transition, Tx, TxHandler, el, icon, text,
+    Anim, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, PointerHandler,
+    ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -36,6 +36,16 @@ impl Size {
 
 pub(crate) const EASE: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
 pub(crate) const EASE_OUT: Easing = Easing::cubic(0.0, 0.0, 0.2, 1.0);
+/// A part inside an element with `animated_changes`. Its own size and colours land at once.
+///
+/// Rune passes `animated_changes` on to everything inside, so without this the part springs to its size
+/// while the element around it moves.
+pub(crate) fn landed(e: El) -> El {
+    e.instant_changes().frame_motion(Anim::INSTANT)
+}
+
+/// Chrome's smooth scroll. It lasts `sqrt(distance) / 60` seconds.
+const SCROLL: Easing = Easing::cubic(0.4, 0.0, 0.0, 1.0);
 pub(crate) const FAST: f32 = 0.1;
 pub(crate) const POPUP: f32 = 0.15;
 
@@ -179,6 +189,66 @@ pub(crate) fn focus_ring(e: El, k: &Theme) -> El {
     e.focus_ring(2.0, 0.0, k.brand)
 }
 
+#[derive(Clone, Copy)]
+struct Glide {
+    from: f32,
+    last: f32,
+    start: f64,
+    run: u64,
+}
+
+thread_local! {
+    /// The newest glide of each scroll view, by key. An older one stops.
+    static GLIDES: RefCell<HashMap<String, u64>> = RefCell::default();
+}
+
+/// Scrolls the view `key` along `axis` to `to`, as CSS `scroll-behavior: smooth` does in Chrome.
+///
+/// Rune glides on springs only, so this sets the offset in each frame. It stops when something else scrolls the view.
+pub(crate) fn smooth_scroll(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
+    let key = key.into();
+    let start = tx.clock();
+    tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+        if let Some(pos) = pos {
+            glide_from(key, axis, &pos, to, start, tx);
+        }
+    });
+}
+
+/// [`smooth_scroll`] for a view whose position is known. `start` is the time of the event that asked for it.
+pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, tx: &mut Tx) {
+    let run = GLIDES.with_borrow_mut(|glides| {
+        let run = glides.get(&key).copied().unwrap_or(0) + 1;
+        glides.insert(key.clone(), run);
+        run
+    });
+    let from = pos.offset[axis];
+    // A browser comes to rest on a whole point, and counts whole points of overflow.
+    let to = to.round().clamp(0.0, pos.max[axis].floor());
+    glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
+}
+
+fn glide_frame(key: String, axis: usize, to: f32, glide: Glide, tx: &mut Tx) {
+    // `Tx::clock` reads 0 in the callback of `read_scroll_offset`, so take the time here.
+    tx.after_presented_erased(move |_, _, tx| {
+        tx.live_only();
+        let now = tx.clock();
+        tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+            tx.live_only();
+            let newest = GLIDES.with_borrow(|glides| glides.get(&key) == Some(&glide.run));
+            let Some(pos) = pos.filter(|pos| newest && (pos.offset[axis] - glide.last).abs() <= 1.0) else { return };
+            let seconds = (to - glide.from).abs().sqrt() / 60.0;
+            let part = if seconds > 0.0 { ((now - glide.start) as f32 / seconds).min(1.0) } else { 1.0 };
+            let mut at = pos.offset;
+            at[axis] = glide.from + (to - glide.from) * SCROLL.eval(part);
+            tx.scroll_to_instant(key.clone(), at[0], at[1]);
+            if part < 1.0 {
+                glide_frame(key, axis, to, Glide { last: at[axis], ..glide }, tx);
+            }
+        });
+    });
+}
+
 /// 1 from the first key after a press until the next press, else 0.
 ///
 /// A browser shows `:focus-visible` on a clicked control as soon as any key goes down. Rune waits for a key that moves
@@ -237,6 +307,37 @@ pub(crate) fn colors_at_once(mut e: El) -> El {
     }
     e.children = std::mem::take(&mut e.children).into_iter().map(colors_at_once).collect();
     if e.cold.rare_get().is_none_or(|r| r.motion.is_none()) { e.motion(Spring::NONE) } else { e }
+}
+
+/// Lets people select the texts in `e`, as on a web page, with the highlight of Chrome in `highlight`.
+///
+/// A text inside something that takes a press or a drag stays out, as in a button or a link. So does everything
+/// inside [`El::unselectable`], which stands for `user-select: none`.
+pub(crate) fn selectable_texts(mut e: El, highlight: Color) -> El {
+    let presses = e.handlers.get().is_some_and(|h| {
+        h.on_press.is_some()
+            || h.rare_get().is_some_and(|r| r.on_drag.is_some())
+            || matches!(h.cursor, Some(Cursor::Pointer | Cursor::NotAllowed))
+    });
+    if presses || e.cold.a11y.unselectable || e.cold.input.is_some() {
+        return e;
+    }
+    e.children = std::mem::take(&mut e.children).into_iter().map(|e| selectable_texts(e, highlight)).collect();
+    if e.text.is_some() { selectable(e, highlight) } else { e }
+}
+
+fn selectable(text: El, highlight: Color) -> El {
+    text.selectable(true).selection_style(SelectionStyle::new(highlight))
+}
+
+/// A text inside something to press that people can select too: a click presses, a drag selects.
+pub(crate) fn pressable_text(text: El, k: &Theme) -> El {
+    selectable(text, page_highlight(k.dark))
+}
+
+/// What Chrome lays over a page's selected text: one see-through colour, whatever is behind the text.
+pub(crate) fn page_highlight(dark: bool) -> Color {
+    if dark { Color::srgb(0x3e638b).alpha(0.8) } else { Color::srgb(0x80bcfd).alpha(0.6) }
 }
 
 /// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.

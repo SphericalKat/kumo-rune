@@ -125,6 +125,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .ml(1.0)
         .px(6.0)
         .radius(4.0)
+        .fill(k.base)
         .border(1.0, k.hairline)
         .child(kumo_rune::say(active, CODE, k.text_subtle));
     let controlled = col()

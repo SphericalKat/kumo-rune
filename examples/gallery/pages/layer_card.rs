@@ -168,7 +168,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                     .placeholder("Filter origins\u{2026}")
                     .label("Filter origins")
                     .on_edit(|s| &mut state(s).search)
-                    .build(k),
+                    .build(k)
+                    .w_full(),
             ),
         )
         .child(

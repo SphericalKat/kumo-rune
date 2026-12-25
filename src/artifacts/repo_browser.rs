@@ -5,8 +5,8 @@ use std::rc::Rc;
 use rune::text::advance;
 use rune::{
     Anim, AnimExt, Blend, Current, Cursor, Curve, Easing, EditLens, El, Icon, IconSource, Key, KeyEvent, KeyHandler,
-    LayoutHandler, OverscrollBehavior, ScrollGlide, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle,
-    Transition, Tx, TxHandler, Velocity, col, el, row,
+    LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx,
+    TxHandler, Velocity, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -34,10 +34,11 @@ use super::types::{
     TokenScope,
 };
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
+use crate::base::smooth_scroll;
 use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
-use crate::nav::{scroll_spring, tab_scroll_target};
+use crate::nav::tab_scroll_target;
 use crate::type_::{BASE, MD, SM, XS, weight};
 use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Theme, Ui, icons};
 
@@ -776,9 +777,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             let state = lens(s.reborrow());
             let strip = state.tab_strip;
             if let Some(target) = tab_scroll_target(strip.viewport, &widths, strip.offset, index, 12.0, 16.0) {
-                let target = target.clamp(0.0, strip.max);
-                let glide = ScrollGlide::new().spring(scroll_spring(target - strip.offset));
-                tx.scroll_to_glide(list_key.clone(), target, 0.0, glide);
+                smooth_scroll(list_key.clone(), 0, target.clamp(0.0, strip.max), tx);
             }
             let current = location.clone();
             if tab == current.tab {

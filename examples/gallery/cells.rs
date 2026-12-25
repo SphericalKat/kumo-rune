@@ -9,6 +9,8 @@ use rune::{El, TextStyle, Tx, col, el, row, text};
 
 use crate::{State, pages};
 
+const COLLAPSED: &str = "Kumo is Cloudflare's component library.";
+
 type Cells = Vec<(&'static str, El)>;
 
 pub fn all(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
@@ -160,15 +162,21 @@ fn toggles(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Collapsible",
-            Collapsible::new(
-                &s.ui,
-                "collapsible",
-                "What is Kumo?",
-                Text::new("Kumo is Cloudflare's component library.").build(k),
-                s.collapsible_open,
-            )
-            .on_toggle(|s: &mut State, open| s.collapsible_open = open)
-            .build(k),
+            // The box is as wide as the open text, so the title stays where it is.
+            col()
+                .items_start()
+                .child(Text::new(COLLAPSED).build(k).pl(18.0).pr(4.0).h(0.0).opacity(0.0).inert().a11y_hidden())
+                .child(
+                    Collapsible::new(
+                        &s.ui,
+                        "collapsible",
+                        "What is Kumo?",
+                        Text::new(COLLAPSED).build(k),
+                        s.collapsible_open,
+                    )
+                    .on_toggle(|s: &mut State, open| s.collapsible_open = open)
+                    .build(k),
+                ),
         ),
         ("Checkbox", Checkbox::new("Max bandwidth", s.checked).on_change(|s: &mut State, on| s.checked = on).build(k)),
     ]
@@ -418,8 +426,8 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
 fn table(k: &'static Theme) -> Cells {
     let worker = |name: &str, dot| {
         let label = if dot == StatusDot::Success { "Active" } else { "Paused" };
-        // A browser sets the badge on the baseline of an 18.57 line, which makes the line 20.5 high.
-        [Text::new(name).size(Size::Sm).build(k), col().h(20.5).child(Badge::dot(label, dot).build(k))]
+        // A browser sets the badge on the baseline of an 18.57 line. The line gets 20.5 high, with the badge at its end.
+        [Text::new(name).size(Size::Sm).build(k), col().h(20.5).pt(0.5).child(Badge::dot(label, dot).build(k))]
     };
     vec![
         (
@@ -438,9 +446,9 @@ fn table(k: &'static Theme) -> Cells {
             "TableOfContents",
             el().child(
                 TableOfContents::new("On this page")
-                    .item("Introduction", true, idle)
-                    .item("Installation", false, idle)
-                    .item("Usage", false, idle)
+                    .plain_item("Introduction", true)
+                    .plain_item("Installation", false)
+                    .plain_item("Usage", false)
                     .build(k),
             ),
         ),
