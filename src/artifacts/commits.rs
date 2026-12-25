@@ -290,8 +290,11 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
             let target = row_keys.first().cloned().unwrap_or(root_key);
             let access = Rc::clone(&self.access);
             root = root.on_mount(move |s: &mut S, tx: &mut Tx| {
-                access(s).arrival = false;
-                tx.focus(target.clone(), false);
+                let state = access(s);
+                state.arrival = false;
+                let ring = state.arrival_ring;
+                state.arrival_ring = false;
+                tx.focus(target.clone(), ring);
             });
         }
         root
@@ -710,9 +713,10 @@ fn navigate_handler<S: 'static>(access: &Access<S>, target: RepoLocation) -> TxH
     let lens = lens_of(&access);
     TxHandler::new(move |s: &mut S, tx: &mut Tx| {
         let now = tx.clock();
+        let ring = tx.by_keys();
         moved(s, tx, &access, |state| {
             let was_open = state.repo_location().is_some_and(|location| location.tab == Tab::Commits);
-            state.navigate(Some(Location::Repo(target.clone())));
+            state.navigate_ring(Some(Location::Repo(target.clone())), ring);
             state.note_branch_label(was_open, now);
         });
         release_branch_label(tx, &lens);
