@@ -64,12 +64,38 @@ fn check_popups(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let inside = app.at("Inside").is_some();
     rule("popover-shows-when-open", s.popover == inside, || format!("open is {}, on screen is {inside}", s.popover))?;
     if matches!(act, Act::Key(k) if k == "Escape") {
-        let aged = app.had("One");
-        rule("escape-closes-menu", !s.menu, || "the menu stays open after Escape".into())?;
-        rule("escape-closes-popover", aged || !s.popover, || "the popover stays open after Escape".into())?;
-        rule("escape-hides-tooltip", !app.had("Add it") || app.had("Inside") || app.at("Add it").is_none(), || {
-            "the tooltip stays after Escape".into()
-        })?;
+        let (menu_before, pop_before, tip_before) = (app.had("One"), app.had("Inside"), app.had("Add it"));
+        let in_pop = app.had_focus("Inside") && pop_before;
+        let on_tip = app.had_focus("Add") && tip_before;
+        if menu_before && !in_pop && !on_tip {
+            rule("escape-closes-menu", !s.menu, || "the menu stays open after Escape".into())?;
+        }
+        if in_pop {
+            rule("escape-closes-the-popover-under-focus", !s.popover, || {
+                "the popover stays open with focus inside it".into()
+            })?;
+            if tip_before {
+                rule("escape-leaves-the-tooltip", app.at("Add it").is_some(), || {
+                    "the tooltip closed with the popover".into()
+                })?;
+            }
+        } else if pop_before && !on_tip {
+            rule("escape-closes-popover", !s.popover, || "the popover stays open after Escape".into())?;
+        }
+        if on_tip {
+            rule("escape-hides-the-focused-tooltip", app.at("Add it").is_none(), || {
+                "the focused tooltip stays after Escape".into()
+            })?;
+            if pop_before {
+                rule("escape-leaves-the-popover", s.popover, || "the popover closed with the tooltip".into())?;
+            }
+        } else if tip_before && !in_pop {
+            rule("escape-hides-tooltip", app.at("Add it").is_none(), || "the tooltip stays after Escape".into())?;
+        }
+        let open = |menu: bool, pop: bool, tip: bool| usize::from(menu) + usize::from(pop) + usize::from(tip);
+        let left = open(s.menu, s.popover, app.at("Add it").is_some());
+        let closed = open(menu_before, pop_before, tip_before).saturating_sub(left);
+        rule("one-escape-closes-one-layer", closed <= 1, || format!("{closed} layers closed with one Escape"))?;
     }
     if app.hit && matches!(act, Act::Move(_)) {
         let on_add = matches!(act, Act::Move(spot) if spot == "Add");
@@ -88,6 +114,8 @@ pub fn popups_model() -> Model<State> {
         init,
         view: popups,
         poll: Some(poll),
+        note: |_| {},
+        drags: &[],
         spots: &["Menu", "One", "Two", "Popover", "Inside", "Add"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Down"],
         texts: &[],
@@ -125,6 +153,19 @@ fn check_dialogs(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     let shown = app.at("Save").is_some();
     rule("dialog-shows-when-open", s.dialog == shown, || format!("open is {}, on screen is {shown}", s.dialog))?;
+    if !app.had("Save") && s.dialog {
+        rule("opening-focuses-the-first-control", app.is_focused("Close"), || {
+            format!("focus is on {:?}, not the first control Close", app.focus().map(|e| e.path))
+        })?;
+    }
+    if matches!(act, Act::Key(k) if k == "Enter") && app.had_focus("Close") && app.had("Save") {
+        rule("enter-on-the-first-control-closes-the-dialog", !s.dialog, || "Enter left the dialog open".into())?;
+        rule(
+            "closing-by-enter-returns-focus-to-the-opener",
+            app.focus().and_then(|e| e.label).as_deref() == Some("Open"),
+            || format!("focus went to {:?}", app.focus().map(|e| e.path)),
+        )?;
+    }
     if s.dialog {
         let focus = app.focus();
         rule("dialog-holds-focus", !app.is_focused("Open") && focus.is_some(), || {
@@ -156,6 +197,8 @@ pub fn dialogs_model() -> Model<State> {
         init,
         view: dialogs,
         poll: Some(poll),
+        note: |_| {},
+        drags: &[],
         spots: &["Open", "Save", "Close", "Version", "Alpha", "Beta", "Info"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Down"],
         texts: &[],

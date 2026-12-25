@@ -86,6 +86,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
+        note: |_| {},
+        drags: &[],
         spots: &[
             "date-day-2026-12-10",
             "date-day-2026-12-11",

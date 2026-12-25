@@ -27,6 +27,8 @@ pub const MOVES: &[Move] = &[
     popup("cmd-dialog", What::Opacity, Keys::Same, shown),
     popup("cmd-dialog", What::Scale, Keys::Same, scale_90),
     popup("cmd-scrim", What::Opacity, Keys::Same, |_, _, there| if there { 0.8 } else { 0.0 }),
+    // command-palette.tsx:373, :514 row `transition-colors`, :559 arrow `transition-opacity`; default 100 ms
+    timed("cmd-option-*/*", What::Opacity, 100.0, DEFAULT),
     // layer-dialog.tsx:310, :332. The window is under 640 points wide, so this is the phone sheet.
     Move {
         at: "outer-scrim",

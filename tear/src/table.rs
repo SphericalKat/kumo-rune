@@ -22,20 +22,40 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     let all = s.a && s.c;
     let mixed = s.a != s.c;
     let head = CheckHead::new(all).indeterminate(mixed).on_change(|s: &mut State, on| {
+        s.before.set((s.a, s.b, s.c));
         s.a = on;
         s.c = on;
     });
     let table = Table::new("People", [Column::check(head), Column::new("Name")])
         .row([
-            CheckCell::new(s.a).label("Select Alpha").on_change(|s: &mut State, on| s.a = on).build(k),
+            CheckCell::new(s.a)
+                .label("Select Alpha")
+                .on_change(|s: &mut State, on| {
+                    s.before.set((s.a, s.b, s.c));
+                    s.a = on;
+                })
+                .build(k),
             Text::new("Alpha").build(k),
         ])
         .row([
-            CheckCell::new(s.b).disabled(true).label("Select Beta").on_change(|s: &mut State, on| s.b = on).build(k),
+            CheckCell::new(s.b)
+                .disabled(true)
+                .label("Select Beta")
+                .on_change(|s: &mut State, on| {
+                    s.before.set((s.a, s.b, s.c));
+                    s.b = on;
+                })
+                .build(k),
             Text::new("Beta").build(k),
         ])
         .row([
-            CheckCell::new(s.c).label("Select Gamma").on_change(|s: &mut State, on| s.c = on).build(k),
+            CheckCell::new(s.c)
+                .label("Select Gamma")
+                .on_change(|s: &mut State, on| {
+                    s.before.set((s.a, s.b, s.c));
+                    s.c = on;
+                })
+                .build(k),
             Text::new("Gamma").build(k),
         ])
         .build(k);
@@ -44,7 +64,19 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
-    let (pa, pb, pc) = s.before.replace((s.a, s.b, s.c));
+    let changed = match act {
+        Act::Click(_) | Act::SlowClick(_) => {
+            app.hit && matches!(act.clicked(), Some("Select Alpha" | "Select Gamma" | "Select all rows"))
+        }
+        Act::Key(k) if k == "Space" => {
+            (app.had_focus("Select Alpha") || app.had_focus("Select Gamma") || app.had_focus("Select all rows"))
+                && !app.at("Select Alpha").is_some_and(|e| e.disabled)
+        }
+        _ => false,
+    };
+    let now = (s.a, s.b, s.c);
+    let (pa, pb, pc) = if changed { s.before.replace(now) } else { now };
+    s.before.set(now);
     rule("disabled-row-stays-unselected", !s.b && !pb, || format!("a {} b {} c {}", s.a, s.b, s.c))?;
     let header_want = !(pa && pc);
     let clicked = act.clicked().filter(|_| app.hit);
@@ -98,6 +130,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
+        note: |_| {},
+        drags: &[],
         spots: &["Select all rows", "Select Alpha", "Select Beta", "Select Gamma"],
         keys: &["Tab", "BackTab", "Space", "Enter"],
         texts: &[],

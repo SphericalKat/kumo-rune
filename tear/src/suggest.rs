@@ -44,8 +44,10 @@ fn check_fields(app: &App<State>, act: &Act) -> Result<(), Failure> {
         rule("list-needs-open", !list.is_some() || state.is_open(), || {
             format!("{key}: list is on screen while closed")
         })?;
-        rule("open-shows-list-when-it-has-rows", !state.is_open() || list.is_some() || key == "fruit", || {
-            format!("{key}: open with no list on screen")
+        let query = state.edit.text.trim().to_lowercase();
+        let matches = key != "fruit" || ["apple", "banana", "bilberry"].iter().any(|o| o.contains(&query));
+        rule("open-shows-list-when-it-has-rows", !state.is_open() || list.is_some() || !matches, || {
+            format!("{key}: open with no list on screen for {query:?}")
         })?;
         rule("closes-when-focus-leaves", focused || !state.is_open(), || format!("{key} is open without focus"))?;
     }
@@ -68,6 +70,8 @@ pub fn fields_model() -> Model<State> {
         init: State::default,
         view: fields,
         poll: None,
+        note: |_| {},
+        drags: &[],
         spots: &["fruit-field", "issue-field", "Show options", "Clear selection", "Apple", "Banana", "bug", "docs"],
         keys: &["Tab", "Enter", "Escape", "Up", "Down", "Backspace"],
         texts: &["b", "z"],
@@ -153,15 +157,14 @@ fn check_palette(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 format!("ran went {before_ran} to {}", s.ran)
             })?;
         }
-        if app.hit
-            && matches!(act, Act::Click(_) | Act::SlowClick(_))
+        if matches!(act, Act::Click(_) | Act::SlowClick(_))
             && let Some(spot) = act.clicked()
         {
             match spot {
                 "Archive" => rule("clicking-a-disabled-command-does-nothing", s.ran == before_ran && open, || {
                     format!("ran went {before_ran} to {}, open is {open}", s.ran)
                 })?,
-                "Build" | "Deploy" | "Home" => {
+                "Build" | "Deploy" | "Home" if app.hit => {
                     rule("clicking-a-command-runs-it-and-closes", s.ran == before_ran + 1 && !open, || {
                         format!("clicked {spot}, ran went {before_ran} to {}, open is {open}", s.ran)
                     })?;
@@ -174,8 +177,10 @@ fn check_palette(app: &App<State>, act: &Act) -> Result<(), Failure> {
         rule("palette-returns-focus", s.ran == 0 && s.highlight.is_none() || focus.is_some(), || {
             "nothing has focus after a command".into()
         })?;
-        if matches!(act, Act::Key(k) if k == "Escape") && before_open {
-            rule("escape-closes-the-palette", !open, || "the palette stays open".into())?;
+    }
+    if matches!(act, Act::Key(k) if k == "Escape") && before_open {
+        rule("escape-closes-the-palette", !open, || "the palette stays open".into())?;
+        if !open {
             rule("escape-returns-focus-to-the-opener", focus_name.as_deref() == Some("Open"), || {
                 format!("focus went to {focus_name:?}")
             })?;
@@ -190,6 +195,8 @@ pub fn palette_model() -> Model<State> {
         init: State::default,
         view: palette,
         poll: None,
+        note: |_| {},
+        drags: &[],
         spots: &["Open", "Build", "Archive", "Deploy", "Home"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Up", "Down", "Backspace"],
         texts: &["o", "z"],
