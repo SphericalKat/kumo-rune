@@ -550,16 +550,8 @@ impl Ctx {
                 Move::Day => date.add_days(delta)?,
                 Move::Month => date.add_months(delta)?,
                 Move::Year => date.add_months(delta * 12)?,
-                Move::WeekStart => {
-                    let offset =
-                        (date.weekday().num_days_from_sunday() + 7 - self.week_start.num_days_from_sunday()) % 7;
-                    date.add_days(-i32::from(offset))?
-                }
-                Move::WeekEnd => {
-                    let offset =
-                        (self.week_start.num_days_from_sunday() + 6 - date.weekday().num_days_from_sunday()) % 7;
-                    date.add_days(i32::from(offset))?
-                }
+                Move::WeekStart => start_of_week(date, self.week_start),
+                Move::WeekEnd => start_of_week(date, self.week_start).add_days(6)?,
             };
             if after {
                 if let Some(limit) = end {
