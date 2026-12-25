@@ -3,34 +3,46 @@ use rune::{El, row};
 
 use super::Demos;
 
+#[derive(Default)]
 pub struct State {
     open: [bool; 12],
-}
-
-impl Default for State {
-    fn default() -> State {
-        State { open: [false; 12] }
-    }
 }
 
 fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.button_group
 }
 
-fn split(label: &str, key: &str, variant: ButtonVariant, size: Size, disabled: bool, caret_disabled: bool, items: &[&str], s: &crate::State, k: &'static Theme, layer: &mut Vec<El>, index: usize) -> El {
-    let deploy = Button::new(label).variant(variant).size(size).disabled(disabled);
-    let caret = Button::icon_only(&icons::CARET_DOWN, "More deploy options").variant(variant).size(size).disabled(caret_disabled);
-    let open = state_from(s).open[index];
-    let mut m = Dropdown::new(format!("bg-menu-{index}"), "Deploy options", open)
-        .on_open_change(move |s: &mut crate::State, open| state(s).open[index] = open);
-    for item in items {
-        m = m.item(DropdownItem::new(*item));
+struct Split<'a> {
+    label: &'a str,
+    key: &'a str,
+    variant: ButtonVariant,
+    size: Size,
+    disabled: bool,
+    caret_disabled: bool,
+    items: &'a [&'a str],
+    index: usize,
+}
+
+impl Split<'_> {
+    fn build(self, s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
+        let deploy = Button::new(self.label).variant(self.variant).size(self.size).disabled(self.disabled);
+        let caret = Button::icon_only(&icons::CARET_DOWN, "More deploy options")
+            .variant(self.variant)
+            .size(self.size)
+            .disabled(self.caret_disabled);
+        let open = state_from(s).open[self.index];
+        let index = self.index;
+        let mut menu = Dropdown::new(format!("bg-menu-{index}"), "Deploy options", open)
+            .on_open_change(move |s: &mut crate::State, open| state(s).open[index] = open);
+        for item in self.items {
+            menu = menu.item(DropdownItem::new(*item));
+        }
+        ButtonGroup::new(self.label)
+            .track(&s.ui, self.key)
+            .child(deploy)
+            .dropdown(menu, caret)
+            .build_with(k, layer)
     }
-    ButtonGroup::new(label)
-        .track(&s.ui, key)
-        .child(deploy)
-        .dropdown(m, caret)
-        .build_with(k, layer)
 }
 
 fn state_from(s: &crate::State) -> &State {
@@ -38,91 +50,87 @@ fn state_from(s: &crate::State) -> &State {
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let split_basic = split(
-        "Deploy",
-        "bg-basic",
-        ButtonVariant::Primary,
-        Size::Base,
-        false,
-        false,
-        &["Deploy to staging", "Deploy and tail logs", "Schedule deploy…"],
-        s,
-        k,
-        layer,
-        0,
-    );
-    let split_primary = split(
-        "Deploy",
-        "bg-split",
-        ButtonVariant::Primary,
-        Size::Base,
-        false,
-        false,
-        &["Deploy to staging", "Deploy and tail logs", "Schedule deploy…"],
-        s,
-        k,
-        layer,
-        1,
-    );
-    let split_secondary = split(
-        "Save",
-        "bg-save",
-        ButtonVariant::Secondary,
-        Size::Base,
-        false,
-        false,
-        &["Save as draft", "Save and publish", "Save a copy…"],
-        s,
-        k,
-        layer,
-        2,
-    );
+    let deploy_items = &["Deploy to staging", "Deploy and tail logs", "Schedule deploy…"];
+    let split_basic = Split {
+        label: "Deploy",
+        key: "bg-basic",
+        variant: ButtonVariant::Primary,
+        size: Size::Base,
+        disabled: false,
+        caret_disabled: false,
+        items: deploy_items,
+        index: 0,
+    }
+    .build(s, k, layer);
+    let split_primary = Split {
+        label: "Deploy",
+        key: "bg-split",
+        variant: ButtonVariant::Primary,
+        size: Size::Base,
+        disabled: false,
+        caret_disabled: false,
+        items: deploy_items,
+        index: 1,
+    }
+    .build(s, k, layer);
+    let split_secondary = Split {
+        label: "Save",
+        key: "bg-save",
+        variant: ButtonVariant::Secondary,
+        size: Size::Base,
+        disabled: false,
+        caret_disabled: false,
+        items: &["Save as draft", "Save and publish", "Save a copy…"],
+        index: 2,
+    }
+    .build(s, k, layer);
     let sizes = row().items_center().gap(16.0).children([Size::Sm, Size::Base, Size::Lg].into_iter().enumerate().map(
         |(n, size)| {
-            split(
-                "Deploy",
-                &format!("bg-size-{n}"),
-                ButtonVariant::Primary,
+            Split {
+                label: "Deploy",
+                key: &format!("bg-size-{n}"),
+                variant: ButtonVariant::Primary,
                 size,
-                false,
-                false,
-                &["Deploy to staging", "Schedule deploy…"],
-                s,
-                k,
-                layer,
-                3 + n,
-            )
+                disabled: false,
+                caret_disabled: false,
+                items: &["Deploy to staging", "Schedule deploy…"],
+                index: 3 + n,
+            }
+            .build(s, k, layer)
         },
     ));
     let mut disabled_groups = Vec::new();
-    for (n, variant) in [ButtonVariant::Primary, ButtonVariant::Secondary, ButtonVariant::Destructive].into_iter().enumerate() {
-        disabled_groups.push(split(
-            "Deploy",
-            &format!("bg-disabled-{n}"),
-            variant,
-            Size::Base,
-            true,
-            true,
-            &["Deploy to staging"],
-            s,
-            k,
-            layer,
-            6 + n,
-        ));
+    for (n, variant) in [ButtonVariant::Primary, ButtonVariant::Secondary, ButtonVariant::Destructive]
+        .into_iter()
+        .enumerate()
+    {
+        disabled_groups.push(
+            Split {
+                label: "Deploy",
+                key: &format!("bg-disabled-{n}"),
+                variant,
+                size: Size::Base,
+                disabled: true,
+                caret_disabled: true,
+                items: &["Deploy to staging"],
+                index: 6 + n,
+            }
+            .build(s, k, layer),
+        );
     }
-    disabled_groups.push(split(
-        "Deploy",
-        "bg-disabled-mixed",
-        ButtonVariant::Primary,
-        Size::Base,
-        false,
-        true,
-        &["Deploy to staging"],
-        s,
-        k,
-        layer,
-        9,
-    ));
+    disabled_groups.push(
+        Split {
+            label: "Deploy",
+            key: "bg-disabled-mixed",
+            variant: ButtonVariant::Primary,
+            size: Size::Base,
+            disabled: false,
+            caret_disabled: true,
+            items: &["Deploy to staging"],
+            index: 9,
+        }
+        .build(s, k, layer),
+    );
     let disabled = row().items_center().gap(16.0).children(disabled_groups);
     vec![
         ("Basic", split_basic),

@@ -1,9 +1,6 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{BoolHandler, Cursor, El, row};
-use rune_headless as headless;
 
 use crate::base::{SHADOW_XS, Size, Wire, ringed, still, wired};
 use crate::{Button, Input, InputGroup, Theme, Ui};
@@ -22,7 +19,7 @@ pub struct Toolbar<'a> {
     label: String,
     size: Size,
     tools: Vec<Tool<'a>>,
-    focus: Option<(Rc<RefCell<HashMap<String, (usize, bool)>>>, String, headless::Lens<Ui>)>,
+    focus: Option<crate::ui::FocusTrack>,
     wire: Vec<Wire>,
 }
 

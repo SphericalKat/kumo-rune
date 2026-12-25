@@ -34,6 +34,8 @@ pub struct Ui {
     folding: HashMap<String, f64>,
 }
 
+pub(crate) type FocusTrack = (Rc<RefCell<HashMap<String, (usize, bool)>>>, String, Lens<Ui>);
+
 /// Where a popup landed beside its trigger.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Arrow {

@@ -1,13 +1,9 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{BoolHandler, Color, Cursor, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
-use crate::base::{
-    SHADOW_XS, Size, Wire, fade, glyph, oklab_gradient, ringed, say, still, toward, wired,
-};
+use crate::base::{SHADOW_XS, Size, Wire, fade, glyph, oklab_gradient, ringed, say, still, toward, wired};
 use crate::loader::spinner;
 use crate::popup::Tooltip;
 use crate::type_::{BASE, XS, weight};
@@ -95,7 +91,11 @@ impl Button {
 
     /// A button with the refresh icon, which turns while `loading`.
     pub fn refresh(label: impl Into<String>) -> Button {
-        Button { icon: Some((&icons::ARROWS_CLOCKWISE).into()), refresh: true, ..Button::icon_only(&icons::ARROWS_CLOCKWISE, label) }
+        Button {
+            icon: Some((&icons::ARROWS_CLOCKWISE).into()),
+            refresh: true,
+            ..Button::icon_only(&icons::ARROWS_CLOCKWISE, label)
+        }
     }
 
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
@@ -212,12 +212,7 @@ impl Button {
     /// A toast's close button: 20 points, tinted with the toast's own colour.
     pub(crate) fn toast_close(self, ink: Color) -> Self {
         let hovered = fade(ink, 0.15);
-        self.ghost()
-            .size(Size::Sm)
-            .icon_size(12.0)
-            .ink(ink)
-            .fixed(20.0, 20.0, 4.0)
-            .with(move |e| e.hover_fill(hovered))
+        self.ghost().size(Size::Sm).icon_size(12.0).ink(ink).fixed(20.0, 20.0, 4.0).with(move |e| e.hover_fill(hovered))
     }
 
     pub(crate) fn ink(mut self, ink: Color) -> Self {
@@ -327,10 +322,7 @@ impl Button {
                     top,
                     tone,
                 );
-                base.box_shadow(lit)
-                    .hover_group_pointer()
-                    .child(rest)
-                    .child(hovered.group_opacity(0.0, 1.0).inert())
+                base.box_shadow(lit).hover_group_pointer().child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
             }
             ButtonVariant::Secondary if off => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::Secondary => ring(e.fill(k.base).hover_fill(k.tint), k.line),
@@ -340,10 +332,7 @@ impl Button {
                 hover_ring_edge = Some(edge);
                 ring(e.fill(k.base), k.line)
             }
-            ButtonVariant::Ghost => {
-                let e = e.fill(Color::TRANSPARENT).hover_fill(k.tint);
-                if off { e } else { e }
-            }
+            ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
             ButtonVariant::Outline => {
                 let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
@@ -377,11 +366,8 @@ impl Button {
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
-            let words = if self.variant == ButtonVariant::Outline && !off {
-                words.group_color(k.text_strong)
-            } else {
-                words
-            };
+            let words =
+                if self.variant == ButtonVariant::Outline && !off { words.group_color(k.text_strong) } else { words };
             content.push(words);
         }
         if emphasis {
@@ -430,16 +416,15 @@ impl Button {
             button = button.disabled(off);
         }
         let repeats_name = self.title.as_deref().is_some_and(|t| t == self.label);
-        if unavailable && !repeats_name {
-            if let Some(title) = self.title.clone() {
-                button = button.description(title);
-            }
+        if unavailable
+            && !repeats_name
+            && let Some(title) = self.title.clone()
+        {
+            button = button.description(title);
         }
         let press = self.press.clone();
-        if !link_like {
-            if let Some(press) = press.clone() {
-                button = button.on_press(press);
-            }
+        if !link_like && let Some(press) = press.clone() {
+            button = button.on_press(press);
         }
         let mut e = button.build().busy(self.loading);
         if let Some(url) = self.href.clone().filter(|_| link_like) {
@@ -482,8 +467,7 @@ fn ring_overlay(corners: [f32; 4], width: f32, color: Color, always: bool) -> El
 
 /// A ring that changes colour under the pointer, which a shadow can't do.
 fn hover_edge(rest: Color, hovered: Color, corners: [f32; 4]) -> El {
-    el()
-        .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+    el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
         .corners(corners.map(|r| if r > 0.0 { r + 1.0 } else { 0.0 }))
         .border(1.0, rest)
         .group_border(hovered)
@@ -499,7 +483,7 @@ enum GroupItem {
 pub struct ButtonGroup {
     label: String,
     items: Vec<GroupItem>,
-    focus: Option<(Rc<RefCell<HashMap<String, (usize, bool)>>>, String, headless::Lens<Ui>)>,
+    focus: Option<crate::ui::FocusTrack>,
 }
 
 impl ButtonGroup {
@@ -532,10 +516,14 @@ impl ButtonGroup {
     pub fn build_with(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let last = self.items.len().saturating_sub(1);
         let focused = self.focus.as_ref().and_then(|(map, key, _)| map.borrow().get(key).copied());
-        let hard: Vec<bool> = self.items.iter().map(|item| match item {
-            GroupItem::Button(b) => b.is_hard_disabled(),
-            GroupItem::Dropdown(_, trigger) => trigger.is_hard_disabled(),
-        }).collect();
+        let hard: Vec<bool> = self
+            .items
+            .iter()
+            .map(|item| match item {
+                GroupItem::Button(b) => b.is_hard_disabled(),
+                GroupItem::Dropdown(_, trigger) => trigger.is_hard_disabled(),
+            })
+            .collect();
         let mut children = Vec::new();
         for (i, item) in self.items.into_iter().enumerate() {
             let size = match &item {
