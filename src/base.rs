@@ -13,6 +13,17 @@ use std::sync::LazyLock;
 
 use crate::Theme;
 
+/// What an open dialog or popup allows outside itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Modality {
+    /// Nothing outside reacts, and Tab stays inside.
+    Modal,
+    /// The page outside keeps working, and Tab leaves the popup.
+    NonModal,
+    /// The page outside reacts to the pointer, but Tab stays inside.
+    TrapFocus,
+}
+
 /// The four control heights: 20, 26, 36 and 40 points.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Size {
