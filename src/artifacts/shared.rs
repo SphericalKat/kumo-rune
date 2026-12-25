@@ -278,13 +278,12 @@ impl MatchedText {
                     let size = self.style.size;
                     spans.push(Span::new(range.start, range.end).color(k.text_strong));
                     decorations.push(mark_bg(range.clone(), size, k));
-                    decorations
-                        .push(
-                            TextDecoration::underline(range)
-                                .color(k.brand)
-                                .thickness(whole_pixels(size * 0.0625))
-                                .offset(2.0 - size * 348.0 / 2048.0),
-                        );
+                    decorations.push(
+                        TextDecoration::underline(range)
+                            .color(k.brand)
+                            .thickness(whole_pixels(size * 0.0625))
+                            .offset(2.0 - size * 348.0 / 2048.0),
+                    );
                 }
                 start = i;
                 marked = next;
@@ -1974,13 +1973,12 @@ fn marked_spans(
                 if marked {
                     spans.push(Span::new(range.start, range.end).color(k.text_strong));
                     decorations.push(mark_bg(range.clone(), size, k));
-                    decorations
-                        .push(
-                            TextDecoration::underline(range)
-                                .color(k.brand)
-                                .thickness(whole_pixels(size * 0.0625))
-                                .offset(2.0 - size * 348.0 / 2048.0),
-                        );
+                    decorations.push(
+                        TextDecoration::underline(range)
+                            .color(k.brand)
+                            .thickness(whole_pixels(size * 0.0625))
+                            .offset(2.0 - size * 348.0 / 2048.0),
+                    );
                 } else {
                     spans.push(Span::new(range.start, range.end).color(ink));
                 }

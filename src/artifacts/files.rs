@@ -1861,14 +1861,7 @@ fn finder_row<S: 'static>(
             }
             on_row_key(event, nav_keys.as_slice(), index, tx)
         });
-    let mut item = row()
-        .w_full()
-        .min_w(0.0)
-        .items_center()
-        .gap(4.0)
-        .pr(8.0)
-        .hover_group()
-        .hover_fill(k.tint);
+    let mut item = row().w_full().min_w(0.0).items_center().gap(4.0).pr(8.0).hover_group().hover_fill(k.tint);
     let mut anchor = row().grow(1.0).min_w(0.0).shrink().items_center();
     if !last {
         anchor = anchor.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();

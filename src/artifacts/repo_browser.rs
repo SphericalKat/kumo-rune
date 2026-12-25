@@ -947,11 +947,9 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 ));
             } else {
                 for (name, path) in folders {
-                    crumbs = crumbs.child(crumb_link(name, path, 0.18, labels, Rc::clone(&self.access), k)).child(glyph(
-                        &icons::CRUMB,
-                        24.0,
-                        k.text_inactive,
-                    ));
+                    crumbs = crumbs
+                        .child(crumb_link(name, path, 0.18, labels, Rc::clone(&self.access), k))
+                        .child(glyph(&icons::CRUMB, 24.0, k.text_inactive));
                 }
             }
             let label = if is_file {
@@ -1033,7 +1031,14 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
     }
 }
 
-fn crumb_link<S: 'static>(label: String, path: String, max_frac: f32, labels: &Labels, access: Access<S>, k: &Theme) -> El {
+fn crumb_link<S: 'static>(
+    label: String,
+    path: String,
+    max_frac: f32,
+    labels: &Labels,
+    access: Access<S>,
+    k: &Theme,
+) -> El {
     let visual = still(row())
         .min_w(0.0)
         .cursor(Cursor::Pointer)
@@ -2465,10 +2470,5 @@ fn preview_icon_of(options: &ArtifactsOptions) -> impl Fn(&str) -> Option<IconSo
 
 /// Kumo's `focus:ring-kumo-focus/50` on a button border, mixed in sRGB over the toolbar surface.
 fn pointer_focus_ring(k: &Theme) -> rune::Color {
-    let top = k.focus_soft();
-    let below = if k.dark { k.base } else { k.canvas };
-    let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-    let decode = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
-    let mix = |t: f32, b: f32| decode(encode(t) * top.a + encode(b) * (1.0 - top.a));
-    rune::Color { r: mix(top.r, below.r), g: mix(top.g, below.g), b: mix(top.b, below.b), a: 1.0 }
+    crate::button::over(k.focus_soft(), if k.dark { k.base } else { k.canvas })
 }
