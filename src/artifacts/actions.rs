@@ -975,6 +975,7 @@ impl<'a> ArtifactsCloneButton<'a> {
                 .labels
                 .clone_description(clone_scope(self.options.allow_write_tokens));
             let mut panel = col()
+                .key("clone-popover")
                 .w(panel_width)
                 .gap(12.0)
                 .padding(16.0)
@@ -982,9 +983,10 @@ impl<'a> ArtifactsCloneButton<'a> {
                 .fill(k.base)
                 .child(
                     col()
+                        .key("clone-head")
                         .gap(2.0)
-                        .child(say(title.clone(), weight(SM.lh(20.0), 600.0), k.text_default))
-                        .child(say(description, XS, k.text_subtle).wrap()),
+                        .child(say(title.clone(), weight(SM.lh(20.0), 600.0), k.text_default).key("clone-title"))
+                        .child(say(description, XS, k.text_subtle).wrap().key("clone-desc")),
                 );
             for child in clone_body(
                 self.ui,
@@ -995,7 +997,7 @@ impl<'a> ArtifactsCloneButton<'a> {
                 &lens,
                 self.create_token.as_ref(),
                 &repo_name,
-                self.size,
+                Size::Base,
                 k,
             ) {
                 panel = panel.child(child);
@@ -1049,7 +1051,7 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
     let desktop = vw >= 640.0;
     let px = if desktop { 18.0 } else { 16.0 };
     let close = spec.on_close;
-    let mut words = col().grow(1.0).shrink().child(
+    let mut words = col().key(format!("{}-title", spec.key)).grow(1.0).shrink().child(
         say(spec.title.clone(), weight(MD, 500.0), k.text_default)
             .wrap()
             .wrap_anywhere()
@@ -1086,6 +1088,7 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
         head = head.child(b.build(k));
     }
     let content = col()
+        .key(format!("{}-body", spec.key))
         .w_full()
         .pt(2.0)
         .px(px)
@@ -1093,7 +1096,6 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
         .child(spec.body);
     let scroller = col()
         .w_full()
-        .grow(1.0)
         .shrink()
         .min_h(0.0)
         .scroll(ScrollSpec::default())
@@ -1101,7 +1103,6 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
     let mut page = ringed(
         col()
             .w_full()
-            .grow(1.0)
             .shrink()
             .min_h(0.0)
             .radius(8.0)
@@ -1150,6 +1151,7 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
         DialogWidth::Base => 576.0,
     };
     let mut card = col()
+        .key(format!("{}-card", spec.key))
         .w_full()
         .max_w(if desktop { max_w } else { vw })
         .shrink()
@@ -1213,10 +1215,11 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
     };
     let scrim = el()
         .fill(k.recessed.alpha(0.8))
+        .animated_changes()
         .transition(Transition::opacity())
         .transition_motion(enter, exit);
     dialog
-        .content(card.transition(from).transition_motion(enter, exit))
+        .content(card.animated_changes().transition(from).transition_motion(enter, exit))
         .scrim(scrim)
         .layer_box(place)
         .build(layer);
@@ -1711,14 +1714,16 @@ fn clone_body(
         .size(size)
         .loading(pending)
         .icon(icon)
+        .key("clone-copy-button")
         .on_press(copy)
         .with(move |e| e.w_full().opacity(opacity).opacity_motion(curve).animated_changes())
         .build(k);
-    let mut wrapper = el().w_full().shrink().child(button);
+    let mut wrapper = el().key("clone-button-wrap").w_full().shrink().child(button);
     if let Some(time) = copied_time {
         let text = labels.copied_until(&time);
         wrapper = wrapper.child(
             row()
+                .key("clone-copied")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .items_center()
                 .justify_center()
@@ -1741,9 +1746,10 @@ fn clone_body(
     let url_key = format!("artifacts-clone-url-{}/{}", target.namespace, repo.name);
     out.push(
         col()
+            .key("clone-url-block")
             .w_full()
             .gap(6.0)
-            .child(say(labels.git_url.clone(), weight(XS, 500.0), k.text_subtle))
+            .child(say(labels.git_url.clone(), weight(XS, 500.0), k.text_subtle).key("clone-url-label"))
             .child(clone_url_row(
                 ui,
                 url_key,
@@ -2031,13 +2037,19 @@ fn clone_url_row(
         }))
         .child(face(&icons::CHECK, done, h))
         .child(face(&icons::COPY, !done, -h));
-    let words = say(remote, font, k.text_default).truncate().selectable(true).grow(1.0).shrink();
-    let e = row().key(key).h(h).items_center().radius(radius).fill(k.base);
+    let words = say(remote, font, k.text_default)
+        .key("clone-url-text")
+        .truncate()
+        .selectable(true)
+        .grow(1.0)
+        .shrink();
+    let e = row().key("clone-url-row").h(h).items_center().radius(radius).fill(k.base);
     ringed(e, 1.0, k.line, &[]).child(words.pl(16.0).pr(8.0)).child(copy).w_full()
 }
 
 fn small_error_banner(text: String, k: &Theme) -> El {
     row()
+        .key("clone-banner")
         .role("alert")
         .w_full()
         .items_center()
