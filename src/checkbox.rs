@@ -14,7 +14,6 @@ use crate::ui::Ui;
 /// How a [`CheckboxGroup`] draws its options.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CheckboxAppearance {
-    /// Chooses the list option.
     #[default]
     List,
     /// A choice card with a border, padding, and a highlighted selected state.
@@ -41,7 +40,6 @@ pub struct Checkbox<'a> {
 }
 
 impl<'a> Checkbox<'a> {
-    /// Creates a new Checkbox.
     pub fn new(label: impl Into<String>, checked: bool) -> Checkbox<'a> {
         let name = label.into();
         Checkbox {
@@ -63,13 +61,13 @@ impl<'a> Checkbox<'a> {
         self
     }
 
-    /// Sets the invalid of the Checkbox.
+    /// Draws the box ring in the danger colour until it is ticked.
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
         self
     }
 
-    /// Sets the disabled of the Checkbox.
+    /// Dims the box, stops toggles and shows a not-allowed cursor on the label.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -113,13 +111,12 @@ impl<'a> Checkbox<'a> {
         self
     }
 
-    /// Sets the callback that runs for the change event.
+    /// Runs with the new checked state after someone toggles it. It does not run while disabled or read-only.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
     }
 
-    /// Builds the Checkbox element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let lit = self.checked || self.mixed;
         let hover = if self.disabled || lit { Hover::NONE } else { Hover { direct: Some(k.hairline), group: None } };
@@ -212,7 +209,6 @@ pub struct CheckboxGroup {
 }
 
 impl CheckboxGroup {
-    /// Creates a new CheckboxGroup.
     pub fn new(legend: impl Into<String>) -> CheckboxGroup {
         CheckboxGroup {
             legend: legend.into(),
@@ -292,7 +288,7 @@ impl CheckboxGroup {
         self
     }
 
-    /// Sets the appearance of the CheckboxGroup.
+    /// How the items are drawn: plain rows or joined cards. List by default.
     pub fn appearance(mut self, appearance: CheckboxAppearance) -> Self {
         self.appearance = appearance;
         self
@@ -323,13 +319,13 @@ impl CheckboxGroup {
         self
     }
 
-    /// Sets the description of the CheckboxGroup.
+    /// A hint under the options.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
-    /// Sets the error of the CheckboxGroup.
+    /// A message under the options in the danger colour. It does not colour the boxes.
     pub fn error(mut self, text: Option<impl Into<String>>) -> Self {
         self.error = text.map(Into::into);
         self
@@ -353,7 +349,6 @@ impl CheckboxGroup {
         self
     }
 
-    /// Builds the CheckboxGroup element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let last = self.items.len().saturating_sub(1);
         let items = self
