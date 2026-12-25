@@ -12,15 +12,15 @@ fn day(d: u8) -> DateValue {
 
 pub struct State {
     picker: DatePickerState,
-    seen: Cell<Option<(u8, u8)>>,
+    before: Cell<Option<(u8, u8)>>,
 }
 
 fn init() -> State {
-    State { picker: DatePickerState::with_range_focus(None, day(12)), seen: Cell::new(None) }
+    State { picker: DatePickerState::with_range_focus(None, day(12)), before: Cell::new(None) }
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let picker = DatePicker::new("date", &s.picker, |s: &mut State| &mut s.picker)
         .today(day(25))
         .between(day(10), day(22))
@@ -38,7 +38,7 @@ fn focused_day(app: &App<State>) -> Option<u8> {
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     let range = s.picker.selected_range().map(|r| (r.start.day(), r.end.day()));
-    let before = s.seen.replace(range);
+    let before = s.before.get();
     if let Some((a, b)) = range {
         rule("range-is-ordered", a <= b, || format!("{a} to {b}"))?;
         rule("range-ends-are-in-limits", (10..=22).contains(&a) && (10..=22).contains(&b), || format!("{a} to {b}"))?;
@@ -60,21 +60,17 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             })?;
         }
     }
-    if matches!(act, Act::Key(k) if matches!(k.as_str(), "Left" | "Right" | "Up" | "Down" | "Home" | "End")) {
-        if let Some(from) = focused_day(app) {
-            let _ = from;
-            rule("arrow-keys-move-to-an-enabled-day", (10..=22).contains(&focused) && focused != 15, || {
-                format!("focused day is {focused}")
-            })?;
-        }
+    if matches!(act, Act::Key(k) if matches!(k.as_str(), "Left" | "Right" | "Up" | "Down" | "Home" | "End"))
+        && focused_day(app).is_some()
+    {
+        rule("arrow-keys-move-to-an-enabled-day", (10..=22).contains(&focused) && focused != 15, || {
+            format!("focused day is {focused}")
+        })?;
     }
     if matches!(act, Act::Key(k) if k == "Enter" || k == "Space") && focused_day(app).is_some() {
         rule("enter-selects-the-focused-day", range.is_none_or(|(a, b)| a == focused || b == focused), || {
             format!("focused {focused}, range {range:?}")
         })?;
-    }
-    if app.hit && act.clicked().is_some_and(|c| c.starts_with("date-day-2026-12-")) {
-        let _ = before;
     }
     Ok(())
 }
@@ -86,7 +82,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
-        note: |_| {},
+        note: |s| s.before.set(s.picker.selected_range().map(|r| (r.start.day(), r.end.day()))),
         drags: &[],
         spots: &[
             "date-day-2026-12-10",

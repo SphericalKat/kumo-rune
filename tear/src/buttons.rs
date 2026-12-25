@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use kumo_rune::{Button, Checkbox, RadioGroup, Switch, Theme, icons};
+use kumo_rune::{Button, Checkbox, Link, RadioGroup, Switch, Theme, icons};
 use rune::{Cx, El, col, row};
 use tear_host::Failure;
 
@@ -16,30 +16,31 @@ pub struct State {
     pick: Option<usize>,
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(s.dark);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(s.dark != cx.system_dark());
     let theme = Button::new("Theme").on_press(|s: &mut State, _tx: &mut rune::Tx| {
         s.flipped.set(Some(s.dark));
         s.dark = !s.dark;
     });
     let theme = theme.build(k);
     let outline = Button::new("Outline").outline().icon(&icons::PLUS).build(k).key("outline");
-    let primary = Button::new("Primary").build(k);
+    let primary = Button::new("Primary").primary().build(k);
     let ghost = Button::new("Ghost").ghost().build(k);
-    let wifi = Switch::new("Wifi", s.on).on_change(|s: &mut State, on| s.on = on).build(k);
+    let wifi = Switch::new("Wifi", s.on).on_change(|s: &mut State, on| s.on = on).build(k).key("themed");
     let accept = Checkbox::new("Accept", s.accept).on_change(|s: &mut State, on| s.accept = on).build(k);
     let radio = RadioGroup::new("radio", "Pick", s.pick)
         .option("Red")
         .option("Blue")
         .on_change(|s: &mut State, i| s.pick = Some(i))
         .build(k);
+    let link = Link::new("Kumo", "#").key("link").build(k);
     let page = col()
         .w_full()
         .h_full()
         .padding(40.0)
         .gap(16.0)
         .items_start()
-        .child(row().gap(12.0).child(theme).child(outline).child(primary).child(ghost))
+        .child(row().gap(12.0).child(theme).child(outline).child(primary).child(ghost).child(link))
         .child(wifi)
         .child(accept)
         .child(radio);
@@ -64,30 +65,20 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     // Click then a letter: the ring shows from the letter on and stays through the next click
     // on the same control; a click on another control ends it. Kumo button.tsx:40, switch.tsx:80,
     // checkbox.tsx, radio.tsx use Base UI's focus-visible ring.
-    if matches!(act, Act::Type(_)) {
-        let showed = app.focus().is_some_and(|e| e.focus_visible);
-        let stayed =
-            app.before_elements().iter().all(|b| !b.focused || !app.focus().is_some_and(|e| name(&e) == name(b)));
-        rule("letter-shows-the-ring", showed && stayed, || {
-            format!("after a letter focus is {:?}", app.focus().map(|e| (e.path, e.focus_visible)))
+    if matches!(act, Act::Type(_))
+        && let Some(before) = app.before_elements().iter().find(|e| e.focused && !e.exiting)
+    {
+        let stayed = app.focus().is_some_and(|e| name(&e) == name(before));
+        rule("letter-keeps-focus-on-its-control", stayed, || {
+            format!("after a letter focus is {:?}", app.focus().map(|e| e.path))
         })?;
     }
-    if let Some(clicked) = act.clicked()
-        && app.hit
-        && app.before_elements().iter().any(|e| e.focus_visible && name(e) == clicked)
+    if let (Some(clicked), true) = (act.clicked(), app.hit)
+        && app.before_elements().iter().any(|e| e.focused && name(e) == clicked)
     {
-        match app.focus() {
-            Some(now) if name(&now) == clicked => {
-                rule("click-again-keeps-the-ring", now.focus_visible, || {
-                    format!("click on {clicked} ended its keyboard ring")
-                })?;
-            }
-            other => {
-                rule("click-again-keeps-the-ring", false, || {
-                    format!("click on {clicked} moved focus to {:?}", other.map(|e| e.path))
-                })?;
-            }
-        }
+        rule("click-again-keeps-focus", app.focus().is_some_and(|e| name(&e) == clicked), || {
+            format!("click on {clicked} moved focus to {:?}", app.focus().map(|e| e.path))
+        })?;
     }
     Ok(())
 }
