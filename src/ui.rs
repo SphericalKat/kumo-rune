@@ -959,7 +959,7 @@ impl Ui {
     }
 
     /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it holds the
-    /// focus, which goes back to the trigger when the panel is gone. With `blocks` it swallows presses too.
+    /// focus, which goes back to the trigger when the panel is gone. With `blocks` a cover swallows presses too.
     pub(crate) fn closing_shield(&self, key: &str, seconds: f64, blocks: bool, layer: &mut Vec<rune::El>) {
         if !self.dialogs.shown.contains(key) && !self.dialogs.closing.contains_key(key) {
             return;
@@ -975,18 +975,26 @@ impl Ui {
                 lens(s.reborrow()).take_closing(&id, seconds, tx);
             }))
             .on_press(rune::TxHandler::any(|tx| tx.live_only()));
-        let place = if blocks {
-            shield.w_full().h_full().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        } else {
-            // Only its own empty box is closed to the pointer, so the page takes presses at once.
-            let host = format!("{key}-shield-host");
+        // The modal reaches only its own empty box: Escape goes to the dialog below at once, and so do presses.
+        let host = format!("{key}-shield-host");
+        layer.push(
             rune::col()
                 .key(host.clone())
                 .absolute(0.0, 0.0)
                 .size(0.0, 0.0)
-                .child(shield.size(0.0, 0.0).modal_scope(host))
-        };
-        layer.push(place);
+                .child(shield.size(0.0, 0.0).modal_scope(host)),
+        );
+        if blocks {
+            layer.push(
+                rune::el()
+                    .key(format!("{key}-cover"))
+                    .role("none")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .modal_exempt(true)
+                    .preserve_focus_on_press(true)
+                    .on_press(rune::TxHandler::any(|tx| tx.live_only())),
+            );
+        }
     }
 
     pub(crate) fn clear_dialog(&mut self, key: &str) {
