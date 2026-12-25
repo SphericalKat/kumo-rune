@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{Anim, BoolHandler, Curve, Easing, El, Side, StateAccess, Transition, Tx, el};
+use rune::{Anim, BoolHandler, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx, el};
 use rune_headless::Lens;
 
 use crate::chart::motion::Motion;
@@ -355,12 +355,30 @@ pub(crate) struct FocusTrack {
     key: String,
     lens: Lens<Ui>,
     at: Option<(usize, bool)>,
+    all: Rc<RefCell<HashMap<String, (usize, bool)>>>,
 }
 
 impl FocusTrack {
     pub(crate) fn new(ui: &Ui, key: impl Into<String>) -> FocusTrack {
         let key = key.into();
-        FocusTrack { at: ui.group_focus.borrow().get(&key).copied(), key, lens: Rc::clone(&ui.lens) }
+        let all = Rc::clone(&ui.group_focus);
+        let at = all.borrow().get(&key).copied();
+        FocusTrack { at, key, lens: Rc::clone(&ui.lens), all }
+    }
+
+    /// Counts a clicked child as focused by the keyboard from the next key on, because its ring shows from then on.
+    pub(crate) fn watch_keys(&self, group: El) -> El {
+        let (all, key) = (Rc::clone(&self.all), self.key.clone());
+        group.chain_on_key_preview_handler(KeyHandler::any(move |ev: &KeyEvent, tx: &mut Tx| {
+            if let Some((_, keyboard @ false)) = all.borrow_mut().get_mut(&key)
+                && !crate::base::is_chord(ev)
+            {
+                *keyboard = true;
+                // Rune draws nothing for a key that no one takes.
+                tx.invalidate_memos_by_prefix("");
+            }
+            false
+        }))
     }
 
     /// The child that holds focus, and whether the keyboard focused it.
@@ -446,6 +464,10 @@ pub(crate) struct SensitiveState {
     inline_focus: Option<(String, bool)>,
     /// Sensitive inputs with focus inside.
     focus: HashSet<String>,
+    /// Sensitive inputs under the pointer.
+    hover: HashSet<String>,
+    /// Smoothed visibility of each sensitive input's copy button.
+    opacity: RefCell<HashMap<String, Live<f32>>>,
 }
 
 /// How long the scrollbar of a dialog stays after the last scroll, in seconds.
@@ -527,6 +549,8 @@ struct DialogState {
     panel: HashMap<String, [f32; 4]>,
     /// Dialogs playing their closing animation, and when each finishes.
     closing: HashMap<String, f64>,
+    /// Dialogs whose mounted panel is showing.
+    shown: HashSet<String>,
 }
 
 impl Ui {
@@ -584,7 +608,10 @@ impl Ui {
         changed |= self.dialogs.closing.len() != closing;
         let scrolled = self.dialogs.scrolled.len();
         self.dialogs.scrolled.retain(|_, until| *until > clock);
-        changed |= self.dialogs.scrolled.len() != scrolled;
+        if self.dialogs.scrolled.len() != scrolled {
+            tx.animated();
+            changed = true;
+        }
         let before_timers = self.timers.len();
         let mut due = Vec::new();
         self.timers.retain(|timer| {
@@ -710,6 +737,26 @@ impl Ui {
 
     pub(crate) fn is_sensitive_focus(&self, key: &str) -> bool {
         self.sensitive.focus.contains(key)
+    }
+
+    pub(crate) fn set_sensitive_hover(&mut self, key: &str, inside: bool) {
+        if inside {
+            self.sensitive.hover.insert(key.to_owned());
+        } else {
+            self.sensitive.hover.remove(key);
+        }
+    }
+
+    pub(crate) fn is_sensitive_hover(&self, key: &str) -> bool {
+        self.sensitive.hover.contains(key)
+    }
+
+    pub(crate) fn sensitive_copy_opacity(&self, key: &str, visible: bool) -> Live<f32> {
+        let target = if visible { 1.0 } else { 0.0015 };
+        let live =
+            self.sensitive.opacity.borrow_mut().entry(key.to_owned()).or_insert_with(|| Live::new(target)).clone();
+        live.set(target);
+        live
     }
 
     pub(crate) fn set_inline_hover(&mut self, key: &str, on: bool) {
@@ -859,27 +906,64 @@ impl Ui {
         }
     }
 
+    /// Records that the panel of the dialog `key` is on screen, for as long as it is.
+    pub(crate) fn watch_dialog(&self, key: &str, panel: rune::El) -> rune::El {
+        let (lens, id) = (Rc::clone(&self.lens), key.to_owned());
+        let (gone_lens, gone_id) = (Rc::clone(&self.lens), key.to_owned());
+        panel
+            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, _| {
+                lens(s.reborrow()).dialogs.shown.insert(id.clone());
+            }))
+            .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, _| {
+                gone_lens(s.reborrow()).dialogs.shown.remove(&gone_id);
+            }))
+    }
+
     pub(crate) fn begin_close(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
         self.dialogs.closing.insert(key.to_owned(), tx.clock() + seconds);
         self.wake(tx);
     }
 
-    /// Swallows presses while a dialog plays its closing animation, as its fading scrim does on the web.
-    pub(crate) fn closing_shield(&self, key: &str, layer: &mut Vec<rune::El>) {
-        if self.dialogs.closing.contains_key(key) {
-            layer.push(
-                rune::col()
-                    .key(format!("{key}-shield"))
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .w_full()
-                    .h_full()
-                    .role("none")
-                    .on_press(rune::TxHandler::any(|tx| tx.live_only())),
-            );
+    /// Takes over from a dialog panel that has gone: starts its closing period and forgets the panel.
+    pub(crate) fn take_closing(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
+        self.dialogs.shown.remove(key);
+        self.clear_dialog(key);
+        self.begin_close(key, seconds, tx);
+    }
+
+    /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it holds the
+    /// focus, which goes back to the trigger when the panel is gone. With `blocks` it swallows presses too.
+    pub(crate) fn closing_shield(&self, key: &str, seconds: f64, blocks: bool, layer: &mut Vec<rune::El>) {
+        if !self.dialogs.shown.contains(key) && !self.dialogs.closing.contains_key(key) {
+            return;
         }
+        let (lens, id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
+        let shield = rune::col()
+            .key(format!("{key}-shield"))
+            .role("none")
+            .modal_trap()
+            .focusable(true)
+            .no_focus_ring()
+            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                lens(s.reborrow()).take_closing(&id, seconds, tx);
+            }))
+            .on_press(rune::TxHandler::any(|tx| tx.live_only()));
+        let place = if blocks {
+            shield.w_full().h_full().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        } else {
+            // Only its own empty box is closed to the pointer, so the page takes presses at once.
+            let host = format!("{key}-shield-host");
+            rune::col()
+                .key(host.clone())
+                .absolute(0.0, 0.0)
+                .size(0.0, 0.0)
+                .child(shield.size(0.0, 0.0).modal_scope(host))
+        };
+        layer.push(place);
     }
 
     pub(crate) fn clear_dialog(&mut self, key: &str) {
+        self.dialogs.shown.remove(key);
         self.dialogs.condensed.remove(key);
         self.dialogs.desc_h.remove(key);
         self.dialogs.sheets.remove(key);

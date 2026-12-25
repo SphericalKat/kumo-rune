@@ -51,8 +51,8 @@ fn page(children: Vec<El>, layer: Vec<El>) -> El {
     root(row().w_full().h_full().padding(80.0).gap(40.0).items_start().children(children), layer)
 }
 
-fn popups(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn popups(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     let menu = Dropdown::new(&s.ui, "menu", "Menu", s.menu)
         .item(DropdownItem::new("One").on_press(|s: &mut State| s.ran += 1))
@@ -139,8 +139,8 @@ pub fn popups_model() -> Model<State> {
     }
 }
 
-fn dialogs(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn dialogs(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     let open = Button::new("Open").on_press(|s: &mut State| s.dialog = true).build(k);
     let mut inner = Vec::new();

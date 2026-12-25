@@ -1,14 +1,14 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, PointerHandler,
-    ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, ScrollSpec,
+    Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
-use crate::base::{SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, ringed, say, still};
+use crate::base::{SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, ringed, row_fill, say, still};
 use crate::field::Label;
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
@@ -108,6 +108,10 @@ impl Wiring {
         }
     }
 
+    fn is_open(&self, s: StateAccess<'_>) -> bool {
+        (self.state)(s).is_open()
+    }
+
     fn set_mem(&self, mut s: StateAccess<'_>, f: impl FnOnce(&mut SelectMem)) {
         if let Some(ui) = &self.ui {
             let mem = (ui)(s.reborrow()).selects.entry(self.key.clone()).or_default();
@@ -131,7 +135,9 @@ impl Wiring {
             mem.by_key = by_key;
             mem.typing.clear();
             mem.force_ring = false;
-            mem.over_trigger = !by_key;
+            if !by_key {
+                mem.over_trigger = true;
+            }
         });
     }
 
@@ -747,13 +753,29 @@ impl<'a> Select<'a> {
             let edge = if self.flat { k.hairline } else { ring_color };
             let corner = if self.flat { 0.0 } else { radius };
             trigger = trigger.radius(corner).fill(if off { fade(k.control, 0.5) } else { k.control });
-            trigger = ringed(trigger, 1.0, edge, SHADOW_XS);
+            trigger = SHADOW_XS.iter().fold(trigger.shadow_outside(), |e, shadow| e.box_shadow(*shadow));
+            // The keyboard's ring takes the place of the border.
+            trigger = trigger.child(
+                el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+                    .radius(if self.flat { 0.0 } else { corner + 1.0 })
+                    .border(1.0, if keyboard_focus { Color::TRANSPARENT } else { edge })
+                    .focus_border(Color::TRANSPARENT)
+                    .inert(),
+            );
             trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger };
             trigger = if off { trigger } else { trigger.hover_fill(k.tint) };
         }
         if hovered {
             trigger = trigger.fill(k.tint);
         }
+        let over = wiring.clone();
+        trigger = trigger.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+            over.set_mem(s.reborrow(), |mem| {
+                if !mem.active {
+                    mem.over_trigger = on;
+                }
+            });
+        }));
         if off {
             trigger = trigger.focusable(false).disabled(true);
         } else {
@@ -870,17 +892,21 @@ impl<'a> Select<'a> {
             let is_selected = selected.contains(&opt.id);
             let is_highlighted = highlight == Some(i);
             let disabled = opt.disabled;
-            let mut line = row()
-                .mx(6.0)
-                .px(8.0)
-                .py(6.0)
-                .radius(4.0)
-                .gap(8.0)
-                .items_center()
-                .justify_between()
-                .unselectable()
-                .fill(if is_highlighted { k.tint } else { Color::TRANSPARENT })
-                .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer });
+            let mut line = row_fill(
+                row()
+                    .mx(6.0)
+                    .px(8.0)
+                    .py(6.0)
+                    .radius(4.0)
+                    .gap(8.0)
+                    .items_center()
+                    .justify_between()
+                    .unselectable()
+                    .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer }),
+                is_highlighted,
+                k.tint,
+                Anim::INSTANT,
+            );
             let content = match opt.content {
                 Some(content) => content.a11y_hidden(),
                 None => say(opt.label.clone(), BASE, k.text_default).a11y_hidden().grow(1.0).shrink(),
@@ -911,12 +937,19 @@ impl<'a> Select<'a> {
                 }));
                 let hover = wiring.clone();
                 let row_key = wiring.option_key(i);
+                let list_panel = panel_key.clone();
                 line = line.on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
+                    let mut ring = false;
                     if inside {
                         hover.highlight_option(s.reborrow(), i);
-                        let mut ring = false;
                         hover.set_mem(s, |mem| ring = mem.by_key);
                         tx.focus(row_key.clone(), ring);
+                    } else if hover.is_open(s.reborrow()) && hover.highlight(s.reborrow()) == Some(i) {
+                        hover.set_mem(s, |mem| {
+                            mem.highlight = None;
+                            ring = mem.by_key;
+                        });
+                        tx.focus(list_panel.clone(), ring);
                     }
                 }));
             }
@@ -1000,26 +1033,6 @@ impl<'a> Select<'a> {
         let dismiss =
             Dismiss::modal_handler(scrim_key(&key), TxHandler::from_erased(move |mut s, _| close.close(s.reborrow())));
         let mut surface = dismiss.mount_anchored(surface, &anchor_key, layer);
-        if let Some(scrim) = layer.pop() {
-            let track = wiring.clone();
-            let leave = wiring.clone();
-            layer.push(
-                scrim
-                    .on_pointer_move_local_handler(PointerHandler::from_erased(move |s, p, _| {
-                        track.set_mem(s, |mem| {
-                            mem.over_trigger = mem.anchor.is_some_and(|[x, y, w, h]| {
-                                (x..x + w).contains(&p.window_x) && (y..y + h).contains(&p.window_y)
-                            });
-                        });
-                    }))
-                    .on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| {
-                        if !on {
-                            leave.set_mem(s, |mem| mem.over_trigger = false);
-                        }
-                    })),
-            );
-        }
-
         if self.align_item_with_trigger
             && let Some(rect) = anchor_rect
         {
@@ -1034,6 +1047,7 @@ impl<'a> Select<'a> {
             surface = surface
                 .max_h(room.max(0.0))
                 .anchored_rect([x, y, 0.0, 0.0], Side::Bottom, Align::Start, 0.0)
+                .anchored_margin(0.0)
                 .anchored_flip(false)
                 .anchored_flip_align(false)
                 .anchored_margin(5.0);
@@ -1043,6 +1057,24 @@ impl<'a> Select<'a> {
             surface = floating.apply(surface, &anchor_key);
         }
         layer.push(surface);
+        // The open list is modal and takes the pointer from the page. Kumo's backdrop has a hole over the trigger.
+        if let Some([x, y, w, h]) = anchor_rect.filter(|_| !self.align_item_with_trigger) {
+            let (over, close) = (wiring.clone(), wiring.clone());
+            layer.push(
+                el().key(format!("{key}-over"))
+                    .size(w, h)
+                    .anchored_rect([x, y, w, 0.0], Side::Bottom, Align::Start, 0.0)
+                    .anchored_margin(0.0)
+                    .anchored_scope(content_key(&key))
+                    .cursor(Cursor::Pointer)
+                    .a11y_hidden()
+                    .on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| {
+                        over.set_mem(s, |mem| mem.over_trigger = on);
+                    }))
+                    .press_on_down()
+                    .on_press(TxHandler::from_erased(move |s, _| close.close(s))),
+            );
+        }
         body
     }
 }

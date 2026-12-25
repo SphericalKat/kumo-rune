@@ -6,7 +6,7 @@ use rune_headless::Lens;
 use crate::base::{Size, focus_ring, glyph, say, say_pretty, still};
 use crate::type_::{BASE, MD, MONO, XXL, weight};
 use crate::ui::lens;
-use crate::{Banner, BannerVariant, Breadcrumbs, Button, Dialog, DialogSize, Input, Tabs, Theme, Ui, icons};
+use crate::{Breadcrumbs, Button, Dialog, DialogSize, Input, Tabs, Theme, Ui, icons};
 
 /// The top of a page: where it is, what it is, and its tabs.
 pub struct PageHeader<'a> {
@@ -280,12 +280,10 @@ impl<'a> DeleteResource<'a> {
             let lens = Rc::clone(&self.lens);
             let ui_lens = Rc::clone(&self.ui.lens);
             let copy_key = copy_key.clone();
-            let key = self.key.clone();
             TxHandler::from_erased(move |mut s, tx| {
                 lens(s.reborrow()).close();
                 let ui = ui_lens(s.reborrow());
                 ui.clear_copied(&copy_key);
-                ui.begin_close(&key, 0.15, tx);
                 if let Some(extra) = &extra {
                     extra.call(s, tx);
                 }
@@ -308,8 +306,19 @@ impl<'a> DeleteResource<'a> {
                     .on_press(close.clone())
                     .build(k),
             );
-        let error =
-            self.error.map(|e| Banner::text(e).variant(BannerVariant::Error).icon(&icons::WARNING_CIRCLE).build(k));
+        let error = self.error.map(|e| {
+            let ink = k.text_danger;
+            row()
+                .w_full()
+                .items_start()
+                .gap(12.0)
+                .px(16.0)
+                .py(12.0)
+                .radius(8.0)
+                .fill(k.danger_tint)
+                .child(glyph(&icons::WARNING_CIRCLE, 14.0, ink))
+                .child(say(e, BASE, ink).wrap())
+        });
         let before = "This action cannot be undone. This will permanently delete the ";
         let name = before.len()..before.len() + self.name.len();
         let warning = rich(
@@ -375,6 +384,7 @@ fn name_button(ui: &Ui, key: String, name: &str, k: &Theme) -> El {
     } else {
         glyph(&icons::COPY_BOLD, 12.0, k.text_subtle).group_color(k.text_default)
     };
+    let icon = icon.offset(0.0, 0.5);
     let (lens, id, text) = (Rc::clone(&ui.lens), key.clone(), name.to_owned());
     focus_ring(still(row()), k)
         .key(key)

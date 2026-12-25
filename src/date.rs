@@ -2,12 +2,14 @@ use std::rc::Rc;
 
 use rune::live::Property;
 use rune::{
-    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, StateAccess,
-    Transition, Tx, TxHandler, col, el, row,
+    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, ScrollSpec,
+    StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
-use rune_headless::{CalendarDay, CalendarMonth, DateRange, DateValue, Lens, MonthGrid, Weekday};
+use rune_headless::{
+    CalendarDay, CalendarMonth, DateRange, DateValue, FloatingPlacement, Lens, MonthGrid, Placement, Weekday,
+};
 
-use crate::base::{EASE, FAST, SHADOW_LG, focus_ring, glyph, recolor, ringed, say, still};
+use crate::base::{EASE, FAST, SHADOW_LG, focus_ring, glyph, hover_wash, recolor, ringed, say, still};
 use crate::type_::{BASE, XS, tabular, weight};
 use crate::ui::lens;
 use crate::{Theme, icons};
@@ -881,7 +883,8 @@ impl DatePicker {
         }
 
         if let Some((pane, kind)) = st.menu {
-            months = months.child(self.menu(&ctx, &st, pane, kind, k));
+            let (anchor, menu) = self.menu(&ctx, &st, pane, kind, k);
+            months = months.child(anchor).child(menu);
         }
 
         let mut root = col().key(ctx.key.clone()).w_fit().radius(12.0).fill(k.base).unselectable().instant_changes();
@@ -898,6 +901,10 @@ impl DatePicker {
                     .live_region(LiveRegion::Polite)
                     .child(footer),
             );
+        }
+        // With no menu open Escape goes on to the popup around the calendar.
+        if st.menu.is_none() {
+            return root;
         }
         root.on_escape_handler(TxHandler::from_erased(move |mut s, _| {
             let st = (ctx.lens)(s.reborrow());
@@ -1000,36 +1007,59 @@ impl DatePicker {
         table
     }
 
-    fn menu(&self, ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, k: &Theme) -> El {
+    fn menu(&self, ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, k: &Theme) -> (El, El) {
         let stacked = rune::memo::window_width().unwrap_or(1088.0) < 640.0;
         let pane_w = if self.week_numbers { 8.0 } else { 7.0 } * CELL_W;
         let pane_x = if stacked { 0.0 } else { pane as f32 * (pane_w + MONTH_GAP) };
-        let mut list = col()
-            .key(format!("{}-menu-{}-{}", ctx.key, pane, kind))
-            .absolute(pane_x + 2.0, 36.0)
-            .min_w(144.0)
-            .padding(6.0)
-            .radius(8.0)
-            .fill(k.control)
-            .paint_order(20);
-        list = ringed(list, 1.0, k.line, SHADOW_LG);
+        let menu_key = format!("{}-menu-{}-{}", ctx.key, pane, kind);
+        let anchor_key = format!("{}-menu-anchor-{}-{}", ctx.key, pane, kind);
+        let list_key = format!("{}-menu-list-{}-{}", ctx.key, pane, kind);
+        let sel_key = format!("{}-menu-sel-{}-{}", ctx.key, pane, kind);
+        let anchor = el().key(anchor_key.clone()).absolute(pane_x + 2.0, 36.0).size(0.0, 0.0).inert().a11y_hidden();
         let view = st.view;
         let (start_month, end_month) = (ctx.start_month, ctx.end_month);
+        let mut rows = col().w_full();
         if kind == 0 {
             for m in 1..=12u8 {
                 let target = CalendarMonth { year: view.year, month: m };
                 let label = DateValue::month_name(m).to_owned();
-                list = list.child(menu_item(ctx, root_key(pane, kind), label, target, k));
+                let item = menu_item(ctx, root_key(pane, kind), label, target, k);
+                rows = rows.child(if m == view.month { item.key(sel_key.clone()) } else { item });
             }
         } else {
             let first = start_month.map_or(view.year - 100, |m| m.year);
             let last = end_month.map_or(view.year + 100, |m| m.year);
             for year in first..=last {
                 let target = CalendarMonth { year, month: view.month };
-                list = list.child(menu_item(ctx, root_key(pane, kind), year.to_string(), target, k));
+                let item = menu_item(ctx, root_key(pane, kind), year.to_string(), target, k);
+                rows = rows.child(if year == view.year { item.key(sel_key.clone()) } else { item });
             }
         }
-        list
+        let list = col().key(list_key.clone()).w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(rows);
+        let mut surface = ringed(
+            col().w_fit().min_w(144.0).shrink().min_h(0.0).padding(6.0).radius(8.0).fill(k.control).paint_order(20),
+            1.0,
+            k.line,
+            SHADOW_LG,
+        )
+        .key(menu_key)
+        .child(list);
+        let list_scope = list_key.clone();
+        let target = sel_key.clone();
+        surface = surface.child(
+            el().key("reveal")
+                .role("none")
+                .size(0.0, 0.0)
+                .inert()
+                .a11y_hidden()
+                .transition(Transition::none())
+                .on_mount_handler(TxHandler::any(move |tx| {
+                    tx.scroll_into_view_in(list_scope.clone(), target.clone());
+                    tx.live_only();
+                })),
+        );
+        let menu = FloatingPlacement::new(Placement::BottomStart).gap(0.0).margin(5.0).apply(surface, &anchor_key);
+        (anchor, menu)
     }
 }
 
@@ -1151,9 +1181,8 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
             }
             Key::Escape => {
                 let st = (ctx3.lens)(s.reborrow());
-                st.menu = None;
                 st.typed.clear();
-                true
+                st.menu.take().is_some()
             }
             _ => false,
         }))
@@ -1229,6 +1258,16 @@ fn day_cell(
         [6.0; 4]
     };
     let fade = Curve::tween_proportional(FAST, EASE);
+    let hover = if off {
+        None
+    } else if filled {
+        Some(k.contrast)
+    } else if middle {
+        Some(k.interact)
+    } else {
+        Some(k.tint)
+    };
+    let hover_fill = hover.map(|color| hover_wash(btn_corners, color, fade));
     let fill = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .corners(btn_corners)
@@ -1237,6 +1276,7 @@ fn day_cell(
         .opacity(if filled { 1.0 } else { 0.0 })
         .opacity_motion(fade)
         .inert();
+    let fill = recolor(fill, Property::Fill, k.contrast, fade);
     let mut button = still(row())
         .size(CELL, CELL)
         .center()
@@ -1244,17 +1284,11 @@ fn day_cell(
         .fill(Color::TRANSPARENT)
         .hover_motion(fade, fade)
         .child(fill)
+        // Under the pointer this one covers `fill`, so that its colour goes straight to the next, as in CSS.
+        .children(hover_fill)
         .child(recolor(say(date.day().to_string(), font, ink), Property::TextColor, ink, fade).a11y_hidden());
-    // The look of a selected day covers this, so the fill under it stays that of a plain day.
-    let hover = if off {
-        None
-    } else if middle {
-        Some(k.interact)
-    } else {
-        Some(k.tint)
-    };
-    if let Some(hover) = hover {
-        button = button.hover_fill(hover);
+    if hover.is_some() {
+        button = button.hover_group_pointer();
     }
     let label = date.full_label();
     if off {

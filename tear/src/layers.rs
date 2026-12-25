@@ -18,8 +18,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     let open = Button::new("Open layers").on_press(|s: &mut State| s.outer = true).build(k);
     let body = col()
@@ -110,7 +110,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             format!("inner is {}, outer is {}", s.inner, s.outer)
         })?;
     }
-    if app.hit && act.clicked() == Some("Outer done") && app.had("Outer body") && !app.had("Inner body") {
+    // The backdrop of a closing Dialog still takes the clicks, in Kumo too.
+    let covered = app.before_elements().iter().any(|e| e.key.as_deref() == Some("inner-scrim"));
+    if app.hit && act.clicked() == Some("Outer done") && app.had("Outer body") && !covered {
         rule("outer-action-closes-the-outer-dialog", !s.outer, || "the outer dialog stays open".into())?;
     }
     Ok(())

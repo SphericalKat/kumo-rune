@@ -23,6 +23,8 @@ pub enum Act {
     Type(String),
     Paste(String),
     Wait(u32),
+    /// The system turns from light to dark or back. The pointer and the focus stay where they are.
+    Theme,
 }
 
 impl Act {
@@ -44,7 +46,7 @@ pub struct Step {
     then: Option<u32>,
 }
 
-const SIZE: (f32, f32) = (600.0, 500.0);
+pub const SIZE: (f32, f32) = (600.0, 500.0);
 const ENV: Env = Env { system_dark: false, scale: 2.0 };
 
 type Check<S> = fn(&App<S>, &Act) -> Result<(), Failure>;
@@ -86,6 +88,8 @@ pub struct App<S: 'static> {
     pointer: (f32, f32),
     /// Whether the last action was cut short by this one.
     hurried: bool,
+    /// The spot of the last action, if that was a click cut short.
+    turnable: Option<String>,
     /// Seconds since the last frame that was checked, and whether it had motion.
     unseen: f64,
     moving: bool,
@@ -141,7 +145,8 @@ impl<S> App<S> {
     }
 
     fn frame(&mut self, seconds: f64) {
-        let moving = self.rt.frame(seconds);
+        // Toasts move by a timer that wakes for every frame, which the runtime does not count as motion.
+        let moving = self.rt.frame(seconds) || self.rt.next_wake().is_some_and(|wait| wait.as_secs_f64() < 1.1 * FRAME);
         self.unseen += seconds;
         // A frame like the one before says nothing new. A pointer on its way is seen 60 times a second.
         let new = moving || self.moving || self.watch.touched || self.unseen > 6.0 * FRAME;
@@ -159,7 +164,6 @@ impl<S> App<S> {
 
     fn slide(&mut self, spot: &str, slow: bool) {
         let Some(e) = self.at(spot) else { return };
-        self.hit = !e.disabled;
         let (x0, y0) = self.pointer;
         let [x, y, w, h] = e.rect;
         let (x1, y1) = (x + w / 2.0, y + h / 2.0);
@@ -175,12 +179,25 @@ impl<S> App<S> {
             }
         }
         self.pointer = (x1, y1);
+        self.hit = self.under(spot);
+    }
+
+    /// Whether the pointer is on the spot. A part in motion can leave the place where the pointer went.
+    fn under(&self, spot: &str) -> bool {
+        let (px, py) = self.pointer;
+        self.at(spot).is_some_and(|e| {
+            let [x, y, w, h] = e.rect;
+            !e.disabled && (x..=x + w).contains(&px) && (y..=y + h).contains(&py)
+        })
     }
 
     fn apply(&mut self, step: &Step) {
         (self.copied, self.hit) = (None, false);
+        self.turnable = step.act.clicked().filter(|_| step.then.is_some()).map(str::to_owned);
         self.before = self.rt.elements();
-        self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)));
+        // Waiting and a change of the theme are no input: what the last key began goes on.
+        let idle = matches!(step.act, Act::Wait(_) | Act::Theme);
+        self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)) || idle && self.watch.by_key);
         match &step.act {
             Act::Move(spot) => self.slide(spot, false),
             Act::Click(spot) | Act::SlowClick(spot) => {
@@ -189,6 +206,8 @@ impl<S> App<S> {
                 self.rt.pointer_down(x, y);
                 self.touch(false);
                 self.run(f64::from(step.hold + 1) * FRAME);
+                // A click needs the part under the pointer at the press and at the release, as in a browser.
+                self.hit &= self.under(spot);
                 self.rt.pointer_up(x, y);
                 self.touch(false);
             }
@@ -231,6 +250,10 @@ impl<S> App<S> {
                 }
             }
             Act::Paste(text) => self.rt.paste(text.clone()),
+            Act::Theme => {
+                self.rt.set_system_dark(!self.rt.env().system_dark);
+                self.watch.recolour();
+            }
             Act::Wait(ms) => self.run(f64::from(*ms) / 1000.0),
         }
         self.hurried = step.then.is_some();
@@ -238,6 +261,13 @@ impl<S> App<S> {
             Some(frames) => self.run(f64::from(frames) * FRAME),
             None => {
                 self.run(0.4);
+                // A timer can start a motion just before. Rest begins when it has ended.
+                for _ in 0..60 {
+                    if !self.moving {
+                        break;
+                    }
+                    self.frame(FRAME);
+                }
                 self.watch.rest();
             }
         }
@@ -290,9 +320,10 @@ impl<S: 'static> Host for Model<S> {
             before: Vec::new(),
             pointer: (590.0, 490.0),
             hurried: false,
+            turnable: None,
             unseen: 0.0,
             moving: true,
-            watch: Watch::default(),
+            watch: Watch::new(self.id),
         };
         app.run(0.4);
         Ok(app)
@@ -301,15 +332,17 @@ impl<S: 'static> Host for Model<S> {
     fn act(&self, app: &mut App<S>, step: Step, _: &HostCtx) -> Result<Value, Failure> {
         (self.note)(&app.rt.state);
         app.apply(&step);
+        if step.then.is_none() {
+            let mut faults = vec![(self.check)(app, &step.act)];
+            if std::env::var_os("TEAR_OWN").is_none() {
+                faults.extend(self.same_as_fresh(app));
+            }
+            for fault in faults.into_iter().filter_map(Result::err) {
+                app.watch.report(fault.name.as_deref().unwrap_or("unnamed"), fault.message);
+            }
+        }
         if let Some(fault) = app.watch.fault.take() {
             return Err(fault);
-        }
-        let survey = ["TEAR_RULE", "TEAR_SURVEY"].iter().any(|v| std::env::var_os(v).is_some());
-        if step.then.is_none() && !survey {
-            (self.check)(app, &step.act)?;
-            if std::env::var_os("TEAR_OWN").is_none() {
-                self.same_as_fresh(app)?;
-            }
         }
         Ok(json!({ "copied": app.copied, "focus": app.focus().map(|e| e.key.or(e.label)) }))
     }
@@ -322,15 +355,34 @@ impl<S: 'static> Host for Model<S> {
 
 impl<S: 'static> Model<S> {
     /// Draws the same state in a window without a past and compares.
-    fn same_as_fresh(&self, app: &mut App<S>) -> Result<(), Failure> {
+    fn same_as_fresh(&self, app: &mut App<S>) -> [Result<(), Failure>; 2] {
         let state = std::mem::replace(&mut app.rt.state, (self.init)());
-        let mut fresh = Runtime::new(state, self.view, SIZE, ENV);
+        let mut fresh = Runtime::new(state, self.view, SIZE, app.rt.env());
         for _ in 0..4 {
             fresh.frame(1.0);
         }
+        // Text that this screen holds but hides can follow the pointer, which the fresh window does not have.
+        let texts = |elements: &[ElementInfo], least: f32| -> Vec<String> {
+            let shown = |e: &&ElementInfo| !e.exiting && e.opacity >= least;
+            elements.iter().filter(shown).filter_map(|e| e.text.as_deref().map(str::to_owned)).collect()
+        };
+        let mut drawn = texts(&app.rt.elements(), 0.0);
+        let missing: Vec<String> = texts(&fresh.elements(), 0.01)
+            .into_iter()
+            .filter(|text| match drawn.iter().position(|t| t == text) {
+                Some(at) => {
+                    drawn.swap_remove(at);
+                    false
+                }
+                None => true,
+            })
+            .collect();
         let frame = Frame::new(fresh.clock(), fresh.elements());
         app.rt.state = std::mem::replace(&mut fresh.state, (self.init)());
-        app.watch.last().map_or(Ok(()), |now| same_as_fresh(now, &frame))
+        let shown = rule("the-screen-shows-the-state", missing.is_empty(), || {
+            format!("{missing:?} is missing. The same state shows it in a fresh window")
+        });
+        [shown, app.watch.last().map_or(Ok(()), |now| same_as_fresh(now, &frame))]
     }
 }
 
@@ -384,7 +436,13 @@ impl<S: 'static> Test for Model<S> {
         all.extend(self.waits.iter().map(|ms| step("wait", Act::Wait(*ms))));
         let drags = self.drags.iter().filter(|(s, ..)| app.at(s).is_some());
         all.extend(drags.map(|(s, off, by)| step("drag", Act::Drag(s.to_string(), *off, *by))));
+        all.push(step("theme", Act::Theme));
         all.extend(self.wheels.iter().map(|dy| step("wheel", Act::Wheel(*dy))));
+        // The same click again turns a motion halfway. By chance alone that is rare in a model with many controls.
+        if let Some(spot) = app.turnable.as_ref().filter(|s| app.at(s).is_some()) {
+            let others = all.len() as u32;
+            all.push(step("again", Act::Click(spot.clone())).weight(others));
+        }
         all
     }
 

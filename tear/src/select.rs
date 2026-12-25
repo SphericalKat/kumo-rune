@@ -55,8 +55,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
 }
 
-fn typing_on(s: &State, single: bool) -> KeyHandler {
-    let _ = s;
+fn typing_on(single: bool) -> KeyHandler {
     KeyHandler::from_erased(move |s, ev: &KeyEvent, _| {
         let s = s.downcast::<State>();
         if let Key::Text(text) = &ev.key {
@@ -79,8 +78,8 @@ fn typing_on(s: &State, single: bool) -> KeyHandler {
     })
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     let single = Select::new(&s.ui, "fruit", &s.single_open, |s: &mut State| &mut s.single_open)
         .label("Fruit")
@@ -96,7 +95,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             FRUIT.iter().map(|(id, label, disabled)| kumo_rune::SelectOption::new(*id, *label).disabled(*disabled)),
         )
         .build(k, &mut layer)
-        .chain_on_key_preview_handler(typing_on(s, true));
+        .chain_on_key_preview_handler(typing_on(true));
     let many = Select::new(&s.ui, "toppings", &s.many_open, |s: &mut State| &mut s.many_open)
         .label("Toppings")
         .placeholder("Pick toppings")
@@ -123,7 +122,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .option("r", "Red")
         .option("g", "Green")
         .options([kumo_rune::SelectOption::new("b", "Blue").disabled(true)]);
-    let many = many.build(k, &mut layer).chain_on_key_preview_handler(typing_on(s, false));
+    let many = many.build(k, &mut layer).chain_on_key_preview_handler(typing_on(false));
     let page = col().w_full().h_full().padding(40.0).gap(40.0).items_start().child(single).child(many);
     kumo_rune::root(page, layer)
 }

@@ -42,8 +42,8 @@ fn watching(spot: &'static str) -> BoolHandler {
     })
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     let open = Button::new("Open")
         .with(|e| e.on_hover_change_handler(watching("Open")))

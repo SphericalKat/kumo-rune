@@ -21,8 +21,8 @@ pub struct State {
 
 const ISSUES: [(&str, &str); 3] = [("1", "bug"), ("2", "docs"), ("3", "help")];
 
-fn fields(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn fields(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     let fruit = Autocomplete::new("fruit", "Fruit", &s.fruit, |s: &mut State| &mut s.fruit)
         .options(["Apple", "Banana", "Bilberry"])
@@ -70,7 +70,7 @@ pub fn fields_model() -> Model<State> {
         init: State::default,
         view: fields,
         poll: None,
-        note: note_fields,
+        note: |_| {},
         drags: &[],
         spots: &["fruit-field", "issue-field", "Show options", "Clear selection", "Apple", "Banana", "bug", "docs"],
         keys: &["Tab", "Enter", "Escape", "Up", "Down", "Backspace"],
@@ -82,8 +82,8 @@ pub fn fields_model() -> Model<State> {
     }
 }
 
-fn palette(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn palette(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     CommandPalette::new("cmd", &s.palette, |s: &mut State| &mut s.palette)
         .group("Commands")
@@ -122,8 +122,6 @@ fn note_palette(s: &State) {
     s.seen_highlight.set(s.highlight);
     s.seen_open.set(s.palette.is_open());
 }
-
-fn note_fields(_: &State) {}
 
 fn check_palette(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;

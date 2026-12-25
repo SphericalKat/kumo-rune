@@ -1210,6 +1210,9 @@ pub(crate) fn measure_text(words: &str, style: TextStyle) -> f32 {
     rune::text::measure(words, &[], style, None).0
 }
 
+/// How high a line of 12-point text is among 13-point text in a browser.
+const INLINE_LINE: f32 = 20.5;
+
 fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f32; 2], k: &Theme) -> El {
     let title_style = arial(if tip.inline { 12.0 } else { 13.0 }, 700.0, 20.0);
     let detail_style = arial(if tip.inline { 12.0 } else { 13.0 }, 400.0, 20.0);
@@ -1217,7 +1220,7 @@ fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f
     let detail_w = tip.detail.as_deref().map_or(0.0, |s| measure_text(s, detail_style));
     let (width, height) = if tip.inline {
         let w = title_w + if tip.title.is_some() && tip.detail.is_some() { 8.0 } else { 0.0 } + detail_w + 18.0;
-        (w, 38.0)
+        (w, INLINE_LINE + 18.0)
     } else {
         let lines = usize::from(tip.title.is_some()) + usize::from(tip.detail.is_some());
         let gap = if lines > 1 { 2.0 } else { 0.0 };
@@ -1231,7 +1234,7 @@ fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f
         if let Some(detail) = &tip.detail {
             line = line.child(arial_text(detail.clone(), detail_style, k.text_subtle));
         }
-        line.gap(8.0)
+        line.gap(8.0).items_start().h(INLINE_LINE)
     } else {
         let mut column = col().gap(2.0);
         if let Some(title) = &tip.title {
