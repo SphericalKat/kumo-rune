@@ -416,10 +416,10 @@ impl<'a> InputGroup<'a> {
         } else {
             let mut e = root_row();
             let rest = if self.invalid { k.danger } else { k.line };
-            e = still(if self.ringless { e } else { ringed(e, 1.0, rest, &[]) });
-            if !self.invalid {
-                e = e.focus_within_flat().focus_within_ring(1.5, 0.0, k.focus_soft());
-            }
+            let focus = if self.invalid { k.danger } else { k.focus_soft() };
+            e = still(if self.ringless { e } else { ringed(e, 1.0, rest, &[]) })
+                .focus_within_flat()
+                .focus_within_ring(1.5, 0.0, focus);
             let field = sized(field, t.h);
             if let Some(s) = start_addon {
                 e = e.child(s);
