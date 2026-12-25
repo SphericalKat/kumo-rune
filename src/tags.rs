@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use rune::{ClipboardContent, El, Key, KeyEvent, TextEdit, col, row};
+use rune::{ClipboardContent, El, Key, KeyEvent, TextEdit, Tx, col, row};
 
 use crate::base::{Access, Size, fade, field_width, ringed, say};
 use crate::input::bare;
@@ -60,6 +60,16 @@ impl TagInputState {
         self.message = None;
         true
     }
+}
+
+/// Runs one change to the field and asks for a redraw when what it shows differs.
+fn redraw<R>(state: &mut TagInputState, tx: &mut Tx, change: impl FnOnce(&mut TagInputState) -> R) -> R {
+    let (tags, message, text) = (state.tags.clone(), state.message.clone(), state.edit.text.clone());
+    let out = change(state);
+    if state.tags != tags || state.message != message || state.edit.text != text {
+        tx.invalidate_memos_by_prefix("");
+    }
+    out
 }
 
 #[derive(Clone)]
@@ -236,11 +246,12 @@ impl<'a, S: 'static> TagInput<'a, S> {
                 .size(Size::Xs)
                 .icon_size(10.0)
                 .disabled(self.disabled || self.read_only)
-                .on_press(move |s: &mut S| {
-                    let tags = &mut access(s).tags;
-                    if i < tags.len() {
-                        tags.remove(i);
-                    }
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    redraw(access(s), tx, |state| {
+                        if i < state.tags.len() {
+                            state.tags.remove(i);
+                        }
+                    });
                 });
             let remove = remove.with(|e| e.preserve_focus_on_press(true));
             let chip = row()
@@ -284,45 +295,52 @@ impl<'a, S: 'static> TagInput<'a, S> {
             .px(4.0)
             .py(2.0)
             .on_edit(rune::edit_access(move |s: &mut S| &mut edit(s).edit))
-            .on_input_change(move |s: &mut S, _| clear(s).message = None)
-            .on_input_key(move |s: &mut S, ev: &KeyEvent, _| {
+            .on_input_change(move |s: &mut S, tx| {
+                if tx.input_cause() != Some(rune::InputCause::Paste) {
+                    redraw(clear(s), tx, |state| state.message = None);
+                }
+            })
+            .on_input_key(move |s: &mut S, ev: &KeyEvent, tx| {
                 if read_only {
                     return false;
                 }
                 let state = keys(s);
                 let empty = state.edit.text.is_empty();
                 match &ev.key {
-                    Key::Backspace if empty => {
+                    Key::Backspace if empty => redraw(state, tx, |state| {
                         state.tags.pop();
                         true
-                    }
+                    }),
                     Key::Enter | Key::Tab if !empty => {
-                        let ok = state.commit(&rules_key);
+                        let ok = redraw(state, tx, |state| state.commit(&rules_key));
                         ev.key != Key::Tab || ok
                     }
-                    Key::Text(t) if t == "," && !empty => {
+                    Key::Text(t) if t == "," && !empty => redraw(state, tx, |state| {
                         state.commit(&rules_key);
                         true
-                    }
+                    }),
                     _ => false,
                 }
             })
-            .on_input_paste(move |s: &mut S, content: &ClipboardContent, _| {
+            .on_input_paste(move |s: &mut S, content: &ClipboardContent, tx| {
                 if read_only {
                     return false;
                 }
                 let text = content.text();
                 let many = text.contains([',', '\n']);
                 if many {
-                    let state = paste(s);
-                    state.edit.insert(text);
-                    state.commit(&rules_paste);
+                    redraw(paste(s), tx, |state| {
+                        state.edit.insert(text);
+                        state.commit(&rules_paste);
+                    });
+                } else if !text.is_empty() {
+                    redraw(paste(s), tx, |state| state.message = None);
                 }
                 many
             })
-            .on_focus_lost(move |s: &mut S, _| {
+            .on_focus_lost(move |s: &mut S, tx| {
                 if !read_only {
-                    blur(s).commit(&rules_blur);
+                    redraw(blur(s), tx, |state| state.commit(&rules_blur));
                 }
             });
         e = e.child(field);
