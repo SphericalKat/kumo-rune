@@ -14,7 +14,7 @@ use super::commits::{ArtifactsCommitView, ArtifactsCommits};
 use super::compare::ArtifactsCompare;
 use super::file_tree::{ArtifactsFileSheet, ArtifactsFileTree, FileSearch};
 use super::files::{
-    ArtifactsFileControls, ArtifactsFileView, ArtifactsFiles, ArtifactsFinder, displayed_file_path,
+    ArtifactsFileControls, ArtifactsFileView, ArtifactsFiles, ArtifactsFinder, displayed_file_path, finder_cell_key,
     finder_input_key_handler,
 };
 use super::glyphs::ArtifactsFileIcon;
@@ -48,11 +48,11 @@ const DOTS_THREE_BOLD: Icon = Icon::svg(
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M112,60a16,16,0,1,1,16,16A16,16,0,0,1,112,60Zm16,52a16,16,0,1,0,16,16A16,16,0,0,0,128,112Zm0,68a16,16,0,1,0,16,16A16,16,0,0,0,128,180Z"/></svg>"##,
 );
 
-type ForkFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError>>;
-type DeleteFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError>>;
-type TokenFn<S> = Rc<dyn Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError>>;
+type ForkFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError>>;
+type DeleteFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
+type TokenFn<S> = Rc<dyn Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError>>;
 
-fn lens_of<S: 'static>(access: &Access<S>) -> StateLens {
+pub(super) fn lens_of<S: 'static>(access: &Access<S>) -> StateLens {
     let access = Rc::clone(access);
     state_lens(move |s: &mut S| access(s))
 }
@@ -1524,6 +1524,9 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             .shrink()
             .items_center()
             .gap(8.0)
+            .key(format!("{}-label", self.key))
+            .animated_changes()
+            .frame_motion(Anim::INSTANT)
             .opacity(if expanded { 1.0 } else { 0.0 })
             .opacity_motion(label_curve)
             .child(
@@ -1547,7 +1550,7 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             k.line,
             &[crate::base::SHADOW_XS[0]],
         );
-        let visual = focus_ring(still(visual), k).cursor(Cursor::Pointer).unselectable().child(face);
+        let visual = focus_ring(still(visual), k).cursor(Cursor::Pointer).unselectable().child(face.instant_changes());
         let trigger = headless::Button::new(visual)
             .label(labels.ref_button(&name))
             .on_press(trigger_open)
@@ -1846,8 +1849,13 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
         }
         if !compact {
             let mut left = row().shrink_by(0.0).h(26.0).items_center();
+            let mut toggle_slot = el().key(format!("{}-sidebar", self.key)).absolute(0.0, 0.0).size(26.0, 26.0);
+            if mode != ToolbarMode::Narrow {
+                toggle_slot = returning(toggle_slot, files);
+            }
             if has_sidebar {
                 let acc = Rc::clone(&self.access);
+                let hover_acc = Rc::clone(&self.access);
                 let toggle_open = sidebar_open;
                 let narrow = mode == ToolbarMode::Narrow;
                 let label = if sidebar_open {
@@ -1855,7 +1863,8 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 } else {
                     labels.expand_file_sidebar.clone()
                 };
-                let icon = sidebar_icon(sidebar_open, k);
+                let icon =
+                    sidebar_icon(format!("{}-sidebar-divider", self.key), sidebar_open, self.state.sidebar_hover, k);
                 let visual = ringed(
                     row()
                         .size(26.0, 26.0)
@@ -1882,26 +1891,37 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                         }
                     }))
                     .build()
-                    .absolute(0.0, 0.0);
-                left = left.child(toggle);
+                    .on_hover_change(move |s: &mut S, on: bool, _| hover_acc(s).sidebar_hover = on);
+                toggle_slot = toggle_slot.child(toggle.instant_changes());
             }
+            left = left.child(toggle_slot);
             let picker = ArtifactsRefPicker::new(self.ui, self.state, self.data, labels, Rc::clone(&self.access))
                 .key(format!("{}-ref", self.key))
                 .compact(mode == ToolbarMode::Narrow)
                 .fit(true)
                 .max_width(176.0)
                 .build(k, layer);
-            left = left.child(el().ml(if has_sidebar { 34.0 } else { 0.0 }).child(picker));
+            let inset = if has_sidebar { 34.0 } else { 0.0 };
+            let slide = if mode == ToolbarMode::Narrow { Anim::INSTANT } else { Curve::tween(0.2, DRAWER_EASE).into() };
+            left = left
+                .child(
+                    el().key(format!("{}-ref-inset", self.key))
+                        .w(inset)
+                        .animated_width(inset, slide)
+                        .animated_changes(),
+                )
+                .child(el().key(format!("{}-ref-slot", self.key)).frame_motion(Anim::INSTANT).child(picker));
             bar = bar.child(left);
         }
 
         if files && !compact {
             let control_access = Rc::clone(&self.access);
+            let controls_key = format!("{}-controls", self.key);
             let mut controls =
                 ArtifactsFileControls::new(self.ui, self.state, self.data, self.options, labels, move |s: &mut S| {
                     control_access(s)
                 })
-                .key(format!("{}-controls", self.key))
+                .key(controls_key.clone())
                 .on_download(self.download.clone())
                 .width(width);
             if has_sidebar {
@@ -1916,7 +1936,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     .label(labels.find_file_by_name.clone())
                     .placeholder(labels.find_file_by_name.clone())
                     .cancel_label(labels.cancel_search.clone())
-                    .open_fill()
+                    .open_width(self.ui.measured_width(&finder_cell_key(&controls_key)).unwrap_or(256.0))
                     .on_edit(move |s: &mut S| &mut edit_acc(s).finder_query)
                     .on_open_change(move |s: &mut S, open| {
                         let state = open_acc(s);
@@ -1962,6 +1982,10 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     .viewport_height(self.viewport_height)
                     .build(k, layer),
             );
+            let mut sheet_slot = returning(
+                el().key(format!("{}-sheet-slot", self.key)).absolute(48.0, 0.0).w((inner_width - 48.0).max(0.0)),
+                files,
+            );
             if has_sidebar {
                 let sheet_access = Rc::clone(&self.access);
                 let tree_access = Rc::clone(&self.access);
@@ -1980,8 +2004,9 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 .preview_icon(preview_icon_of(self.options))
                 .build(k, layer)
                 .w_full();
-                group = group.child(el().absolute(48.0, 0.0).w((inner_width - 48.0).max(0.0)).child(sheet));
+                sheet_slot = sheet_slot.child(sheet.instant_changes());
             }
+            group = group.child(sheet_slot);
             bar = bar.child(group);
         }
 
@@ -2004,18 +2029,33 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
     }
 }
 
-/// The split-panel icon: the divider nudges one point when hovered.
-fn sidebar_icon(open: bool, k: &Theme) -> El {
+/// The split-panel icon: the divider slides one point toward where a press takes it.
+fn sidebar_icon(key: String, open: bool, hovered: bool, k: &Theme) -> El {
     let ink = k.text_default;
-    let curve = Curve::tween(0.2, EASE);
-    let divider = |x: f32, rest: f32, hovered: f32| {
-        el().absolute(x, 2.25).w(0.75).h(7.5).fill(ink).group_opacity(rest, hovered).group_motion(curve, curve)
+    let lean = match (hovered, open) {
+        (false, _) => 0.0,
+        (true, true) => -1.0,
+        (true, false) => 1.0,
     };
-    let nudge = if open { -1.0 } else { 1.0 };
-    el().size(12.0, 12.0)
-        .child(el().absolute(1.5, 2.25).size(9.0, 7.5).radius(0.375).border(0.75, ink))
-        .child(divider(3.75, 1.0, 0.0))
-        .child(divider(3.75 + nudge, 0.0, 1.0))
+    el().size(12.0, 12.0).child(el().absolute(1.5, 2.25).size(9.0, 7.5).radius(0.375).border(0.75, ink)).child(
+        el().key(key)
+            .absolute(3.75, 2.25)
+            .size(0.75, 7.5)
+            .fill(ink)
+            .offset(lean, 0.0)
+            .offset_motion(Curve::tween(0.2, EASE))
+            .animated_changes(),
+    )
+}
+
+/// Controls the Commits tab hides at once, and the Files tab brings back after the branch picker has moved.
+fn returning(e: El, files: bool) -> El {
+    let back = Curve::tween(0.075, EASE).delay(0.15);
+    e.animated_changes().frame_motion(Anim::INSTANT).opacity(if files { 1.0 } else { 0.0 }).opacity_motion(if files {
+        back
+    } else {
+        Anim::INSTANT
+    })
 }
 
 struct ArtifactsRepoContent<'v, 'a, S: 'static> {

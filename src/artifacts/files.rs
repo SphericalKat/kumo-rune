@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rune::text::advance;
 use rune::{
     Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key, KeyEvent,
-    LinkHandler, ScrollSpec, Shadow, Tx, TxHandler, col, el, row,
+    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -184,6 +184,11 @@ pub fn file_view(
 /// Include the open file or folder in `prefix` when the trigger must reset after a file opens.
 pub fn finder_morph_key(prefix: &str) -> String {
     format!("{prefix}-finder")
+}
+
+/// The part of the file controls the open finder fills, measured so its width can animate.
+pub(super) fn finder_cell_key(controls_key: &str) -> String {
+    format!("{controls_key}-cell")
 }
 
 /// The finder field's key, for Arrow Down and Arrow Up.
@@ -914,19 +919,21 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         let finder_open = ctx.state.finder_open;
         let finder_present = self.finder.is_some();
         let prefix = ctx.key.clone();
-        let mut content = row().min_w(0.0).items_center().gap(8.0);
-        if finder_present {
-            content = content.mr(34.0);
-        }
-        content = content
+        let mut fading = row()
+            .key(format!("{prefix}-content"))
+            .min_w(0.0)
             .animated_changes()
             .frame_motion(Anim::INSTANT)
-            .motion(rune::Spring::NONE)
             .opacity(if finder_open { 0.0 } else { 1.0 })
             .opacity_motion(if finder_open { Anim::INSTANT } else { Curve::tween(0.075, EASE).delay(0.15) });
-        if finder_open {
-            content = content.inert().a11y_hidden();
+        if finder_present {
+            fading = fading.mr(34.0);
         }
+        if finder_open {
+            fading = fading.inert().a11y_hidden();
+        }
+        // Only the row fades; the parts in it change at once.
+        let mut content = row().min_w(0.0).grow(1.0).shrink().items_center().gap(8.0).instant_changes();
         content = content.children(self.children);
         if ctx.state.toolbar_mode == ToolbarMode::Wide {
             let preview = if let Some(pending) = &pending {
@@ -957,10 +964,23 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             .shrink()
             .grid_columns(&[GridTrack::fr(1.0)])
             .items_center()
-            .child(content.grid_place(0, 1, 0, 1));
+            .child(fading.child(content).grid_place(0, 1, 0, 1));
         if let Some(finder) = self.finder {
-            let place = if finder_open { JustifySelf::Stretch } else { JustifySelf::End };
-            grid = grid.child(finder.justify_self(place).grid_place(0, 1, 0, 1));
+            let cell = finder_cell_key(&prefix);
+            let lens = Rc::clone(&ctx.ui.lens);
+            grid = grid
+                .key(cell.clone())
+                .on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+                    let ui = lens(s);
+                    if ui.measured_width(&cell).is_some_and(|known| (known - rect[2]).abs() < 0.01) {
+                        tx.live_only();
+                    } else {
+                        ui.set_measured_width(&cell, rect[2]);
+                        // An open field follows its cell; only opening and closing animate.
+                        tx.instant();
+                    }
+                }))
+                .child(finder.justify_self(JustifySelf::End).grid_place(0, 1, 0, 1));
         }
         let alternate = if ctx.state.toolbar_mode == ToolbarMode::Narrow { view_state.alternate.clone() } else { None };
         let mut outer = row().min_w(0.0).grow(1.0).shrink().items_center().gap(4.0).child(grid);
@@ -1556,15 +1576,17 @@ fn view_tabs<S: 'static>(
     let indicator_w = widths.get(selected).copied().unwrap_or(0.0);
     let indicator = el()
         .key(format!("{prefix}-view-indicator"))
-        .absolute(indicator_x, 0.0)
+        .absolute(0.0, 0.0)
+        .offset(indicator_x, 0.0)
+        .offset_motion(Curve::tween(0.2, EASE))
         .w(indicator_w)
+        .animated_width(indicator_w, Curve::tween(0.2, EASE))
         .h(26.0)
         .radius(6.0)
         .fill(k.base)
         .paint_order(1)
         .animated_changes()
-        .frame_motion(Curve::tween(0.2, EASE))
-        .motion(rune::Spring::new(0.2, 0.0))
+        .frame_motion(Anim::INSTANT)
         .inert()
         .a11y_hidden();
     let indicator = ringed(indicator, 1.0, k.line, SHADOW_SM);

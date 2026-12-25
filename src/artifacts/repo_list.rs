@@ -2,18 +2,19 @@
 
 use std::rc::Rc;
 
-use rune::{El, Icon, Key, KeyEvent, Tx, TxHandler, col, el, row};
+use rune::{El, Icon, KeyEvent, Tx, TxHandler, col, el, row};
 use rune_headless as headless;
 
 use super::labels::Labels;
+use super::repo_browser::lens_of;
 use super::root::{Access, CreateRepoFn};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsListFooter, ArtifactsSearchMorph, ArtifactsSkeleton,
     ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, SKELETON_WIDTHS,
-    interactive_row_classes, list_classes, on_row_key, row_classes, row_last_classes, search_morph_trigger_key,
-    stale_list_error, status_of_list, title_classes,
+    interactive_row_classes, list_classes, on_row_key, row_classes, row_last_classes, stale_list_error, status_of_list,
+    title_classes,
 };
-use super::state::ArtifactsState;
+use super::state::{ActionResult, ArtifactsState, Settle, answer};
 use super::types::{
     ArtifactsData, ArtifactsOptions, CreateLocation, CreateMode, CreateRepoInput, Location, Repo, RepoLocation,
     Timestamp,
@@ -202,30 +203,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                     .on_open_change(move |s: &mut S, open| acc_open(s).filtering = open);
                 morph = if compact { morph.open_fill() } else { morph.open_width(256.0) };
                 let morph = morph.build(k);
-                let base = el().shrink().radius(6.0);
-                let mut ring = if filter_open {
-                    base.focus_within_ring(1.0, 0.0, k.brand)
-                } else {
-                    base.focus_visible_within_ring(1.0, 0.0, k.brand)
-                };
-                if filter_open && compact {
-                    ring = ring.grow(1.0).min_w(0.0);
-                }
-                if filter_open {
-                    let acc_key = Rc::clone(&access);
-                    let trigger_key = search_morph_trigger_key(&format!("{prefix}-search"));
-                    ring = ring.on_key_preview(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
-                        if event.key != Key::Escape {
-                            return false;
-                        }
-                        let state = acc_key(s);
-                        state.filter.replace_text("");
-                        state.filtering = false;
-                        tx.focus(trigger_key.clone(), true);
-                        true
-                    });
-                }
-                header = header.child(ring.child(morph));
+                header = header.child(morph);
             }
             if can_any {
                 if can_create && can_import {
@@ -534,9 +512,29 @@ fn create_dialog<S: 'static>(
         let submit_cb = submit.clone();
         let labels = labels.clone();
         let namespace = namespace.clone();
-        TxHandler::new(move |s: &mut S, _: &mut Tx| {
+        let lens = lens_of(&access);
+        let settle: Settle = {
+            let lens = Rc::clone(&lens);
+            let namespace = namespace.clone();
+            Rc::new(move |s, result, _tx| {
+                let state = lens(s);
+                match result {
+                    Ok(ActionResult::Repo(created)) => {
+                        let mut location = RepoLocation::new(created.name);
+                        location.namespace = keep_namespace.then(|| namespace.clone());
+                        state.navigate(Some(location.into()));
+                    }
+                    Ok(_) => {}
+                    Err(cause) => {
+                        state.create_form.error =
+                            Some(cause.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
+                    }
+                }
+            })
+        };
+        TxHandler::from_erased(move |mut s, tx| {
             let (name, description, url, branch) = {
-                let state = access(s);
+                let state = lens(s.reborrow());
                 let form = &state.create_form;
                 (
                     form.name.text.trim().to_owned(),
@@ -546,17 +544,16 @@ fn create_dialog<S: 'static>(
                 )
             };
             let remote = https_remote(Some(&url));
-            if access(s).create_form.pending || !valid_name(&name) || (mode == CreateMode::Import && remote.is_none()) {
-                return;
-            }
+            if lens(s.reborrow()).create_form.pending
+                || !valid_name(&name)
+                || (mode == CreateMode::Import && remote.is_none())
             {
-                let state = access(s);
-                state.create_form.pending = true;
-                state.create_form.error = None;
+                return;
             }
             let Some(callback) = &submit_cb else {
                 return;
             };
+            lens(s.reborrow()).create_form.error = None;
             let input = CreateRepoInput {
                 mode,
                 namespace: namespace.clone(),
@@ -565,20 +562,8 @@ fn create_dialog<S: 'static>(
                 url: if mode == CreateMode::Import { Some(url) } else { None },
                 branch: if mode == CreateMode::Import && !branch.is_empty() { Some(branch) } else { None },
             };
-            match callback(s, &input) {
-                Ok(created) => {
-                    let state = access(s);
-                    let mut location = RepoLocation::new(created.name);
-                    location.namespace = keep_namespace.then(|| namespace.clone());
-                    state.navigate(Some(location.into()));
-                }
-                Err(cause) => {
-                    let state = access(s);
-                    state.create_form.pending = false;
-                    state.create_form.error =
-                        Some(cause.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
-                }
-            }
+            let reply = callback(s.reborrow().downcast::<S>(), &input);
+            answer(s, &lens, reply, Rc::clone(&settle), tx);
         })
     };
 

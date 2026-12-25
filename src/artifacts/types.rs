@@ -969,6 +969,8 @@ pub struct FolderWalk {
     pub error: Option<ArtifactsError>,
     /// The folder that could not be opened in the tree, and why.
     pub folder_error: Option<(String, ArtifactsError)>,
+    /// That folder is being read again.
+    pub folder_retrying: bool,
 }
 
 /// Everything the block reads for the current place.

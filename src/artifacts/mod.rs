@@ -40,6 +40,6 @@ pub use refs::{
     build_ref_choices, ref_for_location,
 };
 pub use root::{Artifacts, ArtifactsRepoParts};
-pub use state::{ArtifactsState, CompareView, CreateForm, RepoDialog, ToolbarMode};
+pub use state::{ActionResult, ArtifactsState, CompareView, CreateForm, RepoDialog, ToolbarMode};
 pub use types::*;
 pub use util::*;

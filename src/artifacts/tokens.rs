@@ -15,7 +15,7 @@ use super::shared::{
     ArtifactsEmpty, ArtifactsErrorBanner, ArtifactsErrorState, ArtifactsSkeleton, ArtifactsSkeletonRows,
     ArtifactsSkeletonShape, ArtifactsSkeletonText, SKELETON_WIDTHS, list_classes, row_classes, stale_list_error,
 };
-use super::state::ArtifactsState;
+use super::state::{ArtifactsState, Settle, answer};
 use super::types::{
     ArtifactsData, ArtifactsError, ArtifactsOptions, ErrorCode, RepoTarget, Timestamp, Token, TokenState,
 };
@@ -26,7 +26,7 @@ use crate::type_::{MONO, SM, XS, weight};
 use crate::{Badge, BadgeVariant, Button, Theme, Ui, icons};
 
 /// Deletes a token. The app updates its store.
-pub type RevokeHandler = Rc<dyn for<'a> Fn(StateAccess<'a>, &str, &RepoTarget) -> Result<(), ArtifactsError>>;
+pub type RevokeHandler = Rc<dyn for<'a> Fn(StateAccess<'a>, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
 
 const TOKEN_FAIL_PREFIX: &str = "artifacts-token:";
 const TOKEN_SHEET_KEY: &str = "artifacts-token-sheet";
@@ -96,7 +96,7 @@ impl<'a> ArtifactsTokens<'a> {
     /// Revokes a token. On success the token sheet closes; on error the reason shows.
     pub fn on_revoke<S: 'static>(
         mut self,
-        f: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static,
+        f: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError> + 'static,
     ) -> Self {
         self.revoke = Some(Rc::new(move |s, id, target| f(s.downcast::<S>(), id, target)));
         self
@@ -268,7 +268,6 @@ impl<'a> ArtifactsTokens<'a> {
                     self.revoke.as_ref(),
                     target_for(self.state, self.data, self.options),
                     selected.id.clone(),
-                    self.labels.clone(),
                 );
                 dialog = dialog.dismiss_label(self.labels.keep.clone()).action(
                     LayerDialogAction::new(self.labels.revoke_token.clone())
@@ -401,7 +400,7 @@ fn token_row(
                 .child(button.key(format!("token-revoke-{}", token.id)).build(k));
             if confirming {
                 let aria = labels.revoke_token_for(&token.id);
-                let press = revoke_handler(lens, Some(handler), target.clone(), token.id.clone(), labels.clone());
+                let press = revoke_handler(lens, Some(handler), target.clone(), token.id.clone());
                 actions = actions.child(
                     Button::new(labels.revoke_token.clone())
                         .destructive()
@@ -437,16 +436,27 @@ fn token_row(
     out
 }
 
-fn revoke_handler(
-    lens: &StateLens,
-    revoke: Option<&RevokeHandler>,
-    target: RepoTarget,
-    id: String,
-    labels: Labels,
-) -> TxHandler {
+fn revoke_handler(lens: &StateLens, revoke: Option<&RevokeHandler>, target: RepoTarget, id: String) -> TxHandler {
     let lens = Rc::clone(lens);
     let handler = revoke.cloned();
-    TxHandler::from_erased(move |mut s, _tx| {
+    let settle: Settle = {
+        let lens = Rc::clone(&lens);
+        Rc::new(move |s, result, _tx| {
+            let state = lens(s);
+            match result {
+                Ok(_) => {
+                    state.token_sheet = None;
+                    state.token_confirm = None;
+                    clear_token_failure(state);
+                }
+                Err(error) => {
+                    state.create_form.error =
+                        Some(format!("{TOKEN_FAIL_PREFIX}{}", error.quota_message().unwrap_or_default()));
+                }
+            }
+        })
+    };
+    TxHandler::from_erased(move |mut s, tx| {
         if lens(s.reborrow()).create_form.pending {
             return;
         }
@@ -454,22 +464,8 @@ fn revoke_handler(
             return;
         };
         clear_token_failure(lens(s.reborrow()));
-        match handler(s.reborrow(), &id, &target) {
-            Ok(()) => {
-                let state = lens(s.reborrow());
-                state.token_sheet = None;
-                state.token_confirm = None;
-                state.create_form.pending = false;
-                clear_token_failure(state);
-            }
-            Err(error) => {
-                let state = lens(s.reborrow());
-                state.create_form.error =
-                    Some(format!("{TOKEN_FAIL_PREFIX}{}", error.quota_message().unwrap_or_default()));
-                state.create_form.pending = false;
-            }
-        }
-        let _ = &labels;
+        let reply = handler(s.reborrow(), &id, &target);
+        answer(s, &lens, reply, Rc::clone(&settle), tx);
     })
 }
 

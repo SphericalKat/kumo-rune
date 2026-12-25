@@ -1,7 +1,9 @@
 //! The Artifacts block, with the demos of its documentation page in order.
 
+use std::collections::BTreeMap;
+
 use kumo_rune::artifacts::{
-    Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsPreview, ArtifactsPreviewMatch,
+    ActionResult, CreateRepoInput, RepoTarget, TokenScope, find_readme, join_path, Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsPreview, ArtifactsPreviewMatch,
     ArtifactsRepoParts, ArtifactsState, ChangeStatus, Commit, CommitDetail, ErrorCode, FileContents, FileData,
     FileStatusLabels, Labels, ListResource, Location, Page, Person, PreviewError, PreviewInput, RefEntry, Refs, Repo,
     RepoLocation, Resource, Tab, Timestamp, TreeEntry, builtins, now_millis, previews,
@@ -50,6 +52,206 @@ struct DemoScene {
     api: DemoApi,
     artifacts: ArtifactsState,
     pages: usize,
+    loads: BTreeMap<&'static str, Load>,
+    replies: Vec<Reply>,
+}
+
+/// One request of the made-up API: the last thing it was asked for, and when the answer comes.
+struct Load {
+    key: String,
+    generation: u64,
+    due: Option<f64>,
+    ready: bool,
+}
+
+/// Something you asked the made-up API to do, which it answers after a moment.
+struct Reply {
+    seconds: f64,
+    due: Option<f64>,
+    task: Task,
+}
+
+enum Task {
+    Create(CreateRepoInput),
+    Fork(String, RepoTarget),
+    Delete(String, RepoTarget),
+    CreateToken(TokenScope, RepoTarget),
+    Revoke(String, RepoTarget),
+    More,
+}
+
+// Kumo's made-up API waits a set time plus up to 180 ms; these are the averages.
+const QUICK: f64 = 0.21;
+const USUAL: f64 = 0.31;
+const SLOW: f64 = 0.49;
+const WRITE: f64 = 0.69;
+
+impl DemoScene {
+    fn new(api: DemoApi, location: RepoLocation) -> DemoScene {
+        DemoScene {
+            api,
+            artifacts: ArtifactsState::at(Some(location.into())),
+            pages: 1,
+            loads: BTreeMap::new(),
+            replies: Vec::new(),
+        }
+    }
+
+    fn ask(&mut self, seconds: f64, task: Task) {
+        self.replies.push(Reply { seconds, due: None, task });
+    }
+
+    /// What the current place reads: a name, what exactly, and how long the answer takes.
+    fn wanted(&self) -> Vec<(&'static str, String, f64)> {
+        let Some(Location::Repo(at)) = &self.artifacts.location else {
+            let query = self.artifacts.filter.text.trim().to_lowercase();
+            let mut wanted = vec![("repos", String::new(), USUAL)];
+            if !query.is_empty() {
+                // A search waits 100 ms for typing to stop.
+                wanted.push(("search", query, 0.1 + USUAL));
+            }
+            return wanted;
+        };
+        let namespace = at.namespace.clone().unwrap_or_else(|| self.api.namespace().to_owned());
+        let repo = format!("{namespace}/{}", at.repo);
+        let revision = format!("{repo}@{}", at.git_ref);
+        let mut wanted = vec![("repo", repo.clone(), QUICK), ("refs", repo.clone(), QUICK)];
+        if self.artifacts.switcher_open {
+            wanted.push(("switcher", String::new(), USUAL));
+        }
+        match at.tab {
+            Tab::Files => {
+                wanted.push(("paths", revision.clone(), SLOW));
+                let folder = format!("{revision}:{}", at.path);
+                let readme = || {
+                    if !self.loads.get("tree").is_some_and(|load| load.ready && load.key == folder) {
+                        return None;
+                    }
+                    let entries = self.api.tree(&namespace, &at.repo, &at.git_ref, &at.path).ok()?;
+                    find_readme(&entries).map(|entry| join_path(&at.path, &entry.name))
+                };
+                if let Some(path) = at.file.clone().or_else(readme) {
+                    wanted.push(("file", format!("{revision}:{path}"), USUAL));
+                }
+                if at.file.is_none() {
+                    wanted.push(("tree", folder, USUAL));
+                }
+            }
+            Tab::Commits => match &at.commit {
+                Some(hash) => {
+                    wanted.push(("commit", format!("{repo}#{hash}"), USUAL));
+                    wanted.push(("commit_diff", format!("{repo}#{hash}"), SLOW));
+                }
+                None => wanted.push(("commits", revision, USUAL)),
+            },
+            Tab::Compare if at.base != at.head => {
+                wanted.push(("compare", format!("{repo}:{}..{}", at.base, at.head), SLOW));
+            }
+            Tab::Compare => {}
+            Tab::Tokens => wanted.push(("tokens", repo, USUAL)),
+        }
+        wanted
+    }
+
+    /// Starts and ends the waits.
+    fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if !matches!(self.artifacts.location, Some(Location::Repo(_))) {
+            self.loads.retain(|name, _| matches!(*name, "repos" | "search"));
+        } else {
+            self.loads.retain(|name, _| !matches!(*name, "repos" | "search"));
+        }
+        // The root folder's answer names the README, which is then read.
+        for _ in 0..2 {
+            let generation = self.artifacts.generation;
+            for (name, key, seconds) in self.wanted() {
+                match self.loads.get_mut(name) {
+                    Some(load) if load.key == key => {
+                        if load.generation != generation {
+                            load.generation = generation;
+                            load.due = Some(clock + seconds);
+                            changed = true;
+                        }
+                    }
+                    _ => {
+                        let load = Load { key, generation, due: Some(clock + seconds), ready: false };
+                        self.loads.insert(name, load);
+                    }
+                }
+            }
+            for load in self.loads.values_mut() {
+                if load.due.is_some_and(|due| due <= clock) {
+                    load.due = None;
+                    load.ready = true;
+                    changed = true;
+                }
+            }
+        }
+        for reply in &mut self.replies {
+            reply.due.get_or_insert(clock + reply.seconds);
+        }
+        while let Some(index) = self.replies.iter().position(|reply| reply.due.is_some_and(|due| due <= clock)) {
+            let task = self.replies.remove(index).task;
+            self.settle(task);
+            changed = true;
+        }
+        let next = self.loads.values().filter_map(|load| load.due).chain(self.replies.iter().filter_map(|r| r.due));
+        if let Some(due) = next.min_by(f64::total_cmp) {
+            tx.wake_at(due);
+        }
+        changed
+    }
+
+    fn settle(&mut self, task: Task) {
+        let result = match task {
+            Task::Create(input) => self.api.create_repo(&input).map(ActionResult::Repo),
+            Task::Fork(name, from) => self.api.fork_repo(&from.repo, &name, &from.namespace).map(ActionResult::Repo),
+            Task::Delete(name, at) => self.api.delete_repo(&name, &at.namespace).map(|()| ActionResult::Done),
+            Task::CreateToken(scope, at) => {
+                self.api.create_token(&at.repo, scope, &at.namespace).map(ActionResult::Token)
+            }
+            Task::Revoke(id, at) => self.api.revoke_token(&at.repo, &id, &at.namespace).map(|()| ActionResult::Done),
+            Task::More => {
+                self.pages += 1;
+                return;
+            }
+        };
+        self.artifacts.finish(result);
+    }
+
+    /// Hides what has not been answered yet.
+    fn hold_back(&self, data: &mut ArtifactsData) {
+        if matches!(self.artifacts.location, Some(Location::Repo(_))) && !self.wanted().iter().any(|w| w.0 == "file") {
+            data.file = Resource::loading();
+        }
+        for (name, key, _) in self.wanted() {
+            let load = self.loads.get(name).filter(|load| load.key == key && load.ready);
+            let busy = load.is_some_and(|load| load.due.is_some() || load.generation != self.artifacts.generation);
+            macro_rules! hold {
+                ($field:ident) => {
+                    if load.is_some() {
+                        data.$field.fetching |= busy;
+                    } else {
+                        data.$field = Default::default();
+                    }
+                };
+            }
+            match name {
+                "repos" | "search" | "switcher" => hold!(repos),
+                "repo" => hold!(repo),
+                "refs" => hold!(refs),
+                "paths" => hold!(paths),
+                "file" => hold!(file),
+                "tree" => hold!(tree),
+                "commit" => hold!(commit),
+                "commit_diff" => hold!(commit_diff),
+                "commits" => hold!(commits),
+                "compare" => hold!(compare),
+                _ => hold!(tokens),
+            }
+        }
+        data.repos.fetching |= self.replies.iter().any(|reply| matches!(reply.task, Task::More));
+    }
 }
 
 struct HashScene {
@@ -75,13 +277,7 @@ impl Default for State {
         State {
             width: 0.0,
             load: LoadStates { select: SelectState::new(), mode: LoadMode::Ready, artifacts: ArtifactsState::new() },
-            hero: DemoScene {
-                api: DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal),
-                artifacts: ArtifactsState::at(Some(
-                    RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0]).into(),
-                )),
-                pages: 1,
-            },
+            hero: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal), RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0])),
             repository: ArtifactsState::at(Some(RepoLocation::new("docs").into())),
             state_demo: ArtifactsState::new(),
             hash: HashScene {
@@ -93,20 +289,16 @@ impl Default for State {
                 message: String::new(),
             },
             router: ArtifactsState::new(),
-            composed: DemoScene {
-                api: DemoApi::new("acme-agents", DemoMode::Normal),
-                artifacts: ArtifactsState::at(Some(RepoLocation::new("agent-checkout-app").tab(Tab::Commits).into())),
-                pages: 1,
-            },
-            renderers: DemoScene {
-                api: DemoApi::new("acme-agents", DemoMode::Normal),
-                artifacts: ArtifactsState::at(Some(
-                    RepoLocation::new("agent-checkout-app").file("data/orders.csv").into(),
-                )),
-                pages: 1,
-            },
+            composed: DemoScene::new(DemoApi::new("acme-agents", DemoMode::Normal), RepoLocation::new("agent-checkout-app").tab(Tab::Commits)),
+            renderers: DemoScene::new(DemoApi::new("acme-agents", DemoMode::Normal), RepoLocation::new("agent-checkout-app").file("data/orders.csv")),
         }
     }
+}
+
+/// Runs the made-up API's waits.
+pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
+    let State { hero, composed, renderers, .. } = &mut s.pages.artifacts;
+    hero.poll(clock, tx) | composed.poll(clock, tx) | renderers.poll(clock, tx)
 }
 
 fn state(s: &mut crate::State) -> &mut State {
@@ -198,7 +390,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         scene.message = format!("Forked {} into {name}", source.repo);
         scene.repos.push(Repo { namespace: Some(source.namespace.clone()), name: name.to_owned(), ..Repo::default() });
         scene.artifacts.refresh();
-        Ok(Repo { name: name.to_owned(), ..Repo::default() })
+        Ok(Some(Repo { name: name.to_owned(), ..Repo::default() }))
     })
     .build(k, layer);
     let mut hash_col = col().w_full().gap(0.0).on_layout_handler(measure());
@@ -327,12 +519,12 @@ fn load_states(page: &State, ui: &kumo_rune::Ui, width: f32, window: (f32, f32),
             .viewport_width(window.0)
             .viewport_height(window.1)
             .on_create_repo(|_s: &mut crate::State, input| {
-                Ok(Repo {
+                Ok(Some(Repo {
                     name: input.name.clone(),
                     namespace: (!input.namespace.is_empty()).then(|| input.namespace.clone()),
                     description: input.description.clone(),
                     ..Repo::default()
-                })
+                }))
             })
             .build(k, layer)
             .min_h(280.0);
@@ -502,6 +694,7 @@ fn scene_data(scene: &DemoScene, options: &ArtifactsOptions) -> ArtifactsData {
         Ok(page) => ListResource::ready(page),
         Err(error) => ListResource::failed(error),
     };
+    scene.hold_back(&mut data);
     data
 }
 
@@ -523,44 +716,36 @@ fn demo_artifacts<'a>(
             .viewport_width(window.0)
             .viewport_height(window.1)
             .on_create_repo(move |s, input| {
-                let scene = field(s);
-                let repo = scene.api.create_repo(input)?;
-                scene.artifacts.refresh();
-                Ok(repo)
+                field(s).ask(WRITE, Task::Create(input.clone()));
+                Ok(None)
             })
             .on_import_repo(move |s, input| {
-                let scene = field(s);
-                let repo = scene.api.create_repo(input)?;
-                scene.artifacts.refresh();
-                Ok(repo)
+                field(s).ask(WRITE, Task::Create(input.clone()));
+                Ok(None)
             })
             .on_fork_repo(move |s, name, source| {
-                let scene = field(s);
-                let repo = scene.api.fork_repo(&source.repo, name, &source.namespace)?;
-                scene.artifacts.refresh();
-                Ok(repo)
+                field(s).ask(WRITE, Task::Fork(name.to_owned(), source.clone()));
+                Ok(None)
             })
             .on_delete_repo(move |s, name, target| {
-                let scene = field(s);
-                let result = scene.api.delete_repo(name, &target.namespace);
-                scene.artifacts.refresh();
-                result
+                field(s).ask(WRITE, Task::Delete(name.to_owned(), target.clone()));
+                Ok(None)
             })
             .on_create_token(move |s, scope, target| {
-                let scene = field(s);
-                let result = scene.api.create_token(&target.repo, scope, &target.namespace);
-                scene.artifacts.refresh();
-                result
+                field(s).ask(SLOW, Task::CreateToken(scope, target.clone()));
+                Ok(None)
             })
             .on_revoke_token(move |s, id, target| {
-                let scene = field(s);
-                let result = scene.api.revoke_token(&target.repo, id, &target.namespace);
-                scene.artifacts.refresh();
-                result
+                // The write, then the tokens read again.
+                field(s).ask(0.39 + USUAL, Task::Revoke(id.to_owned(), target.clone()));
+                Ok(None)
             })
             .on_download(|_, file, tx| download(file, tx))
             .on_load_more(move |s: &mut crate::State| {
-                field(s).pages += 1;
+                let scene = field(s);
+                if scene.replies.is_empty() {
+                    scene.ask(USUAL, Task::More);
+                }
             });
     if let Some(labels) = labels {
         artifacts = artifacts.labels(labels);

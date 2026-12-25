@@ -4,12 +4,15 @@
 //! app owns the data; this holds the place in the block and the open controls.
 
 use std::collections::HashSet;
+use std::fmt;
+use std::rc::Rc;
 
-use rune::TextEdit;
+use rune::{StateAccess, TextEdit, Tx};
 
+use super::actions::StateLens;
 use super::diff_view::DiffViewState;
 use super::file_tree::ArtifactsTreeState;
-use super::types::{CompareMode, CreateMode, DiffMode, Location, RepoLocation, Tab};
+use super::types::{ArtifactsError, CompareMode, CreateMode, DiffMode, Location, NewToken, Repo, RepoLocation, Tab};
 
 /// How wide the file toolbar lays itself out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,6 +52,81 @@ pub struct CreateForm {
     pub error: Option<String>,
 }
 
+/// The result of an action your app finishes later, for [`ArtifactsState::finish`].
+#[derive(Clone, Debug)]
+pub enum ActionResult {
+    /// The repository you created, imported or forked.
+    Repo(Repo),
+    /// The token you created.
+    Token(NewToken),
+    /// You deleted the repository or revoked the token.
+    Done,
+}
+
+impl From<Repo> for ActionResult {
+    fn from(repo: Repo) -> ActionResult {
+        ActionResult::Repo(repo)
+    }
+}
+
+impl From<NewToken> for ActionResult {
+    fn from(token: NewToken) -> ActionResult {
+        ActionResult::Token(token)
+    }
+}
+
+impl From<()> for ActionResult {
+    fn from((): ()) -> ActionResult {
+        ActionResult::Done
+    }
+}
+
+pub(crate) type Settle = Rc<dyn Fn(StateAccess<'_>, Result<ActionResult, ArtifactsError>, &mut Tx)>;
+
+/// The action whose button is busy, and its result once the app has it.
+#[derive(Clone)]
+pub(crate) struct Waiting {
+    settle: Settle,
+    result: Option<Result<ActionResult, ArtifactsError>>,
+}
+
+impl fmt::Debug for Waiting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Waiting").field("result", &self.result).finish_non_exhaustive()
+    }
+}
+
+/// Settles an action now, or keeps its button busy until the app calls [`ArtifactsState::finish`].
+pub(crate) fn answer<T: Into<ActionResult>>(
+    mut s: StateAccess<'_>,
+    lens: &StateLens,
+    reply: Result<Option<T>, ArtifactsError>,
+    settle: Settle,
+    tx: &mut Tx,
+) {
+    let result = match reply {
+        Ok(Some(value)) => Ok(value.into()),
+        Err(error) => Err(error),
+        Ok(None) => {
+            let state = lens(s);
+            state.create_form.pending = true;
+            state.waiting = Some(Waiting { settle, result: None });
+            return;
+        }
+    };
+    lens(s.reborrow()).create_form.pending = false;
+    settle(s, result, tx);
+}
+
+/// Runs what the block does after an action, once the app has finished it.
+pub(crate) fn settle_finished(mut s: StateAccess<'_>, lens: &StateLens, tx: &mut Tx) {
+    let state = lens(s.reborrow());
+    if let Some(Waiting { settle, result: Some(result) }) = state.waiting.take_if(|waiting| waiting.result.is_some()) {
+        state.create_form.pending = false;
+        settle(s, result, tx);
+    }
+}
+
 /// The place in the block and the open controls.
 #[derive(Clone, Debug)]
 pub struct ArtifactsState {
@@ -70,6 +148,8 @@ pub struct ArtifactsState {
     pub sidebar_open: bool,
     /// The sidebar is open in the narrow desktop layout. It starts closed there.
     pub narrow_sidebar_open: bool,
+    /// The pointer is over the sidebar button, so its divider leans the way it will move.
+    pub(crate) sidebar_hover: bool,
     pub toolbar_mode: ToolbarMode,
     /// The repository menu's open dialog.
     pub repo_dialog: Option<RepoDialog>,
@@ -119,6 +199,7 @@ pub struct ArtifactsState {
     pub create_form: CreateForm,
     /// Bump this to reload the current place from the app's data.
     pub generation: u64,
+    pub(crate) waiting: Option<Waiting>,
 }
 
 impl Default for ArtifactsState {
@@ -134,6 +215,7 @@ impl Default for ArtifactsState {
             expanded: HashSet::new(),
             sidebar_open: true,
             narrow_sidebar_open: false,
+            sidebar_hover: false,
             toolbar_mode: ToolbarMode::Wide,
             repo_dialog: None,
             clone_open: false,
@@ -160,6 +242,7 @@ impl Default for ArtifactsState {
             compare_view: CompareView::Files,
             create_form: CreateForm::default(),
             generation: 0,
+            waiting: None,
         }
     }
 }
@@ -360,6 +443,18 @@ impl ArtifactsState {
     /// Asks for a reload of the current place.
     pub fn refresh(&mut self) {
         self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Finishes an action whose callback returned `Ok(None)`. The busy button settles on the next frame.
+    pub fn finish(&mut self, result: Result<ActionResult, ArtifactsError>) {
+        if let Some(waiting) = &mut self.waiting {
+            waiting.result = Some(result);
+        }
+    }
+
+    /// True once the app has the result of the action that was running.
+    pub(crate) fn finished(&self) -> bool {
+        self.waiting.as_ref().is_some_and(|waiting| waiting.result.is_some())
     }
 
     /// Switches the compare view between files and commits.

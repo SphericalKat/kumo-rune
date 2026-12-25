@@ -5,9 +5,9 @@ use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use rune::{
-    Anim, Autocapitalize, BoolHandler, Color, Current, Cursor, Curve, EditLens, El, EnterKeyHint, HasPopup, Icon,
-    IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit,
-    TextStyle, Tx, TxHandler, col, el, row,
+    Anim, Autocapitalize, BoolHandler, Color, Current, Cursor, Curve, Drag, Easing, EditLens, El, EnterKeyHint,
+    HasPopup, Icon, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, Phase, ScrollSpec,
+    StateAccess, TextEdit, TextStyle, Transition, Tx, TxHandler, Vec2, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
@@ -22,11 +22,11 @@ use super::types::{ArtifactsData, ArtifactsError, ArtifactsOptions, Resource, Tr
 use super::util::{
     base_name, derive_repo_state, find_paths, find_readme, join_path, parent_path, ref_label, resolve_location,
 };
-use crate::base::{EASE, FAST, On, SHADOW_XS, Size, glyph, on, ringed, say, still};
+use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_LG, SHADOW_XS, Size, fade, glyph, on, ringed, say, still};
 use crate::dialog::LayerDialog;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
-use crate::{InputGroup, Theme, Toast, ToastVariant, Ui, icons};
+use crate::{Button, ButtonVariant, InputGroup, Theme, Ui, icons};
 
 const OVERSCAN: usize = 6;
 const INSET: f32 = 6.0;
@@ -1154,8 +1154,11 @@ pub struct ArtifactsTreeState {
     ref_key: String,
     query_key: String,
     sheet: SheetState,
+    /// The folder failure whose toast shows, and the one the user dismissed.
     toast: Option<String>,
-    toast_key: String,
+    toast_dismissed: Option<String>,
+    toast_drag: f32,
+    toast_exit: f32,
 }
 
 impl ArtifactsTreeState {
@@ -1171,6 +1174,12 @@ impl ArtifactsTreeState {
     /// The state of the desktop tree, for reading or resetting.
     pub fn tree(&self) -> &FileTreeState {
         &self.tree
+    }
+
+    /// Closes the folder toast until another folder fails. `side` is -1 or 1 when it was swiped away.
+    fn dismiss_toast(&mut self, side: f32) {
+        self.toast_exit = side;
+        self.toast_dismissed = self.toast.take();
     }
 
     /// The phone file sheet is open.
@@ -1307,17 +1316,12 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
         let sync_needed = self.tree_state.ref_key != git_ref
             || self.tree_state.query_key != query
             || self.tree_state.sheet.place != place;
-        let error_key = self
+        let failure = self
             .data
             .walk
             .folder_error
             .as_ref()
-            .map(|(path, error)| format!("{path}|{:?}|{:?}|{}", error.code, error.status, error.message))
-            .unwrap_or_default();
-        let toast_needed = match &self.data.walk.folder_error {
-            Some(_) => self.tree_state.toast_key != error_key,
-            None => self.tree_state.toast.is_some(),
-        };
+            .map(|(path, error)| format!("{path}|{:?}|{:?}|{}", error.code, error.status, error.message));
 
         let current = self.current.clone().or_else(|| location.file.clone());
 
@@ -1355,59 +1359,28 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                 ),
             );
         }
-        if toast_needed {
-            let ui_lens = Rc::clone(&self.ui.lens);
-            let labels_owned: Labels = labels.clone();
-            let retry = self.retry.clone();
-            let error_key = error_key.clone();
-            let tree_lens = Rc::clone(&self.tree_lens);
-            if let Some((path, error)) = self.data.walk.folder_error.clone() {
-                nav = nav.child(
-                    el().key("artifacts-tree-toast")
-                        .absolute(0.0, 0.0)
-                        .size(1.0, 1.0)
-                        .inert()
-                        .a11y_hidden()
-                        .on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
-                            let title = if path.is_empty() {
-                                labels_owned.list_files_failed.clone()
-                            } else {
-                                labels_owned.open_folder_failed(&path)
-                            };
-                            let id = {
-                                let mut toast = Toast::new(title).variant(ToastVariant::Error).seconds(None);
-                                if let Some(retry) = retry.clone().filter(|_| !error.is_size_limit()) {
-                                    toast = toast.action(labels_owned.try_again.clone(), retry);
-                                }
-                                (ui_lens)(s.reborrow()).toast(toast, tx)
-                            };
-                            let st = (tree_lens)(s);
-                            st.toast = Some(id);
-                            st.toast_key = error_key.clone();
-                        })),
-                );
-            } else {
-                nav = nav.child(
-                    el().key("artifacts-tree-toast-clear")
-                        .absolute(0.0, 0.0)
-                        .size(1.0, 1.0)
-                        .inert()
-                        .a11y_hidden()
-                        .on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
-                            let id = {
-                                let st = (tree_lens)(s.reborrow());
-                                let id = st.toast.take();
-                                if id.is_some() {
-                                    st.toast_key.clear();
-                                }
-                                id
-                            };
-                            if let Some(id) = id {
-                                (ui_lens)(s).dismiss(&id, tx);
-                            }
-                        })),
-                );
-            }
+        let wanted = failure.clone().filter(|failure| self.tree_state.toast_dismissed.as_ref() != Some(failure));
+        if self.tree_state.toast != wanted || (failure.is_none() && self.tree_state.toast_dismissed.is_some()) {
+            let sync = Rc::clone(&self.tree_access);
+            let forget = failure.is_none();
+            nav = nav.child(
+                el().key("artifacts-tree-toast-sync")
+                    .absolute(0.0, 0.0)
+                    .size(1.0, 1.0)
+                    .inert()
+                    .a11y_hidden()
+                    .on_layout_tx(move |s: &mut S, _, tx| {
+                        let st = (sync)(s);
+                        st.toast = wanted.clone();
+                        st.toast_drag = 0.0;
+                        st.toast_exit = 0.0;
+                        if forget {
+                            st.toast_dismissed = None;
+                        }
+                        // The failure arrives with data, not with a press, and still slides in.
+                        tx.animated();
+                    }),
+            );
         }
 
         if let Some(matches) = matches_index {
@@ -1465,7 +1438,87 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                 .map(|(i, width)| ArtifactsSkeletonText::new(*width).delay(i as f64 * 0.08).build(k));
             nav = nav.child(col().w_full().a11y_hidden().gap(8.0).padding(12.0).children(rows));
         }
+        if self.tree_state.toast.is_some()
+            && let Some((path, error)) = &self.data.walk.folder_error
+        {
+            nav = nav.child(self.toast(path, error, k));
+        }
         nav
+    }
+
+    /// A folder that could not be opened: a toast below the rows, inside the tree.
+    fn toast(&self, path: &str, error: &ArtifactsError, k: &Theme) -> El {
+        let labels = self.labels;
+        let title = if path.is_empty() { labels.list_files_failed.clone() } else { labels.open_folder_failed(path) };
+        let retrying = self.data.walk.folder_retrying;
+        let close_access = Rc::clone(&self.tree_access);
+        let mut buttons = row().shrink_by(0.0).items_center().justify_end().gap(6.0).child(
+            Button::new(labels.dismiss.clone())
+                .variant(ButtonVariant::Ghost)
+                .size(Size::Sm)
+                .on_press(move |s: &mut S| close_access(s).dismiss_toast(0.0))
+                .build(k),
+        );
+        if !error.is_size_limit() {
+            let mut retry = Button::new(if retrying { labels.retrying.clone() } else { labels.try_again.clone() })
+                .outline()
+                .size(Size::Sm)
+                .accent(k.danger, k.text_danger)
+                .disabled(retrying || self.retry.is_none())
+                .with(|e| e.min_w(74.0).justify_center());
+            if let Some(handler) = &self.retry {
+                retry = retry.on_press(handler.clone());
+            }
+            buttons = buttons.child(retry.build(k));
+        }
+        let drag = self.tree_state.toast_drag;
+        let drag_access = Rc::clone(&self.tree_access);
+        let slide = Curve::tween(0.23, Easing::cubic(0.22, 1.0, 0.36, 1.0));
+        let fade_curve = Curve::tween(0.17, EASE_OUT);
+        let mut presence = Transition::offset(0.0, 12.0).combined(Transition::opacity());
+        if self.tree_state.toast_exit != 0.0 {
+            presence.removal.offset = Vec2::ZERO;
+            presence.removal.offset_fraction = Vec2::new(self.tree_state.toast_exit * 1.05, 0.0);
+        }
+        let card = col()
+            .key("artifacts-tree-toast")
+            .role("alertdialog")
+            .label(title.clone())
+            .w_full()
+            .gap(10.0)
+            .padding(12.0)
+            .radius(12.0)
+            .fill(k.base)
+            .unselectable()
+            .offset(drag, 0.0)
+            .offset_motion(if drag == 0.0 { slide.into() } else { Anim::INSTANT })
+            .animated_changes()
+            .transition(presence)
+            .transition_motion(slide, slide)
+            .transition_opacity_motion(fade_curve, fade_curve)
+            .on_drag(move |s: &mut S, d: &mut Drag, _: &mut Tx| {
+                let st = drag_access(s);
+                match d.phase {
+                    Phase::Down => st.toast_drag = 0.0,
+                    Phase::Move => st.toast_drag = d.dx,
+                    Phase::Up if d.dx.abs() >= 40.0 => st.dismiss_toast(d.dx.signum()),
+                    _ => st.toast_drag = 0.0,
+                }
+            })
+            .child(el().absolute(0.0, 0.0).w_full().h_full().radius(12.0).fill(fade(k.danger_tint, 0.5)).inert())
+            .child(
+                say(title, weight(BASE.lh(19.0), 520.0).tracking(-0.012 * 14.0), k.text_danger).wrap().wrap_anywhere(),
+            )
+            .child(buttons);
+        el().key("artifacts-tree-toasts")
+            .role("region")
+            .label(labels.file_notifications.clone())
+            .w_full()
+            .shrink_by(0.0)
+            .px(10.0)
+            .pt(8.0)
+            .pb(10.0)
+            .child(ringed(card, 0.3, k.danger, SHADOW_LG))
     }
 }
 

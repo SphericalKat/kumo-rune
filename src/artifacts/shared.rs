@@ -141,11 +141,6 @@ pub fn sheet_body_classes(e: El, viewport_height: f32) -> El {
     e.min_h((viewport_height * 0.85 - 136.0).max(0.0))
 }
 
-/// Gives an element the 200 ms emphasized morph: layout, fill and shadow changes animate.
-pub fn artifacts_morph_classes(e: El) -> El {
-    e.animated_changes().frame_motion(morph_curve()).motion(Spring::new(0.2, 0.0))
-}
-
 /// Keeps a badge still when its row is hovered; Rune badges do not ring on row hover.
 pub fn static_badge_classes(e: El) -> El {
     e
@@ -1347,6 +1342,8 @@ impl<'a> ArtifactsSearchMorph<'a> {
         let key = self.key;
         let trigger_key = search_morph_trigger_key(&key);
         let input_key = search_morph_input_key(&key);
+        let face_key = key.clone();
+        let ring_field = input_key.clone();
         let curve = morph_curve();
         let quick = Curve::tween(0.15, EASE_OUT);
         let input_curve = Curve::tween(0.15, EASE);
@@ -1491,20 +1488,20 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .h(26.0)
             .shrink()
             .radius(6.0)
-            .fill(if open { k.base } else { Color::TRANSPARENT })
-            .hover_fill(if open { k.base } else { k.tint })
-            .animated_changes()
-            .motion(Spring::new(0.2, 0.0));
+            .fill(Color::TRANSPARENT)
+            .hover_fill(k.tint)
+            .hover_motion(curve, curve)
+            .animated_changes();
         container = match self.open_width {
             OpenWidth::Points(points) if open => {
                 container.frame_motion(Anim::INSTANT).w(points).animated_width(points, curve)
             }
-            OpenWidth::Fill if open => container.grow(1.0).shrink().min_w(0.0).frame_motion(curve),
+            // Kumo's `flex-1` has no width to animate to, so it lands at once.
+            OpenWidth::Fill if open => container.grow(1.0).shrink().min_w(0.0).frame_motion(Anim::INSTANT),
             _ => container.w(26.0).frame_motion(Anim::INSTANT).animated_width(26.0, curve),
         };
-        container = ringed(container, 1.0, if open { k.line } else { Color::TRANSPARENT }, &[]);
         container = if open {
-            container.focus_within_ring(1.0, 0.0, k.brand)
+            container.focus_within_ring(1.0, 0.0, k.brand).focus_within_ring_except(ring_field)
         } else {
             container.focus_visible_within_ring(1.0, 0.0, k.brand)
         };
@@ -1524,7 +1521,26 @@ impl<'a> ArtifactsSearchMorph<'a> {
         if !open {
             inside = inside.justify_center();
         }
-        container.child(inside.child(trigger).child(input).child(cancel))
+        // Rune can only spring a fill or a ring, so the open field's faces fade over the closed button.
+        let focused = self.edit.focused;
+        let face = |name: &str, shown: bool, ring: Color| {
+            let face = el()
+                .key(format!("{face_key}-{name}"))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(6.0)
+                .fill(k.base)
+                .animated_changes()
+                .frame_motion(Anim::INSTANT)
+                .opacity(if shown { 1.0 } else { 0.0 })
+                .opacity_motion(curve)
+                .inert()
+                .a11y_hidden();
+            ringed(face, 1.0, ring, &[])
+        };
+        container
+            .child(face("face", open, k.line))
+            .child(face("face-focus", open && focused, k.brand))
+            .child(inside.child(trigger).child(input).child(cancel))
     }
 }
 

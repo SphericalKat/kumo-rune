@@ -18,7 +18,7 @@ use super::labels::Labels;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, copy_text, is_copied, sheet_row_classes,
 };
-use super::state::{ArtifactsState, RepoDialog};
+use super::state::{ActionResult, ArtifactsState, RepoDialog, Settle, answer};
 use super::types::{
     ArtifactsData, ArtifactsError, ArtifactsOptions, CloneInput, FileData, Location, NewToken, Repo, RepoLocation,
     RepoTarget, Tab, TokenScope,
@@ -39,14 +39,14 @@ use crate::{Banner, BannerVariant, Button, ButtonVariant, Field, Input, Theme, U
 pub type StateLens = Lens<ArtifactsState>;
 
 /// Creates a fork from a new name and its source. The app updates its store.
-pub type ForkHandler = Rc<dyn for<'a> Fn(StateAccess<'a>, &str, &RepoTarget) -> Result<Repo, ArtifactsError>>;
+pub type ForkHandler = Rc<dyn for<'a> Fn(StateAccess<'a>, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError>>;
 
 /// Deletes a repository. The app updates its store.
-pub type DeleteHandler = Rc<dyn for<'a> Fn(StateAccess<'a>, &str, &RepoTarget) -> Result<(), ArtifactsError>>;
+pub type DeleteHandler = Rc<dyn for<'a> Fn(StateAccess<'a>, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
 
 /// Mints a clone token for a repository. The app updates its store.
 pub type CreateTokenHandler =
-    Rc<dyn for<'a> Fn(StateAccess<'a>, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError>>;
+    Rc<dyn for<'a> Fn(StateAccess<'a>, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError>>;
 
 /// Wraps a closure that reaches [`ArtifactsState`] in your state.
 pub fn state_lens<S: 'static>(access: impl for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState + 'static) -> StateLens {
@@ -58,19 +58,19 @@ fn pin<T>(f: impl for<'a> Fn(StateAccess<'a>) -> &'a mut T) -> impl for<'a> Fn(S
 }
 
 fn fork_handler<S: 'static>(
-    f: impl Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError> + 'static,
+    f: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError> + 'static,
 ) -> ForkHandler {
     Rc::new(move |s, name, target| f(s.downcast::<S>(), name, target))
 }
 
 fn delete_handler<S: 'static>(
-    f: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static,
+    f: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError> + 'static,
 ) -> DeleteHandler {
     Rc::new(move |s, name, target| f(s.downcast::<S>(), name, target))
 }
 
 fn create_token_handler<S: 'static>(
-    f: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError> + 'static,
+    f: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError> + 'static,
 ) -> CreateTokenHandler {
     Rc::new(move |s, scope, target| f(s.downcast::<S>(), scope, target))
 }
@@ -257,7 +257,7 @@ impl<'a> ArtifactsForkButton<'a> {
     /// Creates the fork. On success the block opens it; on error it shows the reason.
     pub fn on_fork<S: 'static>(
         mut self,
-        f: impl Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError> + 'static,
+        f: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError> + 'static,
     ) -> Self {
         self.fork = Some(fork_handler(f));
         self
@@ -391,7 +391,7 @@ impl<'a> ArtifactsDeleteButton<'a> {
     /// Deletes the repository. On success the block goes back to the list.
     pub fn on_delete<S: 'static>(
         mut self,
-        f: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static,
+        f: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError> + 'static,
     ) -> Self {
         self.delete = Some(delete_handler(f));
         self
@@ -518,7 +518,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
     /// Creates a fork from the dialog.
     pub fn on_fork<S: 'static>(
         mut self,
-        f: impl Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError> + 'static,
+        f: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError> + 'static,
     ) -> Self {
         self.fork = Some(fork_handler(f));
         self
@@ -527,7 +527,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
     /// Deletes the repository from the dialog.
     pub fn on_delete<S: 'static>(
         mut self,
-        f: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static,
+        f: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError> + 'static,
     ) -> Self {
         self.delete = Some(delete_handler(f));
         self
@@ -536,7 +536,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
     /// Mints the clone token from the sheet.
     pub fn on_create_token<S: 'static>(
         mut self,
-        f: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError> + 'static,
+        f: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError> + 'static,
     ) -> Self {
         self.create_token = Some(create_token_handler(f));
         self
@@ -834,7 +834,7 @@ impl<'a> ArtifactsCloneButton<'a> {
     /// Mints a token when someone copies the clone command.
     pub fn on_create_token<S: 'static>(
         mut self,
-        f: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError> + 'static,
+        f: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError> + 'static,
     ) -> Self {
         self.create_token = Some(create_token_handler(f));
         self
@@ -1056,7 +1056,28 @@ fn fork_dialog(
         let target = target.clone();
         let new_namespace = new_namespace.clone();
         let handler = fork.clone();
-        TxHandler::from_erased(move |mut s, _tx| {
+        let settle: Settle = {
+            let lens = Rc::clone(&lens);
+            Rc::new(move |mut s, result, _tx| match result {
+                Ok(ActionResult::Repo(repo)) => {
+                    let state = lens(s.reborrow());
+                    state.create_form.name = TextEdit::new(suggestion.clone());
+                    state.create_form.error = None;
+                    state.create_form.description = TextEdit::default();
+                    state.navigate(Some(Location::Repo(RepoLocation {
+                        namespace: new_namespace.clone(),
+                        repo: repo.name,
+                        ..RepoLocation::default()
+                    })));
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    lens(s).create_form.error =
+                        Some(error.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
+                }
+            })
+        };
+        TxHandler::from_erased(move |mut s, tx| {
             let (current, pending) = {
                 let st = lens(s.reborrow());
                 (st.create_form.name.text.trim().to_owned(), st.create_form.pending)
@@ -1067,26 +1088,9 @@ fn fork_dialog(
             let Some(handler) = handler.as_ref() else {
                 return;
             };
-            match handler(s.reborrow(), &current, &target) {
-                Ok(repo) => {
-                    let state = lens(s.reborrow());
-                    state.create_form.name = TextEdit::new(suggestion.clone());
-                    state.create_form.error = None;
-                    state.create_form.pending = false;
-                    state.create_form.description = TextEdit::default();
-                    state.navigate(Some(Location::Repo(RepoLocation {
-                        namespace: new_namespace.clone(),
-                        repo: repo.name,
-                        ..RepoLocation::default()
-                    })));
-                }
-                Err(error) => {
-                    let state = lens(s.reborrow());
-                    state.create_form.error =
-                        Some(error.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
-                    state.create_form.pending = false;
-                }
-            }
+            lens(s.reborrow()).create_form.error = None;
+            let reply = handler(s.reborrow(), &current, &target);
+            answer(s, &lens, reply, Rc::clone(&settle), tx);
         })
     };
     let edit_for_input = edit.clone();
@@ -1186,7 +1190,24 @@ fn delete_dialog(
         let target = target.clone();
         let handler = delete.clone();
         let copy_key = copy_key.clone();
-        TxHandler::from_erased(move |mut s, _tx| {
+        let settle: Settle = {
+            let lens = Rc::clone(&lens);
+            Rc::new(move |mut s, result, _tx| match result {
+                Ok(_) => {
+                    let state = lens(s.reborrow());
+                    state.create_form.name = TextEdit::default();
+                    state.create_form.error = None;
+                    state.create_form.description = TextEdit::default();
+                    state.navigate(None);
+                    clear_copied(ui_lens(s), &copy_key);
+                }
+                Err(error) => {
+                    lens(s).create_form.error =
+                        Some(error.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
+                }
+            })
+        };
+        TxHandler::from_erased(move |mut s, tx| {
             let (typed, pending) = {
                 let st = lens(s.reborrow());
                 (st.create_form.name.text.clone(), st.create_form.pending)
@@ -1197,25 +1218,9 @@ fn delete_dialog(
             let Some(handler) = handler.as_ref() else {
                 return;
             };
-            match handler(s.reborrow(), &name, &target) {
-                Ok(()) => {
-                    {
-                        let state = lens(s.reborrow());
-                        state.create_form.name = TextEdit::default();
-                        state.create_form.error = None;
-                        state.create_form.pending = false;
-                        state.create_form.description = TextEdit::default();
-                        state.navigate(None);
-                    }
-                    clear_copied(ui_lens(s.reborrow()), &copy_key);
-                }
-                Err(error) => {
-                    let state = lens(s.reborrow());
-                    state.create_form.error =
-                        Some(error.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
-                    state.create_form.pending = false;
-                }
-            }
+            lens(s.reborrow()).create_form.error = None;
+            let reply = handler(s.reborrow(), &name, &target);
+            answer(s, &lens, reply, Rc::clone(&settle), tx);
         })
     };
     let mut copy_row = still(row())
@@ -1376,6 +1381,49 @@ fn clone_body(
         let remote = remote.clone();
         let target = target.clone();
         let handler = create_token.cloned();
+        let settle_target = target.clone();
+        let settle: Settle = {
+            let lens = Rc::clone(&lens);
+            Rc::new(move |mut s, result, tx| {
+                let target = &settle_target;
+                let created = match result {
+                    Ok(ActionResult::Token(token)) => token,
+                    Ok(_) => return,
+                    Err(error) => {
+                        lens(s.reborrow()).create_form.error =
+                            Some(error.quota_message().unwrap_or_else(|| labels.token_failed.clone()));
+                        clear_clone_copied(ui_lens(s));
+                        return;
+                    }
+                };
+                let now = now_millis();
+                let expires = created.expires_at.millis();
+                if created.scope != scope || expires.is_none_or(|ms| ms <= now) {
+                    lens(s.reborrow()).create_form.error = Some(labels.token_failed.clone());
+                    clear_clone_copied(ui_lens(s.reborrow()));
+                    return;
+                }
+                let input = CloneInput {
+                    repo: repo.clone(),
+                    remote: remote.clone(),
+                    namespace: (!target.namespace.is_empty()).then(|| target.namespace.clone()),
+                    token: Some(created.clone()),
+                };
+                let Some(commands) = default_clone_commands(&input) else {
+                    lens(s.reborrow()).create_form.error = Some(labels.token_failed.clone());
+                    clear_clone_copied(ui_lens(s.reborrow()));
+                    return;
+                };
+                tx.copy(&commands.git);
+                let time = super::tokens::short_time(expires.unwrap_or(now));
+                let due = tx.clock() + CLONE_COPIED_RESET_SECS;
+                {
+                    let ui = ui_lens(s.reborrow());
+                    ui.copied = Some((format!("{CLONE_COPIED_PREFIX}{time}"), due));
+                }
+                tx.wake_at(due);
+            })
+        };
         TxHandler::from_erased(move |mut s, tx| {
             if lens(s.reborrow()).create_form.pending {
                 return;
@@ -1384,41 +1432,8 @@ fn clone_body(
                 return;
             };
             lens(s.reborrow()).create_form.error = None;
-            let created = match handler(s.reborrow(), scope, &target) {
-                Ok(token) => token,
-                Err(error) => {
-                    lens(s.reborrow()).create_form.error =
-                        Some(error.quota_message().unwrap_or_else(|| labels.token_failed.clone()));
-                    clear_clone_copied(ui_lens(s.reborrow()));
-                    return;
-                }
-            };
-            let now = now_millis();
-            let expires = created.expires_at.millis();
-            if created.scope != scope || expires.is_none_or(|ms| ms <= now) {
-                lens(s.reborrow()).create_form.error = Some(labels.token_failed.clone());
-                clear_clone_copied(ui_lens(s.reborrow()));
-                return;
-            }
-            let input = CloneInput {
-                repo: repo.clone(),
-                remote: remote.clone(),
-                namespace: (!target.namespace.is_empty()).then(|| target.namespace.clone()),
-                token: Some(created.clone()),
-            };
-            let Some(commands) = default_clone_commands(&input) else {
-                lens(s.reborrow()).create_form.error = Some(labels.token_failed.clone());
-                clear_clone_copied(ui_lens(s.reborrow()));
-                return;
-            };
-            tx.copy(&commands.git);
-            let time = super::tokens::short_time(expires.unwrap_or(now));
-            let due = tx.clock() + CLONE_COPIED_RESET_SECS;
-            {
-                let ui = ui_lens(s.reborrow());
-                ui.copied = Some((format!("{CLONE_COPIED_PREFIX}{time}"), due));
-            }
-            tx.wake_at(due);
+            let reply = handler(s.reborrow(), scope, &target);
+            answer(s, &lens, reply, Rc::clone(&settle), tx);
         })
     };
     let label = if token_error.is_some() { labels.try_again.clone() } else { labels.copy_clone_command.clone() };

@@ -3,12 +3,13 @@
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use rune::{El, IntoPressHandler, Tx, TxHandler, col};
+use rune::{El, IntoPressHandler, LayoutHandler, Tx, TxHandler, col, el};
 
+use super::actions::state_lens;
 use super::labels::Labels;
 use super::repo_list::ArtifactsRepoList;
 use super::shared::ARTIFACTS_ROOT_KEY;
-use super::state::ArtifactsState;
+use super::state::{ArtifactsState, settle_finished};
 use super::types::{
     ArtifactsData, ArtifactsError, ArtifactsOptions, CreateRepoInput, FileData, Location, NewToken, Repo, RepoTarget,
     Tab, TokenScope,
@@ -22,19 +23,20 @@ static DEFAULT_LABELS: LazyLock<Labels> = LazyLock::new(Labels::default);
 pub(crate) type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
 
 /// A create or import action.
-pub(crate) type CreateRepoFn<S> = Rc<dyn Fn(&mut S, &CreateRepoInput) -> Result<Repo, ArtifactsError>>;
+pub(crate) type CreateRepoFn<S> = Rc<dyn Fn(&mut S, &CreateRepoInput) -> Result<Option<Repo>, ArtifactsError>>;
 
 /// A fork action.
-pub(crate) type ForkRepoFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError>>;
+pub(crate) type ForkRepoFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError>>;
 
 /// A delete action.
-pub(crate) type DeleteRepoFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError>>;
+pub(crate) type DeleteRepoFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
 
 /// A token mint action.
-pub(crate) type CreateTokenFn<S> = Rc<dyn Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError>>;
+pub(crate) type CreateTokenFn<S> =
+    Rc<dyn Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError>>;
 
 /// A token revoke action.
-pub(crate) type RevokeTokenFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError>>;
+pub(crate) type RevokeTokenFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
 
 /// Saves or opens a file.
 pub(crate) type FileActionFn<S> = Rc<dyn Fn(&mut S, &FileData, &mut Tx)>;
@@ -180,9 +182,12 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     }
 
     /// Creates a repository and returns the new one.
+    ///
+    /// To answer later, return `Ok(None)`. The button stays busy until you call [`ArtifactsState::finish`].
+    /// The other actions work the same way.
     pub fn on_create_repo(
         mut self,
-        action: impl Fn(&mut S, &CreateRepoInput) -> Result<Repo, ArtifactsError> + 'static,
+        action: impl Fn(&mut S, &CreateRepoInput) -> Result<Option<Repo>, ArtifactsError> + 'static,
     ) -> Self {
         self.create_repo = Some(Rc::new(action));
         self
@@ -191,7 +196,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     /// Imports a repository and returns the new one.
     pub fn on_import_repo(
         mut self,
-        action: impl Fn(&mut S, &CreateRepoInput) -> Result<Repo, ArtifactsError> + 'static,
+        action: impl Fn(&mut S, &CreateRepoInput) -> Result<Option<Repo>, ArtifactsError> + 'static,
     ) -> Self {
         self.import_repo = Some(Rc::new(action));
         self
@@ -200,7 +205,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     /// Forks `repo` into `name`.
     pub fn on_fork_repo(
         mut self,
-        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError> + 'static,
+        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError> + 'static,
     ) -> Self {
         self.fork_repo = Some(Rc::new(action));
         self
@@ -209,7 +214,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     /// Deletes `repo`.
     pub fn on_delete_repo(
         mut self,
-        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static,
+        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError> + 'static,
     ) -> Self {
         self.delete_repo = Some(Rc::new(action));
         self
@@ -218,7 +223,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     /// Mints a clone token.
     pub fn on_create_token(
         mut self,
-        action: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError> + 'static,
+        action: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError> + 'static,
     ) -> Self {
         self.create_token = Some(Rc::new(action));
         self
@@ -227,7 +232,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     /// Revokes a token.
     pub fn on_revoke_token(
         mut self,
-        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static,
+        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError> + 'static,
     ) -> Self {
         self.revoke_token = Some(Rc::new(action));
         self
@@ -261,6 +266,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.labels.unwrap_or(&DEFAULT_LABELS);
         let arrived = self.state.arrival;
+        let finish_access = Rc::clone(&self.access);
         let has_file_sidebar = has_file_sidebar(self.state, self.data);
         let mut root = col().key(ARTIFACTS_ROOT_KEY).w_full().min_w(0.0);
         if self.repository.is_none() && has_file_sidebar {
@@ -302,6 +308,18 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                 .load_more(self.load_more)
                 .build(k, layer),
         };
+        if self.state.finished() {
+            let access = finish_access;
+            let lens = state_lens(move |s: &mut S| access(s));
+            root = root.child(
+                el().key("artifacts-finish").absolute(0.0, 0.0).size(1.0, 1.0).inert().a11y_hidden().on_layout_handler(
+                    LayoutHandler::from_erased(move |s, _, tx| {
+                        settle_finished(s, &lens, tx);
+                        tx.animated();
+                    }),
+                ),
+            );
+        }
         root.child(content)
     }
 }

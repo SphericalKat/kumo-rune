@@ -98,6 +98,7 @@ pages! {
 pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     toast::poll(s, clock, tx)
         | (s.page.as_deref() == Some("select") && select::poll(s, clock, tx))
+        | (s.page.as_deref() == Some("artifacts") && artifacts::poll(s, clock, tx))
         | s.pages.command_palette.poll(clock)
         | s.pages.maps.poll(clock, tx)
 }
