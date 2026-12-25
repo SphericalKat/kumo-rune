@@ -140,7 +140,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         });
     if !empty {
         if loading {
-            group = group.end(Loader::new().points(18.0).color(k.text_subtle).build(k));
+            group = group.end(Loader::new().size_points(18.0).color(k.text_subtle).build(k));
         } else {
             group = group.end_icon(&icons::CHECK_CIRCLE_DUOTONE, k.text_success);
         }
@@ -247,7 +247,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // 6 Loading
     let group = InputGroup::new(&page.loading)
         .label("kumo")
-        .end(Loader::new().points(18.0).color(k.text_subtle).build(k))
+        .end(Loader::new().size_points(18.0).color(k.text_subtle).build(k))
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).loading)
         .build(k);

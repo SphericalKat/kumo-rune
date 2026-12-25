@@ -26,12 +26,6 @@ impl Loader {
         Loader { size: 24.0, color: None, label: None }
     }
 
-    /// An exact size in points.
-    pub fn points(mut self, points: f32) -> Self {
-        self.size = points;
-        self
-    }
-
     /// 16 points for `Sm` and smaller, 24 for `Base`, 32 for `Lg`.
     pub fn size(mut self, size: Size) -> Self {
         self.size = match size {
@@ -90,13 +84,10 @@ pub struct SkeletonLine {
     max_duration: f64,
     min_delay: f64,
     max_delay: f64,
-    width: Option<f32>,
     width_points: Option<f32>,
     height: f32,
     variant: SkeletonVariant,
     block_height: Option<f32>,
-    exact_duration: Option<f64>,
-    exact_delay: Option<f64>,
 }
 
 impl Default for SkeletonLine {
@@ -109,13 +100,10 @@ impl Default for SkeletonLine {
             max_duration: 1.7,
             min_delay: 0.0,
             max_delay: 0.5,
-            width: None,
             width_points: None,
             height: 8.0,
             variant: SkeletonVariant::Default,
             block_height: None,
-            exact_duration: None,
-            exact_delay: None,
         }
     }
 }
@@ -178,12 +166,6 @@ impl SkeletonLine {
         self
     }
 
-    /// A fixed width as a fraction of the parent's width.
-    pub fn width(mut self, fraction: f32) -> Self {
-        self.width = Some(fraction);
-        self
-    }
-
     /// A fixed width in points.
     pub fn width_points(mut self, points: f32) -> Self {
         self.width_points = Some(points);
@@ -193,13 +175,6 @@ impl SkeletonLine {
     /// The line's height in points. The default is 8.
     pub fn height(mut self, points: f32) -> Self {
         self.height = points;
-        self
-    }
-
-    /// The seconds one sweep takes and the seconds before the first.
-    pub fn timing(mut self, period: f64, delay: f64) -> Self {
-        self.exact_duration = Some(period);
-        self.exact_delay = Some(delay);
         self
     }
 
@@ -217,14 +192,13 @@ impl SkeletonLine {
     pub fn build(self, k: &Theme) -> El {
         let width_percent =
             self.min_width + (sample(self.seed, 1) * f64::from(self.max_width - self.min_width + 1.0)).floor() as f32;
-        let duration = self.exact_duration.unwrap_or_else(|| cents(self.min_duration, self.max_duration, self.seed, 2));
-        let delay = self.exact_delay.unwrap_or_else(|| cents(self.min_delay, self.max_delay, self.seed, 3));
+        let duration = cents(self.min_duration, self.max_duration, self.seed, 2);
+        let delay = cents(self.min_delay, self.max_delay, self.seed, 3);
         let sweep = LoopSpec::slide(duration, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::EASE_IN_OUT);
         let sweep = LoopSpec { delay, ..sweep };
-        let with_width = |e: El| match (self.width_points, self.width) {
-            (Some(points), _) => e.w(points),
-            (None, Some(fraction)) => e.w_frac(fraction),
-            (None, None) => e.w_frac(width_percent / 100.0),
+        let with_width = |e: El| match self.width_points {
+            Some(points) => e.w(points),
+            None => e.w_frac(width_percent / 100.0),
         };
         let line = match self.variant {
             SkeletonVariant::Default => {
