@@ -99,25 +99,12 @@ impl<'a> SidebarContent<'a> {
         let content_row = row()
             .w_full()
             .items_start()
-            .child(
-                el()
-                    .key(ctx.keyed("pad-left"))
-                    .shrink_by(0.0)
-                    .animated_width(extra, pad_anim),
-            )
+            .child(el().key(ctx.keyed("pad-left")).shrink_by(0.0).animated_width(extra, pad_anim))
             .child(inner)
-            .child(
-                el()
-                    .key(ctx.keyed("pad-right"))
-                    .shrink_by(0.0)
-                    .animated_width(extra, pad_anim),
-            );
+            .child(el().key(ctx.keyed("pad-right")).shrink_by(0.0).animated_width(extra, pad_anim));
 
-        let (access, top_live, bottom_live) = (
-            ctx.access.clone(),
-            ctx.state.fade_top.clone(),
-            ctx.state.fade_bottom.clone(),
-        );
+        let (access, top_live, bottom_live) =
+            (ctx.access.clone(), ctx.state.fade_top.clone(), ctx.state.fade_bottom.clone());
         let viewport = col()
             .key(ctx.viewport_key())
             .w_full()
@@ -169,8 +156,7 @@ impl<'a> SidebarContent<'a> {
             .inert()
             .a11y_hidden();
 
-        el()
-            .key(ctx.keyed("content"))
+        el().key(ctx.keyed("content"))
             .min_w(0.0)
             .min_h(0.0)
             .grow(1.0)
@@ -217,9 +203,10 @@ impl<'a> SidebarFooter<'a> {
             border[1] = 1.0;
         }
         let width = if collapsed { super::SIDEBAR_ICON_WIDTH } else { ctx.expanded_width() };
+        let width_anim = ctx.side_curve();
         let mut outer = row()
             .key(ctx.keyed("footer"))
-            .animated_width(width, ctx.side_anim())
+            .animated_width(width, width_anim)
             .h(48.0)
             .shrink_by(0.0)
             .items_center()
@@ -239,13 +226,12 @@ impl<'a> SidebarFooter<'a> {
             outer = outer.px(padding).child(inner);
         } else {
             let extra = if collapsed { 0.0 } else { 5.0 };
-            let curve = ctx.side_anim();
-            outer = outer.px(11.0).child(
-                el().key(ctx.keyed("footer-pad-left")).shrink_by(0.0).animated_width(extra, curve),
-            );
-            outer = outer.child(inner);
+            let curve = ctx.side_curve();
             outer = outer
-                .child(el().key(ctx.keyed("footer-pad-right")).shrink_by(0.0).animated_width(extra, curve));
+                .px(11.0)
+                .child(el().key(ctx.keyed("footer-pad-left")).shrink_by(0.0).animated_width(extra, curve));
+            outer = outer.child(inner);
+            outer = outer.child(el().key(ctx.keyed("footer-pad-right")).shrink_by(0.0).animated_width(extra, curve));
         }
         outer
     }
@@ -287,11 +273,7 @@ impl<'a> SidebarLoading<'a> {
             }
             for width in widths {
                 let mut item = row().w_full().min_h(34.0).items_center().gap(12.0);
-                item = if collapsed {
-                    item.justify_center().px(0.0)
-                } else {
-                    item.px(12.0)
-                };
+                item = if collapsed { item.justify_center().px(0.0) } else { item.px(12.0) };
                 item = item.child(shimmer_line(18.0, 18.0, 6.0, k).shrink_by(0.0));
                 if !collapsed {
                     item = item.child(shimmer_line(width, 10.0, 5.0, k));
@@ -384,12 +366,7 @@ impl<'a> SidebarRail<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
-        let line = el()
-            .absolute(8.0, 0.0)
-            .w(2.0)
-            .h_full()
-            .fill(Color::TRANSPARENT)
-            .group_fill(k.brand.alpha(0.2));
+        let line = el().absolute(8.0, 0.0).w(2.0).h_full().fill(Color::TRANSPARENT).group_fill(k.brand.alpha(0.2));
         let mut e = el()
             .key(ctx.keyed("rail"))
             .role("button")
@@ -426,10 +403,7 @@ impl<'a> SidebarResizeHandle<'a> {
         if !ctx.config.resizable {
             return el().key(ctx.keyed("resize")).hidden(true);
         }
-        let mut_line = el()
-            .w(2.0)
-            .fill(Color::TRANSPARENT)
-            .group_fill(k.hairline);
+        let mut_line = el().w(2.0).fill(Color::TRANSPARENT).group_fill(k.hairline);
         let line = match ctx.side() {
             SidebarSide::Left => mut_line.pin(None, Some(0.0), Some(0.0), Some(0.0)),
             SidebarSide::Right => mut_line.pin(Some(0.0), Some(0.0), None, Some(0.0)),
@@ -457,8 +431,7 @@ impl<'a> SidebarResizeHandle<'a> {
 }
 
 fn drag_handler(ctx: &SidebarContext) -> DragHandler {
-    let (access, open_cb, width_cb) =
-        (ctx.access.clone(), ctx.on_open_change.clone(), ctx.on_width_change.clone());
+    let (access, open_cb, width_cb) = (ctx.access.clone(), ctx.on_open_change.clone(), ctx.on_width_change.clone());
     let side = ctx.config.side;
     let collapsible = ctx.config.collapsible;
     let (min_w, max_w) = (ctx.config.min_width, ctx.config.max_width);
@@ -514,6 +487,9 @@ fn drag_handler(ctx: &SidebarContext) -> DragHandler {
                     new_width = Some(clamped);
                 }
             }
+            if opened.is_some() || new_width.is_some() {
+                tx.animated();
+            }
             if let Some(open) = opened {
                 if let Some(cb) = &open_cb {
                     cb(open).call(s.reborrow(), tx);
@@ -532,8 +508,7 @@ fn drag_handler(ctx: &SidebarContext) -> DragHandler {
 }
 
 fn key_handler(ctx: &SidebarContext) -> KeyHandler {
-    let (access, open_cb, width_cb) =
-        (ctx.access.clone(), ctx.on_open_change.clone(), ctx.on_width_change.clone());
+    let (access, open_cb, width_cb) = (ctx.access.clone(), ctx.on_open_change.clone(), ctx.on_width_change.clone());
     let side = ctx.config.side;
     let (min_w, max_w) = (ctx.config.min_width, ctx.config.max_width);
     KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx: &mut Tx| {
@@ -611,11 +586,6 @@ impl<'a> SidebarSeparator<'a> {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        col()
-            .key(self.ctx.keyed("separator"))
-            .w_full()
-            .my(12.0)
-            .px(8.0)
-            .child(el().w_full().h(1.0).fill(k.line))
+        col().key(self.ctx.keyed("separator")).w_full().my(12.0).px(8.0).child(el().w_full().h(1.0).fill(k.line))
     }
 }
