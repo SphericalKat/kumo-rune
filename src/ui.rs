@@ -2,7 +2,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{Anim, BoolHandler, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx, el};
+use rune::{
+    Anim, BoolHandler, CopyError, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx, el,
+};
 use rune_headless::Lens;
 
 use crate::artifacts::ArtifactsMemory;
@@ -710,6 +712,21 @@ impl Ui {
     /// Returns whether it used the key. While no toast shows, F6 stays free for the app.
     pub fn key_capture(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         toast::key_capture(self, ev, tx)
+    }
+
+    /// Copies `text`, then calls `done` on a later frame with whether the clipboard took it.
+    ///
+    /// `done` does not run when a newer copy replaced this one: the newer one reports its own result.
+    pub(crate) fn copy_then(
+        text: impl Into<String>,
+        tx: &mut Tx,
+        done: impl FnOnce(StateAccess<'_>, &mut Tx, bool) + 'static,
+    ) {
+        tx.copy_then_erased(text, move |s, result, tx| match result {
+            Ok(()) => done(s, tx, true),
+            Err(CopyError::Superseded) => {}
+            Err(CopyError::Failed(_)) => done(s, tx, false),
+        });
     }
 
     /// Copies `text` and shows the copied state for `seconds`.
