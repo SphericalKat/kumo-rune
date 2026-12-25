@@ -5,7 +5,8 @@ use std::rc::Rc;
 use rune::text::advance;
 use rune::{
     Anim, AnimExt, Current, Cursor, Curve, Easing, EditLens, El, Icon, IconSource, Key, KeyEvent, KeyHandler,
-    LayoutHandler, ScrollSpec, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
+    LayoutHandler, OverscrollBehavior, ScrollGlide, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle,
+    Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -26,7 +27,7 @@ use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
     closes_popup, popup_below, sheet_body_classes, sheet_row_classes,
 };
-use super::state::{ArtifactsState, ToolbarMode};
+use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
 use super::types::{
     ArtifactsData, ArtifactsError, ArtifactsOptions, Location, NewToken, Repo, RepoLocation, RepoTarget, Tab,
@@ -36,9 +37,12 @@ use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_
 use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
+use crate::nav::{scroll_spring, tab_scroll_target};
 use crate::type_::{BASE, MD, SM, XS, weight};
 use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Theme, Ui, icons};
 
+/// Where the tabs fade out when more of them lie beyond the edge.
+const TAB_FADE: f32 = 48.0;
 const SWITCHER_LIMIT: usize = 50;
 const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
@@ -756,12 +760,20 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .selected(selected)
             .activation(headless::TabActivation::Manual)
             .tabs(tabs_el)
-            .tablist(row().w_full().h(37.0).px(12.0).pt(8.0).gap(16.0).items_start());
-        tabs = tabs.on_select_handler(Rc::new(move |mut s, index: usize, _, _tx: &mut Tx| {
+            .tablist(row().w_fit().h(37.0).px(12.0).pt(8.0).gap(16.0).items_start());
+        let view_key = format!("{}-strip", self.key);
+        let list_key = view_key.clone();
+        tabs = tabs.on_select_handler(Rc::new(move |mut s, index: usize, _, tx: &mut Tx| {
             let Some(tab) = order.get(index).copied() else {
                 return;
             };
             let state = lens(s.reborrow());
+            let strip = state.tab_strip;
+            if let Some(target) = tab_scroll_target(strip.viewport, &widths, strip.offset, index, 12.0, 16.0) {
+                let target = target.clamp(0.0, strip.max);
+                let glide = ScrollGlide::new().spring(scroll_spring(target - strip.offset));
+                tx.scroll_to_glide(list_key.clone(), target, 0.0, glide);
+            }
             let current = location.clone();
             if tab == current.tab {
                 return;
@@ -797,6 +809,31 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .fill(k.brand)
             .inert()
             .a11y_hidden();
+        let strip = self.state.tab_strip;
+        let overflow = strip.max > 1.0;
+        let scroll_lens = lens_of(&self.access);
+        let mut view = row()
+            .key(view_key)
+            .w_full()
+            .h(37.0)
+            .scroll_x()
+            .scroll_margin(TAB_FADE)
+            .scroll_mouse_drag(true)
+            .overscroll_behavior_x(OverscrollBehavior::Contain)
+            .cursor(if overflow { Cursor::Grab } else { Cursor::Default })
+            .on_scroll_offset_handler(move |mut s: StateAccess, pos: ScrollPos, tx: &mut Tx| {
+                let state = scroll_lens(s.reborrow());
+                let next = TabStrip { offset: pos.offset[0], max: pos.max[0], viewport: pos.viewport[0] };
+                if state.tab_strip == next {
+                    tx.live_only();
+                } else {
+                    state.tab_strip = next;
+                }
+            });
+        if overflow {
+            let end = (strip.max - strip.offset).clamp(0.0, TAB_FADE);
+            view = view.clip_fade_x_linear(strip.offset.clamp(0.0, TAB_FADE), end);
+        }
         col()
             .w_full()
             .min_w(0.0)
@@ -804,7 +841,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .h(38.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
             .border_layout()
-            .child(el().w_full().h_full().child(tablist).child(mark))
+            .child(view.child(el().w_fit().h(37.0).child(tablist).child(mark)))
     }
 }
 

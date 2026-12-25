@@ -200,6 +200,15 @@ pub struct ArtifactsState {
     /// Bump this to reload the current place from the app's data.
     pub generation: u64,
     pub(crate) waiting: Option<Waiting>,
+    pub(crate) tab_strip: TabStrip,
+}
+
+/// How far the repository's tabs are scrolled, and how far they can go.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct TabStrip {
+    pub offset: f32,
+    pub max: f32,
+    pub viewport: f32,
 }
 
 impl Default for ArtifactsState {
@@ -243,6 +252,7 @@ impl Default for ArtifactsState {
             create_form: CreateForm::default(),
             generation: 0,
             waiting: None,
+            tab_strip: TabStrip::default(),
         }
     }
 }
