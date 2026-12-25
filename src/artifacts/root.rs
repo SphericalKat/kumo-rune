@@ -1,1 +1,258 @@
 //! The root Artifacts block and its layout.
+
+use std::rc::Rc;
+use std::sync::LazyLock;
+
+use rune::{El, IntoPressHandler, TxHandler, col};
+
+use super::labels::Labels;
+use super::repo_list::ArtifactsRepoList;
+use super::shared::ARTIFACTS_ROOT_KEY;
+use super::state::ArtifactsState;
+use super::types::{
+    ArtifactsData, ArtifactsError, ArtifactsOptions, CreateRepoInput, Location, NewToken, Repo, RepoTarget, Tab,
+    TokenScope,
+};
+use super::util::{derive_repo_state, find_readme, resolve_location};
+use crate::{Theme, Ui};
+
+static DEFAULT_LABELS: LazyLock<Labels> = LazyLock::new(Labels::default);
+
+/// Reaches the block's state in the app's state.
+pub(crate) type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
+
+/// A create or import action.
+pub(crate) type CreateRepoFn<S> = Rc<dyn Fn(&mut S, &CreateRepoInput) -> Result<Repo, ArtifactsError>>;
+
+/// A fork action.
+pub(crate) type ForkRepoFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError>>;
+
+/// A delete action.
+pub(crate) type DeleteRepoFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError>>;
+
+/// A token mint action.
+pub(crate) type CreateTokenFn<S> = Rc<dyn Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError>>;
+
+/// A token revoke action.
+pub(crate) type RevokeTokenFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError>>;
+
+/// Everything the repository browser reads and writes.
+pub(crate) struct RepoView<'a, S: 'static> {
+    pub ui: &'a Ui,
+    pub state: &'a ArtifactsState,
+    pub data: &'a ArtifactsData,
+    pub options: &'a ArtifactsOptions,
+    pub labels: &'a Labels,
+    pub access: Access<S>,
+    pub key: String,
+    pub width: f32,
+    pub arrived: bool,
+    pub create_repo: Option<CreateRepoFn<S>>,
+    pub fork_repo: Option<ForkRepoFn<S>>,
+    pub delete_repo: Option<DeleteRepoFn<S>>,
+    pub create_token: Option<CreateTokenFn<S>>,
+    pub revoke_token: Option<RevokeTokenFn<S>>,
+    pub load_more: Option<TxHandler>,
+}
+
+/// The Artifacts block: a repository list, or one repository when the state has a repo location.
+///
+/// ```
+/// # use kumo_rune::{ArtifactsData, ArtifactsOptions, ArtifactsState, Theme, Ui};
+/// # use kumo_rune::artifacts::Artifacts;
+/// # struct App { artifacts: ArtifactsState, ui: Ui }
+/// # fn demo(s: &App, k: &Theme, layer: &mut Vec<rune::El>) -> rune::El {
+/// let data = ArtifactsData::default();
+/// let options = ArtifactsOptions::default();
+/// Artifacts::new(&s.ui, &s.artifacts, &data, &options, |s: &mut App| &mut s.artifacts)
+///     .build(k, layer)
+/// # }
+/// ```
+pub struct Artifacts<'a, S: 'static> {
+    ui: &'a Ui,
+    state: &'a ArtifactsState,
+    data: &'a ArtifactsData,
+    options: &'a ArtifactsOptions,
+    labels: Option<&'a Labels>,
+    access: Access<S>,
+    key: String,
+    width: f32,
+    repository: Option<El>,
+    create_repo: Option<CreateRepoFn<S>>,
+    import_repo: Option<CreateRepoFn<S>>,
+    fork_repo: Option<ForkRepoFn<S>>,
+    delete_repo: Option<DeleteRepoFn<S>>,
+    create_token: Option<CreateTokenFn<S>>,
+    revoke_token: Option<RevokeTokenFn<S>>,
+    load_more: Option<TxHandler>,
+}
+
+impl<'a, S: 'static> Artifacts<'a, S> {
+    /// `access` reaches the block's state in the app's state.
+    pub fn new(
+        ui: &'a Ui,
+        state: &'a ArtifactsState,
+        data: &'a ArtifactsData,
+        options: &'a ArtifactsOptions,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
+    ) -> Artifacts<'a, S> {
+        Artifacts {
+            ui,
+            state,
+            data,
+            options,
+            labels: None,
+            access: Rc::new(access),
+            key: "artifacts".into(),
+            width: 1024.0,
+            repository: None,
+            create_repo: None,
+            import_repo: None,
+            fork_repo: None,
+            delete_repo: None,
+            create_token: None,
+            revoke_token: None,
+            load_more: None,
+        }
+    }
+
+    /// Uses `labels` for the copy.
+    pub fn labels(mut self, labels: &'a Labels) -> Self {
+        self.labels = Some(labels);
+        self
+    }
+
+    /// Gives this block its own key prefix, so several blocks can share a window.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
+    }
+
+    /// The width the block lays itself out in, for its narrow layouts.
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
+    }
+
+    /// Replaces the repository view, keeping the list and create routes.
+    pub fn repository(mut self, layout: El) -> Self {
+        self.repository = Some(layout);
+        self
+    }
+
+    /// Creates a repository and returns the new one.
+    pub fn on_create_repo(mut self, action: impl Fn(&mut S, &CreateRepoInput) -> Result<Repo, ArtifactsError> + 'static) -> Self {
+        self.create_repo = Some(Rc::new(action));
+        self
+    }
+
+    /// Imports a repository and returns the new one.
+    pub fn on_import_repo(mut self, action: impl Fn(&mut S, &CreateRepoInput) -> Result<Repo, ArtifactsError> + 'static) -> Self {
+        self.import_repo = Some(Rc::new(action));
+        self
+    }
+
+    /// Forks `repo` into `name`.
+    pub fn on_fork_repo(mut self, action: impl Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError> + 'static) -> Self {
+        self.fork_repo = Some(Rc::new(action));
+        self
+    }
+
+    /// Deletes `repo`.
+    pub fn on_delete_repo(mut self, action: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static) -> Self {
+        self.delete_repo = Some(Rc::new(action));
+        self
+    }
+
+    /// Mints a clone token.
+    pub fn on_create_token(mut self, action: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError> + 'static) -> Self {
+        self.create_token = Some(Rc::new(action));
+        self
+    }
+
+    /// Revokes a token.
+    pub fn on_revoke_token(mut self, action: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static) -> Self {
+        self.revoke_token = Some(Rc::new(action));
+        self
+    }
+
+    /// Requests the next page of a list.
+    pub fn on_load_more<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.load_more = Some(handler.into_tx_handler());
+        self
+    }
+
+    /// Builds the block; dialogs go into `layer`.
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let labels = self.labels.unwrap_or(&DEFAULT_LABELS);
+        let arrived = self.state.arrival;
+        let has_file_sidebar = has_file_sidebar(self.state, self.data);
+        let mut root = col().key(ARTIFACTS_ROOT_KEY).w_full().min_w(0.0);
+        if self.repository.is_none() && has_file_sidebar {
+            root = root.h_full();
+        }
+        let content = match &self.state.location {
+            Some(Location::Repo(_)) => self.repository.unwrap_or_else(|| {
+                repository_browser(RepoView {
+                    ui: self.ui,
+                    state: self.state,
+                    data: self.data,
+                    options: self.options,
+                    labels,
+                    access: self.access,
+                    key: self.key,
+                    width: self.width,
+                    arrived,
+                    create_repo: self.create_repo,
+                    fork_repo: self.fork_repo,
+                    delete_repo: self.delete_repo,
+                    create_token: self.create_token,
+                    revoke_token: self.revoke_token,
+                    load_more: self.load_more,
+                })
+            }),
+            _ => ArtifactsRepoList::new(
+                self.state,
+                self.data,
+                self.options,
+                labels,
+                self.access,
+            )
+            .key(self.key)
+            .width(self.width)
+            .children(self.create_repo, self.import_repo)
+            .load_more(self.load_more)
+            .build(k, layer),
+        };
+        root.child(content)
+    }
+}
+
+/// The repository browser lives in `repo_browser.rs`, owned by another worker.
+///
+/// Replace the body with `super::repo_browser::ArtifactsRepoBrowser::new(view).build(k, layer)`
+/// once that file exists. `view` already carries everything the browser needs.
+fn repository_browser<S: 'static>(view: RepoView<'_, S>) -> El {
+    let RepoView { ui: _, state: _, data: _, options: _, labels: _, access: _, key: _, width: _, arrived: _, create_repo: _, fork_repo: _, delete_repo: _, create_token: _, revoke_token: _, load_more: _ } = view;
+    col()
+}
+
+/// True when the files view has a sidebar, so the root fills its parent's height.
+fn has_file_sidebar(state: &ArtifactsState, data: &ArtifactsData) -> bool {
+    let Some(location) = state.repo_location() else {
+        return false;
+    };
+    if location.tab != Tab::Files {
+        return false;
+    }
+    let resolved = resolve_location(location);
+    let readme = data.tree.data.as_ref().and_then(|entries| find_readme(entries));
+    let repo_state = derive_repo_state(
+        Some(&resolved),
+        data.refs.data.as_ref(),
+        data.repo.data.as_ref(),
+        readme,
+        data.file.data.as_ref(),
+    );
+    location.file.as_deref().is_some_and(|file| !file.is_empty()) || !repo_state.is_empty_repo
+}

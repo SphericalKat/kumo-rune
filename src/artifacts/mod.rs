@@ -27,6 +27,7 @@ pub mod types;
 mod util;
 
 pub use labels::{FileStatusLabels, Labels, TokenStateLabels};
+pub use root::Artifacts;
 pub use refs::{
     RefChoice, RefChoiceGroup, RefChoiceGroupKind, RefChoiceKind, RefChoiceLabels, RefChoicesInput, RefChoicesModel,
     build_ref_choices, ref_for_location,

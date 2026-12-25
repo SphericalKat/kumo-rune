@@ -69,6 +69,10 @@ pub struct ArtifactsState {
     pub repo_dialog: Option<RepoDialog>,
     /// The clone popover or sheet is open.
     pub clone_open: bool,
+    /// The repository list's New repository menu is open.
+    pub new_repo_menu_open: bool,
+    /// The last navigation asked the next view to take focus.
+    pub arrival: bool,
     /// The token whose action sheet is open.
     pub token_sheet: Option<String>,
     /// The token whose revoke confirmation is open.
@@ -97,6 +101,8 @@ impl Default for ArtifactsState {
             toolbar_mode: ToolbarMode::Wide,
             repo_dialog: None,
             clone_open: false,
+            new_repo_menu_open: false,
+            arrival: false,
             token_sheet: None,
             token_confirm: None,
             diff_mode: DiffMode::Split,
@@ -134,6 +140,8 @@ impl ArtifactsState {
         };
         let leaving_create = matches!(&self.location, Some(Location::Create(_)));
         self.location = location;
+        self.arrival = true;
+        self.new_repo_menu_open = false;
         self.repo_dialog = None;
         self.clone_open = false;
         self.token_sheet = None;
@@ -261,6 +269,8 @@ impl ArtifactsState {
         let namespace = self.location.as_ref().and_then(Location::namespace).map(str::to_owned);
         self.create_form = CreateForm::default();
         self.location = Some(Location::Create(super::types::CreateLocation { mode: Some(mode), namespace }));
+        self.arrival = true;
+        self.new_repo_menu_open = false;
     }
 
     /// Asks for a reload of the current place.
