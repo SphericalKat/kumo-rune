@@ -44,7 +44,7 @@ pub use input::{
 };
 pub use loader::{Loader, SkeletonLine};
 pub use nav::{Collapsible, PageState, Pagination, Tabs};
-pub use dropdown::{Dropdown, DropdownItem};
+pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use popup::{Popover, Select, Tooltip};
 pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};
 pub use slider::Slider;

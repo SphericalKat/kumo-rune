@@ -28,6 +28,29 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// What each open menu remembers between frames.
+    pub(crate) menus: HashMap<String, MenuMemory>,
+}
+
+/// The highlight, the open submenu and the trigger's box of one menu.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct MenuMemory {
+    /// The highlighted item's id.
+    pub active: Option<String>,
+    /// The id of the submenu trigger whose submenu is open.
+    pub sub: Option<String>,
+    /// Whether the keyboard opened the menu, which highlights its first item.
+    pub by_keys: bool,
+    /// Whether the keyboard opened the menu with Up, which highlights its last item.
+    pub from_up: bool,
+    /// The trigger's laid-out rect.
+    pub trigger_rect: Option<[f32; 4]>,
+    /// The open popup's laid-out rect.
+    pub popup_rect: Option<[f32; 4]>,
+    /// The window's size, for working out where a popup lands before it is drawn.
+    pub window: Option<(f32, f32)>,
+    /// The submenu trigger's laid-out rect.
+    pub sub_rect: Option<[f32; 4]>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -52,6 +75,7 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            menus: HashMap::new(),
         }
     }
 

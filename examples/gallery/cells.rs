@@ -152,7 +152,7 @@ fn toggles(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Dropdown",
-            Dropdown::new("add-menu", "Add", s.dropdown_open)
+            Dropdown::new(&s.ui, "add-menu", "Add", s.dropdown_open)
                 .item(DropdownItem::new("Worker"))
                 .item(DropdownItem::new("Pages"))
                 .on_open_change(|s: &mut State, open| s.dropdown_open = open)
