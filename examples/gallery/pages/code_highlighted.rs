@@ -131,7 +131,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         el().padding(8.0).child(block.build(k))
     };
     let plain = col()
-        .w_fit()
+        .w(281.83)
         .radius(4.0)
         .border(1.0, k.line)
         .border_layout()
@@ -169,7 +169,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         (
             "Shared Provider",
             col()
-                .gap(16.0)
                 .child(Code::new(SHARED_TS).lang(CodeLang::TypeScript).build(k))
                 .child(Code::new(SHARED_BASH).lang(CodeLang::Bash).build(k))
                 .child(Code::new(SHARED_JSON).lang(CodeLang::Json).build(k)),

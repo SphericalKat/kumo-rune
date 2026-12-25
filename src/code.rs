@@ -187,7 +187,7 @@ impl<'a> Code<'a> {
         let inner = if single_copy {
             col().w_fit().px(pad).py(pad).child(body.w_fit())
         } else {
-            col().w_full().px(pad).py(pad).child(body.w_full())
+            col().w_fit().min_w_frac(1.0).px(pad).py(pad).child(body.w_full())
         };
         let code_area = if self.show_line_numbers && !single {
             let numbers = col()
@@ -227,6 +227,11 @@ impl<'a> Code<'a> {
                 }
             };
             let button = Button::new(label).variant(crate::ButtonVariant::Secondary).size(Size::Sm).on_press(handler).build(k);
+            let button = el()
+                .radius(6.0)
+                .focus_within_ring(1.0, 0.0, k.focus.alpha(0.5))
+                .focus_ring_radius(6.0)
+                .child(button);
             let wrap = if single {
                 row().px(8.0).shrink_by(0.0).child(button)
             } else {

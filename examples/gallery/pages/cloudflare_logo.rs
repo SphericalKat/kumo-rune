@@ -18,12 +18,12 @@ fn state(s: &mut crate::State) -> &mut State {
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let page = &s.pages.cloudflare_logo;
     let color_box = |fill: Color, child: El| el().radius(8.0).padding(16.0).fill(fill).child(child);
-    let colors = row().flex_wrap().items_center().gap(32.0).children([
+    let colors = row().flex_wrap().max_w_full().items_center().gap(32.0).children([
         CloudflareLogo::new(112.0).build(k),
         color_box(Color::WHITE, CloudflareLogo::new(112.0).color(CloudflareLogoColor::Black).build(k)),
         color_box(Color::BLACK, CloudflareLogo::new(112.0).color(CloudflareLogoColor::White).build(k)),
     ]);
-    let glyphs = row().flex_wrap().items_center().gap(32.0).children([
+    let glyphs = row().flex_wrap().max_w_full().items_center().gap(32.0).children([
         CloudflareLogo::new(48.0).variant(CloudflareLogoVariant::Glyph).build(k),
         color_box(
             Color::WHITE,
@@ -40,7 +40,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .build(k),
         ),
     ]);
-    let sizes = row().flex_wrap().items_end().gap(24.0).children([
+    let sizes = row().flex_wrap().max_w_full().items_end().gap(24.0).children([
         CloudflareLogo::new(80.0).build(k),
         CloudflareLogo::new(112.0).build(k),
         CloudflareLogo::new(176.0).build(k),
@@ -125,7 +125,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .gap(16.0)
         .child(menu)
         .child(Text::new("Click to open the brand assets menu").size(Size::Sm).secondary().build(k));
-    let variants = row().flex_wrap().items_center().gap(16.0).children([
+    let variants = row().flex_wrap().max_w_full().items_center().gap(16.0).children([
         PoweredByCloudflare::new().build(k),
         PoweredByCloudflare::new().color(CloudflareLogoColor::Black).build(k),
         el()
