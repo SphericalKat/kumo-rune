@@ -215,6 +215,7 @@ pub struct ArtifactsState {
     pub(crate) branch_label_open: Option<bool>,
     pub(crate) branch_label_since: f64,
     pub(crate) branch_label_factor: f32,
+    pub(crate) branch_label_serial: u64,
 }
 
 /// How far the repository's tabs are scrolled, and how far they can go.
@@ -275,6 +276,7 @@ impl Default for ArtifactsState {
             branch_label_open: None,
             branch_label_since: 0.0,
             branch_label_factor: 1.0,
+            branch_label_serial: 0,
         }
     }
 }
@@ -293,27 +295,22 @@ impl ArtifactsState {
         }
         let since = (now - self.branch_label_since).max(0.0);
         let old_factor = self.branch_label_factor.clamp(0.0, 1.0);
-        let p = if was_open {
-            let fade = 0.075 * f64::from(old_factor);
-            if since <= 0.125 {
-                0.0
-            } else if fade <= 1e-9 {
-                1.0
-            } else {
-                f64::from(rune::Easing::EASE_OUT.eval(((since - 0.125) / fade).min(1.0) as f32))
-            }
+        let fade = 0.075 * f64::from(old_factor);
+        let active = since - if was_open { 0.125 } else { 0.0 };
+        let p = if active <= 0.0 {
+            0.0
+        } else if fade <= 1e-9 {
+            1.0
         } else {
-            let fade = 0.075 * f64::from(old_factor);
-            if fade <= 1e-9 {
-                1.0
-            } else {
-                f64::from(rune::Easing::EASE_OUT.eval((since / fade).min(1.0) as f32))
-            }
+            f64::from(crate::base::EASE_OUT.eval((active / fade).min(1.0) as f32))
         };
         let f_new = (p * f64::from(old_factor) + (1.0 - f64::from(old_factor))).abs().clamp(0.0, 1.0);
         self.branch_label_open = Some(open);
         self.branch_label_since = now;
         self.branch_label_factor = f_new as f32;
+        if open {
+            self.branch_label_serial = self.branch_label_serial.wrapping_add(1);
+        }
     }
 
     /// The repository list, with the sidebar open and the split diff layout.

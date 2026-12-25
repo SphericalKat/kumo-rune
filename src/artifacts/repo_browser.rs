@@ -54,66 +54,6 @@ const SIDEBAR_DIVIDER: Icon = Icon::svg(
 const SWITCHER_LIMIT: usize = 50;
 const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
-/// The branch label's opening curve: flat for 125 ms, then CSS ease-out over 75 ms times the reversing factor.
-const LABEL_POINTS: usize = 26;
-const LABEL_FACTORS: usize = 201;
-
-const fn label_ease_out(x: f32) -> f32 {
-    if x <= 0.0 {
-        return 0.0;
-    }
-    if x >= 1.0 {
-        return 1.0;
-    }
-    let mut lo = 0.0f32;
-    let mut hi = 1.0f32;
-    let mut i = 0;
-    while i < 32 {
-        let u = (lo + hi) * 0.5;
-        let m = 1.0 - u;
-        let xx = 3.0 * 0.58 * u * u * m + u * u * u;
-        if xx < x {
-            lo = u;
-        } else {
-            hi = u;
-        }
-        i += 1;
-    }
-    let u = (lo + hi) * 0.5;
-    let m = 1.0 - u;
-    3.0 * u * u * m + u * u * u
-}
-
-const fn label_open_table(step: usize) -> [[f32; 2]; LABEL_POINTS] {
-    let f = step as f32 / (LABEL_FACTORS - 1) as f32;
-    let total = 0.125 + 0.075 * f;
-    let flat = if total > 0.0 { 0.125 / total } else { 1.0 };
-    let mut table = [[0.0f32; 2]; LABEL_POINTS];
-    let mut i = 0;
-    while i < LABEL_POINTS {
-        let x = i as f32 / (LABEL_POINTS - 1) as f32;
-        let y = if f <= 0.0 {
-            1.0
-        } else if x <= flat {
-            0.0
-        } else {
-            label_ease_out((x - flat) / (1.0 - flat))
-        };
-        table[i] = [x, y];
-        i += 1;
-    }
-    table
-}
-
-static LABEL_OPEN: [[[f32; 2]; LABEL_POINTS]; LABEL_FACTORS] = {
-    let mut all = [[[0.0f32; 2]; LABEL_POINTS]; LABEL_FACTORS];
-    let mut s = 0;
-    while s < LABEL_FACTORS {
-        all[s] = label_open_table(s);
-        s += 1;
-    }
-    all
-};
 const DEFAULT_VIEWPORT_HEIGHT: f32 = 768.0;
 
 pub(super) fn lens_of<S: 'static>(access: &Access<S>) -> StateLens {
@@ -1666,32 +1606,34 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
 
         let icon_box =
             row().w(40.0).shrink_by(0.0).justify_center().child(glyph(&icons::GIT_BRANCH, 14.0, k.text_default));
-        let label_curve: Anim = if expanded {
-            let stored = self.state.branch_label_open == Some(true);
-            let factor = if stored { self.state.branch_label_factor.clamp(0.0, 1.0) } else { 1.0 };
-            let step = ((factor * (LABEL_FACTORS - 1) as f32).round() as usize).min(LABEL_FACTORS - 1);
-            let quantized = step as f32 / (LABEL_FACTORS - 1) as f32;
-            Curve::tween(0.125 + 0.075 * quantized, Easing::Piecewise(&LABEL_OPEN[step]))
-                .blend(Blend::Merge)
-                .velocity(Velocity::Zero)
-        } else {
-            let stored = self.state.branch_label_open == Some(false);
-            let factor = if stored { self.state.branch_label_factor.clamp(0.0, 1.0) } else { 1.0 };
-            Curve::tween(0.075 * factor, Easing::cubic(0.0, 0.0, 0.58, 1.0))
-                .blend(Blend::Merge)
-                .velocity(Velocity::Zero)
-        };
-        let label_row = row()
+        let stored = self.state.branch_label_open == Some(expanded);
+        let factor = if stored { self.state.branch_label_factor.clamp(0.0, 1.0) } else { 1.0 };
+        let label_key = format!("{}-label-{}", self.key, self.state.branch_label_serial);
+        let mut label_row = row()
             .min_w(0.0)
             .grow(1.0)
             .shrink()
             .items_center()
             .gap(8.0)
-            .key(format!("{}-label", self.key))
+            .key(label_key)
             .animated_changes()
-            .frame_motion(Anim::INSTANT)
-            .opacity(if expanded { 1.0 } else { 0.0 })
-            .opacity_motion(label_curve)
+            .frame_motion(Anim::INSTANT);
+        if expanded {
+            let enter = Transition::asymmetric(
+                Transition { insertion: rune::Effect::opacity(1.0 - factor), ..Transition::opacity() },
+                Transition::none(),
+            );
+            label_row = label_row
+                .opacity(1.0)
+                .transition(enter)
+                .transition_motion(Curve::tween(0.075 * factor, EASE_OUT).delay(0.125), Anim::INSTANT);
+        } else {
+            label_row = label_row
+                .opacity(0.0)
+                .opacity_motion(Curve::tween(0.075 * factor, EASE_OUT).blend(Blend::Merge).velocity(Velocity::Zero))
+                .transition(Transition::none());
+        }
+        let label_row = label_row
             .child(
                 ArtifactsFileLabel::new(name.clone()).style(weight(BASE.lh(20.0), 500.0)).build(k).grow(1.0).min_w(0.0),
             )
