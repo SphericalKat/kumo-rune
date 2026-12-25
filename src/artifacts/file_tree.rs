@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use rune::{
     Anim, Autocapitalize, BoolHandler, Color, Current, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, HasPopup,
-    Icon, IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit, TextStyle,
-    Transition, Tx, TxHandler, col, el, row,
+    Icon, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit,
+    TextStyle, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
@@ -15,10 +15,10 @@ use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::shared::{
     ArtifactsFileLabel, ArtifactsMatches, ArtifactsSheetGroup, ArtifactsSkeletonText, DirectoryRows, MatchedText,
-    SKELETON_WIDTHS,
+    ResourceStateOptions, SKELETON_WIDTHS, resource_state,
 };
 use super::state::ArtifactsState;
-use super::types::{ArtifactsData, ArtifactsError, ArtifactsOptions, TreeEntry, TreeEntryType};
+use super::types::{ArtifactsData, ArtifactsError, ArtifactsOptions, Resource, TreeEntry, TreeEntryType};
 use super::util::{
     base_name, derive_repo_state, find_paths, find_readme, join_path, parent_path, ref_label, resolve_location,
 };
@@ -1222,6 +1222,7 @@ pub struct ArtifactsFileTree<'a, S: 'static> {
     current: Option<String>,
     folder_error: Option<(String, ArtifactsError)>,
     retry: Option<TxHandler>,
+    preview_icon: Option<Rc<dyn Fn(&str) -> Option<IconSource>>>,
     access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
     tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
     tree_lens: Lens<ArtifactsTreeState>,
@@ -1256,6 +1257,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             current: None,
             folder_error: None,
             retry: None,
+            preview_icon: None,
             access,
             tree_access,
             tree_lens,
@@ -1283,6 +1285,12 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
     /// Runs when the toast's "Try again" is pressed.
     pub fn on_retry<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.retry = Some(handler.into_tx_handler());
+        self
+    }
+
+    /// A preview's own icon for a path, such as `find_preview_icon(previews, path)`. It wins over the kind glyph.
+    pub fn preview_icon(mut self, f: impl Fn(&str) -> Option<IconSource> + 'static) -> Self {
+        self.preview_icon = Some(Rc::new(f));
         self
     }
 
@@ -1438,6 +1446,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                 location.path.clone(),
                 labels,
                 Rc::clone(&self.access),
+                self.preview_icon.clone(),
                 k,
             );
             let matched = build_artifacts_tree(
@@ -1451,6 +1460,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                 location.path.clone(),
                 labels,
                 Rc::clone(&self.access),
+                self.preview_icon.clone(),
                 k,
             );
             nav = nav.child(col().w_full().grow(1.0).min_h(0.0).hidden(true).child(main)).child(matched);
@@ -1467,6 +1477,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                 location.path.clone(),
                 labels,
                 Rc::clone(&self.access),
+                self.preview_icon.clone(),
                 k,
             );
             nav = nav.child(main);
@@ -1494,6 +1505,7 @@ fn build_artifacts_tree<'a, S: 'static>(
     directory: String,
     labels: &'a Labels,
     block: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
+    preview_icon: Option<Rc<dyn Fn(&str) -> Option<IconSource>>>,
     k: &Theme,
 ) -> El {
     let theme = *k;
@@ -1511,7 +1523,10 @@ fn build_artifacts_tree<'a, S: 'static>(
             (select_access)(s).open_file(path);
         })
         .render_icon(move |item| {
-            (!item.directory).then(|| ArtifactsFileIcon::new(item.path.clone()).size(16.0).build(&theme))
+            (!item.directory).then(|| {
+                let preview = preview_icon.as_ref().and_then(|f| f(&item.path));
+                ArtifactsFileIcon::new(item.path.clone()).preview(preview).size(16.0).build(&theme)
+            })
         })
         .render_label(move |item| {
             (!item.directory).then(|| {
@@ -1547,6 +1562,11 @@ pub struct ArtifactsFileSheet<'a, S: 'static> {
     folders: Option<&'a FileTreeIndex>,
     viewport_height: f32,
     retry: Option<TxHandler>,
+    keep_searching: Option<TxHandler>,
+    walking: bool,
+    complete: Option<bool>,
+    folders_read: Option<usize>,
+    preview_icon: Option<Rc<dyn Fn(&str) -> Option<IconSource>>>,
     access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
     tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
 }
@@ -1571,6 +1591,11 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             folders: None,
             viewport_height: 800.0,
             retry: None,
+            keep_searching: None,
+            walking: false,
+            complete: None,
+            folders_read: None,
+            preview_icon: None,
             access: Rc::new(access),
             tree_access: Rc::new(tree_access),
         }
@@ -1588,9 +1613,39 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
         self
     }
 
-    /// Runs when an incomplete folder search asks to keep searching.
+    /// Runs when a failed folder or file list shows "Try again".
     pub fn on_retry<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.retry = Some(handler.into_tx_handler());
+        self
+    }
+
+    /// Runs when an incomplete folder search asks to keep searching.
+    pub fn on_keep_searching<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.keep_searching = Some(handler.into_tx_handler());
+        self
+    }
+
+    /// Shows "Keep searching" loading while the folder walk runs.
+    pub fn walking(mut self, walking: bool) -> Self {
+        self.walking = walking;
+        self
+    }
+
+    /// Whether every path is known. The default is true when the full index loaded.
+    pub fn complete(mut self, complete: bool) -> Self {
+        self.complete = Some(complete);
+        self
+    }
+
+    /// How many folders the search has read so far. The default is the loaded folder count.
+    pub fn folders_read(mut self, folders_read: usize) -> Self {
+        self.folders_read = Some(folders_read);
+        self
+    }
+
+    /// A preview's own icon for a path, such as `find_preview_icon(previews, path)`.
+    pub fn preview_icon(mut self, f: impl Fn(&str) -> Option<IconSource> + 'static) -> Self {
+        self.preview_icon = Some(Rc::new(f));
         self
     }
 
@@ -1643,8 +1698,9 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
 
         let trigger_key = "artifacts-file-sheet-trigger".to_owned();
         let trigger_aria = labels.files_button(if path.is_empty() { &location.repo } else { &path });
+        let preview = |path: &str| -> Option<IconSource> { self.preview_icon.as_ref().and_then(|f| f(path)) };
         let trigger_icon = match &file {
-            Some(file) => ArtifactsFileIcon::new(file.clone()).size(20.0).build(k),
+            Some(file) => ArtifactsFileIcon::new(file.clone()).preview(preview(file)).size(20.0).build(k),
             None => glyph(&icons::FOLDER, 20.0, k.text_default),
         };
         let label_el = ArtifactsLabel_build(&name, k);
@@ -1694,8 +1750,8 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             Some(paths) => Some(paths.clone()),
             None => self.folders.map(collect_paths),
         };
-        let complete = self.data.paths.data.is_some();
-        let folders_read = self.folders.map(FileTreeIndex::len).unwrap_or(0);
+        let complete = self.complete.unwrap_or(self.data.paths.data.is_some());
+        let folders_read = self.folders_read.unwrap_or_else(|| self.folders.map(FileTreeIndex::len).unwrap_or(0));
         let recent: Vec<String> = self
             .state
             .recent_files
@@ -1736,10 +1792,12 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             let current = current.clone();
             let query = query.clone();
             let theme = *k;
+            let previews = self.preview_icon.clone();
             move |row_path: &str, folder_path: Option<String>, full_label: bool| -> El {
                 let pressed = Rc::clone(&pick);
                 let row_path_owned = row_path.to_owned();
-                let icon = ArtifactsFileIcon::new(row_path.to_owned()).size(20.0).build(&theme);
+                let preview = previews.as_ref().and_then(|f| f(row_path));
+                let icon = ArtifactsFileIcon::new(row_path.to_owned()).preview(preview).size(20.0).build(&theme);
                 let mut label_col = col()
                     .min_w(0.0)
                     .grow(1.0)
@@ -1816,19 +1874,36 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             .scroll(ScrollSpec::default())
             .child_exit_motion(Anim::INSTANT)
             .child_exit_opacity_motion(Anim::INSTANT);
+        let sheet_skeleton = || {
+            let rows = SKELETON_WIDTHS
+                .iter()
+                .take(6)
+                .enumerate()
+                .map(|(i, width)| ArtifactsSkeletonText::new(*width / 2.0).delay(i as f64 * 0.08).build(k));
+            col().w_full().gap(16.0).py(12.0).px(16.0).children(rows)
+        };
         if rows_ready {
-            if searching {
+            if searching && known_paths.is_none() {
+                let pending = resource_state(
+                    None::<&Resource<Vec<String>>>,
+                    ResourceStateOptions::new(labels.read_file_list_failed.clone())
+                        .loading_label(labels.reading_file_list.clone())
+                        .skeleton(sheet_skeleton())
+                        .labels(labels),
+                    k,
+                );
+                rows_area = rows_area.children(pending);
+            } else if searching {
                 let row_builder = move |path: &str| -> El { file_row(path, Some(parent_path(path)), true) };
                 let mut matches =
                     ArtifactsMatches::new(known_paths.as_deref(), &self.state.recent_files, query.clone())
                         .row(row_builder)
                         .complete(complete)
                         .folders_read(folders_read)
+                        .walking(self.walking)
                         .labels(labels);
-                if !complete {
-                    if let Some(retry) = &self.retry {
-                        matches = matches.on_keep_searching(retry.clone());
-                    }
+                if let Some(keep) = &self.keep_searching {
+                    matches = matches.on_keep_searching(keep.clone());
                 }
                 rows_area = rows_area.child(matches.build(k));
             } else {
@@ -1866,6 +1941,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                     let row_pick = Rc::clone(&pick);
                     let row_current = current_name.clone();
                     let row_theme = *k;
+                    let row_previews = self.preview_icon.clone();
                     let list = DirectoryRows::new(&entries)
                         .key(list_key)
                         .current(current_name.clone().unwrap_or_default())
@@ -1891,7 +1967,9 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                             } else {
                                 let path = join_path(&row_base, &entry.name);
                                 let pressed = Rc::clone(&row_pick);
-                                let icon = ArtifactsFileIcon::new(path.clone()).size(20.0).build(&row_theme);
+                                let preview = row_previews.as_ref().and_then(|f| f(&path));
+                                let icon =
+                                    ArtifactsFileIcon::new(path.clone()).preview(preview).size(20.0).build(&row_theme);
                                 let shown = row_current.as_deref() == Some(entry.name.as_str());
                                 let mut content = sheet_row(&row_theme).child(icon).child(
                                     ArtifactsFileLabel::new(entry.name.clone())
@@ -1920,13 +1998,19 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                             .child(list),
                     );
                 } else {
-                    let rows = SKELETON_WIDTHS
-                        .iter()
-                        .take(6)
-                        .enumerate()
-                        .map(|(i, width)| ArtifactsSkeletonText::new(*width / 2.0).delay(i as f64 * 0.08).build(k));
-                    rows_area =
-                        rows_area.child(el().w_full().px(16.0).child(col().w_full().gap(16.0).py(12.0).children(rows)));
+                    let pending = resource_state(
+                        None::<&Resource<Vec<String>>>,
+                        ResourceStateOptions::new(if base.is_empty() {
+                            labels.list_files_failed.clone()
+                        } else {
+                            labels.open_folder_failed(&base)
+                        })
+                        .loading_label(labels.reading_file_list.clone())
+                        .skeleton(sheet_skeleton())
+                        .labels(labels),
+                        k,
+                    );
+                    rows_area = rows_area.children(pending);
                 }
             }
         }
