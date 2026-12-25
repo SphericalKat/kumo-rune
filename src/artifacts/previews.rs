@@ -26,7 +26,7 @@ use rune_headless::Lens;
 
 use crate::base::On;
 use crate::type_::{BASE, XS, weight};
-use crate::{Button, Size, Theme, Ui};
+use crate::{Button, ButtonVariant, Size, Theme, Ui};
 
 /// The inline source limit and the default limit for text previews.
 pub const MAX_PREVIEW_BYTES: u64 = 1024 * 1024;
@@ -367,7 +367,7 @@ pub fn builtins() -> Builtins {
             ArtifactsPreviewMatch::new().extensions(["diff", "patch"]).test(looks_like_unified_patch),
             render_diff,
         ),
-        pdf: ArtifactsPreview::new("pdf", ArtifactsPreviewMatch::new().extensions(["pdf"]), render_file_card)
+        pdf: ArtifactsPreview::new("pdf", ArtifactsPreviewMatch::new().extensions(["pdf"]), render_pdf)
             .needs(PreviewNeeds::Url),
         audio: ArtifactsPreview::new(
             "audio",
@@ -511,6 +511,32 @@ fn hex_value(byte: u8) -> Option<u8> {
         b'A'..=b'F' => Some(byte - b'A' + 10),
         _ => None,
     }
+}
+
+/// The largest PDF the PDF preview opens, in MiB. A larger PDF shows a download card.
+const MAX_PDF_MIB: u64 = 50;
+const MAX_PDF_BYTES: u64 = MAX_PDF_MIB * 1024 * 1024;
+
+fn render_pdf(input: &PreviewInput) -> Result<El, PreviewError> {
+    if input.size <= MAX_PDF_BYTES {
+        return render_file_card(input);
+    }
+    let k = input.theme;
+    let size = format_bytes(input.size);
+    let shown_size = (size != format_bytes(MAX_PDF_BYTES)).then_some(size.as_str());
+    let mut card = ArtifactsEmpty::new(input.labels.pdf_too_large.clone())
+        .icon(file_icon(input.path, input.render_file_icon, input.previews, 32.0, k))
+        .description(input.labels.pdf_limit(MAX_PDF_MIB, shown_size));
+    if let Some(download) = input.download {
+        card = card.contents(
+            Button::new(input.labels.download.clone())
+                .variant(ButtonVariant::Secondary)
+                .size(Size::Sm)
+                .on_press(download.clone())
+                .build(k),
+        );
+    }
+    Ok(card.build(k))
 }
 
 fn render_file_card(input: &PreviewInput) -> Result<El, PreviewError> {
