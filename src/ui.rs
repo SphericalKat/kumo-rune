@@ -56,6 +56,8 @@ pub struct Ui {
     preview_shown: HashSet<String>,
     /// Open or closed JSON preview nodes, keyed by file path and node path.
     preview_json: HashMap<String, bool>,
+    /// The measured width of each Markdown preview table.
+    preview_tables: HashMap<String, f32>,
     /// Dialogs whose description is condensed, and the measured height of each description.
     condensed: HashMap<String, bool>,
     desc_h: HashMap<String, f32>,
@@ -376,6 +378,7 @@ impl Ui {
             preview_images: PreviewImages::new(),
             preview_shown: HashSet::new(),
             preview_json: HashMap::new(),
+            preview_tables: HashMap::new(),
             condensed: HashMap::new(),
             desc_h: HashMap::new(),
             sheet_drag: HashMap::new(),
@@ -640,6 +643,14 @@ impl Ui {
 
     pub(crate) fn set_json_open(&mut self, key: &str, open: bool) {
         self.preview_json.insert(key.to_owned(), open);
+    }
+
+    pub(crate) fn preview_table_width(&self, key: &str) -> Option<f32> {
+        self.preview_tables.get(key).copied()
+    }
+
+    pub(crate) fn set_preview_table_width(&mut self, key: &str, width: f32) {
+        self.preview_tables.insert(key.to_owned(), width);
     }
 
     fn tick(&mut self, clock: f64, tx: &mut Tx) -> bool {

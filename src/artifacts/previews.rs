@@ -336,7 +336,10 @@ fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
     if let Some(link) = input.link {
         markdown = markdown.on_link_handler(link.clone());
     }
-    Ok(markdown.build(input.theme))
+    Ok(match input.ui {
+        Some(ui) => markdown.build_with_ui(input.theme, ui),
+        None => markdown.build(input.theme),
+    })
 }
 
 fn render_svg(input: &PreviewInput) -> Result<El, PreviewError> {
