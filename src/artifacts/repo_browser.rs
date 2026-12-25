@@ -29,12 +29,12 @@ use super::shared::{
     closed_dialog, closes_on_outside_press, closes_popup, on_row_key, popup_below, sheet_body_classes,
     sheet_row_classes, tipped,
 };
+use super::state::BRANCH_LABEL_EASE;
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
 use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
 use crate::base::smooth_scroll;
-use super::state::BRANCH_LABEL_EASE;
 use crate::base::{EASE, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
@@ -828,6 +828,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                 state.arrival = false;
                 state.note_branch_label(was_open, now);
             });
+            release_branch_label(tx, &lens);
         }));
         let tablist = tabs.build_tablist();
         // CSS shortens a move only when it turns back to where it began.
@@ -1667,33 +1668,29 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             row().w(40.0).shrink_by(0.0).justify_center().child(glyph(&icons::GIT_BRANCH, 14.0, k.text_default));
         let stored = self.state.branch_label_open == Some(expanded);
         let factor = if stored { self.state.branch_label_factor.clamp(0.0, 1.0) } else { 1.0 };
-        let label_key = format!("{}-label-{}", self.key, self.state.branch_label_serial);
-        let mut label_row = row()
+        // A turn back to open keeps the opacity for one frame, which ends the old fade, and then waits and fades in.
+        let held = expanded && stored && self.state.branch_label_held;
+        let wait = if expanded && stored { self.state.branch_label_wait } else { 0.0 };
+        let fade =
+            Curve::tween(0.075 * factor, BRANCH_LABEL_EASE).delay(wait).blend(Blend::Merge).velocity(Velocity::Zero);
+        let label_row = row()
             .min_w(0.0)
             .grow(1.0)
             .shrink()
             .items_center()
             .gap(8.0)
-            .key(label_key)
+            .key(format!("{}-label", self.key))
             .animated_changes()
-            .frame_motion(Anim::INSTANT);
-        if expanded {
-            let from = if stored { self.state.branch_label_opacity.clamp(0.0, 1.0) } else { 0.0 };
-            let enter = Transition::asymmetric(
-                Transition { insertion: rune::Effect::opacity(from), ..Transition::opacity() },
-                Transition::none(),
-            );
-            label_row = label_row
-                .opacity(1.0)
-                .transition(enter)
-                .transition_motion(Curve::tween(0.075 * factor, BRANCH_LABEL_EASE).delay(0.125), Anim::INSTANT);
-        } else {
-            label_row = label_row
-                .opacity(0.0)
-                .opacity_motion(Curve::tween(0.075 * factor, BRANCH_LABEL_EASE).blend(Blend::Merge).velocity(Velocity::Zero))
-                .transition(Transition::none())
-                .transition_motion(Anim::INSTANT, Anim::INSTANT);
-        }
+            .transition(Transition::none())
+            .frame_motion(Anim::INSTANT)
+            .opacity(if held {
+                1.0 - factor
+            } else if expanded {
+                1.0
+            } else {
+                0.0
+            })
+            .opacity_motion(if held { Anim::INSTANT } else { fade });
         let label_row = label_row
             .child(
                 ArtifactsFileLabel::new(name.clone()).style(weight(BASE.lh(20.0), 500.0)).build(k).grow(1.0).min_w(0.0),
@@ -2222,6 +2219,15 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
         }
         bar
     }
+}
+
+/// Lets a branch label that turned open fade in from the next frame on.
+pub(super) fn release_branch_label(tx: &mut Tx, lens: &StateLens) {
+    let lens = Rc::clone(lens);
+    tx.after_presented_erased(move |mut s, _, tx| {
+        tx.animated();
+        lens(s.reborrow()).release_branch_label(tx.clock());
+    });
 }
 
 /// The split-panel icon: the divider slides one point toward where a press takes it.

@@ -11,7 +11,7 @@ use rune_headless as headless;
 
 use super::diff_view::{ArtifactsDiffBrowser, ArtifactsDiffToolbar, DiffViewState, initially_expanded};
 use super::labels::Labels;
-use super::repo_browser::lens_of;
+use super::repo_browser::{lens_of, release_branch_label};
 use super::root::moved;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsListFooter, ArtifactsSkeleton,
@@ -699,6 +699,7 @@ fn status_name(status: ArtifactsStatus) -> &'static str {
 
 fn navigate_handler<S: 'static>(access: &Access<S>, target: RepoLocation) -> TxHandler {
     let access = Rc::clone(access);
+    let lens = lens_of(&access);
     TxHandler::new(move |s: &mut S, tx: &mut Tx| {
         let now = tx.clock();
         moved(s, tx, &access, |state| {
@@ -706,6 +707,7 @@ fn navigate_handler<S: 'static>(access: &Access<S>, target: RepoLocation) -> TxH
             state.navigate(Some(Location::Repo(target.clone())));
             state.note_branch_label(was_open, now);
         });
+        release_branch_label(tx, &lens);
     })
 }
 

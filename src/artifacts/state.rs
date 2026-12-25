@@ -242,9 +242,10 @@ pub struct ArtifactsState {
     pub(crate) branch_label_open: Option<bool>,
     pub(crate) branch_label_since: f64,
     pub(crate) branch_label_factor: f32,
-    pub(crate) branch_label_serial: u64,
-    /// The label's opacity at the last turn, which a label turning open fades in from.
-    pub(crate) branch_label_opacity: f32,
+    /// The label turned open in this frame and keeps its opacity; the next frame starts the fade.
+    pub(crate) branch_label_held: bool,
+    /// Seconds left of the wait before the label fades in.
+    pub(crate) branch_label_wait: f32,
 }
 
 /// How far the repository's tabs are scrolled, and how far they can go.
@@ -307,14 +308,17 @@ impl Default for ArtifactsState {
             branch_label_open: None,
             branch_label_since: 0.0,
             branch_label_factor: 1.0,
-            branch_label_serial: 0,
-            branch_label_opacity: 0.0,
+            branch_label_held: false,
+            branch_label_wait: 0.0,
         }
     }
 }
 
 /// Kumo's `ease-out` class on the branch label: cubic-bezier(0, 0, 0.2, 1).
 pub(crate) const BRANCH_LABEL_EASE: rune::Easing = rune::Easing::cubic(0.0, 0.0, 0.2, 1.0);
+
+/// Seconds the branch label waits before it fades in.
+const BRANCH_LABEL_WAIT: f64 = 0.125;
 
 impl ArtifactsState {
     /// Records a tab press that may switch the branch label, with the time and factor CSS uses for the new transition.
@@ -331,7 +335,7 @@ impl ArtifactsState {
         let since = (now - self.branch_label_since).max(0.0);
         let old_factor = self.branch_label_factor.clamp(0.0, 1.0);
         let fade = 0.075 * f64::from(old_factor);
-        let active = since - if was_open { 0.125 } else { 0.0 };
+        let active = since - if was_open { BRANCH_LABEL_WAIT } else { 0.0 };
         let p = if active <= 0.0 {
             0.0
         } else if fade <= 1e-9 {
@@ -343,9 +347,14 @@ impl ArtifactsState {
         self.branch_label_open = Some(open);
         self.branch_label_since = now;
         self.branch_label_factor = f_new as f32;
-        self.branch_label_opacity = if was_open { p as f32 } else { (1.0 - p) as f32 };
-        if open {
-            self.branch_label_serial = self.branch_label_serial.wrapping_add(1);
+        self.branch_label_held = open;
+    }
+
+    /// Starts the fade of a held branch label with what is left of its wait.
+    pub(crate) fn release_branch_label(&mut self, now: f64) {
+        if self.branch_label_held {
+            self.branch_label_held = false;
+            self.branch_label_wait = (BRANCH_LABEL_WAIT - (now - self.branch_label_since)).max(0.0) as f32;
         }
     }
 
