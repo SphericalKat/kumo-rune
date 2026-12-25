@@ -141,6 +141,7 @@ pub struct TimeseriesChart<'a> {
     tooltip_max_items: usize,
     tooltip_follow: FollowCursor,
     tooltip_boundary: Option<[f32; 4]>,
+    viewport: Option<[f32; 2]>,
     incomplete_before: Option<f64>,
     incomplete_after: Option<f64>,
     enable_legend_selection: bool,
@@ -182,6 +183,7 @@ impl<'a> TimeseriesChart<'a> {
             tooltip_max_items: 10,
             tooltip_follow: FollowCursor::Both,
             tooltip_boundary: None,
+            viewport: None,
             incomplete_before: None,
             incomplete_after: None,
             enable_legend_selection: false,
@@ -282,6 +284,12 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
+    /// The window's size, for keeping the tooltip inside it.
+    pub fn viewport(mut self, viewport: [f32; 2]) -> Self {
+        self.viewport = Some(viewport);
+        self
+    }
+
     pub fn incomplete_before(mut self, at: f64) -> Self {
         self.incomplete_before = Some(at);
         self
@@ -346,35 +354,40 @@ impl<'a> TimeseriesChart<'a> {
     pub fn build(self, k: &Theme) -> El {
         let key = self.key.clone();
         let lens = Rc::clone(&self.ui.lens);
-        let cs = self.ui.chart_state(&key).unwrap_or_default();
-        let now = self.ui.now;
-        let born = cs.born.unwrap_or(now);
-        let progress = if self.loading { 1.0 } else { ((now - born) / 1.0).clamp(0.0, 1.0) as f32 };
-        let width = cs.width.unwrap_or(0.0);
+        let ui = self.ui;
+        let now = ui.now;
         let height = self.height;
+        let loaded = ui.charts.get(&key);
+        let started = loaded.and_then(|m| m.started);
+        let width = loaded.map_or(0.0, |m| m.width);
+        let origin = loaded.map_or([0.0, 0.0], |m| m.origin);
+        let hover = loaded.and_then(|m| m.hover);
+        let brush = loaded.and_then(|m| m.brush);
+        let emph = loaded.and_then(|m| m.emph);
+        let emph_at = loaded.map_or(0.0, |m| m.emph_at);
+        let emph_left = loaded.and_then(|m| m.emph_left);
+
+        if self.loading {
+            return self.build_loading(k, &key, &lens, now);
+        }
+
+        let progress = started.map_or(0.0, |s| ((now - s) / 1.0).clamp(0.0, 1.0)) as f32;
         let visible = self.visible();
         let axis_text = ChartPalette::text(TextColor::Primary, k);
         let axis_line = if k.dark { Color::srgb(0xCBCBCE) } else { Color::srgb(0x54555A) };
         let grid_line = axis_text.alpha(0.2);
         let marker_label_bg = if k.dark { Color::srgb(0x000000).alpha(0.5) } else { Color::srgb(0xFFFFFF).alpha(0.5) };
-        let viewport = self.ui.viewport.get();
-
-        if self.loading {
-            return self.build_loading(k, &key, &lens, now, born);
-        }
+        let viewport = self.viewport.unwrap_or([width.max(1.0), height.max(1.0)]);
 
         let layout =
             Layout::new(&self, &visible, width, height, axis_text, axis_line, grid_line, marker_label_bg, k.dark);
         let layout = Rc::new(layout);
         let brush_active = self.on_time_range_change.is_some();
-        let hover = cs.hover;
-        let brush = cs.brush;
         let highlighted = self.highlighted.clone();
         let follow = self.tooltip_follow;
         let boundary = self.tooltip_boundary;
-        let origin = cs.origin;
+        let axis_hover = hover.filter(|h| matches!(h.target, crate::ui::ChartTarget::Axis));
 
-        // Shapes are built at paint time from the element's real size.
         let l = Rc::clone(&layout);
         let data = self.data.clone();
         let markers = self.markers.clone();
@@ -401,8 +414,12 @@ impl<'a> TimeseriesChart<'a> {
                     dark: l.dark,
                     progress,
                     highlighted: highlighted.as_deref(),
-                    hover: hover.filter(|h| h.marker.is_none()),
+                    hover: axis_hover,
                     brush: brush.filter(|_| brush_active),
+                    now,
+                    emph,
+                    emph_at,
+                    emph_left,
                 },
             );
             s
@@ -412,163 +429,254 @@ impl<'a> TimeseriesChart<'a> {
             .key(key.clone())
             .w_full()
             .h(height)
+            .pixel_snap(false)
             .role("img")
             .label(self.aria_description.clone().unwrap_or_else(|| "Chart".to_owned()))
             .shape_with(shape);
 
-        // Axis names, labels and mark-line labels sit over the shapes.
-        for child in layout.texts(w_known(&cs), k) {
+        for child in layout.texts(k) {
             root = root.child(child);
         }
 
-        // Tooltip.
         if let Some(h) = hover {
             let tip = build_tooltip(&self, &layout, h, k, origin, viewport, follow, boundary);
             root = root.child(tip);
         }
 
-        // Pointer hover.
-        if !self.loading {
-            let lh = Rc::clone(&layout);
-            let lens_hover = Rc::clone(&lens);
-            let key_hover = key.clone();
-            let data_hover = self.data.clone();
-            let vis_hover = visible.clone();
-            let markers_hover = self.markers.clone();
-            root = root.on_pointer_move_local_handler(PointerHandler::from_erased(
-                move |mut s: StateAccess<'_>, ev: PointerEvent, _tx: &mut Tx| {
-                    let ui = lens_hover(s.reborrow());
-                    let c = ui.chart(&key_hover);
-                    let m = nearest_marker(&lh, &markers_hover, ev.x, ev.y);
-                    let g = lh.grid;
-                    let inside = ev.x >= g.x && ev.x <= g.right() && ev.y >= g.y && ev.y <= g.bottom();
-                    if m.is_none() && !inside {
-                        c.hover = None;
-                        return;
-                    }
-                    let (ts, marker) = match m {
-                        Some((i, ts)) => (ts, Some(i)),
-                        None => (lh.nearest_timestamp(&data_hover, &vis_hover, ev.x), None),
-                    };
-                    c.hover = Some(ChartHover { x: ev.x, y: ev.y, ts, marker });
-                    c.brush = c.brush.map(|b| [b[0], ev.x]);
-                },
-            ));
-            let lens_leave = Rc::clone(&lens);
-            let key_leave = key.clone();
-            root = root.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _tx| {
-                if !on {
-                    let ui = lens_leave(s.reborrow());
-                    let c = ui.chart(&key_leave);
-                    c.hover = None;
+        // Layout and entry animation.
+        let lens_layout = Rc::clone(&lens);
+        let key_layout = key.clone();
+        root = root.on_layout_handler(rune::LayoutHandler::from_erased(
+            move |mut s: StateAccess<'_>, [x, y, w, h]: [f32; 4], tx: &mut Tx| {
+                let ui = lens_layout(s.reborrow());
+                let clock = tx.clock();
+                ui.now = clock;
+                let c = ui.charts.entry(key_layout.clone()).or_default();
+                c.origin = [x, y];
+                if (c.width - w).abs() > 0.01 || (c.height - h).abs() > 0.01 {
+                    c.width = w;
+                    c.height = h;
                 }
-            }));
-            // Layout observer.
-            let lens_layout = Rc::clone(&lens);
-            let key_layout = key.clone();
-            root = root.on_layout_handler(rune::LayoutHandler::from_erased(
-                move |mut s: StateAccess<'_>, [x, y, w, _h]: [f32; 4], tx: &mut Tx| {
-                    let ui = lens_layout(s.reborrow());
-                    let c = ui.chart(&key_layout);
-                    let changed = c.width.is_none_or(|old| (old - w).abs() > 0.25)
-                        || (c.origin[0] - x).abs() > 0.25
-                        || (c.origin[1] - y).abs() > 0.25;
-                    if changed {
-                        c.width = Some(w);
-                        c.origin = [x, y];
-                        c.dirty = true;
-                        tx.wake_at(tx.clock());
-                    }
-                },
-            ));
-            // Entry animation.
-            let lens_mount = Rc::clone(&lens);
-            let key_mount = key.clone();
-            let looping = false;
-            root = root.on_mount_handler(TxHandler::from_erased(move |mut s, tx| {
-                let ui = lens_mount(s.reborrow());
-                let c = ui.chart(&key_mount);
-                c.born = Some(tx.clock());
-                c.done = false;
-                c.looping = looping;
-                tx.wake_at(tx.clock() + 1.0 / 60.0);
-            }));
-            // Brush selection.
-            if brush_active {
-                let lens_drag = Rc::clone(&lens);
-                let key_drag = key.clone();
-                let lc2 = Rc::clone(&layout);
-                let range2 = self.on_time_range_change.clone();
-                let data_drag = self.data.clone();
-                let vis_drag = visible.clone();
-                root = root.cursor(Cursor::Crosshair).on_drag_handler(rune::DragHandler::from_erased(
-                    move |mut s: StateAccess<'_>, drag: &mut Drag, tx: &mut Tx| {
-                        let mut done: Option<(f64, f64)> = None;
-                        {
-                            let ui = lens_drag(s.reborrow());
-                            let c = ui.chart(&key_drag);
-                            let ts = lc2.nearest_timestamp(&data_drag, &vis_drag, drag.x);
-                            let hover = ChartHover { x: drag.x, y: drag.y, ts, marker: None };
-                            match drag.phase {
-                                rune::Phase::Down => {
-                                    c.brush = Some([drag.x, drag.x]);
-                                    c.hover = Some(hover);
+                if c.started.is_none() {
+                    c.started = Some(clock);
+                    c.duration = 1.0;
+                    c.until = clock + 1.0;
+                }
+            },
+        ));
+
+        // Pointer hover and emphasis.
+        let lh = Rc::clone(&layout);
+        let lens_hover = Rc::clone(&lens);
+        let key_hover = key.clone();
+        let data_hover = self.data.clone();
+        let vis_hover = visible.clone();
+        let markers_hover = self.markers.clone();
+        let kind_hover = self.kind;
+        root = root.on_pointer_move_local_handler(PointerHandler::from_erased(
+            move |mut s: StateAccess<'_>, ev: PointerEvent, tx: &mut Tx| {
+                let ui = lens_hover(s.reborrow());
+                let clock = tx.clock();
+                let c = ui.charts.entry(key_hover.clone()).or_default();
+                let m = nearest_marker(&lh, &markers_hover, ev.x, ev.y);
+                let g = lh.grid;
+                let inside = ev.x >= g.x && ev.x <= g.right() && ev.y >= g.y && ev.y <= g.bottom();
+                if m.is_none() && !inside {
+                    set_emphasis(c, None, clock);
+                    c.hover = None;
+                    return;
+                }
+                let target = match m {
+                    Some((i, _)) => crate::ui::ChartTarget::Marker(i),
+                    None => crate::ui::ChartTarget::Axis,
+                };
+                c.hover = Some(ChartHover { target, x: ev.x, y: ev.y });
+                if let Some(b) = c.brush {
+                    c.brush = Some([b[0], ev.x]);
+                }
+                let next = if matches!(target, crate::ui::ChartTarget::Axis) {
+                    emphasis_at(kind_hover, &lh, &data_hover, &vis_hover, ev.x, ev.y)
+                } else {
+                    None
+                };
+                set_emphasis(c, next, clock);
+                let _ = &mut s;
+            },
+        ));
+        let lens_leave = Rc::clone(&lens);
+        let key_leave = key.clone();
+        root = root.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
+            if !on {
+                let ui = lens_leave(s.reborrow());
+                let clock = tx.clock();
+                let c = ui.charts.entry(key_leave.clone()).or_default();
+                set_emphasis(c, None, clock);
+                c.hover = None;
+            }
+        }));
+
+        // Brush selection.
+        if brush_active {
+            let lens_drag = Rc::clone(&lens);
+            let key_drag = key.clone();
+            let lc2 = Rc::clone(&layout);
+            let range2 = self.on_time_range_change.clone();
+            root = root.cursor(Cursor::Crosshair).on_drag_handler(rune::DragHandler::from_erased(
+                move |mut s: StateAccess<'_>, drag: &mut Drag, tx: &mut Tx| {
+                    let mut done: Option<(f64, f64)> = None;
+                    {
+                        let ui = lens_drag(s.reborrow());
+                        let clock = tx.clock();
+                        let c = ui.charts.entry(key_drag.clone()).or_default();
+                        let hover = ChartHover { target: crate::ui::ChartTarget::Axis, x: drag.x, y: drag.y };
+                        match drag.phase {
+                            rune::Phase::Down => {
+                                c.brush = Some([drag.x, drag.x]);
+                                c.hover = Some(hover);
+                            }
+                            rune::Phase::Move => {
+                                if let Some(b) = c.brush {
+                                    c.brush = Some([b[0], drag.x]);
                                 }
-                                rune::Phase::Move => {
-                                    if let Some(b) = c.brush {
-                                        c.brush = Some([b[0], drag.x]);
-                                    }
-                                    c.hover = Some(hover);
+                                c.hover = Some(hover);
+                            }
+                            rune::Phase::Up => {
+                                if let Some([a, b]) = c.brush {
+                                    c.brush = None;
+                                    done = Some(lc2.times_at(a.min(b), a.max(b)));
                                 }
-                                rune::Phase::Up => {
-                                    if let Some([a, b]) = c.brush {
-                                        c.brush = None;
-                                        done = Some(lc2.times_at(a.min(b), a.max(b)));
-                                    }
-                                    c.hover = Some(hover);
-                                }
+                                c.hover = Some(hover);
                             }
                         }
-                        if let (Some((from, to)), Some(range)) = (done, &range2) {
-                            range((from, to)).call(s, tx);
-                        }
-                    },
-                ));
-            }
+                        set_emphasis(c, None, clock);
+                    }
+                    if let (Some((from, to)), Some(range)) = (done, &range2) {
+                        range((from, to)).call(s, tx);
+                    }
+                },
+            ));
         }
 
         root
     }
 
-    fn build_loading(self, k: &Theme, key: &str, lens: &rune_headless::Lens<Ui>, now: f64, born: f64) -> El {
+    fn build_loading(self, k: &Theme, key: &str, lens: &rune_headless::Lens<Ui>, now: f64) -> El {
         let color = ChartPalette::semantic(crate::chart::color::Semantic::Skeleton, k);
         let dark = k.dark;
         let bar = self.kind == ChartKind::Bar;
         let height = self.height;
-        let phase = (((now - born) % 1.8 + 1.8) % 1.8) as f32 / 1.8;
+        let started = self.ui.charts.get(key).and_then(|m| m.started);
+        let phase = started.map_or(0.0, |s| ((((now - s) % 1.8) + 1.8) % 1.8) as f32 / 1.8);
         let shape =
             move |[w, h]: [f32; 2], _scale: f32| -> rune::Shape { loading_shape(w, h, bar, color, dark, phase) };
-        let lens_mount = Rc::clone(lens);
-        let key_mount = key.to_owned();
+        let lens_layout = Rc::clone(lens);
+        let key_layout = key.to_owned();
         el().key(key.to_owned())
             .w_full()
             .h(height)
+            .pixel_snap(false)
             .role("status")
             .label("Loading chart")
             .shape_with(shape)
-            .on_mount_handler(TxHandler::from_erased(move |mut s, tx| {
-                let ui = lens_mount(s.reborrow());
-                let c = ui.chart(&key_mount);
-                c.born = Some(tx.clock());
-                c.looping = true;
-                c.done = true;
-                tx.wake_at(tx.clock() + 1.0 / 60.0);
-            }))
+            .on_layout_handler(rune::LayoutHandler::from_erased(
+                move |mut s: StateAccess<'_>, [x, y, w, h]: [f32; 4], tx: &mut Tx| {
+                    let ui = lens_layout(s.reborrow());
+                    let clock = tx.clock();
+                    ui.now = clock;
+                    let c = ui.charts.entry(key_layout.clone()).or_default();
+                    c.origin = [x, y];
+                    c.width = w;
+                    c.height = h;
+                    if c.started.is_none() {
+                        c.started = Some(clock);
+                        c.duration = 1.8;
+                        c.until = f64::INFINITY;
+                    }
+                },
+            ))
+
     }
 }
 
-fn w_known(cs: &crate::ui::ChartState) -> f32 {
-    cs.width.unwrap_or(0.0)
+fn set_emphasis(c: &mut crate::ui::ChartMemory, next: Option<usize>, clock: f64) {
+    if c.emph != next {
+        if let Some(old) = c.emph {
+            c.emph_left = Some((old, clock));
+        }
+        c.emph = next;
+        c.emph_at = clock;
+        c.until = c.until.max(clock + 0.3);
+    }
+}
+
+fn emphasis_at(
+    kind: ChartKind,
+    l: &Layout,
+    data: &[TimeseriesData],
+    visible: &[bool],
+    x: f32,
+    y: f32,
+) -> Option<usize> {
+    let grid = l.grid;
+    if x < grid.x || x > grid.right() || y < grid.y || y > grid.bottom() {
+        return None;
+    }
+    match kind {
+        ChartKind::Line => {
+            let mut best: Option<(f32, usize)> = None;
+            for (i, series) in data.iter().enumerate() {
+                if !visible.get(i).copied().unwrap_or(true) {
+                    continue;
+                }
+                let mut pts = Vec::with_capacity(series.data.len());
+                for p in &series.data {
+                    pts.push([l.map_x(p[0]), l.map_y(p[1])]);
+                }
+                for pair in pts.windows(2) {
+                    let (a, b) = (pair[0], pair[1]);
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    let len2 = dx * dx + dy * dy;
+                    let t = if len2 > 1e-9 {
+                        (((x - a[0]) * dx + (y - a[1]) * dy) / len2).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let (px, py) = (a[0] + dx * t, a[1] + dy * t);
+                    let d = ((x - px).powi(2) + (y - py).powi(2)).sqrt();
+                    if d <= 6.0 && best.is_none_or(|(bd, _)| d < bd) {
+                        best = Some((d, i));
+                    }
+                }
+            }
+            best.map(|(_, i)| i)
+        }
+        ChartKind::Bar => {
+            let band = l.band?;
+            let n = (grid.w / band).round().max(1.0);
+            let idx_f = (x - grid.x) / band;
+            let idx = idx_f.floor().clamp(0.0, n - 1.0) as usize;
+            let bar_w = band * 0.69;
+            let gap = (band - bar_w) / 2.0;
+            let left = grid.x + idx as f32 * band + gap;
+            if x < left || x > left + bar_w {
+                return None;
+            }
+            let v = l.y_min + (1.0 - ((y - grid.y) / grid.h.max(f32::EPSILON)).clamp(0.0, 1.0)) as f64 * (l.y_max - l.y_min);
+            let mut stack = 0.0f64;
+            for (i, series) in data.iter().enumerate() {
+                if !visible.get(i).copied().unwrap_or(true) {
+                    continue;
+                }
+                let Some(p) = series.data.get(idx) else { continue };
+                let next = stack + p[1];
+                if v <= next.max(stack) && v >= next.min(stack) {
+                    return Some(i);
+                }
+                stack = next;
+            }
+            None
+        }
+    }
 }
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
@@ -931,7 +1039,7 @@ impl Layout {
         Some([x - 21.0, self.grid.y + 5.0, 16.0, w + 8.0])
     }
 
-    fn texts(&self, _w: f32, k: &Theme) -> Vec<El> {
+    fn texts(&self, k: &Theme) -> Vec<El> {
         let mut out = Vec::new();
         if self.grid.w <= 0.0 {
             return out;
@@ -1045,6 +1153,27 @@ struct DrawOpts<'a> {
     highlighted: Option<&'a str>,
     hover: Option<ChartHover>,
     brush: Option<[f32; 2]>,
+    now: f64,
+    emph: Option<usize>,
+    emph_at: f64,
+    emph_left: Option<(usize, f64)>,
+}
+
+fn series_alpha(o: &DrawOpts, i: usize, name: &str) -> f32 {
+    let mut a = if o.highlighted.is_some_and(|n| n != name) { 0.1 } else { 1.0 };
+    let ease = |t: f32| 1.0 - (1.0 - t).powi(3);
+    if let Some(e) = o.emph {
+        if i != e {
+            let t = (((o.now - o.emph_at) / 0.3).clamp(0.0, 1.0)) as f32;
+            a *= 1.0 - 0.9 * ease(t);
+        }
+    } else if let Some((e, since)) = o.emph_left {
+        if i != e {
+            let t = (((o.now - since) / 0.3).clamp(0.0, 1.0)) as f32;
+            a *= 0.1 + 0.9 * ease(t);
+        }
+    }
+    a
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1090,14 +1219,13 @@ fn draw_chart(
     }
 
     // Areas first.
-    let line_hit = hovered_line(o, l, data, visible);
     let clip_right = grid.x - 1.0 + ((grid.w + 2.0).ceil()) * o.progress;
     let line_progress = o.progress;
     for (i, series) in data.iter().enumerate() {
         if !visible.get(i).copied().unwrap_or(true) {
             continue;
         }
-        let dim = o.highlighted.is_some_and(|name| name != series.name) || line_hit.is_some_and(|hi| hi != i);
+        let dim = series_alpha(o, i, &series.name);
         if o.kind == ChartKind::Line && o.gradient {
             let before: Vec<[f64; 2]> = match l.incomplete_before {
                 Some(at) => series.data.iter().copied().filter(|p| p[0] <= at).collect(),
@@ -1109,7 +1237,7 @@ fn draw_chart(
             };
             let complete = complete_points(&series.data, &before, &after);
             let pts = screen_points(l, &complete);
-            let mut_alpha = if dim { 0.1 } else { 1.0 };
+            let mut_alpha = dim;
             draw_area(s, l, &pts, series.color, mut_alpha, clip_right);
             if !before.is_empty() {
                 let pts = screen_points(l, &before);
@@ -1156,8 +1284,8 @@ fn draw_chart(
             if !visible.get(i).copied().unwrap_or(true) {
                 continue;
             }
-            let dim = o.highlighted.is_some_and(|name| name != series.name) || line_hit.is_some_and(|hi| hi != i);
-            let color = if dim { series.color.alpha(0.1) } else { series.color };
+            let dim = series_alpha(o, i, &series.name);
+            let color = series.color.alpha(dim);
             let before: Vec<[f64; 2]> = match l.incomplete_before {
                 Some(at) => series.data.iter().copied().filter(|p| p[0] <= at).collect(),
                 None => Vec::new(),
@@ -1221,7 +1349,8 @@ fn draw_chart(
                 });
             }
         } else {
-            let x = l.map_x(h.ts);
+            let ts = l.nearest_timestamp(data, visible, h.x);
+            let x = l.map_x(ts);
             s.ops.push(rune::shape::Op::Rect {
                 rect: [x - 0.5, grid.y, 1.0, grid.h],
                 radius: 0.0,
@@ -1231,12 +1360,12 @@ fn draw_chart(
                 if !visible.get(i).copied().unwrap_or(true) {
                     continue;
                 }
-                if let Some((ts, v)) = find_nearest(&series.data, h.ts) {
-                    let cx = l.map_x(ts);
+                if let Some((t, v)) = find_nearest(&series.data, ts) {
+                    let cx = l.map_x(t);
                     let cy = l.map_y(v);
-                    let dim = line_hit.is_some_and(|hi| hi != i);
-                    let color = if dim { series.color.alpha(0.1) } else { series.color };
-                    circle(s, cx, cy, 3.3, color, o.dark && !dim);
+                    let dim = series_alpha(o, i, &series.name);
+                    let color = series.color.alpha(dim);
+                    circle(s, cx, cy, 3.3, color, o.dark);
                 }
             }
         }
@@ -1359,32 +1488,6 @@ fn draw_line(
     })));
 }
 
-fn hovered_line(o: &DrawOpts, l: &Layout, data: &[TimeseriesData], visible: &[bool]) -> Option<usize> {
-    let h = o.hover?;
-    if o.kind != ChartKind::Line {
-        return None;
-    }
-    let mut best: Option<(f32, usize)> = None;
-    for (i, series) in data.iter().enumerate() {
-        if !visible.get(i).copied().unwrap_or(true) {
-            continue;
-        }
-        let pts = screen_points(l, &series.data);
-        for pair in pts.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let len2 = dx * dx + dy * dy;
-            let t = if len2 > 1e-9 { (((h.x - a[0]) * dx + (h.y - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
-            let (px, py) = (a[0] + dx * t, a[1] + dy * t);
-            let d = ((h.x - px).powi(2) + (h.y - py).powi(2)).sqrt();
-            if d <= 6.0 && best.is_none_or(|(bd, _)| d < bd) {
-                best = Some((d, i));
-            }
-        }
-    }
-    best.map(|(_, i)| i)
-}
-
 fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: &[bool], o: &DrawOpts) {
     let grid = l.grid;
     let Some(band) = l.band else { return };
@@ -1393,31 +1496,6 @@ fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: 
     let ease = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
     let bar_w = band * 0.69;
     let gap = (band - bar_w) / 2.0;
-    // The bar under the pointer drives series emphasis.
-    let mut hovered_series: Option<usize> = None;
-    if let Some(h) = o.hover {
-        let idx_f = (h.x - grid.x) / band;
-        let idx = idx_f.floor().clamp(0.0, (n.max(1) - 1) as f32) as usize;
-        let left = grid.x + idx as f32 * band + gap;
-        let inside_x = h.x >= left && h.x <= left + bar_w;
-        if inside_x && h.y >= grid.y && h.y <= grid.bottom() {
-            let v = l.y_min
-                + (1.0 - ((h.y - grid.y) / grid.h.max(f32::EPSILON)).clamp(0.0, 1.0)) as f64 * (l.y_max - l.y_min);
-            let mut stack = 0.0f64;
-            for (i, series) in data.iter().enumerate() {
-                if !visible.get(i).copied().unwrap_or(true) {
-                    continue;
-                }
-                let Some(p) = series.data.get(idx) else { continue };
-                let next = stack + p[1];
-                if v <= next.max(stack) && v >= next.min(stack) {
-                    hovered_series = Some(i);
-                    break;
-                }
-                stack = next;
-            }
-        }
-    }
     for idx in 0..n {
         let mut stack = 0.0f64;
         for (i, series) in data.iter().enumerate() {
@@ -1435,8 +1513,8 @@ fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: 
                 continue;
             }
             let top = if value >= 0.0 { base_y - height } else { base_y };
-            let dim = o.highlighted.is_some_and(|name| name != series.name) || hovered_series.is_some_and(|hi| hi != i);
-            let color = if dim { series.color.alpha(0.1) } else { series.color };
+            let dim = series_alpha(o, i, &series.name);
+            let color = series.color.alpha(dim);
             let x = grid.x + idx as f32 * band + gap;
             s.ops.push(rune::shape::Op::Rect { rect: [x, top, bar_w, height], radius: 0.0, color });
         }
@@ -1563,7 +1641,11 @@ fn build_tooltip(
     let mut est_w: f32 = 0.0;
     let mut est_h: f32 = 16.0; // padding top+bottom
     let mut is_marker = false;
-    if let Some(idx) = h.marker {
+    let marker_idx = match h.target {
+        crate::ui::ChartTarget::Marker(i) => Some(i),
+        _ => None,
+    };
+    if let Some(idx) = marker_idx {
         is_marker = true;
         if let Some(c) = l.marker_clusters.get(idx) {
             let state_color = c.color.unwrap_or(l.axis_text);
@@ -1617,11 +1699,12 @@ fn build_tooltip(
             }
         }
     } else {
-        let ts_text = format_ts(h.ts);
+        let ts = l.nearest_timestamp(&chart.data, &visible, h.x);
+        let ts_text = format_ts(ts);
         est_w = est_w.max(inter_width(&ts_text, 600));
         content = content.child(say(ts_text, weight(XS, 600.0), k.text_default).mb(4.0));
         est_h += 20.0;
-        let all = tooltip_rows(&chart.data, &visible, h.ts);
+        let all = tooltip_rows(&chart.data, &visible, ts);
         let (rows, hidden) = if chart.tooltip_mode == TooltipMode::Single {
             let cursor_value =
                 l.y_min + (1.0 - ((h.y - l.grid.y) / l.grid.h.max(f32::EPSILON)) as f64) * (l.y_max - l.y_min);

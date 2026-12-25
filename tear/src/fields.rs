@@ -12,6 +12,7 @@ const PAGES: usize = 12;
 pub struct State {
     tags: TagInputState,
     page: PageState,
+    ui: kumo_rune::Ui,
     told: usize,
     other: TextEdit,
     range: (f32, f32),
@@ -28,6 +29,7 @@ fn init() -> State {
     State {
         tags: TagInputState::new(["a"]),
         page: PageState::new(1),
+        ui: kumo_rune::Ui::new(|s: &mut State| &mut s.ui),
         told: 1,
         other: TextEdit::default(),
         range: (20.0, 60.0),
@@ -109,7 +111,7 @@ fn picking(s: &State, _: &mut Cx<State>) -> El {
         .build(k);
     let date =
         DatePicker::new("date", &s.date, |s: &mut State| &mut s.date).today(day(25)).between(day(10), day(20)).build(k);
-    let tabs = Tabs::new("tabs", "Tabs", s.tab)
+    let tabs = Tabs::new(&s.ui, "tabs", "Tabs", s.tab)
         .tab("Home")
         .tab("Off")
         .disabled()

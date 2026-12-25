@@ -7,7 +7,7 @@ use super::Demos;
 pub struct State {}
 
 fn heading(text: &str, k: &Theme) -> El {
-    Text::new(text).size(Size::Sm).medium().build(k)
+    Text::new(text).size(Size::Sm).bold().build(k)
 }
 
 fn large_items(k: &Theme, inactive: bool) -> Vec<El> {

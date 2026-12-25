@@ -1,10 +1,12 @@
 //! One page for each component, with the demos of Kumo's documentation in the same order.
 
 use kumo_rune::Theme;
-use rune::El;
+use rune::{El, Tx};
 
 /// A title and the demo.
 pub type Demos = Vec<(&'static str, El)>;
+
+mod layer_order;
 
 macro_rules! pages {
     ($($group:literal: { $($module:ident $slug:literal $title:literal),* $(,)? })*) => {
@@ -13,12 +15,16 @@ macro_rules! pages {
         #[derive(Default)]
         pub struct States {
             $($(pub $module: $module::State,)*)*
+            pub layer_order: layer_order::State,
         }
 
         /// The group, the slug and the title of every page.
         pub const PAGES: &[(&str, &str, &str)] = &[$($(($group, $slug, $title),)*)*];
 
         pub fn demos(slug: &str, s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+            if slug == "layer-order" {
+                return layer_order::demos(s, k, layer);
+            }
             match slug {
                 $($($slug => $module::demos(s, k, layer),)*)*
                 _ => vec![],
@@ -90,4 +96,12 @@ pages! {
         delete_resource "delete-resource" "Delete Resource",
         artifacts "artifacts" "Artifacts",
     }
+}
+
+/// Runs the timers of the demos.
+pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
+    toast::poll(s, clock, tx)
+        | (s.page.as_deref() == Some("select") && select::poll(s, clock, tx))
+        | s.pages.command_palette.poll(clock)
+        | s.pages.maps.poll(clock, tx)
 }

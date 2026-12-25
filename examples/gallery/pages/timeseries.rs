@@ -1,7 +1,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kumo_rune::{
-    ChartKind, ChartLegend, ChartPalette, Field, FollowCursor, LayerCard, MarkerLineStyle, Select, SelectState, Semantic,
+    ChartKind, ChartLegend, ChartPalette, FollowCursor, LayerCard, MarkerLineStyle, Select, SelectState, Semantic,
     Theme, TimeseriesChart, TimeseriesData, TimeseriesMarker, TimeseriesThreshold,
 };
 use rune::{El, LocalTime, ScrollSpec, col, el, row};
@@ -211,6 +211,11 @@ fn state_ref(s: &crate::State) -> &State {
     &s.pages.timeseries
 }
 
+fn vp(s: &crate::State) -> [f32; 2] {
+    let (w, h) = s.window.get();
+    [w, h]
+}
+
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     const NAMES: [&str; 16] = [
         "Basic Line Chart",
@@ -269,7 +274,7 @@ fn demo_basic(s: &crate::State, k: &Theme) -> El {
         line("Requests", neutral, data_for(page, 0, 0, now, 0.0, 50, 60_000.0, 1.0)),
         line("Errors", attention, data_for(page, 0, 1, now, 1.0, 50, 60_000.0, 0.3)),
     ];
-    TimeseriesChart::new(&s.ui, "ts-basic", data).x_name("Time (UTC)").y_name("Count").build(k)
+    TimeseriesChart::new(&s.ui, "ts-basic", data).viewport(vp(s)).x_name("Time (UTC)").y_name("Count").build(k)
 }
 
 fn demo_integer(s: &crate::State, k: &Theme) -> El {
@@ -287,7 +292,7 @@ fn demo_integer(s: &crate::State, k: &Theme) -> El {
         neutral,
         page.data.get(1).and_then(|d| d.first()).filter(|d| !d.is_empty()).cloned().unwrap_or(generated),
     )];
-    TimeseriesChart::new(&s.ui, "ts-integer", data)
+    TimeseriesChart::new(&s.ui, "ts-integer", data).viewport(vp(s))
         .x_name("Time (UTC)")
         .y_name("Requests")
         .y_min_interval(1.0)
@@ -318,7 +323,7 @@ fn demo_markers(s: &crate::State, k: &Theme) -> El {
             .description("New version released")
             .line_style(MarkerLineStyle::Dotted),
     ];
-    TimeseriesChart::new(&s.ui, "ts-markers", data)
+    TimeseriesChart::new(&s.ui, "ts-markers", data).viewport(vp(s))
         .markers(markers)
         .x_name("Time (UTC)")
         .y_name("Count")
@@ -331,7 +336,7 @@ fn demo_thresholds(s: &crate::State, k: &Theme) -> El {
     let neutral = ChartPalette::semantic(Semantic::Neutral, k);
     let attention = ChartPalette::semantic(Semantic::Attention, k);
     let data = vec![line("Memory used", neutral, data_for(page, 3, 0, now, 0.0, 50, 60_000.0, 1.0))];
-    TimeseriesChart::new(&s.ui, "ts-thresholds", data)
+    TimeseriesChart::new(&s.ui, "ts-thresholds", data).viewport(vp(s))
         .thresholds([TimeseriesThreshold::new(55.0, attention).label("Memory limit")])
         .x_name("Time (UTC)")
         .y_name("Memory (MB)")
@@ -343,7 +348,7 @@ fn demo_custom(s: &crate::State, k: &Theme) -> El {
     let now = page.now;
     let neutral = ChartPalette::semantic(Semantic::Neutral, k);
     let data = vec![line("Requests", neutral, data_for(page, 4, 0, now, 0.0, 50, 60_000.0, 1000.0))];
-    TimeseriesChart::new(&s.ui, "ts-custom", data)
+    TimeseriesChart::new(&s.ui, "ts-custom", data).viewport(vp(s))
         .x_name("Time (UTC)")
         .y_name("Requests")
         .x_tick_format(utc_hm)
@@ -362,7 +367,7 @@ fn demo_gradient(s: &crate::State, k: &Theme) -> El {
         line("Requests", neutral, data_for(page, 5, 0, now, 0.0, 50, 60_000.0, 1.0)),
         line("Errors", attention, data_for(page, 5, 1, now, 1.0, 50, 60_000.0, 0.3)),
     ];
-    TimeseriesChart::new(&s.ui, "ts-gradient", data)
+    TimeseriesChart::new(&s.ui, "ts-gradient", data).viewport(vp(s))
         .x_name("Time (UTC)")
         .y_name("Count")
         .gradient(true)
@@ -376,7 +381,7 @@ fn demo_incomplete(s: &crate::State, k: &Theme) -> El {
     let d = data_for(page, 6, 0, now, 0.0, 50, 60_000.0, 1.0);
     let at = d.get(d.len().saturating_sub(5)).map_or(now, |p| p[0]);
     let data = vec![line("Bandwidth", cat0, d)];
-    TimeseriesChart::new(&s.ui, "ts-incomplete", data)
+    TimeseriesChart::new(&s.ui, "ts-incomplete", data).viewport(vp(s))
         .x_name("Time (UTC)")
         .y_name("Mbps")
         .incomplete_after(at)
@@ -388,7 +393,7 @@ fn demo_range(s: &crate::State, k: &Theme) -> El {
     let now = page.now;
     let cat0 = ChartPalette::color(0, k);
     let data = vec![line("CPU Usage", cat0, data_for(page, 7, 0, now, 0.0, 50, 60_000.0, 1.0))];
-    TimeseriesChart::new(&s.ui, "ts-range", data)
+    TimeseriesChart::new(&s.ui, "ts-range", data).viewport(vp(s))
         .x_name("Time (UTC)")
         .y_name("%")
         .on_time_range_change(|s: &mut crate::State, from, to| state(s).range = Some((from, to)))
@@ -408,7 +413,7 @@ fn demo_example(s: &crate::State, k: &Theme) -> El {
         line("P50", neutral, data_for(page, 8, 3, now, 0.0, 30, 60_000.0, 0.2)),
     ];
     let legend_row = row().mb(8.0).gap(16.0).px(8.0).children(perf_items(page, k, false, false));
-    let chart = TimeseriesChart::new(&s.ui, "ts-example", data)
+    let chart = TimeseriesChart::new(&s.ui, "ts-example", data).viewport(vp(s))
         .x_name("Time (UTC)")
         .height(300.0)
         .tooltip_footer("Percentiles use a five-minute rolling window.")
@@ -426,27 +431,24 @@ fn demo_follow(s: &crate::State, k: &Theme, layer: &mut Vec<El>) -> El {
         line("P50", neutral, data_for(page, 9, 1, now, 1.0, 50, 60_000.0, 0.4)),
     ];
     let select = Select::new(
+        &s.ui,
         "ts-follow",
-        "Tooltip follow cursor",
         &page.follow,
         |s: &mut crate::State| &mut s.pages.timeseries.follow,
     )
+    .label("Tooltip follow cursor")
     .option("both", "Both axes")
     .option("x", "X-axis only")
     .current(Some(if page.follow_x { "x" } else { "both" }))
-    .width(if page.follow_x { 121.0 } else { 113.0 })
+    .width(if page.follow_x { 120.0 } else { 111.0 })
     .on_change(|s: &mut crate::State, id| state(s).follow_x = id == "x")
     .build(k, layer);
-    let chart = TimeseriesChart::new(&s.ui, "ts-follow-chart", data)
+    let chart = TimeseriesChart::new(&s.ui, "ts-follow-chart", data).viewport(vp(s))
         .x_name("Time (UTC)")
         .y_name("Latency (ms)")
         .tooltip_follow_cursor(if page.follow_x { FollowCursor::X } else { FollowCursor::Both })
         .build(k);
-    col()
-        .w_full()
-        .gap(16.0)
-        .child(Field::new("Tooltip follow cursor", select).build(k).w(if page.follow_x { 121.0 } else { 113.0 }))
-        .child(chart)
+    col().w_full().gap(16.0).child(select).child(chart)
 }
 
 fn demo_boundary(s: &crate::State, k: &Theme) -> El {
@@ -458,7 +460,7 @@ fn demo_boundary(s: &crate::State, k: &Theme) -> El {
         line("Requests", neutral, data_for(page, 10, 0, now, 0.0, 50, 60_000.0, 1.0)),
         line("Errors", attention, data_for(page, 10, 1, now, 1.0, 50, 60_000.0, 0.3)),
     ];
-    let chart = TimeseriesChartBoundary::new(&s.ui, data).build(k);
+    let chart = TimeseriesChartBoundary::new(&s.ui, data, vp(s)).build(k);
     el().w_full()
         .h(300.0)
         .radius(8.0)
@@ -471,14 +473,16 @@ fn demo_boundary(s: &crate::State, k: &Theme) -> El {
 struct TimeseriesChartBoundary<'a> {
     ui: &'a kumo_rune::Ui,
     data: Vec<TimeseriesData>,
+    viewport: [f32; 2],
 }
 
 impl<'a> TimeseriesChartBoundary<'a> {
-    fn new(ui: &'a kumo_rune::Ui, data: Vec<TimeseriesData>) -> Self {
-        Self { ui, data }
+    fn new(ui: &'a kumo_rune::Ui, data: Vec<TimeseriesData>, viewport: [f32; 2]) -> Self {
+        Self { ui, data, viewport }
     }
     fn build(self, k: &Theme) -> El {
         TimeseriesChart::new(self.ui, "ts-boundary", self.data)
+            .viewport(self.viewport)
             .x_name("Time (UTC)")
             .y_name("Count")
             .height(280.0)
@@ -496,7 +500,7 @@ fn demo_bar(s: &crate::State, k: &Theme) -> El {
         line("Requests where age > 10", neutral, data_for(page, 11, 0, now, 0.0, 20, 3_600_000.0, 1.0)),
         line("Errors", attention, data_for(page, 11, 1, now, 1.0, 20, 3_600_000.0, 0.3)),
     ];
-    TimeseriesChart::new(&s.ui, "ts-bar", data)
+    TimeseriesChart::new(&s.ui, "ts-bar", data).viewport(vp(s))
         .kind(ChartKind::Bar)
         .x_name("Time (UTC)")
         .y_name("Count")
@@ -541,7 +545,7 @@ fn demo_click(s: &crate::State, k: &Theme) -> El {
 }
 
 fn demo_loading(s: &crate::State, k: &Theme, bar: bool) -> El {
-    let mut chart = TimeseriesChart::new(&s.ui, if bar { "ts-loading-bar" } else { "ts-loading" }, Vec::new())
+    let mut chart = TimeseriesChart::new(&s.ui, if bar { "ts-loading-bar" } else { "ts-loading" }, Vec::new()).viewport(vp(s))
         .x_name("Time (UTC)")
         .y_name("Count")
         .loading(true);
