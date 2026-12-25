@@ -429,8 +429,7 @@ impl<'a> SidebarMenuButton<'a> {
             .role(if self.href.is_some() { "link" } else { "button" })
             .child(content)
             .child(
-                el()
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .hover_group_shared(hover_key)
                     .paint_order(1)
                     .a11y_hidden(),
@@ -688,8 +687,7 @@ impl<'a> SidebarMenuSubButton<'a> {
             .role(if self.href.is_some() { "link" } else { "button" })
             .child(content)
             .child(
-                el()
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .hover_group_shared(hover_key)
                     .paint_order(1)
                     .a11y_hidden(),
@@ -757,18 +755,10 @@ impl<'a> SidebarMenuChevron<'a> {
             .group_opacity(0.4, 1.0)
             .group_motion(curve, curve);
         if let Some(key) = self.focus_key {
-            icon = icon
-                .group_color(k.text_strong)
-                .group_focus_within(key)
-                .group_motion(curve, curve);
+            icon = icon.group_color(k.text_strong).group_focus_within(key).group_motion(curve, curve);
         }
-        let mut wrap = row()
-            .grow(1.0)
-            .shrink_by(0.0)
-            .min_w(12.0)
-            .justify_end()
-            .items_center()
-            .hidden(collapsed(self.ctx));
+        let mut wrap =
+            row().grow(1.0).shrink_by(0.0).min_w(12.0).justify_end().items_center().hidden(collapsed(self.ctx));
         if let Some(key) = self.hover_key {
             wrap = wrap.hover_group_shared(key);
         }
