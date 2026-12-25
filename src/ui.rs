@@ -32,6 +32,8 @@ pub struct Ui {
     pub(crate) tabs: HashMap<String, TabScroll>,
     /// Scroll glides that start after a short delay, as a browser's smooth scroll does.
     scrolls: Vec<PendingScroll>,
+    /// Measured node sizes and canvas state for each [`crate::Flow`].
+    pub(crate) flow: HashMap<String, crate::flow::FlowMemory>,
 }
 
 pub(crate) struct PendingScroll {
@@ -77,6 +79,7 @@ impl Ui {
             folding: HashMap::new(),
             tabs: HashMap::new(),
             scrolls: Vec::new(),
+            flow: HashMap::new(),
         }
     }
 

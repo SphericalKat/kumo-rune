@@ -11,6 +11,7 @@ mod date;
 mod dialog;
 mod display;
 mod field;
+mod flow;
 pub mod icons;
 mod input;
 mod loader;
@@ -26,7 +27,7 @@ mod toast;
 pub mod type_;
 mod ui;
 
-pub use base::Size;
+pub use base::{Size, say};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
 pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
@@ -39,6 +40,7 @@ pub use display::{
     surface,
 };
 pub use field::{Field, Label};
+pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{
     Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, Toolbar, pressable, search_input,
 };
