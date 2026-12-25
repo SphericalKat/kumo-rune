@@ -1078,7 +1078,7 @@ fn commit_meta<S: 'static>(
     let meta_line = if narrow {
         col().w_full().gap(6.0).items_start().child(author_label).child(when)
     } else {
-        row().flex_wrap().items_center().gaps(4.0, 6.0).child(author_label).child(when)
+        row().flex_wrap().items_center().gaps(6.0, 4.0).child(author_label).child(when)
     };
     parts.push(meta_line);
 

@@ -1044,8 +1044,8 @@ fn hatch_pixels(color: Color) -> Pixels {
     let mut rgba = Vec::with_capacity((size * size * 4) as usize);
     for py in 0..size {
         for px in 0..size {
-            let x = (px as f32 + 0.5) * 0.5 - 0.25;
-            let y = (py as f32 + 0.5) * 0.5 - 0.25;
+            let x = (px as f32 + 0.5) * 0.5;
+            let y = (py as f32 + 0.5) * 0.5;
             let sum = x + y;
             let rem = sum.rem_euclid(10.0);
             let distance = rem.min(10.0 - rem);
