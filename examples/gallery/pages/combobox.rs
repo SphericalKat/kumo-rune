@@ -261,7 +261,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .current(page.sizes_base_value.as_deref())
     .on_change(|s: &mut crate::State, id| state(s).sizes_base_value = id.map(str::to_owned))
     .build(k, layer);
-    let sizes = row().w(431.0).flex_wrap().items_center().gap(16.0).children([sm, base]);
+    // The column is as wide as both fields side by side. A browser makes a field 8 points wider on a 1x screen.
+    let sizes_w = if s.scale < 1.5 { 431.0 } else { 415.0 };
+    let sizes = row().w(sizes_w).flex_wrap().items_center().gap(16.0).children([sm, base]);
 
     let inside_sm = LANGUAGES.iter().enumerate().fold(
         Combobox::new("cb-inside-sm", "Language", &page.inside_sm, |s: &mut crate::State| &mut state(s).inside_sm)

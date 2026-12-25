@@ -67,6 +67,8 @@ pub struct State {
     palette: pages::command_palette::Basic,
     popover_open: bool,
     window: Cell<(f32, f32)>,
+    /// The pixels per point of the screen.
+    scale: f32,
 }
 
 fn init() -> State {
@@ -119,6 +121,7 @@ fn init() -> State {
         palette: Default::default(),
         popover_open: false,
         window: Cell::new((0.0, 0.0)),
+        scale: 2.0,
     }
 }
 
@@ -152,6 +155,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         );
         changed = true;
     }
+    s.scale = tx.scale();
     s.ui.poll(clock, tx) || changed
 }
 
@@ -167,12 +171,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             None => shell::page(s, slug, demos, k, &mut layer),
         };
         toasts(&s.ui, k, &mut layer);
+        let layer = if s.bare { layer } else { layer.into_iter().map(shell::site_spacing).collect() };
         return kumo_rune::root(page.fill(k.canvas), layer);
     }
     if !s.bare {
         let home = shell::home(s, k, &mut layer);
         toasts(&s.ui, k, &mut layer);
-        return kumo_rune::root(home.fill(k.canvas), layer);
+        return kumo_rune::root(home.fill(k.canvas), layer.into_iter().map(shell::site_spacing).collect());
     }
     let columns = match cx.window_width() {
         w if w >= 1400.0 => 4,

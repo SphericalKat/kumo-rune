@@ -887,7 +887,7 @@ impl<'a> Autocomplete<'a> {
             .w_full()
             .h(h)
             .select_all_on_focus(true)
-            .pt(((h - font.line_px()) / 2.0).ceil())
+            .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pad)
             .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
@@ -1317,7 +1317,7 @@ impl<'a> Combobox<'a> {
             .h(h)
             // Only Tab selects the text. The arrow opens the list as it moves the focus here.
             .select_all_on_focus(!state.open)
-            .pt(((h - font.line_px()) / 2.0).ceil())
+            .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pr)
             .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {

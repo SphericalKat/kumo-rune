@@ -361,7 +361,8 @@ impl Ui {
     /// Call this from the app's poll hook. It returns whether the view must be built again.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.now = clock;
-        let mut changed = self.popups.tick(clock, &self.invisible, tx);
+        let mut changed = crate::base::set_screen_scale(tx.scale());
+        changed |= self.popups.tick(clock, &self.invisible, tx);
         changed |= dropdown::poll(&mut self.menus, clock, tx);
         if self.visibility_dirty {
             self.visibility_dirty = false;
