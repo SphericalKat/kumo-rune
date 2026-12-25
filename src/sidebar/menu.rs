@@ -1,1 +1,1001 @@
 //! The groups, menus, badges and sliding views of a sidebar.
+
+use std::f32::consts::FRAC_PI_2;
+use std::rc::Rc;
+
+use rune::{
+    Anim, AnimExt, BoolHandler, Color, Cursor, Curve, El, IconSource, IntoPressHandler, Side, TextStyle, TxHandler,
+    col, el, row,
+};
+
+use super::{SIDEBAR_EASE, SidebarContext};
+use crate::base::{EASE, On, Wire, glyph, on, say, wired};
+use crate::type_::{SM, weight};
+use crate::{Theme, Ui, icons};
+
+fn collapsed(ctx: &SidebarContext) -> bool {
+    !ctx.is_mobile() && ctx.is_collapsed()
+}
+
+fn side_motion(ctx: &SidebarContext) -> Anim {
+    Curve::tween_proportional(ctx.animation(), SIDEBAR_EASE).into()
+}
+
+fn item_wrap(ctx: &SidebarContext, item_id: Option<String>, collapsed: bool, button: El) -> El {
+    let mut item = col().w_full().min_w(0.0).role("listitem").child(button);
+    if let Some(id) = item_id {
+        item = item.key(ctx.item_key(&id));
+    }
+    if collapsed {
+        item = item.clip_rounded(0.0);
+    }
+    item
+}
+
+/// A group of menu items with an optional label.
+pub struct SidebarGroup<'a> {
+    ctx: &'a SidebarContext,
+    children: Vec<El>,
+}
+
+impl<'a> SidebarGroup<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarGroup<'a> {
+        SidebarGroup { ctx, children: Vec::new() }
+    }
+
+    pub fn child(mut self, child: El) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    pub fn build(self, _k: &Theme) -> El {
+        let _ = self.ctx;
+        col().w_full().min_w(0.0).gap(1.0).children(self.children)
+    }
+}
+
+/// The heading of a group. It folds to a divider between groups while the sidebar is collapsed.
+pub struct SidebarGroupLabel<'a> {
+    ctx: &'a SidebarContext,
+    label: String,
+    first: bool,
+}
+
+impl<'a> SidebarGroupLabel<'a> {
+    pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarGroupLabel<'a> {
+        SidebarGroupLabel { ctx, label: label.into(), first: false }
+    }
+
+    /// Marks this label as the first group's label: less top margin, and no divider while collapsed.
+    pub fn first(mut self) -> Self {
+        self.first = true;
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let ctx = self.ctx;
+        let mobile = ctx.is_mobile();
+        let shown = mobile || !ctx.is_collapsed();
+        let line_on = !self.first && !mobile && ctx.is_collapsed();
+        let text_h = SM.line_px();
+        let top = if self.first { 8.0 } else { 16.0 };
+        let content_h = top + text_h + 8.0;
+        let expanded_total = 1.0 + content_h;
+        let collapsed_total = if self.first { 1.0 } else { 25.0 };
+        let margin_off = if self.first { 0.0 } else { 12.0 };
+        let motion: Anim = if mobile { Anim::INSTANT } else { side_motion(ctx) };
+        let outer_h = if shown { expanded_total } else { collapsed_total };
+        let clip_h = if shown { content_h } else { 0.0 };
+        let offset_y = if shown { 0.0 } else { margin_off };
+        let line_opacity = if line_on { 1.0 } else { 0.0 };
+        let font = weight(SM, 500.0);
+
+        let inner = row()
+            .key(ctx.keyed(&format!("group-label-inner-{}", self.label)))
+            .w_full()
+            .px(12.0)
+            .pt(top)
+            .pb(8.0)
+            .frame_motion(Anim::INSTANT)
+            .child(say(self.label.clone(), font, k.text_subtle).truncate().shrink());
+        let clip = col()
+            .key(ctx.keyed(&format!("group-label-clip-{}", self.label)))
+            .w_full()
+            .min_w(0.0)
+            .clip_rounded(0.0)
+            .frame_motion(Anim::INSTANT)
+            .animated_changes()
+            .animated_height(clip_h, motion)
+            .child(inner);
+        let line = el()
+            .key(ctx.keyed(&format!("group-label-line-{}", self.label)))
+            .w_full()
+            .h(1.0)
+            .fill(k.line)
+            .opacity(line_opacity)
+            .opacity_motion(motion)
+            .frame_motion(Anim::INSTANT);
+        let border_box = col()
+            .key(ctx.keyed(&format!("group-label-box-{}", self.label)))
+            .w_full()
+            .offset(0.0, offset_y)
+            .offset_motion(motion)
+            .frame_motion(Anim::INSTANT)
+            .child(clip)
+            .child(line);
+        col()
+            .key(ctx.keyed(&format!("group-label-{}", self.label)))
+            .w_full()
+            .min_w(0.0)
+            .animated_changes()
+            .animated_height(outer_h, motion)
+            .child(border_box)
+    }
+}
+
+/// A list of menu items.
+pub struct SidebarMenu<'a> {
+    ctx: &'a SidebarContext,
+    children: Vec<El>,
+}
+
+impl<'a> SidebarMenu<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarMenu<'a> {
+        SidebarMenu { ctx, children: Vec::new() }
+    }
+
+    pub fn child(mut self, child: El) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    pub fn build(self, _k: &Theme) -> El {
+        let _ = self.ctx;
+        col().w_full().min_w(0.0).gap(1.0).role("list").children(self.children)
+    }
+}
+
+/// An explicit list item, for wrapping a collapsible section.
+pub struct SidebarMenuItem<'a> {
+    ctx: &'a SidebarContext,
+    item_id: Option<String>,
+    children: Vec<El>,
+}
+
+impl<'a> SidebarMenuItem<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarMenuItem<'a> {
+        SidebarMenuItem { ctx, item_id: None, children: Vec::new() }
+    }
+
+    /// Lets `SidebarState::scroll_to_item` find this row.
+    pub fn item_id(mut self, id: impl Into<String>) -> Self {
+        self.item_id = Some(id.into());
+        self
+    }
+
+    pub fn child(mut self, child: El) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    pub fn build(self, _k: &Theme) -> El {
+        let ctx = self.ctx;
+        let mut item = col().w_full().min_w(0.0).role("listitem").children(self.children);
+        if let Some(id) = self.item_id {
+            item = item.key(ctx.item_key(&id));
+        }
+        if collapsed(ctx) {
+            item = item.clip_rounded(0.0);
+        }
+        item
+    }
+}
+
+/// A primary menu button, with an icon, an active state and an optional link.
+pub struct SidebarMenuButton<'a> {
+    ctx: &'a SidebarContext,
+    label: String,
+    icon: Option<IconSource>,
+    active: bool,
+    size: crate::Size,
+    href: Option<String>,
+    tooltip: Option<String>,
+    item_id: Option<String>,
+    press: Option<TxHandler>,
+    children: Vec<El>,
+    chevron: Option<bool>,
+    has_active_child: bool,
+    wire: Vec<Wire>,
+}
+
+impl<'a> SidebarMenuButton<'a> {
+    pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarMenuButton<'a> {
+        SidebarMenuButton {
+            ctx,
+            label: label.into(),
+            icon: None,
+            active: false,
+            size: crate::Size::Base,
+            href: None,
+            tooltip: None,
+            item_id: None,
+            press: None,
+            children: Vec::new(),
+            chevron: None,
+            has_active_child: false,
+            wire: Vec::new(),
+        }
+    }
+
+    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    /// `Size::Sm` is the compact row; every other size is the normal one.
+    pub fn size(mut self, size: crate::Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// Opens `url` when pressed, and reads as a link.
+    pub fn href(mut self, url: impl Into<String>) -> Self {
+        self.href = Some(url.into());
+        self
+    }
+
+    /// Shows this text in a tooltip while the sidebar is collapsed and not peekable.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
+    /// Lets `SidebarState::scroll_to_item` find this row.
+    pub fn item_id(mut self, id: impl Into<String>) -> Self {
+        self.item_id = Some(id.into());
+        self
+    }
+
+    pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.press = Some(handler.into_tx_handler());
+        self
+    }
+
+    /// A child after the label, such as a badge or chevron.
+    pub fn child(mut self, child: El) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    /// Adds the rotating chevron for a collapsible trigger.
+    pub fn chevron(mut self, open: bool) -> Self {
+        self.chevron = Some(open);
+        self
+    }
+
+    /// Marks that a sub-button inside this item is active, so this row does not paint active.
+    pub fn has_active_child(mut self, active: bool) -> Self {
+        self.has_active_child = active;
+        self
+    }
+
+    /// Changes the finished button: a margin, a ring, a handler the builder doesn't offer.
+    pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
+        self.wire.push(Box::new(f));
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let ctx = self.ctx;
+        let item_id = self.item_id.clone();
+        let collapsed = collapsed(ctx);
+        let button = self.make_button(k, None, None, None);
+        item_wrap(ctx, item_id, collapsed, button)
+    }
+
+    /// Like [`Self::build`], with the tooltip layer available for the collapsed tooltip.
+    pub fn build_with(self, k: &Theme, ui: &Ui, layer: &mut Vec<El>) -> El {
+        let ctx = self.ctx;
+        let item_id = self.item_id.clone();
+        let label = self.label.clone();
+        let tooltip = self.tooltip.clone();
+        let collapsed = collapsed(ctx);
+        let button = self.make_button(k, None, None, None);
+        let button = match tooltip {
+            Some(text) => {
+                let show = collapsed && !ctx.peekable();
+                let key = ctx.keyed(&format!("menu-tip-{label}"));
+                crate::Tooltip::new(ui, key, text).side(Side::Right).disabled(!show).build(button, k, layer)
+            }
+            None => button,
+        };
+        item_wrap(ctx, item_id, collapsed, button)
+    }
+
+    pub(crate) fn build_trigger(self, k: &Theme, expanded: bool, controls: String, extra_press: TxHandler) -> El {
+        self.make_button(k, Some(expanded), Some(controls), Some(extra_press))
+    }
+
+    fn make_button(
+        mut self,
+        k: &Theme,
+        expanded: Option<bool>,
+        controls: Option<String>,
+        extra_press: Option<TxHandler>,
+    ) -> El {
+        let ctx = self.ctx;
+        let small = matches!(self.size, crate::Size::Xs | crate::Size::Sm);
+        let collapsed = collapsed(ctx);
+        let ink = k.text_default;
+        let font = if small { SM } else { weight(SM, 500.0) };
+        let icon_size = if small { 14.0 } else { 16.0 };
+        let rest = if self.active && !self.has_active_child { k.tint } else { Color::TRANSPARENT };
+        let shift = if collapsed { -3.0 } else { 0.0 };
+        let shift_motion: Anim = Curve::tween_proportional(ctx.animation(), EASE).into();
+        let label = self.label.clone();
+
+        let mut extras = std::mem::take(&mut self.children);
+        if let Some(open) = self.chevron {
+            extras.push(SidebarMenuChevron::new(ctx, open).named(&label).build(k));
+        }
+        let mut content = row()
+            .key(ctx.keyed(&format!("menu-content-{label}")))
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .items_center()
+            .gap(12.0)
+            .offset(shift, 0.0)
+            .offset_motion(shift_motion)
+            .animated_changes();
+        if let Some(icon) = self.icon.take() {
+            content = content.child(
+                glyph(icon, icon_size, ink)
+                    .key(ctx.keyed(&format!("menu-icon-{label}")))
+                    .shrink_by(0.0)
+                    .opacity(0.4),
+            );
+        }
+        content = content.child(
+            row()
+                .key(ctx.keyed(&format!("menu-label-{label}")))
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .items_center()
+                .gap(8.0)
+                .clip_rounded(0.0)
+                .child(say(self.label.clone(), font, ink).truncate().shrink())
+                .children(extras),
+        );
+
+        let mut button = row()
+            .key(ctx.keyed(&format!("menu-button-{label}")))
+            .w_full()
+            .min_w(0.0)
+            .items_center()
+            .gap(10.0)
+            .radius(8.0)
+            .min_h(if small { 28.0 } else { 34.0 })
+            .px(if small { 8.0 } else { 12.0 })
+            .py(0.0)
+            .fill(rest)
+            .hover_fill(k.tint)
+            .focus_fill(k.tint)
+            .no_focus_ring()
+            .focusable(true)
+            .press_on_return()
+            .cursor(Cursor::Pointer)
+            .unselectable()
+            .hover_group_pointer()
+            .role(if self.href.is_some() { "link" } else { "button" })
+            .child(content);
+        if let Some(url) = self.href.take() {
+            button = button.href(url);
+        }
+        if let Some(open) = expanded {
+            button = button.expanded(open);
+        }
+        if let Some(key) = controls {
+            button = button.controls(key);
+        }
+        let press = match (self.press.take(), extra_press) {
+            (Some(first), Some(second)) => Some(TxHandler::from_erased(move |mut s, tx| {
+                first.call(s.reborrow(), tx);
+                second.call(s, tx);
+            })),
+            (Some(first), None) => Some(first),
+            (None, Some(second)) => Some(second),
+            (None, None) => None,
+        };
+        if let Some(press) = press {
+            button = button.on_press(press);
+        }
+        wired(button, self.wire)
+    }
+}
+
+/// A badge inside a menu button. It hides while the sidebar is collapsed.
+pub struct SidebarMenuBadge<'a> {
+    ctx: &'a SidebarContext,
+    text: String,
+}
+
+impl<'a> SidebarMenuBadge<'a> {
+    pub fn new(ctx: &'a SidebarContext, text: impl Into<String>) -> SidebarMenuBadge<'a> {
+        SidebarMenuBadge { ctx, text: text.into() }
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let font = TextStyle { size: 11.0, weight: 500.0, ..SM }.lh(11.0);
+        row()
+            .key(self.ctx.keyed(&format!("menu-badge-{}", self.text)))
+            .w_fit()
+            .shrink_by(0.0)
+            .items_center()
+            .px(6.0)
+            .py(2.0)
+            .radius(8.5)
+            .border(1.0, k.line)
+            .border_dash(3.0, 2.0)
+            .border_layout()
+            .unselectable()
+            .hidden(collapsed(self.ctx))
+            .child(say(self.text, font, k.text_strong))
+    }
+}
+
+/// An indented list of sub-items, with a vertical guide line.
+pub struct SidebarMenuSub<'a> {
+    ctx: &'a SidebarContext,
+    children: Vec<El>,
+}
+
+impl<'a> SidebarMenuSub<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarMenuSub<'a> {
+        SidebarMenuSub { ctx, children: Vec::new() }
+    }
+
+    pub fn child(mut self, child: El) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let _ = self.ctx;
+        col()
+            .w_full()
+            .min_w(0.0)
+            .gap(1.0)
+            .pl(28.0)
+            .clip_rounded(0.0)
+            .role("list")
+            .child(
+                el().pin(Some(19.0), Some(1.0), None, Some(1.0))
+                    .w(1.0)
+                    .fill(k.line)
+                    .inert()
+                    .a11y_hidden()
+                    .paint_order(10),
+            )
+            .children(self.children)
+    }
+}
+
+/// An explicit item inside a sub-menu.
+pub struct SidebarMenuSubItem<'a> {
+    ctx: &'a SidebarContext,
+    children: Vec<El>,
+}
+
+impl<'a> SidebarMenuSubItem<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarMenuSubItem<'a> {
+        SidebarMenuSubItem { ctx, children: Vec::new() }
+    }
+
+    pub fn child(mut self, child: El) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    pub fn build(self, _k: &Theme) -> El {
+        let _ = self.ctx;
+        col().w_full().min_w(0.0).role("listitem").children(self.children)
+    }
+}
+
+/// A button inside a sub-menu.
+pub struct SidebarMenuSubButton<'a> {
+    ctx: &'a SidebarContext,
+    label: String,
+    active: bool,
+    href: Option<String>,
+    press: Option<TxHandler>,
+    children: Vec<El>,
+    chevron: Option<bool>,
+    wire: Vec<Wire>,
+}
+
+impl<'a> SidebarMenuSubButton<'a> {
+    pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarMenuSubButton<'a> {
+        SidebarMenuSubButton {
+            ctx,
+            label: label.into(),
+            active: false,
+            href: None,
+            press: None,
+            children: Vec::new(),
+            chevron: None,
+            wire: Vec::new(),
+        }
+    }
+
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    pub fn href(mut self, url: impl Into<String>) -> Self {
+        self.href = Some(url.into());
+        self
+    }
+
+    pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.press = Some(handler.into_tx_handler());
+        self
+    }
+
+    pub fn child(mut self, child: El) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn chevron(mut self, open: bool) -> Self {
+        self.chevron = Some(open);
+        self
+    }
+
+    pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
+        self.wire.push(Box::new(f));
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let button = self.make_button(k, None, None, None);
+        col().w_full().min_w(0.0).role("listitem").child(button)
+    }
+
+    pub(crate) fn build_trigger(self, k: &Theme, expanded: bool, controls: String, extra_press: TxHandler) -> El {
+        self.make_button(k, Some(expanded), Some(controls), Some(extra_press))
+    }
+
+    fn make_button(
+        mut self,
+        k: &Theme,
+        expanded: Option<bool>,
+        controls: Option<String>,
+        extra_press: Option<TxHandler>,
+    ) -> El {
+        let ctx = self.ctx;
+        let font = weight(SM, 500.0);
+        let ink = k.text_default;
+        let rest = if self.active { k.tint } else { Color::TRANSPARENT };
+        let label = self.label.clone();
+        let mut extras = std::mem::take(&mut self.children);
+        if let Some(open) = self.chevron {
+            extras.push(SidebarMenuChevron::new(ctx, open).named(&label).build(k));
+        }
+        let content = row()
+            .key(ctx.keyed(&format!("sub-content-{label}")))
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .items_center()
+            .gap(8.0)
+            .clip_rounded(0.0)
+            .child(say(self.label.clone(), font, ink).truncate().shrink())
+            .children(extras);
+        let mut button = row()
+            .key(ctx.keyed(&format!("sub-button-{label}")))
+            .w_full()
+            .min_w(0.0)
+            .min_h(34.0)
+            .items_center()
+            .gap(8.0)
+            .px(12.0)
+            .py(0.0)
+            .radius(8.0)
+            .fill(rest)
+            .hover_fill(k.tint)
+            .focus_fill(k.tint)
+            .no_focus_ring()
+            .focusable(true)
+            .press_on_return()
+            .cursor(Cursor::Pointer)
+            .unselectable()
+            .hover_group_pointer()
+            .role(if self.href.is_some() { "link" } else { "button" })
+            .child(content);
+        if let Some(url) = self.href.take() {
+            button = button.href(url);
+        }
+        if let Some(open) = expanded {
+            button = button.expanded(open);
+        }
+        if let Some(key) = controls {
+            button = button.controls(key);
+        }
+        let press = match (self.press.take(), extra_press) {
+            (Some(first), Some(second)) => Some(TxHandler::from_erased(move |mut s, tx| {
+                first.call(s.reborrow(), tx);
+                second.call(s, tx);
+            })),
+            (Some(first), None) => Some(first),
+            (None, Some(second)) => Some(second),
+            (None, None) => None,
+        };
+        if let Some(press) = press {
+            button = button.on_press(press);
+        }
+        wired(button, self.wire)
+    }
+}
+
+/// The chevron of a collapsible menu button. It rotates when open and brightens under the pointer.
+pub struct SidebarMenuChevron<'a> {
+    ctx: &'a SidebarContext,
+    open: bool,
+    name: Option<String>,
+}
+
+impl<'a> SidebarMenuChevron<'a> {
+    pub fn new(ctx: &'a SidebarContext, open: bool) -> SidebarMenuChevron<'a> {
+        SidebarMenuChevron { ctx, open, name: None }
+    }
+
+    pub(crate) fn named(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let curve: Anim = Curve::tween(0.2, EASE).into();
+        let mut icon = glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
+            .animated_changes()
+            .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
+            .rotate_motion(curve)
+            .group_opacity(0.4, 1.0)
+            .group_motion(curve, curve);
+        let mut wrap = row()
+            .grow(1.0)
+            .shrink_by(0.0)
+            .min_w(12.0)
+            .justify_end()
+            .items_center()
+            .hidden(collapsed(self.ctx));
+        if let Some(name) = self.name {
+            wrap = wrap.key(self.ctx.keyed(&format!("menu-chevron-{name}")));
+            icon = icon.key(self.ctx.keyed(&format!("menu-chevron-icon-{name}")));
+        }
+        wrap.child(icon)
+    }
+}
+
+/// A collapsible section inside a menu.
+pub struct SidebarMenuCollapsible<'a> {
+    ui: &'a Ui,
+    ctx: &'a SidebarContext,
+    key: String,
+    open: bool,
+    trigger_menu: Option<SidebarMenuButton<'a>>,
+    trigger_sub: Option<SidebarMenuSubButton<'a>>,
+    content: Vec<El>,
+    toggle: Option<On<bool>>,
+    complete: Option<On<bool>>,
+    auto_scroll: bool,
+    has_active: bool,
+}
+
+impl<'a> SidebarMenuCollapsible<'a> {
+    /// `key` must be unique in the window.
+    pub fn new(ui: &'a Ui, ctx: &'a SidebarContext, key: impl Into<String>, open: bool) -> SidebarMenuCollapsible<'a> {
+        SidebarMenuCollapsible {
+            ui,
+            ctx,
+            key: key.into(),
+            open,
+            trigger_menu: None,
+            trigger_sub: None,
+            content: Vec::new(),
+            toggle: None,
+            complete: None,
+            auto_scroll: false,
+            has_active: false,
+        }
+    }
+
+    pub fn trigger(mut self, button: SidebarMenuButton<'a>) -> Self {
+        self.trigger_menu = Some(button);
+        self
+    }
+
+    pub fn trigger_sub(mut self, button: SidebarMenuSubButton<'a>) -> Self {
+        self.trigger_sub = Some(button);
+        self
+    }
+
+    pub fn content(mut self, child: El) -> Self {
+        self.content.push(child);
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
+        self.content.extend(children);
+        self
+    }
+
+    pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.toggle = Some(on(f));
+        self
+    }
+
+    /// Runs after the section finishes showing or hiding.
+    pub fn on_open_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.complete = Some(on(f));
+        self
+    }
+
+    /// Scrolls the sidebar so this section is visible after it opens.
+    pub fn auto_scroll_on_open(mut self) -> Self {
+        self.auto_scroll = true;
+        self
+    }
+
+    /// Marks that a sub-button inside this section is active, so keyboard blur keeps it open.
+    pub fn has_active(mut self, active: bool) -> Self {
+        self.has_active = active;
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let ctx = self.ctx;
+        let ui = self.ui;
+        let key = self.key;
+        let is_open = self.open;
+        let auto_scroll = self.auto_scroll;
+        let has_active = self.has_active;
+        let duration = ctx.animation();
+        let mobile = ctx.is_mobile();
+        let shown = is_open && if mobile { ctx.is_open() } else { !ctx.is_collapsed() };
+        let motion = side_motion(ctx);
+        let content_key = ctx.keyed(&format!("collapse-{key}-content"));
+        let wrapper_key = ctx.keyed(&format!("collapse-{key}"));
+        let viewport = ctx.viewport_key();
+
+        let (access, ui_lens, on_toggle) = (ctx.access.clone(), Rc::clone(&ui.lens), self.toggle.clone());
+        let toggle_handler = {
+            let (access, ui_lens, on_toggle, key, auto_scroll) =
+                (access.clone(), Rc::clone(&ui_lens), on_toggle.clone(), key.clone(), auto_scroll);
+            TxHandler::from_erased(move |mut s, tx| {
+                let next = !is_open;
+                {
+                    let st = access(s.reborrow());
+                    st.keyboard_expanded.remove(&key);
+                    if auto_scroll {
+                        if next {
+                            st.auto_scroll_pending.insert(key.clone());
+                        } else {
+                            st.auto_scroll_pending.remove(&key);
+                        }
+                    }
+                }
+                ui_lens(s.reborrow()).fold(&key, next, duration, tx);
+                if let Some(cb) = &on_toggle {
+                    cb(next).call(s, tx);
+                }
+            })
+        };
+
+        let trigger = if let Some(button) = self.trigger_menu {
+            Some(button.build_trigger(k, is_open, content_key.clone(), toggle_handler.clone()))
+        } else if let Some(button) = self.trigger_sub {
+            Some(button.build_trigger(k, is_open, content_key.clone(), toggle_handler))
+        } else {
+            None
+        };
+
+        let complete_motion = motion.completion(if shown { 2 } else { 1 });
+        let mut panel = col()
+            .key(content_key.clone())
+            .w_full()
+            .min_w(0.0)
+            .role("region")
+            .animated_changes()
+            .animated_height_auto(shown, complete_motion)
+            .child(col().w_full().min_w(0.0).clip_rounded(0.0).frame_motion(Anim::INSTANT).children(self.content));
+        let complete = self.complete;
+        if complete.is_some() || auto_scroll {
+            let (access, content_key, viewport, key) =
+                (access.clone(), content_key.clone(), viewport.clone(), key.clone());
+            panel = panel.on_anim_complete_handler(move |mut s, token, finished, tx| {
+                let want = if shown { 2 } else { 1 };
+                if !finished || token != want {
+                    return;
+                }
+                if auto_scroll {
+                    let pending = {
+                        let st = access(s.reborrow());
+                        st.auto_scroll_pending.remove(&key)
+                    };
+                    if pending {
+                        tx.scroll_into_view_in(viewport.clone(), content_key.clone());
+                    }
+                }
+                if let Some(cb) = &complete {
+                    cb(shown).call(s, tx);
+                }
+            });
+        }
+        if !shown {
+            panel = panel.inert().a11y_hidden();
+        }
+
+        let focus_handler = {
+            let (access, ui_lens, toggle, key) = (access, ui_lens, on_toggle, key);
+            BoolHandler::from_erased(move |mut s, inside, tx| {
+                let (expand, collapse) = {
+                    let st = access(s.reborrow());
+                    if inside {
+                        if !is_open && tx.focus_visible() {
+                            st.keyboard_expanded.insert(key.clone());
+                            if auto_scroll {
+                                st.auto_scroll_pending.insert(key.clone());
+                            }
+                            (true, false)
+                        } else {
+                            (false, false)
+                        }
+                    } else if st.keyboard_expanded.remove(&key) && !has_active {
+                        (false, true)
+                    } else {
+                        (false, false)
+                    }
+                };
+                if expand {
+                    ui_lens(s.reborrow()).fold(&key, true, duration, tx);
+                    if let Some(cb) = &toggle {
+                        cb(true).call(s, tx);
+                    }
+                } else if collapse {
+                    ui_lens(s.reborrow()).fold(&key, false, duration, tx);
+                    if let Some(cb) = &toggle {
+                        cb(false).call(s, tx);
+                    }
+                }
+            })
+        };
+
+        col()
+            .key(wrapper_key)
+            .w_full()
+            .min_w(0.0)
+            .on_focus_within_change_handler(focus_handler)
+            .children(trigger)
+            .child(panel)
+    }
+}
+
+/// How [`SidebarSlidingViews`] names its slide direction. Kumo accepts the prop and slides by key order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SidebarSlideDirection {
+    #[default]
+    Left,
+    Right,
+}
+
+/// Horizontal navigation surfaces that slide when the active key changes.
+pub struct SidebarSlidingViews<'a> {
+    ctx: &'a SidebarContext,
+    active: String,
+    views: Vec<(String, El)>,
+    direction: SidebarSlideDirection,
+}
+
+impl<'a> SidebarSlidingViews<'a> {
+    pub fn new(ctx: &'a SidebarContext, active_key: impl Into<String>) -> SidebarSlidingViews<'a> {
+        SidebarSlidingViews {
+            ctx,
+            active: active_key.into(),
+            views: Vec::new(),
+            direction: SidebarSlideDirection::Left,
+        }
+    }
+
+    pub fn view(mut self, value: impl Into<String>, content: El) -> Self {
+        self.views.push((value.into(), content));
+        self
+    }
+
+    pub fn direction(mut self, direction: SidebarSlideDirection) -> Self {
+        self.direction = direction;
+        self
+    }
+
+    pub fn build(self, _k: &Theme) -> El {
+        let ctx = self.ctx;
+        let _ = self.direction;
+        let active_index =
+            self.views.iter().position(|(value, _)| *value == self.active).map(|i| i as i32).unwrap_or(-1);
+        let width = if ctx.is_mobile() {
+            let full = ctx.config.full_screen_on_mobile;
+            let total = if full {
+                ctx.config.container_width.unwrap_or(ctx.config.viewport_width)
+            } else {
+                ctx.expanded_width()
+            };
+            if full { total } else { (total - 1.0).max(0.0) }
+        } else {
+            ctx.content_inner_width()
+        };
+        let shift = if active_index > 0 { -(active_index as f32) * width } else { 0.0 };
+        let motion = side_motion(ctx);
+        let mut track = row()
+            .key(ctx.keyed("sliding-track"))
+            .w_full()
+            .min_h(0.0)
+            .shrink_by(0.0)
+            .animated_changes()
+            .offset(shift, 0.0)
+            .offset_motion(motion);
+        for (value, content) in self.views {
+            let active = value == self.active;
+            let mut view = col()
+                .key(ctx.keyed(&format!("sliding-view-{value}")))
+                .w_full()
+                .min_h(0.0)
+                .shrink_by(0.0)
+                .child(content);
+            if !active {
+                view = view.inert().a11y_hidden();
+            }
+            track = track.child(view);
+        }
+        row()
+            .key(ctx.keyed("sliding-views"))
+            .min_h(0.0)
+            .grow(1.0)
+            .max_w(ctx.expanded_width())
+            .clip_rounded(0.0)
+            .child(track)
+    }
+}
