@@ -112,7 +112,7 @@ impl Link {
             (None, LinkVariant::Current) => k.text_default,
             _ => k.text_link,
         };
-        let motion = Curve::tween(FAST, EASE);
+        let motion = Curve::tween_proportional(FAST, EASE);
         let em = self.style.size;
         let line = |color: Color| underline(0..self.label.len(), em).color(color);
         let plain = self.variant == LinkVariant::Plain;

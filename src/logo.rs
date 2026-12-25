@@ -150,7 +150,7 @@ impl PoweredByCloudflare {
             .offset(0.0, browser_shift(style));
         let logo =
             CloudflareLogo::new(16.0 * 49.0 / 22.0).variant(CloudflareLogoVariant::Glyph).color(self.color).build(k);
-        let curve = Curve::tween(FAST, EASE);
+        let curve = Curve::tween_proportional(FAST, EASE);
         let hover_shadow = row()
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(8.0)

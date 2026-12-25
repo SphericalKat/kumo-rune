@@ -178,7 +178,7 @@ impl<'a> SidebarContent<'a> {
             .child(top_fade)
             .child(bottom_fade);
         if !collapsed {
-            let curve = Curve::tween(0.15, EASE);
+            let curve = Curve::tween_proportional(0.15, EASE);
             let thumb = el()
                 .key(ctx.keyed("scrollbar-thumb"))
                 .pin(Some(0.0), Some(0.0), None, None)

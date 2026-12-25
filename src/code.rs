@@ -236,7 +236,7 @@ impl<'a> Code<'a> {
             if done {
                 wrap
             } else {
-                let curve = Curve::tween(FAST, EASE);
+                let curve = Curve::tween_proportional(FAST, EASE);
                 wrap.group_opacity(0.0, 1.0).group_motion(curve, curve)
             }
         } else {

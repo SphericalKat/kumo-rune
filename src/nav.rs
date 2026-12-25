@@ -120,7 +120,7 @@ impl<'a> Tabs<'a> {
         };
         let scroll = self.ui.tabs.get(&self.key).cloned().unwrap_or_default();
         let (overflow, can_start, can_end) = (scroll.overflowing, scroll.start, scroll.end);
-        let slide = Curve::tween(0.2, EASE);
+        let slide = Curve::tween_proportional(0.2, EASE);
         let list_key = format!("{}-list", self.key);
         let marks_h = if self.underline { root_h - 1.0 } else { h };
         let mut marks = row()
@@ -370,7 +370,7 @@ fn scroll_button(
         .linear_gradient(angle, oklab_stops(&stops))
         .animated_changes()
         .opacity(if visible { 1.0 } else { 0.0 })
-        .opacity_motion(Curve::tween(0.15, EASE))
+        .opacity_motion(Curve::tween_proportional(0.15, EASE))
         .role("button")
         .label(label)
         .focusable(visible)
@@ -396,7 +396,7 @@ fn scroll_button(
     if !visible {
         button = button.a11y_hidden();
     }
-    let color_motion = Curve::tween(FAST, EASE);
+    let color_motion = Curve::tween_proportional(FAST, EASE);
     let icon = glyph(if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT }, 14.0, k.text_subtle)
         .group_color(k.text_default)
         .group_motion(color_motion, color_motion);
@@ -997,7 +997,7 @@ impl<'a> Collapsible<'a> {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let curve = Curve::tween(FAST, EASE_OUT);
+        let curve = Curve::tween_proportional(FAST, EASE_OUT);
         let custom = self.trigger.is_some();
         let trigger = self.trigger.unwrap_or_else(|| {
             let caret = glyph(&icons::CARET_DOWN_BOLD, 12.0, k.text_default)
@@ -1038,7 +1038,7 @@ impl<'a> Collapsible<'a> {
             .opacity(if self.open { 1.0 } else { 0.0 })
             .opacity_motion(curve)
             .self_stretch()
-            .child(col().w_full().py(8.0).child(body).frame_motion(Anim::INSTANT));
+            .child(col().w_full().py(8.0).child(body).instant_changes().frame_motion(Anim::INSTANT));
         if !self.open {
             panel = panel.inert().a11y_hidden();
             // A shut panel takes no width, as if it were not there.

@@ -621,7 +621,7 @@ impl<'a> SidebarMenuSubButton<'a> {
         let label = self.label.clone();
         let button_key = ctx.keyed(&format!("sub-button-{label}"));
         let hover_key = ctx.keyed(&format!("sub-hover-{label}"));
-        let color_curve: Anim = Curve::tween(0.15, EASE).into();
+        let color_curve: Anim = Curve::tween_proportional(0.15, EASE);
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
             extras.push(
@@ -731,7 +731,7 @@ impl<'a> SidebarMenuChevron<'a> {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let curve: Anim = Curve::tween(0.2, EASE).into();
+        let curve: Anim = Curve::tween_proportional(0.2, EASE);
         let mut icon = glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
             .animated_changes()
             .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
