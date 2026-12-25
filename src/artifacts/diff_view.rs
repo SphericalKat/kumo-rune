@@ -1434,15 +1434,14 @@ impl<'a> ArtifactsDiffToolbar<'a> {
                     bar = bar.child(controls);
                 }
                 (Some(menu), true) => {
-                    left = left.grow(1.0);
-                    controls = controls.w_full().min_w(0.0).justify_between().child(left).child(menu);
-                    bar = bar.child(controls);
+                    controls = controls.min_w(0.0).child(left).child(menu);
+                    bar = bar.child(el().grow(1.0)).child(controls);
                 }
                 (None, false) => {
                     bar = bar.child(left);
                 }
                 (None, true) => {
-                    bar = bar.justify_between().child(row().grow(1.0).child(left));
+                    bar = bar.child(el().grow(1.0)).child(left);
                 }
             }
         }
