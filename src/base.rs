@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, Shadow, Spring, TextStyle,
-    Transition, Tx, TxHandler, icon, text,
+    Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, PointerHandler, Shadow,
+    Spring, TextStyle, Transition, Tx, TxHandler, el, icon, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -66,6 +66,21 @@ thread_local! {
     static SCREEN_SCALE: Cell<f32> = const { Cell::new(2.0) };
 }
 
+/// The browser's own focus outline, which Kumo's parts without a ring of their own show. It lies under later children.
+/// With `always` it also shows when a press gave the focus.
+pub(crate) fn browser_outline(e: El, radius: f32, always: bool, k: &Theme) -> El {
+    let (accent, halo) = if k.dark {
+        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
+    } else {
+        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
+    };
+    let layer = |width: f32, offset: f32, color: Color| {
+        let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).focus_ring(width, offset, color);
+        if always { e.focus_ring_always() } else { e }.motion(Spring::NONE).inert()
+    };
+    e.child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
+}
+
 /// Remembers the screen's scale, and says whether it changed.
 pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
@@ -112,7 +127,7 @@ pub(crate) fn glyph(i: impl Into<IconSource>, size: f32, color: Color) -> El {
 
 /// A popup that fades and grows from `scale` over 150 ms, and leaves the same way.
 pub(crate) fn popup_motion(e: El, scale: f32) -> El {
-    let curve = Curve::tween(POPUP, EASE);
+    let curve = Curve::tween_proportional(POPUP, EASE);
     e.transition(Transition::scale(scale)).transition_motion(curve, curve)
 }
 
@@ -263,6 +278,21 @@ pub(crate) struct ModalLayer {
     pub id: String,
     pub owner: Option<String>,
     pub scrim: bool,
+}
+
+/// Marks a popup in the layer whose pointer-move handler belongs to the whole window.
+struct WatchesPointer;
+
+/// Sends every pointer move in the window to `handler` while the popup `e` is open. [`crate::root`] connects it.
+pub(crate) fn watch_window(e: El, handler: PointerHandler) -> El {
+    e.data(WatchesPointer).on_pointer_move_local_handler(handler)
+}
+
+/// Takes the pointer watchers off the open popups.
+pub(crate) fn take_watches(layer: &mut [El]) -> Vec<PointerHandler> {
+    let marked = |e: &El| e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<WatchesPointer>()));
+    let popups = layer.iter_mut().filter(|e| marked(e));
+    popups.filter_map(|e| e.handlers.on_pointer_move.take()).map(PointerHandler).collect()
 }
 
 /// The anchor key an out-of-flow overlay follows, if it is anchored.

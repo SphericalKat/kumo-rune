@@ -313,7 +313,11 @@ impl<'a> SidebarMenuButton<'a> {
             Some(text) => {
                 let show = collapsed && !ctx.peekable();
                 let key = ctx.keyed(&format!("menu-tip-{label}"));
-                crate::Tooltip::new(ui, key, text).side(Side::Right).disabled(!show).build(button, k, layer)
+                crate::Tooltip::new(ui, key, text)
+                    .group(ctx.keyed("menu-tips"))
+                    .side(Side::Right)
+                    .disabled(!show)
+                    .build(button, k, layer)
             }
             None => button,
         };

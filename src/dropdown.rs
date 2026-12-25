@@ -1,17 +1,23 @@
+use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Duration;
 
 use rune::{
-    Align, BoolHandler, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, ScrollSpec, Side,
-    StateAccess, TextStyle, Tx, TxHandler, col, el, row,
+    Align, AnyPressHandler, BoolHandler, Curve, DragHandler, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent,
+    KeyHandler, Phase, PointerButton, PointerHandler, ScrollSpec, Side, StateAccess, TextStyle, Tx, TxHandler, col, el,
+    row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
-use crate::base::{On, fade, glyph, on, popup_motion, say};
-use crate::popup::menu_surface;
+use crate::base::{EASE, FAST, On, fade, glyph, on, popup_motion, say, watch_window};
+use crate::popup::{BRIDGE_WAIT, Bridge, Step, inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
 
 const ITEM: TextStyle = BASE;
+/// How long the pointer stays on a submenu's trigger before the submenu opens.
+const SUBMENU_DELAY: f64 = 0.1;
+/// How long after a press opened the menu its release over an item chooses that item.
+const DRAG_PATIENCE: f64 = 0.2;
+
 use crate::ui::{MenuMemory, Ui};
 use crate::{Button, Theme, icons};
 
@@ -341,7 +347,7 @@ impl<'a> Dropdown<'a> {
                 tx.request_poll();
             })
         };
-        trig = trig.on_visible_handler(visibility);
+        trig = pass_focus_on(trig.on_visible_handler(visibility), self.ui);
         let (tl, tk, ta) = (Rc::clone(&lens), key.clone(), anchor_key.clone());
         trig = trig.on_layout_any(move |_, tx| {
             let (lens, key, anchor) = (Rc::clone(&tl), tk.clone(), ta.clone());
@@ -352,21 +358,29 @@ impl<'a> Dropdown<'a> {
             });
         });
 
-        let ids = enabled_ids(&self.entries);
-        let first_id = ids.first().cloned();
-        let last_id = ids.last().cloned();
+        let first_id = first_id(&self.entries);
+        let last_id = interactive_count(&self.entries).checked_sub(1).map(|at| at.to_string());
         let open = self.open && visible;
         let toggle = self.toggle.clone();
         if let Some(toggle) = toggle.clone() {
             let (lens_p, key_p, toggle_p) = (Rc::clone(&lens), key.clone(), toggle.clone());
+            let content = content_key.clone();
+            let first = first_id.as_ref().map(|id| format!("{content_key}-item-{id}"));
             trig = trig.on_press(TxHandler::from_erased(move |mut s, tx| {
                 let by_keys = tx.by_keys() || tx.focus_visible();
                 {
                     let m = (lens_p)(s.reborrow()).menus.entry(key_p.clone()).or_default();
+                    m.reset();
                     m.by_keys = by_keys;
-                    m.from_up = false;
-                    m.active = None;
-                    m.sub = None;
+                    m.ring = by_keys;
+                    m.opened_at = tx.clock();
+                }
+                if tx.by_keys() {
+                    tx.instant();
+                }
+                if !open {
+                    let target = first.clone().filter(|_| by_keys).unwrap_or_else(|| content.clone());
+                    tx.focus_when_shown(target, by_keys);
                 }
                 toggle_p(!open).call(s, tx);
             }));
@@ -385,11 +399,12 @@ impl<'a> Dropdown<'a> {
                 let target = if up { last.clone() } else { first.clone() };
                 {
                     let m = (lens_k)(s.reborrow()).menus.entry(key_k.clone()).or_default();
+                    m.reset();
                     m.by_keys = true;
+                    m.ring = true;
                     m.from_up = up;
-                    m.active = None;
-                    m.sub = None;
                 }
+                tx.instant();
                 toggle_k(true).call(s.reborrow(), tx);
                 if let Some(id) = target {
                     tx.focus_when_shown(format!("{prefix}-item-{id}"), true);
@@ -400,23 +415,23 @@ impl<'a> Dropdown<'a> {
 
         let close = closer(toggle.as_ref(), &lens, &key, &anchor_key, false);
         let escape_close = closer(toggle.as_ref(), &lens, &key, &anchor_key, true);
+        // Rune makes a popup that it has to shorten up to one point too short. The smaller margin makes up for it.
+        let room = memory
+            .trigger_rect
+            .zip(memory.window)
+            .map(|([_, y, _, h], (_, wh))| (y - self.side_offset - 5.0).max(wh - y - h - self.side_offset - 5.0));
+        let margin = if room.is_some_and(|room| estimate_height(&self.entries) > room) { 4.5 } else { 5.0 };
         let mut pop = headless::Popover::new(key.clone())
             .open(open)
             .role("menu")
             .label(self.label)
             .has_popup(Some(HasPopup::Menu))
-            .trigger(trig)
+            .modal(false)
             .floating(
                 FloatingPlacement::new(Placement::from_parts(self.side, self.align))
                     .gap(self.side_offset)
-                    .margin(5.0)
-                    .round(true),
+                    .margin(margin),
             );
-        if let Some(close) = &close {
-            let close = Rc::clone(close);
-            pop = pop.on_close_handler(TxHandler::from_erased(move |mut s, tx| close(s.reborrow(), tx)));
-        }
-
         if open {
             let default_target = if memory.by_keys && memory.active.is_none() {
                 if memory.from_up { last_id.clone() } else { first_id.clone() }
@@ -437,8 +452,8 @@ impl<'a> Dropdown<'a> {
             let height = estimate_height(&self.entries);
             let mut rows = Vec::new();
             let mut sub_layers = Vec::new();
-            let mut sub_triggers = Vec::new();
-            build_rows(self.entries, &content_key, &ctx, iconed, count, &mut rows, &mut sub_layers, &mut sub_triggers);
+            let mut wires = Wires::default();
+            build_rows(self.entries, &content_key, &ctx, iconed, count, &mut rows, &mut sub_layers, &mut wires);
 
             let view = col()
                 .w_full()
@@ -447,8 +462,13 @@ impl<'a> Dropdown<'a> {
                 .radius(8.0)
                 .scroll(ScrollSpec::default())
                 .child(col().w_full().padding(6.0).children(rows));
-            let mut surface =
-                menu_surface(k.control, k).focus_group().focus_group_wrap(true).no_focus_ring().child(view);
+            let mut surface = menu_surface(k.control, k)
+                .focus_group()
+                .focus_group_wrap(true)
+                .focusable(true)
+                .tab_index(-1)
+                .no_focus_ring()
+                .child(view);
             if let Some(width) = self.width {
                 surface = surface.w(width);
             }
@@ -458,10 +478,21 @@ impl<'a> Dropdown<'a> {
                     surface = surface.w(w).min_w(144.0);
                 }
             }
-            let keys = Keys { lens: Rc::clone(&lens), key: key.clone(), sub_triggers, close: escape_close };
+            let Wires { sub_triggers, presses: items } = wires;
+            let keys = Keys {
+                lens: Rc::clone(&lens),
+                key: key.clone(),
+                trigger: anchor_key.clone(),
+                sub_triggers,
+                escape_close,
+                close: close.clone(),
+            };
             surface = surface.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 keys.top_key(s.reborrow(), ev, tx)
             }));
+            if let Some(close) = &close {
+                surface = close_outside(surface, &lens, &key, close);
+            }
             let (sl, sk, sc) = (Rc::clone(&lens), key.clone(), content_key.clone());
             surface = surface.on_layout_any(move |_, tx| {
                 let (lens, key, content) = (Rc::clone(&sl), sk.clone(), sc.clone());
@@ -476,7 +507,7 @@ impl<'a> Dropdown<'a> {
             let h_est = memory.popup_rect.map(|r| r[3]).unwrap_or(height);
             let placement = Placement::from_parts(self.side, self.align);
             let resolved = memory.trigger_rect.zip(memory.window).map(|(a, win)| {
-                FloatingPlacement::new(placement).gap(self.side_offset).margin(5.0).round(true).compute(
+                FloatingPlacement::new(placement).gap(self.side_offset).margin(margin).compute(
                     edges(a),
                     (w_est, h_est),
                     win,
@@ -488,24 +519,51 @@ impl<'a> Dropdown<'a> {
             surface = popup_motion(surface.origin(ox, oy), 0.95);
             let (dx, dy) = cross_offset(side, align, self.align_offset);
             let surface = if dx != 0.0 || dy != 0.0 { surface.offset(dx, dy) } else { surface };
+            layer.extend(shield(memory.trigger_rect, memory.window));
             pop = pop.content(surface);
+            if let Some(close) = &close {
+                trig = drag_from_trigger(trig, &lens, &key, items, close);
+            }
+            let anchor = pop.trigger(trig).build(layer);
+            if memory.sub.is_some() && memory.sub_hovered {
+                layer.extend(shield(memory.sub_rect(), memory.window));
+            }
             layer.append(&mut sub_layers);
+            return anchor;
         }
-        pop.build(layer)
+        if let Some(close) = &close {
+            trig = drag_from_trigger(trig, &lens, &key, Vec::new(), close);
+        }
+        pop.trigger(trig).build(layer)
     }
 }
 
 struct Keys {
     lens: Lens<Ui>,
     key: String,
+    trigger: String,
     sub_triggers: Vec<(String, String, Option<String>)>,
+    escape_close: Option<Close>,
     close: Option<Close>,
+}
+
+/// What the rows of a menu and its submenus hand to the menu itself.
+#[derive(Default)]
+struct Wires {
+    /// Each submenu trigger's element, its id, and the first item of its submenu.
+    sub_triggers: Vec<(String, String, Option<String>)>,
+    /// What each item does, by its element's key.
+    presses: Vec<(String, TxHandler)>,
 }
 
 impl Keys {
     fn top_key(&self, mut s: StateAccess<'_>, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let memory = (self.lens)(s.reborrow()).menus.get(&self.key).cloned().unwrap_or_default();
+        let m = (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default();
+        m.ring = true;
+        let memory = m.clone();
         match &ev.key {
+            Key::PageUp | Key::PageDown => true,
+            Key::Tab => tab_out(&self.lens, &self.trigger, self.close.as_ref(), s, ev, tx),
             Key::Right => {
                 let Some(focused) = tx.focused().map(str::to_owned) else { return false };
                 let Some((_, id, first)) =
@@ -518,7 +576,9 @@ impl Keys {
                     m.sub = Some(id.clone());
                     m.active = Some(id.clone());
                     m.by_keys = false;
+                    m.sub_hovered = false;
                 }
+                tx.instant();
                 if let Some(first) = first {
                     tx.focus_when_shown(first.clone(), true);
                 }
@@ -532,6 +592,7 @@ impl Keys {
                     m.sub = None;
                     m.active = Some(sub);
                 }
+                tx.instant();
                 if let Some(trigger) = trigger {
                     tx.focus(trigger, true);
                 }
@@ -545,13 +606,14 @@ impl Keys {
                     m.sub = None;
                     m.active = Some(sub);
                 }
+                tx.instant();
                 if let Some(trigger) = trigger {
                     tx.focus(trigger, true);
                 }
                 true
             }
             Key::Escape => {
-                if let Some(close) = &self.close {
+                if let Some(close) = &self.escape_close {
                     close(s, tx);
                     return true;
                 }
@@ -560,6 +622,183 @@ impl Keys {
             _ => false,
         }
     }
+}
+
+/// Tab closes the whole menu and goes on from the trigger. Shift+Tab stops at the trigger.
+fn tab_out(
+    lens: &Lens<Ui>,
+    trigger: &str,
+    close: Option<&Close>,
+    mut s: StateAccess<'_>,
+    ev: &KeyEvent,
+    tx: &mut Tx,
+) -> bool {
+    let Some(close) = close else { return false };
+    close(s.reborrow(), tx);
+    lens(s).popups.leaving = !ev.mods.shift;
+    tx.focus(trigger.to_owned(), true);
+    true
+}
+
+/// Takes the pointer from everything around `hole`, so that only the open menu and its trigger react to it.
+fn shield(hole: Option<[f32; 4]>, window: Option<(f32, f32)>) -> Vec<El> {
+    let part = || el().role("presentation").unselectable().hit();
+    let Some(([x, y, w, h], (ww, wh))) = hole.zip(window) else {
+        return vec![part().absolute(0.0, 0.0).w_full().h_full()];
+    };
+    let (right, bottom) = (x + w, y + h);
+    [[0.0, 0.0, ww, y], [0.0, bottom, ww, wh - bottom], [0.0, y, x, h], [right, y, ww - right, h]]
+        .into_iter()
+        .filter(|[_, _, w, h]| *w > 0.0 && *h > 0.0)
+        .map(|[x, y, w, h]| part().absolute(x, y).w(w).h(h))
+        .collect()
+}
+
+/// Closes the menu when a press lands outside it and its trigger.
+fn close_outside(surface: El, lens: &Lens<Ui>, key: &str, close: &Close) -> El {
+    let (lens, key, close) = (Rc::clone(lens), key.to_owned(), Rc::clone(close));
+    surface.on_any_press_handler(AnyPressHandler::from_erased(move |mut s, button, p, tx| {
+        let m = lens(s.reborrow()).menus.entry(key.clone()).or_default();
+        if button == PointerButton::Primary && !m.covers([p.window_x, p.window_y]) {
+            close(s, tx);
+        }
+    }))
+}
+
+/// Lets one press open the menu, travel to an item and choose it as it ends.
+fn drag_from_trigger(trigger: El, lens: &Lens<Ui>, key: &str, presses: Vec<(String, TxHandler)>, close: &Close) -> El {
+    let (lens, key, close, presses) = (Rc::clone(lens), key.to_owned(), Rc::clone(close), Rc::new(presses));
+    trigger.touch_drag_axis(true).on_drag_handler(DragHandler::from_erased(move |mut s, d, tx| {
+        let at = d.window;
+        let m = lens(s.reborrow()).menus.entry(key.clone()).or_default();
+        m.pointer = at;
+        if d.phase == Phase::Down || d.touch() {
+            return;
+        }
+        let up = d.phase == Phase::Up;
+        if up && !m.covers(at) {
+            close(s, tx);
+            return;
+        }
+        let patient = tx.clock() - m.opened_at > DRAG_PATIENCE;
+        let menu = if m.sub_panel.is_some_and(|(r, _)| m.sub.is_some() && inside(at, r)) {
+            format!("{key}-sub-{}", m.sub.clone().unwrap_or_default())
+        } else {
+            headless::content_key(&key)
+        };
+        let presses = Rc::clone(&presses);
+        tx.element_at_in_erased(menu.clone(), at[0], at[1], move |s, picked, tx| {
+            let row = picked.and_then(|p| row_key(&menu, p.path()));
+            if !up {
+                tx.focus(row.unwrap_or(menu), false);
+            } else if patient && let Some((_, press)) = presses.iter().find(|(k, _)| Some(k) == row.as_ref()) {
+                press.call(s, tx);
+            }
+        });
+    }))
+}
+
+/// The key of the menu row that the element path `path` runs through.
+fn row_key(menu: &str, path: &str) -> Option<String> {
+    let start = format!("{menu}-item-");
+    path.split('/').find(|part| part.starts_with(&start)).map(str::to_owned)
+}
+
+impl MenuMemory {
+    fn reset(&mut self) {
+        self.active = None;
+        self.sub = None;
+        self.by_keys = false;
+        self.from_up = false;
+        self.under = None;
+        self.lit = None;
+        self.sub_due = None;
+        self.sub_hovered = false;
+        self.bridge = None;
+    }
+
+    /// Whether a point is on the trigger, the menu or its open submenu.
+    fn covers(&self, at: [f32; 2]) -> bool {
+        let sub = self.sub_panel.filter(|_| self.sub.is_some()).map(|(r, _)| r);
+        [self.trigger_rect, self.popup_rect, sub].into_iter().flatten().any(|r| inside(at, r))
+    }
+
+    /// The box of the open submenu's trigger.
+    fn sub_rect(&self) -> Option<[f32; 4]> {
+        self.sub.as_ref().and_then(|id| self.sub_rects.get(id)).copied()
+    }
+
+    fn open_sub(&mut self, id: &str, hovered: bool) {
+        self.sub = Some(id.to_owned());
+        self.active = Some(id.to_owned());
+        self.sub_due = None;
+        self.sub_hovered = hovered;
+        self.bridge = None;
+        self.sub_panel = None;
+    }
+
+    fn close_sub(&mut self) {
+        self.sub = None;
+        self.sub_hovered = false;
+        self.bridge = None;
+    }
+
+    /// Follows the pointer on its way from a submenu's trigger to the submenu. Reports whether it strayed.
+    fn travel(&mut self, leaving: bool, tx: &mut Tx) -> bool {
+        let (at, now) = (self.pointer, tx.clock());
+        let placed = self.sub_rect().zip(self.sub_panel);
+        let Some(bridge) = &mut self.bridge else { return false };
+        bridge.close_at = None;
+        match placed.map_or(Step::Stay, |(a, (p, side))| bridge.step(at, leaving, now, side, a, p)) {
+            Step::Stay => false,
+            Step::Wait => {
+                bridge.close_at = Some(now + BRIDGE_WAIT);
+                tx.wake_at(now + BRIDGE_WAIT);
+                false
+            }
+            Step::Close => {
+                self.close_sub();
+                true
+            }
+        }
+    }
+}
+
+/// Highlights the row that the closed submenu's shield kept from the pointer.
+fn highlight_under(m: &MenuMemory, key: &str, tx: &mut Tx) {
+    let (menu, ring) = (headless::content_key(key), m.ring);
+    tx.animated();
+    tx.element_at_in_erased(menu.clone(), m.pointer[0], m.pointer[1], move |_, picked, tx| {
+        if let Some(row) = picked.and_then(|p| row_key(&menu, p.path())) {
+            tx.focus(row, ring);
+        }
+    });
+}
+
+/// Opens the submenus whose delay has passed, and closes those the pointer did not reach.
+pub(crate) fn poll(menus: &mut HashMap<String, MenuMemory>, clock: f64, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    for (key, m) in menus.iter_mut() {
+        if let Some((id, due)) = m.sub_due.clone() {
+            if due <= clock {
+                m.open_sub(&id, true);
+                tx.animated();
+                changed = true;
+            } else {
+                tx.wake_at(due);
+            }
+        }
+        match m.bridge.as_ref().and_then(|b| b.close_at) {
+            Some(due) if due <= clock => {
+                m.close_sub();
+                highlight_under(m, key, tx);
+                changed = true;
+            }
+            Some(due) => tx.wake_at(due),
+            None => {}
+        }
+    }
+    changed
 }
 
 struct Ctx<'a> {
@@ -581,7 +820,7 @@ fn build_rows(
     count: usize,
     rows: &mut Vec<El>,
     sub_layers: &mut Vec<El>,
-    sub_triggers: &mut Vec<(String, String, Option<String>)>,
+    wires: &mut Wires,
 ) {
     let mut at = 0usize;
     for entry in entries {
@@ -602,27 +841,30 @@ fn build_rows(
                 at += 1;
                 let active = is_active(ctx, &id, at - 1);
                 let key_el = format!("{prefix}-item-{id}");
-                let visual = item_visual(&item, iconed, ctx.k);
-                let mut mi =
-                    headless::MenuItem::new(id.clone(), item.label.clone()).disabled(item.disabled).visual(visual);
+                let lit = ctx.memory.lit.as_ref() == Some(&key_el);
+                let visual = item_visual(&item, iconed, lit, ctx.k);
+                let mut mi = headless::MenuItem::new(id.clone(), item.label.clone()).visual(visual);
                 if let Some(checked) = item.check {
                     mi = mi.checked(checked);
                 } else if item.radio {
                     mi = mi.radio(item.selected);
                 }
-                let mut e = mi.build_menu_item(key_el, active).position_in_set(at, count).press_on_return();
+                let mut e = mi.build_menu_item(key_el.clone(), active).position_in_set(at, count).press_on_return();
                 if item.disabled {
-                    rows.push(e);
+                    rows.push(track_focus(e.aria_disabled(true), ctx, &key_el));
                     continue;
                 }
-                e = bind_hover(e, ctx.lens, ctx.top_key, &id, ctx.in_sub);
-                let keep_open = item.check.is_some() || item.radio;
+                e = bind_hover(e, ctx, prefix, &id, false);
+                let keep_open = item.check.is_some() || item.radio || item.href.is_some();
                 let close = if keep_open { None } else { ctx.close.cloned() };
                 let toggle = item.toggle.clone();
                 let checked = item.check.unwrap_or(false);
                 let press = item.press.clone();
-                e = e.on_press(TxHandler::from_erased(move |mut s, tx| {
+                let press = TxHandler::from_erased(move |mut s, tx| {
                     if let Some(close) = &close {
+                        if tx.by_keys() {
+                            tx.instant();
+                        }
                         close(s.reborrow(), tx);
                     }
                     if let Some(t) = &toggle {
@@ -631,8 +873,9 @@ fn build_rows(
                     if let Some(p) = &press {
                         p.call(s, tx);
                     }
-                }));
-                rows.push(e);
+                });
+                wires.presses.push((key_el, press.clone()));
+                rows.push(e.on_press(press));
             }
             Entry::RadioGroup(items) => {
                 let mut group = col().role("group").w_full();
@@ -641,22 +884,21 @@ fn build_rows(
                     at += 1;
                     let active = is_active(ctx, &id, at - 1);
                     let key_el = format!("{prefix}-item-{id}");
-                    let visual = item_visual(&item, iconed, ctx.k);
-                    let mi =
-                        headless::MenuItem::new(id.clone(), item.label.clone()).disabled(item.disabled).visual(visual);
+                    let visual = item_visual(&item, iconed, false, ctx.k);
+                    let mi = headless::MenuItem::new(id.clone(), item.label.clone()).visual(visual);
                     let mut e = mi
                         .radio(item.selected)
-                        .build_menu_item(key_el, active)
+                        .build_menu_item(key_el.clone(), active)
                         .position_in_set(at, count)
                         .press_on_return();
-                    if !item.disabled {
-                        e = bind_hover(e, ctx.lens, ctx.top_key, &id, ctx.in_sub);
-                        let press = item.press.clone();
-                        e = e.on_press(TxHandler::from_erased(move |s, tx| {
-                            if let Some(p) = &press {
-                                p.call(s, tx);
-                            }
-                        }));
+                    if item.disabled {
+                        e = track_focus(e.aria_disabled(true), ctx, &key_el);
+                    } else {
+                        e = bind_hover(e, ctx, prefix, &id, false);
+                        if let Some(press) = item.press.clone() {
+                            wires.presses.push((key_el, press.clone()));
+                            e = e.on_press(press);
+                        }
                     }
                     group = group.child(e);
                 }
@@ -670,66 +912,50 @@ fn build_rows(
                 let key_el = format!("{prefix}-item-{id}");
                 let visual = subtrigger_visual(&trigger, iconed, is_open, ctx.k);
                 let mi = headless::MenuItem::new(id.clone(), trigger.label.clone())
-                    .disabled(trigger.disabled)
                     .has_popup(HasPopup::Menu)
                     .expanded(is_open)
                     .visual(visual);
                 let mut e = mi.build_menu_item(key_el.clone(), active).position_in_set(at, count).press_on_return();
                 if trigger.disabled {
-                    rows.push(e);
+                    rows.push(track_focus(e.aria_disabled(true), ctx, &key_el));
                     continue;
                 }
-                let first_id = enabled_ids(&entries).first().cloned();
-                let (rl, rk, rkey) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), key_el.clone());
+                let first_id = first_id(&entries);
+                let (rl, rk, rkey, rid) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), key_el.clone(), id.clone());
                 e = e.on_layout_any(move |_, tx| {
-                    let (lens, key, element) = (Rc::clone(&rl), rk.clone(), rkey.clone());
+                    let (lens, key, element, id) = (Rc::clone(&rl), rk.clone(), rkey.clone(), rid.clone());
                     tx.read_layout_erased(element, move |s, rect, _| {
                         if let Some(r) = rect {
-                            (lens)(s).menus.entry(key.clone()).or_default().sub_rect = Some(r);
+                            (lens)(s).menus.entry(key.clone()).or_default().sub_rects.insert(id, r);
                         }
                     });
                 });
-                let (lens, top_key, sub_id) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), id.clone());
-                e = e.hover_delays(Duration::from_millis(100), Duration::ZERO).on_hover_change_handler(
-                    BoolHandler::from_erased(move |mut s, inside, _| {
-                        if !inside {
-                            return;
-                        }
-                        let m = (lens)(s.reborrow()).menus.entry(top_key.clone()).or_default();
-                        m.active = Some(sub_id.clone());
-                        m.sub = Some(sub_id.clone());
-                        m.by_keys = false;
-                    }),
-                );
+                e = bind_hover(e, ctx, prefix, &id, true);
                 let sub_key = format!("{}-sub-{id}", ctx.top_key);
                 let first_key = first_id.clone().map(|f| format!("{sub_key}-item-{f}"));
                 let (lens, top_key, sub_id, first) =
                     (Rc::clone(ctx.lens), ctx.top_key.to_owned(), id.clone(), first_key.clone());
                 e = e.on_press(TxHandler::from_erased(move |mut s, tx| {
                     let by_keys = tx.by_keys() || tx.focus_visible();
-                    let now_open = {
-                        let m = (lens)(s.reborrow()).menus.entry(top_key.clone()).or_default();
-                        let was = m.sub.as_deref() == Some(sub_id.as_str());
-                        if was {
-                            m.sub = None;
-                        } else {
-                            m.sub = Some(sub_id.clone());
-                            m.active = Some(sub_id.clone());
+                    let m = (lens)(s.reborrow()).menus.entry(top_key.clone()).or_default();
+                    let open = m.sub.as_deref() == Some(sub_id.as_str());
+                    if open && by_keys {
+                        m.close_sub();
+                    } else if !open {
+                        m.open_sub(&sub_id, false);
+                    }
+                    m.by_keys = false;
+                    if by_keys {
+                        tx.instant();
+                        if let Some(first) = first.as_ref().filter(|_| !open) {
+                            tx.focus_when_shown(first.clone(), true);
                         }
-                        m.by_keys = false;
-                        !was
-                    };
-                    if now_open
-                        && by_keys
-                        && let Some(first) = &first
-                    {
-                        tx.focus_when_shown(first.clone(), true);
                     }
                 }));
                 if is_open {
-                    submenu_popup(ctx, &sub_key, &key_el, &id, entries, sub_layers, sub_triggers);
+                    submenu_popup(ctx, &sub_key, &key_el, &id, entries, sub_layers, wires);
                 }
-                sub_triggers.push((key_el, id, first_key));
+                wires.sub_triggers.push((key_el, id, first_key));
                 rows.push(e);
             }
         }
@@ -743,7 +969,7 @@ fn submenu_popup(
     sub_id: &str,
     entries: Vec<Entry>,
     sub_layers: &mut Vec<El>,
-    sub_triggers: &mut Vec<(String, String, Option<String>)>,
+    wires: &mut Wires,
 ) {
     let iconed = has_icons(&entries);
     let count = interactive_count(&entries);
@@ -759,7 +985,7 @@ fn submenu_popup(
     };
     let mut rows = Vec::new();
     let mut nested = Vec::new();
-    build_rows(entries, sub_key, &sub_ctx, iconed, count, &mut rows, &mut nested, sub_triggers);
+    build_rows(entries, sub_key, &sub_ctx, iconed, count, &mut rows, &mut nested, wires);
     let view = col()
         .w_full()
         .shrink()
@@ -770,46 +996,36 @@ fn submenu_popup(
     let mut surface = menu_surface(ctx.k.control, ctx.k)
         .focus_group()
         .focus_group_wrap(true)
+        .focusable(true)
+        .tab_index(-1)
         .no_focus_ring()
         .child(view)
         .key(sub_key.to_owned())
         .role("menu");
-    let (lens, top_key, sub_id, trig) =
-        (Rc::clone(ctx.lens), ctx.top_key.to_owned(), sub_id.to_owned(), trigger_key.to_owned());
-    surface = surface.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| match &ev.key {
-        Key::Left | Key::Escape => {
-            {
-                let m = (lens)(s.reborrow()).menus.entry(top_key.clone()).or_default();
+    let (lens, top_key, sub_id, trig, close) =
+        (Rc::clone(ctx.lens), ctx.top_key.to_owned(), sub_id.to_owned(), trigger_key.to_owned(), ctx.close.cloned());
+    surface = surface.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
+        let m = (lens)(s.reborrow()).menus.entry(top_key.clone()).or_default();
+        m.ring = true;
+        match &ev.key {
+            Key::PageUp | Key::PageDown => true,
+            Key::Tab => tab_out(&lens, &headless::trigger_key(&top_key), close.as_ref(), s, ev, tx),
+            Key::Left | Key::Escape => {
                 if m.sub.as_deref() == Some(sub_id.as_str()) {
-                    m.sub = None;
+                    m.close_sub();
                 }
                 m.active = Some(sub_id.clone());
+                tx.instant();
+                tx.focus(trig.clone(), true);
+                true
             }
-            tx.focus(trig.clone(), true);
-            true
+            _ => false,
         }
-        _ => false,
     }));
-    let (sl, sk, ss) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), sub_key.to_owned());
-    surface = surface.on_layout_any(move |_, tx| {
-        let (lens, key, content) = (Rc::clone(&sl), sk.clone(), ss.clone());
-        tx.read_layout_erased(content, move |s, rect, _| {
-            if let Some(r) = rect {
-                let m = (lens)(s).menus.entry(key.clone()).or_default();
-                if m.sub.is_some() {
-                    m.popup_rect = Some(r);
-                }
-            }
-        });
-    });
     let (w_est, h_est) = (144.0, height);
-    let trigger_rect = ctx.memory.sub_rect;
+    let trigger_rect = ctx.memory.sub_rect();
     let resolved = trigger_rect.zip(ctx.memory.window).map(|(a, win)| {
-        FloatingPlacement::new(Placement::RightStart).gap(2.0).margin(5.0).round(true).compute(
-            edges(a),
-            (w_est, h_est),
-            win,
-        )
+        FloatingPlacement::new(Placement::RightStart).gap(2.0).margin(5.0).compute(edges(a), (w_est, h_est), win)
     });
     let side = resolved.map_or(Side::Right, |r| r.side);
     let align = resolved.map_or(Align::Start, |r| r.align);
@@ -821,7 +1037,37 @@ fn submenu_popup(
     surface = popup_motion(surface.origin(ox, oy), 0.95);
     let (dx, dy) = cross_offset(side, align, align_offset);
     let surface = if dx != 0.0 || dy != 0.0 { surface.offset(dx, dy) } else { surface };
-    let placed = FloatingPlacement::new(placement).gap(gap).margin(5.0).round(true).apply(surface, trigger_key);
+    let (lens, key, content) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), sub_key.to_owned());
+    let surface = surface.on_layout_any(move |_, tx| {
+        let (lens, key) = (Rc::clone(&lens), key.clone());
+        tx.read_layout_erased(content.clone(), move |s, rect, _| {
+            if let Some(r) = rect {
+                lens(s).menus.entry(key).or_default().sub_panel = Some((r, side));
+            }
+        });
+    });
+    let (lens, key) = (Rc::clone(ctx.lens), ctx.top_key.to_owned());
+    let surface = watch_window(
+        surface,
+        PointerHandler::from_erased(move |s, p, tx: &mut Tx| {
+            let m = lens(s).menus.entry(key.clone()).or_default();
+            m.pointer = [p.window_x, p.window_y];
+            let leaving = std::mem::take(&mut m.leaving) && m.bridge.is_some();
+            if leaving {
+                m.bridge = Some(Bridge::new(m.pointer));
+            }
+            let landed = m.sub_hovered && m.sub_panel.is_some_and(|(r, _)| inside(m.pointer, r));
+            if landed {
+                m.sub_hovered = false;
+                m.bridge = None;
+            } else if m.travel(leaving, tx) {
+                highlight_under(m, &key, tx);
+            } else {
+                tx.live_only();
+            }
+        }),
+    );
+    let placed = FloatingPlacement::new(placement).gap(gap).margin(5.0).apply(surface, trigger_key);
     sub_layers.push(placed);
 }
 
@@ -834,33 +1080,72 @@ fn is_active(ctx: &Ctx<'_>, id: &str, at: usize) -> bool {
         || (ctx.memory.active.is_none() && ctx.default_target.is_none() && at == 0)
 }
 
-fn bind_hover(e: El, lens: &Lens<Ui>, top_key: &str, id: &str, in_sub: bool) -> El {
-    let (lens, key, id) = (Rc::clone(lens), top_key.to_owned(), id.to_owned());
-    e.on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, _| {
-        if !inside {
-            return;
-        }
-        let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
-        m.active = Some(id.clone());
-        if !in_sub && m.sub.as_deref().is_some_and(|sub| sub != id) {
-            m.sub = None;
+/// Moves the highlight with the pointer. The focus is the highlight, and off the rows it goes to the menu itself.
+fn bind_hover(e: El, ctx: &Ctx<'_>, menu: &str, id: &str, opens_sub: bool) -> El {
+    let row = format!("{menu}-item-{id}");
+    let e = track_focus(e, ctx, &row);
+    let (lens, key, menu, id, in_sub) =
+        (Rc::clone(ctx.lens), ctx.top_key.to_owned(), menu.to_owned(), id.to_owned(), ctx.in_sub);
+    e.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx| {
+        let m = lens(s).menus.entry(key.clone()).or_default();
+        let sub_open = !in_sub && m.sub.as_deref() == Some(id.as_str());
+        if on {
+            m.under = Some(row.clone());
+            m.active = Some(id.clone());
+            if !in_sub && !sub_open {
+                m.close_sub();
+                m.sub_due = opens_sub.then(|| (id.clone(), tx.clock() + SUBMENU_DELAY));
+                if opens_sub {
+                    tx.wake_at(tx.clock() + SUBMENU_DELAY);
+                }
+            }
+            m.bridge = None;
+            tx.focus(row.clone(), m.ring);
+        } else if m.under.as_ref() == Some(&row) {
+            m.under = None;
+            m.sub_due = None;
+            tx.focus(menu.clone(), m.ring);
+            if sub_open && m.sub_hovered {
+                m.leaving = true;
+                let mut bridge = Bridge::new(m.pointer);
+                bridge.close_at = Some(tx.clock() + BRIDGE_WAIT);
+                m.bridge = Some(bridge);
+                tx.wake_at(tx.clock() + BRIDGE_WAIT);
+            }
         }
     }))
 }
 
-fn item_visual(item: &DropdownItem, iconed: bool, k: &Theme) -> El {
+/// Remembers the highlighted row, and shows the focus ring on it if the keyboard was used last.
+fn track_focus(e: El, ctx: &Ctx<'_>, row: &str) -> El {
+    let (lens, key, row) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), row.to_owned());
+    e.chain_on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+        let m = lens(s).menus.entry(key.clone()).or_default();
+        if on {
+            m.lit = Some(row.clone());
+            if m.ring && !tx.focus_visible() {
+                tx.focus(row.clone(), true);
+            }
+        } else if m.lit.as_ref() == Some(&row) {
+            m.lit = None;
+        }
+    }))
+}
+
+/// `lit` tells a checkbox item that it is highlighted. Its highlight fades, and those of the other items do not.
+fn item_visual(item: &DropdownItem, iconed: bool, lit: bool, k: &Theme) -> El {
     let ink = if item.danger { k.text_danger } else { k.text_default };
     let highlight = if item.danger { fade(k.danger, 0.05) } else { k.tint };
     let has_leading = item.leading.is_some() || item.icon.is_some();
-    let mut visual = row()
-        .items_center()
-        .gap(8.0)
-        .px(8.0)
-        .py(6.0)
-        .unselectable()
-        .radius(6.0)
-        .focus_highlight(highlight)
-        .focus_ring(2.0, 0.0, k.brand);
+    let mut visual =
+        row().items_center().gap(8.0).px(8.0).py(6.0).unselectable().radius(6.0).focus_ring(2.0, 0.0, k.brand);
+    if item.check.is_some() {
+        let tint = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(6.0).fill(highlight).animated_changes();
+        visual = visual
+            .child(tint.opacity(if lit { 1.0 } else { 0.0 }).opacity_motion(Curve::tween_proportional(FAST, EASE)));
+    } else {
+        visual = visual.focus_highlight(highlight);
+    }
     if item.href.is_some() {
         visual = visual.href(item.href.clone().unwrap_or_default());
     }
@@ -868,10 +1153,11 @@ fn item_visual(item: &DropdownItem, iconed: bool, k: &Theme) -> El {
         visual = visual.pl(32.0);
     }
     if let Some(checked) = item.check {
+        // The label comes first: its place among the children must not change with the tick, or it is laid out anew.
+        visual = visual.child(say(item.label.clone(), ITEM, ink).a11y_hidden());
         if checked {
             visual = visual.child(glyph(&icons::CHECK_BOLD, 12.0, ink).absolute(9.0, 10.5));
         }
-        visual = visual.child(say(item.label.clone(), ITEM, ink).a11y_hidden());
         return visual;
     }
     let mut inner = row().items_center().gap(8.0);
@@ -938,10 +1224,7 @@ fn closer(toggle: Option<&On<bool>>, lens: &Lens<Ui>, key: &str, trigger: &str, 
     Some(Rc::new(move |mut s, tx| {
         {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
-            m.active = None;
-            m.sub = None;
-            m.by_keys = false;
-            m.from_up = false;
+            m.reset();
         }
         if instant {
             tx.instant();
@@ -949,37 +1232,6 @@ fn closer(toggle: Option<&On<bool>>, lens: &Lens<Ui>, key: &str, trigger: &str, 
         }
         toggle(false).call(s, tx);
     }))
-}
-
-fn enabled_ids(entries: &[Entry]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut at = 0usize;
-    for e in entries {
-        match e {
-            Entry::Item(i) => {
-                if !i.disabled {
-                    out.push(at.to_string());
-                }
-                at += 1;
-            }
-            Entry::RadioGroup(items) => {
-                for i in items {
-                    if !i.disabled {
-                        out.push(at.to_string());
-                    }
-                    at += 1;
-                }
-            }
-            Entry::Submenu { trigger, .. } => {
-                if !trigger.disabled {
-                    out.push(at.to_string());
-                }
-                at += 1;
-            }
-            _ => {}
-        }
-    }
-    out
 }
 
 fn interactive_count(entries: &[Entry]) -> usize {
@@ -991,6 +1243,10 @@ fn interactive_count(entries: &[Entry]) -> usize {
             _ => 0,
         })
         .sum()
+}
+
+fn first_id(entries: &[Entry]) -> Option<String> {
+    (interactive_count(entries) > 0).then(|| "0".to_owned())
 }
 
 fn has_icons(entries: &[Entry]) -> bool {
