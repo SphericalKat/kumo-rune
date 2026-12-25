@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 use kumo_rune::{Button, Code, CodeLang, Theme, Ui};
-use rune::{Cx, El, Tx, col, row};
+use rune::{Cx, El, Tx, col, el, row};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
