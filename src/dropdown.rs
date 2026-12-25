@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{
@@ -18,11 +17,14 @@ const SUBMENU_DELAY: f64 = 0.1;
 /// How long after a press opened the menu its release over an item chooses that item.
 const DRAG_PATIENCE: f64 = 0.2;
 
-use crate::ui::{
-    MenuMemory, Sub, Ui, close_root, default_sub_id, hover_mounts, perform_leave, pointer_watcher, report_sub,
-    sub_sync_el,
-};
+pub(crate) mod hover;
+pub(crate) use hover::poll;
+
+use crate::ui::{MenuMemory, Ui};
 use crate::{Button, Theme, icons};
+use hover::{
+    close_root, default_sub_id, highlight_under, hover_mounts, perform_leave, pointer_watcher, report_sub, sub_sync_el,
+};
 
 /// A trigger for a [`Dropdown`]: a built button, or any element.
 pub trait IntoTrigger {
@@ -688,6 +690,9 @@ fn wire_press(trig: El, w: &MenuBuild<'_>) -> El {
         {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
             m.reset_open(by_keys, false, tx.clock(), (!was_open).then_some(def.as_deref()).flatten());
+            if was_open {
+                m.hover.suppressed = true;
+            }
         }
         if tx.by_keys() {
             tx.instant();
@@ -749,11 +754,17 @@ fn wire_hover(mut trig: El, w: &MenuBuild<'_>) -> El {
     let (hl, hk, hclose, side, cd) = (Rc::clone(w.lens), w.key.to_owned(), w.close.cloned(), w.side, w.close_delay);
     trig.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
         if on {
-            (hl)(s.reborrow()).menus.entry(hk.clone()).or_default().pointer_back();
+            let m = (hl)(s.reborrow()).menus.entry(hk.clone()).or_default();
+            m.hover.suppressed = false;
+            m.pointer_back();
             tx.live_only();
             return;
         }
-        let leave = (hl)(s.reborrow()).menus.entry(hk.clone()).or_default().trigger_left(tx.clock(), side, cd);
+        let leave = {
+            let m = (hl)(s.reborrow()).menus.entry(hk.clone()).or_default();
+            m.hover.suppressed = false;
+            m.trigger_left(tx.clock(), side, cd)
+        };
         match leave {
             Some(leave) => {
                 perform_leave(leave, s, tx, |s, tx| close_root(hclose.as_ref(), &hl, &hk, s, tx));
@@ -923,106 +934,9 @@ fn drag_from_trigger(trigger: El, lens: &Lens<Ui>, key: &str, presses: Vec<(Stri
 }
 
 /// The key of the menu row that the element path `path` runs through.
-fn row_key(menu: &str, path: &str) -> Option<String> {
+pub(super) fn row_key(menu: &str, path: &str) -> Option<String> {
     let start = format!("{menu}-item-");
     path.split('/').find(|part| part.starts_with(&start)).map(str::to_owned)
-}
-
-impl MenuMemory {
-    pub(crate) fn reset(&mut self) {
-        self.active = None;
-        self.by_keys = false;
-        self.from_up = false;
-        self.under = None;
-        self.lit = None;
-        self.forget_hover();
-        self.sub = Default::default();
-    }
-
-    /// Whether a point is on the trigger, the menu or its open submenu.
-    fn covers(&self, at: [f32; 2]) -> bool {
-        let sub = self.sub.panel.filter(|_| self.sub.id.is_some()).map(|(r, _)| r);
-        [self.trigger_rect, self.popup_rect, sub].into_iter().flatten().any(|r| inside(at, r))
-    }
-
-    /// The box of the open submenu's trigger.
-    pub(crate) fn sub_rect(&self) -> Option<[f32; 4]> {
-        self.sub.id.as_ref().and_then(|id| self.sub_rects.get(id)).copied()
-    }
-
-    pub(crate) fn open_sub(&mut self, id: &str, hovered: bool, natural: bool, close_delay: f64) {
-        let reported = self.sub.reported.take();
-        self.sub = Sub { id: Some(id.to_owned()), hovered, natural, close_delay, ..Sub::default() };
-        self.sub.reported = reported;
-        self.active = Some(id.to_owned());
-    }
-
-    pub(crate) fn close_sub(&mut self) {
-        let reported = self.sub.reported.take();
-        self.sub = Default::default();
-        self.sub.reported = reported;
-    }
-}
-
-/// Highlights the row that the closed submenu's shield kept from the pointer.
-pub(crate) fn highlight_under(m: &MenuMemory, key: &str, tx: &mut Tx) {
-    let (menu, ring) = (headless::content_key(key), m.ring);
-    tx.animated();
-    tx.element_at_in_erased(menu.clone(), m.pointer[0], m.pointer[1], move |_, picked, tx| {
-        if let Some(row) = picked.and_then(|p| row_key(&menu, p.path())) {
-            tx.focus(row, ring);
-        }
-    });
-}
-
-/// Whether a timer is due, or waits for it.
-fn due(at: Option<f64>, clock: f64, tx: &mut Tx) -> bool {
-    let Some(due) = at else { return false };
-    if due <= clock {
-        return true;
-    }
-    tx.wake_at(due);
-    false
-}
-
-/// Opens the submenu whose delay has passed and closes the ones the pointer did not reach.
-pub(crate) fn poll(menus: &mut HashMap<String, MenuMemory>, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
-    for (key, m) in menus.iter_mut() {
-        if due(m.hover.open_at, clock, tx) {
-            m.hover.open_at = None;
-            if !m.hover.opened {
-                m.hover.opened = true;
-                m.hover.reported = false;
-                changed = true;
-            }
-        }
-        if due(m.hover.close_at, clock, tx) {
-            changed = true;
-        }
-        if due(m.sub.open_at, clock, tx) {
-            if let Some(id) = m.sub.pending.take() {
-                let row = format!("{}-item-{}", headless::content_key(key), id);
-                let lit = m.lit.as_deref() == Some(row.as_str());
-                let previous = m.active.clone();
-                let delay = m.sub.close_delay;
-                m.open_sub(&id, true, true, delay);
-                if !lit {
-                    m.active = previous;
-                }
-                tx.animated();
-                changed = true;
-            } else {
-                m.sub.open_at = None;
-            }
-        }
-        if due(m.sub.close_at, clock, tx) {
-            m.close_sub();
-            highlight_under(m, key, tx);
-            changed = true;
-        }
-    }
-    changed
 }
 
 struct Ctx<'a> {
@@ -1093,10 +1007,11 @@ fn build_rows(
                 } else if item.radio {
                     mi = mi.radio(item.selected);
                 }
+                let mi = if item.disabled { mi.disabled(true) } else { mi };
                 let mut e = mi.build_menu_item(key_el.clone(), active).position_in_set(at, count).press_on_return();
                 let label = item.label.clone();
                 if item.disabled {
-                    rows.push(track_focus(e.aria_disabled(true), ctx, &key_el, &id, &label, None));
+                    rows.push(track_focus(e, ctx, &key_el, &id, &label, None));
                     continue;
                 }
                 e = bind_hover(e, ctx, prefix, &id, &label, None);
@@ -1137,6 +1052,7 @@ fn build_rows(
                     let lit = ctx.memory.lit.as_ref() == Some(&key_el);
                     let visual = item_visual(&item, iconed, lit, ctx.k);
                     let mi = headless::MenuItem::new(id.clone(), item.label.clone()).visual(visual);
+                    let mi = if item.disabled { mi.disabled(true) } else { mi };
                     let mut e = mi
                         .radio(item.selected)
                         .build_menu_item(key_el.clone(), active)
@@ -1144,7 +1060,7 @@ fn build_rows(
                         .press_on_return();
                     let label = item.label.clone();
                     if item.disabled {
-                        e = track_focus(e.aria_disabled(true), ctx, &key_el, &id, &label, None);
+                        e = track_focus(e, ctx, &key_el, &id, &label, None);
                     } else {
                         e = bind_hover(e, ctx, prefix, &id, &label, None);
                         let close = if item.close_on_click == Some(true) { ctx.close.cloned() } else { None };
@@ -1186,10 +1102,11 @@ fn build_rows(
                     .has_popup(HasPopup::Menu)
                     .expanded(is_open)
                     .visual(visual);
+                let mi = if trigger.disabled { mi.disabled(true) } else { mi };
                 let mut e = mi.build_menu_item(key_el.clone(), active).position_in_set(at, count).press_on_return();
                 let label = trigger.label.clone();
                 if trigger.disabled {
-                    rows.push(track_focus(e.aria_disabled(true), ctx, &key_el, &id, &label, None));
+                    rows.push(track_focus(e, ctx, &key_el, &id, &label, None));
                     continue;
                 }
                 let reported = ctx.memory.sub.reported.as_deref() == Some(id.as_str());
@@ -1220,7 +1137,7 @@ fn build_rows(
                         .menus
                         .entry(top_key.clone())
                         .or_default()
-                        .toggle_sub(&sub_id, p_ctl.open, by_keys, p_ctl.close_delay);
+                        .toggle_sub(&sub_id, p_ctl.open, by_keys, !p_ctl.hover_on(), p_ctl.close_delay);
                     if now_open != was_open {
                         report_sub(&lens, &top_key, &sub_id, now_open, p_ctl.toggle.as_ref(), s.reborrow(), tx);
                     }
