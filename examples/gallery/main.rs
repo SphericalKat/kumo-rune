@@ -67,6 +67,8 @@ pub struct State {
     palette: pages::command_palette::Basic,
     popover_open: bool,
     window: Cell<(f32, f32)>,
+    /// The pixels per point of the screen.
+    scale: f32,
 }
 
 fn init() -> State {
@@ -119,6 +121,7 @@ fn init() -> State {
         palette: Default::default(),
         popover_open: false,
         window: Cell::new((0.0, 0.0)),
+        scale: 2.0,
     }
 }
 
@@ -152,6 +155,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         );
         changed = true;
     }
+    s.scale = tx.scale();
     s.ui.poll(clock, tx) || changed
 }
 

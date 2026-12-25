@@ -1,7 +1,7 @@
 use rune::{Color, Cursor, El, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
 
 use crate::Theme;
-use crate::base::{Size, Wire, browser_shift, focus_ring, ringed, selection_color, still, wired};
+use crate::base::{Size, Wire, field_width, focus_ring, ringed, selection_color, still, wired};
 use crate::type_::{BASE, XS};
 
 /// Height, side padding, inner padding, radius and text for a field size.
@@ -162,9 +162,8 @@ impl<'a> Input<'a> {
             .invalid(self.invalid)
             .disabled(self.disabled)
             .h(h)
-            .pt(((h - line) / 2.0).ceil())
+            .pt((h - line) / 2.0)
             .px(pad)
-            .offset(0.0, browser_shift(font))
             .selection_color(selection_color(k))
             .select_all_on_focus(true);
         let e = match self.width {
@@ -185,12 +184,8 @@ impl<'a> Input<'a> {
 
 /// The width a browser gives a bare input of this size.
 pub(crate) fn intrinsic(size: Size) -> f32 {
-    match size {
-        Size::Xs => 157.0,
-        Size::Sm => 161.0,
-        Size::Base => 190.0,
-        Size::Lg => 198.0,
-    }
+    let (_, pad, _, _, font) = metrics(size);
+    field_width(font).0 + 2.0 * pad
 }
 
 /// Runs `press` from any element, with Kumo's focus ring: for a custom control beside the library's.
