@@ -332,7 +332,14 @@ fn tabs_scroll_size(viewport: f32, widths: &[f32]) -> f32 {
     (container * 0.8).floor().max(80.0)
 }
 
-fn tab_scroll_target(viewport: f32, widths: &[f32], offset: f32, i: usize, pad: f32, gap: f32) -> Option<f32> {
+pub(crate) fn tab_scroll_target(
+    viewport: f32,
+    widths: &[f32],
+    offset: f32,
+    i: usize,
+    pad: f32,
+    gap: f32,
+) -> Option<f32> {
     let tab_width = *widths.get(i)?;
     let before: f32 = widths[..i].iter().sum();
     let left = pad + before + gap * i as f32 - offset;
@@ -460,10 +467,15 @@ impl PageState {
     }
 }
 
+/// Kumo's default page sizes.
+const DEFAULT_PAGE_SIZES: [usize; 4] = [25, 50, 100, 250];
+
 /// Screen reader names for the pagination controls.
 #[derive(Clone, Debug)]
 pub struct PaginationLabels {
     pub navigation: String,
+    /// The text before the page size selector. Empty shows none.
+    pub per_page: String,
     pub first_page: String,
     pub previous_page: String,
     pub next_page: String,
@@ -476,6 +488,7 @@ impl Default for PaginationLabels {
     fn default() -> Self {
         PaginationLabels {
             navigation: "Pagination".into(),
+            per_page: "Per page:".into(),
             first_page: "First page".into(),
             previous_page: "Previous page".into(),
             next_page: "Next page".into(),
@@ -521,8 +534,13 @@ impl Parts {
         self
     }
 
-    /// A "Per page:" label and a select of page sizes. `f` receives the chosen size.
-    pub fn page_size<S: 'static>(
+    /// A "Per page:" label and a select of the default page sizes, 25, 50, 100 and 250. `f` receives the chosen size.
+    pub fn page_size<S: 'static>(self, value: usize, f: impl Fn(&mut S, usize) + 'static) -> Self {
+        self.page_size_options(value, DEFAULT_PAGE_SIZES, f)
+    }
+
+    /// A "Per page:" label and a select of your page sizes. `f` receives the chosen size.
+    pub fn page_size_options<S: 'static>(
         mut self,
         value: usize,
         options: impl IntoIterator<Item = usize>,
@@ -629,8 +647,13 @@ impl<'a> Pagination<'a> {
         self
     }
 
-    /// A "Per page:" label and select, in a compound layout.
-    pub fn page_size<S: 'static>(
+    /// A "Per page:" label and select of the default page sizes, in a compound layout.
+    pub fn page_size<S: 'static>(self, value: usize, f: impl Fn(&mut S, usize) + 'static) -> Self {
+        self.page_size_options(value, DEFAULT_PAGE_SIZES, f)
+    }
+
+    /// A "Per page:" label and select of your page sizes, in a compound layout.
+    pub fn page_size_options<S: 'static>(
         mut self,
         value: usize,
         options: impl IntoIterator<Item = usize>,
@@ -864,7 +887,11 @@ fn page_size(
             change(size).call(s, tx);
         }
     }));
-    row().items_center().gap(8.0).child(say("Per page:", SM, k.text_subtle)).child(select.build(k, layer))
+    let mut line = row().items_center().gap(8.0);
+    if !ctx.labels.per_page.is_empty() {
+        line = line.child(say(ctx.labels.per_page.clone(), SM, k.text_subtle));
+    }
+    line.child(select.build(k, layer))
 }
 
 fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
