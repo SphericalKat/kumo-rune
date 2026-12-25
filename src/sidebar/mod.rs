@@ -4,12 +4,13 @@ mod chrome;
 mod menu;
 
 pub use chrome::*;
+#[allow(unused_imports)]
 pub use menu::*;
 
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{Anim, AnimExt, BoolHandler, Curve, Drag, Easing, El, Live, StateAccess, Tx, TxHandler, col, el, row};
+use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Tx, TxHandler, col, el, row};
 use rune_headless::Lens;
 
 use crate::base::{EASE, On, on};
@@ -301,6 +302,7 @@ pub struct SidebarContext {
     pub config: SidebarConfig,
     pub(crate) access: Lens<SidebarState>,
     pub(crate) on_open_change: Option<On<bool>>,
+    pub(crate) on_open_complete: Option<On<bool>>,
     pub(crate) on_width_change: Option<On<f32>>,
     pub(crate) is_mobile: bool,
     status: SidebarStatus,
@@ -567,6 +569,7 @@ impl<'a> Sidebar<'a> {
             config: self.config.clone(),
             access: self.access.clone(),
             on_open_change: self.on_open_change.clone(),
+            on_open_complete: self.on_open_complete.clone(),
             on_width_change: self.on_width_change.clone(),
             is_mobile,
             status,
@@ -577,14 +580,14 @@ impl<'a> Sidebar<'a> {
         let ctx = self.context();
         let main: Vec<El> = self.main;
         let wrapper_key = ctx.keyed("wrapper");
-        let mut wrapper = row().key(wrapper_key).w_full().relative().items_start();
+        let mut wrapper = row().key(wrapper_key).w_full().h_full().min_h(0.0).items_start();
         if self.config.variant == SidebarVariant::Inset {
             wrapper = wrapper.fill(k.recessed);
         }
         if self.state.resizing {
             wrapper = wrapper.unselectable();
         }
-        let mut_wrapper = wrapper;
+        let mut mut_wrapper = wrapper;
         // The scroll request is performed after layout, when the target item has a rectangle.
         if let Some((id, align, only_hidden)) = &self.state.pending_scroll {
             let (access, item, align, only_hidden) =
@@ -639,7 +642,6 @@ fn build_uncollapsible(
     let width = ctx.expanded_width();
     let mut aside = col()
         .key(ctx.keyed("aside"))
-        .relative()
         .h_full()
         .shrink_by(0.0)
         .w(width)
@@ -683,7 +685,6 @@ fn build_desktop(
     }
     let mut aside = col()
         .key(ctx.keyed("aside"))
-        .relative()
         .h_full()
         .shrink_by(0.0)
         .animated_width(ctx.rail_width(), aside_anim)
@@ -771,13 +772,13 @@ fn build_desktop(
     if let Some(footer) = footer {
         container = container.child(footer);
     }
-    aside = aside.child(container);
     if rail {
-        aside = aside.child(SidebarRail::new(ctx).build(k));
+        container = container.child(SidebarRail::new(ctx).build(k));
     }
     if resize_handle {
-        aside = aside.child(SidebarResizeHandle::new(ctx).build(k));
+        container = container.child(SidebarResizeHandle::new(ctx).build(k));
     }
+    aside = aside.child(container);
     aside
 }
 
@@ -829,7 +830,6 @@ fn build_mobile(
         .key(ctx.keyed("nav"))
         .role("navigation")
         .label("Navigation")
-        .absolute_side(ctx.side(), full, nav_width)
         .fill(k.base)
         .clip_rounded(0.0)
         .animated_changes()
@@ -837,6 +837,14 @@ fn build_mobile(
         .offset_motion(nav_anim)
         .frame_motion(Anim::INSTANT)
         .paint_order(50);
+    nav = if full {
+        nav.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+    } else {
+        match ctx.side() {
+            SidebarSide::Left => nav.pin(Some(0.0), Some(0.0), None, Some(0.0)).w(nav_width),
+            SidebarSide::Right => nav.pin(None, Some(0.0), Some(0.0), Some(0.0)).w(nav_width),
+        }
+    };
     if !full {
         nav = nav.border_sides([0.0, 1.0, 0.0, 0.0], k.line).border_layout();
     }
@@ -870,30 +878,6 @@ fn build_mobile(
     if resize_handle {
         nav = nav.child(SidebarResizeHandle::new(ctx).build(k));
     }
-    let _ = (k, curve);
+    let _ = curve;
     vec![backdrop, nav]
 }
-
-trait MobileNavExt {
-    fn absolute_side(self, side: SidebarSide, full: bool, width: f32) -> Self;
-    fn a11y_hidden_patch(self) -> Self;
-}
-
-impl MobileNavExt for El {
-    fn absolute_side(self, side: SidebarSide, full: bool, width: f32) -> Self {
-        if full {
-            self.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        } else {
-            match side {
-                SidebarSide::Left => self.pin(Some(0.0), Some(0.0), None, Some(0.0)).w(width),
-                SidebarSide::Right => self.pin(None, Some(0.0), Some(0.0), Some(0.0)).w(width),
-            }
-        }
-    }
-
-    fn a11y_hidden_patch(self) -> Self {
-        self.inert().a11y_hidden()
-    }
-}
-EOF
-echo written
