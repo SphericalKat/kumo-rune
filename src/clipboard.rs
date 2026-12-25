@@ -158,7 +158,7 @@ impl<'a> ClipboardText<'a> {
         } else {
             copy
         };
-        let shift = browser_shift(font) + if font.size == 13.0 { 1.0 } else { 0.0 };
+        let shift = browser_shift(font) + 0.6;
         let words =
             say(if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() }, font, k.text_default)
                 .offset(0.0, shift)
@@ -339,14 +339,14 @@ impl<'a> InlineCopyText<'a> {
             Some(e) => e,
             None if self.quiet && self.in_group => {
                 say(self.value.clone(), MONO, if lit { k.text_default } else { k.text_subtle })
-                    .offset(0.0, browser_shift(MONO) + 1.0)
+                    .offset(0.0, browser_shift(MONO) + 0.6)
                     .truncate()
             }
             None if self.quiet => self
                 .text
                 .build(k)
                 .truncate()
-                .offset(0.0, browser_shift(MONO) + 1.0)
+                .offset(0.0, browser_shift(MONO) + 0.6)
                 .group_color(k.text_default)
                 .group_focus_within(key.clone()),
             None => self.text.build(k).truncate(),
