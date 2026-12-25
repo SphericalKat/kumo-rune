@@ -331,17 +331,26 @@ impl Slider {
                             Some(key) if key == high_key.as_str() => 1,
                             _ => return false,
                         };
-                        // Home and End go to the track end, or to the neighbour's limit, as Base UI does.
+                        // Home and End go to the track end or the neighbour's limit. Other keys move by a step, then
+                        // stay on their side of the other thumb. A value that breaks the gap is ignored, as in Base UI.
                         let next = match ev.key {
                             Key::Home => Some(if index == 1 { low + gap } else { min }),
                             Key::End => Some(if index == 0 { high - gap } else { max }),
                             _ => key_move(ev, [low, high][index], min, step, large, true),
                         };
                         let Some(next) = next else { return false };
-                        let (values, index) = collide(mode, [low, high], index, next, span);
-                        moved(s.reborrow(), values[0], values[1]);
-                        if let Some(c) = &committed {
-                            c(s, values[0], values[1]);
+                        let (values, fits) = if index == 0 {
+                            let next = next.clamp(min, max).min(high);
+                            ([next, high], high - next >= gap)
+                        } else {
+                            let next = next.clamp(min, max).max(low);
+                            ([low, next], next - low >= gap)
+                        };
+                        if fits && values != [low, high] {
+                            moved(s.reborrow(), values[0], values[1]);
+                            if let Some(c) = &committed {
+                                c(s, values[0], values[1]);
+                            }
                         }
                         tx.focus(if index == 0 { low_key.as_str() } else { high_key.as_str() }, true);
                         true
