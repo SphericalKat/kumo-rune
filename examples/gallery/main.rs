@@ -167,12 +167,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             None => shell::page(s, slug, demos, k, &mut layer),
         };
         toasts(&s.ui, k, &mut layer);
+        let layer = if s.bare { layer } else { layer.into_iter().map(shell::site_spacing).collect() };
         return kumo_rune::root(page.fill(k.canvas), layer);
     }
     if !s.bare {
         let home = shell::home(s, k, &mut layer);
         toasts(&s.ui, k, &mut layer);
-        return kumo_rune::root(home.fill(k.canvas), layer);
+        return kumo_rune::root(home.fill(k.canvas), layer.into_iter().map(shell::site_spacing).collect());
     }
     let columns = match cx.window_width() {
         w if w >= 1400.0 => 4,
