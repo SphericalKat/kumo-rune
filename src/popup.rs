@@ -3,15 +3,15 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use rune::{
-    AnyPressHandler, BoolHandler, Color, Cursor, Curve, El, EscapeBand, Icon, IntoPressHandler, Key, KeyHandler,
+    AnyPressHandler, BoolHandler, Color, Cursor, Curve, El, EscapeBand, IntoPressHandler, Key, KeyHandler,
     PointerButton, PointerHandler, Shape, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
-use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, glyph, on, ringed, say, still, watch_window};
+use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, on, ringed, say, watch_window};
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
-use crate::{Button, Theme, icons};
+use crate::{Button, Theme};
 
 const ARROW_FILL: &str = "M9.66437 2.60207L4.80758 6.97318C4.07308 7.63423 3.11989 8 2.13172 8H0V10H20V8H18.5349C17.5468 8 16.5936 7.63423 15.8591 6.97318L11.0023 2.60207C10.622 2.2598 10.0447 2.25979 9.66437 2.60207Z";
 const ARROW_EDGE: &str = "M8.99542 1.85876C9.75604 1.17425 10.9106 1.17422 11.6713 1.85878L16.5281 6.22989C17.0789 6.72568 17.7938 7.00001 18.5349 7.00001L15.89 7L11.0023 2.60207C10.622 2.2598 10.0447 2.2598 9.66436 2.60207L4.77734 7L2.13171 7.00001C2.87284 7.00001 3.58774 6.72568 4.13861 6.22989L8.99542 1.85876Z";
@@ -982,28 +982,6 @@ pub(crate) fn menu_surface(fill: Color, k: &Theme) -> El {
     ringed(col().min_w(144.0).radius(8.0).fill(fill), 1.0, k.line, SHADOW_LG)
 }
 
-/// One row of a menu or a list of options.
-pub(crate) fn menu_row(label: &str, ink: Color, disabled: bool) -> El {
-    let e = still(row())
-        .items_center()
-        .gap(8.0)
-        .px(8.0)
-        .py(6.0)
-        .unselectable()
-        .child(say(label, BASE, ink).a11y_hidden().grow(1.0).shrink());
-    if disabled { e.layer_opacity(0.5) } else { e }
-}
-
-/// A row of a select's or an autocomplete's list.
-pub(crate) fn option_row(label: &str, selected: bool, disabled: bool, ink: Color) -> El {
-    static CHECK: &Icon = &icons::CHECK;
-    menu_row(label, ink, disabled)
-        .mx(6.0)
-        .radius(4.0)
-        .cursor(Cursor::Pointer)
-        .children(selected.then(|| glyph(CHECK, 14.0, ink)))
-}
-
 /// Where each popup landed beside its trigger.
 #[derive(Default)]
 pub(crate) struct PopupState {
@@ -1168,9 +1146,12 @@ impl PopupState {
             return;
         }
         let now = tx.clock();
-        if self.tips.warm(key, now) {
+        if let Some(warmth) = self.tips.warm(key, now) {
             self.open_tip(key, false);
-            tx.instant();
+            // The tooltip that closed a moment ago comes back with its motion, from where it is.
+            if warmth == Warmth::Neighbour {
+                tx.instant();
+            }
         } else if delay <= 0.0 {
             self.open_tip(key, false);
         } else {
@@ -1436,8 +1417,15 @@ struct TipState {
     closing: Option<(String, f64)>,
     /// The group of each tooltip that has one.
     groups: HashMap<String, String>,
-    /// Until when the tooltips of a group open without a delay, after one of them closed.
-    warm_until: HashMap<String, f64>,
+    /// The tooltip of each group that closed last, and until when the group opens without a delay after it.
+    closed: HashMap<String, (String, f64)>,
+}
+
+/// Which tooltip of a group lets another one open without a delay.
+#[derive(PartialEq, Eq)]
+enum Warmth {
+    Neighbour,
+    Itself,
 }
 
 impl TipState {
@@ -1448,16 +1436,20 @@ impl TipState {
         };
     }
 
-    /// Whether another tooltip of the same group is open or closed a moment ago.
-    fn warm(&self, key: &str, now: f64) -> bool {
-        let Some(group) = self.groups.get(key) else { return false };
+    /// The tooltip of the same group that is open or closed a moment ago, if there is one.
+    fn warm(&self, key: &str, now: f64) -> Option<Warmth> {
+        let group = self.groups.get(key)?;
         let mut open = self.open.iter().map(|(key, _)| key).chain(&self.held);
-        open.any(|key| self.groups.get(key) == Some(group)) || self.warm_until.get(group).is_some_and(|at| now < *at)
+        if open.any(|key| self.groups.get(key) == Some(group)) {
+            return Some(Warmth::Neighbour);
+        }
+        let (last, until) = self.closed.get(group)?;
+        (now < *until).then(|| if last == key { Warmth::Itself } else { Warmth::Neighbour })
     }
 
     fn cool(&mut self, key: &str, now: f64) {
         if let Some(group) = self.groups.get(key) {
-            self.warm_until.insert(group.clone(), now + GROUP_RESET);
+            self.closed.insert(group.clone(), (key.to_owned(), now + GROUP_RESET));
         }
     }
 }
