@@ -874,15 +874,10 @@ impl CommandPaletteDialog {
 
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let popup = self.open.then(|| {
-            let card = col()
-                .w_full()
-                .max_w(672.0)
-                .max_h_frac(0.6)
-                .shrink()
-                .radius(8.0)
-                .clip_rounded(8.0)
-                .fill(k.base)
-                .child(still(self.content.unwrap_or_else(col)));
+            let content = still(self.content.unwrap_or_else(col));
+            // The clip would cut off the ring, so the ring is on an element around it.
+            let clip = col().w_full().shrink().min_h(0.0).radius(8.0).clip_rounded(8.0).fill(k.base).child(content);
+            let card = col().w_full().max_w(672.0).max_h_frac(0.6).shrink().radius(8.0).child(clip);
             ringed(card, 1.0, k.line, SHADOW_XS)
         });
         mount_dialog(self.key, popup, self.close, self.focus_return, k, layer);
@@ -998,7 +993,11 @@ impl<'a> CommandPalette<'a> {
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let key = self.panel.key.clone();
         let open = self.panel.state.open;
-        let panel = open.then(|| ringed(self.panel.build(k).max_h_frac(0.6).max_w(672.0), 1.0, k.line, SHADOW_XS));
+        // The clip of the panel would cut off the ring, so the ring is on an element around it.
+        let panel = open.then(|| {
+            let card = col().w_full().max_w(672.0).max_h_frac(0.6).shrink().radius(8.0).child(self.panel.build(k));
+            ringed(card, 1.0, k.line, SHADOW_XS)
+        });
         mount_dialog(key, panel, self.close, None, k, layer);
     }
 }

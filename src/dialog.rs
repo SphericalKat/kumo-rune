@@ -7,7 +7,7 @@ use rune::{
 use rune_headless as headless;
 
 use crate::base::{
-    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, ringed, say_pretty,
+    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, ringed, say, say_pretty,
     still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
@@ -485,10 +485,8 @@ impl<'a> LayerDialog<'a> {
         let sheet = self.ui.sheet(&self.key);
 
         let px = if desktop { 18.0 } else { 16.0 };
-        let desc_el = self
-            .description_el
-            .take()
-            .or_else(|| self.description.clone().map(|d| say_pretty(d, BASE, k.text_subtle).wrap()));
+        let desc_el =
+            self.description_el.take().or_else(|| self.description.clone().map(|d| say(d, BASE, k.text_subtle).wrap()));
         let desc = desc_el.map(|d| {
             let clip_key = format!("{}-desc", self.key);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
@@ -585,21 +583,15 @@ impl<'a> LayerDialog<'a> {
             .children(scrollbar(self.ui, &self.key, k))
             .on_pointer_move_local_handler(enter)
             .on_hover_change_handler(leave);
-        let mut primary = ringed(
-            still(col())
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .radius(8.0)
-                .clip_rounded(8.0)
-                .fill(k.base)
-                .child(head)
-                .child(body_view),
-            1.0,
-            k.fill,
-            &[],
-        );
+        let mut primary = still(col())
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .radius(8.0)
+            .clip_rounded(8.0)
+            .fill(k.base)
+            .child(head)
+            .child(body_view);
         let mut dismiss = Button::new(dismiss_label).disabled(self.dismiss_disabled);
         if let Some(close) = &close {
             dismiss = dismiss.on_press(close.clone());
@@ -661,7 +653,9 @@ impl<'a> LayerDialog<'a> {
                 .child(el().size(40.0, 4.0).radius(2.0).fill(k.fill).a11y_hidden());
             card = card.child(handle);
         }
-        card = card.child(primary);
+        // The clip would cut off the ring, so the ring is on an element around it.
+        let ring = col().w_full().grow(1.0).shrink().min_h(0.0).radius(8.0).child(primary);
+        card = card.child(ringed(still(ring), 1.0, k.fill, &[]));
         if let Some(actions) = card_actions {
             card = card.child(actions);
         }
