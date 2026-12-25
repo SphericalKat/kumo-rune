@@ -707,8 +707,14 @@ fn mix_layers(parts: &mut [Part], writes: impl Fn(usize) -> bool, same: impl Fn(
             && below[a].is_empty()
             && below[b].is_empty()
         {
-            let rest = parts[a].ink.map(|c| c * share(parts, a));
-            parts[up].ink = over(rest, parts[b].ink, share(parts, b));
+            // Two copies that fade against each other add up, `dissolve` in Rune. Otherwise the second covers the first.
+            let (low, high) = (share(parts, a), share(parts, b));
+            let rest = parts[a].ink.map(|c| c * low);
+            parts[up].ink = if low + high < 1.02 {
+                std::array::from_fn(|n| rest[n] + parts[b].ink[n] * high)
+            } else {
+                over(rest, parts[b].ink, high)
+            };
             (parts[a].layer, parts[b].layer) = (true, true);
         }
         for &i in &below[up] {
