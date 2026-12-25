@@ -361,13 +361,13 @@ impl CheckboxGroup {
             let (style, color) = self.legend_style.unwrap_or((weight(BASE, 500.0), k.text_default));
             say(self.legend.clone(), style, color)
         });
-        let error = self.error.map(|e| say(e, SM, k.text_danger));
+        let error = self.error.map(|e| say(e, SM, k.text_danger).wrap());
         let description = self.description.map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap());
-        let mut root = col().role("group").label(self.legend).gap(if self.appearance == CheckboxAppearance::Card {
-            8.0
-        } else {
-            16.0
-        });
+        let mut root = col()
+            .max_w_frac(1.0)
+            .role("group")
+            .label(self.legend)
+            .gap(if self.appearance == CheckboxAppearance::Card { 8.0 } else { 16.0 });
         if self.appearance == CheckboxAppearance::Card && self.horizontal {
             root = root.w_full();
         }
