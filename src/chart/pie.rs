@@ -151,7 +151,12 @@ impl<'a> PieChart<'a> {
         let layer = |shape: Shape| el().absolute(0.0, 0.0).w(width).h(self.height).shape(shape);
         let mut inner = el().absolute(0.0, 0.0).w(width).h(self.height);
         for (slice, target) in shown.slices.iter().zip(&targets.slices) {
-            let line = first_part(&slice.line, slice.fade);
+            let mut line = slice.line.clone();
+            // The level part of a stroke one point wide: its middle lies half a point from its edges.
+            for end in &mut line[1..] {
+                end[1] = crate::base::quarter_pixel(end[1] - 0.5) + 0.5;
+            }
+            let line = first_part(&line, slice.fade);
             let shape = Shape::new().stroke_with(line, false, 1.0, LineCap::Butt, target.color);
             inner = inner.child(layer(shape));
         }

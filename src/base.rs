@@ -4,8 +4,9 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, PointerHandler,
-    ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, text,
+    Anim, AnimExt, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live,
+    PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, row,
+    text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -108,6 +109,12 @@ pub(crate) fn whole_pixels(points: f32) -> f32 {
     (points * scale).round().max(1.0) / scale
 }
 
+/// Rounded to a quarter of a pixel of the screen. Chrome samples the edges of a canvas path four times per pixel.
+pub(crate) fn quarter_pixel(place: f32) -> f32 {
+    let quarters = SCREEN_SCALE.get() * 4.0;
+    (place * quarters).round() / quarters
+}
+
 /// A place in the window, rounded to the pixels of the screen as Floating UI does it: halves go down and right.
 pub(crate) fn whole_place(points: f32) -> f32 {
     let scale = SCREEN_SCALE.get();
@@ -153,13 +160,50 @@ pub(crate) fn popup_motion(e: El, scale: f32) -> El {
     e.transition(Transition::scale(scale)).transition_motion(curve, curve)
 }
 
+/// A colour that the screen can't show loses only what is out of range, as in Chrome. Rune shifts the whole colour.
+fn from_oklab_clipped(lab: [f32; 4]) -> Color {
+    let c = Color::from_oklab_unclamped(lab);
+    Color { r: c.r.clamp(0.0, 1.0), g: c.g.clamp(0.0, 1.0), b: c.b.clamp(0.0, 1.0), a: c.a }
+}
+
 /// CSS `linear-gradient(to bottom in oklab, top, bottom)`.
 pub(crate) fn oklab_gradient(e: El, top: Color, bottom: Color) -> El {
     let (a, b) = (top.to_oklab(), bottom.to_oklab());
-    let stops: [(f32, Color); 9] = std::array::from_fn(|i| {
-        let t = i as f32 / 8.0;
-        (t, Color::from_oklab(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)))
-    });
+    let at = |t: f32| from_oklab_clipped(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t));
+    // Rune draws straight lines in sRGB between the stops. Put stops where a channel runs out of range and where
+    // the curve bends most, as Chrome follows the OKLab path through the bend.
+    let (start, end) = (Color::from_oklab_unclamped(a), Color::from_oklab_unclamped(b));
+    let mut positions = vec![0.0_f32, 1.0];
+    for (from, to) in [(start.r, end.r), (start.g, end.g), (start.b, end.b)] {
+        for edge in [0.0, 1.0] {
+            if (from - edge) * (to - edge) < 0.0 {
+                positions.push((edge - from) / (to - from));
+            }
+        }
+    }
+    positions.sort_by(f32::total_cmp);
+    let mut stops: Vec<(f32, Color)> = positions.iter().map(|&t| (t, at(t))).collect();
+    while stops.len() < 12 {
+        let (mut worst, mut most) = (0.0_f32, 0.0_f32);
+        for pair in stops.windows(2) {
+            let ((t0, c0), (t1, c1)) = (pair[0], pair[1]);
+            let (p0, p1) = (c0.premul_srgb(1.0), c1.premul_srgb(1.0));
+            for step in 1..8 {
+                let f = step as f32 / 8.0;
+                let t = t0 + (t1 - t0) * f;
+                let drawn = at(t).premul_srgb(1.0);
+                let error = (0..3).map(|c| (p0[c] + (p1[c] - p0[c]) * f - drawn[c]).abs()).fold(0.0, f32::max);
+                if error > most {
+                    (most, worst) = (error, t);
+                }
+            }
+        }
+        if most < 0.5 / 255.0 {
+            break;
+        }
+        stops.push((worst, at(worst)));
+        stops.sort_by(|x, y| x.0.total_cmp(&y.0));
+    }
     e.linear_gradient(PI, stops)
 }
 
@@ -374,6 +418,36 @@ pub(crate) fn recolor(mut e: El, part: Property, color: Color, motion: Anim) -> 
     bound.mark_pending_set();
     e.bind_live(bound);
     e
+}
+
+/// A fill shown under the pointer group, which also fades when its colour changes with the theme.
+pub(crate) fn hover_wash(corners: [f32; 4], color: Color, motion: Anim) -> El {
+    recolor(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .corners(corners)
+            .fill(color)
+            .group_opacity(0.0, 1.0)
+            .group_motion(motion, motion),
+        Property::Fill,
+        color,
+        motion,
+    )
+}
+
+/// A text or icon at `rest`, with a copy in `lit` over it that fades in under the pointer group. Both colours also
+/// move when they change themselves, as with the theme. The lower one goes once the upper one is there, because two
+/// layers would thicken the edges.
+pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
+    let land = Curve::tween(0.001, Easing::Linear);
+    let base = recolor(e.clone(), Property::TextColor, rest, motion)
+        .group_opacity(1.0, 0.0)
+        .group_motion(land.delay(FAST), land);
+    let over = recolor(e, Property::TextColor, lit, motion)
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .unselectable()
+        .group_opacity(0.0, 1.0)
+        .group_motion(motion, motion);
+    row().child(base).child(over)
 }
 
 /// A callback that takes one value, with the app's state type erased.

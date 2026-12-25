@@ -6,7 +6,9 @@ use rune::{
     el, row,
 };
 
-use crate::base::{EASE, FAST, Size, focus_ring, glyph, is_chord, keyboard_rings, recolor, ringed, say, still};
+use crate::base::{
+    EASE, FAST, Size, focus_ring, glyph, hover_wash, is_chord, keyboard_rings, recolor, ringed, say, still,
+};
 use crate::type_::{MONO, XS};
 use crate::{Text, Theme, Ui, icons};
 
@@ -91,7 +93,7 @@ impl<'a> ClipboardText<'a> {
         let face = |icon, side: f32, key: String| {
             row()
                 .key(key.clone())
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .pin(Some(1.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
                 .transition(Transition::asymmetric(
                     Transition::offset(0.0, side * icon_size).combined(Transition::opacity()),
@@ -129,10 +131,8 @@ impl<'a> ClipboardText<'a> {
             .h(h)
             .corners([0.0, radius, radius, 0.0])
             .clip_corners([0.0, radius, radius, 0.0])
-            .border_sides([0.0, 0.0, 0.0, 1.0], k.line)
-            .border_layout()
-            .hover_fill(k.tint)
-            .hover_motion(slide, slide)
+            .pl(1.0)
+            .hover_group_pointer()
             .animated_changes()
             .no_focus_ring()
             .cursor(Cursor::Pointer)
@@ -146,18 +146,24 @@ impl<'a> ClipboardText<'a> {
                     then.call(s, tx);
                 }
             }))
+            .child(hover_wash([0.0, radius, radius, 0.0], k.tint, slide))
+            .child(recolor(
+                el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(1.0).fill(k.line),
+                Property::Fill,
+                k.line,
+                slide,
+            ))
             .child(if done {
                 face(&icons::CHECK, 1.0, format!("{}-check", self.key))
             } else {
                 face(&icons::COPY, -1.0, format!("{}-copy-icon", self.key))
             })
             .children(keyboard_rings(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                el().pin(Some(1.0), Some(0.0), Some(0.0), Some(0.0))
                     .corners([0.0, radius, radius, 0.0])
                     .inert()
                     .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
             ));
-        let copy = recolor(copy, Property::Border, k.line, slide);
         let copy = if let Some((tip_text, _, side)) = &tip_cfg {
             crate::popup::Tooltip::new(self.ui, &tooltip_key, tip_text)
                 .side(*side)
