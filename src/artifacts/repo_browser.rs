@@ -781,6 +781,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         }
         let order: Vec<Tab> = items.iter().map(|(tab, _, _)| *tab).collect();
         let selected = order.iter().position(|tab| *tab == location.tab).unwrap_or(0);
+        let tab_count = order.len();
         let font = weight(BASE, 500.0);
         // Padding, a 14-point icon, a 6-point gap and the text; the tabs stand 16 points apart.
         let widths: Vec<f32> = items.iter().map(|(_, text, _)| advance(text, font) + 36.0).collect();
@@ -846,8 +847,10 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         } else {
             Curve::tween(0.2, EASE).blend(Blend::Merge).velocity(Velocity::Zero)
         };
+        // The Tokens tab appears and disappears with a class in Kumo; a new tab set
+        // starts the indicator at its own width instead of keeping the old one.
         let mark = el()
-            .key(format!("{}-mark", self.key))
+            .key(format!("{}-mark-{}", self.key, tab_count))
             .absolute(12.0, 35.0)
             .h(2.0)
             .w(mark_w)
@@ -865,7 +868,9 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         let mut view = row()
             .key(view_key)
             .w_full()
-            .h(37.0)
+            .h(38.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
+            .border_layout()
             .scroll_x()
             .scroll_margin(TAB_FADE)
             .scroll_mouse_drag(true)
@@ -894,18 +899,17 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                     state.tab_strip = next;
                 }
             });
+        let mut clip = row().key(format!("{}-clip", self.key)).w_full().h(38.0);
         if overflow {
             let end = (strip.max - strip.offset).clamp(0.0, TAB_FADE);
-            view = view.clip_fade_x_linear(strip.offset.clamp(0.0, TAB_FADE), end);
+            clip = clip.clip_fade_x_linear(strip.offset.clamp(0.0, TAB_FADE), end);
         }
         col()
             .w_full()
             .min_w(0.0)
             .shrink_by(0.0)
             .h(38.0)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
-            .border_layout()
-            .child(view.child(el().w_fit().h(37.0).child(tablist).child(mark)))
+            .child(clip.child(view.child(el().w_fit().h(37.0).child(tablist).child(mark))))
     }
 }
 
