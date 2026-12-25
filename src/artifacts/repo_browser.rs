@@ -939,10 +939,10 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 list = list.child(item);
             }
             let view = col().w(208.0).max_h(352.0).shrink().radius(8.0).scroll(ScrollSpec::default()).child(list);
-            let surface = ringed(col().w_full().shrink().radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
+            let surface = ringed(col().w(208.0).shrink().radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
                 .focus_group()
                 .child(view);
-            pop = pop.content(popup_below(surface, false, 6.0, parents_height, 0.95));
+            pop = pop.content(popup_below(surface, false, 6.0, parents_height, 0.9));
         }
         pop.build(layer)
     }

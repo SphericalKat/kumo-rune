@@ -22,7 +22,7 @@ use super::types::{ArtifactsData, ArtifactsError, ArtifactsOptions, Resource, Tr
 use super::util::{
     base_name, derive_repo_state, find_paths, find_readme, join_path, parent_path, ref_label, resolve_location,
 };
-use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_LG, SHADOW_XS, Size, fade, glyph, on, ringed, say, still};
+use crate::base::{EASE, FAST, On, SHADOW_LG, SHADOW_XS, Size, fade, glyph, on, ringed, say, still};
 use crate::dialog::LayerDialog;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -1372,7 +1372,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             let sync = Rc::clone(&self.tree_access);
             let forget = failure.is_none();
             nav = nav.child(
-                el().key("artifacts-tree-toast-sync")
+                el().key(format!("{}-tree-toast-sync", self.key))
                     .absolute(0.0, 0.0)
                     .size(1.0, 1.0)
                     .inert()
@@ -1480,17 +1480,19 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             }
             buttons = buttons.child(retry.build(k));
         }
+        const PAD: f32 = 10.0;
         let drag = self.tree_state.toast_drag;
         let drag_access = Rc::clone(&self.tree_access);
         let slide = Curve::tween_proportional(0.23, Easing::cubic(0.22, 1.0, 0.36, 1.0));
-        let fade_curve = Curve::tween_proportional(0.17, EASE_OUT);
+        let fade_curve = Curve::tween_proportional(0.17, Easing::cubic(0.0, 0.0, 0.58, 1.0));
         let mut presence = Transition::offset(0.0, 12.0).combined(Transition::opacity());
         if self.tree_state.toast_exit != 0.0 {
-            presence.removal.offset = Vec2::ZERO;
+            // 105% of the card, which is narrower than the region by its padding.
+            presence.removal.offset = Vec2::new(self.tree_state.toast_exit * -1.05 * 2.0 * PAD, 0.0);
             presence.removal.offset_fraction = Vec2::new(self.tree_state.toast_exit * 1.05, 0.0);
         }
         let card = col()
-            .key("artifacts-tree-toast")
+            .key(format!("{}-tree-toast", self.key))
             .role("alertdialog")
             .label(title.clone())
             .w_full()
@@ -1502,9 +1504,6 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             .offset(drag, 0.0)
             .offset_motion(if drag == 0.0 { slide.into() } else { Anim::INSTANT })
             .animated_changes()
-            .transition(presence)
-            .transition_motion(slide, slide)
-            .transition_opacity_motion(fade_curve, fade_curve)
             .on_drag(move |s: &mut S, d: &mut Drag, _: &mut Tx| {
                 let st = drag_access(s);
                 match d.phase {
@@ -1519,14 +1518,19 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                 say(title, weight(BASE.lh(19.0), 520.0).tracking(-0.012 * 14.0), k.text_danger).wrap().wrap_anywhere(),
             )
             .child(buttons);
-        el().key("artifacts-tree-toasts")
+        // The region carries the motion: a card alone would leave with it at once.
+        el().key(format!("{}-tree-toasts", self.key))
             .role("region")
             .label(labels.file_notifications.clone())
             .w_full()
             .shrink_by(0.0)
-            .px(10.0)
+            .px(PAD)
             .pt(8.0)
             .pb(10.0)
+            .animated_changes()
+            .transition(presence)
+            .transition_motion(slide, slide)
+            .transition_opacity_motion(fade_curve, fade_curve)
             .child(ringed(card, 0.3, k.danger, SHADOW_LG))
     }
 }
