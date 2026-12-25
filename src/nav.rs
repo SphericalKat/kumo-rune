@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos,
+    Anim, BoolHandler, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos,
     StateAccess, TextEdit, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
@@ -155,6 +155,7 @@ impl<'a> Tabs<'a> {
         let ui_lens = Rc::clone(&self.ui.lens);
         let st_key = self.key.clone();
         let count = self.tabs.len();
+        let inset = if self.underline { 0.0 } else { 2.0 };
         let items = self.tabs.into_iter().enumerate().map(|(i, tab)| {
             let ink = if i == selected { k.text_default } else { k.text_subtle };
             let mut e = still(row())
@@ -181,17 +182,27 @@ impl<'a> Tabs<'a> {
             if tab.disabled {
                 e = e.layer_opacity(0.5);
             }
-            let ui_lens = Rc::clone(&ui_lens);
-            let st_key = st_key.clone();
+            let (layout_lens, layout_key) = (Rc::clone(&ui_lens), st_key.clone());
             e = e.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, tx| {
                 let width = rect[2];
-                let ui = ui_lens(s.reborrow());
-                let state = ui.tabs.entry(st_key.clone()).or_default();
+                let ui = layout_lens(s.reborrow());
+                let state = ui.tabs.entry(layout_key.clone()).or_default();
                 state.widths.resize(count, 0.0);
                 if (state.widths[i] - width).abs() > 0.01 {
                     state.widths[i] = width;
                 } else {
                     tx.live_only();
+                }
+            }));
+            // A browser scrolls a tab that the keyboard focuses into view at once.
+            let (ui_lens, st_key, view_key) = (Rc::clone(&ui_lens), self.key.clone(), list_key.clone());
+            e = e.chain_on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx| {
+                let target = ui_lens(s).tabs.get(&st_key).and_then(|state| {
+                    let target = tab_scroll_target(state.viewport, &state.widths, state.offset, i, inset, gap)?;
+                    Some(target.round().clamp(0.0, state.max))
+                });
+                if let Some(target) = target.filter(|_| on && tx.focus_visible()) {
+                    tx.scroll_to_instant(view_key.clone(), target, 0.0);
                 }
             }));
             headless::TabItem::new(i.to_string(), tab.label).aria_disabled(tab.disabled).trigger(e)
@@ -208,13 +219,11 @@ impl<'a> Tabs<'a> {
             .tablist(row().gap(gap).h(h).w_fit());
         let (change, ui_lens, st_key, view_key) =
             (self.change, Rc::clone(&self.ui.lens), self.key.clone(), list_key.clone());
-        let (underline, gap) = (self.underline, gap);
         tabs = tabs.on_select_handler(Rc::new(move |mut s, i, _, tx| {
             let target = {
                 let ui = ui_lens(s.reborrow());
                 ui.tabs.get(&st_key).and_then(|state| {
-                    let pad = if underline { 0.0 } else { 2.0 };
-                    tab_scroll_target(state.viewport, &state.widths, state.offset, i, pad, gap)
+                    tab_scroll_target(state.viewport, &state.widths, state.offset, i, inset, gap)
                 })
             };
             if let Some(target) = target {
@@ -232,7 +241,7 @@ impl<'a> Tabs<'a> {
             .shrink()
             .scroll_margin(48.0)
             .scroll_mouse_drag(true)
-            .overscroll_behavior_x(OverscrollBehavior::Contain)
+            .overscroll_behavior_x(OverscrollBehavior::None)
             .cursor(if overflow { Cursor::Grab } else { Cursor::Default });
         if self.underline {
             view = view.h(root_h - 1.0);
