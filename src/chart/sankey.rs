@@ -595,10 +595,11 @@ impl<'a> SankeyChart<'a> {
             let y1 = layout.info_y + n1.y + edge.sy;
             let x2 = layout.info_x + n2.x;
             let y2 = layout.info_y + n2.y + edge.ty;
-            let cpx1 = x1 * 0.5 + x2 * 0.5;
-            let cpx2 = x1 * 0.5 + x2 * 0.5;
             let extent = edge.dy.max(1.0);
-            let points = link_polygon(x1, y1, cpx1, y1, cpx2, y2, x2, y2, extent);
+            let level = |y: f64| crate::base::quarter_pixel(y as f32) as f64;
+            let above = link_line([x1, level(y1)], [x2, level(y2)]);
+            let below = link_line([x1, level(y1 + extent)], [x2, level(y2 + extent)]);
+            let points: Vec<[f64; 2]> = above.into_iter().chain(below.into_iter().rev()).collect();
             let source_color = node_colors[edge.node1];
             let color = match self.link_color {
                 LinkColor::Gradient => source_color,
@@ -1114,33 +1115,12 @@ fn cubic_point(p0: [f64; 2], p1: [f64; 2], p2: [f64; 2], p3: [f64; 2], t: f64) -
     [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]]
 }
 
-#[allow(clippy::too_many_arguments)]
-fn link_polygon(
-    x1: f64,
-    y1: f64,
-    cpx1: f64,
-    cpy1: f64,
-    cpx2: f64,
-    cpy2: f64,
-    x2: f64,
-    y2: f64,
-    extent: f64,
-) -> Vec<[f64; 2]> {
+/// One side of a link, as points along its curve.
+fn link_line(from: [f64; 2], to: [f64; 2]) -> Vec<[f64; 2]> {
     const STEPS: usize = 48;
-    let p0 = [x1, y1];
-    let p1 = [cpx1, cpy1];
-    let p2 = [cpx2, cpy2];
-    let p3 = [x2, y2];
-    let mut points = Vec::with_capacity(STEPS * 2 + 2);
-    for i in 0..=STEPS {
-        points.push(cubic_point(p0, p1, p2, p3, i as f64 / STEPS as f64));
-    }
-    for i in (0..=STEPS).rev() {
-        let mut p = cubic_point(p0, p1, p2, p3, i as f64 / STEPS as f64);
-        p[1] += extent;
-        points.push(p);
-    }
-    points
+    let middle = (from[0] + to[0]) / 2.0;
+    let point = |i: usize| cubic_point(from, [middle, from[1]], [middle, to[1]], to, i as f64 / STEPS as f64);
+    (0..=STEPS).map(point).collect()
 }
 
 fn link_shape(edge: &AbsEdge, color: Color) -> Shape {
