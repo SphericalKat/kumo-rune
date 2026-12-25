@@ -188,7 +188,7 @@ fn utc_medium(ts: f64) -> String {
     let h = t.hour % 12;
     let h = if h == 0 { 12 } else { h };
     format!(
-        "{} {}, {}, {:02}:{:02}:{:02} {}",
+        "{} {}, {}, {}:{:02}:{:02} {}",
         months[(t.month as usize).clamp(1, 12) - 1],
         t.day,
         t.year,
@@ -524,7 +524,7 @@ fn legend_data(page: &State, demo: usize, now: f64, k: &Theme) -> Vec<Timeseries
 fn demo_highlight(s: &crate::State, k: &Theme) -> El {
     let page = state_ref(s);
     let legend_row = row().mb(8.0).px(8.0).children(perf_items(page, k, true, false));
-    let chart = TimeseriesChart::new(&s.ui, "ts-legend-highlight", legend_data(page, 12, page.now, k))
+    let chart = TimeseriesChart::new(&s.ui, "ts-legend-highlight", legend_data(page, 12, page.now, k)).viewport(vp(s))
         .x_name("Time (UTC)")
         .height(300.0)
         .highlight(page.hovered.as_deref())
@@ -535,7 +535,7 @@ fn demo_highlight(s: &crate::State, k: &Theme) -> El {
 fn demo_click(s: &crate::State, k: &Theme) -> El {
     let page = state_ref(s);
     let legend_row = row().mb(8.0).px(8.0).children(perf_items(page, k, false, true));
-    let chart = TimeseriesChart::new(&s.ui, "ts-legend-click", legend_data(page, 13, page.now, k))
+    let chart = TimeseriesChart::new(&s.ui, "ts-legend-click", legend_data(page, 13, page.now, k)).viewport(vp(s))
         .x_name("Time (UTC)")
         .height(300.0)
         .enable_legend_selection(true)

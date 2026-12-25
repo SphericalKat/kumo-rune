@@ -546,12 +546,14 @@ impl<'a> TimeseriesChart<'a> {
                     Some((i, _)) => crate::ui::ChartTarget::Marker(i),
                     None => crate::ui::ChartTarget::Axis,
                 };
+                let shown = c.hover.filter(|h| matches!(h.target, crate::ui::ChartTarget::Axis)).map(|h| h.x);
+                let focus = c.focus.map(|f| f.0);
                 c.hover = Some(ChartHover { target, x: ev.x, y: ev.y });
                 if let Some(b) = c.brush {
                     c.brush = Some([b[0], ev.x]);
                 }
                 let next = if matches!(target, crate::ui::ChartTarget::Axis) {
-                    focus_at(kind_hover, &lh, &data_hover, &vis_hover, ev.x, ev.y)
+                    focus_at(kind_hover, &lh, &data_hover, &vis_hover, shown, focus, ev.x, ev.y)
                 } else {
                     None
                 };
@@ -663,11 +665,17 @@ fn set_focus(c: &mut crate::ui::ChartMemory, next: Option<(usize, usize)>) {
 }
 
 /// The series and point under the pointer. A line has no points of its own, so its point is 0.
+///
+/// `shown` is where the pointer was before, which decides the dots on screen, and `focus` is the series in focus.
+/// As in ECharts, dots lie over lines, lines over areas, and the series in focus over the others.
+#[allow(clippy::too_many_arguments)]
 fn focus_at(
     kind: ChartKind,
     l: &Layout,
     data: &[TimeseriesData],
     visible: &[bool],
+    shown: Option<f32>,
+    focus: Option<usize>,
     x: f32,
     y: f32,
 ) -> Option<(usize, usize)> {
@@ -677,29 +685,25 @@ fn focus_at(
     }
     match kind {
         ChartKind::Line => {
-            let mut best: Option<(f32, usize)> = None;
-            for (i, series) in data.iter().enumerate() {
-                if !visible.get(i).copied().unwrap_or(true) {
-                    continue;
-                }
-                let mut pts = Vec::with_capacity(series.data.len());
-                for p in &series.data {
-                    pts.push([l.map_x(p[0]), l.map_y(p[1])]);
-                }
-                for pair in pts.windows(2) {
-                    let (a, b) = (pair[0], pair[1]);
-                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                    let len2 = dx * dx + dy * dy;
-                    let t =
-                        if len2 > 1e-9 { (((x - a[0]) * dx + (y - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
-                    let (px, py) = (a[0] + dx * t, a[1] + dy * t);
-                    let d = ((x - px).powi(2) + (y - py).powi(2)).sqrt();
-                    if d <= 6.0 && best.is_none_or(|(bd, _)| d < bd) {
-                        best = Some((d, i));
-                    }
-                }
-            }
-            best.map(|(_, i)| (i, 0))
+            let mut order: Vec<usize> = (0..data.len()).filter(|&i| visible.get(i).copied().unwrap_or(true)).collect();
+            order.sort_by_key(|&i| focus == Some(i));
+            let at = |p: &[f64; 2]| [l.map_x(p[0]), l.map_y(p[1])];
+            let dot = shown.map(|px| l.nearest_timestamp(data, visible, px));
+            let on_dot = |i: usize| {
+                let Some((t, v)) = dot.and_then(|ts| find_nearest(&data[i].data, ts)) else { return false };
+                let [cx, cy] = at(&[t, v]);
+                (x - cx).hypot(y - cy) <= dot_radius(focus.is_some_and(|f| f != i)) + if l.dark { 0.0 } else { 1.0 }
+            };
+            let on_line = |i: usize| data[i].data.windows(2).any(|p| near_segment([x, y], at(&p[0]), at(&p[1]), 2.5));
+            let in_area = |i: usize| {
+                l.gradient
+                    && data[i].data.windows(2).any(|p| {
+                        let (a, b) = (at(&p[0]), at(&p[1]));
+                        a[0] <= x && x < b[0] && y >= a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+                    })
+            };
+            let top = |hit: &dyn Fn(usize) -> bool| order.iter().rev().copied().find(|&i| hit(i));
+            top(&on_dot).or_else(|| top(&on_line)).or_else(|| top(&in_area)).map(|i| (i, 0))
         }
         ChartKind::Bar => {
             let band = l.band?;
@@ -729,6 +733,18 @@ fn focus_at(
             None
         }
     }
+}
+
+/// How large the dot of a series is under the pointer.
+fn dot_radius(dimmed: bool) -> f32 {
+    if dimmed { 3.0 } else { 3.3 }
+}
+
+fn near_segment([x, y]: [f32; 2], a: [f32; 2], b: [f32; 2], reach: f32) -> bool {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let length = dx * dx + dy * dy;
+    let t = if length > 1e-9 { (((x - a[0]) * dx + (y - a[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
+    (x - a[0] - dx * t).hypot(y - a[1] - dy * t) <= reach
 }
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
@@ -956,11 +972,13 @@ impl Layout {
         let raw_band = (kind == ChartKind::Bar && n_points > 0).then(|| raw_w / n_points as f32);
         let raw_grid = Rect { x: grid_x, y: 24.0, w: raw_w, h: (grid_bottom - 24.0).max(0.0) };
         let (mut over_l, mut over_r) = (0.0f32, 0.0f32);
-        for (label, _bold, _, v) in &labels {
+        for (label, _bold, _, v) in labels.iter().filter(|label| !label.2) {
             let cx = map_x(&raw_grid, raw_band, [xmin, xmax], *v);
             let half = sans_width(label) / 2.0;
-            over_l = over_l.max(0.0 - (cx - half) + 3.0);
-            over_r = over_r.max((cx + half) - w + 3.0);
+            // A label moves with the grid by its share of the width, so the grid gives way by more than the overflow.
+            let share = ((cx - raw_grid.x) / raw_w.max(f32::EPSILON)).clamp(1e-4, 1.0);
+            over_l = over_l.max((3.0 - (cx - half)) / (1.0 - share).max(1e-4));
+            over_r = over_r.max((cx + half + 3.0 - w) / share);
         }
         over_l = over_l.clamp(0.0, raw_w * 0.25);
         over_r = over_r.clamp(0.0, raw_w * 0.25);
@@ -1142,7 +1160,7 @@ impl Layout {
             let bg = self.marker_label_bg;
             let style = label_style(false);
             let w = crate::chart::maps::measure_text(label, style);
-            let text = crate::chart::maps::arial_text(label.clone(), style, color).rotate(PI / 2.0);
+            let text = crate::chart::maps::arial_text(label.clone(), style, color).rotate(-PI / 2.0);
             let card = col()
                 .px(4.0)
                 .py(2.0)
@@ -1544,7 +1562,7 @@ fn draw_chart(
                     let cy = l.map_y(v);
                     let dimmed = o.looks.get(i).is_some_and(|look| look.dimmed);
                     let color = series.color.alpha(if dimmed { 0.1 } else { 1.0 });
-                    circle(s, cx, cy, 3.3, color, o.dark);
+                    circle(s, cx, cy, dot_radius(dimmed), color, o.dark);
                 }
             }
         }
@@ -1817,13 +1835,11 @@ fn build_tooltip(
     let mut content = col().w_full();
     let mut est_w: f32 = 0.0;
     let mut est_h: f32 = 16.0; // padding top+bottom
-    let mut is_marker = false;
     let marker_idx = match h.target {
         crate::ui::ChartTarget::Marker(i) => Some(i),
         _ => None,
     };
     if let Some(idx) = marker_idx {
-        is_marker = true;
         if let Some(c) = l.marker_clusters.get(idx) {
             let state_color = c.color.unwrap_or(l.axis_text);
             if c.markers.len() == 1 {
@@ -1906,12 +1922,11 @@ fn build_tooltip(
         content = content.child(section);
     }
     if let Some(footer) = &chart.tooltip_footer {
-        est_w = est_w.max(inter_width(footer, 400) + 3.0);
+        est_w = est_w.max(inter_width(footer, 400));
         est_h += 20.0;
         content = content.child(say(footer.clone(), XS, k.text_subtle).mt(4.0));
     }
-    let _ = is_marker;
-    let width = if is_marker { (est_w + 20.0).clamp(150.0, 320.0) } else { (est_w + 18.0).clamp(150.0, 320.0) };
+    let width = (est_w + 16.0).clamp(150.0, 320.0);
     let height = est_h;
     let (x, y) = tooltip_pos(h, width, height, origin, viewport, boundary, follow);
     let x = (origin[0] + x).floor() - origin[0];
