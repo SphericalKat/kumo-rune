@@ -113,6 +113,14 @@ pub fn row_last_classes(e: El, k: &Theme) -> El {
     row_frame(e, k, false)
 }
 
+/// An invisible keyboard stop at a control's place that survives the control going away.
+///
+/// Focus it with `Tx::focus(key, false)` before the control disappears: no ring shows, and Tab
+/// goes on from this place. It is outside the Tab order.
+pub fn focus_anchor(key: impl Into<String>) -> El {
+    el().key(key.into()).size(0.0, 0.0).focusable(true).tab_index(-1).no_focus_ring().a11y_hidden()
+}
+
 /// Drops the bottom divider of a built row when it is the last of its list.
 pub(super) fn drop_last_divider(mut row: El, index: usize, count: usize) -> El {
     if index + 1 != count {
