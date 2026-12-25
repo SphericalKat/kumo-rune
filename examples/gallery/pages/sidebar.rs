@@ -2,28 +2,14 @@ use kumo_rune::{
     Breadcrumbs, Dropdown, DropdownItem, Sidebar, SidebarClose, SidebarConfig, SidebarContent, SidebarContext,
     SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarLoading, SidebarMenu, SidebarMenuBadge,
     SidebarMenuButton, SidebarMenuCollapsible, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton,
-    SidebarMenuSubItem, SidebarSlidingViews, SidebarState, SidebarStatus, SidebarTrigger, Size, Theme, Ui, icons,
+    SidebarMenuSubItem, SidebarSlidingViews, SidebarState, SidebarStatus, SidebarTrigger, Size, Theme, Ui, icons, say,
     type_,
 };
-use rune::{
-    Anim, Color, Cursor, Curve, Easing, El, IconSource, Shadow, TextStyle, TxHandler, col, el, icon, row, text,
-};
+use rune::{Anim, Color, Cursor, Curve, Easing, El, IconSource, Shadow, TextStyle, TxHandler, col, el, icon, row};
 
 use super::Demos;
 
 const SIDEBAR_EASE: Easing = Easing::cubic(0.77, 0.0, 0.175, 1.0);
-
-fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
-    let words: String = words.into();
-    text(words).font(style).color(color).offset(0.0, browser_shift(style))
-}
-
-fn browser_shift(style: TextStyle) -> f32 {
-    let (up, down) = (0.96875 * style.size, 0.2412 * style.size);
-    let (up, down, line) = (up, down, style.line_px());
-    let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
-    browser - ((line - up - down) / 2.0 + up)
-}
 
 fn glyph(source: impl Into<IconSource>, size: f32, color: Color) -> El {
     icon(source, size).color(color).a11y_hidden()
@@ -1536,7 +1522,7 @@ fn full_screen_mobile_demo(s: &crate::State, k: &'static Theme) -> El {
         .gap(8.0)
         .px(14.0)
         .child(compact_account(k))
-        .child(col().min_w(0.0).grow(1.0).shrink().child(trail(selected, k)))
+        .child(row().min_w(0.0).grow(1.0).shrink().child(trail(selected, k)))
         .child(SidebarClose::new(&ctx).build(k))
         .build(k);
     let content = SidebarContent::new(&ctx)
@@ -1553,7 +1539,7 @@ fn full_screen_mobile_demo(s: &crate::State, k: &'static Theme) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], k.line)
         .border_layout()
         .child(SidebarTrigger::new(&ctx).build(k))
-        .child(col().min_w(0.0).grow(1.0).shrink().child(trail(selected, k)));
+        .child(row().min_w(0.0).grow(1.0).shrink().child(trail(selected, k)));
     let main = col().h_full().min_w(0.0).grow(1.0).shrink().child(main_header).child(demo_main_fill(
         vec![
             say(current, type_::BASE, k.text_default),
