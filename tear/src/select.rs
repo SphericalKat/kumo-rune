@@ -100,11 +100,17 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     kumo_rune::root(page, layer)
 }
 
+fn note(s: &State) {
+    s.seen_changes.set(s.changes);
+    s.seen_single.set(s.single);
+    s.seen_toggles.set(s.toggles);
+}
+
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
-    let before_changes = s.seen_changes.replace(s.changes);
-    let before_single = s.seen_single.replace(s.single);
-    let before_toggles = s.seen_toggles.replace(s.toggles);
+    let before_changes = s.seen_changes.get();
+    let before_single = s.seen_single.get();
+    let before_toggles = s.seen_toggles.get();
     rule("single-never-chooses-a-disabled-fruit", s.single != Some("d"), || "Date is disabled".into())?;
     rule("many-never-chooses-a-disabled-topping", !s.many.contains(&"b"), || format!("{:?}", s.many))?;
     rule("single-list-shows-when-open", s.single_open.is_open() == app.at("fruit-list").is_some(), || {
@@ -230,7 +236,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
-        note: |_| {},
+        note,
         drags: &[],
         spots: &[
             "Fruit",

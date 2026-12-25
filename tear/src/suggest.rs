@@ -70,7 +70,7 @@ pub fn fields_model() -> Model<State> {
         init: State::default,
         view: fields,
         poll: None,
-        note: |_| {},
+        note: note_fields,
         drags: &[],
         spots: &["fruit-field", "issue-field", "Show options", "Clear selection", "Apple", "Banana", "bug", "docs"],
         keys: &["Tab", "Enter", "Escape", "Up", "Down", "Backspace"],
@@ -117,12 +117,20 @@ fn palette(s: &State, _: &mut Cx<State>) -> El {
     root(col().w_full().h_full().padding(40.0).items_start().child(open), layer)
 }
 
+fn note_palette(s: &State) {
+    s.seen_ran.set(s.ran);
+    s.seen_highlight.set(s.highlight);
+    s.seen_open.set(s.palette.is_open());
+}
+
+fn note_fields(_: &State) {}
+
 fn check_palette(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
-    let before_ran = s.seen_ran.replace(s.ran);
-    let before_hl = s.seen_highlight.replace(s.highlight);
+    let before_ran = s.seen_ran.get();
+    let before_hl = s.seen_highlight.get();
     let open = s.palette.is_open();
-    let before_open = s.seen_open.replace(open);
+    let before_open = s.seen_open.get();
     let (rows, focus) = (app.count("option"), app.focus());
     let query = s.palette.edit.text.trim().to_string();
     let focus_name = focus.as_ref().and_then(|e| e.accessible_name.clone().or(e.label.clone()));
@@ -195,7 +203,7 @@ pub fn palette_model() -> Model<State> {
         init: State::default,
         view: palette,
         poll: None,
-        note: |_| {},
+        note: note_palette,
         drags: &[],
         spots: &["Open", "Build", "Archive", "Deploy", "Home"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Up", "Down", "Backspace"],
