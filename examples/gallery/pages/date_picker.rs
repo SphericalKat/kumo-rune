@@ -41,6 +41,10 @@ pub struct State {
     hidden: DatePickerState,
     devanagari: DatePickerState,
     arabic: DatePickerState,
+    hide_nav: DatePickerState,
+    disable_nav: DatePickerState,
+    disable_nav_dropdown: DatePickerState,
+    reverse_years: DatePickerState,
 }
 
 impl Default for State {
@@ -68,6 +72,10 @@ impl Default for State {
             hidden: DatePickerState::with_focus(None, TODAY),
             devanagari: DatePickerState::with_focus(None, TODAY),
             arabic: DatePickerState::with_focus(None, TODAY),
+            hide_nav: DatePickerState::with_focus(None, TODAY),
+            disable_nav: DatePickerState::with_focus(None, TODAY),
+            disable_nav_dropdown: DatePickerState::with_focus(None, TODAY),
+            reverse_years: DatePickerState::with_focus(None, TODAY),
         }
     }
 }
@@ -393,6 +401,42 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .build(k);
 
+    let hide_nav = DatePicker::new("dp-hide-nav", &page.hide_nav, |s: &mut crate::State| &mut state(s).hide_nav)
+        .today(TODAY)
+        .hide_navigation(true)
+        .pad(12.0)
+        .build(k);
+
+    let disable_nav = DatePicker::new("dp-disable-nav", &page.disable_nav, |s: &mut crate::State| {
+        &mut state(s).disable_nav
+    })
+    .today(TODAY)
+    .disable_navigation(true)
+    .pad(12.0)
+    .build(k);
+
+    let disable_nav_dropdown = DatePicker::new("dp-disable-nav-dropdown", &page.disable_nav_dropdown, |s: &mut crate::State| {
+        &mut state(s).disable_nav_dropdown
+    })
+    .today(TODAY)
+    .caption_layout(CaptionLayout::Dropdown)
+    .start_month(day(2020, 1, 1))
+    .end_month(day(2030, 12, 1))
+    .disable_navigation(true)
+    .pad(12.0)
+    .build(k);
+
+    let reverse_years = DatePicker::new("dp-reverse-years", &page.reverse_years, |s: &mut crate::State| {
+        &mut state(s).reverse_years
+    })
+    .today(TODAY)
+    .caption_layout(CaptionLayout::Dropdown)
+    .start_month(day(2020, 1, 1))
+    .end_month(day(2030, 12, 1))
+    .reverse_years(true)
+    .pad(12.0)
+    .build(k);
+
     vec![
         ("Single Date Selection", single_a),
         ("Single Date Selection", single_b),
@@ -413,5 +457,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Hidden Weekend Days", hidden),
         ("Devanagari Day Numbers", devanagari),
         ("Arabic Day Numbers", arabic),
+        ("No Month Buttons", hide_nav),
+        ("Locked Navigation", disable_nav),
+        ("Locked Navigation with Dropdowns", disable_nav_dropdown),
+        ("Years Newest First", reverse_years),
     ]
 }

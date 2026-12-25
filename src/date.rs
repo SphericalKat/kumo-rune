@@ -387,6 +387,8 @@ struct Ctx {
     required: bool,
     months: usize,
     paged: bool,
+    disable_navigation: bool,
+    reverse_years: bool,
     start_month: Option<CalendarMonth>,
     end_month: Option<CalendarMonth>,
     today: Option<DateValue>,
@@ -496,17 +498,18 @@ impl Ctx {
     }
 
     fn can_prev(&self, view: CalendarMonth) -> bool {
-        view.add_months(-1).is_some_and(|m| self.start_month.is_none_or(|start| m >= start))
+        !self.disable_navigation && view.add_months(-1).is_some_and(|m| self.start_month.is_none_or(|start| m >= start))
     }
 
     fn can_next(&self, view: CalendarMonth) -> bool {
-        view.add_months(1).is_some_and(|m| {
-            let last = m.add_months((self.months.max(1) - 1) as i32);
-            last.is_some_and(|last| self.end_month.is_none_or(|end| last <= end))
-        })
+        !self.disable_navigation
+            && view.add_months(1).is_some_and(|m| {
+                let last = m.add_months((self.months.max(1) - 1) as i32);
+                last.is_some_and(|last| self.end_month.is_none_or(|end| last <= end))
+            })
     }
 
-    fn key_move(&self, s: StateAccess<'_>, tx: &mut Tx, from: DateValue, ev: &KeyEvent) -> bool {
+    fn key_move(&self, mut s: StateAccess<'_>, tx: &mut Tx, from: DateValue, ev: &KeyEvent) -> bool {
         let shift = ev.mods.shift;
         let (step, delta): (Move, i32) = match ev.key {
             Key::Left if shift => (Move::Month, -1),
@@ -526,14 +529,22 @@ impl Ctx {
             _ => return false,
         };
         let after = matches!(ev.key, Key::Right | Key::Down | Key::End | Key::PageDown);
-        match self.step_focus(from, step, delta, after) {
+        let view = (self.lens)(s.reborrow()).view;
+        match self.step_focus(view, from, step, delta, after) {
             Some(date) => self.focus_day(s, tx, date, true),
             None => self.focus_day(s, tx, from, false),
         }
         true
     }
 
-    fn step_focus(&self, from: DateValue, step: Move, delta: i32, after: bool) -> Option<DateValue> {
+    fn step_focus(
+        &self,
+        view: CalendarMonth,
+        from: DateValue,
+        step: Move,
+        delta: i32,
+        after: bool,
+    ) -> Option<DateValue> {
         let (start, end) =
             (self.start_month.map(CalendarMonth::first_day), self.end_month.map(CalendarMonth::last_day));
         let mut date = from;
@@ -561,6 +572,9 @@ impl Ctx {
                 next = next.max(limit);
             }
             if next == date {
+                return None;
+            }
+            if self.disable_navigation && !visible_months(view, self.months).contains(&CalendarMonth::from_date(next)) {
                 return None;
             }
             if !self.disabled(next) && !self.is_hidden(next) {
@@ -635,6 +649,7 @@ pub struct DatePicker {
     week_numbers: bool,
     pad: f32,
     hide_weekdays: bool,
+    hide_navigation: bool,
     reverse_months: bool,
     auto_focus: bool,
 }
@@ -662,6 +677,8 @@ impl DatePicker {
                 required: false,
                 months: 1,
                 paged: false,
+                disable_navigation: false,
+                reverse_years: false,
                 start_month: None,
                 end_month: None,
                 today: None,
@@ -680,6 +697,7 @@ impl DatePicker {
             week_numbers: false,
             pad: 0.0,
             hide_weekdays: false,
+            hide_navigation: false,
             reverse_months: false,
             auto_focus: false,
         }
@@ -799,6 +817,25 @@ impl DatePicker {
         self
     }
 
+    /// Hides the buttons that turn the month. The keyboard still turns the months.
+    pub fn hide_navigation(mut self, hide: bool) -> Self {
+        self.hide_navigation = hide;
+        self
+    }
+
+    /// Stops the calendar turning to another month: the buttons are disabled and the month and year
+    /// menus cannot open. The arrow keys keep to the days of the months shown.
+    pub fn disable_navigation(mut self, disable: bool) -> Self {
+        self.ctx.disable_navigation = disable;
+        self
+    }
+
+    /// Lists the years in the year menu from the last to the first.
+    pub fn reverse_years(mut self, reverse: bool) -> Self {
+        self.ctx.reverse_years = reverse;
+        self
+    }
+
     /// Moves the keyboard focus into the calendar when it appears. It goes to the first chosen day, else today,
     /// else the first day that can be chosen.
     pub fn auto_focus(mut self, on: bool) -> Self {
@@ -878,7 +915,7 @@ impl DatePicker {
 
         let mut months = if stacked { col().gap(MONTH_GAP) } else { row().gap(MONTH_GAP) };
         months = months.key(format!("{}-months", ctx.key));
-        if self.nav_layout == NavLayout::After {
+        if self.nav_layout == NavLayout::After && !self.hide_navigation {
             let nav = row()
                 .key(format!("{}-nav", ctx.key))
                 .pin(None, Some(0.0), Some(2.0), None)
@@ -941,7 +978,7 @@ impl DatePicker {
             }
 
             let last = i + 1 == visible.len();
-            if self.nav_layout == NavLayout::Around {
+            if self.nav_layout == NavLayout::Around && !self.hide_navigation {
                 if i == 0 {
                     pane = pane.child(
                         nav_button(&ctx, view, false, k)
@@ -1204,7 +1241,11 @@ impl DatePicker {
         } else {
             let first = start_month.map_or(view.year - 100, |m| m.year);
             let last = end_month.map_or(view.year + 100, |m| m.year);
-            for year in first..=last {
+            let mut years: Vec<i32> = (first..=last).collect();
+            if ctx.reverse_years {
+                years.reverse();
+            }
+            for year in years {
                 let target = CalendarMonth { year, month: view.month };
                 let item = menu_item(ctx, root_key(pane, kind), year.to_string(), target, k);
                 rows = rows.child(if year == view.year { item.key(sel_key.clone()) } else { item });
@@ -1328,9 +1369,8 @@ fn choose_typed(ctx: &Ctx, mut s: StateAccess<'_>, kind: u8, text: &str, clock: 
 
 fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: &str, k: &Theme) -> El {
     let open = st.menu == Some((pane, kind));
-    let ctx2 = ctx.clone();
-    let ctx3 = ctx.clone();
-    let root = still(row())
+    let name = ctx.labels.date_segment_label(if kind == 0 { DateSegment::Month } else { DateSegment::Year }).to_owned();
+    let mut root = still(row())
         .key(format!("{}-{}", ctx.key, root_key(pane, kind)))
         .h(28.0)
         .items_center()
@@ -1339,31 +1379,38 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
         .pr(4.0)
         .radius(6.0)
         .role("button")
-        .label(ctx.labels.date_segment_label(if kind == 0 { DateSegment::Month } else { DateSegment::Year }).to_owned())
-        .focusable(true)
-        .focus_ring(2.0, 0.0, k.brand)
-        .press_on_return()
-        .cursor(Cursor::Pointer)
-        .on_press(TxHandler::from_erased(move |mut s, _| {
-            let st = (ctx2.lens)(s.reborrow());
-            st.typed.clear();
-            st.menu = if st.menu == Some((pane, kind)) { None } else { Some((pane, kind)) };
-        }))
-        .on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| match &ev.key {
-            Key::Text(text) => {
-                choose_typed(&ctx3, s.reborrow(), kind, text, tx.clock());
-                tx.focus(format!("{}-{}", ctx3.key, root_key(pane, kind)), true);
-                true
-            }
-            Key::Escape => {
-                let st = (ctx3.lens)(s.reborrow());
-                st.typed.clear();
-                st.menu.take().is_some()
-            }
-            _ => false,
-        }))
+        .label(name)
         .child(say(label.to_owned(), weight(BASE, 500.0), k.text_default))
         .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle));
+    if ctx.disable_navigation {
+        root = root.aria_disabled(true).cursor(Cursor::NotAllowed);
+    } else {
+        let ctx2 = ctx.clone();
+        let ctx3 = ctx.clone();
+        root = root
+            .focusable(true)
+            .focus_ring(2.0, 0.0, k.brand)
+            .press_on_return()
+            .cursor(Cursor::Pointer)
+            .on_press(TxHandler::from_erased(move |mut s, _| {
+                let st = (ctx2.lens)(s.reborrow());
+                st.typed.clear();
+                st.menu = if st.menu == Some((pane, kind)) { None } else { Some((pane, kind)) };
+            }))
+            .on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| match &ev.key {
+                Key::Text(text) => {
+                    choose_typed(&ctx3, s.reborrow(), kind, text, tx.clock());
+                    tx.focus(format!("{}-{}", ctx3.key, root_key(pane, kind)), true);
+                    true
+                }
+                Key::Escape => {
+                    let st = (ctx3.lens)(s.reborrow());
+                    st.typed.clear();
+                    st.menu.take().is_some()
+                }
+                _ => false,
+            }));
+    }
     let root = ringed(root, 1.0, k.line, &[]);
     if open { root.box_shadow(rune::Shadow { spread: 2.0, color: k.brand, ..rune::Shadow::default() }) } else { root }
 }
