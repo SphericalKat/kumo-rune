@@ -22,6 +22,11 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
 }
 
+fn note(s: &State) {
+    s.seen.set(s.picked);
+    s.seen_mode.set(s.mode);
+}
+
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let k = Theme::of(false);
     let manual = Tabs::new(&s.ui, "tabs", "Sections", s.picked)
@@ -47,8 +52,8 @@ fn focused_name(app: &App<State>) -> Option<String> {
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
-    let before = s.seen.replace(s.picked);
-    let before_mode = s.seen_mode.replace(s.mode);
+    let before = s.seen.get();
+    let before_mode = s.seen_mode.get();
     rule("disabled-tab-stays-off", s.picked != 1, || "the disabled tab is selected".into())?;
     rule("picked-tab-is-valid", s.picked == 0 || s.picked == 2, || format!("picked {}", s.picked))?;
     rule("mode-tab-is-valid", s.mode <= 1, || format!("mode {}", s.mode))?;
@@ -114,7 +119,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
-        note: |_| {},
+        note,
         drags: &[],
         spots: &["Home", "Off", "Last", "Day", "Night"],
         keys: &["Tab", "BackTab", "Enter", "Space", "Left", "Right", "Home", "End"],

@@ -1,0 +1,126 @@
+//! Code block: a long file scrolls with the wheel, the copy button fades on hover, and the block is a Tab stop.
+
+use std::cell::Cell;
+
+use kumo_rune::{Button, Code, CodeLang, Theme, Ui};
+use rune::{Cx, El, Tx, col, row};
+use tear_host::Failure;
+
+use crate::driver::{Act, App, Model, rule};
+
+pub struct State {
+    ui: Ui,
+    scroll_y: Cell<f32>,
+    scroll_max: Cell<f32>,
+    before: Cell<(f32, f32)>,
+}
+
+fn init() -> State {
+    State {
+        ui: Ui::new(|s: &mut State| &mut s.ui),
+        scroll_y: Cell::new(0.0),
+        scroll_max: Cell::new(0.0),
+        before: Cell::new((0.0, 0.0)),
+    }
+}
+
+fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    s.ui.poll(clock, tx)
+}
+
+fn note(s: &State) {
+    s.before.set((s.scroll_y.get(), s.scroll_max.get()));
+}
+
+fn view(s: &State, _: &mut Cx<State>) -> El {
+    let k = Theme::of(false);
+    let long = (1..=48)
+        .map(|i| format!("const value_{i} = \"a line of code that is long enough to need a scroller {i}\";"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let code = Code::new(long)
+        .lang(CodeLang::TypeScript)
+        .show_copy_button(true)
+        .copies(&s.ui, "code-copy")
+        .build(&k);
+    let block = el().key("code-block").w_full().child(code);
+    let scroller = col()
+        .key("code-view")
+        .w_full()
+        .h_full()
+        .scroll_xy()
+        .padding(20.0)
+        .gap(12.0)
+        .on_scroll_offset_state(|s: &mut State, pos, _tx| {
+            s.scroll_y.set(pos.offset[1]);
+            s.scroll_max.set(pos.max[1]);
+        })
+        .child(row().gap(12.0).child(Button::new("Away").build(&k)))
+        .child(block);
+    kumo_rune::root(scroller, Vec::new())
+}
+
+fn copy_opacity(app: &App<State>) -> Option<f32> {
+    app.rt
+        .elements()
+        .iter()
+        .find(|e| e.path.ends_with("code-block/#0/#1"))
+        .map(|e| e.opacity)
+}
+
+fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
+    let s = &app.rt.state;
+    // code-highlighted.tsx:121: the copy button sits at opacity 0 and fades in on hover of the block.
+    if let Act::Move(spot) | Act::Click(spot) | Act::SlowClick(spot) = act {
+        if spot == "Code" {
+            let opacity = copy_opacity(app).unwrap_or(0.0);
+            rule("copy-button-shows-on-hover", opacity > 0.9, || format!("copy button opacity {opacity:.2}"))?;
+        }
+        if spot == "Away" {
+            let opacity = copy_opacity(app).unwrap_or(0.0);
+            rule("copy-button-hides-when-the-pointer-leaves", opacity < 0.05, || {
+                format!("copy button opacity {opacity:.2}")
+            })?;
+        }
+    }
+    // code-highlighted.tsx:98: the scrolling code block is a Tab stop, with the browser's outline.
+    if matches!(act, Act::Key(key) if key == "Tab") && app.had_focus("Away") {
+        let name = app.focus().and_then(|e| e.accessible_name.or(e.label).or(e.key));
+        rule("code-block-is-a-tab-stop", name.as_deref() == Some("Code"), || {
+            format!("after Away, focus is {name:?}, want Code")
+        })?;
+    }
+    // b189439: a long file scrolls down with the wheel while the pointer is over it.
+    if let Act::Wheel(dy) = act {
+        let (before, max) = s.before.get();
+        let y = s.scroll_y.get();
+        let ok = if *dy > 0.0 {
+            y > before + 0.5 || (max > 0.0 && before >= max - 0.5)
+        } else {
+            y < before - 0.5 || before <= 0.5
+        };
+        rule("long-code-scrolls-with-the-wheel", ok, || {
+            format!("wheel {dy} left the offset at {y:.1} (was {before:.1}, max {max:.1})")
+        })?;
+    }
+    Ok(())
+}
+
+pub fn model() -> Model<State> {
+    Model {
+        id: "code",
+        steps: 10,
+        init,
+        view,
+        poll: Some(poll),
+        note,
+        drags: &[],
+        spots: &["Away", "Code"],
+        keys: &["Tab", "BackTab"],
+        texts: &[],
+        pastes: &[],
+        waits: &[],
+        wheels: &[180.0, -180.0],
+        check,
+    }
+}

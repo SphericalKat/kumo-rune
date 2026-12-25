@@ -41,6 +41,16 @@ struct Log {
     pending: Option<Pending>,
 }
 
+#[derive(Clone, Copy)]
+struct Before {
+    open: bool,
+    mobile: bool,
+    phone: bool,
+    group: bool,
+    lower: bool,
+    turning: bool,
+}
+
 pub struct State {
     ui: Ui,
     side: SidebarState,
@@ -50,9 +60,7 @@ pub struct State {
     turning: bool,
     track: Live<[f32; 4]>,
     log: RefCell<Log>,
-    group_from: Cell<bool>,
-    lower_from: Cell<bool>,
-    turning_from: Cell<bool>,
+    before: Cell<Before>,
 }
 
 fn init() -> State {
@@ -65,10 +73,19 @@ fn init() -> State {
         turning: false,
         track: Live::new([0.0; 4]),
         log: RefCell::new(Log::default()),
-        group_from: Cell::new(true),
-        lower_from: Cell::new(false),
-        turning_from: Cell::new(false),
+        before: Cell::new(Before { open: true, mobile: false, phone: false, group: true, lower: false, turning: false }),
     }
+}
+
+fn note(s: &State) {
+    s.before.set(Before {
+        open: s.side.open(),
+        mobile: s.side.is_open_mobile(),
+        phone: s.phone,
+        group: s.group,
+        lower: s.lower,
+        turning: s.turning,
+    });
 }
 
 fn current_offset(s: &State) -> f32 {
@@ -122,10 +139,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             SidebarMenuCollapsible::new(&s.ui, &ctx, "projects", s.group)
                 .trigger(SidebarMenuButton::new(&ctx, "Projects"))
                 .content(SidebarMenu::new(&ctx).child(SidebarMenuButton::new(&ctx, "Alpha").build(k)).build(k))
-                .on_toggle(|s: &mut State, on| {
-                    s.group_from.set(s.group);
-                    s.group = on;
-                })
+                .on_toggle(|s: &mut State, on| s.group = on)
                 .build(k),
         );
     for i in 1..=13 {
@@ -150,7 +164,6 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         )
         .auto_scroll_on_open()
         .on_toggle(|s: &mut State, on| {
-            s.lower_from.set(s.lower);
             s.lower = on;
             if on {
                 let start = current_offset(s);
@@ -168,7 +181,6 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             .trigger(SidebarMenuButton::new(&ctx, "Turning").chevron(s.turning))
             .content(SidebarMenu::new(&ctx).child(SidebarMenuButton::new(&ctx, "Turned").build(k)).build(k))
             .on_toggle(|s: &mut State, on| {
-                s.turning_from.set(s.turning);
                 s.turning = on;
             })
             .build(k),
@@ -209,20 +221,21 @@ fn on_opener(e: Option<&rune::ElementInfo>) -> bool {
     e.is_some_and(|e| e.key.as_deref() == Some("side-trigger") || e.path.ends_with("side-trigger"))
 }
 
+/// The spot stood still before and after the action, so a press on it did not land where it used to be.
+fn steady(app: &App<State>, spot: &str) -> bool {
+    app.had_element(spot).zip(app.at(spot)).is_some_and(|(was, now)| {
+        let rest = (was.rect[0] - was.target[0]).abs() <= 0.1 && (was.rect[1] - was.target[1]).abs() <= 0.1;
+        rest && (was.rect[0] - now.rect[0]).abs() <= 0.2 && (was.rect[1] - now.rect[1]).abs() <= 0.2
+    })
+}
+
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
-    let before = app.before_elements();
-    // What the screen showed before this action. It is read from the snapshot Tear takes for every step, so a
-    // hurried step whose check was skipped cannot leave it stale.
-    let phone_before = before.iter().any(|e| e.path.contains("side-nav"));
-    let sheet_before = before.iter().any(|e| e.path.contains("side-nav") && !e.inert && !e.exiting);
-    let open_before = before
-        .iter()
-        .find(|e| e.path.ends_with("side-aside"))
-        .is_some_and(|e| e.target[2] > 150.0);
-    let alpha_before = before
-        .iter()
-        .any(|e| e.accessible_name.as_deref() == Some("Alpha") && !e.inert && e.opacity > 0.1 && e.rect[3] > 0.5);
+    let was = s.before.get();
+    let phone_before = was.phone;
+    let sheet_before = was.phone && was.mobile;
+    let open_before = was.open;
+    let alpha_before = was.group && if was.phone { was.mobile } else { was.open };
     let sheet = if s.phone { s.side.is_open_mobile() } else { s.side.open() };
     let alpha = shown(app, "Alpha");
     rule("group-content-shows-when-open-and-expanded", alpha == (s.group && sheet), || {
@@ -268,19 +281,16 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 })?;
             }
             "Projects" => {
-                if !alpha_before || alpha || shown(app, "Projects") {
-                    let from = s.group_from.get();
-                    let want = !from;
-                    rule("group-trigger-toggles-the-group", s.group == want && s.group != from, || {
-                        format!("group went {from} to {}", s.group)
+                if steady(app, "Projects") {
+                    rule("group-trigger-toggles-the-group", s.group == !alpha_before, || {
+                        format!("group went {alpha_before} to {}", s.group)
                     })?;
                 }
             }
             "Lower" => {
-                if shown(app, "Lower") {
-                    let from = s.lower_from.get();
-                    rule("lower-trigger-toggles-the-section", s.lower == !from && s.lower != from, || {
-                        format!("lower went {from} to {}", s.lower)
+                if steady(app, "Lower") {
+                    rule("lower-trigger-toggles-the-section", s.lower == !was.lower, || {
+                        format!("lower went {} to {}", was.lower, s.lower)
                     })?;
                 }
             }
@@ -306,9 +316,8 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         }
     }
     if matches!(act, Act::Key(k) if k == "Enter" || k == "Space") && app.had_focus("Turning") {
-        let from = s.turning_from.get();
-        rule("turning-group-toggles-from-the-keyboard", s.turning == !from && s.turning != from, || {
-            format!("turning went {from} to {}", s.turning)
+        rule("turning-group-toggles-from-the-keyboard", s.turning == !was.turning, || {
+            format!("turning went {} to {}", was.turning, s.turning)
         })?;
     }
     if matches!(act, Act::Key(k) if k == "Escape") && sheet_before {
@@ -462,7 +471,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
-        note: |_| {},
+        note,
         drags: &[],
         spots: &[
             "Collapse sidebar",

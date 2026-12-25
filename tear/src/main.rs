@@ -2,6 +2,7 @@
 
 mod buttons;
 mod clipboard_text;
+mod code;
 mod date;
 mod driver;
 mod dropdown;
@@ -21,6 +22,7 @@ mod table;
 mod tabs;
 mod tags;
 mod toast;
+mod toc;
 mod toolbar;
 mod tooltip;
 
@@ -49,5 +51,7 @@ fn main() -> std::io::Result<()> {
         Box::new(toolbar::model()),
         Box::new(clipboard_text::model()),
         Box::new(buttons::model()),
+        Box::new(toc::model()),
+        Box::new(code::model()),
     ])
 }

@@ -27,4 +27,6 @@ pub const MOVES: &[Move] = &[
     timed("side-menu-chevron-icon-*", What::HalfTurn, 200.0, DEFAULT),
     // sidebar.tsx:1092, `transition-opacity duration-150`
     timed("side-scrollbar", What::Opacity, 150.0, DEFAULT),
+    // code-highlighted.tsx:121, `transition-opacity` (100 ms, default ease), live-motion demo 8
+    timed("code-block/#0/#1", What::Opacity, 100.0, DEFAULT),
 ];
