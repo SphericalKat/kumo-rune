@@ -152,7 +152,8 @@ impl BannerAction {
             e = e.child(glyph(icon, font.size, action_ink));
         }
         if has_label {
-            e = e.child(say(self.label.clone(), font, action_ink).a11y_hidden());
+            let words = say(self.label.clone(), font, action_ink).a11y_hidden();
+            e = e.child(if self.url.is_some() { crate::base::pressable_text(words, k) } else { words });
         }
         let e = still(e).focus_ring(2.0, 0.0, focus_ink);
         let mut e = e.label(self.label);
@@ -340,10 +341,10 @@ impl Banner {
         } else {
             let mut stack = col().shrink().gap(2.0);
             if let Some(title) = title {
-                stack = stack.child(say(title, weight(BASE, 500.0).lh(19.25), ink).wrap());
+                stack = stack.child(say(title, weight(BASE, 500.0).lh(19.25), ink).wrap().copy_breaks(2, 2));
             }
             if let Some(description) = description {
-                stack = stack.child(say(description, small, ink).wrap());
+                stack = stack.child(say(description, small, ink).wrap().copy_breaks(2, 2));
             }
             if let Some(e) = description_el {
                 stack = stack.child(e);

@@ -151,6 +151,8 @@ impl Text {
         let style = if let Some(px) = self.line { style.lh(px) } else { style };
         let e = if self.pretty { say_pretty(self.words, style, ink) } else { say(self.words, style, ink) };
         let e = if self.truncate { e.truncate().min_w(0.0) } else { e.wrap() };
+        let paragraph = !self.heading && !self.mono;
+        let e = if paragraph { e.copy_breaks(2, 2) } else { e };
         match self.level {
             Some(level) => e.role("heading").level(level.into()),
             None => e,

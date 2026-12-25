@@ -3,8 +3,8 @@ use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Sha
 use rune_headless as headless;
 
 use crate::base::{
-    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, recolor, ringed, say, still,
-    toward, wired,
+    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, pressable_text, recolor, ringed,
+    say, still, toward, wired,
 };
 use crate::loader::spinner;
 use crate::popup::Tooltip;
@@ -432,6 +432,7 @@ impl Button {
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
+            let words = if is_link { pressable_text(words, k) } else { words };
             let words = if hover_ink { words.group_color(k.text_strong).group_motion(colors, colors) } else { words };
             let words = if outline { recolor(words.key("label"), Property::TextColor, ink, colors) } else { words };
             content.push(words);
