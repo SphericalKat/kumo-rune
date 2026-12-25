@@ -18,6 +18,11 @@ pub const MOVES: &[Move] = &[
     timed("secret/copy", What::Opacity, 100.0, DEFAULT),
     // switch.tsx:348, the thumb's colour, 150 ms ease-out
     timed("track/thumb/#0", What::Fill, 150.0, OUT),
+    // the keyed themed switch has path themed/thumb; switch.tsx:348 also moves it (transition-all)
+    control("themed/thumb", What::X, 150.0, |f, i, _| {
+        f.parts[i].goal[0] - f.parts[f.parts[i].parent.unwrap_or(i)].goal[0]
+    }),
+    timed("themed/thumb/#0", What::Fill, 150.0, OUT),
     // button.tsx:82, an outline button's background, text, icon and ring, `transition-colors`
     timed("outline", What::Fill, 100.0, DEFAULT),
     timed("outline", What::Border, 100.0, DEFAULT),
