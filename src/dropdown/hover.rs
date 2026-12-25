@@ -18,12 +18,60 @@ pub(crate) struct Hover {
     pub opened: bool,
     /// Whether the app has heard that hovering opened the menu.
     pub reported: bool,
-    /// When the menu closes after the pointer left it.
-    pub close_at: Option<f64>,
-    /// The pointer's path from the trigger to the popup.
-    pub bridge: Option<Bridge>,
+    /// The pointer's way from the trigger to the menu, and when the menu closes.
+    pub(super) reach: Reach,
     /// Whether a press just closed the menu, so pointer movement over its trigger must not reopen it.
     pub(super) suppressed: bool,
+}
+
+/// The pointer's way from a trigger to the panel it opened, and when that panel closes.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Reach {
+    bridge: Option<Bridge>,
+    pub(crate) close_at: Option<f64>,
+}
+
+impl Reach {
+    /// The pointer is back on the trigger or the panel.
+    pub(super) fn back(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Steps the pointer from the trigger or along its way to the panel, and returns what leaving asks for.
+    pub(crate) fn step(&mut self, at: [f32; 2], clock: f64, geom: Option<Geometry>) -> Leave {
+        let Some(g) = geom else {
+            self.back();
+            return Leave::Now;
+        };
+        let first = self.bridge.is_none();
+        if first && (inside(at, g.panel) || inside(at, g.anchor)) {
+            self.back();
+            return Leave::Stay;
+        }
+        let bridge = self.bridge.get_or_insert_with(|| Bridge::new(at));
+        match bridge.step(at, first, clock, g.side, g.anchor, g.panel) {
+            Step::Stay => {
+                self.close_at = None;
+                Leave::Stay
+            }
+            Step::Wait => self.close_after(clock, BRIDGE_WAIT + g.close_delay),
+            Step::Close => {
+                self.bridge = None;
+                self.close_after(clock, g.close_delay)
+            }
+        }
+    }
+
+    /// Starts closing a hover panel after its delay, or asks to close it now.
+    pub(crate) fn close_after(&mut self, clock: f64, delay: f64) -> Leave {
+        if delay <= 0.0 {
+            self.close_at = None;
+            return Leave::Now;
+        }
+        let due = clock + delay;
+        self.close_at = Some(due);
+        Leave::After(due)
+    }
 }
 
 /// Open, pending and hover state of a menu's submenu.
@@ -43,10 +91,8 @@ pub(crate) struct Sub {
     pub close_delay: f64,
     /// When the resting pointer opens the pending submenu.
     pub open_at: Option<f64>,
-    /// When the submenu closes after the pointer left it.
-    pub close_at: Option<f64>,
-    /// The pointer's path from the submenu trigger to its panel.
-    pub bridge: Option<Bridge>,
+    /// The pointer's way to the submenu panel, and when the submenu closes.
+    pub(super) reach: Reach,
     /// The open submenu's panel rect and the side of its trigger.
     pub panel: Option<([f32; 4], Side)>,
 }
@@ -155,9 +201,9 @@ impl MenuMemory {
     ) -> RowHover {
         let mut out = RowHover { ring: self.ring, ..RowHover::default() };
         if on {
-            self.pointer_back();
+            self.hover.reach.back();
             if in_sub || opens_sub {
-                self.sub_pointer_back();
+                self.sub.reach.back();
             }
             self.under = Some(row.to_owned());
             if hover_on {
@@ -191,7 +237,11 @@ impl MenuMemory {
         let sub_open = !in_sub && self.sub.id.as_deref() == Some(id);
         if sub_open && self.sub.hovered && ctl.is_some() {
             let geom = self.sub_geometry();
-            out.leave = Some(self.start_bridge(true, clock, geom));
+            let leave = self.sub.reach.step(self.pointer, clock, geom);
+            if matches!(leave, Leave::Now) {
+                self.sub.id = None;
+            }
+            out.leave = Some(leave);
             out.closed = self.sub.id.is_none();
         }
         out
@@ -218,18 +268,6 @@ impl MenuMemory {
         }
     }
 
-    /// The pointer is back on the menu: stop closing and forget the way back.
-    pub(crate) fn pointer_back(&mut self) {
-        self.hover.close_at = None;
-        self.hover.bridge = None;
-    }
-
-    /// The pointer is back on the submenu: stop closing and forget the way to its panel.
-    pub(crate) fn sub_pointer_back(&mut self) {
-        self.sub.close_at = None;
-        self.sub.bridge = None;
-    }
-
     /// Whether a click soon after hover opening keeps the menu open as a click menu.
     pub(crate) fn sticky_hover(&self, clock: f64) -> bool {
         self.hover.opened && clock - self.opened_at < STICKY_CLICK
@@ -237,7 +275,7 @@ impl MenuMemory {
 
     /// Whether a hover menu is due to close at `clock`.
     pub(crate) fn closing_due(&self, clock: f64) -> bool {
-        self.hover.close_at.is_some_and(|t| t <= clock)
+        self.hover.reach.close_at.is_some_and(|t| t <= clock)
     }
 
     /// Sets a new rest timer when the pointer moves over the closed trigger.
@@ -255,7 +293,7 @@ impl MenuMemory {
     pub(crate) fn pointer_moved(&mut self, at: [f32; 2], clock: f64, delay: f64, open: bool) -> Option<f64> {
         if open {
             self.pointer = at;
-            self.pointer_back();
+            self.hover.reach.back();
             None
         } else {
             let moved = (at[0] - self.pointer[0]).hypot(at[1] - self.pointer[1]);
@@ -271,7 +309,7 @@ impl MenuMemory {
     pub(crate) fn trigger_left(&mut self, clock: f64, side: Side, close_delay: f64) -> Option<Leave> {
         if self.hover.opened && self.sub.id.is_none() {
             let geom = self.hover_geometry(side, close_delay);
-            Some(self.start_bridge(false, clock, geom))
+            Some(self.hover.reach.step(self.pointer, clock, geom))
         } else {
             self.hover.open_at = None;
             None
@@ -289,151 +327,6 @@ impl MenuMemory {
             side,
             close_delay: self.sub.close_delay,
         })
-    }
-
-    /// Follows the pointer on its way to a popup. Returns what leaving the safe area asks for.
-    pub(crate) fn pointer_left(&mut self, at: [f32; 2], clock: f64, geom: Option<Geometry>) -> Leave {
-        self.pointer = at;
-        let sub = self.sub.bridge.is_some();
-        let Some(geom) = geom else {
-            if sub {
-                self.sub.id = None;
-                return Leave::Stay;
-            }
-            self.hover.bridge = None;
-            return Leave::Now;
-        };
-        let Some(bridge) = (if sub { self.sub.bridge.as_mut() } else { self.hover.bridge.as_mut() }) else {
-            return Leave::Stay;
-        };
-        let step = bridge.step(at, false, clock, geom.side, geom.anchor, geom.panel);
-        let close = if sub { &mut self.sub.close_at } else { &mut self.hover.close_at };
-        match step {
-            Step::Stay => {
-                *close = None;
-                Leave::Stay
-            }
-            Step::Wait => {
-                let due = clock + BRIDGE_WAIT + geom.close_delay;
-                *close = Some(due);
-                Leave::After(due)
-            }
-            Step::Close if sub => {
-                self.sub.bridge = None;
-                if geom.close_delay <= 0.0 {
-                    self.sub.id = None;
-                    Leave::Stay
-                } else {
-                    let due = clock + geom.close_delay;
-                    self.sub.close_at = Some(due);
-                    Leave::After(due)
-                }
-            }
-            Step::Close => {
-                self.hover.bridge = None;
-                if geom.close_delay <= 0.0 {
-                    self.hover.close_at = None;
-                    Leave::Now
-                } else {
-                    let due = clock + geom.close_delay;
-                    self.hover.close_at = Some(due);
-                    Leave::After(due)
-                }
-            }
-        }
-    }
-
-    /// Steps a new bridge from the trigger to a popup.
-    pub(crate) fn start_bridge(&mut self, sub: bool, clock: f64, geom: Option<Geometry>) -> Leave {
-        let from = self.pointer;
-        let Some(geom) = geom else {
-            if sub {
-                self.sub.bridge = None;
-                return Leave::Stay;
-            }
-            self.hover.bridge = None;
-            return Leave::Now;
-        };
-        if inside(from, geom.panel) || inside(from, geom.anchor) {
-            if sub {
-                self.sub.bridge = None;
-                self.sub.close_at = None;
-            } else {
-                self.hover.bridge = None;
-                self.hover.close_at = None;
-            }
-            return Leave::Stay;
-        }
-        let mut bridge = Bridge::new(from);
-        let step = bridge.step(from, true, clock, geom.side, geom.anchor, geom.panel);
-        match step {
-            Step::Stay => {
-                if sub {
-                    self.sub.bridge = Some(bridge);
-                    self.sub.close_at = None;
-                } else {
-                    self.hover.bridge = Some(bridge);
-                    self.hover.close_at = None;
-                }
-                Leave::Stay
-            }
-            Step::Wait => {
-                let due = clock + BRIDGE_WAIT + geom.close_delay;
-                if sub {
-                    self.sub.bridge = Some(bridge);
-                    self.sub.close_at = Some(due);
-                } else {
-                    self.hover.bridge = Some(bridge);
-                    self.hover.close_at = Some(due);
-                }
-                Leave::After(due)
-            }
-            Step::Close => {
-                if sub {
-                    self.sub.bridge = None;
-                    if geom.close_delay <= 0.0 {
-                        self.sub.id = None;
-                        Leave::Stay
-                    } else {
-                        let due = clock + geom.close_delay;
-                        self.sub.close_at = Some(due);
-                        Leave::After(due)
-                    }
-                } else {
-                    self.hover.bridge = None;
-                    if geom.close_delay <= 0.0 {
-                        self.hover.close_at = None;
-                        Leave::Now
-                    } else {
-                        let due = clock + geom.close_delay;
-                        self.hover.close_at = Some(due);
-                        Leave::After(due)
-                    }
-                }
-            }
-        }
-    }
-
-    /// Starts closing the hover menu or submenu after its delay, or closes it now.
-    pub(crate) fn start_close(&mut self, sub: bool, clock: f64, delay: f64) -> Leave {
-        let at = if sub { self.sub.close_at } else { self.hover.close_at };
-        if let Some(due) = at {
-            return Leave::After(due);
-        }
-        if delay <= 0.0 {
-            if sub {
-                self.sub.id = None;
-                return Leave::Stay;
-            }
-            return Leave::Now;
-        }
-        let due = clock + delay;
-        if sub {
-            self.sub.close_at = Some(due);
-        } else {
-            self.hover.close_at = Some(due);
-        }
-        Leave::After(due)
     }
 
     pub(crate) fn reset(&mut self) {
@@ -523,30 +416,42 @@ pub(crate) fn pointer_watcher(
             let over_sub = m.sub.id.as_ref().and_then(|id| m.sub_rects.get(id)).is_some_and(|r| inside(at, *r));
             let had_sub = m.sub.id.is_some();
             if inside_sub || over_sub {
-                m.sub_pointer_back();
-                m.pointer_back();
-            } else if m.sub.bridge.is_some() {
+                m.sub.reach.back();
+                m.hover.reach.back();
+            } else if m.sub.reach.bridge.is_some() {
                 touched = true;
                 let geom = m.sub_geometry();
-                sub_leave = Some(m.pointer_left(at, tx.clock(), geom));
+                let leave = m.sub.reach.step(at, tx.clock(), geom);
+                if matches!(leave, Leave::Now) {
+                    m.sub.id = None;
+                }
+                sub_leave = Some(leave);
                 sub_closed = had_sub && m.sub.id.is_none();
-            } else if m.hover.bridge.is_some() {
+            } else if m.hover.reach.bridge.is_some() {
                 touched = true;
                 let geom = m.hover_geometry(side, close_delay);
-                root_leave = Some(m.pointer_left(at, tx.clock(), geom));
+                root_leave = Some(m.hover.reach.step(at, tx.clock(), geom));
             } else if inside_root {
-                m.pointer_back();
+                m.hover.reach.back();
                 if had_sub && m.sub.hovered {
                     let delay = m.sub.close_delay;
-                    sub_leave = Some(m.start_close(true, tx.clock(), delay));
+                    let leave = m.sub.reach.close_after(tx.clock(), delay);
+                    if matches!(leave, Leave::Now) {
+                        m.sub.id = None;
+                    }
+                    sub_leave = Some(leave);
                     sub_closed = had_sub && m.sub.id.is_none();
                 }
             } else if had_sub && m.sub.hovered {
                 let delay = m.sub.close_delay;
-                sub_leave = Some(m.start_close(true, tx.clock(), delay));
+                let leave = m.sub.reach.close_after(tx.clock(), delay);
+                if matches!(leave, Leave::Now) {
+                    m.sub.id = None;
+                }
+                sub_leave = Some(leave);
                 sub_closed = had_sub && m.sub.id.is_none();
             } else if m.sub.id.is_none() && m.hover.opened {
-                root_leave = Some(m.start_close(false, tx.clock(), close_delay));
+                root_leave = Some(m.hover.reach.close_after(tx.clock(), close_delay));
             }
         }
         let mut changed = touched;
@@ -706,7 +611,7 @@ pub(crate) fn poll(menus: &mut HashMap<String, MenuMemory>, clock: f64, tx: &mut
                 changed = true;
             }
         }
-        if due(m.hover.close_at, clock, tx) {
+        if due(m.hover.reach.close_at, clock, tx) {
             changed = true;
         }
         if due(m.sub.open_at, clock, tx) {
@@ -725,7 +630,7 @@ pub(crate) fn poll(menus: &mut HashMap<String, MenuMemory>, clock: f64, tx: &mut
                 m.sub.open_at = None;
             }
         }
-        if due(m.sub.close_at, clock, tx) {
+        if due(m.sub.reach.close_at, clock, tx) {
             m.close_sub();
             highlight_under(m, key, tx);
             changed = true;

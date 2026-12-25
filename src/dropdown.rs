@@ -756,7 +756,7 @@ fn wire_hover(mut trig: El, w: &MenuBuild<'_>) -> El {
         if on {
             let m = (hl)(s.reborrow()).menus.entry(hk.clone()).or_default();
             m.hover.suppressed = false;
-            m.pointer_back();
+            m.hover.reach.back();
             tx.live_only();
             return;
         }
