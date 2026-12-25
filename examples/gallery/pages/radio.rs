@@ -170,7 +170,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .option("Manual")
         .on_change(|s: &mut crate::State, i| state(s).seg_legend = Some(i))
         .build(k);
-    let seg_long = el().w(192.0).child(
+    let seg_long = el().w(192.0).max_w_full().child(
         RadioGroup::new("radio-seg-long", "Processing preference", page.seg_long)
             .appearance(RadioAppearance::Segmented)
             .option("Automatic processing")
