@@ -55,12 +55,15 @@ impl fmt::Display for PreviewError {
 
 impl std::error::Error for PreviewError {}
 
+/// A last check on the loaded file, such as sniffing its contents.
+pub type PreviewTest = Rc<dyn Fn(&FileData) -> bool>;
+
 /// Which files a preview accepts.
 #[derive(Clone, Default)]
 pub struct ArtifactsPreviewMatch {
     pub names: Option<Vec<String>>,
     pub extensions: Option<Vec<String>>,
-    pub test: Option<fn(&FileData) -> bool>,
+    pub test: Option<PreviewTest>,
 }
 
 impl ArtifactsPreviewMatch {
@@ -78,8 +81,8 @@ impl ArtifactsPreviewMatch {
         self
     }
 
-    pub fn test(mut self, test: fn(&FileData) -> bool) -> Self {
-        self.test = Some(test);
+    pub fn test(mut self, test: impl Fn(&FileData) -> bool + 'static) -> Self {
+        self.test = Some(Rc::new(test));
         self
     }
 }
@@ -118,8 +121,24 @@ pub struct PreviewInput<'a> {
     pub previews: &'a [ArtifactsPreview],
 }
 
-/// Renders one preview, or returns an error the slot shows with a code button.
-pub type PreviewRender = for<'a> fn(&PreviewInput<'a>) -> Result<El, PreviewError>;
+/// What a preview renderer gives back.
+pub enum PreviewState {
+    /// The preview is ready; the slot shows this element.
+    Ready(El),
+    /// The preview is not ready yet; the slot shows its loading state and calls the renderer again on the next frame.
+    Loading,
+}
+
+impl From<El> for PreviewState {
+    fn from(el: El) -> PreviewState {
+        PreviewState::Ready(el)
+    }
+}
+
+/// Renders one preview as it goes: an element when ready, [`PreviewState::Loading`] while its data is on the way,
+/// or an error the slot shows with a code button. The closure can hold the app's state, so it can return a new
+/// state on each frame.
+pub type PreviewRender = Rc<dyn for<'a> Fn(&PreviewInput<'a>) -> Result<PreviewState, PreviewError>>;
 
 /// A file preview, shown beside the Code view.
 #[derive(Clone)]
@@ -191,7 +210,7 @@ pub fn find_preview<'a>(previews: &'a [ArtifactsPreview], target: PreviewTarget<
     for preview in previews {
         let names = preview.r#match.names.as_ref();
         let wanted = preview.r#match.extensions.as_ref();
-        let test = preview.r#match.test;
+        let test = preview.r#match.test.as_deref();
         let score = if names.is_some() || wanted.is_some() {
             let score = path_match_score(&preview.r#match, &name, &extensions);
             if score < 0 {
@@ -320,43 +339,47 @@ pub fn builtins() -> Builtins {
         markdown: ArtifactsPreview::new(
             "markdown",
             ArtifactsPreviewMatch::new().extensions(["md", "markdown", "mdx"]),
-            render_markdown,
+            ready(render_markdown),
         ),
-        svg: ArtifactsPreview::new("svg", ArtifactsPreviewMatch::new().extensions(["svg"]), render_svg),
+        svg: ArtifactsPreview::new("svg", ArtifactsPreviewMatch::new().extensions(["svg"]), ready(render_svg)),
         image: ArtifactsPreview::new(
             "image",
             ArtifactsPreviewMatch::new()
                 .extensions(["png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "apng"]),
-            render_image,
+            ready(render_image),
         )
         .needs(PreviewNeeds::Url),
-        csv: ArtifactsPreview::new("csv", ArtifactsPreviewMatch::new().extensions(["csv", "tsv"]), render_csv)
+        csv: ArtifactsPreview::new("csv", ArtifactsPreviewMatch::new().extensions(["csv", "tsv"]), ready(render_csv))
             .max_bytes(2 * 1024 * 1024),
         json: ArtifactsPreview::new(
             "json",
             ArtifactsPreviewMatch::new().extensions(["json", "jsonc", "geojson", "webmanifest"]),
-            render_json,
+            ready(render_json),
         ),
         diff: ArtifactsPreview::new(
             "diff",
             ArtifactsPreviewMatch::new().extensions(["diff", "patch"]).test(looks_like_unified_patch),
-            render_diff,
+            ready(render_diff),
         ),
-        pdf: ArtifactsPreview::new("pdf", ArtifactsPreviewMatch::new().extensions(["pdf"]), render_file_card)
+        pdf: ArtifactsPreview::new("pdf", ArtifactsPreviewMatch::new().extensions(["pdf"]), ready(render_file_card))
             .needs(PreviewNeeds::Url),
         audio: ArtifactsPreview::new(
             "audio",
             ArtifactsPreviewMatch::new().extensions(["mp3", "wav", "ogg", "oga", "m4a", "flac", "aac", "opus"]),
-            render_file_card,
+            ready(render_file_card),
         )
         .needs(PreviewNeeds::Url),
         video: ArtifactsPreview::new(
             "video",
             ArtifactsPreviewMatch::new().extensions(["mp4", "webm", "mov", "m4v", "ogv"]),
-            render_file_card,
+            ready(render_file_card),
         )
         .needs(PreviewNeeds::Url),
-        html: ArtifactsPreview::new("html", ArtifactsPreviewMatch::new().extensions(["html", "htm"]), render_file_card),
+        html: ArtifactsPreview::new(
+            "html",
+            ArtifactsPreviewMatch::new().extensions(["html", "htm"]),
+            ready(render_file_card),
+        ),
     }
 }
 
@@ -364,6 +387,11 @@ pub fn builtins() -> Builtins {
 pub fn previews() -> Vec<ArtifactsPreview> {
     let b = builtins();
     vec![b.markdown, b.svg, b.image, b.csv, b.json, b.diff, b.pdf, b.audio, b.video]
+}
+
+/// Wraps a built-in renderer, which draws an element at once, as a [`PreviewRender`].
+fn ready(render: for<'a> fn(&PreviewInput<'a>) -> Result<El, PreviewError>) -> PreviewRender {
+    Rc::new(move |input| render(input).map(PreviewState::Ready))
 }
 
 fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
@@ -1340,10 +1368,11 @@ fn patch_files(text: &str) -> Vec<DiffFile> {
 }
 
 // =============================================================================
-// Preview execution: size gate and failure state
+// Preview execution: size gate, loading and failure state
 // =============================================================================
 
-/// One preview, with its size consent gate and failure state.
+/// One preview, with its size consent gate, its loading state while the renderer
+/// returns [`PreviewState::Loading`], and its failure state.
 pub struct PreviewSlot<'a> {
     preview: Option<&'a ArtifactsPreview>,
     file: &'a FileData,
@@ -1516,7 +1545,8 @@ impl<'a> PreviewSlot<'a> {
         let drawn = (preview.render)(&input);
         layer.append(&mut menus.borrow_mut());
         match drawn {
-            Ok(el) => el,
+            Ok(PreviewState::Ready(el)) => el,
+            Ok(PreviewState::Loading) => ArtifactsLoading::new().label(labels.loading_preview.clone()).build(k),
             Err(_) => {
                 let mut empty = ArtifactsEmpty::new(labels.preview_failed.clone())
                     .description(labels.something_went_wrong.clone())

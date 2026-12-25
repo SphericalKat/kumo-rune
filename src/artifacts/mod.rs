@@ -42,7 +42,7 @@ pub use markdown::ArtifactsMarkdown;
 pub(crate) use previews::PatchMemory;
 pub use previews::{
     ArtifactsPreview, ArtifactsPreviewMatch, Builtins, PreviewError, PreviewInput, PreviewNeeds, PreviewRender,
-    builtins, previews,
+    PreviewState, PreviewTest, builtins, previews,
 };
 pub use refs::{
     RefChoice, RefChoiceGroup, RefChoiceGroupKind, RefChoiceKind, RefChoiceLabels, RefChoicesInput, RefChoicesModel,
