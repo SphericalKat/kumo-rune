@@ -134,11 +134,11 @@ fn init() -> State {
     }
 }
 
-/// The day it is in UTC.
+/// The day it is where the user is.
 fn today() -> DateValue {
-    let epoch = DateValue::new(1970, 1, 1).unwrap();
-    let days = system_now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() / 86_400);
-    epoch.add_days(days as i32).unwrap_or(epoch)
+    let now = system_now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64);
+    let day = rune::LocalTime::at(now);
+    DateValue::new(day.year, day.month as u8, day.day as u8).unwrap()
 }
 
 /// The page and the demo an address names: `#switch` is a page, `#switch/0` its first demo alone.
