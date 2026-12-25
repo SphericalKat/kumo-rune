@@ -93,6 +93,8 @@ pub struct GlobeState {
     tooltip: Option<GlobeTooltip>,
     drag: Option<GlobeDrag>,
     focused: bool,
+    root_focused: bool,
+    focused_marker: Option<usize>,
     auto_rotate: bool,
     auto_speed: f32,
     reduced_motion: bool,
@@ -114,6 +116,8 @@ impl GlobeState {
             tooltip: None,
             drag: None,
             focused: false,
+            root_focused: false,
+            focused_marker: None,
             auto_rotate: false,
             auto_speed: 4.0,
             reduced_motion: false,
@@ -446,9 +450,13 @@ impl<'a> GlobeMap<'a> {
                 let focus = rune::BoolHandler::from_erased(move |mut s, inside, _| {
                     let state = focus_access(s.reborrow());
                     if !inside {
+                        if state.focused_marker == Some(index) {
+                            state.focused_marker = None;
+                        }
                         state.tooltip = None;
                         return;
                     }
+                    state.focused_marker = Some(index);
                     if !show_tooltip {
                         return;
                     }
@@ -588,7 +596,7 @@ impl<'a> GlobeMap<'a> {
         let key_access = Rc::clone(&self.access);
         let key_notify = notify.clone();
         e = e.on_key_handler(rune::KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
-            if !draggable {
+            if !draggable || key_access(s.reborrow()).focused_marker.is_some() {
                 return false;
             }
             let [longitude, latitude, roll] = key_access(s.reborrow()).rotation;
@@ -618,6 +626,10 @@ impl<'a> GlobeMap<'a> {
             let state = focus_access(s.reborrow());
             state.focused = inside;
         }));
+        let root_access = Rc::clone(&self.access);
+        e = e.on_focus_change_handler(rune::BoolHandler::from_erased(move |mut s, inside, _| {
+            root_access(s.reborrow()).root_focused = inside;
+        }));
 
         // The tooltip.
         if let Some(tip) = &self.state.tooltip {
@@ -646,7 +658,7 @@ impl<'a> GlobeMap<'a> {
             content = content.child(panel);
         }
         e = e.child(content);
-        if self.state.focused {
+        if self.state.root_focused {
             e = e.child(
                 el().pin(Some(0.5), Some(0.5), Some(-0.5), Some(-0.5)).border(1.0, ring_color).inert().a11y_hidden(),
             );
