@@ -10,7 +10,7 @@ pub use menu::*;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Tx, TxHandler, Velocity, col, el, row};
+use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Spring, Tx, TxHandler, Velocity, col, el, row};
 use rune_headless::Lens;
 
 use crate::Theme;
@@ -193,6 +193,7 @@ pub struct SidebarState {
     keyboard_expanded: HashSet<String>,
     auto_scroll_pending: HashSet<String>,
     pending_scroll: Option<(String, SidebarScrollAlign, bool)>,
+    measured_width: f32,
     fade_top: Live<f32>,
     fade_bottom: Live<f32>,
 }
@@ -211,6 +212,7 @@ impl Default for SidebarState {
             keyboard_expanded: HashSet::new(),
             auto_scroll_pending: HashSet::new(),
             pending_scroll: None,
+            measured_width: 0.0,
             fade_top: Live::new(0.0),
             fade_bottom: Live::new(0.0),
         }
@@ -596,7 +598,8 @@ impl<'a> Sidebar<'a> {
         let mut mut_wrapper = wrapper;
         // The scroll request is performed after layout, when the target item has a rectangle.
         if let Some((id, align, only_hidden)) = &self.state.pending_scroll {
-            let (access, item, align, only_hidden) = (self.access.clone(), ctx.item_key(id), *align, *only_hidden);
+            let (access, item, align, _only_hidden) =
+                (self.access.clone(), ctx.item_key(id), *align, *only_hidden);
             let viewport = ctx.viewport_key();
             mut_wrapper = mut_wrapper.on_layout_handler(rune::LayoutHandler::from_erased(
                 move |mut s, _rect: [f32; 4], tx: &mut Tx| {
@@ -605,34 +608,57 @@ impl<'a> Sidebar<'a> {
                         return;
                     }
                     tx.animated();
-                    match align {
-                        SidebarScrollAlign::Center => tx.scroll_center_in(viewport.clone(), item.clone()),
-                        SidebarScrollAlign::Auto => tx.scroll_into_view_in(viewport.clone(), item.clone()),
-                        SidebarScrollAlign::Start | SidebarScrollAlign::End => {
-                            let (vp, it) = (viewport.clone(), item.clone());
-                            tx.read_scroll_offset_erased(vp.clone(), move |_s, pos, tx| {
-                                let Some(pos) = pos else { return };
-                                let (offset, max) = (pos.offset[1], pos.max[1]);
-                                let (vp2, it2) = (vp.clone(), it.clone());
-                                tx.read_layout_erased(vp2.clone(), move |_s, vr, tx| {
-                                    let Some(vr) = vr else { return };
-                                    let vp3 = vp2.clone();
-                                    tx.read_layout_erased(it2, move |_s, ir, tx| {
-                                        let Some(ir) = ir else { return };
-                                        let item_scroll = offset + (ir[1] - vr[1]);
-                                        let desired = if align == SidebarScrollAlign::End {
-                                            item_scroll - (vr[3] - ir[3])
+                    let (vp, it) = (viewport.clone(), item.clone());
+                    tx.read_scroll_offset_erased(vp.clone(), move |_s, pos, tx| {
+                        let Some(pos) = pos else { return };
+                        let (offset, max) = (pos.offset[1], pos.max[1]);
+                        let (vp2, it2) = (vp.clone(), it.clone());
+                        tx.read_layout_erased(vp2.clone(), move |_s, vr, tx| {
+                            let Some(vr) = vr else { return };
+                            let vp3 = vp2.clone();
+                            tx.read_layout_erased(it2, move |_s, ir, tx| {
+                                let Some(ir) = ir else { return };
+                                let item_top = offset + (ir[1] - vr[1]);
+                                let item_h = ir[3];
+                                let vp_h = vr[3];
+                                let desired = match align {
+                                    SidebarScrollAlign::Center => {
+                                        item_top - ((vp_h - item_h) / 2.0).max(0.0)
+                                    }
+                                    SidebarScrollAlign::Start => item_top,
+                                    SidebarScrollAlign::End => item_top + item_h - vp_h,
+                                    SidebarScrollAlign::Auto => {
+                                        if item_top >= offset && item_top + item_h <= offset + vp_h {
+                                            return;
+                                        }
+                                        if item_top < offset {
+                                            item_top
                                         } else {
-                                            item_scroll
-                                        };
-                                        let target = desired.clamp(0.0, max);
-                                        tx.scroll_to(vp3, 0.0, target);
-                                    });
-                                });
+                                            item_top + item_h - vp_h
+                                        }
+                                    }
+                                };
+                                let target = desired.clamp(0.0, max);
+                                if (target - offset).abs() < 0.01 {
+                                    return;
+                                }
+                                let distance = (target - offset).abs();
+                                let duration = (0.06 + 0.00075 * distance).clamp(0.05, 0.6);
+                                tx.scroll_to_with(vp3, 0.0, target, Spring::new(duration, 0.2));
                             });
-                        }
+                        });
+                    });
+                },
+            ));
+        }
+        if self.config.full_screen_on_mobile {
+            let access = self.access.clone();
+            mut_wrapper = mut_wrapper.chain_on_layout_handler(rune::LayoutHandler::from_erased(
+                move |mut s, rect: [f32; 4], _tx: &mut Tx| {
+                    let st = access(s.reborrow());
+                    if (st.measured_width - rect[2]).abs() > 0.01 {
+                        st.measured_width = rect[2];
                     }
-                    let _ = only_hidden;
                 },
             ));
         }
@@ -807,7 +833,11 @@ fn build_mobile(
     let curve = ctx.side_anim();
     let open = ctx.state.open_mobile;
     let full = ctx.config.full_screen_on_mobile;
-    let wrapper_width = ctx.config.container_width.unwrap_or(ctx.config.viewport_width);
+    let wrapper_width = if full && ctx.state.measured_width > 0.0 {
+        ctx.state.measured_width
+    } else {
+        ctx.config.container_width.unwrap_or(ctx.config.viewport_width)
+    };
     let nav_width = if full { wrapper_width } else { ctx.expanded_width() };
 
     // Backdrop.
