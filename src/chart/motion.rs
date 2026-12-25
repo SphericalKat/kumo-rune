@@ -118,7 +118,6 @@ pub(crate) enum Channel {
     /// How far the colour is lifted, from 0 to 1.
     Lift,
     Opacity,
-    Scale,
 }
 
 #[derive(Clone, Copy, Debug)]
