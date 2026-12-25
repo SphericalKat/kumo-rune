@@ -544,7 +544,7 @@ pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
 }
 
 /// A callback that takes one value, with the app's state type erased.
-pub type On<T> = Rc<dyn Fn(T) -> TxHandler>;
+pub(crate) type On<T> = Rc<dyn Fn(T) -> TxHandler>;
 
 pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static) -> On<T> {
     let f = Rc::new(f);

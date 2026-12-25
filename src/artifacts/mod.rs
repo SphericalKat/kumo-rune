@@ -26,7 +26,6 @@ mod tokens;
 pub mod types;
 mod util;
 
-pub use crate::base::On;
 pub use actions::{ArtifactsCloneButton, ArtifactsDeleteButton, ArtifactsForkButton};
 pub use commits::AvatarPhotos;
 pub use compare::ArtifactsCompare;
