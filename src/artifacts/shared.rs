@@ -2070,12 +2070,18 @@ pub(super) fn closes_on_outside_press(surface: El, popup_key: String, trigger_ke
         }
         let at = [p.window_x, p.window_y];
         let (popup_key, trigger_key, close) = (popup_key.clone(), trigger_key.clone(), close.clone());
+        let held = tx.focus_within(&headless::content_key(&popup_key));
         tx.read_elements_erased(move |s, elements, tx| {
-            let inside = |r: [f32; 4]| at[0] >= r[0] && at[0] <= r[0] + r[2] && at[1] >= r[1] && at[1] <= r[1] + r[3];
-            let in_popup =
-                elements.iter().any(|e| e.path.split('/').any(|seg| seg.starts_with(&popup_key)) && inside(e.rect));
-            let on_trigger = elements.iter().any(|e| e.key.as_deref() == Some(trigger_key.as_str()) && inside(e.rect));
+            let in_popup = elements
+                .iter()
+                .any(|e| e.path.split('/').any(|seg| seg.starts_with(&popup_key)) && crate::popup::inside(at, e.rect));
+            let on_trigger = elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some(trigger_key.as_str()) && crate::popup::inside(at, e.rect));
             if !in_popup && !on_trigger {
+                if held && crate::popup::press_takes_focus(elements, at) {
+                    tx.instant();
+                }
                 close.call(s, tx);
             }
         });

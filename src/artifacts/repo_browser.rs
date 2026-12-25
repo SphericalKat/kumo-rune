@@ -1204,6 +1204,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
         let labels = self.labels;
         let selected_ref = self.value.as_deref().unwrap_or(location.git_ref.as_str());
         let key = self.key.clone();
+        let popup_key = format!("{key}-popup");
         let trigger_key = format!("{key}-trigger");
         let model = build_ref_choices(&RefChoicesInput {
             refs: self.data.refs.data.as_ref(),
@@ -1223,12 +1224,14 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             let acc = Rc::clone(&self.access);
             let is_open = open;
             let key = key.clone();
-            TxHandler::new(move |s: &mut S, _: &mut Tx| {
+            let input_key = format!("{key}-input");
+            TxHandler::new(move |s: &mut S, tx: &mut Tx| {
                 let state = acc(s);
                 if is_open {
                     state.ref_picker_open = None;
                 } else {
                     state.ref_picker_open = Some(key.clone());
+                    tx.focus(input_key.clone(), false);
                 }
                 state.ref_query = TextEdit::default();
                 state.ref_highlight = 0;
@@ -1316,8 +1319,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                 .role("combobox")
                 .press_on_return()
         };
-
-        let mut pop = headless::Popover::new(format!("{key}-popup"))
+        let mut pop = headless::Popover::new(popup_key.clone())
             .open(open)
             .modal(false)
             .label(name)
@@ -1390,6 +1392,21 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                             st.ref_highlight = 0;
                         }
                         tx.focus(trigger_key.clone(), false);
+                        true
+                    }
+                    Key::Tab => {
+                        if ev.mods.shift {
+                            tx.focus(trigger_key.clone(), true);
+                            return true;
+                        }
+                        {
+                            let st = key_lens(s.reborrow());
+                            st.ref_picker_open = None;
+                            st.ref_query = TextEdit::default();
+                            st.ref_highlight = 0;
+                        }
+                        tx.instant();
+                        tx.focus_next_in("kit-root", true);
                         true
                     }
                     _ => false,
@@ -1513,10 +1530,16 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             let surface = ringed(popup, 1.0, k.line, SHADOW_LG).focus_group();
             let surface = closes_on_outside_press(
                 surface.transition(Transition::none()),
-                format!("{key}-popup"),
+                popup_key.clone(),
                 format!("{key}-trigger"),
                 close.clone(),
             );
+            let owner = headless::trigger_key(&popup_key);
+            let surface = surface.chain_on_escape_handler(TxHandler::from_erased(move |s, tx: &mut Tx| {
+                tx.instant();
+                tx.return_focus(owner.clone(), true);
+                close.call(s, tx);
+            }));
             pop = pop.content(surface);
         }
         let popup_el = pop.build(layer);
