@@ -1226,6 +1226,8 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
         let name = self.label.clone().unwrap_or_else(|| labels.branch_or_tag.clone());
         let shown_ref = ref_label(&model.current);
         let shown = if shown_ref.is_empty() { labels.branch_or_tag.clone() } else { shown_ref.clone() };
+        let current_index =
+            model.groups.iter().flat_map(|group| group.items.iter()).position(|item| item.current).unwrap_or(0);
         let toggle = {
             let acc = Rc::clone(&self.access);
             let is_open = open;
@@ -1240,7 +1242,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                     tx.focus(input_key.clone(), false);
                 }
                 state.ref_query = TextEdit::default();
-                state.ref_highlight = 0;
+                state.ref_highlight = if is_open { 0 } else { current_index };
             })
         };
         let close = {
