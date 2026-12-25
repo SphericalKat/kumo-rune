@@ -62,19 +62,14 @@ impl<'a> Label<'a> {
     }
 
     pub(crate) fn build_weight(self, k: &Theme, weight_value: f32) -> El {
-        let text = self
-            .content
-            .unwrap_or_else(|| say(self.text, weight(BASE, weight_value), k.text_default));
+        let text = self.content.unwrap_or_else(|| say(self.text, weight(BASE, weight_value), k.text_default));
         let mut e = row().items_center().gap(4.0).child(text);
         if let Some(note) = self.note {
             e = e.child(say(note, BASE, k.text_subtle));
         }
         if let Some((ui, layer, key, tip)) = self.tooltip {
-            let button = Button::icon_only(&icons::INFO, "More information")
-                .ghost()
-                .size(Size::Xs)
-                .icon_size(14.0)
-                .build(k);
+            let button =
+                Button::icon_only(&icons::INFO, "More information").ghost().size(Size::Xs).icon_size(14.0).build(k);
             e = e.child(Tooltip::new(ui, key, tip).build(button, k, layer));
         }
         if let Some(trailing) = self.trailing {
@@ -173,12 +168,7 @@ impl<'a> Field<'a> {
         };
         let label = (!self.hide_label).then(|| self.label.build(k));
         if !self.horizontal {
-            return col()
-                .w_full()
-                .gap(8.0)
-                .children(label)
-                .child(self.control)
-                .children(under);
+            return col().w_full().gap(8.0).children(label).child(self.control).children(under);
         }
         if self.control_first {
             let label = label.map(|l| l.grow(1.0));
@@ -192,8 +182,7 @@ impl<'a> Field<'a> {
                 .children(under.map(|u| u.flex_basis_frac(1.0)));
         }
         let under = under.map(|u| u.grid_place(0, 2, 1, 1));
-        el()
-            .grid_columns(&[GridTrack::auto(), GridTrack::fr(1.0)])
+        el().grid_columns(&[GridTrack::auto(), GridTrack::fr(1.0)])
             .items_center()
             .gaps(8.0, 8.0)
             .children(label)

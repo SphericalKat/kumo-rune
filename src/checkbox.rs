@@ -3,9 +3,9 @@ use std::rc::Rc;
 use rune::{Color, Cursor, El, GridTrack, TextStyle, col, el, row, row_reverse};
 use rune_headless as headless;
 
-use crate::choice::{Focus, Hover, control_box};
 use crate::Theme;
 use crate::base::{On, glyph, on, say, still};
+use crate::choice::{Focus, Hover, control_box};
 use crate::field::Label;
 use crate::icons;
 use crate::type_::{BASE, SM, weight};
@@ -345,13 +345,11 @@ impl CheckboxGroup {
         let container = match (self.appearance, self.horizontal) {
             (CheckboxAppearance::List, false) => col().gap(8.0).children(items),
             (CheckboxAppearance::List, true) => row().flex_wrap().gap(8.0).children(items),
-            (CheckboxAppearance::Card, false) => crate::base::ringed(col().radius(8.0), 1.0, k.line, &[]).child(
-                col().radius(8.0).clip_corners([8.0; 4]).children(items),
-            ),
+            (CheckboxAppearance::Card, false) => crate::base::ringed(col().radius(8.0), 1.0, k.line, &[])
+                .child(col().radius(8.0).clip_corners([8.0; 4]).children(items)),
             (CheckboxAppearance::Card, true) => crate::base::ringed(col().w_full().radius(8.0), 1.0, k.line, &[])
                 .child(
-                    el()
-                        .w_full()
+                    el().w_full()
                         .radius(8.0)
                         .fill(k.base)
                         .clip_corners([8.0; 4])
@@ -365,10 +363,11 @@ impl CheckboxGroup {
         });
         let error = self.error.map(|e| say(e, SM, k.text_danger));
         let description = self.description.map(|d| say(d, SM.lh(17.875), k.text_subtle).wrap());
-        let mut root = col()
-            .role("group")
-            .label(self.legend)
-            .gap(if self.appearance == CheckboxAppearance::Card { 8.0 } else { 16.0 });
+        let mut root = col().role("group").label(self.legend).gap(if self.appearance == CheckboxAppearance::Card {
+            8.0
+        } else {
+            16.0
+        });
         if self.appearance == CheckboxAppearance::Card && self.horizontal {
             root = root.w_full();
         }
@@ -464,11 +463,7 @@ fn card_item(
         .child(say(item.label.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden())
         .children(item.description.clone().map(|d| say(d, SM.lh(17.875), k.text_subtle).wrap().a11y_hidden()));
     let fill = if item.checked && !item.mixed && !item.invalid { k.tint } else { k.base };
-    let mut e = if control_first {
-        row_reverse()
-    } else {
-        row()
-    };
+    let mut e = if control_first { row_reverse() } else { row() };
     e = e
         .w_full()
         .items_start()
@@ -484,8 +479,7 @@ fn card_item(
         e = e.hover_fill(k.elevated);
     }
     if is_joined {
-        let bottom = index != count - 1
-            && !(horizontal && count % 2 == 1 && index == count - 2 && index % 2 == 0);
+        let bottom = index != count - 1 && !(horizontal && count % 2 == 1 && index == count - 2 && index % 2 == 0);
         let right = horizontal && index % 2 == 0 && !(index == count - 1 && count % 2 == 1);
         if bottom || right {
             let widths = [0.0, if right { 1.0 } else { 0.0 }, if bottom { 1.0 } else { 0.0 }, 0.0];
@@ -493,7 +487,13 @@ fn card_item(
         }
         e
     } else {
-        let border = if item.invalid { k.danger } else if lit { k.interact } else { k.hairline };
+        let border = if item.invalid {
+            k.danger
+        } else if lit {
+            k.interact
+        } else {
+            k.hairline
+        };
         e.radius(8.0).border(1.0, border).border_layout()
     }
 }
