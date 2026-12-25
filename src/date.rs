@@ -2,10 +2,12 @@ use std::rc::Rc;
 
 use rune::live::Property;
 use rune::{
-    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, StateAccess,
-    Transition, Tx, TxHandler, col, el, row,
+    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, ScrollSpec,
+    StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
-use rune_headless::{CalendarDay, CalendarMonth, DateRange, DateValue, Lens, MonthGrid, Weekday};
+use rune_headless::{
+    CalendarDay, CalendarMonth, DateRange, DateValue, FloatingPlacement, Lens, MonthGrid, Placement, Weekday,
+};
 
 use crate::base::{EASE, FAST, SHADOW_LG, focus_ring, glyph, recolor, ringed, say, still};
 use crate::type_::{BASE, XS, tabular, weight};
@@ -881,7 +883,8 @@ impl DatePicker {
         }
 
         if let Some((pane, kind)) = st.menu {
-            months = months.child(self.menu(&ctx, &st, pane, kind, k));
+            let (anchor, menu) = self.menu(&ctx, &st, pane, kind, k);
+            months = months.child(anchor).child(menu);
         }
 
         let mut root = col().key(ctx.key.clone()).w_fit().radius(12.0).fill(k.base).unselectable().instant_changes();
@@ -1004,36 +1007,59 @@ impl DatePicker {
         table
     }
 
-    fn menu(&self, ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, k: &Theme) -> El {
+    fn menu(&self, ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, k: &Theme) -> (El, El) {
         let stacked = rune::memo::window_width().unwrap_or(1088.0) < 640.0;
         let pane_w = if self.week_numbers { 8.0 } else { 7.0 } * CELL_W;
         let pane_x = if stacked { 0.0 } else { pane as f32 * (pane_w + MONTH_GAP) };
-        let mut list = col()
-            .key(format!("{}-menu-{}-{}", ctx.key, pane, kind))
-            .absolute(pane_x + 2.0, 36.0)
-            .min_w(144.0)
-            .padding(6.0)
-            .radius(8.0)
-            .fill(k.control)
-            .paint_order(20);
-        list = ringed(list, 1.0, k.line, SHADOW_LG);
+        let menu_key = format!("{}-menu-{}-{}", ctx.key, pane, kind);
+        let anchor_key = format!("{}-menu-anchor-{}-{}", ctx.key, pane, kind);
+        let list_key = format!("{}-menu-list-{}-{}", ctx.key, pane, kind);
+        let sel_key = format!("{}-menu-sel-{}-{}", ctx.key, pane, kind);
+        let anchor = el().key(anchor_key.clone()).absolute(pane_x + 2.0, 36.0).size(0.0, 0.0).inert().a11y_hidden();
         let view = st.view;
         let (start_month, end_month) = (ctx.start_month, ctx.end_month);
+        let mut rows = col().w_full();
         if kind == 0 {
             for m in 1..=12u8 {
                 let target = CalendarMonth { year: view.year, month: m };
                 let label = DateValue::month_name(m).to_owned();
-                list = list.child(menu_item(ctx, root_key(pane, kind), label, target, k));
+                let item = menu_item(ctx, root_key(pane, kind), label, target, k);
+                rows = rows.child(if m == view.month { item.key(sel_key.clone()) } else { item });
             }
         } else {
             let first = start_month.map_or(view.year - 100, |m| m.year);
             let last = end_month.map_or(view.year + 100, |m| m.year);
             for year in first..=last {
                 let target = CalendarMonth { year, month: view.month };
-                list = list.child(menu_item(ctx, root_key(pane, kind), year.to_string(), target, k));
+                let item = menu_item(ctx, root_key(pane, kind), year.to_string(), target, k);
+                rows = rows.child(if year == view.year { item.key(sel_key.clone()) } else { item });
             }
         }
-        list
+        let list = col().key(list_key.clone()).w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(rows);
+        let mut surface = ringed(
+            col().w_fit().min_w(144.0).shrink().min_h(0.0).padding(6.0).radius(8.0).fill(k.control).paint_order(20),
+            1.0,
+            k.line,
+            SHADOW_LG,
+        )
+        .key(menu_key)
+        .child(list);
+        let list_scope = list_key.clone();
+        let target = sel_key.clone();
+        surface = surface.child(
+            el().key("reveal")
+                .role("none")
+                .size(0.0, 0.0)
+                .inert()
+                .a11y_hidden()
+                .transition(Transition::none())
+                .on_mount_handler(TxHandler::any(move |tx| {
+                    tx.scroll_into_view_in(list_scope.clone(), target.clone());
+                    tx.live_only();
+                })),
+        );
+        let menu = FloatingPlacement::new(Placement::BottomStart).gap(0.0).margin(5.0).apply(surface, &anchor_key);
+        (anchor, menu)
     }
 }
 
