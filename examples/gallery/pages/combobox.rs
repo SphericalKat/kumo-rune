@@ -1,5 +1,5 @@
-use kumo_rune::{Button, Combobox, SelectOption, SuggestState, Theme, say, type_};
-use rune::{El, TextStyle, el, row};
+use kumo_rune::{Button, Combobox, SelectOption, SuggestState, Theme, icons, say, type_};
+use rune::{El, TextStyle, el, icon, row};
 
 use super::Demos;
 
@@ -184,6 +184,14 @@ pub struct State {
     disabled_value: SuggestState,
     rows: SuggestState,
     empty_content: SuggestState,
+    own_placeholder: SuggestState,
+    own_placeholder_id: Option<String>,
+    own_value: SuggestState,
+    own_value_id: Option<String>,
+    own_trigger: SuggestState,
+    own_trigger_id: Option<String>,
+    own_chips: SuggestState,
+    own_chip_ids: Vec<String>,
 }
 
 impl Default for State {
@@ -221,6 +229,14 @@ impl Default for State {
             disabled_value: SuggestState::default(),
             rows: SuggestState::default(),
             empty_content: SuggestState::default(),
+            own_placeholder: SuggestState::default(),
+            own_placeholder_id: None,
+            own_value: SuggestState::default(),
+            own_value_id: Some("en".into()),
+            own_trigger: SuggestState::default(),
+            own_trigger_id: Some("de".into()),
+            own_chips: SuggestState::default(),
+            own_chip_ids: vec!["googlebot".into(), "bingbot".into()],
         }
     }
 }
@@ -261,6 +277,24 @@ fn empty_fruit(k: &Theme) -> El {
         .gap(8.0)
         .child(el().size(16.0, 16.0).radius(4.0).fill(k.tint))
         .child(say("No matching fruit", TextStyle { size: 14.8, ..type_::BASE.lh(16.0) }, k.text_subtle))
+}
+
+/// A small brand dot followed by text in the given style and colour.
+fn dot_label(text: &str, font: rune::TextStyle, ink: rune::Color, k: &Theme) -> El {
+    row()
+        .items_center()
+        .gap(8.0)
+        .child(el().size(8.0, 8.0).radius(4.0).fill(k.brand))
+        .child(say(text, font, ink))
+}
+
+/// The same small dot with a shorter gap for a chip.
+fn chip_dot_label(text: &str, k: &Theme) -> El {
+    row()
+        .items_center()
+        .gap(4.0)
+        .child(el().size(8.0, 8.0).radius(4.0).fill(k.brand))
+        .child(say(text, type_::SM, k.text_default))
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
@@ -484,6 +518,69 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .empty_content(empty_fruit(k))
     .build(k, layer);
 
+    let own_placeholder = LANGUAGES
+        .iter()
+        .enumerate()
+        .fold(
+            Combobox::new("cb-own-placeholder", "Language", &page.own_placeholder, |s: &mut crate::State| {
+                &mut state(s).own_placeholder
+            })
+            .trigger_value()
+            .placeholder_content(dot_label("Pick a language", type_::BASE, k.text_placeholder, k)),
+            |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+        )
+        .current(page.own_placeholder_id.as_deref())
+        .on_change(|s: &mut crate::State, id| state(s).own_placeholder_id = id.map(str::to_owned))
+        .build(k, layer);
+
+    let own_value = LANGUAGES
+        .iter()
+        .enumerate()
+        .fold(
+            Combobox::new("cb-own-value", "Language", &page.own_value, |s: &mut crate::State| &mut state(s).own_value)
+                .trigger_value()
+                .value_content(dot_label("English", type_::BASE, k.text_default, k)),
+            |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+        )
+        .current(page.own_value_id.as_deref())
+        .on_change(|s: &mut crate::State, id| state(s).own_value_id = id.map(str::to_owned))
+        .build(k, layer);
+
+    let custom_trigger = LANGUAGES
+        .iter()
+        .enumerate()
+        .fold(
+            Combobox::new("cb-own-trigger", "Language", &page.own_trigger, |s: &mut crate::State| {
+                &mut state(s).own_trigger
+            })
+            .trigger_custom()
+            .trigger_content(
+                row()
+                    .items_center()
+                    .gap(4.0)
+                    .child(dot_label("Deutsch", TextStyle { weight: 500.0, ..type_::XS }, k.text_default, k))
+                    .child(icon(&icons::CARET_UP_DOWN, 14.0).color(k.text_subtle).a11y_hidden()),
+            ),
+            |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+        )
+        .current(page.own_trigger_id.as_deref())
+        .on_change(|s: &mut crate::State, id| state(s).own_trigger_id = id.map(str::to_owned))
+        .build(k, layer);
+
+    let own_chips = BOTS
+        .iter()
+        .fold(
+            Combobox::new("cb-own-chips", "Bots", &page.own_chips, |s: &mut crate::State| &mut state(s).own_chips)
+                .multiple(true)
+                .width(400.0)
+                .placeholder("Select bots")
+                .chip_content(|_, label| chip_dot_label(label, k))
+                .selected(page.own_chip_ids.clone()),
+            |c, (id, label, author)| c.option_detail(*id, *label, *author),
+        )
+        .on_change_many(|s: &mut crate::State, ids| state(s).own_chip_ids = ids.to_vec())
+        .build(k, layer);
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -500,5 +597,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Error State", error),
         ("Own Row Content and Disabled", rows),
         ("Empty State with Own Content", empty_content),
+        ("Own Placeholder Content", own_placeholder),
+        ("Own Value Content", own_value),
+        ("Own Custom Trigger Content", custom_trigger),
+        ("Own Chip Content", own_chips),
     ]
 }

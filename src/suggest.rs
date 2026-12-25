@@ -924,6 +924,10 @@ pub struct Combobox<'a> {
     search_placeholder: Option<String>,
     empty: String,
     empty_content: Option<El>,
+    value_content: Option<El>,
+    placeholder_content: Option<El>,
+    trigger_content: Option<El>,
+    chip_content: Option<Rc<dyn Fn(&str, &str) -> El>>,
     max_height: Option<f32>,
     choose: Option<Change>,
     choose_many: Option<ManyChange>,
@@ -965,6 +969,10 @@ impl<'a> Combobox<'a> {
             search_placeholder: None,
             empty: "No labels found.".into(),
             empty_content: None,
+            value_content: None,
+            placeholder_content: None,
+            trigger_content: None,
+            chip_content: None,
             max_height: None,
             choose: None,
             choose_many: None,
@@ -974,6 +982,34 @@ impl<'a> Combobox<'a> {
 
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.body.placeholder = text.into();
+        self
+    }
+
+    /// Your own content shown as the chosen value in [`trigger_value`](Self::trigger_value) or
+    /// [`trigger_custom`](Self::trigger_custom). It takes the place of the label and is shown even when
+    /// nothing is chosen, as Kumo's `Combobox.Value` children are.
+    pub fn value_content(mut self, content: El) -> Self {
+        self.value_content = Some(content);
+        self
+    }
+
+    /// Your own content shown in place of the placeholder text in [`trigger_value`](Self::trigger_value) or
+    /// [`trigger_custom`](Self::trigger_custom) while no option is chosen.
+    pub fn placeholder_content(mut self, content: El) -> Self {
+        self.placeholder_content = Some(content);
+        self
+    }
+
+    /// Replaces the whole content of a [`trigger_value`](Self::trigger_value) or
+    /// [`trigger_custom`](Self::trigger_custom) button with your own element, including its caret.
+    pub fn trigger_content(mut self, content: El) -> Self {
+        self.trigger_content = Some(content);
+        self
+    }
+
+    /// Your own content for each chosen chip in a multiple combobox. It runs with the option's id and label.
+    pub fn chip_content(mut self, f: impl Fn(&str, &str) -> El + 'static) -> Self {
+        self.chip_content = Some(Rc::new(f));
         self
     }
 
@@ -1452,7 +1488,7 @@ impl<'a> Combobox<'a> {
         let (pr, icon, icon_right) = value_icons(self.body.size);
         let value = current_idx.map(|i| items[i].display.clone().unwrap_or_else(|| items[i].label.clone()));
         let placeholder = value.is_none();
-        let text = value.unwrap_or_else(|| self.body.placeholder.clone());
+        let text = placeholder.then(|| self.body.placeholder.clone());
         let ink = if disabled {
             k.text_inactive
         } else if placeholder {
@@ -1471,14 +1507,24 @@ impl<'a> Combobox<'a> {
             .radius(radius)
             .fill(k.control)
             .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer })
-            .unselectable()
-            .child(say(text, font, ink).a11y_hidden().shrink())
-            .child(glyph(&icons::CARET_UP_DOWN, icon, k.text_subtle).pin(
+            .unselectable();
+        if let Some(custom) = &self.trigger_content {
+            btn = btn.child(custom.clone().a11y_hidden().shrink());
+        } else {
+            let body = if let Some(custom) = &self.value_content {
+                custom.clone().a11y_hidden().shrink()
+            } else if let (true, Some(custom)) = (placeholder, &self.placeholder_content) {
+                custom.clone().a11y_hidden().shrink()
+            } else {
+                say(text.unwrap_or_else(|| value.unwrap_or_default()), font, ink).a11y_hidden().shrink()
+            };
+            btn = btn.child(body).child(glyph(&icons::CARET_UP_DOWN, icon, k.text_subtle).pin(
                 None,
                 Some((h - icon) / 2.0),
                 Some(icon_right),
                 None,
             ));
+        }
         let (rest, focused) = field_ring(k, invalid);
         btn = ringed(btn, 1.0, rest, &[]).focus_ring(1.5, 0.0, focused);
         btn = measure(btn);
@@ -1547,7 +1593,6 @@ impl<'a> Combobox<'a> {
         measure: &dyn Fn(El) -> El,
     ) -> El {
         let value = current_idx.map(|i| items[i].label.clone());
-        let text = value.unwrap_or_else(|| self.body.placeholder.clone());
         let mut btn = still(row())
             .key(anchor)
             .focusable(true)
@@ -1561,9 +1606,22 @@ impl<'a> Combobox<'a> {
             .fill(Color::TRANSPARENT)
             .hover_fill(k.tint)
             .cursor(Cursor::Pointer)
-            .unselectable()
-            .child(say(text, weight(XS, 500.0), k.text_default).a11y_hidden().truncate().shrink())
-            .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle));
+            .unselectable();
+        if let Some(custom) = &self.trigger_content {
+            btn = btn.child(custom.clone().a11y_hidden().shrink());
+        } else {
+            let body = if let Some(custom) = &self.value_content {
+                custom.clone().a11y_hidden().shrink()
+            } else if let (None, Some(custom)) = (&value, &self.placeholder_content) {
+                custom.clone().a11y_hidden().shrink()
+            } else {
+                say(value.unwrap_or_else(|| self.body.placeholder.clone()), weight(XS, 500.0), k.text_default)
+                    .a11y_hidden()
+                    .truncate()
+                    .shrink()
+            };
+            btn = btn.child(body).child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle));
+        }
         btn = crate::base::focus_ring(btn, k);
         btn = measure(btn);
         btn = match self.body.width {
@@ -1759,6 +1817,10 @@ impl<'a> Combobox<'a> {
                     }
                 }));
             }
+            let body = match &self.chip_content {
+                Some(f) => f(&item.id, &item.label),
+                None => say(item.label.clone(), SM, k.text_default),
+            };
             let mut chip = ringed(
                 row()
                     .items_center()
@@ -1769,7 +1831,7 @@ impl<'a> Combobox<'a> {
                     .radius(4.0)
                     .fill(k.overlay)
                     .unselectable()
-                    .child(say(item.label.clone(), SM, k.text_default))
+                    .child(body)
                     .child(remove),
                 1.0,
                 k.hairline,
