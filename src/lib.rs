@@ -92,9 +92,31 @@ pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
     if cfg!(target_arch = "wasm32") {
         layer.push(first_fade());
     }
-    let layer = base::order_layers(layer).into_iter().map(base::watch_keys);
-    let root = base::watch_presses(base::watch_keys(rune_headless::root(page, layer))).selection_group(true);
+    let mut layer = base::order_layers(layer);
+    if layer.len() > 1 {
+        layer.insert(0, paint_order_keeper());
+    }
+    let layer = layer.into_iter().map(base::watch_keys);
+    let root = rune_headless::root(base::watch_focus(page), layer);
+    let root = base::watch_presses(base::watch_keys(root)).selection_group(true);
     watches.into_iter().fold(root, |root, watch| root.chain_on_pointer_move_local_handler(watch))
+}
+
+/// An empty element whose two children paint in reverse order.
+///
+/// Rune finds the top one of several open dialogs by paint order, but drops that order while it equals the tree order and
+/// compares storage slots instead. A dialog that opens into a reused slot then ranks below the one it covers, and Escape
+/// and presses go to the wrong dialog. This element keeps the two orders different, so that Rune keeps the paint order.
+fn paint_order_keeper() -> rune::El {
+    let dot = || rune::el().absolute(0.0, 0.0).size(0.0, 0.0);
+    rune::el()
+        .key("paint-order")
+        .absolute(0.0, 0.0)
+        .size(0.0, 0.0)
+        .inert()
+        .a11y_hidden()
+        .child(dot())
+        .child(dot().paint_order(-1))
 }
 
 /// A see-through point that Rune draws as a group from the first frame on.

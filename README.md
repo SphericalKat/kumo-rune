@@ -202,7 +202,7 @@ On a two-thumb `Slider`, clicking the track does not move a thumb.
 An `InputArea` has no corner handle to resize it.
 Code blocks colour their tokens with Rune's highlighter, `rune-highlights`, not with Shiki.
 Token boundaries follow Rune's lexers, and the colours come from one table.
-On held-out sample files, about 12 to 14 % of the characters differ in light colour and 9 to 12 % in dark colour.
+On held-out sample files, about 12.1 to 14.1 % of the characters differ in light colour and 9.0 to 11.6 % in dark colour.
 The highlighter shows plain text until `highlights.wasm` loads on the web, as Kumo does while Shiki loads.
 On the web, serve `highlights.wasm` next to `app.js`.
 
