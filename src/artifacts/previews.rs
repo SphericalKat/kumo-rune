@@ -1,18 +1,18 @@
 //! Preview matching, size limits and the built-in previews.
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Cursor, El, GridTrack, IconSource, IntoPressHandler, LinkHandler, Shape, Span, TextStyle, Tx,
+    Cursor, El, GridTrack, IconSource, Image, IntoPressHandler, LinkHandler, Shape, Span, SurfaceFit, TextStyle, Tx,
     TxHandler, col, el, rich, row,
 };
 
 use super::code::Highlighter;
 use super::diff::{format_unified_patch, parse_unified_patch};
-use super::diff_view::ArtifactsDiffList;
+use super::diff_view::{ArtifactsDiffList, DiffViewState};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::markdown::{ArtifactsMarkdown, aligned_shift, say_aligned};
@@ -21,12 +21,10 @@ use super::types::{DiffFile, DiffFileKind, DiffMode, FileData};
 use super::util::{base_name, format_bytes};
 
 use crate::type_::{BASE, XS, weight};
-use crate::{Button, Size, Theme};
+use crate::{Button, Size, Theme, Ui};
 
 /// The inline source limit and the default limit for text previews.
 pub const MAX_PREVIEW_BYTES: u64 = 1024 * 1024;
-const MAX_PDF_MIB: u64 = 50;
-const MAX_PDF_BYTES: u64 = MAX_PDF_MIB * 1024 * 1024;
 const MAX_TABLE_ROWS: usize = 1000;
 const MAX_JSON_ENTRIES: usize = 1000;
 const DIFF_SNIFF_BYTES: usize = 16 * 1024;
@@ -98,6 +96,8 @@ pub struct PreviewInput<'a> {
     pub link: Option<&'a LinkHandler>,
     pub theme: &'a Theme,
     pub highlighter: Option<&'a Highlighter>,
+    pub ui: Option<&'a Ui>,
+    pub open: Option<&'a TxHandler>,
 }
 
 /// Renders one preview, or returns an error the slot shows with a code button.
@@ -117,15 +117,7 @@ pub struct ArtifactsPreview {
 
 impl ArtifactsPreview {
     pub fn new(id: impl Into<String>, r#match: ArtifactsPreviewMatch, render: PreviewRender) -> ArtifactsPreview {
-        ArtifactsPreview {
-            id: id.into(),
-            r#match,
-            needs: None,
-            max_bytes: None,
-            label: None,
-            icon: None,
-            render,
-        }
+        ArtifactsPreview { id: id.into(), r#match, needs: None, max_bytes: None, label: None, icon: None, render }
     }
 
     pub fn needs(mut self, needs: PreviewNeeds) -> Self {
@@ -169,10 +161,7 @@ pub enum PreviewTarget<'a> {
 
 /// The preview for a file: a name match beats the longest extension match, which
 /// beats `test` alone; on a tie the later preview wins.
-pub fn find_preview<'a>(
-    previews: &'a [ArtifactsPreview],
-    target: PreviewTarget<'_>,
-) -> Option<&'a ArtifactsPreview> {
+pub fn find_preview<'a>(previews: &'a [ArtifactsPreview], target: PreviewTarget<'_>) -> Option<&'a ArtifactsPreview> {
     let path = match &target {
         PreviewTarget::File(file) => file.path.as_str(),
         PreviewTarget::Path(path) => path,
@@ -213,10 +202,10 @@ pub fn find_preview<'a>(
                 } else if file.is_binary {
                     continue;
                 }
-                if let Some(test) = test {
-                    if !test(file) {
-                        continue;
-                    }
+                if let Some(test) = test
+                    && !test(file)
+                {
+                    continue;
                 }
             }
         }
@@ -227,10 +216,7 @@ pub fn find_preview<'a>(
 }
 
 /// [`find_preview`] for a loaded file.
-pub fn find_preview_for_file<'a>(
-    previews: &'a [ArtifactsPreview],
-    file: &FileData,
-) -> Option<&'a ArtifactsPreview> {
+pub fn find_preview_for_file<'a>(previews: &'a [ArtifactsPreview], file: &FileData) -> Option<&'a ArtifactsPreview> {
     find_preview(previews, PreviewTarget::File(file))
 }
 
@@ -265,10 +251,10 @@ fn path_extensions(name: &str) -> Vec<String> {
 }
 
 fn path_match_score(m: &ArtifactsPreviewMatch, name: &str, extensions: &[String]) -> i32 {
-    if let Some(names) = &m.names {
-        if names.iter().any(|n| n.to_lowercase() == name) {
-            return 1000;
-        }
+    if let Some(names) = &m.names
+        && names.iter().any(|n| n.to_lowercase() == name)
+    {
+        return 1000;
     }
     if let Some(wanted) = &m.extensions {
         let wanted: Vec<String> = wanted.iter().map(|w| w.to_lowercase()).collect();
@@ -301,20 +287,16 @@ pub fn builtins() -> Builtins {
             ArtifactsPreviewMatch::new().extensions(["md", "markdown", "mdx"]),
             render_markdown,
         ),
-        svg: ArtifactsPreview::new("svg", ArtifactsPreviewMatch::new().extensions(["svg"]), render_neutral),
+        svg: ArtifactsPreview::new("svg", ArtifactsPreviewMatch::new().extensions(["svg"]), render_svg),
         image: ArtifactsPreview::new(
             "image",
             ArtifactsPreviewMatch::new()
                 .extensions(["png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "apng"]),
-            render_neutral,
+            render_image,
         )
         .needs(PreviewNeeds::Url),
-        csv: ArtifactsPreview::new(
-            "csv",
-            ArtifactsPreviewMatch::new().extensions(["csv", "tsv"]),
-            render_csv,
-        )
-        .max_bytes(2 * 1024 * 1024),
+        csv: ArtifactsPreview::new("csv", ArtifactsPreviewMatch::new().extensions(["csv", "tsv"]), render_csv)
+            .max_bytes(2 * 1024 * 1024),
         json: ArtifactsPreview::new(
             "json",
             ArtifactsPreviewMatch::new().extensions(["json", "jsonc", "geojson", "webmanifest"]),
@@ -325,30 +307,21 @@ pub fn builtins() -> Builtins {
             ArtifactsPreviewMatch::new().extensions(["diff", "patch"]).test(looks_like_unified_patch),
             render_diff,
         ),
-        pdf: ArtifactsPreview::new(
-            "pdf",
-            ArtifactsPreviewMatch::new().extensions(["pdf"]),
-            render_neutral,
-        )
-        .needs(PreviewNeeds::Url),
+        pdf: ArtifactsPreview::new("pdf", ArtifactsPreviewMatch::new().extensions(["pdf"]), render_file_card)
+            .needs(PreviewNeeds::Url),
         audio: ArtifactsPreview::new(
             "audio",
-            ArtifactsPreviewMatch::new()
-                .extensions(["mp3", "wav", "ogg", "oga", "m4a", "flac", "aac", "opus"]),
-            render_neutral,
+            ArtifactsPreviewMatch::new().extensions(["mp3", "wav", "ogg", "oga", "m4a", "flac", "aac", "opus"]),
+            render_file_card,
         )
         .needs(PreviewNeeds::Url),
         video: ArtifactsPreview::new(
             "video",
             ArtifactsPreviewMatch::new().extensions(["mp4", "webm", "mov", "m4v", "ogv"]),
-            render_neutral,
+            render_file_card,
         )
         .needs(PreviewNeeds::Url),
-        html: ArtifactsPreview::new(
-            "html",
-            ArtifactsPreviewMatch::new().extensions(["html", "htm"]),
-            render_neutral,
-        ),
+        html: ArtifactsPreview::new("html", ArtifactsPreviewMatch::new().extensions(["html", "htm"]), render_file_card),
     }
 }
 
@@ -366,21 +339,144 @@ fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
     Ok(markdown.build(input.theme))
 }
 
-fn render_neutral(input: &PreviewInput) -> Result<El, PreviewError> {
-    Ok(ArtifactsEmpty::new(base_name(input.path))
-        .icon(ArtifactsFileIcon::new(input.path).size(32.0).build(input.theme))
-        .description(format_bytes(input.size))
-        .build(input.theme))
+fn render_svg(input: &PreviewInput) -> Result<El, PreviewError> {
+    let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
+    let images = ui.preview_images();
+    let key = format!("svg:{}:{}", input.path, input.text.len());
+    let bytes: std::sync::Arc<[u8]> = std::sync::Arc::from(input.text.as_bytes());
+    let image = images.svg(&key, bytes, 480.0, 2.0);
+    picture(images, &key, &image, base_name(input.path).as_str(), input)
+}
+
+fn render_image(input: &PreviewInput) -> Result<El, PreviewError> {
+    let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
+    let images = ui.preview_images();
+    let url = input.url.ok_or_else(|| PreviewError::new("Image URL unavailable"))?;
+    let bytes = data_url_bytes(url).ok_or_else(|| PreviewError::new("Only data URLs can be drawn"))?;
+    let key = format!("raster:{}:{}", input.path, bytes.len());
+    let image = images.raster(&key, bytes.into());
+    picture(images, &key, &image, base_name(input.path).as_str(), input)
+}
+
+fn picture(
+    images: &crate::ui::PreviewImages,
+    key: &str,
+    image: &Image,
+    name: &str,
+    input: &PreviewInput,
+) -> Result<El, PreviewError> {
+    let k = input.theme;
+    if let Some(error) = image.error() {
+        images.drawn(key);
+        return Err(PreviewError::new(error.to_string()));
+    }
+    if !image.is_ready() {
+        return Ok(ArtifactsLoading::new().label(input.labels.loading_preview.clone()).build(k));
+    }
+    images.drawn(key);
+    let [width, height] = image.intrinsic_size().ok_or_else(|| PreviewError::new("Image has no size"))?;
+    if !(width > 0.0 && height > 0.0) {
+        return Err(PreviewError::new("Image has no size"));
+    }
+    let scale = (480.0 / height).min(1.0);
+    let shown_w = width * scale;
+    let frame = row().w_full().justify_center().items_center().fill(k.recessed).padding(24.0).child(
+        el().w(shown_w)
+            .aspect_ratio(width / height)
+            .max_h(480.0)
+            .max_w_full()
+            .pixels_fit(image.pixels(), SurfaceFit::Fit)
+            .role("img")
+            .label(name.to_owned()),
+    );
+    Ok(frame)
+}
+
+fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
+    let rest = url.strip_prefix("data:")?;
+    let (meta, payload) = rest.split_once(',')?;
+    if meta.ends_with(";base64") { decode_base64(payload) } else { Some(percent_decode(payload)) }
+}
+
+fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let mut carry = 0u32;
+    let mut bits = 0u32;
+    for byte in text.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' => break,
+            b'\n' | b'\r' | b' ' | b'\t' => continue,
+            _ => return None,
+        };
+        carry = (carry << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((carry >> bits) & 0xFF) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn percent_decode(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+        {
+            out.push(high * 16 + low);
+            index += 3;
+            continue;
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    out
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn render_file_card(input: &PreviewInput) -> Result<El, PreviewError> {
+    let k = input.theme;
+    let mut card = ArtifactsEmpty::new(base_name(input.path))
+        .icon(ArtifactsFileIcon::new(input.path).size(32.0).build(k))
+        .description(format_bytes(input.size));
+    if let Some(open) = input.open {
+        card = card.contents(Button::new("Open".to_owned()).size(Size::Sm).on_press(open.clone()).build(k));
+    }
+    Ok(card.build(k))
 }
 
 fn render_csv(input: &PreviewInput) -> Result<El, PreviewError> {
     Ok(delimited_table(input))
 }
 
+#[derive(Default)]
+struct PatchState {
+    diff: DiffViewState,
+}
+
 fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
     let files = patch_files(input.text);
     let mut layer = Vec::new();
-    let mut list = ArtifactsDiffList::new(&files, DiffMode::Split, input.labels);
+    let state = PatchState::default();
+    let mut list =
+        ArtifactsDiffList::new(&files, DiffMode::Split, input.labels, &state.diff, |s: &mut PatchState| &mut s.diff);
     if let Some(highlighter) = input.highlighter {
         list = list.highlighter(Some(highlighter.clone()));
     }
@@ -397,8 +493,7 @@ fn render_json(input: &PreviewInput) -> Result<El, PreviewError> {
     let limit = json_limit(&value);
     let tree = col().w_full().child(json_node(None, &value, 0, "", input));
     let mut out = col().w_full().child(
-        el()
-            .w_full()
+        el().w_full()
             .scroll_x()
             .px(16.0)
             .py(12.0)
@@ -421,10 +516,7 @@ fn render_json(input: &PreviewInput) -> Result<El, PreviewError> {
 
 fn preview_limit(text: &str, input: &PreviewInput) -> El {
     let k = input.theme;
-    let bar = footer_classes(
-        row().flex_wrap().items_center().gap(12.0).fill(k.base).sticky_bottom(0.0),
-        k,
-    );
+    let bar = footer_classes(row().flex_wrap().items_center().gap(12.0).fill(k.base).sticky_bottom(0.0), k);
     bar.child(say_aligned(text.to_owned(), XS, k.text_subtle).role("status"))
         .child(Button::new(input.labels.download.clone()).size(Size::Sm).build(k))
 }
@@ -438,12 +530,7 @@ fn delimited_table(input: &PreviewInput) -> El {
     let head = iter.next().unwrap_or_default();
     let rows: Vec<Vec<String>> = iter.collect();
     let shown: Vec<Vec<String>> = rows.iter().take(MAX_TABLE_ROWS).cloned().collect();
-    let columns = shown
-        .iter()
-        .map(Vec::len)
-        .max()
-        .unwrap_or(0)
-        .max(head.len());
+    let columns = shown.iter().map(Vec::len).max().unwrap_or(0).max(head.len());
     let table = if columns == 0 {
         col().w_full()
     } else {
@@ -496,9 +583,7 @@ fn delimited_table(input: &PreviewInput) -> El {
         .label(labels.table.clone())
         .child(table);
     if shown.len() < rows.len() {
-        col().w_full()
-            .child(wrapper)
-            .child(preview_limit(&labels.showing_rows(shown.len(), rows.len()), input))
+        col().w_full().child(wrapper).child(preview_limit(&labels.showing_rows(shown.len(), rows.len()), input))
     } else {
         wrapper
     }
@@ -924,13 +1009,7 @@ fn json_number(number: f64) -> String {
     text
 }
 
-fn json_node(
-    name: Option<&str>,
-    value: &Json,
-    depth: usize,
-    key_path: &str,
-    input: &PreviewInput,
-) -> El {
+fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, input: &PreviewInput) -> El {
     let k = input.theme;
     let font = TextStyle { size: 12.0, ..BASE }.lh(20.0).mono();
     let label = name.map(|name| format!("{}: ", json_string(name)));
@@ -945,17 +1024,16 @@ fn json_node(
         content.push_str(&scalar);
         let color = if matches!(value, Json::String(_)) { k.text_success } else { k.text_warning };
         spans.push(Span::new(start, content.len()).color(color));
-        return el().w_full().min_h(20.0).child(
-            rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap(),
-        );
+        return el()
+            .w_full()
+            .min_h(20.0)
+            .child(rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap());
     }
     let list = value.is_array();
     let entries = value.entries();
     let shown = &entries[..entries.len().min(MAX_JSON_ENTRIES)];
     let memory_key = format!("{}:{}", input.path, key_path);
-    let open = PREVIEW_MEMORY
-        .with(|memory| memory.borrow().json_open.get(&memory_key).copied())
-        .unwrap_or(depth < 2);
+    let open = input.ui.map_or(depth < 2, |ui| ui.json_open(&memory_key, depth < 2));
     let mut content = String::new();
     let mut spans = Vec::new();
     if let Some(label) = &label {
@@ -968,19 +1046,11 @@ fn json_node(
     content.push_str(&input.labels.json_entries(entries.len(), list));
     content.push(' ');
     spans.push(Span::new(count_start, content.len()).color(k.text_subtle));
-    let summary_text =
-        rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap();
-    let triangle = if open {
-        [[1.0, 6.5], [7.5, 6.5], [4.25, 13.0]]
-    } else {
-        [[1.8, 4.5], [8.3, 8.0], [1.8, 11.5]]
-    };
+    let summary_text = rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap();
+    let triangle = if open { [[0.0, 7.0], [7.5, 7.0], [3.75, 13.5]] } else { [[0.0, 6.5], [6.5, 10.25], [0.0, 14.0]] };
     let color = k.text_subtle;
-    let marker = el().w(12.7).h(20.0).shrink().shape_with(move |_, _| {
-        Shape::new().fill(triangle, color)
-    });
-    let toggle_key = memory_key.clone();
-    let summary = row()
+    let marker = el().w(12.7).h(20.0).shrink().shape_with(move |_, _| Shape::new().fill(triangle, color));
+    let mut summary = row()
         .w_full()
         .min_h(20.0)
         .items_start()
@@ -988,51 +1058,36 @@ fn json_node(
         .focusable(true)
         .press_on_return()
         .role("button")
-        .expanded(open)
-        .on_press(TxHandler::any(move |_| {
-            PREVIEW_MEMORY.with(|memory| {
-                memory.borrow_mut().json_open.insert(toggle_key.clone(), !open);
-            });
-        }))
-        .child(marker)
-        .child(el().min_w(0.0).grow(1.0).shrink().child(summary_text));
+        .expanded(open);
+    if let Some(ui) = input.ui {
+        let lens = Rc::clone(&ui.lens);
+        let key = memory_key.clone();
+        summary = summary.on_press(TxHandler::from_erased(move |s, _tx| {
+            lens(s).set_json_open(&key, !open);
+        }));
+    }
+    let summary = summary.child(marker).child(el().min_w(0.0).grow(1.0).shrink().child(summary_text));
     let mut node = col().w_full().child(summary);
     if open {
         let mut children = col().w_full();
         for (index, (child_name, child)) in shown.iter().enumerate() {
-            let child_key = if key_path.is_empty() {
-                index.to_string()
-            } else {
-                format!("{key_path}/{index}")
-            };
+            let child_key = if key_path.is_empty() { index.to_string() } else { format!("{key_path}/{index}") };
             let name = if list { None } else { child_name.as_deref() };
             children = children.child(json_node(name, child, depth + 1, &child_key, input));
         }
         if depth > 0 && shown.len() < entries.len() {
-            children = children.child(
-                el().w_full().min_h(20.0).child(
-                    say_aligned(
-                        input.labels.more_json_entries(entries.len() - shown.len()),
-                        font,
-                        k.text_subtle,
-                    )
-                    .wrap(),
-                ),
-            );
+            children = children.child(el().w_full().min_h(20.0).child(
+                say_aligned(input.labels.more_json_entries(entries.len() - shown.len()), font, k.text_subtle).wrap(),
+            ));
         }
         node = node.child(
-            el()
-                .ml(6.0)
-                .border_sides([0.0, 0.0, 0.0, 1.0], k.hairline)
-                .border_layout()
-                .pl(16.0)
-                .child(children),
+            el().ml(6.0).border_sides([0.0, 0.0, 0.0, 1.0], k.hairline).border_layout().pl(16.0).child(children),
         );
-        node = node.child(
-            el().w_full().min_h(20.0).child(
-                say_aligned(if list { "]" } else { "}" }.to_owned(), font, k.text_default),
-            ),
-        );
+        node = node.child(el().w_full().min_h(20.0).child(say_aligned(
+            if list { "]" } else { "}" }.to_owned(),
+            font,
+            k.text_default,
+        )));
     }
     node
 }
@@ -1071,16 +1126,6 @@ fn json_limit(value: &Json) -> JsonLimit {
     JsonLimit { hidden, total, list, groups }
 }
 
-#[derive(Default)]
-struct PreviewMemory {
-    shown: HashSet<String>,
-    json_open: HashMap<String, bool>,
-}
-
-std::thread_local! {
-    static PREVIEW_MEMORY: RefCell<PreviewMemory> = RefCell::new(PreviewMemory::default());
-}
-
 // =============================================================================
 // Diffs and patches
 // =============================================================================
@@ -1101,10 +1146,11 @@ fn has_diff_header(sample: &str) -> bool {
         if line.starts_with("diff --git ") {
             return true;
         }
-        if let Some(rest) = line.strip_prefix("--- ") {
-            if !rest.is_empty() && lines.get(index + 1).is_some_and(|next| next.starts_with("+++ ")) {
-                return true;
-            }
+        if let Some(rest) = line.strip_prefix("--- ")
+            && !rest.is_empty()
+            && lines.get(index + 1).is_some_and(|next| next.starts_with("+++ "))
+        {
+            return true;
         }
     }
     false
@@ -1205,6 +1251,8 @@ pub struct PreviewSlot<'a> {
     highlighter: Option<Highlighter>,
     consent_key: Option<String>,
     loading: bool,
+    ui: Option<&'a Ui>,
+    open: Option<TxHandler>,
 }
 
 impl<'a> PreviewSlot<'a> {
@@ -1220,6 +1268,8 @@ impl<'a> PreviewSlot<'a> {
             highlighter: None,
             consent_key: None,
             loading: false,
+            ui: None,
+            open: None,
         }
     }
 
@@ -1269,6 +1319,18 @@ impl<'a> PreviewSlot<'a> {
         self
     }
 
+    /// Gives the preview the window's picture cache and remembered folds.
+    pub fn ui(mut self, ui: &'a Ui) -> Self {
+        self.ui = Some(ui);
+        self
+    }
+
+    /// Calls the app's opener from the Open button on PDF, audio, video and HTML cards.
+    pub fn on_open<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.open = Some(handler.into_tx_handler());
+        self
+    }
+
     pub fn build(self, k: &Theme) -> El {
         let PreviewSlot {
             preview,
@@ -1281,31 +1343,32 @@ impl<'a> PreviewSlot<'a> {
             highlighter,
             consent_key,
             loading,
+            ui,
+            open,
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
-        let consent_key = consent_key
-            .unwrap_or_else(|| format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path));
-        let shown = PREVIEW_MEMORY.with(|memory| memory.borrow().shown.contains(&consent_key));
+        let consent_key =
+            consent_key.unwrap_or_else(|| format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path));
+        let shown = ui.is_some_and(|ui| ui.preview_shown(&consent_key));
         if size > preview_byte_limit(preview) && !shown {
-            let key = consent_key.clone();
-            let button = Button::new(labels.show_anyway.clone())
-                .size(Size::Sm)
-                .on_press(TxHandler::any(move |_| {
-                    PREVIEW_MEMORY.with(|memory| {
-                        memory.borrow_mut().shown.insert(key.clone());
-                    });
-                }))
-                .build(k);
+            let mut button = Button::new(labels.show_anyway.clone()).size(Size::Sm);
+            if let Some(ui) = ui {
+                let lens = Rc::clone(&ui.lens);
+                let key = consent_key.clone();
+                button = button.on_press(TxHandler::from_erased(move |s, _tx| {
+                    lens(s).show_preview(&key);
+                }));
+            }
             return ArtifactsEmpty::new(labels.too_large_to_preview(&format_bytes(size)))
                 .icon(ArtifactsFileIcon::new(file.path.clone()).size(32.0).build(k))
-                .contents(button)
+                .contents(button.build(k))
                 .build(k);
         }
         if loading {
             return ArtifactsLoading::new().label(labels.loading_preview.clone()).build(k);
         }
         let Some(preview) = preview else {
-            return fallback.unwrap_or_else(|| col());
+            return fallback.unwrap_or_else(col);
         };
         let input = PreviewInput {
             path: &file.path,
@@ -1317,6 +1380,8 @@ impl<'a> PreviewSlot<'a> {
             link: link.as_ref(),
             theme: k,
             highlighter: highlighter.as_ref(),
+            ui,
+            open: open.as_ref(),
         };
         match (preview.render)(&input) {
             Ok(el) => el,
@@ -1325,9 +1390,8 @@ impl<'a> PreviewSlot<'a> {
                     .description(labels.something_went_wrong.clone())
                     .icon(ArtifactsFileIcon::new(file.path.clone()).size(32.0).build(k));
                 if let Some(on_show_code) = on_show_code {
-                    empty = empty.contents(
-                        Button::new(labels.show_code.clone()).size(Size::Sm).on_press(on_show_code).build(k),
-                    );
+                    empty = empty
+                        .contents(Button::new(labels.show_code.clone()).size(Size::Sm).on_press(on_show_code).build(k));
                 }
                 empty.build(k)
             }

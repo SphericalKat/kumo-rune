@@ -1,7 +1,9 @@
 //! Diff line rendering, toolbar, list and browser.
 
 use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -9,21 +11,25 @@ use rune::{
     Align, Color, Cursor, El, GrowthSpec, HasPopup, ImageFilter, Pixels, ScrollSpec, TextStyle, Tx, TxHandler, col, el,
     row,
 };
-use rune_headless::{self as headless, FloatingPlacement, Placement};
+use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use super::diff::{
     DiffHunk, DiffLine, DiffLineType, ParsedFileDiff, align_change_block, compute_file_diff,
     compute_word_diff_ranges, diff_source_lines, hunk_header, parse_unified_patch, utf16_to_byte,
 };
+use super::file_tree::{FileTree, FileTreeState};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
+use super::shared::ArtifactsFileLabel;
 use super::types::{ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffStats, RenderDiffInput};
 use super::util::base_name;
 use crate::base::{
-    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, fade, focus_ring, glyph, popup_motion, ringed, say, still,
+    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_shift, fade, focus_ring, glyph, popup_motion, ringed, say,
+    still,
 };
 use crate::display::{Badge, BadgeVariant, Token};
 use crate::type_::{BASE, SM, XS, weight};
+use crate::ui::lens;
 use crate::{Button, Theme};
 
 /// Highlights one chunk of code, returning byte ranges and token kinds.
@@ -45,6 +51,10 @@ const SMALL_FILE_LINES: u32 = 400;
 const HEADER_HEIGHT: f32 = 41.0;
 const MENLO_CH: f32 = 7.224609375;
 
+fn diff_say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
+    rune::text(words.into()).font(style).color(color).offset(0.0, browser_shift(style) + 0.5)
+}
+
 const DIFF_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(20.0).mono();
 const NAME_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 
@@ -58,7 +68,7 @@ const ARROW_LINE_UP: rune::Icon = rune::Icon::svg(
 );
 const ARROWS_OUT_LINE_VERTICAL: rune::Icon = rune::Icon::svg(
     "arrows_out_line_vertical",
-    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM117.66,90.34a8,8,0,0,0,11.32,0L136,83.31V144a8,8,0,0,0,16,0V83.31l7,7a8,8,0,0,0,11.32-11.32l-20-20a8,8,0,0,0-11.32,0Zm20.68,75.32a8,8,0,0,0-11.32,0L120,172.69V112a8,8,0,0,0-16,0v60.69l-7-7a8,8,0,0,0-11.32,11.32l20,20a8,8,0,0,0,11.32,0l20-20A8,8,0,0,0,138.34,165.66Z"/></svg>"##,
+    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM101.66,53.66,120,35.31V96a8,8,0,0,0,16,0V35.31l18.34,18.35a8,8,0,0,0,11.32-11.32l-32-32a8,8,0,0,0-11.32,0l-32,32a8,8,0,0,0,11.32,11.32Zm52.68,148.68L136,220.69V160a8,8,0,0,0-16,0v60.69l-18.34-18.35a8,8,0,0,0-11.32,11.32l32,32a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z"/></svg>"##,
 );
 const DOTS_THREE_BOLD: rune::Icon = rune::Icon::svg(
     "dots_three_bold",
@@ -69,30 +79,38 @@ const FOLDER_FILL: rune::Icon = rune::Icon::svg(
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M216,72H131.31L97.66,38.34A15.86,15.86,0,0,0,86.34,34H40A16,16,0,0,0,24,50V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V88A16,16,0,0,0,216,72Z"/></svg>"##,
 );
 
-thread_local! {
-    static OPEN_MENUS: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
-    static BROWSERS: RefCell<HashMap<String, BrowserMemory>> = RefCell::new(HashMap::new());
+/// What the diff views remember between frames: the open options menu and the changed-files browser.
+///
+/// Keep one in your state and pass it to the builders with an accessor:
+/// `DiffViewState::new()`, then `|s: &mut App| &mut s.diff`.
+#[derive(Clone, Debug, Default)]
+pub struct DiffViewState {
+    menu: Option<String>,
+    browser: BrowserMemory,
+    pending_scroll: Option<String>,
+    trees: HashMap<String, FileTreeState>,
 }
 
+impl DiffViewState {
+    pub fn new() -> DiffViewState {
+        DiffViewState::default()
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 struct BrowserMemory {
     files_key: String,
-    open: HashSet<String>,
     selected: Option<String>,
 }
 
-fn menu_open(key: &str) -> bool {
-    OPEN_MENUS.with(|menus| menus.borrow().contains(key))
-}
-
-fn set_menu_open(key: &str, open: bool) {
-    OPEN_MENUS.with(|menus| {
-        let mut menus = menus.borrow_mut();
-        if open {
-            menus.insert(key.to_owned());
+impl BrowserMemory {
+    fn for_key(&self, files_key: &str) -> BrowserMemory {
+        if self.files_key == files_key {
+            self.clone()
         } else {
-            menus.remove(key);
+            BrowserMemory { files_key: files_key.to_owned(), ..BrowserMemory::default() }
         }
-    });
+    }
 }
 
 /// What a gap row shows.
@@ -409,17 +427,17 @@ impl HighlightSide {
     }
 }
 
-struct HighlightCtx<'a> {
+struct HighlightCtx {
     lang: Option<&'static str>,
-    highlighter: Option<&'a Highlighter>,
+    highlighter: Option<Highlighter>,
     old: Option<HighlightSide>,
     new: Option<HighlightSide>,
 }
 
-impl HighlightCtx<'_> {
+impl HighlightCtx {
     fn tokens_for(&mut self, line: &DiffLine) -> Vec<(Range<usize>, Token)> {
         let Some(lang) = self.lang else { return Vec::new() };
-        let Some(highlighter) = self.highlighter else { return Vec::new() };
+        let Some(highlighter) = self.highlighter.as_ref() else { return Vec::new() };
         let highlighter = Rc::clone(highlighter);
         let found = match line.kind {
             DiffLineType::Del => line.old_number.and_then(|n| self.old.as_mut()?.locate(lang, n, &highlighter)),
@@ -435,18 +453,10 @@ impl HighlightCtx<'_> {
     }
 }
 
-struct RowCtx<'a> {
+struct RowCtx {
     digits: usize,
-    labels: &'a Labels,
-    highlight: HighlightCtx<'a>,
-}
-
-fn line_added_cue(labels: &Labels) -> String {
-    labels.line_added.clone()
-}
-
-fn line_removed_cue(labels: &Labels) -> String {
-    labels.line_removed.clone()
+    labels: Labels,
+    highlight: HighlightCtx,
 }
 
 /// Renders one file's diff lines: split or unified rows, gap controls and word highlights.
@@ -571,21 +581,22 @@ impl<'a> ArtifactsDiffLines<'a> {
         } else {
             (None, None)
         };
-        let mut ctx = RowCtx {
+        let ctx = Rc::new(RefCell::new(RowCtx {
             digits,
-            labels,
+            labels: labels.clone(),
             highlight: HighlightCtx {
                 lang,
-                highlighter: self.highlighter.as_ref(),
+                highlighter: self.highlighter.clone(),
                 old: sides.0,
                 new: sides.1,
             },
-        };
+        }));
+        let rows = Rc::new(rows);
         let virtual_rows = rows.len() > VIRTUALIZE_ROWS;
         let body = if input.mode == DiffMode::Split {
-            split_body(&rows, virtual_rows, &mut ctx, &self.on_expand, name.clone(), k)
+            split_body(Rc::clone(&rows), virtual_rows, Rc::clone(&ctx), self.on_expand.clone(), name.clone(), k)
         } else {
-            unified_body(&rows, virtual_rows, &mut ctx, &self.on_expand, name.clone(), k)
+            unified_body(rows, virtual_rows, ctx, self.on_expand.clone(), name.clone(), k)
         };
         let mut out = col().w_full();
         if approximate {
@@ -624,21 +635,51 @@ fn note_block(text: &str, k: &Theme) -> El {
 }
 
 fn split_body(
-    rows: &[DiffRow],
+    rows: Rc<Vec<DiffRow>>,
     virtual_rows: bool,
-    ctx: &mut RowCtx,
-    on_expand: &Option<On<(usize, ExpandDirection)>>,
+    ctx: Rc<RefCell<RowCtx>>,
+    on_expand: Option<On<(usize, ExpandDirection)>>,
     name: String,
     k: &Theme,
 ) -> El {
-    let build_side = |side: &'static str, rows: &[DiffRow], ctx: &mut RowCtx, k: &Theme| {
-        let mut inner = col().w_fit().min_w_frac(1.0);
-        for row in rows {
-            inner = inner.child(split_half(row, side, ctx, on_expand, k));
-        }
+    let build_side = |side: &'static str, k: &Theme| {
+        let inner = if virtual_rows {
+            let heights = Rc::clone(&rows);
+            let side_rows = Rc::clone(&rows);
+            let side_ctx = Rc::clone(&ctx);
+            let side_expand = on_expand.clone();
+            let theme = *k;
+            col()
+                .w_fit()
+                .min_w_frac(1.0)
+                .growth(GrowthSpec::default())
+                .virtual_rows_erased(
+                    rows.len(),
+                    LINE_HEIGHT,
+                    move |_, i| std::borrow::Cow::Owned(format!("{side}-{i}")),
+                    move |_, i| {
+                        let mut ctx = side_ctx.borrow_mut();
+                        split_half(&side_rows[i], side, &mut ctx, &side_expand, &theme)
+                    },
+                )
+                .virtual_row_heights_erased(move |_, i| {
+                    if matches!(heights[i], DiffRow::Gap { .. }) { GAP_HEIGHT } else { LINE_HEIGHT }
+                })
+        } else {
+            let mut inner = col().w_fit().min_w_frac(1.0);
+            for row in rows.iter() {
+                inner = inner.child(split_half(row, side, &mut ctx.borrow_mut(), &on_expand, k));
+            }
+            inner
+        };
+        let label = if side == "old" {
+            ctx.borrow().labels.diff_old_side(&name)
+        } else {
+            ctx.borrow().labels.diff_new_side(&name)
+        };
         let mut view = el()
             .role("group")
-            .label(if side == "old" { ctx.labels.diff_old_side(&name) } else { ctx.labels.diff_new_side(&name) })
+            .label(label)
             .tab_index(0)
             .min_w(0.0)
             .scroll_x()
@@ -648,40 +689,61 @@ fn split_body(
         }
         view.child(inner)
     };
-    let old = build_side("old", rows, ctx, k);
-    let new = build_side("new", rows, ctx, k);
+    let old = build_side("old", k);
+    let new = build_side("new", k);
     let grid = el()
         .w_full()
-        .grid_columns(&[rune::GridTrack::fr(1.0), rune::GridTrack::fr(1.0)])
+        .grid_columns(&[rune::GridTrack::new(0.0, 1.0), rune::GridTrack::new(0.0, 1.0)])
         .child(old)
         .child(new);
-    let _ = virtual_rows;
     el()
         .role("group")
-        .label(ctx.labels.changes_to(&name))
+        .label(ctx.borrow().labels.changes_to(&name))
         .tab_index(0)
         .w_full()
-        .scroll_x()
         .focus_ring(2.0, -2.0, k.brand)
         .child(grid)
 }
 
 fn unified_body(
-    rows: &[DiffRow],
+    rows: Rc<Vec<DiffRow>>,
     virtual_rows: bool,
-    ctx: &mut RowCtx,
-    on_expand: &Option<On<(usize, ExpandDirection)>>,
+    ctx: Rc<RefCell<RowCtx>>,
+    on_expand: Option<On<(usize, ExpandDirection)>>,
     name: String,
     k: &Theme,
 ) -> El {
-    let mut inner = col().w_fit().min_w_frac(1.0);
-    for row in rows {
-        inner = inner.child(unified_row(row, ctx, on_expand, k));
-    }
-    let _ = virtual_rows;
+    let inner = if virtual_rows {
+        let heights = Rc::clone(&rows);
+        let row_list = Rc::clone(&rows);
+        let row_ctx = Rc::clone(&ctx);
+        let theme = *k;
+        col()
+            .w_fit()
+            .min_w_frac(1.0)
+            .growth(GrowthSpec::default())
+            .virtual_rows_erased(
+                rows.len(),
+                LINE_HEIGHT,
+                move |_, i| std::borrow::Cow::Owned(format!("line-{i}")),
+                move |_, i| {
+                    let mut ctx = row_ctx.borrow_mut();
+                    unified_row(&row_list[i], &mut ctx, &on_expand, &theme)
+                },
+            )
+            .virtual_row_heights_erased(move |_, i| {
+                if matches!(heights[i], DiffRow::Gap { .. }) { GAP_HEIGHT } else { LINE_HEIGHT }
+            })
+    } else {
+        let mut inner = col().w_fit().min_w_frac(1.0);
+        for row in rows.iter() {
+            inner = inner.child(unified_row(row, &mut ctx.borrow_mut(), &on_expand, k));
+        }
+        inner
+    };
     el()
         .role("group")
-        .label(ctx.labels.changes_to(&name))
+        .label(ctx.borrow().labels.changes_to(&name))
         .tab_index(0)
         .w_full()
         .scroll_x()
@@ -698,14 +760,15 @@ fn gap_row(diff_row: &DiffRow, width: f32, controls: bool, ctx: &RowCtx, on_expa
         .items_center()
         .border_sides([1.0, 0.0, 1.0, 0.0], k.hairline)
         .border_layout()
-        .fill(k.elevated);
+        .fill(k.elevated)
+        .offset(0.0, 0.5);
     if !controls {
         return bar.a11y_hidden();
     }
     let mut buttons = row().h_full().shrink().items_center().gap(2.0).px(4.0).w(width);
     let button = |icon: &'static rune::Icon, label: &str, direction: ExpandDirection, ctx_gap: usize| {
         let handler = on_expand.as_ref().map(|f| f((ctx_gap, direction)));
-        let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs);
+        let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs).with(|e| e.offset(0.0, 0.5));
         if let Some(handler) = handler {
             b = b.on_press(handler);
         }
@@ -732,10 +795,10 @@ fn gap_row(diff_row: &DiffRow, width: f32, controls: bool, ctx: &RowCtx, on_expa
         .fill(k.elevated)
         .sticky_left(0.0)
         .paint_order(1)
+        .offset(0.0, -0.5)
         .child(buttons)
-        .child(el().px(8.0).min_w(0.0).shrink().child(say(text, DIFF_MONO, k.text_subtle).nowrap().truncate()));
-    bar = bar.child(content);
-    bar
+        .child(el().px(8.0).min_w(0.0).shrink().child(diff_say(text, DIFF_MONO, k.text_subtle).nowrap().truncate()));
+    bar.child(content)
 }
 
 fn line_number(value: Option<usize>, digits: usize, k: &Theme) -> El {
@@ -748,7 +811,7 @@ fn line_number(value: Option<usize>, digits: usize, k: &Theme) -> El {
         .items_center()
         .justify_end()
         .shrink()
-        .child(say(text, DIFF_MONO, k.text_subtle).nowrap())
+        .child(diff_say(text, DIFF_MONO, k.text_subtle).nowrap())
 }
 
 fn sign(type_: DiffLineType, k: &Theme) -> El {
@@ -764,7 +827,7 @@ fn sign(type_: DiffLineType, k: &Theme) -> El {
         .justify_center()
         .items_center()
         .a11y_hidden()
-        .child(say(symbol, DIFF_MONO, ink).nowrap())
+        .child(diff_say(symbol, DIFF_MONO, ink).nowrap())
 }
 
 fn gutter(type_: DiffLineType, numbers: Vec<El>, k: &Theme) -> El {
@@ -804,7 +867,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
         DiffLineType::Del => Some((fade(k.danger, 0.2), k.danger)),
         DiffLineType::Context => None,
     };
-    let mut text = say(line.text.clone(), DIFF_MONO, k.text_default).nowrap();
+    let mut text = diff_say(line.text.clone(), DIFF_MONO, k.text_default).nowrap();
     if !tokens.is_empty() || !ranges.is_empty() {
         let mut bounds: Vec<usize> = vec![0, line.text.len()];
         for (range, _) in &tokens {
@@ -829,7 +892,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
             if let Some((bg, ink)) = mark {
                 if marked {
                     color = Some(ink);
-                    spans.push(rune::Span::new(a, b).color(ink).bg(bg, 0.0));
+                    spans.push(rune::Span::new(a, b).mono().color(ink).bg(bg, 0.0));
                     continue;
                 }
             }
@@ -843,15 +906,13 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
                 color = Some(ink);
             }
             if let Some(ink) = color {
-                spans.push(rune::Span::new(a, b).color(ink));
+                spans.push(rune::Span::new(a, b).mono().color(ink));
             }
         }
         if !spans.is_empty() {
             text = text.spans(spans).span_radius(2.0);
         }
     }
-    let _ = line_added_cue(ctx.labels);
-    let _ = line_removed_cue(ctx.labels);
     row().pr(16.0).h_full().items_center().child(text)
 }
 
@@ -931,8 +992,8 @@ fn hatch_pixels(color: Color) -> Pixels {
     let mut rgba = Vec::with_capacity((size * size * 4) as usize);
     for py in 0..size {
         for px in 0..size {
-            let x = (px as f32 + 0.5) * 0.5;
-            let y = (py as f32 + 0.5) * 0.5;
+            let x = (px as f32 + 0.5) * 0.5 - 0.25;
+            let y = (py as f32 + 0.5) * 0.5 - 0.25;
             let sum = x + y;
             let rem = sum.rem_euclid(10.0);
             let distance = rem.min(10.0 - rem);
@@ -951,6 +1012,8 @@ pub struct ArtifactsDiff<'a> {
     input: RenderDiffInput,
     mode: DiffMode,
     labels: &'a Labels,
+    state: &'a DiffViewState,
+    access: Lens<DiffViewState>,
     on_mode_change: Option<On<DiffMode>>,
     highlighter: Option<Highlighter>,
     expansions: Option<&'a HashMap<usize, Expansion>>,
@@ -959,12 +1022,20 @@ pub struct ArtifactsDiff<'a> {
 }
 
 impl<'a> ArtifactsDiff<'a> {
-    pub fn new(input: RenderDiffInput, labels: &'a Labels) -> ArtifactsDiff<'a> {
+    /// `access` reaches the [`DiffViewState`] in your state.
+    pub fn new<S: 'static>(
+        input: RenderDiffInput,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut DiffViewState + 'static,
+    ) -> ArtifactsDiff<'a> {
         let mode = input.mode;
         ArtifactsDiff {
             input,
             mode,
             labels,
+            state,
+            access: lens(access),
             on_mode_change: None,
             highlighter: None,
             expansions: None,
@@ -1043,6 +1114,8 @@ impl<'a> ArtifactsDiff<'a> {
                 None,
                 None,
                 labels,
+                self.state,
+                &self.access,
                 k,
                 layer,
             );
@@ -1115,20 +1188,34 @@ fn diff_options_menu(
     any_expanded: Option<bool>,
     file_actions: Option<(On<()>, On<()>)>,
     labels: &Labels,
+    state: &DiffViewState,
+    access: &Lens<DiffViewState>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) -> El {
-    let open = menu_open(key);
+    let open = state.menu.as_deref() == Some(key);
     let key_owned = key.to_owned();
     let trigger_key = key_owned.clone();
-    let trigger = Button::icon_only(&DOTS_THREE_BOLD, &labels.diff_options)
+    let trigger_access = Rc::clone(access);
+    let mut trigger = Button::icon_only(&DOTS_THREE_BOLD, &labels.diff_options)
         .ghost()
         .size(Size::Sm)
-        .on_press(TxHandler::from_erased(move |_s, _tx| set_menu_open(&trigger_key, true)))
+        .on_press(TxHandler::from_erased(move |s, _tx| {
+            trigger_access(s).menu = Some(trigger_key.clone());
+        }))
         .build(k)
         .press_on_return();
+    if open {
+        trigger = trigger.fill(k.tint);
+    }
     let close_key = key_owned.clone();
-    let close = TxHandler::from_erased(move |_s, _tx| set_menu_open(&close_key, false));
+    let close_access = Rc::clone(access);
+    let close = TxHandler::from_erased(move |s, _tx| {
+        let state = close_access(s);
+        if state.menu.as_deref() == Some(close_key.as_str()) {
+            state.menu = None;
+        }
+    });
     let mut pop = headless::Popover::new(key_owned.clone())
         .open(open)
         .role("menu")
@@ -1150,10 +1237,8 @@ fn diff_options_menu(
             let target = target.unwrap_or(DiffMode::Unified);
             let change = on_mode_change.clone();
             let close = close.clone();
-            let key = key_owned.clone();
             let press = TxHandler::from_erased(move |mut s, tx| {
                 close.call(s.reborrow(), tx);
-                set_menu_open(&key, false);
                 change(target).call(s, tx);
             });
             rows = rows.child(menu_item_el(&label, &key_owned, at, count_items, Some(checked), Some(press), k));
@@ -1165,10 +1250,8 @@ fn diff_options_menu(
             let label = if expanded { &labels.collapse_all_files } else { &labels.expand_all_files };
             let action = if expanded { collapse_all } else { expand_all };
             let close = close.clone();
-            let key = key_owned.clone();
             let press = TxHandler::from_erased(move |mut s, tx| {
                 close.call(s.reborrow(), tx);
-                set_menu_open(&key, false);
                 action(()).call(s, tx);
             });
             rows = rows.child(menu_item_el(label, &key_owned, at, count_items, None, Some(press), k));
@@ -1233,10 +1316,29 @@ pub struct ArtifactsDiffToolbar<'a> {
     hide_controls: bool,
     labels: &'a Labels,
     menu_key: String,
+    state: &'a DiffViewState,
+    access: Lens<DiffViewState>,
 }
 
 impl<'a> ArtifactsDiffToolbar<'a> {
-    pub fn new(files: &'a [DiffFile], mode: DiffMode, labels: &'a Labels) -> ArtifactsDiffToolbar<'a> {
+    /// `access` reaches the [`DiffViewState`] in your state.
+    pub fn new<S: 'static>(
+        files: &'a [DiffFile],
+        mode: DiffMode,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut DiffViewState + 'static,
+    ) -> ArtifactsDiffToolbar<'a> {
+        ArtifactsDiffToolbar::from_lens(files, mode, labels, state, lens(access))
+    }
+
+    fn from_lens(
+        files: &'a [DiffFile],
+        mode: DiffMode,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: Lens<DiffViewState>,
+    ) -> ArtifactsDiffToolbar<'a> {
         ArtifactsDiffToolbar {
             files,
             stats: None,
@@ -1251,6 +1353,8 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             hide_controls: false,
             labels,
             menu_key: "artifacts-diff-list-options".into(),
+            state,
+            access,
         }
     }
 
@@ -1329,7 +1433,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
             .border_layout();
         if !has_leading {
-            bar = bar.py(6.0);
+            bar = bar.pt(6.5).pb(5.5);
         }
         if let Some(leading) = self.leading {
             bar = bar.child(leading);
@@ -1337,10 +1441,10 @@ impl<'a> ArtifactsDiffToolbar<'a> {
         if !self.hide_controls {
             let mut left = row().shrink().items_center().gap(12.0)
                 .child(say(file_count, weight(XS, 500.0), k.text_default).nowrap())
-                .child(diff_stats_text(totals.additions, totals.deletions, labels, k));
+                .child(diff_stats_text(totals.additions, totals.deletions, labels, k).offset(0.0, -0.5));
             let mut controls = row().items_center().gap(12.0);
             if has_leading {
-                controls = controls.py(6.0);
+                controls = controls.pt(6.5).pb(5.5);
             }
             let menu = self.on_mode_change.map(|on_change| {
                 let actions = self
@@ -1354,6 +1458,8 @@ impl<'a> ArtifactsDiffToolbar<'a> {
                     Some(self.any_expanded),
                     actions,
                     labels,
+                    self.state,
+                    &self.access,
                     k,
                     layer,
                 )
@@ -1438,17 +1544,12 @@ fn file_card(
         .focusable(true)
         .press_on_return()
         .focus_ring(2.0, -2.0, k.brand)
-        .child(glyph(caret, 16.0, k.text_subtle))
+        .child(glyph(caret, 13.0, k.text_subtle))
         .child(ArtifactsFileIcon::new(&file.path).build(k))
         .child(diff_file_name(&file.path, file.old_path.as_deref(), labels, k));
     if let Some(toggle) = toggle {
         button = button.on_press(toggle);
     }
-    let mut left = row().min_w(0.0).shrink().items_center().gap(8.0).child(button);
-    if file.approximate {
-        left = left.child(diff_badges(true, labels, k));
-    }
-    left = left.child(diff_stats_text(file.additions, file.deletions, labels, k));
     let mut header = row()
         .w_full()
         .min_h(40.0)
@@ -1462,7 +1563,11 @@ fn file_card(
     if expanded || !is_last {
         header = header.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
     }
-    header = header.child(left);
+    header = header.child(button);
+    if file.approximate {
+        header = header.child(diff_badges(true, labels, k));
+    }
+    header = header.child(diff_stats_text(file.additions, file.deletions, labels, k));
     let mut card = col().w_full().fill(k.base).child(header);
     if expanded {
         let mut map = HashMap::new();
@@ -1514,10 +1619,30 @@ pub struct ArtifactsDiffList<'a> {
     width: f32,
     list_key: String,
     browser_list: bool,
+    forced_open: Option<String>,
+    state: &'a DiffViewState,
+    access: Lens<DiffViewState>,
 }
 
 impl<'a> ArtifactsDiffList<'a> {
-    pub fn new(files: &'a [DiffFile], mode: DiffMode, labels: &'a Labels) -> ArtifactsDiffList<'a> {
+    /// `access` reaches the [`DiffViewState`] in your state.
+    pub fn new<S: 'static>(
+        files: &'a [DiffFile],
+        mode: DiffMode,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut DiffViewState + 'static,
+    ) -> ArtifactsDiffList<'a> {
+        ArtifactsDiffList::from_lens(files, mode, labels, state, lens(access))
+    }
+
+    fn from_lens(
+        files: &'a [DiffFile],
+        mode: DiffMode,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: Lens<DiffViewState>,
+    ) -> ArtifactsDiffList<'a> {
         ArtifactsDiffList {
             files,
             mode,
@@ -1538,6 +1663,9 @@ impl<'a> ArtifactsDiffList<'a> {
             width: 0.0,
             list_key: "artifacts-diff-list".into(),
             browser_list: false,
+            forced_open: None,
+            state,
+            access,
         }
     }
 
@@ -1627,6 +1755,12 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
+    /// A file the browser selected, shown open until someone collapses it.
+    pub fn forced_open(mut self, forced_open: Option<String>) -> Self {
+        self.forced_open = forced_open;
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         self.build_inner(k, layer, false)
     }
@@ -1641,7 +1775,32 @@ impl<'a> ArtifactsDiffList<'a> {
         if let Some(jump) = &self.jump_to_path {
             expanded.insert(jump.clone());
         }
-        let any_expanded = !expanded.is_empty();
+        let forced_open = self.forced_open.clone();
+        let any_expanded = !expanded.is_empty() || forced_open.is_some();
+        let on_toggle: Option<On<String>> = self.on_toggle.clone().map(|f| {
+            let access = Rc::clone(&self.access);
+            let wrapped: On<String> = Rc::new(move |path: String| {
+                let handler = f(path);
+                let access = Rc::clone(&access);
+                TxHandler::from_erased(move |mut s, tx| {
+                    access(s.reborrow()).browser.selected = None;
+                    handler.call(s, tx);
+                })
+            });
+            wrapped
+        });
+        let on_collapse_all: Option<On<()>> = self.on_collapse_all.clone().map(|f| {
+            let access = Rc::clone(&self.access);
+            let wrapped: On<()> = Rc::new(move |()| {
+                let handler = f(());
+                let access = Rc::clone(&access);
+                TxHandler::from_erased(move |mut s, tx| {
+                    access(s.reborrow()).browser.selected = None;
+                    handler.call(s, tx);
+                })
+            });
+            wrapped
+        });
         let empty_expansions = HashMap::new();
         let expansions = self.expansions.unwrap_or(&empty_expansions);
         let mut list = col().w_full().min_w(0.0).gap(0.0).key(self.list_key.clone());
@@ -1650,14 +1809,14 @@ impl<'a> ArtifactsDiffList<'a> {
         }
         if !self.hide_toolbar {
             list = list.child(
-                ArtifactsDiffToolbar::new(files, self.mode, labels)
+                ArtifactsDiffToolbar::from_lens(files, self.mode, labels, self.state, Rc::clone(&self.access))
                     .stats(self.stats)
                     .truncated(self.truncated)
                     .omitted_files(self.omitted_files)
                     .on_mode_change(self.on_mode_change.clone())
                     .any_expanded(any_expanded)
                     .on_expand_all(self.on_expand_all.clone())
-                    .on_collapse_all(self.on_collapse_all.clone())
+                    .on_collapse_all(on_collapse_all.clone())
                     .build(k, layer),
             );
         }
@@ -1674,9 +1833,13 @@ impl<'a> ArtifactsDiffList<'a> {
         }
         if files.len() > VIRTUALIZE_FILES {
             let files_owned: Rc<Vec<DiffFile>> = Rc::new(files.to_vec());
-            let expanded_owned: Rc<HashSet<String>> = Rc::new(expanded.clone());
+            let mut forced_set = expanded.clone();
+            if let Some(path) = &forced_open {
+                forced_set.insert(path.clone());
+            }
+            let expanded_owned: Rc<HashSet<String>> = Rc::new(forced_set);
             let labels_owned: Rc<Labels> = Rc::new(labels.clone());
-            let toggle = self.on_toggle.clone();
+            let toggle = on_toggle.clone();
             let highlighter = self.highlighter.clone();
             let expansions_owned: Rc<HashMap<(String, usize), Expansion>> = Rc::new(expansions.clone());
             let on_expand = self.on_expand.clone();
@@ -1713,14 +1876,14 @@ impl<'a> ArtifactsDiffList<'a> {
             list = list.child(cards);
         } else {
             for (index, file) in files.iter().enumerate() {
-                let open = expanded.contains(&file.path);
+                let open = expanded.contains(&file.path) || forced_open.as_deref() == Some(file.path.as_str());
                 list = list.child(file_card(
                     file,
                     open,
                     index == files.len() - 1,
                     self.mode,
                     labels,
-                    &self.on_toggle,
+                    &on_toggle,
                     &self.highlighter,
                     expansions,
                     &self.on_expand,
@@ -1734,18 +1897,37 @@ impl<'a> ArtifactsDiffList<'a> {
 }
 
 /// The changed-files tree beside the diff list on wide screens.
-pub struct ArtifactsDiffBrowser<'a> {
+pub struct ArtifactsDiffBrowser<'a, S: 'static> {
     list: ArtifactsDiffList<'a>,
     width: f32,
     browser_key: String,
+    state: &'a DiffViewState,
+    access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut DiffViewState>,
 }
 
-impl<'a> ArtifactsDiffBrowser<'a> {
-    pub fn new(files: &'a [DiffFile], mode: DiffMode, labels: &'a Labels) -> ArtifactsDiffBrowser<'a> {
+impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
+    /// `access` reaches the [`DiffViewState`] in your state.
+    pub fn new(
+        files: &'a [DiffFile],
+        mode: DiffMode,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut DiffViewState + 'static,
+    ) -> ArtifactsDiffBrowser<'a, S> {
+        let access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut DiffViewState> = Rc::new(access);
+        let list_access = Rc::clone(&access);
         ArtifactsDiffBrowser {
-            list: ArtifactsDiffList::new(files, mode, labels),
+            list: ArtifactsDiffList::from_lens(
+                files,
+                mode,
+                labels,
+                state,
+                lens(move |s: &mut S| list_access(s)),
+            ),
             width: 0.0,
             browser_key: "artifacts-diff-browser".into(),
+            state,
+            access,
         }
     }
 
@@ -1837,7 +2019,11 @@ impl<'a> ArtifactsDiffBrowser<'a> {
         let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
         let files_key = paths.join("\n");
         let list_key = format!("{}-list", self.browser_key);
-        let list = self.list.list_key(list_key.clone()).build_inner(k, layer, true);
+        let memory = self.state.browser.for_key(&files_key);
+        let selected = memory.selected.clone();
+        let pending = self.state.pending_scroll.clone();
+        let list_access = Rc::clone(&self.list.access);
+        let list = self.list.list_key(list_key.clone()).forced_open(selected).build_inner(k, layer, true);
         let mut outer = col().w_full().min_w(0.0).min_h(0.0).grow(1.0);
         if nav {
             let tree = browser_tree(
@@ -1847,148 +2033,110 @@ impl<'a> ArtifactsDiffBrowser<'a> {
                 &self.browser_key,
                 &list_key,
                 labels,
+                self.state,
+                &self.access,
                 k,
             );
+            let probe_access = Rc::clone(&self.access);
+            let probe_key = list_key.clone();
+            let probe = el()
+                .key(format!("{}-scroll-probe", self.browser_key))
+                .absolute(0.0, 0.0)
+                .size(if pending.is_some() { 2.0 } else { 1.0 }, 1.0)
+                .inert()
+                .a11y_hidden()
+                .on_layout_tx(move |s: &mut S, _rect, tx| {
+                    let state = probe_access(s);
+                    if let Some(path) = state.pending_scroll.take() {
+                        tx.scroll_into_view_in(probe_key.clone(), format!("diff-file-{path}"));
+                    }
+                });
             outer = outer
-                .grid_columns(&[rune::GridTrack::fixed(288.0), rune::GridTrack::fr(1.0)])
+                .grid_columns(&[rune::GridTrack::fixed(288.0), rune::GridTrack::new(0.0, 1.0)])
                 .child(tree)
-                .child(list);
+                .child(col().w_full().min_w(0.0).min_h(0.0).grow(1.0).child(probe).child(list));
         } else {
             outer = outer.child(list);
         }
+        let _ = list_access;
         outer
     }
 }
 
-fn browser_tree(
+fn browser_tree<S: 'static>(
     files: &[DiffFile],
     paths: &[String],
     files_key: &str,
     browser_key: &str,
     list_key: &str,
     labels: &Labels,
+    state: &DiffViewState,
+    access: &Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut DiffViewState>,
     k: &Theme,
 ) -> El {
-    let (open, selected) = BROWSERS.with(|browsers| {
-        let mut browsers = browsers.borrow_mut();
-        let memory = browsers.entry(browser_key.to_owned()).or_insert_with(|| BrowserMemory {
-            files_key: files_key.to_owned(),
-            open: HashSet::new(),
-            selected: None,
-        });
-        if memory.files_key != files_key {
-            memory.files_key = files_key.to_owned();
-            memory.open.clear();
-            memory.selected = None;
-        }
-        (memory.open.clone(), memory.selected.clone())
-    });
-    let mut folders: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
-    for path in paths {
-        let parts: Vec<&str> = path.split('/').collect();
-        let mut folder = String::new();
-        for (i, part) in parts.iter().enumerate() {
-            let entry = folders.entry(folder.clone()).or_default();
-            if i == parts.len() - 1 {
-                entry.1.push(part.to_string());
-            } else {
-                if !entry.0.contains(&part.to_string()) {
-                    entry.0.push(part.to_string());
-                }
-                folder = if folder.is_empty() { part.to_string() } else { format!("{folder}/{part}") };
-            }
-        }
-    }
-    let mut rows: Vec<(String, String, bool, usize)> = Vec::new();
-    fn walk(
-        folder: &str,
-        depth: usize,
-        folders: &HashMap<String, (Vec<String>, Vec<String>)>,
-        open: &HashSet<String>,
-        rows: &mut Vec<(String, String, bool, usize)>,
-    ) {
-        let Some((dirs, files)) = folders.get(folder) else { return };
-        let mut dirs = dirs.clone();
-        dirs.sort_by(|a, b| natural(a, b));
-        let mut files = files.clone();
-        files.sort_by(|a, b| natural(a, b));
-        for dir in dirs {
-            let path = if folder.is_empty() { dir.clone() } else { format!("{folder}/{dir}") };
-            let is_open = open.is_empty() || open.contains(&path);
-            rows.push((path.clone(), dir, true, depth));
-            if is_open {
-                walk(&path, depth + 1, folders, open, rows);
-            }
-        }
-        for file in files {
-            let path = if folder.is_empty() { file.clone() } else { format!("{folder}/{file}") };
-            rows.push((path, file, false, depth));
-        }
-    }
-    walk("", 0, &folders, &open, &mut rows);
-    let by_path: HashMap<&str, &DiffFile> = files.iter().map(|f| (f.path.as_str(), f)).collect();
-    let mut list = col().w_full().h_full().py(6.0);
-    for (path, label, directory, depth) in rows {
-        let is_selected = selected.as_deref() == Some(path.as_str());
-        let fill = if is_selected { k.tint } else { Color::TRANSPARENT };
-        let pad = 8.0 + (depth as f32 * 12.0).min(84.0);
-        let mut content = row().items_center().gap(6.0).w_full().h(28.0).min_w(0.0)
-            .child(if directory {
-                glyph(&crate::icons::CARET_RIGHT, 12.0, k.text_subtle).shrink()
-            } else {
-                el().size(12.0, 12.0).shrink()
-            });
-        if directory {
-            content = content.child(glyph(&FOLDER_FILL, 16.0, k.brand));
+    let _ = list_key;
+    let mut hasher = DefaultHasher::new();
+    files_key.hash(&mut hasher);
+    let tree_key = format!("{browser_key}-{:x}", hasher.finish());
+    let empty = FileTreeState::new();
+    let tree_state = state.trees.get(&tree_key).unwrap_or(&empty);
+    let selected = state.browser.for_key(files_key).selected;
+    let access_for_tree = Rc::clone(access);
+    let key_for_access = tree_key.clone();
+    let select_access = Rc::clone(access);
+    let files_key_owned = files_key.to_owned();
+    let stats: Rc<HashMap<String, (u32, u32)>> =
+        Rc::new(files.iter().map(|f| (f.path.clone(), (f.additions, f.deletions))).collect());
+    let labels_owned: Rc<Labels> = Rc::new(labels.clone());
+    let theme = *k;
+    let mut tree = FileTree::new(tree_key, tree_state, move |s: &mut S| {
+        let state = access_for_tree(s);
+        state.trees.entry(key_for_access.clone()).or_default()
+    })
+    .paths(paths.to_vec())
+    .default_expand_all(true)
+    .compact_folders(true)
+    .sticky_folders(true)
+    .label(labels.changed_files.clone())
+    .on_select(move |s: &mut S, path: String| {
+        let state = select_access(s);
+        state.browser.files_key = files_key_owned.clone();
+        state.browser.selected = Some(path.clone());
+        state.pending_scroll = Some(path);
+    })
+    .render_icon(move |item| {
+        if item.directory {
+            None
         } else {
-            content = content.child(ArtifactsFileIcon::new(&path).build(k));
+            Some(ArtifactsFileIcon::new(&item.path).size(16.0).build(&theme))
         }
-        content = content.child(say(label, SM, k.text_default).truncate().grow(1.0).shrink());
-        if let Some(file) = by_path.get(path.as_str()).filter(|_| !directory) {
-            content = content.child(diff_stats_text(file.additions, file.deletions, labels, k));
+    })
+    .render_label(move |item| {
+        if item.directory {
+            None
+        } else {
+            Some(row().min_w(0.0).grow(1.0).shrink().child(ArtifactsFileLabel::new(&item.label).build(&theme)))
         }
-        let key = path.clone();
-        let browser = browser_key.to_owned();
-        let list_scope = list_key.to_owned();
-        let press = TxHandler::from_erased(move |_s, tx: &mut Tx| {
-            if directory {
-                BROWSERS.with(|browsers| {
-                    let mut browsers = browsers.borrow_mut();
-                    if let Some(memory) = browsers.get_mut(&browser) {
-                        if !memory.open.remove(&key) {
-                            memory.open.insert(key.clone());
-                        }
-                    }
-                });
-            } else {
-                BROWSERS.with(|browsers| {
-                    let mut browsers = browsers.borrow_mut();
-                    if let Some(memory) = browsers.get_mut(&browser) {
-                        memory.selected = Some(key.clone());
-                    }
-                });
-                tx.scroll_into_view_in(list_scope.clone(), format!("diff-file-{key}"));
-            }
-        });
-        let e = row()
-            .w_full()
-            .h(28.0)
-            .mx(6.0)
-            .pl(pad)
-            .pr(8.0)
-            .radius(6.0)
-            .fill(fill)
-            .hover_fill(k.tint)
-            .cursor(Cursor::Pointer)
-            .unselectable()
-            .role("treeitem")
-            .focusable(true)
-            .press_on_return()
-            .focus_ring(2.0, -2.0, k.brand)
-            .on_press(press)
-            .child(content);
-        list = list.child(e);
+    })
+    .render_trailing(move |item| {
+        if item.directory {
+            return None;
+        }
+        let (additions, deletions) = *stats.get(&item.path)?;
+        Some(diff_stats_text(additions, deletions, labels_owned.as_ref(), &theme))
+    });
+    if let Some(path) = selected {
+        tree = tree.selected(path);
+    } else {
+        tree = tree.no_selection();
     }
+    let inner = col()
+        .w_full()
+        .h_full()
+        .max_h_frac(1.0)
+        .min_h(0.0)
+        .sticky_top(0.0)
+        .child(tree.build(k));
     let nav = col()
         .w_full()
         .min_w(0.0)
@@ -1996,41 +2144,8 @@ fn browser_tree(
         .border_sides([0.0, 1.0, 0.0, 0.0], k.hairline)
         .border_layout()
         .fill(k.base)
-        .child(el().w_full().h_full().max_h_frac(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list));
+        .child(inner);
     el().role("navigation").label(labels.changed_files.clone()).min_h(0.0).child(nav)
-}
-
-fn natural(a: &str, b: &str) -> std::cmp::Ordering {
-    let (a, b) = (a.to_lowercase(), b.to_lowercase());
-    let (mut ai, mut bi) = (0usize, 0usize);
-    let (ab, bb) = (a.as_bytes(), b.as_bytes());
-    while ai < ab.len() && bi < bb.len() {
-        if ab[ai].is_ascii_digit() && bb[bi].is_ascii_digit() {
-            let astart = ai;
-            while ai < ab.len() && ab[ai].is_ascii_digit() {
-                ai += 1;
-            }
-            let bstart = bi;
-            while bi < bb.len() && bb[bi].is_ascii_digit() {
-                bi += 1;
-            }
-            let an: u128 = a[astart..ai].parse().unwrap_or(0);
-            let bn: u128 = b[bstart..bi].parse().unwrap_or(0);
-            match an.cmp(&bn) {
-                std::cmp::Ordering::Equal => {}
-                other => return other,
-            }
-        } else {
-            match ab[ai].cmp(&bb[bi]) {
-                std::cmp::Ordering::Equal => {
-                    ai += 1;
-                    bi += 1;
-                }
-                other => return other,
-            }
-        }
-    }
-    ai.cmp(&bi).then_with(|| a.len().cmp(&b.len()))
 }
 
 const _: () = {
