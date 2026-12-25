@@ -1,8 +1,8 @@
 use rune::{Cursor, El, IntersectionEntry, IntersectionSpec, IntoPressHandler, Tx, TxHandler, col, el, row};
 
+use crate::Theme;
 use crate::base::{say, still};
 use crate::type_::{SM, XS, weight};
-use crate::{TableOfContentsActive, Theme};
 
 use super::browser_outline;
 
@@ -128,11 +128,7 @@ impl TableOfContents {
         let label = label.into();
         self.entries.push(TocEntry::Group {
             label: label.clone(),
-            link: Some(TocItem {
-                content: ItemContent::Text(label),
-                current,
-                press: Some(press.into_tx_handler()),
-            }),
+            link: Some(TocItem { content: ItemContent::Text(label), current, press: Some(press.into_tx_handler()) }),
             items: f(TocGroup::default()).items,
         });
         self
@@ -175,6 +171,24 @@ impl TableOfContents {
             None => nav.child(list),
         }
     }
+}
+
+/// Follows which section of a page is in view, for marking the current [`TableOfContents`] item.
+///
+/// Keep one in your state. Give each section element to
+/// [`track_section`](TableOfContentsActive::track_section), and call
+/// [`scrolled`](TableOfContentsActive::scrolled) from the scroll container's scroll handler.
+/// [`select_section`](TableOfContentsActive::select_section) pins the section chosen from the list until scrolling has
+/// been quiet for 150 ms.
+#[derive(Clone, Debug, Default)]
+pub struct TableOfContentsActive {
+    ids: Vec<String>,
+    offset: f32,
+    root: Option<String>,
+    active: Option<String>,
+    intersecting: Vec<bool>,
+    pinned: bool,
+    last_scroll: f64,
 }
 
 impl TableOfContentsActive {
@@ -229,7 +243,7 @@ impl TableOfContentsActive {
     }
 
     /// Reports that the root scrolled. Call it from the scroll container's scroll handler. Returns whether the pin is
-    /// still waiting for scrolling to settle.
+    /// still waiting for scrolling to settle. False once the pin has ended, including the call that ends it.
     pub fn scrolled(&mut self, tx: &Tx) -> bool {
         if !self.pinned {
             return false;
@@ -240,7 +254,7 @@ impl TableOfContentsActive {
         } else {
             self.last_scroll = now;
         }
-        true
+        self.pinned
     }
 
     /// Watches the section element `section` for crossing the activation line. Attach it to each section named in

@@ -312,12 +312,21 @@ fn fold_stops(shown: impl Fn(f32) -> f32) -> Vec<[f32; 2]> {
 pub(crate) const SIDEBAR_WIDTH: f32 = 260.0;
 pub(crate) const SIDEBAR_ICON_WIDTH: f32 = 57.0;
 
-/// Applies a peek change after the next two presented frames, as Kumo's React state update and CSS transition do.
-fn after_next_frame(access: Lens<SidebarState>, tx: &mut Tx, f: impl FnOnce(&mut SidebarState) + 'static) {
-    tx.after_presented_erased(move |s, _, tx| {
-        f(access(s));
-        tx.animated();
-    });
+/// Applies a peek change after `frames` presented frames, so the width starts moving as late as Kumo's does.
+fn after_presented_frames(
+    frames: u8,
+    access: Lens<SidebarState>,
+    tx: &mut Tx,
+    f: impl FnOnce(&mut SidebarState) + 'static,
+) {
+    if frames > 1 {
+        tx.after_presented_erased(move |_, _, tx| after_presented_frames(frames - 1, access.clone(), tx, f));
+    } else {
+        tx.after_presented_erased(move |s, _, tx| {
+            f(access(s));
+            tx.animated();
+        });
+    }
 }
 
 /// A snapshot of the sidebar's state and configuration, shared by its parts.
@@ -482,7 +491,11 @@ impl SidebarContext {
                 peekable && !st.open && !is_mobile && !st.peeking
             };
             if start {
-                after_next_frame(access.clone(), tx, |st| st.peeking = true);
+                after_presented_frames(2, access.clone(), tx, move |st| {
+                    if peekable && !st.open && !is_mobile && !st.peeking {
+                        st.peeking = true;
+                    }
+                });
             }
         })
     }
@@ -493,7 +506,11 @@ impl SidebarContext {
         TxHandler::from_erased(move |mut s, tx| {
             let stop = access(s.reborrow()).peeking;
             if stop {
-                after_next_frame(access.clone(), tx, |st| st.peeking = false);
+                after_presented_frames(2, access.clone(), tx, move |st| {
+                    if st.peeking {
+                        st.peeking = false;
+                    }
+                });
             }
         })
     }
@@ -791,14 +808,10 @@ fn build_desktop(
                 let change = {
                     let st = hover_access(s.reborrow());
                     st.pointer_in_peek = inside;
-                    if inside {
-                        peekable && !st.open && !st.peeking
-                    } else {
-                        st.peeking
-                    }
+                    if inside { peekable && !st.open && !st.peeking } else { st.peeking }
                 };
                 if change {
-                    after_next_frame(hover_access.clone(), tx, move |st| {
+                    after_presented_frames(3, hover_access.clone(), tx, move |st| {
                         if inside {
                             if peekable && !st.open {
                                 st.peeking = true;
@@ -812,14 +825,10 @@ fn build_desktop(
             .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
                 let change = {
                     let st = focus_access(s.reborrow());
-                    if inside {
-                        peekable && !st.open && !st.peeking
-                    } else {
-                        st.peeking && !st.pointer_in_peek
-                    }
+                    if inside { peekable && !st.open && !st.peeking } else { st.peeking && !st.pointer_in_peek }
                 };
                 if change {
-                    after_next_frame(focus_access.clone(), tx, move |st| {
+                    after_presented_frames(2, focus_access.clone(), tx, move |st| {
                         if inside {
                             if peekable && !st.open && !st.peeking {
                                 st.peeking = true;

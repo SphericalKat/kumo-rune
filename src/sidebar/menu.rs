@@ -11,7 +11,7 @@ use rune::{
 };
 
 use super::{SIDEBAR_EASE, SidebarContext};
-use crate::base::{EASE, On, Wire, glyph, hover_ink, landed, on, recolor, say, wired};
+use crate::base::{EASE, On, Wire, glyph, landed, on, recolor, say, wired};
 use crate::type_::{SM, weight};
 use crate::{Theme, Ui, icons};
 
@@ -383,8 +383,12 @@ impl<'a> SidebarMenuButton<'a> {
             .animated_changes()
             .instant_entrances();
         if let Some(icon) = self.icon.take() {
-            let base =
-                hover_ink(glyph(icon.clone(), icon_size, ink).frame_motion(Anim::INSTANT), ink, ink, color_curve);
+            let base = recolor(
+                glyph(icon.clone(), icon_size, ink).frame_motion(Anim::INSTANT),
+                Property::TextColor,
+                ink,
+                color_curve,
+            );
             let strong = recolor(
                 glyph(icon, icon_size, k.text_strong).absolute(0.0, 0.0).frame_motion(Anim::INSTANT),
                 Property::TextColor,
@@ -400,8 +404,12 @@ impl<'a> SidebarMenuButton<'a> {
                     .child(strong),
             );
         }
-        let label_base =
-            hover_ink(say(self.label.clone(), font, ink).truncate().frame_motion(Anim::INSTANT), ink, ink, color_curve);
+        let label_base = recolor(
+            say(self.label.clone(), font, ink).truncate().frame_motion(Anim::INSTANT),
+            Property::TextColor,
+            ink,
+            color_curve,
+        );
         let label_strong = recolor(
             say(self.label.clone(), font, k.text_strong)
                 .truncate()
@@ -672,8 +680,12 @@ impl<'a> SidebarMenuSubButton<'a> {
                     .build(k),
             );
         }
-        let label_base =
-            hover_ink(say(self.label.clone(), font, ink).truncate().frame_motion(Anim::INSTANT), ink, ink, color_curve);
+        let label_base = recolor(
+            say(self.label.clone(), font, ink).truncate().frame_motion(Anim::INSTANT),
+            Property::TextColor,
+            ink,
+            color_curve,
+        );
         let label_strong = recolor(
             say(self.label.clone(), font, k.text_strong)
                 .truncate()
