@@ -252,6 +252,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
+        key_capture: None,
         note,
         drags: &[],
         spots: &[

@@ -86,6 +86,7 @@ pub fn model() -> Model<State> {
         },
         view,
         poll: Some(poll),
+        key_capture: None,
         note: |_| {},
         drags: &[],
         spots: &["Theme", "Search one", "One", "Two", "Search two", "Three"],

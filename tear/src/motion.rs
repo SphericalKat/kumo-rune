@@ -166,6 +166,8 @@ pub enum Keys {
     Same,
     /// Base UI sets `data-instant` for some keys and not for others.
     Either,
+    /// A tooltip, see `Watch::tip_at_once`.
+    Tip,
 }
 
 /// One transition of Kumo.
@@ -250,6 +252,8 @@ struct Track {
     ends: [Option<Color>; 2],
     log: VecDeque<String>,
     missed: bool,
+    /// Opened by the focus, which Base UI shows and hides without motion.
+    focused: bool,
     seen: f64,
 }
 
@@ -298,6 +302,10 @@ pub struct Watch {
     pub touched: bool,
     touched_at: f64,
     key_until: f64,
+    /// When the pointer last went down.
+    pub pressed_at: Option<f64>,
+    /// When each tooltip was last open.
+    tips: HashMap<String, f64>,
     pub fault: Option<Failure>,
 }
 
@@ -311,6 +319,9 @@ impl Watch {
             self.touched_at = frame.time;
             // Focus can come back later than the key, as when a dialog has closed. Base UI shows what focus opens at once.
             self.key_until = if self.by_key { f64::INFINITY } else { f64::NEG_INFINITY };
+        }
+        for p in frame.parts.iter().filter(|p| fits("*-tooltip", &p.path) && !p.leaving && !p.inert) {
+            self.tips.insert(p.path.clone(), frame.time);
         }
         for i in 0..frame.parts.len() {
             if frame.parts[i].free || frame.parts[i].layer {
@@ -400,9 +411,23 @@ impl Watch {
         if part.leaving && m.enters && !first && !self.tracks.contains_key(&(part.path.clone(), n)) {
             return;
         }
+        let tip = m.keys == Keys::Tip;
+        // Taken off the screen without motion, it has no size to judge.
+        if tip && m.what == What::Scale && part.inert && part.opacity < 0.01 {
+            return;
+        }
+        let tip_at_once = tip && self.tip_at_once(frame, part);
         let track = self.tracks.entry((part.path.clone(), n)).or_insert_with(|| {
             let rest = Css::rest(if first || !m.enters { goal } else { goal_of(frame, i, false) });
-            Track { now: rest, before: rest, ends: [None; 2], log: VecDeque::new(), missed: false, seen: 0.0 }
+            Track {
+                now: rest,
+                before: rest,
+                ends: [None; 2],
+                log: VecDeque::new(),
+                missed: false,
+                focused: false,
+                seen: 0.0,
+            }
         });
         track.seen = frame.time;
         let turned = (goal - track.now.to).abs() > 0.05;
@@ -448,7 +473,9 @@ impl Watch {
             }
             What::TextColor | What::Border => unreachable!("this colour is timed"),
         };
-        if m.keys == Keys::Either && frame.time <= self.key_until && (seen - shape(goal)).abs() <= slack {
+        let by_key = m.keys != Keys::Same && frame.time <= self.key_until;
+        track.focused |= tip && turned && by_key && !part.leaving && !part.inert;
+        if (by_key || tip_at_once || track.focused) && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);
             track.before = track.now;
         }
@@ -503,6 +530,15 @@ impl Watch {
             let message = format!("{:?} of {}: {log}", m.what, part.path);
             self.fail(name, message);
         }
+    }
+
+    /// Whether Base UI moves this tooltip without motion, `data-instant`: its trigger was pressed, or another tooltip
+    /// takes over, up to 400 ms after that one closed. What the keyboard does is looked at where this is called.
+    fn tip_at_once(&self, frame: &Frame, part: &Part) -> bool {
+        let closes = part.leaving || part.inert;
+        let since = if closes { 0.0 } else { 0.4 + FRAME };
+        let other = self.tips.iter().any(|(path, seen)| *path != part.path && frame.time - seen <= since);
+        other || closes && self.pressed_at.is_some_and(|at| frame.time - at < 4.0 * FRAME)
     }
 
     /// Holds a change with an unknown end to its time.
@@ -789,7 +825,8 @@ pub fn same_as_fresh(now: &Frame, fresh: &Frame) -> Result<(), Failure> {
     let there: HashMap<&str, usize> = fresh.parts.iter().enumerate().map(|(i, p)| (p.path.as_str(), i)).collect();
     // A listed opacity can follow the pointer or the focus, which the fresh window does not have.
     // The words of a masked field change places at once, sensitive-input.tsx:395 and :401.
-    let words = ["mask/#0/#0/#0", "mask/#0/#0/#1"];
+    // The ring of an outline button gives way to its border under the pointer, button.tsx:82.
+    let words = ["mask/#0/#0/#0", "mask/#0/#0/#1", "outline/#0/#1", "outline/#0/#0/#1"];
     let hovers = |path: &str| {
         KUMO.iter().any(|m| m.what == What::Opacity && fits(m.at, path)) || words.iter().any(|at| fits(at, path))
     };

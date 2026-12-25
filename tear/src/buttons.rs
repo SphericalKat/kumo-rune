@@ -90,6 +90,7 @@ pub fn model() -> Model<State> {
         init: || State { dark: false, flipped: Cell::new(None), on: false, accept: false, pick: Some(0) },
         view,
         poll: None,
+        key_capture: None,
         note: |_| {},
         drags: &[],
         spots: &["Theme", "Outline", "Primary", "Ghost", "Wifi", "Accept", "Red", "Blue"],

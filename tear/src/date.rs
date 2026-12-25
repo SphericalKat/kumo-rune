@@ -82,6 +82,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
+        key_capture: None,
         note: |s| s.before.set(s.picker.selected_range().map(|r| (r.start.day(), r.end.day()))),
         drags: &[],
         spots: &[

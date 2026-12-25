@@ -53,6 +53,7 @@ pub fn model() -> Model<State> {
         init: || State { ui: Ui::new(|s: &mut State| &mut s.ui), dark: false },
         view,
         poll: Some(poll),
+        key_capture: None,
         note: |_| {},
         drags: &[],
         spots: &["Theme", "Copy to clipboard", "Copied"],

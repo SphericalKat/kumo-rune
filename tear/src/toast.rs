@@ -12,6 +12,8 @@ pub struct State {
     pending: Cell<Option<(f64, usize)>>,
     dismiss_pressed: Cell<bool>,
     seen_dismiss: Cell<bool>,
+    /// Whether the last step was an F6 that went to the toasts.
+    by_f6: Cell<bool>,
 }
 
 fn init() -> State {
@@ -21,6 +23,7 @@ fn init() -> State {
         pending: Cell::new(None),
         dismiss_pressed: Cell::new(false),
         seen_dismiss: Cell::new(false),
+        by_f6: Cell::new(false),
     }
 }
 
@@ -134,6 +137,17 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     if app.hit && matches!(act, Act::Click(_) | Act::SlowClick(_)) && act.clicked() == Some("Close") && before > 0 {
         s.pending.set(Some((app.clock(), before)));
     }
+    if matches!(act, Act::Key(k) if k == "F6") && before > 0 && now > 0 {
+        let inside = |e: &ElementInfo| e.focused && e.path.contains("kumo-toasts");
+        let (was, is) = (app.before_elements().iter().any(inside), elements.iter().any(inside));
+        // Without an F6 that brought the focus here, Base UI has no place to go back to, `ToastViewport.js`.
+        rule("f6-goes-to-the-toasts-and-back", if was { !is || !s.by_f6.get() } else { is }, || {
+            format!("focus was {} the toasts and stays there", if was { "in" } else { "outside" })
+        })?;
+        s.by_f6.set(!was);
+    } else {
+        s.by_f6.set(false);
+    }
     if app.hit && act.clicked() == Some("Copy to clipboard") {
         rule("copy-copies", app.copied.as_deref() == Some("hello"), || format!("clipboard got {:?}", app.copied))?;
     }
@@ -147,10 +161,11 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
+        key_capture: Some(|s, ev, tx| s.ui.key_capture(ev, tx)),
         note,
         drags: &[],
         spots: &["Add", "Copy to clipboard", "Close", "Toast 1", "Toast 2", "Toast 3", "Toast 4", "Toast 5", "Toast 6"],
-        keys: &["Tab", "BackTab", "Enter", "Escape", "Space"],
+        keys: &["Tab", "BackTab", "Enter", "Escape", "Space", "F6"],
         texts: &[],
         pastes: &[],
         waits: &[1000, 4000],

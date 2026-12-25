@@ -7,8 +7,8 @@ pub const MOVES: &[Move] = &[
     popup("hover-content", What::Opacity, Keys::Either, shown),
     popup("hover-content", What::Scale, Keys::Either, scale_90),
     // tooltip.tsx:58, the same
-    popup("*-tooltip", What::Opacity, Keys::Either, shown),
-    popup("*-tooltip", What::Scale, Keys::Either, scale_90),
+    popup("*-tooltip", What::Opacity, Keys::Tip, tip_shown),
+    popup("*-tooltip", What::Scale, Keys::Tip, scale_90),
     // dropdown.tsx:235, the same with `scale-95`
     popup("menu-content", What::Opacity, Keys::Either, shown),
     popup("menu-content", What::Scale, Keys::Either, scale_95),

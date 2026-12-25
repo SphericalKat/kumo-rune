@@ -1,5 +1,6 @@
 //! Runs a view without a window, and drives it with the pointer, the keyboard and the clock.
 
+use rune::a11y::Role;
 use rune::{Cx, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, Tx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -58,6 +59,8 @@ pub struct Model<S: 'static> {
     pub init: fn() -> S,
     pub view: fn(&S, &mut Cx<S>) -> El,
     pub poll: Option<fn(&mut S, f64, &mut Tx) -> bool>,
+    /// Sees every key before the focused element, as `App::on_key_capture` does.
+    pub key_capture: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
     /// Runs before every action. A model remembers there what its rules compare with.
     pub note: fn(&S),
     pub spots: &'static [&'static str],
@@ -79,6 +82,7 @@ impl<S> Clone for Model<S> {
 
 pub struct App<S: 'static> {
     pub rt: Runtime<S>,
+    key_capture: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
     /// The last text put on the clipboard by the last action.
     pub copied: Option<String>,
     /// Whether the last action pointed at a control that was on screen and enabled.
@@ -209,6 +213,7 @@ impl<S> App<S> {
                 self.slide(spot, matches!(step.act, Act::SlowClick(_)));
                 let (x, y) = self.pointer;
                 self.rt.pointer_down(x, y);
+                self.watch.pressed_at = Some(self.rt.clock());
                 self.touch(false);
                 self.run(f64::from(step.hold + 1) * FRAME);
                 // A click needs the part under the pointer at the press and at the release, as in a browser.
@@ -222,6 +227,7 @@ impl<S> App<S> {
                 x += *off as f32;
                 self.rt.pointer_move(x, y);
                 self.rt.pointer_down(x, y);
+                self.watch.pressed_at = Some(self.rt.clock());
                 self.touch(false);
                 self.run(f64::from(step.hold + 1) * FRAME);
                 for _ in 0..by.abs() {
@@ -246,7 +252,14 @@ impl<S> App<S> {
                 let base = name.strip_prefix("Shift").filter(|_| name != "ShiftLeft").unwrap_or(name);
                 let base = if name == "ShiftLeft" { "Left" } else { base };
                 let mods = if shift { Mods::SHIFT } else { Mods::NONE };
-                self.rt.key(KeyEvent { key: key(base), mods });
+                let event = KeyEvent { key: key(base), mods };
+                let mut used = false;
+                if let Some(capture) = self.key_capture {
+                    self.rt.update(|s, tx| used = capture(s, &event, tx));
+                }
+                if !used {
+                    self.rt.key(event);
+                }
             }
             Act::Type(text) => {
                 for c in text.chars() {
@@ -300,6 +313,7 @@ fn key(name: &str) -> Key {
         "PageDown" => Key::PageDown,
         "Backspace" => Key::Backspace,
         "Space" => Key::Text(" ".into()),
+        "F6" => Key::Function(6),
         other => panic!("unknown key {other}"),
     }
 }
@@ -320,6 +334,7 @@ impl<S: 'static> Host for Model<S> {
         rt.poll = self.poll;
         let mut app = App {
             rt,
+            key_capture: self.key_capture,
             copied: None,
             hit: false,
             before: Vec::new(),
@@ -338,7 +353,7 @@ impl<S: 'static> Host for Model<S> {
         (self.note)(&app.rt.state);
         app.apply(&step);
         if step.then.is_none() {
-            let mut faults = vec![(self.check)(app, &step.act)];
+            let mut faults = vec![(self.check)(app, &step.act), says_once(app)];
             if std::env::var_os("TEAR_OWN").is_none() {
                 faults.extend(self.same_as_fresh(app));
             }
@@ -389,6 +404,36 @@ impl<S: 'static> Model<S> {
         });
         [shown, app.watch.last().map_or(Ok(()), |now| same_as_fresh(now, &frame))]
     }
+}
+
+/// A text that is drawn twice for its colour fade must still be read once.
+fn says_once<S>(app: &App<S>) -> Result<(), Failure> {
+    // A text of the author can repeat itself. Only a name that was put together is judged.
+    for e in app.rt.elements().iter().filter(|e| !e.exiting && e.text.is_none()) {
+        let words: Vec<&str> = e.accessible_name.as_deref().unwrap_or_default().split_whitespace().collect();
+        let (first, second) = words.split_at(words.len() / 2);
+        rule("a-name-says-its-words-once", words.is_empty() || first != second, || {
+            format!("{} is named {:?}", e.path, words.join(" "))
+        })?;
+    }
+    let tree = app.rt.accessibility_tree();
+    let nodes: std::collections::HashMap<_, _> = tree.nodes.iter().map(|(id, node)| (*id, node)).collect();
+    for (_, parent) in &tree.nodes {
+        // Outside a control. Rune itself leaves out what a control's name already says.
+        let mut read = std::collections::HashSet::new();
+        for node in parent.children().iter().filter_map(|id| nodes.get(id)) {
+            if node.role() != Role::Label {
+                continue;
+            }
+            if let (Some(text), Some(b)) = (node.value().or(node.label()), node.bounds()) {
+                let place = [b.x0, b.y0].map(|v| v.round() as i64);
+                rule("a-text-is-read-once", read.insert((text.to_owned(), place)), || {
+                    format!("{text:?} is in the tree twice at {place:?} of {:?} {:?}", parent.role(), parent.label())
+                })?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Half of the steps wait for rest. The others are cut short after 17 to 300 ms.

@@ -179,6 +179,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
+        key_capture: None,
         note: |_| {},
         drags: &[],
         spots: &["Outline", "Wifi", "Accept", "Name", "tags-field"],
