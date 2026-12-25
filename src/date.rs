@@ -1,12 +1,13 @@
 use std::rc::Rc;
 
+use rune::live::Property;
 use rune::{
     Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, StateAccess,
     Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{CalendarDay, CalendarMonth, DateRange, DateValue, Lens, MonthGrid, Weekday};
 
-use crate::base::{EASE, FAST, SHADOW_LG, focus_ring, glyph, ringed, say, still};
+use crate::base::{EASE, FAST, SHADOW_LG, focus_ring, glyph, recolor, ringed, say, still};
 use crate::type_::{BASE, XS, tabular, weight};
 use crate::ui::lens;
 use crate::{Theme, icons};
@@ -1210,15 +1211,15 @@ fn day_cell(
     let today = ctx.today == Some(date);
     let filled = selected && !middle;
     let bold = today && !selected && !outside;
-    // The colour of the number outside a selection. Inside a range it is the default colour, except for a disabled day.
-    let ink = if off || outside {
+    let ink = if filled {
+        k.text_inverse
+    } else if off || (outside && !middle) {
         k.text_inactive
-    } else if today {
+    } else if today && !middle {
         k.text_link
     } else {
         k.text_default
     };
-    let quiet = middle && !off && ink != k.text_default;
     let font = weight(tabular(BASE), if bold { 600.0 } else { 400.0 });
     let btn_corners = if start && !end && col != 6 {
         [6.0, 0.0, 0.0, 6.0]
@@ -1227,29 +1228,23 @@ fn day_cell(
     } else {
         [6.0; 4]
     };
-    // Kumo fades the colours of a day. Rune moves a colour by a spring only, so both looks lie over each other.
     let fade = Curve::tween_proportional(FAST, EASE);
-    let shown = |look: El, on: bool| {
-        look.inert().a11y_hidden().animated_changes().opacity(if on { 1.0 } else { 0.0 }).opacity_motion(fade)
-    };
-    let number = date.day().to_string();
-    let over = |ink: Color, on: bool| {
-        let pinned = row().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center();
-        shown(pinned.child(say(number.clone(), font, ink)), on)
-    };
+    let fill = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(btn_corners)
+        .fill(k.contrast)
+        .animated_changes()
+        .opacity(if filled { 1.0 } else { 0.0 })
+        .opacity_motion(fade)
+        .inert();
     let mut button = still(row())
         .size(CELL, CELL)
         .center()
         .corners(btn_corners)
         .fill(Color::TRANSPARENT)
         .hover_motion(fade, fade)
-        .child(shown(say(number.clone(), font, ink), !quiet))
-        .children((!off && ink != k.text_default).then(|| over(k.text_default, quiet)))
-        .child(shown(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(btn_corners).fill(k.contrast),
-            filled,
-        ))
-        .child(over(k.text_inverse, filled));
+        .child(fill)
+        .child(recolor(say(date.day().to_string(), font, ink), Property::TextColor, ink, fade).a11y_hidden());
     // The look of a selected day covers this, so the fill under it stays that of a plain day.
     let hover = if off {
         None
