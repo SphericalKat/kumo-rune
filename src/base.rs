@@ -150,11 +150,41 @@ fn from_oklab_clipped(lab: [f32; 4]) -> Color {
 /// CSS `linear-gradient(to bottom in oklab, top, bottom)`.
 pub(crate) fn oklab_gradient(e: El, top: Color, bottom: Color) -> El {
     let (a, b) = (top.to_oklab(), bottom.to_oklab());
-    // Close enough together to follow the bend where one channel runs out of range.
-    let stops: [(f32, Color); 12] = std::array::from_fn(|i| {
-        let t = i as f32 / 11.0;
-        (t, from_oklab_clipped(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)))
-    });
+    let at = |t: f32| from_oklab_clipped(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t));
+    // Rune draws straight lines in sRGB between the stops. Put stops where a channel runs out of range and where
+    // the curve bends most, as Chrome follows the OKLab path through the bend.
+    let (start, end) = (Color::from_oklab_unclamped(a), Color::from_oklab_unclamped(b));
+    let mut positions = vec![0.0_f32, 1.0];
+    for (from, to) in [(start.r, end.r), (start.g, end.g), (start.b, end.b)] {
+        for edge in [0.0, 1.0] {
+            if (from - edge) * (to - edge) < 0.0 {
+                positions.push((edge - from) / (to - from));
+            }
+        }
+    }
+    positions.sort_by(f32::total_cmp);
+    let mut stops: Vec<(f32, Color)> = positions.iter().map(|&t| (t, at(t))).collect();
+    while stops.len() < 12 {
+        let (mut worst, mut most) = (0.0_f32, 0.0_f32);
+        for pair in stops.windows(2) {
+            let ((t0, c0), (t1, c1)) = (pair[0], pair[1]);
+            let (p0, p1) = (c0.premul_srgb(1.0), c1.premul_srgb(1.0));
+            for step in 1..8 {
+                let f = step as f32 / 8.0;
+                let t = t0 + (t1 - t0) * f;
+                let drawn = at(t).premul_srgb(1.0);
+                let error = (0..3).map(|c| (p0[c] + (p1[c] - p0[c]) * f - drawn[c]).abs()).fold(0.0, f32::max);
+                if error > most {
+                    (most, worst) = (error, t);
+                }
+            }
+        }
+        if most < 0.5 / 255.0 {
+            break;
+        }
+        stops.push((worst, at(worst)));
+        stops.sort_by(|x, y| x.0.total_cmp(&y.0));
+    }
     e.linear_gradient(PI, stops)
 }
 
