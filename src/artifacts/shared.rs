@@ -32,7 +32,6 @@ type MatchRow = Rc<dyn Fn(&str) -> El>;
 type CloseHandler = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
 
 /// The copy-feedback duration in seconds.
-pub const COPY_FEEDBACK_SECS: f64 = 1.6;
 
 /// The widths, in percent, that repeat down a skeleton list.
 pub const SKELETON_WIDTHS: [f32; 8] = [62.0, 45.0, 74.0, 52.0, 68.0, 38.0, 57.0, 70.0];
