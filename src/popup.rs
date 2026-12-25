@@ -760,6 +760,7 @@ pub struct Popover<'a> {
     side: Side,
     align: rune::Align,
     title: Option<String>,
+    label: Option<String>,
     description: Option<String>,
     content: Option<El>,
     close: Option<TxHandler>,
@@ -771,6 +772,8 @@ pub struct Popover<'a> {
     width: Option<f32>,
     height: Option<f32>,
     fit: bool,
+    arrow: bool,
+    gap: f32,
     backdrop: Option<El>,
     virtual_anchor: bool,
 }
@@ -784,6 +787,7 @@ impl<'a> Popover<'a> {
             side: Side::Bottom,
             align: rune::Align::Center,
             title: None,
+            label: None,
             description: None,
             content: None,
             close: None,
@@ -795,6 +799,8 @@ impl<'a> Popover<'a> {
             width: None,
             height: None,
             fit: false,
+            arrow: true,
+            gap: 8.0,
             backdrop: None,
             virtual_anchor: false,
         }
@@ -813,6 +819,12 @@ impl<'a> Popover<'a> {
 
     pub fn title(mut self, text: impl Into<String>) -> Self {
         self.title = Some(text.into());
+        self
+    }
+
+    /// Names the panel for screen readers when it shows no title.
+    pub fn label(mut self, text: impl Into<String>) -> Self {
+        self.label = Some(text.into());
         self
     }
 
@@ -857,6 +869,18 @@ impl<'a> Popover<'a> {
         self
     }
 
+    /// Set `false` to hide the arrow.
+    pub fn arrow(mut self, arrow: bool) -> Self {
+        self.arrow = arrow;
+        self
+    }
+
+    /// Distance from the trigger. The default is 8 points.
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap;
+        self
+    }
+
     /// Fades the panel without scaling it, as the legacy `Popover.Content` does.
     pub fn legacy(mut self) -> Self {
         self.legacy = true;
@@ -890,6 +914,11 @@ impl<'a> Popover<'a> {
     /// Opens and closes the popover: `.on_open_change(|s: &mut App, open| s.pop = open)`.
     pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
+        self
+    }
+
+    pub(crate) fn on_open_handler(mut self, toggle: crate::base::On<bool>) -> Self {
+        self.toggle = Some(toggle);
         self
     }
 
@@ -958,14 +987,14 @@ impl<'a> Popover<'a> {
         let placed_side = self.ui.popups.side(&self.key, self.side);
         let mut pop = headless::Popover::new(self.key.clone()).open(open).modal(false).trigger(trigger).floating(
             FloatingPlacement::new(centered(placed_side, self.align))
-                .gap(self.ui.popups.whole_gap(&self.key, placed_side, 8.0))
+                .gap(self.ui.popups.whole_gap(&self.key, placed_side, self.gap))
                 .margin(if self.fit { 4.5 } else { 5.0 })
                 .fit(self.fit),
         );
         let dismiss = on_close.or_else(|| close.clone());
         if open {
             let line = BASE.lh(24.0);
-            let name = self.title.clone();
+            let name = self.label.or_else(|| self.title.clone());
             let desc = self.description.clone();
             let (px, py) = self.pad.map_or((16.0, 12.0), |p| (p, p));
             let mut panel = col().px(px).py(py).max_w_full();
@@ -993,8 +1022,8 @@ impl<'a> Popover<'a> {
                 self.align,
                 None,
                 8.0,
-                8.0,
-                true,
+                self.gap,
+                self.arrow,
                 k,
             );
             let curve = Curve::tween_proportional(POPUP, EASE);

@@ -8,14 +8,14 @@
 use std::rc::Rc;
 
 use rune::{Cursor, Curve, El, Icon, IconSource, LiveRegion, StateAccess, TextEdit, Tx, TxHandler, col, el, row};
-use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
+use rune_headless::{self as headless, Lens};
 
 use super::files::{FileViewKind, can_download, file_view};
 use super::labels::Labels;
 use super::root::moved_lens;
 use super::shared::{
-    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, FocusStop, clear_copied, closed_dialog, closes_popup,
-    copy_text, is_copied, popup_below, sheet_row_classes, tipped,
+    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, FocusStop, clear_copied, closed_dialog, copy_text,
+    is_copied, sheet_row_classes, tipped,
 };
 use super::state::{ActionResult, ArtifactsState, RepoDialog, Settle, answer};
 use super::types::{
@@ -26,12 +26,13 @@ use super::util::{
     NAME_MAX_LENGTH, base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote,
     join_path, now_millis, repo_path, resolve_location, valid_name,
 };
-use crate::base::{EASE, On, SHADOW_MD, Size, fade, focus_ring, glyph, ringed, say, say_pretty, still};
+use crate::base::{EASE, On, Size, fade, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::{LayerDialog, LayerDialogAction, LayerDialogSize};
 use crate::loader::Loader;
 use crate::type_::{BASE, MONO, SM, XS, weight};
 use crate::{
-    Banner, BannerVariant, Button, ButtonVariant, Dropdown, DropdownItem, Field, Input, Theme, Tooltip, Ui, icons,
+    Banner, BannerVariant, Button, ButtonVariant, Dropdown, DropdownItem, Field, Input, Popover, Theme, Tooltip, Ui,
+    icons,
 };
 
 /// Reaches [`ArtifactsState`] inside your app state.
@@ -931,20 +932,13 @@ impl<'a> ArtifactsCloneButton<'a> {
             Button::new(text.clone()).variant(self.variant).size(self.size).icon(&icons::TERMINAL)
         };
         button = button.disabled(disabled).key(format!("{}-clone-trigger", self.key));
-        if !disabled {
+        if compact && !disabled {
             let lens = Rc::clone(&lens);
-            button = button.on_press(TxHandler::from_erased(move |mut s, tx| {
+            button = button.on_press(TxHandler::from_erased(move |mut s, _| {
                 let state = lens(s.reborrow());
                 state.create_form.error = None;
                 state.create_form.pending = false;
-                if compact {
-                    open_clone_sheet(state, CLONE_BUTTON_OWNER);
-                } else if state.clone_open && !state.clone_emptied {
-                    close_clone_popover(state, &lens, tx);
-                } else {
-                    state.clone_open = true;
-                    state.clone_emptied = false;
-                }
+                open_clone_sheet(state, CLONE_BUTTON_OWNER);
             }));
         }
         let trigger = button.build(k);
@@ -968,36 +962,44 @@ impl<'a> ArtifactsCloneButton<'a> {
             return trigger;
         }
 
-        let popover_open = self.state.clone_open;
-        let close = {
+        let toggle: On<bool> = {
             let lens = Rc::clone(&lens);
-            TxHandler::from_erased(move |mut s, tx| {
-                let state = lens(s.reborrow());
-                close_clone_popover(state, &lens, tx);
-                state.create_form.error = None;
-                state.create_form.pending = false;
+            Rc::new(move |open| {
+                let lens = Rc::clone(&lens);
+                TxHandler::from_erased(move |mut s, tx| {
+                    let state = lens(s.reborrow());
+                    state.create_form.error = None;
+                    state.create_form.pending = false;
+                    if open {
+                        state.clone_open = true;
+                        state.clone_emptied = false;
+                    } else {
+                        close_clone_popover(state, &lens, tx);
+                    }
+                })
             })
         };
-        let mut pop = headless::Popover::new(format!("{}-clone-popover", self.key))
-            .open(popover_open)
-            .label(self.labels.clone_title(&repo_name))
-            .trigger(trigger)
-            .floating(FloatingPlacement::new(Placement::BottomEnd).gap(6.0).fit(false))
-            .on_close_handler(closes_popup(close));
-        if popover_open {
+        let mut pop = Popover::new(self.ui, format!("{}-clone-popover", self.key), self.state.clone_open)
+            .align(rune::Align::End)
+            .gap(6.0)
+            .arrow(false)
+            .pad(16.0)
+            .label(self.labels.clone_title(&repo_name));
+        if !disabled {
+            pop = pop.on_open_handler(toggle);
+        }
+        if self.state.clone_open {
             let panel_width = 352.0_f32.min((self.viewport.0 - 32.0).max(0.0));
             let title = self.labels.clone_title(&repo_name);
             let description = self.labels.clone_description(clone_scope(self.options.allow_write_tokens));
-            let mut panel =
-                col().key("clone-popover").w(panel_width).gap(12.0).padding(16.0).radius(8.0).fill(k.base).child(
-                    col()
-                        .key("clone-head")
-                        .gap(2.0)
-                        .child(say(title.clone(), weight(SM.lh(20.0), 600.0), k.text_default).key("clone-title"))
-                        .child(say_pretty(description, XS, k.text_subtle).wrap().key("clone-desc")),
-                );
-            let emptied = self.state.clone_emptied;
-            if !emptied {
+            let mut panel = col().key("clone-popover").gap(12.0).child(
+                col()
+                    .key("clone-head")
+                    .gap(2.0)
+                    .child(say(title.clone(), weight(SM.lh(20.0), 600.0), k.text_default).key("clone-title"))
+                    .child(say_pretty(description, XS, k.text_subtle).wrap().key("clone-desc")),
+            );
+            if !self.state.clone_emptied {
                 panel = panel.children(clone_body(
                     self.ui,
                     self.state,
@@ -1011,13 +1013,9 @@ impl<'a> ArtifactsCloneButton<'a> {
                     k,
                 ));
             }
-            let panel = SHADOW_MD
-                .iter()
-                .fold(panel.shadow_outside(), |e, shadow| e.box_shadow(*shadow))
-                .box_shadow(rune::Shadow { spread: 1.0, color: k.line, inset: k.dark, ..rune::Shadow::default() });
-            pop = pop.content(popup_below(panel, true, 6.0, if emptied { 86.0 } else { 204.0 }, 0.9));
+            pop = pop.width(panel_width).content(panel);
         }
-        pop.build(layer)
+        pop.build(trigger, k, layer)
     }
 }
 
@@ -1025,8 +1023,9 @@ impl<'a> ArtifactsCloneButton<'a> {
 ///
 /// Rune fades the last frame that it drew, so the popover stays for one frame without its body.
 fn close_clone_popover(state: &mut ArtifactsState, lens: &StateLens, tx: &mut Tx) {
-    if tx.by_keys() {
+    if tx.commit.snaps() {
         state.clone_open = false;
+        state.clone_emptied = false;
         return;
     }
     if !state.clone_open || state.clone_emptied {

@@ -40,7 +40,7 @@ use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::nav::tab_scroll_target;
 use crate::type_::{BASE, MD, SM, XS, weight};
-use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Theme, Ui, icons};
+use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Popover, Theme, Ui, icons};
 
 /// Where the tabs fade out when more of them lie beyond the edge.
 const TAB_FADE: f32 = 48.0;
@@ -1008,30 +1008,22 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
 
     fn parent_folders(&self, folders: &[(String, String)], k: &Theme, layer: &mut Vec<El>) -> El {
         let open = self.state.parents_open;
-        let acc = Rc::clone(&self.access);
-        let toggle = open;
         let trigger = Button::icon_only(&icons::DOTS_THREE_BOLD, self.labels.parent_folders.clone())
             .ghost()
             .size(Size::Sm)
             .icon_size(14.0)
             .key(format!("{}-trigger", self.key))
-            .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                acc(s).parents_open = !toggle;
-            }))
             .build(k);
-        let trigger = tipped(self.ui, &self.key, self.labels.parent_folders.clone(), trigger, k, layer);
-        let close_acc = Rc::clone(&self.access);
-        let close = TxHandler::new(move |s: &mut S, _: &mut Tx| {
-            close_acc(s).parents_open = false;
-        });
-        let mut pop = headless::Popover::new(format!("{}-popover", self.key))
-            .open(open)
+        let access = Rc::clone(&self.access);
+        let mut pop = Popover::new(self.ui, format!("{}-popover", self.key), open)
+            .align(rune::Align::Start)
+            .gap(6.0)
+            .arrow(false)
+            .pad(0.0)
+            .width(208.0)
             .label(self.labels.parent_folders.clone())
-            .trigger(trigger)
-            .floating(FloatingPlacement::new(Placement::BottomStart).gap(6.0))
-            .on_close_handler(closes_popup(close.clone()));
+            .on_open_change(move |s: &mut S, open| access(s).parents_open = open);
         if open {
-            let parents_height = (26.0 * folders.len() as f32 + 8.0).min(352.0);
             let mut list = col().w_full().padding(4.0);
             for (name, path) in folders {
                 let visual = still(row())
@@ -1057,16 +1049,13 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                         });
                     }))
                     .build();
-                let _ = &close;
                 list = list.child(item);
             }
-            let view = col().w(208.0).max_h(352.0).shrink().radius(8.0).scroll(ScrollSpec::default()).child(list);
-            let surface = ringed(col().w(208.0).shrink().radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
-                .focus_group()
-                .child(view);
-            pop = pop.content(popup_below(surface, false, 6.0, parents_height, 0.9));
+            pop =
+                pop.content(col().w_full().max_h(352.0).shrink().radius(8.0).scroll(ScrollSpec::default()).child(list));
         }
-        pop.build(layer)
+        let trigger = pop.build(trigger, k, layer);
+        tipped(self.ui, &self.key, self.labels.parent_folders.clone(), trigger, k, layer)
     }
 }
 
