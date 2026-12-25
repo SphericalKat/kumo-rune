@@ -280,19 +280,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 CreateMode::Empty => self.create_repo.clone(),
                 CreateMode::Import => self.import_repo.clone(),
             };
-            create_dialog(
-                self.ui,
-                k,
-                layer,
-                &prefix,
-                labels,
-                state,
-                &access,
-                mode,
-                namespace,
-                keep_namespace,
-                submit,
-            );
+            create_dialog(self.ui, k, layer, &prefix, labels, state, &access, mode, namespace, keep_namespace, submit);
         }
 
         if partial && !visible.is_empty() && repos.error.is_none() {
@@ -661,11 +649,6 @@ fn create_dialog<S: 'static>(
         .dismiss_disabled(pending)
         .on_close(close)
         .trigger_key(format!("{prefix}-new"))
-        .action(
-            LayerDialogAction::new(title)
-                .loading(pending)
-                .disabled(!can_submit)
-                .on_press(submit_handler),
-        );
+        .action(LayerDialogAction::new(title).loading(pending).disabled(!can_submit).on_press(submit_handler));
     dialog.build(k, layer);
 }
