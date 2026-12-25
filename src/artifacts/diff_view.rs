@@ -711,12 +711,10 @@ fn split_body(
                         split_half(&side_rows[i], side, &mut ctx, &side_expand, &theme)
                     },
                 )
-                .virtual_row_heights_erased(move |_, i| {
-                    match heights[i] {
-                        DiffRow::Gap { hidden: 0, .. } => 0.0,
-                        DiffRow::Gap { .. } => GAP_HEIGHT,
-                        _ => LINE_HEIGHT,
-                    }
+                .virtual_row_heights_erased(move |_, i| match heights[i] {
+                    DiffRow::Gap { hidden: 0, .. } => 0.0,
+                    DiffRow::Gap { .. } => GAP_HEIGHT,
+                    _ => LINE_HEIGHT,
                 })
         } else {
             let mut inner = col().w_fit().min_w_frac(1.0);
