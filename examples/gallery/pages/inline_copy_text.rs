@@ -1,4 +1,4 @@
-use kumo_rune::{InlineCopyText, Size, Text, Theme};
+use kumo_rune::{InlineCopyText, Size, Text, Theme, type_};
 use rune::{El, row};
 
 use super::Demos;
@@ -33,7 +33,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         );
     let rich = InlineCopyText::new(ui, "rich", "f86b3f10…")
         .copies("f86b3f10-32e9-4db7-ae95-84a1b2c3d4e5")
-        .content(row().child(Text::new("Database ID: ").build(k)).child(Text::new("f86b3f10…").bold().build(k)))
+        .content(row().child(Text::new("Database ID: ").build(k)).child(Text::new("f86b3f10…").font(rune::TextStyle { weight: 700.0, ..type_::BASE }).build(k)))
         .labels("Copy database ID", "Database ID copied")
         .build(k);
     vec![("Basic", basic), ("Resource Row", resource), ("Rich Content", rich)]
