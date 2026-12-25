@@ -400,12 +400,20 @@ impl Button {
             }
         };
         let outline = self.variant == ButtonVariant::Outline;
-        // An outline button has an outer box, so that its text keeps its fade when it turns off. Without a press or an
-        // address it can be a trigger. Then it has no box, because its press arrives on the element it returns.
-        let boxed = off && (emphasis || self.variant == ButtonVariant::Ghost)
-            || outline && (off || is_link || self.press.is_some());
+        // An outline button has an outer box, so that its text keeps its hover when it turns off. Without a press or an
+        // address it can be a trigger. Then it has no box, because its press arrives on the element it returns. Turning
+        // off must not change that: a different tree would cut the fade of the text.
+        let boxed =
+            off && (emphasis || self.variant == ButtonVariant::Ghost) || outline && (is_link || self.press.is_some());
+        // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
+        let colors = Curve::tween_proportional(FAST, EASE);
         if let Some(edge) = hover_ring_edge {
-            e = if boxed { e } else { e.hover_group_pointer() }.child(edge);
+            e = match boxed {
+                true => e,
+                false if outline && self.accent.is_none() => e.hover_group_pointer().hover_motion(colors, colors),
+                false => e.hover_group_pointer(),
+            }
+            .child(edge);
         }
 
         let icon_size = if self.refresh {
@@ -418,8 +426,6 @@ impl Button {
         } else {
             self.icon_size.unwrap_or(font.size)
         };
-        // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
-        let colors = Curve::tween_proportional(FAST, EASE);
         // The keys keep the icon and the label when a disabled button loses its hover ring.
         let lit = if off || self.accent.is_some() { ink } else { k.text_strong };
         let mut content = Vec::new();
