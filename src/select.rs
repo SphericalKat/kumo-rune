@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, Anim, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods,
-    PointerHandler, ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, ScrollSpec,
+    Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
@@ -108,6 +108,10 @@ impl Wiring {
         }
     }
 
+    fn is_open(&self, s: StateAccess<'_>) -> bool {
+        (self.state)(s).is_open()
+    }
+
     fn set_mem(&self, mut s: StateAccess<'_>, f: impl FnOnce(&mut SelectMem)) {
         if let Some(ui) = &self.ui {
             let mem = (ui)(s.reborrow()).selects.entry(self.key.clone()).or_default();
@@ -131,7 +135,9 @@ impl Wiring {
             mem.by_key = by_key;
             mem.typing.clear();
             mem.force_ring = false;
-            mem.over_trigger = !by_key;
+            if !by_key {
+                mem.over_trigger = true;
+            }
         });
     }
 
@@ -762,6 +768,14 @@ impl<'a> Select<'a> {
         if hovered {
             trigger = trigger.fill(k.tint);
         }
+        let over = wiring.clone();
+        trigger = trigger.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+            over.set_mem(s.reborrow(), |mem| {
+                if !mem.active {
+                    mem.over_trigger = on;
+                }
+            });
+        }));
         if off {
             trigger = trigger.focusable(false).disabled(true);
         } else {
@@ -923,12 +937,19 @@ impl<'a> Select<'a> {
                 }));
                 let hover = wiring.clone();
                 let row_key = wiring.option_key(i);
+                let list_panel = panel_key.clone();
                 line = line.on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
+                    let mut ring = false;
                     if inside {
                         hover.highlight_option(s.reborrow(), i);
-                        let mut ring = false;
                         hover.set_mem(s, |mem| ring = mem.by_key);
                         tx.focus(row_key.clone(), ring);
+                    } else if hover.is_open(s.reborrow()) && hover.highlight(s.reborrow()) == Some(i) {
+                        hover.set_mem(s, |mem| {
+                            mem.highlight = None;
+                            ring = mem.by_key;
+                        });
+                        tx.focus(list_panel.clone(), ring);
                     }
                 }));
             }
@@ -1012,26 +1033,6 @@ impl<'a> Select<'a> {
         let dismiss =
             Dismiss::modal_handler(scrim_key(&key), TxHandler::from_erased(move |mut s, _| close.close(s.reborrow())));
         let mut surface = dismiss.mount_anchored(surface, &anchor_key, layer);
-        if let Some(scrim) = layer.pop() {
-            let track = wiring.clone();
-            let leave = wiring.clone();
-            layer.push(
-                scrim
-                    .on_pointer_move_local_handler(PointerHandler::from_erased(move |s, p, _| {
-                        track.set_mem(s, |mem| {
-                            mem.over_trigger = mem.anchor.is_some_and(|[x, y, w, h]| {
-                                (x..x + w).contains(&p.window_x) && (y..y + h).contains(&p.window_y)
-                            });
-                        });
-                    }))
-                    .on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| {
-                        if !on {
-                            leave.set_mem(s, |mem| mem.over_trigger = false);
-                        }
-                    })),
-            );
-        }
-
         if self.align_item_with_trigger
             && let Some(rect) = anchor_rect
         {
@@ -1046,6 +1047,7 @@ impl<'a> Select<'a> {
             surface = surface
                 .max_h(room.max(0.0))
                 .anchored_rect([x, y, 0.0, 0.0], Side::Bottom, Align::Start, 0.0)
+                .anchored_margin(0.0)
                 .anchored_flip(false)
                 .anchored_flip_align(false)
                 .anchored_margin(5.0);
@@ -1055,6 +1057,23 @@ impl<'a> Select<'a> {
             surface = floating.apply(surface, &anchor_key);
         }
         layer.push(surface);
+        // The open list is modal and takes the pointer from the page. Kumo's backdrop has a hole over the trigger.
+        if let Some([x, y, w, h]) = anchor_rect.filter(|_| !self.align_item_with_trigger) {
+            let (over, close) = (wiring.clone(), wiring.clone());
+            layer.push(
+                el().key(format!("{key}-over"))
+                    .size(w, h)
+                    .anchored_rect([x, y, w, 0.0], Side::Bottom, Align::Start, 0.0)
+                    .anchored_scope(content_key(&key))
+                    .cursor(Cursor::Pointer)
+                    .a11y_hidden()
+                    .on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| {
+                        over.set_mem(s, |mem| mem.over_trigger = on);
+                    }))
+                    .press_on_down()
+                    .on_press(TxHandler::from_erased(move |s, _| close.close(s))),
+            );
+        }
         body
     }
 }
