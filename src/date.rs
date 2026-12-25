@@ -816,8 +816,9 @@ impl DatePicker {
                     .child(self.weekdays(self.week_numbers, k)),
             );
             let body_h = rows as f32 * 40.0;
-            let mut clip =
-                el().key(format!("{}-gridclip-{}", ctx.key, i)).absolute(0.0, 64.0).w(pane_w).h(body_h).clip_x();
+            let mut area =
+                el().key(format!("{}-gridarea-{}", ctx.key, i)).absolute(0.0, 64.0).w(pane_w).h(body_h).clip_y();
+            let mut clip = el().key(format!("{}-gridclip-{}", ctx.key, i)).w(pane_w).h(body_h).clip_x();
             let mut table = el()
                 .key(format!("{}-tab-{}-{}", ctx.key, st.stamp, i))
                 .absolute(0.0, 0.0)
@@ -836,13 +837,13 @@ impl DatePicker {
             if let Some(slide) = &slide
                 && let Some(old) = slide.months.get(i).copied()
             {
-                let old_rows = rows_for(old, self.fixed_weeks).min(rows);
-                let clip_h = old_rows as f32 * 40.0;
+                let old_rows = rows_for(old, self.fixed_weeks);
+                let old_h = old_rows as f32 * 40.0;
                 clip = clip.child(
                     el().key(format!("{}-tab-{}-{}", ctx.key, slide.stamp, i))
                         .absolute(0.0, 0.0)
                         .w(pane_w)
-                        .h(clip_h)
+                        .h(old_h)
                         .offset(exit_dx, 0.0)
                         .offset_motion(curve)
                         .transition(Transition::none())
@@ -853,7 +854,8 @@ impl DatePicker {
                         .child(self.grid(&ctx, &st, old, old_rows, show_outside, k)),
                 );
             }
-            pane = pane.child(clip);
+            area = area.child(clip);
+            pane = pane.child(area);
             months = months.child(pane);
         }
 
