@@ -92,7 +92,7 @@ impl<'a> Toolbar<'a> {
                 _ => None,
             });
             let mut e = match tool {
-                Tool::Button(b) => b.in_toolbar(self.size).corners(corners).build(k),
+                Tool::Button(b) => b.in_toolbar(self.size, if i > 0 { 1.0 } else { 0.0 }).corners(corners).build(k),
                 Tool::Input(input) => {
                     let input = input.size(self.size);
                     let width = input.width_of();

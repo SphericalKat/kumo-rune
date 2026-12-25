@@ -55,6 +55,7 @@ pub struct Button {
     fixed: Option<(f32, f32, f32)>,
     ringless: bool,
     focus: Option<(f32, Color)>,
+    ring_left: f32,
     ink: Option<Color>,
     tone: Option<Color>,
     accent: Option<(Color, Color)>,
@@ -84,6 +85,7 @@ impl Button {
             fixed: None,
             ringless: false,
             focus: None,
+            ring_left: 0.0,
             ink: None,
             tone: None,
             accent: None,
@@ -269,7 +271,9 @@ impl Button {
     }
 
     /// The button as a quiet toolbar control: ghost, the toolbar's size, square when icon-only.
-    pub(crate) fn in_toolbar(mut self, size: Size) -> Self {
+    /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus ring outside it.
+    pub(crate) fn in_toolbar(mut self, size: Size, border: f32) -> Self {
+        self.ring_left = -border;
         self.variant = ButtonVariant::Ghost;
         self.variant_set = true;
         self.size = size;
@@ -479,7 +483,7 @@ impl Button {
                 let ring = ring_overlay(corners, 1.0, color).focus_ring_always();
                 e = e.child(if hover_wins { ring.group_opacity(1.0, 0.0) } else { ring });
             }
-            e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard)));
+            e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard).ml(self.ring_left)));
         }
 
         let name = if self.label.is_empty() && has_title {
@@ -543,7 +547,7 @@ fn ring_overlay(corners: [f32; 4], width: f32, color: Color) -> El {
 
 /// The colour that, painted over `line`, looks as `color` does without the line. CSS replaces a ring by another one,
 /// and Rune can only paint the second over the first. If the line hides `page`, the result is right on `page` alone.
-fn instead_of(line: Color, color: Color, page: Color) -> Color {
+pub(crate) fn instead_of(line: Color, color: Color, page: Color) -> Color {
     let a = if line.a < 1.0 { 1.0 - (1.0 - color.a) / (1.0 - line.a) } else { 1.0 };
     let (top, share) = (color.premul_srgb(1.0), if line.a < 1.0 { a - 1.0 } else { 1.0 - color.a });
     let below = if line.a < 1.0 { line } else { page }.premul_srgb(1.0);
