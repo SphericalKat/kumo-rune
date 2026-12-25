@@ -723,9 +723,8 @@ impl Ui {
         done: impl FnOnce(StateAccess<'_>, &mut Tx, bool) + 'static,
     ) {
         tx.copy_then_erased(text, move |s, result, tx| match result {
-            Ok(()) => done(s, tx, true),
             Err(CopyError::Superseded) => {}
-            Err(CopyError::Failed(_)) => done(s, tx, false),
+            result => done(s, tx, result.is_ok()),
         });
     }
 
