@@ -54,6 +54,35 @@ const SIDEBAR_DIVIDER: Icon = Icon::svg(
 const SWITCHER_LIMIT: usize = 50;
 const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
+/// The branch label: flat for 125 ms, then `EASE_OUT` over the last 75 ms of a 200 ms tween.
+const LABEL_IN: [[f32; 2]; 26] = [
+    [0.000000, 0.000000],
+    [0.625000, 0.000000],
+    [0.640625, 0.149963],
+    [0.656250, 0.263871],
+    [0.671875, 0.359242],
+    [0.687500, 0.441554],
+    [0.703125, 0.513719],
+    [0.718750, 0.577573],
+    [0.734375, 0.634386],
+    [0.750000, 0.685094],
+    [0.765625, 0.730414],
+    [0.781250, 0.770918],
+    [0.796875, 0.807067],
+    [0.812500, 0.839245],
+    [0.828125, 0.867776],
+    [0.843750, 0.892936],
+    [0.859375, 0.914964],
+    [0.875000, 0.934068],
+    [0.890625, 0.950431],
+    [0.906250, 0.964216],
+    [0.921875, 0.975569],
+    [0.937500, 0.984619],
+    [0.953125, 0.991485],
+    [0.968750, 0.996274],
+    [0.984375, 0.999082],
+    [1.000000, 1.000000],
+];
 const DEFAULT_VIEWPORT_HEIGHT: f32 = 768.0;
 
 pub(super) fn lens_of<S: 'static>(access: &Access<S>) -> StateLens {
@@ -1577,7 +1606,7 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
         let icon_box =
             row().w(40.0).shrink_by(0.0).justify_center().child(glyph(&icons::GIT_BRANCH, 14.0, k.text_default));
         let label_curve: Anim = if expanded {
-            Curve::tween_proportional(0.075, EASE_OUT).delay(0.125)
+            Curve::tween(0.2, Easing::Piecewise(&LABEL_IN)).blend(Blend::Merge).velocity(Velocity::Zero)
         } else {
             Curve::tween_proportional(0.075, EASE_OUT)
         };

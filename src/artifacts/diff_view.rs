@@ -19,8 +19,7 @@ use super::diff::{
 use super::file_tree::{FileTree, FileTreeState};
 use super::labels::Labels;
 use super::previews::{ArtifactsPreview, file_icon};
-use super::shared::ArtifactsFileLabel;
-use super::shared::{closes_popup, popup_below, tipped};
+use super::shared::{ArtifactsFileLabel, closes_popup, focus_anchor, popup_below, tipped};
 use super::types::{
     ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffRenderer, DiffStats, FileIconRenderer, RenderDiffInput,
 };
@@ -206,7 +205,7 @@ pub fn build_rows(
             push_context(rows, old, new);
         }
         let hidden = size - top - bottom;
-        if hidden > 0 {
+        if hidden > 0 || (size > 0 && expansions.contains_key(&gap)) {
             rows.push(DiffRow::Gap { gap, hidden, up, down, header });
         }
         for i in (to - bottom + 1)..=to {
@@ -494,6 +493,8 @@ struct RowCtx {
     highlight: HighlightCtx,
     /// The tooltips of the list, and the name of this file in them.
     tips: Option<(Tips, String)>,
+    /// Prefix of the focus anchor key of each gap in this file.
+    gap_key_prefix: String,
 }
 
 /// Renders one file's diff lines: split or unified rows, gap controls and word highlights.
@@ -625,11 +626,13 @@ impl<'a> ArtifactsDiffLines<'a> {
         } else {
             (None, None)
         };
+        let gap_key_prefix = format!("diff-gap-{}-", input.path);
         let ctx = Rc::new(RefCell::new(RowCtx {
             digits,
             labels: labels.clone(),
             highlight: HighlightCtx { lang, highlighter: self.highlighter.clone(), old: sides.0, new: sides.1 },
             tips: self.tips.map(|tips| (tips, input.path.clone())),
+            gap_key_prefix,
         }));
         let rows = Rc::new(rows);
         let virtual_rows = rows.len() > VIRTUALIZE_ROWS;
@@ -707,8 +710,10 @@ fn split_body(
                         split_half(&side_rows[i], side, &mut ctx, &side_expand, &theme)
                     },
                 )
-                .virtual_row_heights_erased(move |_, i| {
-                    if matches!(heights[i], DiffRow::Gap { .. }) { GAP_HEIGHT } else { LINE_HEIGHT }
+                .virtual_row_heights_erased(move |_, i| match heights[i] {
+                    DiffRow::Gap { hidden: 0, .. } => 0.0,
+                    DiffRow::Gap { .. } => GAP_HEIGHT,
+                    _ => LINE_HEIGHT,
                 })
         } else {
             let mut inner = col().w_fit().min_w_frac(1.0);
@@ -811,6 +816,13 @@ fn gap_row(
     k: &Theme,
 ) -> El {
     let DiffRow::Gap { gap, hidden, up, down, header } = diff_row else { return el() };
+    let anchor_key = format!("{}{}", ctx.gap_key_prefix, gap);
+    if *hidden == 0 {
+        if !controls {
+            return el().a11y_hidden();
+        }
+        return el().h(0.0).child(focus_anchor(anchor_key));
+    }
     let expandable = controls && (*up || *down);
     let bar = row()
         .w_full()
@@ -823,11 +835,23 @@ fn gap_row(
         return bar.a11y_hidden();
     }
     let mut buttons = row().h_full().shrink().items_center().gap(2.0).px(4.0).w(width);
+    let anchor = if controls { Some(focus_anchor(anchor_key.clone())) } else { None };
+    if let Some(anchor) = anchor {
+        buttons = buttons.child(anchor);
+    }
+    let hidden_now = *hidden;
     let button = |icon: &'static rune::Icon, label: &str, direction: ExpandDirection, ctx_gap: usize| {
         let handler = on_expand.as_ref().map(|f| f((ctx_gap, direction)));
         let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs);
         if let Some(handler) = handler {
-            b = b.on_press(handler);
+            let focus = anchor_key.clone();
+            let disappears = direction == ExpandDirection::All || hidden_now <= EXPAND_STEP + COLLAPSE_THRESHOLD;
+            b = b.on_press(TxHandler::from_erased(move |mut s, tx| {
+                if disappears {
+                    tx.focus(focus.clone(), false);
+                }
+                handler.call(s.reborrow(), tx);
+            }));
         }
         let button = b.build(k);
         match &ctx.tips {
