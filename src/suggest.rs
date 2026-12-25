@@ -173,6 +173,7 @@ type ManyChange = Rc<dyn Fn(StateAccess<'_>, &[String])>;
 type TextChange = Rc<dyn Fn(StateAccess<'_>, &str)>;
 type MatchFn = Rc<dyn Fn(&str, &str) -> bool>;
 type HighlightCb = Rc<dyn Fn(StateAccess<'_>, Option<&str>)>;
+type ChipContent = Rc<dyn Fn(&str, &str) -> El>;
 
 /// When typing highlights the first matching option by itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1272,7 +1273,7 @@ pub struct Combobox<'a> {
     value_content: Option<El>,
     placeholder_content: Option<El>,
     trigger_content: Option<El>,
-    chip_content: Option<Rc<dyn Fn(&str, &str) -> El>>,
+    chip_content: Option<ChipContent>,
     max_height: Option<f32>,
     choose: Option<Change>,
     choose_many: Option<ManyChange>,
