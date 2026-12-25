@@ -11,6 +11,15 @@ pub const MOVES: &[Move] = &[
     // tabs.tsx:313, `transition-all duration-200`
     timed("*-mark", What::X, 200.0, DEFAULT),
     timed("*-mark", What::Width, 200.0, DEFAULT),
+    // tabs.tsx:313, `transition-all duration-200` covers the indicator's colours
+    timed("*-mark", What::Fill, 200.0, DEFAULT),
+    timed("*-mark", What::Border, 200.0, DEFAULT),
+    // sidebar.tsx:1560, :1795, :2191 colour transitions
+    timed("side-trigger", What::TextColor, 250.0, SIDEBAR),
+    timed("side-trigger", What::Border, 250.0, SIDEBAR),
+    timed("side-menu-label-*", What::TextColor, 150.0, DEFAULT),
+    timed("side-menu-chevron-*", What::TextColor, 150.0, DEFAULT),
+    timed("side-nav", What::Border, 250.0, SIDEBAR),
     // sidebar.tsx:972, :1133, `transition-[width] duration-(--sidebar-animation-duration)`, 250 ms
     timed("side-nav", What::X, 250.0, SIDEBAR),
     timed("side-nav", What::Width, 250.0, SIDEBAR),

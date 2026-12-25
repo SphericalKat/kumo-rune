@@ -16,6 +16,17 @@ pub const MOVES: &[Move] = &[
     popup("kit-root/menu-sub-*", What::Scale, Keys::Either, scale_95),
     // dropdown.tsx:518, the highlight of a checkbox item, `transition-colors`
     timed("menu-content-item-*/#0", What::Opacity, 100.0, DEFAULT),
+    timed("menu-content-item-*", What::Fill, 100.0, DEFAULT),
+    timed("menu-content-item-*", What::Border, 100.0, DEFAULT),
+    timed("menu-content-item-*", What::TextColor, 100.0, DEFAULT),
+    // command-palette.tsx:373, :514, the items, `transition-colors`
+    timed("cmd-option-*", What::Fill, 100.0, DEFAULT),
+    timed("cmd-option-*", What::Border, 100.0, DEFAULT),
+    timed("cmd-option-*", What::TextColor, 100.0, DEFAULT),
+    timed("cmd-option-*/#0", What::TextColor, 100.0, DEFAULT),
+    // dialog.tsx:255 and command-palette.tsx:178, `transition-all duration-150` of the backdrop
+    timed("dialog-scrim", What::Fill, 150.0, DEFAULT),
+    timed("cmd-scrim", What::Fill, 150.0, DEFAULT),
     // dialog.tsx:149, `duration-150`, `scale-90`, and dialog.tsx:255 for the backdrop
     popup("dialog-dialog", What::Opacity, Keys::Same, shown),
     popup("dialog-dialog", What::Scale, Keys::Same, scale_90),

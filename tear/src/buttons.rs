@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use kumo_rune::{Button, Checkbox, RadioGroup, Switch, Theme, icons};
+use kumo_rune::{Button, Checkbox, Link, RadioGroup, Switch, Theme, icons};
 use rune::{Cx, El, col, row};
 use tear_host::Failure;
 
@@ -33,13 +33,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .option("Blue")
         .on_change(|s: &mut State, i| s.pick = Some(i))
         .build(k);
+    let link = Link::new("Kumo", "#").key("link").build(k);
     let page = col()
         .w_full()
         .h_full()
         .padding(40.0)
         .gap(16.0)
         .items_start()
-        .child(row().gap(12.0).child(theme).child(outline).child(primary).child(ghost))
+        .child(row().gap(12.0).child(theme).child(outline).child(primary).child(ghost).child(link))
         .child(wifi)
         .child(accept)
         .child(radio);
