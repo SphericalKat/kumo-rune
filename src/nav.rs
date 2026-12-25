@@ -7,7 +7,8 @@ use rune::{
 use rune_headless::{self as headless, Lens};
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, landed, oklab_stops, on, ringed, say, smooth_scroll, still,
+    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, landed, oklab_stops, on, ringed, say, selection_color,
+    smooth_scroll, still,
 };
 use crate::display::browser_outline;
 use crate::input::bare;
@@ -941,6 +942,7 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
                     .pt(7.5)
                     .px(13.0)
                     .select_all_on_focus(true)
+                    .selection_color(selection_color(k))
                     .border(1.0, if ctx.state.edit.focused { Color::TRANSPARENT } else { k.line })
                     .ml(-1.0)
                     .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit))
