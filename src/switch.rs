@@ -1,11 +1,11 @@
 use rune::{Color, Cursor, Curve, El, Shadow, Spring, TextStyle, col, el, row, row_reverse};
 use rune_headless as headless;
 
+use crate::Theme;
 use crate::base::{EASE_OUT, On, POPUP, Size, on, say, still};
 use crate::field::Label;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
-use crate::Theme;
 
 /// An on/off switch.
 pub struct Switch<'a> {
@@ -112,13 +112,8 @@ impl<'a> Switch<'a> {
             control = control.layer_opacity(0.5);
         }
         let content = if self.text {
-            let label = self.label.build_weight(k, 500.0);
-            let row = if self.control_first {
-                row().items_center().gap(8.0).child(control).child(label)
-            } else {
-                row_reverse().items_center().justify_end().gap(8.0).child(control).child(label)
-            };
-            still(row).focus_ring(0.0, 0.0, Color::TRANSPARENT)
+            let label = self.label.build(k);
+            still(label_row(control, label, self.control_first)).focus_ring(0.0, 0.0, Color::TRANSPARENT)
         } else {
             control
         };
@@ -129,78 +124,9 @@ impl<'a> Switch<'a> {
         {
             switch = switch.on_toggle_handler(f(!self.on));
         }
-        let mut e = switch.build().busy(self.busy);
-        if self.read_only {
-            e = e.read_only(true);
-        }
-        e
+        let e = switch.build().busy(self.busy);
+        if self.read_only { e.read_only(true) } else { e }
     }
-}
-
-fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, item: bool, k: &Theme) -> El {
-    let h = match size {
-        Size::Xs | Size::Sm => 16.0,
-        Size::Base => 18.0,
-        Size::Lg => 20.0,
-    };
-    let (track, ring, thumb) = match (neutral, on) {
-        (false, true) => (k.switch_on, k.switch_on_ring, k.switch_on_thumb),
-        (false, false) => (k.switch_off, k.switch_off_ring, k.base),
-        (true, true) => (k.switch_neutral_on, k.switch_neutral_on_ring, k.switch_neutral_on_thumb),
-        (true, false) => (k.switch_neutral_off, k.hairline, k.base),
-    };
-    let slide = Curve::tween(POPUP, EASE_OUT);
-    let tone = Spring::new(POPUP, 0.0);
-    let knob = el()
-        .key("thumb")
-        .size(h, h)
-        .absolute(if on { h } else { 0.0 }, 0.0)
-        .radius(5.0)
-        .continuous_corners()
-        .fill(thumb)
-        .frame_motion(slide)
-        .motion(tone)
-        .box_shadow(Shadow { blur: 1.0, spread: 0.5, color: k.shadow_edge, ..Shadow::default() })
-        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: k.shadow_drop, ..Shadow::default() });
-    let ring_el = el()
-        .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-        .radius(6.0)
-        .continuous_corners()
-        .border(1.0, ring)
-        .motion(Spring::NONE)
-        .inert();
-    let mut track_el = el()
-        .size(h * 2.0, h)
-        .radius(5.0)
-        .continuous_corners()
-        .fill(track)
-        .animated_changes()
-        .motion(tone)
-        .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer })
-        .child(ring_el)
-        .child(knob);
-    if item {
-        track_el = track_el.child(
-            el()
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(5.0)
-                .continuous_corners()
-                .focus_ring(1.0, 0.0, k.focus_soft())
-                .focus_ring_always()
-                .motion(Spring::NONE)
-                .inert(),
-        );
-    }
-    track_el = track_el.child(
-        el()
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .radius(5.0)
-            .continuous_corners()
-            .focus_ring(2.0, 0.0, k.brand)
-            .motion(Spring::NONE)
-            .inert(),
-    );
-    track_el
 }
 
 struct SwitchItem {
@@ -331,22 +257,15 @@ impl SwitchGroup {
             .into_iter()
             .map(|item| {
                 let blocked = item.disabled || self.disabled;
-                let control = switch_control(
-                    item.checked,
-                    item.size.unwrap_or(Size::Base),
-                    item.neutral,
-                    blocked,
-                    true,
-                    k,
-                );
+                let control =
+                    switch_control(item.checked, item.size.unwrap_or(Size::Base), item.neutral, blocked, true, k);
                 let label = say(item.label.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden();
-                let row = if self.control_first {
-                    row().items_center().gap(8.0).child(control).child(label)
-                } else {
-                    row_reverse().items_center().justify_end().gap(8.0).child(control).child(label)
-                };
                 let cursor = if item.disabled { Cursor::NotAllowed } else { Cursor::Pointer };
-                let mut visual = still(row).cursor(cursor).focus_ring(0.0, 0.0, Color::TRANSPARENT);
+                let mut visual = still(label_row(control, label, self.control_first)).cursor(cursor).focus_ring(
+                    0.0,
+                    0.0,
+                    Color::TRANSPARENT,
+                );
                 if item.disabled {
                     visual = visual.layer_opacity(0.5);
                 }
@@ -375,4 +294,70 @@ impl SwitchGroup {
             .children(error)
             .children(description)
     }
+}
+
+fn label_row(control: El, label: El, control_first: bool) -> El {
+    if control_first {
+        row().items_center().gap(8.0).child(control).child(label)
+    } else {
+        row_reverse().items_center().justify_end().gap(8.0).child(control).child(label)
+    }
+}
+
+fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group: bool, k: &Theme) -> El {
+    let h = match size {
+        Size::Xs | Size::Sm => 16.0,
+        Size::Base => 18.0,
+        Size::Lg => 20.0,
+    };
+    let (track, ring, thumb) = match (neutral, on) {
+        (false, true) => (k.switch_on, k.switch_on_ring, k.switch_on_thumb),
+        (false, false) => (k.switch_off, k.switch_off_ring, k.base),
+        (true, true) => (k.switch_neutral_on, k.switch_neutral_on_ring, k.switch_neutral_on_thumb),
+        (true, false) => (k.switch_neutral_off, k.hairline, k.base),
+    };
+    let slide = Curve::tween(POPUP, EASE_OUT);
+    let tone = Spring::new(POPUP, 0.0);
+    let knob = el()
+        .key("thumb")
+        .size(h, h)
+        .absolute(if on { h } else { 0.0 }, 0.0)
+        .radius(5.0)
+        .continuous_corners()
+        .fill(thumb)
+        .frame_motion(slide)
+        .motion(tone)
+        .box_shadow(Shadow { blur: 1.0, spread: 0.5, color: k.shadow_edge, ..Shadow::default() })
+        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: k.shadow_drop, ..Shadow::default() });
+    let ring_el = el()
+        .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+        .radius(6.0)
+        .continuous_corners()
+        .border(1.0, ring)
+        .motion(Spring::NONE)
+        .inert();
+    let mut track_el = el()
+        .key("track")
+        .size(h * 2.0, h)
+        .radius(5.0)
+        .continuous_corners()
+        .fill(track)
+        .animated_changes()
+        .motion(tone)
+        .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer })
+        .child(ring_el)
+        .child(knob);
+    if in_group {
+        track_el = track_el.child(focus_ring(1.0, k.focus_soft()).focus_ring_always());
+    }
+    track_el.child(focus_ring(2.0, k.brand))
+}
+
+fn focus_ring(width: f32, color: Color) -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(5.0)
+        .continuous_corners()
+        .focus_ring(width, 0.0, color)
+        .motion(Spring::NONE)
+        .inert()
 }

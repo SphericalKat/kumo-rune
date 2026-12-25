@@ -163,7 +163,7 @@ fn checkbox_control(lit: bool, mixed: bool, invalid: bool, hover: Hover, focus: 
         .then(|| glyph(if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD }, 12.0, k.text_inverse).key("mark"))
         .into_iter()
         .collect();
-    control_box(16.0, 4.0, false, fill, ring, hover, focus, children).key("box")
+    control_box(16.0, 4.0, false, fill, ring, hover, focus, children).key("box").motion(Spring::NONE)
 }
 
 struct CheckboxItem {

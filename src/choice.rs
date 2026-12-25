@@ -1,4 +1,4 @@
-use rune::{Color, El, Spring, el, row};
+use rune::{Color, El, el, row};
 
 /// Ring colours while the pointer is over a choice control.
 pub(crate) struct Hover {
@@ -22,8 +22,8 @@ impl Focus {
     pub(crate) const NONE: Focus = Focus { pointer: None, keyboard: None };
 }
 
-/// A small choice control: a filled box with a 1-point ring outside it, a ring that can
-/// change on hover, and separate rings for pointer and keyboard focus.
+/// A filled choice control with a 1-point ring outside it and pointer and keyboard focus rings.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn control_box(
     size: f32,
     radius: f32,
@@ -38,16 +38,12 @@ pub(crate) fn control_box(
     if continuous {
         e = e.continuous_corners();
     }
-    e = e.fill(fill).motion(Spring::NONE);
+    e = e.fill(fill);
     if hover.direct.is_some() {
         e = e.hover_group_pointer();
     }
     e = e.children(children);
-    let mut ring_el = el()
-        .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-        .radius(radius + 1.0)
-        .border(1.0, ring)
-        .motion(Spring::NONE);
+    let mut ring_el = el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0)).radius(radius + 1.0).border(1.0, ring);
     if continuous {
         ring_el = ring_el.continuous_corners();
     }
@@ -60,19 +56,17 @@ pub(crate) fn control_box(
         ring_el = ring_el.inert();
     }
     e = e.child(ring_el);
-    if let Some((width, color)) = focus.pointer {
+    for (ring, always) in [(focus.pointer, true), (focus.keyboard, false)] {
+        let Some((width, color)) = ring else { continue };
         let mut f = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius);
         if continuous {
             f = f.continuous_corners();
         }
-        e = e.child(f.focus_ring(width, 0.0, color).focus_ring_always().motion(Spring::NONE).inert());
-    }
-    if let Some((width, color)) = focus.keyboard {
-        let mut f = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius);
-        if continuous {
-            f = f.continuous_corners();
+        f = f.focus_ring(width, 0.0, color);
+        if always {
+            f = f.focus_ring_always();
         }
-        e = e.child(f.focus_ring(width, 0.0, color).motion(Spring::NONE).inert());
+        e = e.child(f.inert());
     }
     e
 }
