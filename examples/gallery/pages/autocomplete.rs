@@ -1,4 +1,4 @@
-use kumo_rune::{Autocomplete, Size, SuggestState, Theme};
+use kumo_rune::{Autocomplete, SelectOption, Size, SuggestState, Theme, say, type_};
 use rune::{El, col, el, row};
 
 use super::Demos;
@@ -98,6 +98,7 @@ pub struct State {
     error: SuggestState,
     grouped: SuggestState,
     sizes: [SuggestState; 4],
+    rows: SuggestState,
 }
 
 impl Default for State {
@@ -110,6 +111,7 @@ impl Default for State {
             error: SuggestState::default(),
             grouped: SuggestState::default(),
             sizes: std::array::from_fn(|_| SuggestState::default()),
+            rows: SuggestState::default(),
         }
     }
 }
@@ -121,6 +123,26 @@ fn state(s: &mut crate::State) -> &mut State {
 fn language_label(index: usize) -> String {
     let (_, label, emoji) = LANGUAGES[index];
     format!("{emoji}  {label}")
+}
+
+/// A row with a tint square before its label, and the plain disabled row for Banana.
+fn fruit_rows(k: &Theme) -> Vec<SelectOption> {
+    let rich = |id: &str, label: &str| {
+        SelectOption::new(id, label).content(
+            row()
+                .items_center()
+                .gap(8.0)
+                .child(el().size(16.0, 16.0).radius(4.0).fill(k.tint))
+                .child(say(label, type_::BASE, k.text_default)),
+        )
+    };
+    vec![
+        rich("apple", "Apple"),
+        rich("apricot", "Apricot"),
+        rich("avocado", "Avocado"),
+        SelectOption::new("banana", "Banana").disabled(true),
+        rich("blackberry", "Blackberry"),
+    ]
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
@@ -215,6 +237,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // The page makes the demo as wide as its four fields side by side.
     let sizes = row().w_full().max_w(754.0).flex_wrap().items_center().gap(16.0).children(sizes);
 
+    let rows = Autocomplete::new("ac-rows", "Fruit", &page.rows, |s: &mut crate::State| &mut state(s).rows)
+        .placeholder("Search fruits…")
+        .options(fruit_rows(k))
+        .build(k, layer);
+
     vec![
         ("Autocomplete", hero),
         ("Controlled", controlled),
@@ -222,5 +249,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Error State", error),
         ("Grouped", grouped),
         ("Sizes", sizes),
+        ("Own Row Content and Disabled", rows),
     ]
 }

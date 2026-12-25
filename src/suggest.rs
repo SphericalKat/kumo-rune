@@ -9,6 +9,7 @@ use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
 
 use crate::base::{SHADOW_LG, Size, browser_outline, glyph, ringed, row_fill, say, selection_color, still};
 use crate::input::{bare, field_box, metrics};
+use crate::select::SelectOption;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Field, Theme, icons};
@@ -152,6 +153,24 @@ fn accented(c: char) -> Option<&'static str> {
     })
 }
 
+impl From<&str> for SelectOption {
+    fn from(label: &str) -> SelectOption {
+        SelectOption::new(label, label)
+    }
+}
+
+impl From<String> for SelectOption {
+    fn from(label: String) -> SelectOption {
+        SelectOption::new(label.clone(), label)
+    }
+}
+
+impl From<&String> for SelectOption {
+    fn from(label: &String) -> SelectOption {
+        SelectOption::new(label.clone(), label.clone())
+    }
+}
+
 type Choose = Rc<dyn Fn(StateAccess<'_>, usize, &mut Tx)>;
 /// Gets the id of the chosen option, or `None` when someone clears it.
 type Change = Rc<dyn Fn(StateAccess<'_>, Option<&str>)>;
@@ -176,6 +195,8 @@ enum TriggerKind {
 struct MenuItem {
     id: String,
     label: String,
+    /// The app's own row content. The label stays the text for filtering and screen readers.
+    content: Option<El>,
     display: Option<String>,
     note: Option<String>,
     /// Shows the note inline in the small secondary style after a dash.
@@ -348,11 +369,15 @@ impl PopupWire {
     }
 
     fn row_el(&self, item: &MenuItem, selected: bool, highlighted: bool, k: &Theme) -> El {
+        // Kumo mutes only Combobox's disabled rows. Autocomplete keeps their normal colour and hover tint.
         let disabled = item.disabled;
-        let ink = if disabled { k.text_subtle } else { k.text_default };
+        let muted = disabled && self.kind == Kind::Combobox;
+        let ink = if muted { k.text_subtle } else { k.text_default };
         let style = if self.kind == Kind::Autocomplete && selected { weight(BASE, 500.0) } else { BASE };
-        let content = if let Some(note) = &item.note {
-            if item.hint {
+        let content = if let Some(custom) = &item.content {
+            custom.clone().a11y_hidden()
+        } else if let Some(note) = &item.note {
+            let body = if item.hint {
                 row()
                     .items_baseline()
                     .child(say(item.label.clone(), style, ink).a11y_hidden())
@@ -363,11 +388,11 @@ impl PopupWire {
                     .items_center()
                     .child(say(item.label.clone(), style, ink).a11y_hidden())
                     .child(say(note.clone(), BASE, k.text_subtle).a11y_hidden())
-            }
+            };
+            body.h(style.line_px())
         } else {
-            say(item.label.clone(), style, ink).a11y_hidden()
-        }
-        .h(style.line_px());
+            say(item.label.clone(), style, ink).a11y_hidden().h(style.line_px())
+        };
         let mut e = row_fill(
             el().grid_columns(&[GridTrack::fr(1.0), GridTrack::fixed(16.0)])
                 .gap(8.0)
@@ -376,8 +401,8 @@ impl PopupWire {
                 .py(6.0)
                 .radius(4.0)
                 .unselectable()
-                .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer }),
-            highlighted && !disabled,
+                .cursor(if muted { Cursor::NotAllowed } else { Cursor::Pointer }),
+            highlighted && !muted,
             k.tint,
             Anim::INSTANT,
         );
@@ -385,7 +410,7 @@ impl PopupWire {
         if selected {
             e = e.child(row().h(21.0).items_center().child(glyph(&icons::CHECK, 14.0, ink)));
         }
-        if disabled { e.layer_opacity(0.6) } else { e }
+        if muted { e.layer_opacity(0.6) } else { e }
     }
 
     fn render_rows(&self, shown: &[usize], active: Option<usize>, k: &Theme) -> El {
@@ -674,23 +699,29 @@ impl<'a> Autocomplete<'a> {
         self
     }
 
-    pub fn options<T: Into<String>>(mut self, options: impl IntoIterator<Item = T>) -> Self {
-        for label in options {
-            let sep = self.separator;
-            self.separator = false;
-            let label = label.into();
-            self.items.push(MenuItem {
-                id: label.clone(),
-                label,
-                display: None,
-                note: None,
-                hint: false,
-                disabled: false,
-                group: self.group.clone(),
-                separator_before: sep,
-            });
+    /// Adds choices. A plain string or [`SelectOption`] with its own row content, disabled flag, group or divider.
+    pub fn options<T: Into<SelectOption>>(mut self, options: impl IntoIterator<Item = T>) -> Self {
+        for option in options {
+            self.push_option(option.into());
         }
         self
+    }
+
+    fn push_option(&mut self, option: SelectOption) {
+        let sep = option.separator_before || self.separator;
+        self.separator = false;
+        let group = option.group.or_else(|| self.group.clone());
+        self.items.push(MenuItem {
+            id: option.id,
+            label: option.label,
+            content: option.content,
+            display: None,
+            note: None,
+            hint: false,
+            disabled: option.disabled,
+            group,
+            separator_before: sep,
+        });
     }
 
     /// Starts a group. The options after it belong to it.
@@ -943,13 +974,34 @@ impl<'a> Combobox<'a> {
     }
 
     pub fn option(mut self, id: impl Into<String>, label: impl Into<String>) -> Self {
-        self.push_option(id.into(), label.into(), None, false, false);
+        self.push_option(id.into(), label.into(), None, false, false, None, None, false);
         self
+    }
+
+    /// Adds choices. A plain string or [`SelectOption`] with its own row content, disabled flag, group or divider.
+    pub fn options<T: Into<SelectOption>>(mut self, options: impl IntoIterator<Item = T>) -> Self {
+        for option in options {
+            self.push_select(option.into());
+        }
+        self
+    }
+
+    fn push_select(&mut self, option: SelectOption) {
+        self.push_option(
+            option.id,
+            option.label,
+            None,
+            false,
+            option.disabled,
+            option.content,
+            option.group,
+            option.separator_before,
+        );
     }
 
     /// An option whose trigger shows `shown` instead of the row label.
     pub fn option_shown(mut self, id: impl Into<String>, label: impl Into<String>, shown: impl Into<String>) -> Self {
-        self.push_option(id.into(), label.into(), None, false, false);
+        self.push_option(id.into(), label.into(), None, false, false, None, None, false);
         if let Some(last) = self.items.last_mut() {
             last.display = Some(shown.into());
         }
@@ -958,7 +1010,7 @@ impl<'a> Combobox<'a> {
 
     /// An option with a secondary detail beside its label.
     pub fn option_detail(mut self, id: impl Into<String>, label: impl Into<String>, detail: impl Into<String>) -> Self {
-        self.push_option(id.into(), label.into(), Some(detail.into()), false, false);
+        self.push_option(id.into(), label.into(), Some(detail.into()), false, false, None, None, false);
         self
     }
 
@@ -970,7 +1022,7 @@ impl<'a> Combobox<'a> {
         hint: impl Into<String>,
         disabled: bool,
     ) -> Self {
-        self.push_option(id.into(), label.into(), Some(hint.into()), true, disabled);
+        self.push_option(id.into(), label.into(), Some(hint.into()), true, disabled, None, None, false);
         self
     }
 
@@ -1092,17 +1144,29 @@ impl<'a> Combobox<'a> {
         self
     }
 
-    fn push_option(&mut self, id: String, label: String, note: Option<String>, hint: bool, disabled: bool) {
-        let separator_before = self.separator;
+    #[allow(clippy::too_many_arguments)]
+    fn push_option(
+        &mut self,
+        id: String,
+        label: String,
+        note: Option<String>,
+        hint: bool,
+        disabled: bool,
+        content: Option<El>,
+        group: Option<String>,
+        separator: bool,
+    ) {
+        let separator_before = separator || self.separator;
         self.separator = false;
         self.items.push(MenuItem {
             id,
             label,
+            content,
             display: None,
             note,
             hint,
             disabled,
-            group: self.group.clone(),
+            group: group.or_else(|| self.group.clone()),
             separator_before,
         });
     }

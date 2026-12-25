@@ -1,4 +1,4 @@
-use kumo_rune::{Button, Combobox, SuggestState, Theme};
+use kumo_rune::{Button, Combobox, SelectOption, SuggestState, Theme, say, type_};
 use rune::{El, el, row};
 
 use super::Demos;
@@ -182,6 +182,7 @@ pub struct State {
     error_value: Option<String>,
     disabled_input: SuggestState,
     disabled_value: SuggestState,
+    rows: SuggestState,
 }
 
 impl Default for State {
@@ -217,6 +218,7 @@ impl Default for State {
             error_value: None,
             disabled_input: SuggestState::new("Apple"),
             disabled_value: SuggestState::default(),
+            rows: SuggestState::default(),
         }
     }
 }
@@ -228,6 +230,26 @@ fn state(s: &mut crate::State) -> &mut State {
 fn language_label(index: usize) -> String {
     let (_, label, emoji) = LANGUAGES[index];
     format!("{emoji}  {label}")
+}
+
+/// A row with a tint square before its label, and the plain disabled row for Banana.
+fn fruit_rows(k: &Theme) -> Vec<SelectOption> {
+    let rich = |id: &str, label: &str| {
+        SelectOption::new(id, label).content(
+            row()
+                .items_center()
+                .gap(8.0)
+                .child(el().size(16.0, 16.0).radius(4.0).fill(k.tint))
+                .child(say(label, type_::BASE, k.text_default)),
+        )
+    };
+    vec![
+        rich("apple", "Apple"),
+        rich("apricot", "Apricot"),
+        rich("avocado", "Avocado"),
+        SelectOption::new("banana", "Banana").disabled(true),
+        rich("blackberry", "Blackberry"),
+    ]
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
@@ -438,6 +460,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k, layer),
     );
 
+    let rows = Combobox::new("cb-rows", "Fruit", &page.rows, |s: &mut crate::State| &mut state(s).rows)
+        .placeholder("Please select")
+        .options(fruit_rows(k))
+        .build(k, layer);
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -452,5 +479,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Disabled", disabled),
         ("Disabled Items", disabled_items),
         ("Error State", error),
+        ("Own Row Content and Disabled", rows),
     ]
 }
