@@ -2,12 +2,11 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Cursor, Curve, El, Icon, IntoPressHandler, ScrollSpec, Shape, Side, Transition, Tx, TxHandler,
-    col, el, row,
+    BoolHandler, Color, Cursor, Curve, El, Icon, ScrollSpec, Shape, Side, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, SHADOW_XS, Size, fade, glyph, on, popup_motion, ringed, say, still};
+use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, SHADOW_XS, Size, fade, glyph, on, ringed, say, still};
 use crate::type_::{BASE, SM, weight};
 use crate::ui::{Arrow, Ui};
 use crate::{Button, Theme, icons};
@@ -17,6 +16,7 @@ const ARROW_EDGE: &str = "M8.99542 1.85876C9.75604 1.17425 10.9106 1.17422 11.67
 const ARROW_STROKE: &str = "M10.3333 3.34539L5.47654 7.71648C4.55842 8.54279 3.36693 9 2.13172 9H0V8H2.13172C3.11989 8 4.07308 7.63423 4.80758 6.97318L9.66437 2.60207C10.0447 2.25979 10.622 2.2598 11.0023 2.60207L15.8591 6.97318C16.5936 7.63423 17.5468 8 18.5349 8H20V9H18.5349C17.2998 9 16.1083 8.54278 15.1901 7.71648L10.3333 3.34539Z";
 
 /// The panel of a tooltip or a popover, with an arrow that follows the trigger.
+#[expect(clippy::too_many_arguments, reason = "panel, anchor, placement and motion settings")]
 fn arrowed(
     panel: El,
     ui: &Ui,
@@ -323,13 +323,13 @@ impl<'a> Tooltip<'a> {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             TxHandler::from_erased(move |s, tx| lens(s).tip_press(&key, tx))
         };
-        let mut trigger = trigger
-            .cursor(Cursor::Default)
-            .chain_on_pressing_change_handler(BoolHandler::from_erased(move |s, down, tx| {
+        let mut trigger = trigger.cursor(Cursor::Default).chain_on_pressing_change_handler(BoolHandler::from_erased(
+            move |s, down, tx| {
                 if down {
                     press.call(s, tx);
                 }
-            }));
+            },
+        ));
         if open || self.ui.tip_open(&self.key) {
             let escape = {
                 let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
@@ -564,16 +564,12 @@ impl<'a> Popover<'a> {
             }));
         }
         let placed_side = self.ui.sides.get(&self.key).copied().unwrap_or(self.side);
-        let mut pop = headless::Popover::new(self.key.clone())
-            .open(open)
-            .modal(false)
-            .trigger(trigger)
-            .floating(
-                FloatingPlacement::new(centered(placed_side, self.align))
-                    .gap(8.0)
-                    .margin(if self.fit { 4.5 } else { 5.0 })
-                    .fit(self.fit),
-            );
+        let mut pop = headless::Popover::new(self.key.clone()).open(open).modal(false).trigger(trigger).floating(
+            FloatingPlacement::new(centered(placed_side, self.align))
+                .gap(8.0)
+                .margin(if self.fit { 4.5 } else { 5.0 })
+                .fit(self.fit),
+        );
         if let Some(close) = close.clone() {
             if self.hover_delay.is_some() {
                 pop = pop.dismiss(headless::Dismiss::escape_only_handler(close));
@@ -601,7 +597,18 @@ impl<'a> Popover<'a> {
             if let Some(h) = self.height {
                 panel = panel.h(h);
             }
-            let mut panel = arrowed(panel, self.ui, &self.key, headless::content_key(&self.key), self.side, self.align, None, 8.0, 8.0, k);
+            let mut panel = arrowed(
+                panel,
+                self.ui,
+                &self.key,
+                headless::content_key(&self.key),
+                self.side,
+                self.align,
+                None,
+                8.0,
+                8.0,
+                k,
+            );
             let curve = Curve::tween(POPUP, EASE);
             if self.legacy {
                 panel = panel.transition(Transition::opacity()).transition_motion(curve, curve);

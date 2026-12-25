@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    AnimExt, BoolHandler, Color, Cursor, Curve, El, GridTrack, IconSource, IntoPressHandler, Link as TextLink,
-    LinkPaint, Shadow, Shape, Side, Span, TextDecoration, TextStyle, Transition, TxHandler, col, el, oklch, row,
+    BoolHandler, Color, Cursor, Curve, El, GridTrack, IconSource, IntoPressHandler, Link as TextLink, LinkPaint,
+    Shadow, Shape, Side, Span, TextDecoration, TextStyle, Transition, TxHandler, col, el, oklch, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
