@@ -143,6 +143,7 @@ impl GlobeState {
                     self.rotation[0] += self.auto_speed * delta;
                     self.last_time = Some(clock);
                     changed = true;
+                    tx.animated();
                 }
                 Some(_) => {}
             }
@@ -346,7 +347,9 @@ impl<'a> GlobeMap<'a> {
         }
         e = e.role("group").label(self.aria_label.clone()).justify_center().items_center();
         let ring_color = if k.dark { Color::srgb(0x99C8FF) } else { Color::srgb(0x005FCC) };
-        let mut content = el().w_full().h_full().aspect_fit(1.0).clip_rounded(0.0);
+        // Only the markers fade; everything else lands at once.
+        let mut content =
+            el().w_full().h_full().aspect_fit(1.0).clip_rounded(0.0).instant_changes().instant_entrances();
         let layout_access = Rc::clone(&self.access);
         content = content.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, _| {
             let state = layout_access(s.reborrow());
@@ -389,27 +392,25 @@ impl<'a> GlobeMap<'a> {
             let radius = marker_radius(marker, safe_radius);
             let fill = marker.color.unwrap_or(marker_fill);
             let base = k.base;
+            let disc = el().absolute(0.0, 0.0).w_full().h_full().instant_changes().shape_with(move |[w, h], _| {
+                let (scale, ox, oy) = viewbox_transform(w, h);
+                let (cx, cy) = (ox + pos[0] as f32 * scale, oy + pos[1] as f32 * scale);
+                let circle = circle_points(cx, cy, radius * scale, 128);
+                Shape::new().fill(circle.clone(), fill).stroke_styled(circle, true, 2.0 * scale, round_round(), base)
+            });
             let overlay = el()
                 .key(format!("globe-marker-{index}"))
                 .transition(Transition::none())
+                .animated_changes()
                 .frame_motion(Anim::INSTANT)
-                .opacity_motion(Curve::tween(0.1, Easing::cubic(0.4, 0.0, 0.2, 1.0)))
+                .opacity_motion(Curve::tween_proportional(0.1, Easing::cubic(0.4, 0.0, 0.2, 1.0)))
                 .absolute(0.0, 0.0)
-                .size(0.0, 0.0)
                 .w_full()
                 .h_full()
                 .inert()
                 .a11y_hidden()
-                .layer_opacity(edge_opacity(pos))
-                .shape_with(move |[w, h], _| {
-                    let mut shape = Shape::new();
-                    let (scale, ox, oy) = viewbox_transform(w, h);
-                    let (cx, cy) = (ox + pos[0] as f32 * scale, oy + pos[1] as f32 * scale);
-                    let r = radius * scale;
-                    shape = shape.fill(circle_points(cx, cy, r, 128), fill);
-                    shape = shape.stroke_styled(circle_points(cx, cy, r, 128), true, 2.0 * scale, round_round(), base);
-                    shape
-                });
+                .opacity(edge_opacity(pos))
+                .child(disc);
             content = content.child(overlay);
         }
 
@@ -533,7 +534,7 @@ impl<'a> GlobeMap<'a> {
             let drag_markers = Rc::clone(&markers);
             let drag_notify = notify.clone();
             let drag_click = click.clone();
-            e = e.touch_drags_at_once().on_drag_handler(rune::DragHandler::from_erased(move |mut s, drag, _tx| {
+            e = e.touch_drags_at_once().on_drag_handler(rune::DragHandler::from_erased(move |mut s, drag, tx| {
                 let state = drag_access(s.reborrow());
                 match drag.phase {
                     rune::Phase::Down => {
@@ -566,6 +567,7 @@ impl<'a> GlobeMap<'a> {
                         ];
                         if next != state.rotation {
                             state.rotation = next;
+                            tx.animated();
                             if let Some(f) = &drag_notify {
                                 f(s, next);
                             }
@@ -598,6 +600,7 @@ impl<'a> GlobeMap<'a> {
             {
                 let state = key_access(s.reborrow());
                 state.rotation = next;
+                tx.animated();
             }
             if let Some(f) = &key_notify {
                 f(s, next);

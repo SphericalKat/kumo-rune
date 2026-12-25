@@ -103,6 +103,9 @@ impl ChartHover {
     }
 }
 
+/// ECharts' shortest time between two moves of a tooltip that glides.
+const TIP_MOVE_SECONDS: f64 = 0.05;
+
 /// The state a chart remembers between frames.
 #[derive(Default)]
 pub(crate) struct ChartMemory {
@@ -124,7 +127,14 @@ pub(crate) struct ChartMemory {
     pub tip_shown: bool,
     /// Whether the tooltip glides to its next place, as ECharts' does unless it was hidden for half a second.
     pub tip_glide: bool,
+    /// Whether the tooltip fades. As in ECharts, it does not until the pointer moved while it was open.
+    pub tip_fades: bool,
     pub tip_hidden_at: f64,
+    /// Where the tooltip went last and when, where it goes next, and when it may.
+    pub tip_place: Cell<[f32; 2]>,
+    pub tip_next: Cell<[f32; 2]>,
+    pub tip_moved_at: f64,
+    pub tip_moves_at: f64,
     /// Map roam offset and zoom factor.
     pub pan: [f32; 2],
     pub zoom: f32,
@@ -165,20 +175,46 @@ impl ChartMemory {
     /// Points the tooltip at `next`, or hides it 100 ms later as ECharts does.
     pub(crate) fn point_tip(&mut self, next: Option<ChartHover>, tx: &mut Tx) {
         let clock = tx.clock();
+        self.move_tip(clock);
         if next.is_some() {
             self.tip_glide = self.tip_shown || (self.tip.is_some() && clock - self.tip_hidden_at < 0.5);
+            self.tip_fades = self.tip.is_some();
             self.tip = next;
             self.tip_shown = true;
             self.hide_at = 0.0;
+            // ECharts shows the new content at once, but moves the tooltip at most every 50 ms.
+            if clock - self.tip_moved_at >= TIP_MOVE_SECONDS {
+                self.tip_moved_at = clock;
+                self.tip_moves_at = 0.0;
+            } else {
+                self.tip_moves_at = self.tip_moved_at + TIP_MOVE_SECONDS;
+                tx.wake_at(self.tip_moves_at);
+            }
         } else if self.tip_shown && self.hide_at == 0.0 {
             self.hide_at = clock + 0.1;
             tx.wake_at(self.hide_at);
         }
     }
 
+    /// Sends the tooltip to its next place when its wait is over.
+    fn move_tip(&mut self, clock: f64) -> bool {
+        let due = self.tip_moves_at > 0.0 && self.tip_moves_at <= clock;
+        if due {
+            self.tip_moved_at = self.tip_moves_at;
+            self.tip_moves_at = 0.0;
+            self.tip_place.set(self.tip_next.get());
+        }
+        due
+    }
+
     /// Gives a tooltip ECharts' motion: it glides to `x`, `y` in 400 ms and fades in 200 ms.
     pub(crate) fn float(&self, tip: El, x: f32, y: f32) -> El {
-        let curve = |seconds| Curve::tween(seconds, Easing::cubic(0.23, 1.0, 0.32, 1.0));
+        self.tip_next.set([x.round(), y.round()]);
+        if self.tip_moves_at == 0.0 {
+            self.tip_place.set(self.tip_next.get());
+        }
+        let [x, y] = self.tip_place.get();
+        let curve = |seconds| Curve::tween_proportional(seconds, Easing::cubic(0.23, 1.0, 0.32, 1.0));
         // The content of the next target replaces the old at once: it is an element of its own.
         let content = tip
             .key(format!("{:?}", self.tip.map(|tip| tip.target)))
@@ -191,13 +227,13 @@ impl ChartMemory {
             .a11y_hidden()
             .child(content)
             .absolute(0.0, 0.0)
-            .offset(x.round(), y.round())
+            .offset(x, y)
             .opacity(if self.tip_shown { 1.0 } else { 0.0 })
             .animated_changes()
             .transition(Transition::none())
             .frame_motion(Anim::INSTANT)
-            .opacity_motion(curve(0.2));
-        if self.tip_glide { tip.offset_motion(curve(0.4)) } else { tip.offset_motion(Anim::INSTANT) }
+            .opacity_motion(if self.tip_fades { curve(0.2) } else { Anim::INSTANT });
+        tip.offset_motion(if self.tip_glide { curve(0.4) } else { Anim::INSTANT })
     }
 
     pub(crate) fn restart(&self, clock: f64) {
@@ -410,6 +446,12 @@ impl Ui {
                 } else {
                     wake_tip = Some(wake_tip.map_or(chart.hide_at, |w: f64| w.min(chart.hide_at)));
                 }
+            }
+            if chart.move_tip(clock) {
+                tx.animated();
+                changed = true;
+            } else if chart.tip_moves_at > 0.0 {
+                wake_tip = Some(wake_tip.map_or(chart.tip_moves_at, |w: f64| w.min(chart.tip_moves_at)));
             }
         }
         if let Some(due) = wake_tip {
