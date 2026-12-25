@@ -497,6 +497,8 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
         let nav = if self.back {
             let acc = Rc::clone(&self.access);
             let mut crumbs = row()
+                .role("navigation")
+                .label(labels.repository_crumbs.clone())
                 .min_w(0.0)
                 .grow(1.0)
                 .items_center()

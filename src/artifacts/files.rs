@@ -665,6 +665,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                 if let (Some(preview), Some(_)) = (&view_state.preview, &view_state.alternate) {
                     right = right.child(view_tabs(
                         &prefix,
+                        &ctx.labels.view,
                         preview.label.as_deref().unwrap_or(&ctx.labels.preview),
                         &ctx.labels.code,
                         view_state.view,
@@ -962,6 +963,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
                 let target = path.clone().unwrap_or_default();
                 content = content.child(view_tabs(
                     &prefix,
+                    &ctx.labels.view,
                     preview.label.as_deref().unwrap_or(&ctx.labels.preview),
                     &ctx.labels.code,
                     view_state.view,
@@ -1588,6 +1590,7 @@ fn primary_trailing_button(label: String, icon: &'static Icon, height: f32, pres
 #[allow(clippy::too_many_arguments)]
 fn view_tabs<S: 'static>(
     prefix: &str,
+    view_label: &str,
     preview_label: &str,
     code_label: &str,
     current: Option<FileViewKind>,
@@ -1645,7 +1648,7 @@ fn view_tabs<S: 'static>(
         headless::TabItem::new(index.to_string(), label).trigger(trigger)
     });
     let tabs = headless::Tabs::new(tabs_key)
-        .label("View")
+        .label(view_label)
         .selected(selected)
         .activation(headless::TabActivation::Manual)
         .tabs(items)
