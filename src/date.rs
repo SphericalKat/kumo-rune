@@ -1231,6 +1231,8 @@ fn day_cell(
     let fade = Curve::tween_proportional(FAST, EASE);
     let hover = if off {
         None
+    } else if filled {
+        Some(k.contrast)
     } else if middle {
         Some(k.interact)
     } else {
@@ -1251,8 +1253,9 @@ fn day_cell(
         .corners(btn_corners)
         .fill(Color::TRANSPARENT)
         .hover_motion(fade, fade)
-        .children(hover_fill)
         .child(fill)
+        // Under the pointer this one covers `fill`, so that its colour goes straight to the next, as in CSS.
+        .children(hover_fill)
         .child(recolor(say(date.day().to_string(), font, ink), Property::TextColor, ink, fade).a11y_hidden());
     if hover.is_some() {
         button = button.hover_group_pointer();
