@@ -1,6 +1,4 @@
-use rune::{
-    Color, Cursor, El, IconSource, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input,
-};
+use rune::{Color, Cursor, El, IconSource, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
 
 use crate::base::{SHADOW_XS, Size, Wire, focus_ring, glyph, ringed, say, still, wired};
 use crate::type_::{BASE, XS};

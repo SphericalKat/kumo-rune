@@ -1,8 +1,6 @@
 use std::rc::Rc;
 
-use rune::{
-    Align, BoolHandler, Cursor, Curve, El, IntoPressHandler, LiveRegion, Side, Transition, TxHandler, el, row,
-};
+use rune::{Align, BoolHandler, Cursor, Curve, El, IntoPressHandler, LiveRegion, Side, Transition, TxHandler, el, row};
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use crate::base::{EASE, FAST, SHADOW_MD, Size, browser_shift, focus_ring, glyph, ringed, say, still};
@@ -142,8 +140,7 @@ impl<'a> ClipboardText<'a> {
             .child(face(&icons::CHECK, done, h, format!("{}-check", self.key)))
             .child(face(&icons::COPY, !done, -h, format!("{}-copy-icon", self.key)))
             .child(
-                el()
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .corners([0.0, radius, radius, 0.0])
                     .inert()
                     .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
@@ -162,18 +159,15 @@ impl<'a> ClipboardText<'a> {
             copy
         };
         let shift = browser_shift(font) + if font.size == 13.0 { 1.0 } else { 0.0 };
-        let words = say(
-            if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() },
-            font,
-            k.text_default,
-        )
-        .offset(0.0, shift)
-        .truncate()
-        .selectable(true)
-        .grow(1.0)
-        .shrink()
-        .pl(16.0)
-        .pr(8.0);
+        let words =
+            say(if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() }, font, k.text_default)
+                .offset(0.0, shift)
+                .truncate()
+                .selectable(true)
+                .grow(1.0)
+                .shrink()
+                .pl(16.0)
+                .pr(8.0);
         let mut e = row().key(self.key.clone()).h(h).items_center().radius(radius).fill(k.base);
         e = ringed(e, 1.0, k.line, &[]).child(words);
         if self.masked {
@@ -195,17 +189,13 @@ impl<'a> ClipboardText<'a> {
                 .label(if revealed { hide } else { reveal })
                 .cursor(Cursor::Pointer)
                 .on_press(TxHandler::from_erased(move |s, _| lens(s).toggle_revealed(&id)))
-                .child(glyph(
-                    if revealed { &icons::EYE_SLASH } else { &icons::EYE },
-                    icon_size,
-                    k.text_default,
-                ))
-                .child(
-                    el()
-                        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                        .inert()
-                        .focus_ring_for(format!("{}-eye", self.key), 2.0, -2.0, k.brand),
-                );
+                .child(glyph(if revealed { &icons::EYE_SLASH } else { &icons::EYE }, icon_size, k.text_default))
+                .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().focus_ring_for(
+                    format!("{}-eye", self.key),
+                    2.0,
+                    -2.0,
+                    k.brand,
+                ));
             e = e.child(visibility);
         }
         e.child(copy)
@@ -347,9 +337,11 @@ impl<'a> InlineCopyText<'a> {
             || self.ui.inline_focus.as_ref().is_some_and(|(k, visible)| k == &self.key && *visible);
         let words = match self.content {
             Some(e) => e,
-            None if self.quiet && self.in_group => say(self.value.clone(), MONO, if lit { k.text_default } else { k.text_subtle })
-                .offset(0.0, browser_shift(MONO) + 1.0)
-                .truncate(),
+            None if self.quiet && self.in_group => {
+                say(self.value.clone(), MONO, if lit { k.text_default } else { k.text_subtle })
+                    .offset(0.0, browser_shift(MONO) + 1.0)
+                    .truncate()
+            }
             None if self.quiet => self
                 .text
                 .build(k)
@@ -361,8 +353,7 @@ impl<'a> InlineCopyText<'a> {
         };
         let fade = Curve::tween(FAST, EASE);
         let icon_key = format!("{}-icon", self.key);
-        let pointer_focused =
-            self.ui.inline_focus.as_ref().is_some_and(|(k, visible)| k == &self.key && !visible);
+        let pointer_focused = self.ui.inline_focus.as_ref().is_some_and(|(k, visible)| k == &self.key && !visible);
         let icon = if done {
             glyph(&icons::CHECK, 14.0, k.text_default).key(icon_key)
         } else {
