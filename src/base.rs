@@ -92,6 +92,26 @@ pub(crate) fn browser_outline(e: El, radius: f32, always: bool, k: &Theme) -> El
     e.child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
+/// The two [`browser_outline`] layers, drawn over a sibling of the control keyed `key` so a
+/// scrolling box does not clip them.
+pub(crate) fn browser_outline_for(key: &str, corners: [f32; 4], always: bool, k: &Theme) -> El {
+    let (accent, halo) = if k.dark {
+        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
+    } else {
+        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
+    };
+    let layer = |width: f32, offset: f32, color: Color| {
+        let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring_for(
+            key.to_string(),
+            width,
+            offset,
+            color,
+        );
+        if always { e.focus_ring_always() } else { e }.motion(Spring::NONE).inert()
+    };
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
+}
+
 /// Remembers the screen's scale, and says whether it changed.
 pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
@@ -398,11 +418,44 @@ pub(crate) fn page_highlight(dark: bool) -> Color {
 
 /// Paints a row's highlight behind its content: `color` while `on`, clear otherwise.
 ///
-/// A row with a motion moves between the two as CSS `transition-colors` does, from whatever colour it has.
+/// A row with a motion fades between the two as CSS `transition-colors` does, from whatever colour it has.
+/// It starts clear when it mounts highlighted.
 pub(crate) fn row_fill(e: El, on: bool, color: Color, motion: Anim) -> El {
+    row_fill_with(e, on, color, motion, true)
+}
+
+/// Like [`row_fill`], but a row that already mounts highlighted keeps it without a fade.
+pub(crate) fn row_fill_steady(e: El, on: bool, color: Color, motion: Anim) -> El {
+    row_fill_with(e, on, color, motion, false)
+}
+
+fn row_fill_with(e: El, on: bool, color: Color, motion: Anim, fade_on_mount: bool) -> El {
     let target = if on { color } else { Color::TRANSPARENT };
-    let e = e.fill(target);
-    if motion.is_instant() { e } else { recolor(e, Property::Fill, target, motion) }
+    if motion.is_instant() {
+        return e.fill(target);
+    }
+    thread_local!(static OPACITIES: RefCell<HashMap<u32, Live<f32>>> = RefCell::default());
+    let value: f32 = if on { 1.0 } else { 0.0 };
+    let live = OPACITIES.with_borrow_mut(|map| map.entry(value.to_bits()).or_insert_with(|| Live::new(value)).clone());
+    let mut bound = Bound::new(live.smooth_with(motion), Property::Opacity);
+    bound.mark_pending_set();
+    let mut tint = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(e.vis.radii())
+        .fill(color)
+        .opacity(value)
+        .animated_changes();
+    if fade_on_mount {
+        tint = tint
+            .transition(Transition::opacity())
+            .transition_motion(motion, Anim::INSTANT)
+            .enter_in_instant()
+            // A plain fade rides an entering palette; a tiny delay gives the row its own fade.
+            .enter_delay(0.0001);
+    }
+    let mut tint = tint.inert().a11y_hidden();
+    tint.bind_live(bound);
+    e.child(recolor(tint, Property::Fill, color, motion))
 }
 
 /// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.
