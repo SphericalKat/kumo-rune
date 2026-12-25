@@ -232,6 +232,7 @@ pub struct Watch {
     last: Option<Frame>,
     tracks: HashMap<(String, usize), Track>,
     stills: HashMap<String, Still>,
+    known: HashMap<String, Vec<usize>>,
     /// Whether the input since the last frame came from the keyboard.
     pub by_key: bool,
     /// Whether anything happened since the last frame.
@@ -250,9 +251,9 @@ impl Watch {
                 continue;
             }
             let mut listed = Vec::new();
-            for (n, m) in KUMO.iter().enumerate().filter(|(_, m)| fits(m.at, &frame.parts[i].path)) {
-                listed.push(m.what);
-                self.follow(&frame, i, n, m);
+            for n in self.moves(&frame.parts[i].path) {
+                listed.push(KUMO[n].what);
+                self.follow(&frame, i, n, &KUMO[n]);
             }
             self.lands(&frame, i, &listed);
         }
@@ -264,16 +265,27 @@ impl Watch {
         self.last = Some(frame);
     }
 
-    /// Whether a transition of Kumo is still on its way.
-    pub fn running(&self, time: f64) -> bool {
-        self.tracks.values().any(|t| time < t.now.begin + t.now.length + 2.0 * FRAME)
+    /// The transitions of the part at this path.
+    fn moves(&mut self, path: &str) -> Vec<usize> {
+        if let Some(known) = self.known.get(path) {
+            return known.clone();
+        }
+        let found: Vec<usize> = (0..KUMO.len()).filter(|n| fits(KUMO[*n].at, path)).collect();
+        self.known.insert(path.to_owned(), found.clone());
+        found
     }
 
     fn fail(&mut self, name: &str, message: String) {
         // `TEAR_RULE` looks for one rule and `TEAR_PART` at some elements only, to find a fault behind another one.
         let asked = |var, text: &str| std::env::var(var).map_or(true, |want| text.contains(&want));
         let wanted = asked("TEAR_RULE", name) && asked("TEAR_PART", &message);
-        if wanted && self.fault.is_none() {
+        // `TEAR_SURVEY` names a file that collects every motion fault, and lets the run go on.
+        if let Some(file) = std::env::var_os("TEAR_SURVEY") {
+            use std::io::Write;
+            let mut file =
+                std::fs::OpenOptions::new().append(true).create(true).open(file).expect("the survey file opens");
+            writeln!(file, "{name}\t{message}").expect("the survey is written");
+        } else if wanted && self.fault.is_none() {
             self.fault = Some(Failure::assert(name, message));
         }
     }
@@ -369,18 +381,18 @@ impl Watch {
             return;
         }
         let (own, goal) = frame.boxes(i);
+        // How far the part is from where layout wants it. A fixed shift is a style, a changing one is a motion.
+        let away: [f32; 4] = std::array::from_fn(|n| own[n] - goal[n]);
         let has = |what: &[What]| what.iter().any(|w| listed.contains(w));
         let turned = has(&[What::HalfTurn, What::Scale]);
         let still = self.stills.entry(part.path.clone()).or_default();
-        let look = (own, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink);
+        let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink);
         let old = still.look.replace(look).unwrap_or(look);
         let far = |a: &[f32], b: &[f32], by: f32| a.iter().zip(b).any(|(a, b)| (a - b).abs() > by);
         let changed = [
             !turned
-                && ((!has(&[What::X]) && far(&own[..1], &goal[..1], 0.6))
-                    || (!has(&[What::Y]) && far(&own[1..2], &goal[1..2], 0.6))
-                    || (!has(&[What::Width]) && far(&own[2..3], &goal[2..3], 0.6))
-                    || (!has(&[What::Height]) && far(&own[3..], &goal[3..], 0.6))),
+                && ([What::X, What::Y, What::Width, What::Height].iter().enumerate())
+                    .any(|(n, w)| !has(&[*w]) && (old.0[n] - away[n]).abs() > 0.2),
             !has(&[What::Opacity]) && (old.1 - look.1).abs() > 0.004,
             !has(&[What::Scale]) && (old.2 - look.2).abs() > 0.001,
             !has(&[What::Fill]) && far(&old.3, &look.3, 0.004),

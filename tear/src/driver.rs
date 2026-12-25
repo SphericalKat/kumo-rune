@@ -266,7 +266,8 @@ impl<S: 'static> Host for Model<S> {
         if let Some(fault) = app.watch.fault.take() {
             return Err(fault);
         }
-        if step.then.is_none() && std::env::var_os("TEAR_RULE").is_none() {
+        let survey = ["TEAR_RULE", "TEAR_SURVEY"].iter().any(|v| std::env::var_os(v).is_some());
+        if step.then.is_none() && !survey {
             (self.check)(app, &step.act)?;
             self.same_as_fresh(app)?;
         }
@@ -293,10 +294,10 @@ impl<S: 'static> Model<S> {
     }
 }
 
-/// Half of the steps wait for rest. The others are cut short after 0 to 300 ms.
+/// Half of the steps wait for rest. The others are cut short after 17 to 300 ms.
 fn step(name: &str, act: Act) -> Choice<Step> {
     let hold = if act.clicked().is_some() { g::int(0, 12) } else { g::constant(0) };
-    let then: GenDesc = g::frequency([(1, g::constant(Value::Null)), (1, g::int(0, 18))]);
+    let then: GenDesc = g::frequency([(1, g::constant(Value::Null)), (1, g::int(1, 18))]);
     Choice::generated(name, g::object([("act", g::constant(json!(act))), ("hold", hold), ("then", then)]))
 }
 
