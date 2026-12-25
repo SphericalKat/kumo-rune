@@ -1403,7 +1403,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             bar = bar.child(leading);
         }
         if !self.hide_controls {
-            let mut left = row()
+            let left = row()
                 .shrink()
                 .items_center()
                 .gap(12.0)

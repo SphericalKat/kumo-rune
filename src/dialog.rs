@@ -297,6 +297,7 @@ pub enum LayerDialogAlign {
 /// The one main action in a [`LayerDialog`].
 pub struct LayerDialogAction {
     label: String,
+    accessible_label: Option<String>,
     variant: ButtonVariant,
     loading: bool,
     disabled: bool,
@@ -311,6 +312,7 @@ impl LayerDialogAction {
     pub fn new(label: impl Into<String>) -> LayerDialogAction {
         LayerDialogAction {
             label: label.into(),
+            accessible_label: None,
             variant: ButtonVariant::Primary,
             loading: false,
             disabled: false,
@@ -320,6 +322,12 @@ impl LayerDialogAction {
             menu_open: false,
             menu_toggle: None,
         }
+    }
+
+    /// What assistive technology reads, when the visible label alone is not enough.
+    pub fn accessible_label(mut self, label: impl Into<String>) -> Self {
+        self.accessible_label = Some(label.into());
+        self
     }
 
     /// A red action for an irreversible outcome.
@@ -752,6 +760,9 @@ fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut
     if let Some(press) = a.press {
         button = button.on_press(press);
     }
+    if let Some(label) = a.accessible_label {
+        button = button.with(move |e| e.label(label.clone()));
+    }
     if a.menu.is_empty() {
         return button.build(k);
     }
@@ -806,6 +817,9 @@ fn mount_with(
         .transition_opacity_motion(enter, exit);
     if let Some(close) = close {
         dialog = dialog.on_close_handler(close);
+    }
+    if let Some(owner) = &owner {
+        dialog = dialog.focus_return(owner.clone());
     }
     let start = layer.len();
     dialog

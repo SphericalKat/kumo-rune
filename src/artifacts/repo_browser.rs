@@ -9,9 +9,7 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use super::actions::{
-    ArtifactsCloneButton, ArtifactsRepoMenu, DialogSpec, DialogWidth, StateLens, layer_dialog, state_lens,
-};
+use super::actions::{ArtifactsCloneButton, ArtifactsRepoMenu, StateLens, state_lens};
 use super::commits::{ArtifactsCommitView, ArtifactsCommits};
 use super::compare::ArtifactsCompare;
 use super::file_tree::{ArtifactsFileSheet, ArtifactsFileTree};
@@ -35,6 +33,7 @@ use super::types::{
 };
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
 use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, popup_motion, ringed, say, still};
+use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Theme, Ui, icons};
@@ -1483,6 +1482,7 @@ fn make_pick<S: 'static>(
 
 /// Below 640 points, a branch button that opens a sheet of branches and tags.
 pub(crate) struct ArtifactsBranchSheet<'a, S: 'static> {
+    ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
     labels: &'a Labels,
@@ -1495,12 +1495,14 @@ pub(crate) struct ArtifactsBranchSheet<'a, S: 'static> {
 
 impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
     pub(crate) fn new(
+        ui: &'a Ui,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
         labels: &'a Labels,
         access: Access<S>,
     ) -> ArtifactsBranchSheet<'a, S> {
         ArtifactsBranchSheet {
+            ui,
             state,
             data,
             labels,
@@ -1760,25 +1762,12 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             content = content.child(rows);
             let body = sheet_body_classes(col().w_full(), viewport_height).child(content);
             let dialog_key = format!("{}-dialog", self.key);
-            layer_dialog(
-                DialogSpec {
-                    key: &dialog_key,
-                    title: labels.switch_branch.clone(),
-                    description: None,
-                    body,
-                    primary: None,
-                    dismiss: None,
-                    close_label: labels.close.clone(),
-                    alert: false,
-                    dismiss_disabled: false,
-                    width: DialogWidth::Base,
-                    trigger: Some(trigger_key),
-                    on_close: Some(close),
-                },
-                (viewport_width, viewport_height),
-                k,
-                layer,
-            );
+            LayerDialog::new(self.ui, dialog_key, labels.switch_branch.clone(), body, true)
+                .close_label(labels.close.clone())
+                .viewport(viewport_width, viewport_height)
+                .trigger_key(trigger_key)
+                .on_close(close)
+                .build(k, layer);
         }
         trigger
     }
@@ -1995,7 +1984,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
         if compact {
             let mut group = row().min_w(0.0).grow(1.0).shrink().items_center();
             group = group.child(
-                ArtifactsBranchSheet::new(self.state, self.data, labels, Rc::clone(&self.access))
+                ArtifactsBranchSheet::new(self.ui, self.state, self.data, labels, Rc::clone(&self.access))
                     .key(format!("{}-branch-sheet", self.key))
                     .width(width)
                     .viewport_width(self.viewport_width)
@@ -2014,7 +2003,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     move |s: &mut S| sheet_access(s),
                     move |s: &mut S| &mut tree_access(s).tree,
                 )
-                .viewport_height(self.viewport_height)
+                .viewport(self.viewport_width, self.viewport_height)
                 .build(k, layer)
                 .w_full();
                 group = group.child(el().absolute(48.0, 0.0).w((width - 80.0).max(0.0)).child(sheet));

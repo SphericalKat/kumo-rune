@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use rune::{El, LiveRegion, StateAccess, TxHandler, col, el, row};
 
-use super::actions::{DialogSpec, DialogWidth, SheetAction, StateLens, dialog_separator, layer_dialog, state_lens};
+use super::actions::{SheetAction, StateLens, state_lens};
 use super::labels::Labels;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorBanner, ArtifactsErrorState, ArtifactsSkeleton, ArtifactsSkeletonRows,
@@ -20,6 +20,7 @@ use super::types::{
 };
 use super::util::now_millis;
 use crate::base::{Size, glyph, say, still};
+use crate::dialog::{LayerDialog, LayerDialogAction};
 use crate::type_::{MONO, SM, XS, weight};
 use crate::{Badge, BadgeVariant, Button, Theme, Ui, icons};
 
@@ -228,7 +229,7 @@ impl<'a> ArtifactsTokens<'a> {
                         .live_region(LiveRegion::Polite),
                 );
             } else {
-                sheet_body = sheet_body.child(dialog_separator(k, self.viewport.0 >= 640.0));
+                sheet_body = sheet_body.child(LayerDialog::separator(k, self.viewport.0 >= 640.0));
                 let lens_confirm = Rc::clone(&lens);
                 let id = selected.id.clone();
                 sheet_body = sheet_body.child(
@@ -248,9 +249,17 @@ impl<'a> ArtifactsTokens<'a> {
             if let Some(quota) = &failure {
                 sheet_body = sheet_body.child(revoke_banner(quota, self.labels, k));
             }
-            let (primary, dismiss) = if confirming {
-                let id = selected.id.clone();
-                let aria = self.labels.revoke_token_for(&selected.id);
+            let trigger = format!("token-dots-{}", selected.id);
+            let title =
+                if confirming { self.labels.revoke_token_title.clone() } else { self.labels.token_actions.clone() };
+            let mut dialog = LayerDialog::new(self.ui, TOKEN_SHEET_KEY, title, sheet_body, true)
+                .description(repo_name)
+                .close_label(self.labels.close.clone())
+                .dismiss_disabled(pending)
+                .viewport(self.viewport.0, self.viewport.1)
+                .trigger_key(trigger)
+                .on_close(close);
+            if confirming {
                 let revoke = revoke_handler(
                     &lens,
                     self.revoke.as_ref(),
@@ -258,41 +267,15 @@ impl<'a> ArtifactsTokens<'a> {
                     selected.id.clone(),
                     self.labels.clone(),
                 );
-                let button = Button::new(self.labels.revoke_token.clone())
-                    .destructive()
-                    .loading(pending)
-                    .on_press(revoke)
-                    .with(move |e| e.label(aria.clone()))
-                    .build(k);
-                let _ = id;
-                (Some(button), Some(self.labels.keep.clone()))
-            } else {
-                (None, None)
-            };
-            let trigger = format!("token-dots-{}", selected.id);
-            layer_dialog(
-                DialogSpec {
-                    key: TOKEN_SHEET_KEY,
-                    title: if confirming {
-                        self.labels.revoke_token_title.clone()
-                    } else {
-                        self.labels.token_actions.clone()
-                    },
-                    description: Some(repo_name),
-                    body: sheet_body,
-                    primary,
-                    dismiss,
-                    close_label: self.labels.close.clone(),
-                    alert: false,
-                    dismiss_disabled: pending,
-                    width: DialogWidth::Base,
-                    trigger: Some(trigger),
-                    on_close: Some(close),
-                },
-                self.viewport,
-                k,
-                layer,
-            );
+                dialog = dialog.dismiss_label(self.labels.keep.clone()).action(
+                    LayerDialogAction::new(self.labels.revoke_token.clone())
+                        .accessible_label(self.labels.revoke_token_for(&selected.id))
+                        .destructive()
+                        .loading(pending)
+                        .on_press(revoke),
+                );
+            }
+            dialog.build(k, layer);
         }
 
         col().w_full().min_w(0.0).key("artifacts-tokens").children(body)

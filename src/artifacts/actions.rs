@@ -8,8 +8,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Cursor, Curve, Easing, Edge, El, Icon, IconSource, IntoPressHandler, LiveRegion, ScrollSpec, StateAccess, TextEdit,
-    Transition, TxHandler, col, el, row,
+    Cursor, Curve, El, Icon, IconSource, IntoPressHandler, LiveRegion, ScrollSpec, StateAccess, TextEdit, Transition,
+    TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
@@ -26,12 +26,10 @@ use super::util::{
     NAME_MAX_LENGTH, base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote,
     join_path, now_millis, repo_path, resolve_location, valid_name,
 };
-use crate::base::{
-    EASE, SHADOW_DIALOG, SHADOW_LG, SHADOW_MD, SHADOW_XS, Size, fade, focus_ring, glyph, popup_motion, ringed, say,
-    still,
-};
+use crate::base::{EASE, SHADOW_LG, SHADOW_MD, Size, fade, focus_ring, glyph, popup_motion, ringed, say, still};
+use crate::dialog::{LayerDialog, LayerDialogAction, LayerDialogSize};
 use crate::loader::Loader;
-use crate::type_::{BASE, MD, MONO, SM, XS, weight};
+use crate::type_::{BASE, MONO, SM, XS, weight};
 use crate::{Banner, BannerVariant, Button, ButtonVariant, Field, Input, Theme, Ui, icons};
 
 /// Reaches [`ArtifactsState`] inside your app state.
@@ -598,25 +596,12 @@ impl<'a> ArtifactsRepoMenu<'a> {
                     sheet_action_width(self.viewport.0),
                     k,
                 );
-                layer_dialog(
-                    DialogSpec {
-                        key: ACTIONS_SHEET_KEY,
-                        title: self.labels.repository_actions.clone(),
-                        description: None,
-                        body,
-                        primary: None,
-                        dismiss: None,
-                        close_label: self.labels.close.clone(),
-                        alert: false,
-                        dismiss_disabled: false,
-                        width: DialogWidth::Base,
-                        trigger: Some(MENU_TRIGGER_KEY.to_owned()),
-                        on_close: Some(close),
-                    },
-                    self.viewport,
-                    k,
-                    layer,
-                );
+                LayerDialog::new(self.ui, ACTIONS_SHEET_KEY, self.labels.repository_actions.clone(), body, true)
+                    .close_label(self.labels.close.clone())
+                    .viewport(self.viewport.0, self.viewport.1)
+                    .trigger_key(MENU_TRIGGER_KEY)
+                    .on_close(close)
+                    .build(k, layer);
             }
             trigger
         } else {
@@ -992,180 +977,6 @@ impl<'a> ArtifactsCloneButton<'a> {
     }
 }
 
-/// How wide a layer dialog is on desktop.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum DialogWidth {
-    Sm,
-    Base,
-}
-
-/// A layer dialog's parts. Shared by the actions and the token sheet.
-pub(super) struct DialogSpec<'a> {
-    pub key: &'a str,
-    pub title: String,
-    pub description: Option<String>,
-    pub body: El,
-    pub primary: Option<El>,
-    pub dismiss: Option<String>,
-    pub close_label: String,
-    pub alert: bool,
-    pub dismiss_disabled: bool,
-    pub width: DialogWidth,
-    pub trigger: Option<String>,
-    pub on_close: Option<TxHandler>,
-}
-
-/// A full-width divider between sections of a dialog body.
-pub(super) fn dialog_separator(k: &Theme, desktop: bool) -> El {
-    el().h(1.0).my(16.0).mx(if desktop { -18.0 } else { -16.0 }).fill(k.hairline).role("separator")
-}
-
-/// A raised page in a tinted frame, centred on desktop and a bottom sheet on phones.
-pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme, layer: &mut Vec<El>) {
-    let (vw, vh) = viewport;
-    let desktop = vw >= 640.0;
-    let px = if desktop { 18.0 } else { 16.0 };
-    let close = spec.on_close;
-    let mut words = col().key(format!("{}-title", spec.key)).grow(1.0).shrink().child(
-        say(spec.title.clone(), weight(MD, 500.0), k.text_default).wrap().wrap_anywhere().role("heading").level(2),
-    );
-    if let Some(desc) = &spec.description {
-        words = words.child(col().w_full().pt(4.0).child(say(desc.clone(), BASE, k.text_subtle).wrap()));
-    }
-    let mut head = row()
-        .w_full()
-        .shrink()
-        .items_start()
-        .justify_between()
-        .gap(16.0)
-        .px(px)
-        .py(16.0)
-        .corners([8.0, 8.0, 0.0, 0.0])
-        .fill(k.base)
-        .child(words);
-    if spec.primary.is_none() {
-        let mut b = Button::icon_only(&icons::X, spec.close_label.clone())
-            .ghost()
-            .icon_size(if desktop { 15.0 } else { 18.0 })
-            .disabled(spec.dismiss_disabled);
-        if let Some(close) = &close {
-            b = b.on_press(close.clone());
-        }
-        b = if desktop {
-            b.size(Size::Sm).with(|e| e.radius(8.0).mt(-6.0).mr(-6.0))
-        } else {
-            b.size(Size::Lg).with(|e| e.mt(-8.0).mb(-8.0).mr(-8.0))
-        };
-        head = head.child(b.build(k));
-    }
-    let content = col()
-        .key(format!("{}-body", spec.key))
-        .w_full()
-        .pt(2.0)
-        .px(px)
-        .pb(if desktop { 18.0 } else { 16.0 })
-        .child(spec.body);
-    let scroller = col().w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
-    let mut page = ringed(
-        col().w_full().shrink().min_h(0.0).radius(8.0).clip_rounded(8.0).fill(k.base).child(head).child(scroller),
-        1.0,
-        k.fill,
-        &[],
-    );
-    let mut card_actions = None;
-    if let Some(primary) = spec.primary {
-        let dismiss_label =
-            spec.dismiss.clone().unwrap_or_else(|| if spec.alert { "Cancel".into() } else { "Close".into() });
-        let mut dismiss = Button::new(dismiss_label).disabled(spec.dismiss_disabled);
-        if let Some(close) = &close {
-            dismiss = dismiss.on_press(close.clone());
-        }
-        let hover = fade(k.fill, 0.5);
-        dismiss = if desktop { dismiss.ghost().with(move |e| e.hover_fill(hover)) } else { dismiss };
-        let actions = row().w_full().items_center().justify_between().gap(8.0).child(dismiss.build(k)).child(primary);
-        if desktop {
-            card_actions = Some(actions.shrink().pt(7.0));
-        } else {
-            let footer =
-                actions.shrink().px(16.0).py(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.hairline).border_layout();
-            page = page.child(footer);
-        }
-    }
-    let cap_h = if desktop { (vh - 48.0).max(0.0) } else { vh * 0.85 };
-    let max_w = match spec.width {
-        DialogWidth::Sm => 448.0,
-        DialogWidth::Base => 576.0,
-    };
-    let mut card = col()
-        .key(format!("{}-card", spec.key))
-        .w_full()
-        .max_w(if desktop { max_w } else { vw })
-        .shrink()
-        .min_h(0.0)
-        .max_h(cap_h)
-        .padding(6.0)
-        .fill(k.elevated);
-    if desktop {
-        card = ringed(card.radius(12.0), 1.0, k.line, SHADOW_DIALOG);
-    } else {
-        card = card.radius(0.0).border_sides([1.0, 0.0, 0.0, 0.0], k.hairline).border_layout().box_shadow(SHADOW_XS[0]);
-    }
-    if !desktop && !spec.alert {
-        let handle = row()
-            .w_full()
-            .shrink()
-            .justify_center()
-            .pt(6.0)
-            .pb(12.0)
-            .child(el().size(40.0, 4.0).radius(2.0).fill(k.fill).a11y_hidden());
-        card = card.child(handle);
-    }
-    card = card.child(page);
-    if let Some(actions) = card_actions {
-        card = card.child(actions);
-    }
-    let mut dialog = headless::Dialog::new(spec.key.to_owned()).label(spec.title.clone()).open(true);
-    if spec.alert {
-        dialog = dialog.role("alertdialog").click_outside(false);
-    }
-    if spec.dismiss_disabled {
-        dialog = dialog.close_disabled(true);
-    }
-    if let Some(desc) = spec.description {
-        dialog = dialog.description(desc);
-    }
-    if let Some(trigger) = spec.trigger {
-        dialog = dialog.focus_return(trigger);
-    }
-    if let Some(close) = close {
-        dialog = dialog.on_close_handler(close);
-    }
-    let place = if desktop {
-        col().w_full().h_full().items_center().px(16.0).justify_center().py(24.0)
-    } else {
-        col().w_full().h_full().items_center().justify_end()
-    };
-    let drawer = Easing::cubic(0.32, 0.72, 0.0, 1.0);
-    let enter = Curve::tween(if desktop { 0.2 } else { 0.45 }, drawer);
-    let exit = Curve::tween(if desktop { 0.2 } else { 0.4 }, drawer);
-    let from = if desktop {
-        Transition::offset(0.0, 8.0).combined(Transition::opacity())
-    } else {
-        Transition::move_edge(Edge::Bottom).fade_last(0.001)
-    };
-    let scrim = el()
-        .fill(k.recessed.alpha(0.8))
-        .animated_changes()
-        .transition(Transition::opacity())
-        .transition_motion(enter, exit)
-        .enter_in_instant();
-    dialog
-        .content(card.animated_changes().transition(from).transition_motion(enter, exit).enter_in_instant())
-        .scrim(scrim)
-        .layer_box(place)
-        .build(layer);
-}
-
 #[expect(clippy::too_many_arguments, reason = "the dialog reads the block's inputs")]
 fn fork_dialog_if_open(
     ui: &Ui,
@@ -1278,31 +1089,21 @@ fn fork_dialog(
         body = body
             .child(Banner::new(labels.fork_failed.clone()).description(error).variant(BannerVariant::Error).build(k));
     }
-    let primary = Button::new(labels.fork_repository.clone())
-        .primary()
+    let action = LayerDialogAction::new(labels.fork_repository.clone())
         .loading(pending)
         .disabled(!valid || pending)
-        .on_press(submit)
-        .build(k);
-    layer_dialog(
-        DialogSpec {
-            key: FORK_DIALOG_KEY,
-            title: labels.fork_title(source),
-            description: None,
-            body,
-            primary: Some(primary),
-            dismiss: Some(labels.cancel.clone()),
-            close_label: labels.close.clone(),
-            alert: false,
-            dismiss_disabled: pending,
-            width: DialogWidth::Sm,
-            trigger: trigger.map(str::to_owned),
-            on_close: Some(close),
-        },
-        viewport,
-        k,
-        layer,
-    );
+        .on_press(submit);
+    let mut dialog = LayerDialog::new(ui, FORK_DIALOG_KEY, labels.fork_title(source), body, true)
+        .size(LayerDialogSize::Sm)
+        .dismiss_label(labels.cancel.clone())
+        .dismiss_disabled(pending)
+        .action(action)
+        .viewport(viewport.0, viewport.1)
+        .on_close(close);
+    if let Some(trigger) = trigger {
+        dialog = dialog.trigger_key(trigger);
+    }
+    dialog.build(k, layer);
 }
 
 #[expect(clippy::too_many_arguments, reason = "the dialog reads the block's inputs")]
@@ -1443,31 +1244,24 @@ fn delete_dialog(
         );
     }
     body = body.child(copy_button).child(field);
-    let primary = Button::new(labels.delete_repository.clone())
+    let action = LayerDialogAction::new(labels.delete_repository.clone())
         .destructive()
-        .disabled(!confirmed || pending)
         .loading(pending)
-        .on_press(submit)
-        .build(k);
-    layer_dialog(
-        DialogSpec {
-            key: DELETE_DIALOG_KEY,
-            title: labels.delete_repository.clone(),
-            description: Some(labels.delete_description.clone()),
-            body,
-            primary: Some(primary),
-            dismiss: Some(labels.cancel.clone()),
-            close_label: labels.close.clone(),
-            alert: true,
-            dismiss_disabled: pending,
-            width: DialogWidth::Sm,
-            trigger: trigger.map(str::to_owned),
-            on_close: Some(close),
-        },
-        viewport,
-        k,
-        layer,
-    );
+        .disabled(!confirmed || pending)
+        .on_press(submit);
+    let mut dialog = LayerDialog::new(ui, DELETE_DIALOG_KEY, labels.delete_repository.clone(), body, true)
+        .description(labels.delete_description.clone())
+        .size(LayerDialogSize::Sm)
+        .alert(true)
+        .dismiss_label(labels.cancel.clone())
+        .dismiss_disabled(pending)
+        .action(action)
+        .viewport(viewport.0, viewport.1)
+        .on_close(close);
+    if let Some(trigger) = trigger {
+        dialog = dialog.trigger_key(trigger);
+    }
+    dialog.build(k, layer);
 }
 
 #[expect(clippy::too_many_arguments, reason = "the sheet reads the block's inputs")]
@@ -1503,25 +1297,15 @@ fn clone_sheet_if_open(
         Size::Lg,
         k,
     ));
-    layer_dialog(
-        DialogSpec {
-            key: CLONE_SHEET_KEY,
-            title: labels.clone_title(repo_name),
-            description: Some(labels.clone_description(clone_scope(options.allow_write_tokens))),
-            body,
-            primary: None,
-            dismiss: None,
-            close_label: labels.close.clone(),
-            alert: false,
-            dismiss_disabled: false,
-            width: DialogWidth::Base,
-            trigger: trigger.map(str::to_owned),
-            on_close: Some(close),
-        },
-        viewport,
-        k,
-        layer,
-    );
+    let mut dialog = LayerDialog::new(ui, CLONE_SHEET_KEY, labels.clone_title(repo_name), body, true)
+        .description(labels.clone_description(clone_scope(options.allow_write_tokens)))
+        .close_label(labels.close.clone())
+        .viewport(viewport.0, viewport.1)
+        .on_close(close);
+    if let Some(trigger) = trigger {
+        dialog = dialog.trigger_key(trigger);
+    }
+    dialog.build(k, layer);
 }
 
 #[expect(clippy::too_many_arguments, reason = "the panel reads the block's inputs")]
@@ -1830,7 +1614,7 @@ fn repo_action_rows(
     for (index, group) in groups.into_iter().enumerate() {
         let mut section = col().w_full();
         if index > 0 {
-            section = section.child(dialog_separator(k, desktop));
+            section = section.child(LayerDialog::separator(k, desktop));
         }
         body = body.child(section.child(group));
     }

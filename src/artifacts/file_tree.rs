@@ -5,9 +5,9 @@ use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use rune::{
-    Anim, Autocapitalize, BoolHandler, Color, Current, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, HasPopup,
-    Icon, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit,
-    TextStyle, Transition, Tx, TxHandler, col, el, row,
+    Anim, Autocapitalize, BoolHandler, Color, Current, Cursor, Curve, EditLens, El, EnterKeyHint, HasPopup, Icon,
+    IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit,
+    TextStyle, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
@@ -23,9 +23,10 @@ use super::util::{
     base_name, derive_repo_state, find_paths, find_readme, join_path, parent_path, ref_label, resolve_location,
 };
 use crate::base::{EASE, FAST, On, SHADOW_XS, Size, glyph, on, ringed, say, still};
+use crate::dialog::LayerDialog;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
-use crate::{Button, InputGroup, Theme, Toast, ToastVariant, Ui, icons};
+use crate::{InputGroup, Theme, Toast, ToastVariant, Ui, icons};
 
 const OVERSCAN: usize = 6;
 const INSET: f32 = 6.0;
@@ -1548,6 +1549,7 @@ pub struct ArtifactsFileSheet<'a, S: 'static> {
     data: &'a ArtifactsData,
     labels: &'a Labels,
     folders: Option<&'a FileTreeIndex>,
+    viewport_width: f32,
     viewport_height: f32,
     retry: Option<TxHandler>,
     keep_searching: Option<TxHandler>,
@@ -1577,6 +1579,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             data,
             labels,
             folders: None,
+            viewport_width: 390.0,
             viewport_height: 800.0,
             retry: None,
             keep_searching: None,
@@ -1595,8 +1598,9 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
         self
     }
 
-    /// The window height used to size the sheet body. The default is 800.
-    pub fn viewport_height(mut self, height: f32) -> Self {
+    /// The window size, for the sheet's height and its layout above 640 points. The default is 390 by 800.
+    pub fn viewport(mut self, width: f32, height: f32) -> Self {
+        self.viewport_width = width;
         self.viewport_height = height;
         self
     }
@@ -1816,7 +1820,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             }
         };
 
-        let mut body = col().w_full().min_h(0.0).h((self.viewport_height * 0.85 - 118.0).floor().max(0.0));
+        let mut body = col().mx(-16.0).min_h(0.0).h((self.viewport_height * 0.85 - 136.0).max(0.0));
         let enter_pick = Rc::clone(&pick);
         let enter_paths = known_paths.clone();
         let enter_recent = self.state.recent_files.clone();
@@ -1851,9 +1855,8 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 }))
             })
             .build(k);
-        body = body.child(
-            col().w_full().shrink().sticky_top(0.0).paint_order(10).fill(k.base).px(16.0).pt(2.0).pb(8.0).child(search),
-        );
+        body = body
+            .child(col().w_full().shrink().sticky_top(0.0).paint_order(10).fill(k.base).px(16.0).pb(8.0).child(search));
 
         let mut rows_area = col()
             .w_full()
@@ -2002,7 +2005,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 }
             }
         }
-        body = body.child(rows_area).child(el().w_full().h(16.0).shrink());
+        body = body.child(rows_area);
 
         let close_tree = Rc::clone(&self.tree_access);
         let close_key = trigger_key.clone();
@@ -2015,86 +2018,16 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 picked
             };
             if !picked {
-                tx.focus(close_key.clone(), true);
+                let ring = tx.focus_visible();
+                tx.focus(close_key.clone(), ring);
             }
         });
-        let close_button = Button::icon_only(&icons::X, "Close")
-            .ghost()
-            .size(Size::Lg)
-            .icon_size(16.0)
-            .on_press(close.clone())
-            .build(k)
-            .radius(8.0)
-            .mt(-8.0)
-            .mr(-8.0);
-        let header = row()
-            .w_full()
-            .shrink()
-            .items_start()
-            .justify_between()
-            .gap(16.0)
-            .px(16.0)
-            .py(16.0)
-            .fill(k.base)
-            .child(
-                col()
-                    .shrink()
-                    .child(
-                        say(
-                            labels.files.clone(),
-                            weight(rune::TextStyle::new(16.0, 500.0).lh(24.0), 500.0),
-                            k.text_default,
-                        )
-                        .wrap(),
-                    )
-                    .child(say(description.clone(), BASE, k.text_subtle).wrap().pt(4.0)),
-            )
-            .child(close_button);
-        let card = ringed(
-            col()
-                .w_full()
-                .min_h(0.0)
-                .shrink()
-                .radius(8.0)
-                .fill(k.base)
-                .child(col().w_full().min_h(0.0).shrink().radius(8.0).clip_rounded(8.0).child(header).child(body)),
-            1.0,
-            k.fill,
-            &[],
-        );
-        let panel = col()
-            .w_full()
-            .max_h_frac(0.85)
-            .min_h(0.0)
-            .padding(6.0)
-            .fill(k.elevated)
-            .border_sides([1.0, 0.0, 0.0, 0.0], k.hairline)
-            .border_layout()
-            .child(
-                row()
-                    .w_full()
-                    .shrink()
-                    .justify_center()
-                    .pt(6.0)
-                    .pb(12.0)
-                    .child(el().size(40.0, 4.0).radius(2.0).fill(k.fill)),
-            )
-            .child(card);
-        let mut dialog = headless::Dialog::new("artifacts-file-sheet")
-            .label(labels.files.clone())
+        LayerDialog::new(self.ui, "artifacts-file-sheet", labels.files.clone(), body, true)
             .description(description)
-            .open(true)
-            .on_close_handler(close);
-        let curve = Curve::tween(0.45, Easing::cubic(0.32, 0.72, 0.0, 1.0));
-        let scrim = el().fill(k.recessed.alpha(0.8)).transition(Transition::opacity()).transition_motion(curve, curve);
-        let place = col().w_full().h_full().justify_end();
-        dialog = dialog.content(
-            panel
-                .transition(Transition::offset(0.0, 48.0).combined(Transition::opacity()))
-                .transition_motion(curve, curve),
-        );
-        dialog.scrim(scrim).layer_box(place).build(layer);
-        let _ = self.ui;
+            .close_label(labels.close.clone())
+            .viewport(self.viewport_width, self.viewport_height)
+            .on_close(close)
+            .build(k, layer);
         trigger
     }
 }
