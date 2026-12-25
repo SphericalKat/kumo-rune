@@ -2005,6 +2005,7 @@ impl<'a> ArtifactsDiffList<'a> {
                     .on_expand_all(self.on_expand_all.clone())
                     .on_collapse_all(on_collapse_all.clone())
                     .ui(self.ui)
+                    .width(self.width)
                     .build(k, layer),
             );
         }
