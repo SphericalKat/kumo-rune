@@ -921,10 +921,8 @@ impl<'a> SidebarMenuCollapsible<'a> {
                     if let Some(cb) = &toggle {
                         cb(true).call(s, tx);
                     }
-                } else if collapse {
-                    if let Some(cb) = &toggle {
-                        cb(false).call(s, tx);
-                    }
+                } else if collapse && let Some(cb) = &toggle {
+                    cb(false).call(s, tx);
                 }
             })
         };
