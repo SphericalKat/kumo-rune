@@ -56,11 +56,9 @@ pub(crate) const DRAWER: Easing = Easing::cubic(0.32, 0.72, 0.0, 1.0);
 
 /// A CSS `box-shadow: 0 0 0 <width> <color>` ring outside the box, over `shadows`.
 pub(crate) fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El {
-    let mut e = e.shadow_outside().box_shadow(Shadow { spread: width, color, ..Shadow::default() });
-    for shadow in shadows {
-        e = e.box_shadow(*shadow);
-    }
-    e
+    // Rune paints a later shadow over an earlier one, unlike CSS.
+    let e = shadows.iter().fold(e.shadow_outside(), |e, shadow| e.box_shadow(*shadow));
+    e.box_shadow(Shadow { spread: width, color, ..Shadow::default() })
 }
 
 thread_local! {
