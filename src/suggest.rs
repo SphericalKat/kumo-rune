@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use rune::{
     BoolHandler, Color, Cursor, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler, Key, KeyEvent,
-    KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit, TextStyle, Tx, TxHandler, col, el, row,
+    KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement, StrHandler};
 
@@ -181,6 +181,7 @@ enum TriggerKind {
 struct MenuItem {
     id: String,
     label: String,
+    display: Option<String>,
     note: Option<String>,
     /// Shows the note inline in the small secondary style after a dash.
     hint: bool,
@@ -520,12 +521,14 @@ impl PopupWire {
             .label(self.name.clone())
             .w_full()
             .min_h(0.0)
-            .grow(1.0)
             .shrink()
             .scroll(ScrollSpec::default())
             .preserve_focus_on_press(true)
             .child(rows);
-        let popup = ringed(popup.child(list), 1.0, k.line, SHADOW_LG);
+        let popup = ringed(popup.child(list), 1.0, k.line, SHADOW_LG)
+            .instant_changes()
+            .instant_entrances()
+            .transition(Transition::none());
         let place = FloatingPlacement::new(Placement::BottomStart)
             .gap(4.0)
             .margin(if max_height.is_some() { 5.0 } else { 4.5 })
@@ -651,6 +654,7 @@ impl<'a> Autocomplete<'a> {
             self.items.push(MenuItem {
                 id: label.clone(),
                 label,
+                display: None,
                 note: None,
                 hint: false,
                 disabled: false,
@@ -897,6 +901,20 @@ impl<'a> Combobox<'a> {
         self
     }
 
+    /// An option whose trigger shows `shown` instead of the row label.
+    pub fn option_shown(
+        mut self,
+        id: impl Into<String>,
+        label: impl Into<String>,
+        shown: impl Into<String>,
+    ) -> Self {
+        self.push_option(id.into(), label.into(), None, false, false);
+        if let Some(last) = self.items.last_mut() {
+            last.display = Some(shown.into());
+        }
+        self
+    }
+
     /// An option with a secondary detail beside its label.
     pub fn option_detail(mut self, id: impl Into<String>, label: impl Into<String>, detail: impl Into<String>) -> Self {
         self.push_option(id.into(), label.into(), Some(detail.into()), false, false);
@@ -1033,6 +1051,7 @@ impl<'a> Combobox<'a> {
         self.items.push(MenuItem {
             id,
             label,
+            display: None,
             note,
             hint,
             disabled,
@@ -1054,6 +1073,10 @@ impl<'a> Combobox<'a> {
             items.iter().enumerate().map(|(i, _)| Some(i) == current_idx).collect()
         };
         let restore: Option<Rc<str>> = current_idx.map(|i| Rc::from(items[i].label.as_str()));
+        let anchor = format!("{}-anchor", self.key);
+        let restore_focus = (self.search_placeholder.is_some()
+            && matches!(self.trigger, TriggerKind::Value | TriggerKind::Custom))
+        .then(|| anchor.clone());
         let (access, words, change, change_many) =
             (Rc::clone(&self.access), Rc::clone(&items), self.choose.clone(), self.choose_many.clone());
         let choose: Choose = if self.multiple {
@@ -1077,12 +1100,15 @@ impl<'a> Combobox<'a> {
                 }
             })
         } else {
-            Rc::new(move |mut s, idx, _| {
+            Rc::new(move |mut s, idx, tx| {
                 let (label, id) = (words[idx].label.clone(), words[idx].id.clone());
                 {
                     let field = access(s.reborrow());
                     field.edit.replace_text(&label);
                     field.close();
+                }
+                if let Some(key) = &restore_focus {
+                    tx.focus(key.clone(), false);
                 }
                 if let Some(f) = &change {
                     f(s, Some(&id));
@@ -1101,7 +1127,6 @@ impl<'a> Combobox<'a> {
             popup_search: self.search_placeholder.is_some(),
             restore,
         };
-        let anchor = format!("{}-anchor", self.key);
         let field_key = format!("{}-field", self.key);
         let measure = Rc::clone(&self.access);
         let measure = move |e: El| {
@@ -1308,7 +1333,7 @@ impl<'a> Combobox<'a> {
         let disabled = self.body.disabled;
         let (h, pad, _, radius, font) = metrics(self.body.size);
         let (pr, icon, icon_right) = value_icons(self.body.size);
-        let value = current_idx.map(|i| items[i].label.clone());
+        let value = current_idx.map(|i| items[i].display.clone().unwrap_or_else(|| items[i].label.clone()));
         let placeholder = value.is_none();
         let text = value.unwrap_or_else(|| self.body.placeholder.clone());
         let ink = if disabled {
@@ -1322,6 +1347,7 @@ impl<'a> Combobox<'a> {
             .key(anchor)
             .focusable(true)
             .press_on_return()
+            .items_center()
             .h(h)
             .pl(pad)
             .pr(pr)
@@ -1348,17 +1374,29 @@ impl<'a> Combobox<'a> {
             return btn.layer_opacity(0.5);
         }
         let toggle = wire.clone();
-        btn = btn.on_press(TxHandler::from_erased(move |mut s, _| {
-            let state = (toggle.state)(s.reborrow());
-            if state.open {
-                toggle.close(s);
-            } else {
-                state.all = true;
-                state.open = true;
-                state.active = toggle.selected_pos(state);
+        let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
+        let search_focus_press = search_focus.clone();
+        btn = btn.on_press(TxHandler::from_erased(move |mut s, tx| {
+            let opened = {
+                let state = (toggle.state)(s.reborrow());
+                if state.open {
+                    toggle.close(s);
+                    false
+                } else {
+                    state.all = true;
+                    state.open = true;
+                    state.active = toggle.selected_pos(state);
+                    true
+                }
+            };
+            if opened {
+                if let Some(key) = &search_focus_press {
+                    tx.focus(key.clone(), false);
+                }
             }
         }));
         let keys = wire.clone();
+        let search_focus = search_focus.clone();
         btn.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
             let state = (keys.state)(s.reborrow());
             match &ev.key {
@@ -1368,6 +1406,9 @@ impl<'a> Combobox<'a> {
                     state.open = true;
                     state.active = keys.selected_pos(state);
                     keys.step(s, &ev.key, tx);
+                    if let Some(key) = &search_focus {
+                        tx.focus(key.clone(), false);
+                    }
                 }
                 Key::Enter if state.open => keys.pick_active(s, tx),
                 Key::Text(t) if t == " " && state.open => keys.pick_active(s, tx),
@@ -1415,17 +1456,29 @@ impl<'a> Combobox<'a> {
         };
         btn = wire.bind_trigger(btn, state);
         let toggle = wire.clone();
-        btn = btn.on_press(TxHandler::from_erased(move |mut s, _| {
-            let state = (toggle.state)(s.reborrow());
-            if state.open {
-                toggle.close(s);
-            } else {
-                state.all = true;
-                state.open = true;
-                state.active = toggle.selected_pos(state);
+        let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
+        let search_focus_press = search_focus.clone();
+        btn = btn.on_press(TxHandler::from_erased(move |mut s, tx| {
+            let opened = {
+                let state = (toggle.state)(s.reborrow());
+                if state.open {
+                    toggle.close(s);
+                    false
+                } else {
+                    state.all = true;
+                    state.open = true;
+                    state.active = toggle.selected_pos(state);
+                    true
+                }
+            };
+            if opened {
+                if let Some(key) = &search_focus_press {
+                    tx.focus(key.clone(), false);
+                }
             }
         }));
         let keys = wire.clone();
+        let search_focus = search_focus.clone();
         btn.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
             let state = (keys.state)(s.reborrow());
             match &ev.key {
@@ -1435,6 +1488,9 @@ impl<'a> Combobox<'a> {
                     state.open = true;
                     state.active = keys.selected_pos(state);
                     keys.step(s, &ev.key, tx);
+                    if let Some(key) = &search_focus {
+                        tx.focus(key.clone(), false);
+                    }
                 }
                 Key::Enter if state.open => keys.pick_active(s, tx),
                 Key::Text(t) if t == " " && state.open => keys.pick_active(s, tx),

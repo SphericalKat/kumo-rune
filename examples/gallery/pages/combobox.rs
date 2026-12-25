@@ -187,7 +187,7 @@ pub struct State {
 impl Default for State {
     fn default() -> State {
         State {
-            hero: SuggestState::default(),
+            hero: SuggestState::new("Apple"),
             hero_value: Some("Apple".into()),
             sizes_sm: SuggestState::default(),
             sizes_sm_value: None,
@@ -215,7 +215,7 @@ impl Default for State {
             disabled_items_value: None,
             error: SuggestState::default(),
             error_value: None,
-            disabled_input: SuggestState::default(),
+            disabled_input: SuggestState::new("Apple"),
             disabled_value: SuggestState::default(),
         }
     }
@@ -269,7 +269,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .size(kumo_rune::Size::Sm)
             .width(160.0)
             .search("Search"),
-        |c, (i, (id, _, _))| c.option(*id, language_label(i)),
+        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
     )
     .current(page.inside_sm_value.as_deref())
     .on_change(|s: &mut crate::State, id| state(s).inside_sm_value = id.map(str::to_owned))
@@ -281,7 +281,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .trigger_value()
         .width(180.0)
         .search("Search"),
-        |c, (i, (id, _, _))| c.option(*id, language_label(i)),
+        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
     )
     .current(page.inside_base_value.as_deref())
     .on_change(|s: &mut crate::State, id| state(s).inside_base_value = id.map(str::to_owned))
@@ -293,7 +293,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .trigger_value()
             .width(200.0)
             .search("Search languages"),
-        |c, (i, (id, _, _))| c.option(*id, language_label(i)),
+        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
     )
     .current(page.searchable_value.as_deref())
     .on_change(|s: &mut crate::State, id| state(s).searchable_value = id.map(str::to_owned))
@@ -305,7 +305,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .width(200.0)
             .placeholder("Select a language")
             .search("Search languages"),
-        |c, (i, (id, _, _))| c.option(*id, language_label(i)),
+        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
     )
     .current(page.select_value.as_deref())
     .on_change(|s: &mut crate::State, id| state(s).select_value = id.map(str::to_owned))
@@ -398,7 +398,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .width(200.0)
         .disabled(true)
         .search("Search"),
-        |c, (i, (id, _, _))| c.option(*id, language_label(i)),
+        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
     )
     .current(Some("en"))
     .build(k, layer);
