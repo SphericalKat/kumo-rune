@@ -19,8 +19,8 @@ fn init() -> State {
     State { picker: DatePickerState::with_range_focus(None, day(12)), before: Cell::new(None) }
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let picker = DatePicker::new("date", &s.picker, |s: &mut State| &mut s.picker)
         .today(day(25))
         .between(day(10), day(22))

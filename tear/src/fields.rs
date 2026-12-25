@@ -43,8 +43,8 @@ fn init() -> State {
     }
 }
 
-fn typing(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn typing(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let tags = TagInput::new("tags", &s.tags, |s: &mut State| &mut s.tags).label("New tag").width(280.0).build(k);
     let page = Pagination::new("pages", &s.page, PAGES, |s: &mut State| &mut s.page)
         .on_change(|s: &mut State, page| s.told = page)
@@ -111,8 +111,8 @@ pub fn typing_model() -> Model<State> {
     }
 }
 
-fn picking(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn picking(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let slider = Slider::range("range", "Range", s.range.0, s.range.1)
         .step(20.0)
         .on_range_change(|s: &mut State, low, high| s.range = (low, high))
