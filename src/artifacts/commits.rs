@@ -869,7 +869,7 @@ fn back_link(label: String, press: TxHandler, k: &Theme) -> El {
         .min_h(28.0)
         .items_center()
         .gap(6.0)
-        .hover_group()
+        .hover_group_pointer()
         .cursor(Cursor::Pointer)
         .unselectable()
         .child(glyph(&icons::ARROW_LEFT, 14.0, ink))
@@ -885,7 +885,7 @@ fn simple_link(label: String, style: TextStyle, press: TxHandler, k: &Theme) -> 
         .shrink()
         .max_w_frac(1.0)
         .items_center()
-        .hover_group()
+        .hover_group_pointer()
         .cursor(Cursor::Pointer)
         .unselectable()
         .child(hover_underline(label.clone(), style, ink));
