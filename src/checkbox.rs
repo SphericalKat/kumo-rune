@@ -5,7 +5,7 @@ use rune_headless as headless;
 
 use crate::Theme;
 use crate::base::{On, glyph, on, say, say_pretty, still};
-use crate::choice::{Focus, Hover, control_box};
+use crate::choice::{Focus, Hover, control_box, divided};
 use crate::field::Label;
 use crate::icons;
 use crate::type_::{BASE, SM, weight};
@@ -118,7 +118,7 @@ impl<'a> Checkbox<'a> {
             let key = if lit { k.contrast } else { k.brand };
             Focus { pointer: Some((2.0, ink)), keyboard: Some((2.0, key)) }
         };
-        let mut control = checkbox_control(lit, self.mixed, self.invalid, hover, focus, k);
+        let mut control = checkbox_control(lit, self.mixed, self.invalid, k.hairline, hover, focus, k);
         if self.disabled {
             control = control.layer_opacity(0.5);
         }
@@ -150,14 +150,14 @@ impl<'a> Checkbox<'a> {
     }
 }
 
-fn checkbox_control(lit: bool, mixed: bool, invalid: bool, hover: Hover, focus: Focus, k: &Theme) -> El {
+fn checkbox_control(lit: bool, mixed: bool, invalid: bool, idle: Color, hover: Hover, focus: Focus, k: &Theme) -> El {
     let fill = if lit { k.contrast } else { k.base };
     let ring = if lit {
         k.contrast
     } else if invalid {
         k.danger
     } else {
-        k.hairline
+        idle
     };
     let children = lit
         .then(|| glyph(if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD }, 12.0, k.text_inverse).key("mark"))
@@ -413,7 +413,8 @@ fn checkbox_item(
             keyboard: Some((2.0, if lit { k.contrast } else { k.brand })),
         }
     };
-    let mut control = checkbox_control(lit, item.mixed, item.invalid, hover, focus, k);
+    let idle = if is_card { k.line } else { k.hairline };
+    let mut control = checkbox_control(lit, item.mixed, item.invalid, idle, hover, focus, k);
     if !is_card && !blocked {
         control = crate::base::browser_outline(control, 4.0, false, k);
     }
@@ -468,7 +469,6 @@ fn card_item(
     let fill = if item.checked && !item.mixed && !item.invalid { k.tint } else { k.base };
     let mut e = if control_first { row_reverse() } else { row() };
     e = e
-        .w_full()
         .items_start()
         .gap(12.0)
         .padding(12.0)
@@ -482,13 +482,9 @@ fn card_item(
         e = e.hover_fill(k.elevated);
     }
     if is_joined {
-        let bottom = index != count - 1
-            && !(horizontal && !count.is_multiple_of(2) && index == count - 2 && index.is_multiple_of(2));
+        let bottom = index != count - 1 && !(horizontal && index == count - 2 && index.is_multiple_of(2));
         let right = horizontal && index.is_multiple_of(2) && !(index == count - 1 && !count.is_multiple_of(2));
-        if bottom || right {
-            let widths = [0.0, if right { 1.0 } else { 0.0 }, if bottom { 1.0 } else { 0.0 }, 0.0];
-            e = e.border_sides(widths, k.line).border_layout();
-        }
+        e = divided(e, right, bottom, k.line);
         e
     } else {
         let border = if item.invalid {

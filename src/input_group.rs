@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use rune::{BoolHandler, Color, Cursor, El, IconSource, TextEdit, TextStyle, Tx, col, el, row, text};
 
-use crate::base::{Size, Wire, glyph, ringed, say, selection_color, still, wired};
-use crate::input::{bare, field_setters};
+use crate::base::{Size, Wire, field_width, glyph, ringed, say, selection_color, still, wired};
+use crate::input::{bare, field_line, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Button, Theme, Ui, icons};
 
@@ -115,6 +115,7 @@ pub struct InputGroup<'a> {
     buttons: Vec<Button>,
     suffix: Option<String>,
     ui: Option<&'a Ui>,
+    ringless: bool,
     wire: Vec<Wire>,
 }
 
@@ -136,11 +137,18 @@ impl<'a> InputGroup<'a> {
             buttons: Vec::new(),
             suffix: None,
             ui: None,
+            ringless: false,
             wire: Vec::new(),
         }
     }
 
     field_setters!();
+
+    /// No border of its own, for a toolbar that draws one around all its tools.
+    pub(crate) fn ringless(mut self) -> Self {
+        self.ringless = true;
+        self
+    }
 
     /// The control height and spacing.
     pub fn size(mut self, size: Size) -> Self {
@@ -232,11 +240,7 @@ impl<'a> InputGroup<'a> {
         let group_key = format!("group-{:x}", self.edit as *const TextEdit as usize);
         let focused = self.ui.is_some_and(|ui| ui.focus_within(&group_key));
 
-        let line = if t.font.size > 12.0 {
-            (0.96875 * t.font.size).round() + (0.2412 * t.font.size).round()
-        } else {
-            t.font.line_px()
-        };
+        let line = field_line(self.edit, t.font);
         let fitted = t.font.lh(line);
         let mut field = bare(self.edit, fitted, k, &self.placeholder)
             .label(name)
@@ -255,7 +259,11 @@ impl<'a> InputGroup<'a> {
         } else {
             t.outer
         };
-        let field = if self.suffix.is_some() { field.pl(pl).pr(pr) } else { field.pl(pl).pr(pr).grow(1.0).shrink() };
+        let field = if self.suffix.is_some() {
+            field.pl(pl).pr(pr)
+        } else {
+            field.pl(pl).pr(pr).w(field_width(t.font).0 + pl + pr).grow(1.0).shrink()
+        };
         let has_suffix = self.suffix.is_some();
         let value = self.edit.text.clone();
         let placeholder = self.placeholder.clone();
@@ -404,10 +412,10 @@ impl<'a> InputGroup<'a> {
         } else {
             let mut e = root_row();
             let rest = if self.invalid { k.danger } else { k.line };
-            e = still(ringed(e, 1.0, rest, &[]));
-            if !self.invalid {
-                e = e.focus_within_flat().focus_within_ring(1.5, 0.0, k.focus_soft());
-            }
+            let focus = if self.invalid { k.danger } else { k.focus_soft() };
+            e = still(if self.ringless { e } else { ringed(e, 1.0, rest, &[]) })
+                .focus_within_flat()
+                .focus_within_ring(1.5, 0.0, focus);
             let field = sized(field, t.h);
             if let Some(s) = start_addon {
                 e = e.child(s);
