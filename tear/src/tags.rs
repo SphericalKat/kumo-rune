@@ -18,8 +18,8 @@ fn init() -> State {
     State { tags: TagInputState::new(["a"]), seen: RefCell::new(vec!["a".into()]), seen_len: Cell::new(1) }
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let field = TagInput::new("tags", &s.tags, |s: &mut State| &mut s.tags)
         .label("Labels")
         .width(300.0)

@@ -23,6 +23,8 @@ pub enum Act {
     Type(String),
     Paste(String),
     Wait(u32),
+    /// The system turns from light to dark or back. The pointer and the focus stay where they are.
+    Theme,
 }
 
 impl Act {
@@ -231,6 +233,10 @@ impl<S> App<S> {
                 }
             }
             Act::Paste(text) => self.rt.paste(text.clone()),
+            Act::Theme => {
+                self.rt.set_system_dark(!self.rt.env().system_dark);
+                self.watch.recolour();
+            }
             Act::Wait(ms) => self.run(f64::from(*ms) / 1000.0),
         }
         self.hurried = step.then.is_some();
@@ -324,7 +330,7 @@ impl<S: 'static> Model<S> {
     /// Draws the same state in a window without a past and compares.
     fn same_as_fresh(&self, app: &mut App<S>) -> Result<(), Failure> {
         let state = std::mem::replace(&mut app.rt.state, (self.init)());
-        let mut fresh = Runtime::new(state, self.view, SIZE, ENV);
+        let mut fresh = Runtime::new(state, self.view, SIZE, app.rt.env());
         for _ in 0..4 {
             fresh.frame(1.0);
         }
@@ -384,6 +390,7 @@ impl<S: 'static> Test for Model<S> {
         all.extend(self.waits.iter().map(|ms| step("wait", Act::Wait(*ms))));
         let drags = self.drags.iter().filter(|(s, ..)| app.at(s).is_some());
         all.extend(drags.map(|(s, off, by)| step("drag", Act::Drag(s.to_string(), *off, *by))));
+        all.push(step("theme", Act::Theme));
         all.extend(self.wheels.iter().map(|dy| step("wheel", Act::Wheel(*dy))));
         all
     }

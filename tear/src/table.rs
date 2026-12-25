@@ -17,8 +17,8 @@ fn init() -> State {
     State { a: false, b: false, c: false, before: Cell::new((false, false, false)) }
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let all = s.a && s.c;
     let mixed = s.a != s.c;
     let head = CheckHead::new(all).indeterminate(mixed).on_change(|s: &mut State, on| {

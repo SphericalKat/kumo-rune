@@ -52,8 +52,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     let single = Select::new(&s.ui, "fruit", &s.single_open, |s: &mut State| &mut s.single_open)
         .label("Fruit")

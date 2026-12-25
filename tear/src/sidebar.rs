@@ -37,8 +37,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let layer = Vec::new();
     let config =
         SidebarConfig::new().collapsible(SidebarCollapsible::Icon).viewport_width(if s.phone { 420.0 } else { 1280.0 });

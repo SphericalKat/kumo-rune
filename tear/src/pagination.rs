@@ -15,8 +15,8 @@ fn init() -> State {
     State { page: PageState::new(1), told: 1 }
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let pager = Pagination::new("pages", &s.page, 12, |s: &mut State| &mut s.page)
         .total(45, 10)
         .on_change(|s: &mut State, page| s.told = page)

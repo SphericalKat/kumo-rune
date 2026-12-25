@@ -30,6 +30,7 @@ pub struct Part {
     scale: f32,
     fill: Color,
     ink: Color,
+    border: Color,
     /// Rides a scroll, repeats without end, or is the caret's field.
     free: bool,
     paints: bool,
@@ -70,6 +71,7 @@ impl Frame {
                 hidden,
                 fill,
                 ink: color(e.text_color),
+                border: color(e.border_color),
                 free: up || e.scrolling || e.loop_phase.is_some() || e.revealing,
                 paints: fill[3] > 0.0 || e.text.is_some() || e.border_color.is_some() || e.role == "icon",
             });
@@ -126,6 +128,7 @@ pub enum What {
     HalfTurn,
     Fill,
     TextColor,
+    Border,
 }
 
 /// CSS `cubic-bezier`.
@@ -256,8 +259,8 @@ struct Run {
 /// How often in a row an unlisted value changed.
 #[derive(Default)]
 struct Still {
-    look: Option<([f32; 4], f32, f32, Color, Color)>,
-    runs: [u32; 5],
+    look: Option<([f32; 4], f32, f32, Color, Color, Color)>,
+    runs: [u32; 6],
 }
 
 #[derive(Default)]
@@ -267,6 +270,8 @@ pub struct Watch {
     runs: HashMap<(String, usize), Run>,
     /// Up to when nothing moved since the last frame seen here.
     pub quiet: f64,
+    /// When the theme changed.
+    recoloured: Option<f64>,
     /// Since when each leaving part leaves.
     leaving: HashMap<String, f64>,
     /// Parts that have mounted and were not visible yet.
@@ -397,6 +402,10 @@ impl Watch {
             What::Height => (own[3], 0.6),
             What::HalfTurn => (part.rect[2] / part.goal[2].max(0.1), 0.05),
             What::Fill => {
+                // The theme is changing the colours at both ends.
+                if self.recoloured.is_some_and(|then| frame.time < then + 0.5) {
+                    return;
+                }
                 let end = usize::from(track.now.to > 0.5);
                 if over && track.ends[end].is_none() {
                     track.ends[end] = Some(part.fill);
@@ -409,7 +418,7 @@ impl Watch {
                 }
                 (if long > 0.0 { dot / long } else { track.now.to }, if over { 0.02 } else { 0.04 })
             }
-            What::TextColor => unreachable!("a text colour is timed"),
+            What::TextColor | What::Border => unreachable!("this colour is timed"),
         };
         if m.keys == Keys::Either && frame.time <= self.key_until && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);
@@ -469,6 +478,7 @@ impl Watch {
             What::HalfTurn => (one(part.rect[2] / part.goal[2].max(0.1)), 0.02),
             What::Fill => (part.fill, 0.01),
             What::TextColor => (part.ink, 0.01),
+            What::Border => (part.border, 0.01),
         };
         let gap = |a: &Color, b: &Color| a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt();
         let before = self.before(frame);
@@ -561,7 +571,7 @@ impl Watch {
         // A turned or growing part moves around its origin.
         let turned = has(&[What::HalfTurn, What::Scale]);
         let still = self.stills.entry(part.path.clone()).or_default();
-        let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink);
+        let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink, part.border);
         let old = still.look.replace(look).unwrap_or(look);
         let far = |a: &[f32], b: &[f32], by: f32| a.iter().zip(b).any(|(a, b)| (a - b).abs() > by);
         let changed = [
@@ -572,6 +582,7 @@ impl Watch {
             !has(&[What::Scale]) && (old.2 - look.2).abs() > 0.001,
             !has(&[What::Fill]) && far(&old.3, &look.3, 0.004),
             !has(&[What::TextColor]) && far(&old.4, &look.4, 0.004),
+            !has(&[What::Border]) && far(&old.5, &look.5, 0.004),
         ];
         let mut fault = None;
         for (n, (run, changed)) in still.runs.iter_mut().zip(changed).enumerate() {
@@ -581,13 +592,19 @@ impl Watch {
             }
         }
         if let Some(n) = fault {
-            let what = ["place or size", "opacity", "scale", "fill", "text colour"][n];
+            let what = ["place or size", "opacity", "scale", "fill", "text colour", "border colour"][n];
             let message = match n {
                 0 => format!("{} is drawn at {own:.1?} and belongs at {goal:.1?}", part.path),
                 _ => format!("{} changes its {what} over several frames, from {old:?} to {look:?}", part.path),
             };
             self.fail("only-what-kumo-animates-moves", message);
         }
+    }
+
+    /// The theme changes with the next frame.
+    pub fn recolour(&mut self) {
+        self.recoloured = self.last.as_ref().map(|l| l.time);
+        self.tracks.values_mut().for_each(|t| t.ends = [None; 2]);
     }
 
     /// At rest: nothing on its way out.

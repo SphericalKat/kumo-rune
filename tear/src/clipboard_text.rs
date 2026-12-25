@@ -16,8 +16,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(s.dark);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(s.dark != cx.system_dark());
     let mut layer = Vec::new();
     let theme = Button::new("Theme").on_press(|s: &mut State, _tx: &mut Tx| s.dark = !s.dark).build(k);
     let clip = ClipboardText::new(&s.ui, "clip", "hello").build(k, &mut layer);

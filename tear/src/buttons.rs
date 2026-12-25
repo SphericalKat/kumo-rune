@@ -16,8 +16,8 @@ pub struct State {
     pick: Option<usize>,
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(s.dark);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(s.dark != cx.system_dark());
     let theme = Button::new("Theme").on_press(|s: &mut State, _tx: &mut rune::Tx| {
         s.flipped.set(Some(s.dark));
         s.dark = !s.dark;

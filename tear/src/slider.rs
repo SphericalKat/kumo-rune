@@ -18,8 +18,8 @@ fn init() -> State {
     State { volume: 50.0, low: 20.0, high: 60.0, locked: 50.0, before: Cell::new((50.0, 20.0, 60.0)) }
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let volume = Slider::new("vol", "Volume", s.volume)
         .step(1.0)
         .width(240.0)

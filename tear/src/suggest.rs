@@ -21,8 +21,8 @@ pub struct State {
 
 const ISSUES: [(&str, &str); 3] = [("1", "bug"), ("2", "docs"), ("3", "help")];
 
-fn fields(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn fields(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     let fruit = Autocomplete::new("fruit", "Fruit", &s.fruit, |s: &mut State| &mut s.fruit)
         .options(["Apple", "Banana", "Bilberry"])
@@ -82,8 +82,8 @@ pub fn fields_model() -> Model<State> {
     }
 }
 
-fn palette(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn palette(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     CommandPalette::new("cmd", &s.palette, |s: &mut State| &mut s.palette)
         .group("Commands")
