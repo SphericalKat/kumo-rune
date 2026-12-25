@@ -430,11 +430,8 @@ impl ToastItem {
 
 /// Handles the window-wide F6 capture for toasts: enter the viewport from anywhere, return from inside.
 pub(crate) fn key_capture(ui: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if ev.key != Key::Function(6) {
+    if ev.key != Key::Function(6) || ui.toasts.items.is_empty() {
         return false;
-    }
-    if ui.toasts.items.is_empty() {
-        return true;
     }
     if tx.focus_within("kumo-toasts") {
         restore_f6(ui, tx);

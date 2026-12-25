@@ -688,7 +688,9 @@ impl Ui {
         toast::dismiss(self, id, clock);
     }
 
-    /// Handles the window's F6 key for toasts. Install it as the app's key capture hook.
+    /// Moves focus into the toasts and back when you press F6. Call it from the app's `on_key_capture` hook.
+    ///
+    /// Returns whether it used the key. While no toast shows, F6 stays free for the app.
     pub fn key_capture(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         toast::key_capture(self, ev, tx)
     }
