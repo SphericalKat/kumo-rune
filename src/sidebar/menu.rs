@@ -97,7 +97,7 @@ pub struct SidebarGroupLabel<'a> {
 }
 
 impl<'a> SidebarGroupLabel<'a> {
-    /// A group heading with the given text, not yet marked as the first group.
+    /// A group heading with the given text.
     pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarGroupLabel<'a> {
         SidebarGroupLabel { ctx, label: label.into() }
     }

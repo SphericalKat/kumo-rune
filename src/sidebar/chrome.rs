@@ -489,8 +489,7 @@ impl<'a> SidebarClose<'a> {
         SidebarClose { ctx }
     }
 
-    /// Draws a small ghost X button that closes the mobile sheet. On desktop the sidebar stays as it is, but the
-    /// button still calls `on_open_change(false)`.
+    /// Draws a small ghost X button that closes the mobile sheet. On desktop it does nothing.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         Button::icon_only(&icons::X, "Close navigation")
