@@ -6,7 +6,9 @@ use rune::{
 };
 use rune_headless as headless;
 
-use crate::base::{DRAWER, EASE, EASE_OUT, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, ringed, say};
+use crate::base::{
+    DRAWER, EASE, EASE_OUT, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, ringed, say_pretty,
+};
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
 
@@ -173,7 +175,7 @@ impl<'a> Dialog<'a> {
         let has_icon = self.icon.is_some();
         let content = self.content.unwrap_or_else(|| {
             let title_style = if has_icon { weight(LG, 600.0) } else { weight(XL, 600.0) };
-            let title = say(self.title.clone(), title_style, k.text_default).wrap().role("heading").level(2);
+            let title = say_pretty(self.title.clone(), title_style, k.text_default).wrap().role("heading").level(2);
             let mut close = Button::icon_only(&icons::X, "Close");
             if let Some(f) = &on_close {
                 close = close.on_press(f.clone());
@@ -195,7 +197,7 @@ impl<'a> Dialog<'a> {
                 inner = inner.child(if self.alert { head } else { head.child(close.build(k)) });
             }
             let has_text = self.text.is_some();
-            inner = inner.children(self.text.clone().map(|t| say(t, MD, k.text_subtle).wrap()));
+            inner = inner.children(self.text.clone().map(|t| say_pretty(t, MD, k.text_subtle).wrap()));
             inner = inner.children(self.body.map(|b| if has_text { b.mt(16.0) } else { b }));
             if !self.actions.is_empty() {
                 let actions = self.actions.into_iter().map(|b| b.build(k));
@@ -494,8 +496,10 @@ impl<'a> LayerDialog<'a> {
         let drag_y = self.ui.sheet_drag(&self.key);
 
         let px = if desktop { 18.0 } else { 16.0 };
-        let desc_el =
-            self.description_el.take().or_else(|| self.description.clone().map(|d| say(d, BASE, k.text_subtle).wrap()));
+        let desc_el = self
+            .description_el
+            .take()
+            .or_else(|| self.description.clone().map(|d| say_pretty(d, BASE, k.text_subtle).wrap()));
         let desc = desc_el.map(|d| {
             let clip_key = format!("{}-desc", self.key);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
@@ -520,7 +524,7 @@ impl<'a> LayerDialog<'a> {
         let words = col()
             .grow(1.0)
             .shrink()
-            .child(say(self.title.clone(), weight(MD, 500.0), k.text_default).wrap().role("heading").level(2))
+            .child(say_pretty(self.title.clone(), weight(MD, 500.0), k.text_default).wrap().role("heading").level(2))
             .children(desc);
         let mut head = row()
             .w_full()
@@ -579,11 +583,11 @@ impl<'a> LayerDialog<'a> {
             && max > 0.5
             && viewport > 12.0
         {
-            let track = (viewport - 14.0).max(1.0);
+            let track = (viewport - 12.0).max(1.0);
             let thumb = (track * viewport / (viewport + max)).max(1.0).min(track);
-            let y = 7.0 + (offset / max).clamp(0.0, 1.0) * (track - thumb);
-            let bar = el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(8.0).inert().a11y_hidden().child(
-                el().pin(None, Some(y), Some(2.0), None).w(6.0).h(thumb).radius(3.0).fill(k.contrast.alpha(0.1)),
+            let y = (offset / max).clamp(0.0, 1.0) * (track - thumb);
+            let bar = el().pin(None, Some(6.0), Some(2.0), Some(6.0)).w(8.0).inert().a11y_hidden().child(
+                el().pin(Some(1.0), Some(y), None, None).w(6.0).h(thumb).radius(3.0).fill(k.contrast.alpha(0.1)),
             );
             body_view = body_view.child(bar);
         }

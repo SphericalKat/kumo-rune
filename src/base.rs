@@ -64,6 +64,11 @@ pub(crate) fn still(e: El) -> El {
 
 /// Text placed on the same baseline as a browser.
 pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
+    say_pretty(words, style, color).wrap_greedy()
+}
+
+/// Like [`say`], but a paragraph does not end on one short word. This is `text-wrap: pretty` in CSS.
+pub fn say_pretty(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     let words: String = words.into();
     text(words).font(style).color(color).offset(0.0, browser_shift(style))
 }
@@ -125,6 +130,11 @@ pub(crate) fn toward(color: Color, lightness: f32, amount: f32) -> Color {
     let [l, a, b, alpha] = color.to_oklab();
     let keep = 1.0 - amount;
     Color::from_oklab_unclamped([l * keep + lightness * amount, a * keep, b * keep, alpha])
+}
+
+/// Chrome's default text selection highlight.
+pub(crate) fn selection_color(k: &Theme) -> Color {
+    if k.dark { Color::srgb(0x365373) } else { Color::srgb(0xb3d7fe) }
 }
 
 pub(crate) fn fade(color: Color, amount: f32) -> Color {

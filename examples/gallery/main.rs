@@ -89,7 +89,7 @@ fn init() -> State {
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
+    let mut changed = pages::poll(s, clock, tx);
     while s.toast_pending > 0 {
         s.toast_pending -= 1;
         s.ui.toast(
@@ -98,10 +98,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         );
         changed = true;
     }
-    if s.pages.command_palette.poll(clock) {
-        changed = true;
-    }
-    s.ui.poll(clock, tx) || s.pages.maps.poll(clock, tx) || changed
+    s.ui.poll(clock, tx) || changed
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -136,7 +133,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .focusable(true)
                 .press_on_return()
                 .on_press(move |s: &mut State| s.page = Some(slug.clone()))
-                .child(Text::new(name).medium().secondary().build(k).a11y_hidden().group_color(k.text_default));
+                .child(Text::new(name).bold().secondary().build(k).a11y_hidden().group_color(k.text_default));
             el().w_full()
                 .h(side)
                 .fill(k.canvas)

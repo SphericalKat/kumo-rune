@@ -70,7 +70,8 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Select",
-            Select::new("version", "Select version", &s.select, |s: &mut State| &mut s.select)
+            Select::new(&s.ui, "version", &s.select, |s: &mut State| &mut s.select)
+                .name("Select version")
                 .placeholder("Select version")
                 .width(200.0)
                 .option("all", "All deployed versions")
@@ -311,7 +312,7 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                 say("Page", TextStyle { weight: 500.0, ..type_::SM }, k.text_default),
             ]),
         ),
-        ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k)),
+        ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k, layer)),
         ("CommandPalette", {
             CommandPalette::new("commands", &s.palette, |s: &mut State| &mut s.palette)
                 .group("Commands")
@@ -352,7 +353,7 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             col()
                 .items_center()
                 .gap(4.0)
-                .child(Text::new("No results").size(Size::Sm).medium().build(k))
+                .child(Text::new("No results").size(Size::Sm).bold().build(k))
                 .child(Text::new("Try a different search").size(Size::Xs).secondary().build(k)),
         ),
         (
@@ -441,7 +442,7 @@ fn table(k: &'static Theme) -> Cells {
         (
             "Text",
             col().gap(4.0).children([
-                Text::new("Large Bold Text").size(Size::Lg).medium().build(k),
+                Text::new("Large Bold Text").size(Size::Lg).bold().build(k),
                 Text::new("Regular text content").build(k),
                 Text::new("Small subtle text").size(Size::Sm).build(k),
             ]),

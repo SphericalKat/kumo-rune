@@ -50,7 +50,11 @@ pub struct Button {
     corner_override: Option<[f32; 4]>,
     fixed: Option<(f32, f32, f32)>,
     ringless: bool,
+    focus: Option<(f32, Color)>,
     ink: Option<Color>,
+    tone: Option<Color>,
+    accent: Option<(Color, Color)>,
+    icon_sequence: Option<rune::Sequence>,
     href: Option<String>,
     title: Option<String>,
     refresh: bool,
@@ -75,7 +79,11 @@ impl Button {
             corner_override: None,
             fixed: None,
             ringless: false,
+            focus: None,
             ink: None,
+            tone: None,
+            accent: None,
+            icon_sequence: None,
             href: None,
             title: None,
             refresh: false,
@@ -219,8 +227,32 @@ impl Button {
         self.ghost().size(Size::Sm).icon_size(12.0).ink(ink).fixed(20.0, 20.0, 4.0).with(move |e| e.hover_fill(hovered))
     }
 
-    pub(crate) fn ink(mut self, ink: Color) -> Self {
+    /// Replaces the default focus rings with one keyboard-only ring of `width` points.
+    pub fn focus_ring(mut self, width: f32, color: Color) -> Self {
+        self.focus = Some((width, color));
+        self
+    }
+
+    pub fn ink(mut self, ink: Color) -> Self {
         self.ink = Some(ink);
+        self
+    }
+
+    /// The colour a primary button's fill and ring are mixed from.
+    pub(crate) fn tone(mut self, tone: Color) -> Self {
+        self.tone = Some(tone);
+        self
+    }
+
+    /// An outline button in a toast's accent: its ring and text take the accent, and hover fills with a tenth of it.
+    pub(crate) fn accent(mut self, accent: Color, ink: Color) -> Self {
+        self.accent = Some((accent, ink));
+        self.ink = Some(ink);
+        self
+    }
+
+    pub(crate) fn icon_sequence(mut self, sequence: rune::Sequence) -> Self {
+        self.icon_sequence = Some(sequence);
         self
     }
 
@@ -307,8 +339,8 @@ impl Button {
         let ring = |e: El, color: Color| if self.ringless { e } else { ringed(e, 1.0, color, drop) };
         let emphasis = matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive);
         let tone = match self.variant {
-            ButtonVariant::Primary => Some(k.brand),
-            ButtonVariant::Destructive => Some(k.danger),
+            ButtonVariant::Primary => Some(self.tone.unwrap_or(k.brand)),
+            ButtonVariant::Destructive => Some(self.tone.unwrap_or(k.danger)),
             _ => None,
         };
         let mut hover_ring_edge = None;
@@ -340,9 +372,16 @@ impl Button {
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
             ButtonVariant::Outline => {
-                let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
-                hover_ring_edge = Some(edge);
-                ring(e, k.line)
+                if let Some((accent, _)) = self.accent {
+                    let line = fade(accent, 0.5);
+                    let edge = hover_edge(line, line, corners);
+                    hover_ring_edge = Some(edge);
+                    ring(e, line).hover_fill(fade(accent, 0.1))
+                } else {
+                    let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
+                    hover_ring_edge = Some(edge);
+                    ring(e, k.line)
+                }
             }
         };
         if let Some(edge) = hover_ring_edge {
@@ -367,12 +406,18 @@ impl Button {
             if self.refresh && self.loading {
                 g = g.looping(LoopSpec::rotation(1.0));
             }
+            if let Some(sequence) = self.icon_sequence {
+                g = g.sequence(sequence);
+            }
             content.push(g);
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
-            let words =
-                if self.variant == ButtonVariant::Outline && !off { words.group_color(k.text_strong) } else { words };
+            let words = if self.variant == ButtonVariant::Outline && !off && self.accent.is_none() {
+                words.group_color(k.text_strong)
+            } else {
+                words
+            };
             content.push(words);
         }
         if emphasis {
@@ -405,10 +450,14 @@ impl Button {
             }
         };
         e = e.no_focus_ring();
-        if let Some(color) = pointer {
-            e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
+        if let Some((width, color)) = self.focus {
+            e = e.focus_ring(width, 0.0, color);
+        } else {
+            if let Some(color) = pointer {
+                e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
+            }
+            e = e.child(ring_overlay(corners, 2.0, keyboard));
         }
-        e = e.child(ring_overlay(corners, 2.0, keyboard));
 
         let name = if self.label.is_empty() && has_title {
             self.title.clone().unwrap_or_default()

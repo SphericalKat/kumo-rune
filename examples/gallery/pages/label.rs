@@ -106,9 +106,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .width(190.0)
         .on_edit(|s: &mut crate::State| &mut state(s).company)
         .build(k);
-    let country = Select::new("label-country", "Country", &page.country, |s: &mut crate::State| {
+    let country = Select::new(&s.ui, "label-country", &page.country, |s: &mut crate::State| {
         &mut state(s).country
     })
+    .name("Country")
     .placeholder("Select a country")
     .option("us", "United States")
     .option("uk", "United Kingdom")

@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, GridTrack, StateAccess, TextStyle, Tx, col, el, ro
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{On, SHADOW_XS, on, ringed, say, still};
+use crate::base::{On, SHADOW_XS, on, ringed, say, say_pretty, still};
 use crate::choice::{Focus, Hover, control_box};
 use crate::type_::{BASE, SM, weight};
 
@@ -262,7 +262,7 @@ impl RadioGroup {
             say(self.label.clone(), style, color)
         });
         let error = self.error.map(|e| say(e, SM, k.text_danger));
-        let description = self.description.map(|d| say(d, SM.lh(17.875), k.text_subtle).wrap());
+        let description = self.description.map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap());
         let mut root = col().gap(if matches!(self.appearance, RadioAppearance::Card | RadioAppearance::Segmented) {
             8.0
         } else {
@@ -322,12 +322,10 @@ fn card_row(option: &RadioOption, checked: bool, index: usize, count: usize, gro
         if blocked { Focus::NONE } else { Focus { pointer: Some((1.0, k.focus)), keyboard: Some((2.0, k.brand)) } };
     let control = radio_control(checked, option.invalid, hover, focus, k);
     let position = group.control_position.unwrap_or(RadioControlPosition::End);
-    let words = col()
-        .grow(1.0)
-        .shrink()
-        .gap(2.0)
-        .child(option_label(option, true, k))
-        .children(option.description.clone().map(|d| say(d, SM.lh(17.875), k.text_subtle).wrap().a11y_hidden()));
+    let words =
+        col().grow(1.0).shrink().gap(2.0).child(option_label(option, true, k)).children(
+            option.description.clone().map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap().a11y_hidden()),
+        );
     let fill = if checked && !option.invalid { k.tint } else { k.base };
     let mut e = if position == RadioControlPosition::Start { row_reverse() } else { row() };
     e = e

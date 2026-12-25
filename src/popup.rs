@@ -2,7 +2,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Cursor, Curve, El, Icon, ScrollSpec, Shape, Side, Transition, Tx, TxHandler, col, el, row,
+    BoolHandler, Color, Cursor, Curve, El, Icon, IntoPressHandler, Shape, Side, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -27,6 +27,7 @@ fn arrowed(
     natural: Option<(String, f32, f32)>,
     radius: f32,
     gap: f32,
+    show_arrow: bool,
     k: &Theme,
 ) -> El {
     let shape = Shape::new()
@@ -37,29 +38,33 @@ fn arrowed(
     let placed = ui.arrows.get(key).copied();
     let side = placed.map_or(side, |a| a.side);
     let along = placed.map(|a| a.along);
-    let holder = match side {
-        Side::Top | Side::Bottom => {
-            let arrow = if side == Side::Top { arrow.rotate(PI) } else { arrow };
-            let line = row().h(10.0).child(match along {
-                Some(x) => arrow.absolute(x - 10.0, 0.0),
-                None => arrow,
-            });
-            let line = if along.is_none() { line.justify_center() } else { line };
-            let (top, bottom) = if side == Side::Top { (None, Some(-8.0)) } else { (Some(-8.0), None) };
-            line.pin(Some(0.0), top, Some(0.0), bottom)
-        }
-        Side::Left | Side::Right => {
-            let arrow = arrow.rotate(if side == Side::Left { FRAC_PI_2 } else { -FRAC_PI_2 });
-            let line = col().w(20.0).child(match along {
-                Some(y) => arrow.absolute(0.0, y - 5.0),
-                None => arrow,
-            });
-            let line = if along.is_none() { line.justify_center() } else { line };
-            let (left, right) = if side == Side::Left { (None, Some(-13.0)) } else { (Some(-13.0), None) };
-            line.pin(left, Some(0.0), right, Some(0.0))
+    let holder = if !show_arrow {
+        el()
+    } else {
+        match side {
+            Side::Top | Side::Bottom => {
+                let arrow = if side == Side::Top { arrow.rotate(PI) } else { arrow };
+                let line = row().h(10.0).child(match along {
+                    Some(x) => arrow.absolute(x - 10.0, 0.0),
+                    None => arrow,
+                });
+                let line = if along.is_none() { line.justify_center() } else { line };
+                let (top, bottom) = if side == Side::Top { (None, Some(-8.0)) } else { (Some(-8.0), None) };
+                line.pin(Some(0.0), top, Some(0.0), bottom)
+            }
+            Side::Left | Side::Right => {
+                let arrow = arrow.rotate(if side == Side::Left { FRAC_PI_2 } else { -FRAC_PI_2 });
+                let line = col().w(20.0).child(match along {
+                    Some(y) => arrow.absolute(0.0, y - 5.0),
+                    None => arrow,
+                });
+                let line = if along.is_none() { line.justify_center() } else { line };
+                let (left, right) = if side == Side::Left { (None, Some(-13.0)) } else { (Some(-13.0), None) };
+                line.pin(left, Some(0.0), right, Some(0.0))
+            }
         }
     };
-    let ring = if k.dark { -1.0 } else { 0.0 };
+    let ring = if k.dark && show_arrow { -1.0 } else { 0.0 };
     let edge = el()
         .pin(Some(-1.0 - ring), Some(-1.0 - ring), Some(-1.0 - ring), Some(-1.0 - ring))
         .radius(radius + 1.0 + ring)
@@ -236,8 +241,12 @@ pub struct Tooltip<'a> {
     side: Side,
     align: rune::Align,
     open: bool,
+    disabled: bool,
     delay: f64,
     close_delay: f64,
+    arrow: bool,
+    gap: f32,
+    pad: (f32, f32),
 }
 
 impl<'a> Tooltip<'a> {
@@ -251,8 +260,12 @@ impl<'a> Tooltip<'a> {
             side: Side::Top,
             align: rune::Align::Center,
             open: false,
+            disabled: false,
             delay: 0.6,
             close_delay: 0.0,
+            arrow: true,
+            gap: 10.0,
+            pad: (10.0, 6.0),
         }
     }
 
@@ -270,6 +283,12 @@ impl<'a> Tooltip<'a> {
     /// Keeps the tooltip open.
     pub fn open(mut self, open: bool) -> Self {
         self.open = open;
+        self
+    }
+
+    /// Keeps the tooltip in place but off, as Kumo's `disabled` prop does.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
         self
     }
 
@@ -291,13 +310,35 @@ impl<'a> Tooltip<'a> {
         self
     }
 
+    /// Whether the panel points at its trigger with an arrow. On unless you turn it off.
+    pub fn arrow(mut self, arrow: bool) -> Self {
+        self.arrow = arrow;
+        self
+    }
+
+    /// The gap between the trigger and the panel. 10 points unless you set it.
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap.max(0.0);
+        self
+    }
+
+    /// The padding inside the panel, across and down. 10 and 6 unless you set them.
+    pub fn padding(mut self, x: f32, y: f32) -> Self {
+        self.pad = (x.max(0.0), y.max(0.0));
+        self
+    }
+
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
-        let visible = self.ui.is_visible(&self.key);
-        let open = (self.open || self.ui.tip_open(&self.key)) && visible;
+        let disabled = self.disabled;
+        let visible = !disabled && self.ui.is_visible(&self.key);
+        let open = !disabled && (self.open || self.ui.tip_open(&self.key)) && visible;
         let hover = {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let (delay, close_delay) = (self.delay, self.close_delay);
             BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+                if disabled {
+                    return;
+                }
                 let ui = lens(s);
                 if on {
                     ui.tip_enter(&key, delay, tx);
@@ -310,6 +351,9 @@ impl<'a> Tooltip<'a> {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let close_delay = self.close_delay;
             BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+                if disabled {
+                    return;
+                }
                 if on {
                     if tx.focus_visible() {
                         lens(s).tip_focus(&key, tx);
@@ -353,10 +397,11 @@ impl<'a> Tooltip<'a> {
         };
         trigger = trigger.on_visible_handler(visibility);
         let placed_side = self.ui.sides.get(&self.key).copied().unwrap_or(self.side);
+        let (pad_x, pad_y) = self.pad;
         let content = open.then(|| {
             let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM, k.text_default).wrap());
             let body_key = format!("{}-body", self.key);
-            let panel = col().px(10.0).py(6.0).child(body.key(body_key.clone())).inert();
+            let panel = col().px(pad_x).py(pad_y).child(body.key(body_key.clone())).inert();
             let panel = arrowed(
                 panel,
                 self.ui,
@@ -364,9 +409,10 @@ impl<'a> Tooltip<'a> {
                 headless::tooltip_key(&self.key),
                 self.side,
                 self.align,
-                Some((body_key, 20.0, 12.0)),
+                Some((body_key, pad_x * 2.0, pad_y * 2.0)),
                 6.0,
-                10.0,
+                self.gap,
+                self.arrow,
                 k,
             );
             let origin = self.ui.origins.get(&self.key).copied().unwrap_or_else(|| default_origin(self.side));
@@ -377,7 +423,9 @@ impl<'a> Tooltip<'a> {
             .label(self.text.clone())
             .open(open)
             .trigger(trigger)
-            .floating(FloatingPlacement::new(centered(placed_side, self.align)).gap(10.0).margin(5.0).fit(true))
+            .floating(
+                FloatingPlacement::new(centered(placed_side, self.align)).gap(self.gap).margin(5.0).fit(self.arrow),
+            )
             .on_trigger_hover_handler(hover)
             .on_trigger_focus_handler(focus);
         if let Some(content) = content {
@@ -397,6 +445,8 @@ pub struct Popover<'a> {
     title: Option<String>,
     description: Option<String>,
     content: Option<El>,
+    close: Option<TxHandler>,
+    pad: Option<f32>,
     toggle: Option<crate::base::On<bool>>,
     hover_delay: Option<f64>,
     legacy: bool,
@@ -418,6 +468,8 @@ impl<'a> Popover<'a> {
             title: None,
             description: None,
             content: None,
+            close: None,
+            pad: None,
             toggle: None,
             hover_delay: None,
             legacy: false,
@@ -453,6 +505,18 @@ impl<'a> Popover<'a> {
     /// An element under the text.
     pub fn content(mut self, e: El) -> Self {
         self.content = Some(e);
+        self
+    }
+
+    /// Equal padding on every side. 16 by 12 unless you set it.
+    pub fn pad(mut self, points: f32) -> Self {
+        self.pad = Some(points);
+        self
+    }
+
+    /// Runs on Escape and on a press outside.
+    pub fn on_close<M>(mut self, close: impl IntoPressHandler<M>) -> Self {
+        self.close = Some(close.into_tx_handler());
         self
     }
 
@@ -516,6 +580,7 @@ impl<'a> Popover<'a> {
     }
 
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
+        let on_close = self.close.clone();
         let visible = self.ui.is_visible(&self.key);
         let hover_open = self.ui.pop_hover_open(&self.key);
         let open = (self.open || hover_open) && visible;
@@ -577,11 +642,15 @@ impl<'a> Popover<'a> {
                 pop = pop.on_close_handler(close);
             }
         }
+        if let Some(handler) = on_close {
+            pop = pop.on_close_handler(handler);
+        }
         if open {
             let line = BASE.lh(24.0);
             let name = self.title.clone();
             let desc = self.description.clone();
-            let mut panel = col().px(16.0).py(12.0).max_w_full();
+            let (px, py) = self.pad.map_or((16.0, 12.0), |p| (p, p));
+            let mut panel = col().px(px).py(py).max_w_full();
             if let Some(t) = self.title {
                 panel = panel.child(say(t, weight(line, 500.0), k.text_default).wrap());
             }
@@ -607,6 +676,7 @@ impl<'a> Popover<'a> {
                 None,
                 8.0,
                 8.0,
+                true,
                 k,
             );
             let curve = Curve::tween(POPUP, EASE);
@@ -664,225 +734,6 @@ pub(crate) fn menu_row(label: &str, ink: Color, disabled: bool) -> El {
         .unselectable()
         .child(say(label, BASE, ink).a11y_hidden().grow(1.0).shrink());
     if disabled { e.layer_opacity(0.5) } else { e }
-}
-
-/// One choice from a list that opens under the field.
-pub struct Select<'a> {
-    key: String,
-    state: &'a headless::SelectState,
-    lens: headless::Lens<headless::SelectState>,
-    label: String,
-    placeholder: String,
-    options: Vec<headless::SelectOption>,
-    current: Option<String>,
-    size: Size,
-    width: Option<f32>,
-    disabled: bool,
-    invalid: bool,
-    bare: bool,
-    flat: bool,
-    menu_min: Option<f32>,
-    choose: Option<headless::StrHandler>,
-}
-
-impl<'a> Select<'a> {
-    /// `access` reaches the [`SelectState`](headless::SelectState) in your state. Screen readers read `label`.
-    pub fn new<S: 'static>(
-        key: impl Into<String>,
-        label: impl Into<String>,
-        state: &'a headless::SelectState,
-        access: impl for<'b> Fn(&'b mut S) -> &'b mut headless::SelectState + 'static,
-    ) -> Select<'a> {
-        Select {
-            key: key.into(),
-            state,
-            lens: crate::ui::lens(access),
-            label: label.into(),
-            placeholder: String::new(),
-            options: Vec::new(),
-            current: None,
-            size: Size::Base,
-            width: None,
-            disabled: false,
-            invalid: false,
-            bare: false,
-            flat: false,
-            menu_min: None,
-            choose: None,
-        }
-    }
-
-    /// A select whose open state is reached through a type-erased lens.
-    pub(crate) fn lensed(
-        key: impl Into<String>,
-        label: impl Into<String>,
-        state: &'a headless::SelectState,
-        lens: headless::Lens<headless::SelectState>,
-    ) -> Select<'a> {
-        Select {
-            key: key.into(),
-            state,
-            lens,
-            label: label.into(),
-            placeholder: String::new(),
-            options: Vec::new(),
-            current: None,
-            size: Size::Base,
-            width: None,
-            disabled: false,
-            invalid: false,
-            bare: false,
-            flat: false,
-            menu_min: None,
-            choose: None,
-        }
-    }
-
-    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        self.placeholder = text.into();
-        self
-    }
-
-    pub fn option(mut self, id: impl Into<String>, label: impl Into<String>) -> Self {
-        self.options.push(headless::SelectOption::new(id, label));
-        self
-    }
-
-    /// Options with a group, a detail or a disabled state.
-    pub fn options(mut self, options: impl IntoIterator<Item = headless::SelectOption>) -> Self {
-        self.options.extend(options);
-        self
-    }
-
-    /// The id of the chosen option.
-    pub fn current(mut self, id: Option<&str>) -> Self {
-        self.current = id.map(str::to_owned);
-        self
-    }
-
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The width of the field, and the least width of the list. Without it, each is as wide as its text.
-    pub fn width(mut self, points: f32) -> Self {
-        self.width = Some(points);
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-
-    /// Renders the trigger as a quiet toolbar control: no surface, ring or shadow.
-    pub fn in_toolbar(mut self) -> Self {
-        self.bare = true;
-        self
-    }
-
-    /// Runs with the id of the option someone chooses.
-    pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.choose = Some(Rc::new(move |s, id, _| f(s.downcast::<S>(), id)));
-        self
-    }
-
-    /// Runs with the id of the option someone chooses, for a caller that erases the app's state itself.
-    pub(crate) fn on_choose_handler(mut self, handler: headless::StrHandler) -> Self {
-        self.choose = Some(handler);
-        self
-    }
-
-    /// Square corners and a hairline ring, for a select joined to other controls.
-    pub(crate) fn flat(mut self) -> Self {
-        self.flat = true;
-        self
-    }
-
-    /// The least width of the list, when the default of 144 points is too wide.
-    pub(crate) fn menu_min(mut self, points: f32) -> Self {
-        self.menu_min = Some(points);
-        self
-    }
-
-    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
-        let (h, pad, _, radius, font) = crate::input::metrics(self.size);
-        let radius = if self.flat { 0.0 } else { radius };
-        let font = if h > 30.0 { font.lh(20.0) } else { font };
-        let (gap, chevron) = match self.size {
-            Size::Xs => (4.0, 12.0),
-            Size::Sm => (4.0, 14.0),
-            Size::Base => (6.0, 16.0),
-            Size::Lg => (8.0, 18.0),
-        };
-        let chosen = self.options.iter().find(|o| Some(o.id()) == self.current.as_deref());
-        let (words, ink) = match chosen {
-            _ if self.disabled => (self.placeholder.clone(), fade(k.text_default, 0.7)),
-            Some(option) => (option.label().to_owned(), k.text_default),
-            None => (self.placeholder.clone(), k.text_placeholder),
-        };
-        let words = if self.disabled { chosen.map_or(words, |o| o.label().to_owned()) } else { words };
-        let mut trigger = still(row())
-            .h(h)
-            .items_center()
-            .justify_between()
-            .gap(gap)
-            .px(pad)
-            .unselectable()
-            .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer })
-            .child(say(words, font, ink).truncate().shrink())
-            .child(glyph(&icons::CARET_UP_DOWN, chevron, k.text_subtle));
-        if self.bare {
-            trigger = trigger.focus_ring(2.0, -2.0, k.brand);
-            trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
-        } else {
-            let edge = match (self.flat, self.invalid) {
-                (true, _) => k.hairline,
-                (false, true) => k.danger,
-                (false, false) => k.line,
-            };
-            trigger = trigger
-                .radius(radius)
-                .fill(if self.disabled { fade(k.control, 0.5) } else { k.control })
-                .focus_ring(2.0, -2.0, if self.invalid { k.danger } else { k.brand });
-            trigger = ringed(trigger, 1.0, edge, SHADOW_XS);
-            trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
-        }
-        if let Some(width) = self.width {
-            trigger = trigger.w(width);
-        }
-        let (ink, tint) = (k.text_default, k.tint);
-        let min = self.menu_min.unwrap_or_else(|| self.width.unwrap_or(0.0).max(144.0));
-        let mut select = headless::Select::new(self.key)
-            .label(self.label)
-            .placeholder(self.placeholder)
-            .options(self.options)
-            .current(self.current.as_deref())
-            .disabled(self.disabled)
-            .press_on_return(true)
-            .popup_autofocus(true)
-            .open_state_lens(self.state, self.lens)
-            .floating(FloatingPlacement::new(Placement::BottomStart).gap(4.0))
-            .trigger(trigger)
-            .surface(menu_surface(k.base, k).min_w(min))
-            .rows_container(col().w_full().py(6.0))
-            .render_group(move |_, name| {
-                row().px(14.0).py(6.0).child(say(name, weight(BASE, 600.0), ink)).key(format!("group-{name}"))
-            })
-            .render_option(move |o| {
-                option_row(o.label, o.selected, o.disabled, ink).focus_highlight(tint).no_focus_ring()
-            });
-        if let Some(choose) = self.choose {
-            select = select.on_choose_handler(choose);
-        }
-        select.build_with(layer, |rows| col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows))
-    }
 }
 
 /// A row of a select's or an autocomplete's list.

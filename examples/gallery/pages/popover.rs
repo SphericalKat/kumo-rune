@@ -171,7 +171,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .child(rune::el().size(40.0, 40.0).radius(20.0).fill(k.recessed))
         .child(
             col()
-                .child(Text::new("Jane Doe").medium().leading(24.0).build(k))
+                .child(Text::new("Jane Doe").bold().leading(24.0).build(k))
                 .child(Text::new("jane@example.com").size(Size::Sm).secondary().build(k)),
         );
     let bottom = row()
@@ -208,7 +208,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
 
 fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     let data = [("api-gateway", "Active"), ("auth-service", "Active"), ("worker-prod", "Paused")];
-    let head_cell = |label: &str| Text::new(label).size(Size::Sm).medium().build(k);
+    let head_cell = |label: &str| Text::new(label).size(Size::Sm).bold().build(k);
     let header = row()
         .w_full()
         .fill(k.elevated)

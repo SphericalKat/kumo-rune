@@ -3,14 +3,14 @@ use std::rc::Rc;
 use rune::{Cursor, EditLens, El, IntoPressHandler, LiveRegion, TextEdit, TxHandler, col, el, rich, row};
 use rune_headless::Lens;
 
-use crate::base::{Size, focus_ring, glyph, say, still};
+use crate::base::{Size, focus_ring, glyph, say, say_pretty, still};
 use crate::type_::{BASE, MD, MONO, XXL, weight};
 use crate::ui::lens;
 use crate::{Banner, BannerVariant, Breadcrumbs, Button, Dialog, DialogSize, Input, Tabs, Theme, Ui, icons};
 
 /// The top of a page: where it is, what it is, and its tabs.
 pub struct PageHeader<'a> {
-    breadcrumbs: Breadcrumbs,
+    breadcrumbs: Breadcrumbs<'a>,
     title: Option<String>,
     description: Option<String>,
     tabs: Option<Tabs<'a>>,
@@ -19,7 +19,7 @@ pub struct PageHeader<'a> {
 }
 
 impl<'a> PageHeader<'a> {
-    pub fn new(breadcrumbs: Breadcrumbs) -> PageHeader<'a> {
+    pub fn new(breadcrumbs: Breadcrumbs<'a>) -> PageHeader<'a> {
         PageHeader { breadcrumbs, title: None, description: None, tabs: None, actions: Vec::new(), gap: 8.0 }
     }
 
@@ -56,9 +56,9 @@ impl<'a> PageHeader<'a> {
         self
     }
 
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let lined = |e: El| e.w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.line).border_layout();
-        let mut e = col().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k)));
+        let mut e = col().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k, layer)));
         if self.title.is_some() || self.description.is_some() {
             let title = self.title.map(|t| heading(t, k).wrap());
             let text = self.description.map(|d| say(d, BASE, k.text_subtle).wrap().max_w(PROSE));
@@ -135,7 +135,7 @@ impl ResourceListPage {
             .child(
                 row().mb(6.0).items_center().gap(6.0).children(self.icon).child(heading(self.title, k).wrap().shrink()),
             )
-            .children(self.description.filter(|_| md).map(|d| say(d, MD, k.text_subtle).wrap()));
+            .children(self.description.filter(|_| md).map(|d| say_pretty(d, MD, k.text_subtle).wrap()));
         let list = col().child(self.content);
         let (body, below) = if wide {
             let mut body = row().w_full().gap(32.0).items_start().child(list.grow(1.0).shrink().flex_basis(0.0));
@@ -296,7 +296,9 @@ impl<'a> DeleteResource<'a> {
         let head = line(row(), [0.0, 0.0, 1.0, 0.0])
             .items_center()
             .justify_between()
-            .child(say(title.clone(), weight(MD, 600.0), k.text_default).wrap().shrink().role("heading").level(2))
+            .child(
+                say_pretty(title.clone(), weight(MD, 600.0), k.text_default).wrap().shrink().role("heading").level(2),
+            )
             .child(
                 Button::icon_only(&icons::X, "Close")
                     .ghost()

@@ -46,11 +46,7 @@ fn close_handler(i: usize) -> TxHandler {
 }
 
 fn title(text: &str, style: TextStyle, k: &Theme) -> El {
-    let shift = if style.size > 20.0 { -0.7305 } else { -0.2755 };
-    rune::text(text.to_owned())
-        .font(TextStyle { weight: 600.0, ..style })
-        .offset(0.0, shift)
-        .color(k.text_default)
+    kumo_rune::say_pretty(text.to_owned(), TextStyle { weight: 600.0, ..style }, k.text_default)
         .role("heading")
         .level(2)
         .wrap()
@@ -86,7 +82,7 @@ fn simple_dialog(title_text: &str, text: &str, actions_el: Option<El>, close: Tx
         .w_full()
         .padding(32.0)
         .child(header(title_text, type_::XL, close, k))
-        .child(rune::text(text.to_owned()).font(type_::MD).color(k.text_subtle).wrap().offset(0.0, 0.1795))
+        .child(kumo_rune::say(text.to_owned(), type_::MD, k.text_subtle).wrap())
         .children(actions_el)
 }
 
@@ -105,11 +101,13 @@ fn rich_text(content: &str, mono_ranges: &[(usize, usize)], cut: usize, k: &Them
         .font(type_::MD)
         .color(k.text_subtle)
         .wrap()
+        .wrap_greedy()
         .offset(0.0, 0.5);
     let rest = rich(tail.to_owned(), spans(lead, tail.len()))
         .font(type_::MD)
         .color(k.text_subtle)
         .wrap()
+        .wrap_greedy()
         .mt(1.0)
         .offset(0.0, 0.5);
     col().w_full().child(first).child(rest)
@@ -143,7 +141,7 @@ fn alert_dialog(
         .w_full()
         .padding(32.0)
         .child(head)
-        .child(rune::text(text.to_owned()).font(type_::MD).color(k.text_subtle).wrap().offset(0.0, 0.1795))
+        .child(kumo_rune::say(text.to_owned(), type_::MD, k.text_subtle).wrap())
         .child(actions(vec![cancel, delete], k))
 }
 
@@ -164,14 +162,14 @@ fn sizes_content(label: &str, size: &str, width: &str, close: TxHandler, k: &The
             .w(widths[i])
             .px(12.0)
             .py(8.0)
-            .child(rune::text(text.to_owned()).font(TextStyle { weight: 700.0, ..type_::SM }).offset(0.0, -0.0145).color(k.text_default))
+            .child(kumo_rune::say(text.to_owned(), TextStyle { weight: 700.0, ..type_::SM }, k.text_default))
     };
     let td = |text: &str, i: usize, ink: rune::Color| {
         row()
             .w(widths[i])
             .px(12.0)
             .py(8.0)
-            .child(rune::text(text.to_owned()).font(type_::SM).offset(0.0, -0.0145).color(ink))
+            .child(kumo_rune::say(text.to_owned(), type_::SM, ink))
     };
     let head = row()
         .w_fit()
@@ -324,7 +322,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .border_layout()
             .fill(k.recessed)
             .padding(12.0)
-            .child(rune::text(long.to_owned()).font(type_::MONO).offset(0.0, -0.783).color(k.text_default).truncate());
+            .child(kumo_rune::say(long.to_owned(), type_::MONO, k.text_default).truncate());
         let content_el = col()
             .w_full()
             .padding(32.0)
@@ -339,7 +337,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     }
     {
         let close = close_handler(7);
-        let mut select = Select::new("dialog-select", "Region", &p.select, |s: &mut crate::State| &mut page(s).select)
+        let mut select = Select::new(&s.ui, "dialog-select", &p.select, |s: &mut crate::State| &mut page(s).select)
+            .name("Region")
             .placeholder("Select region...")
             .width(320.0)
             .current(p.region.as_deref())
@@ -355,11 +354,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .padding(32.0)
             .child(header("Create Resource", type_::XL, close.clone(), k))
             .child(
-                rune::text("Select a region for your new resource.")
-                    .font(type_::MD)
-                    .offset(0.0, 0.1795)
-                    .color(k.text_subtle)
-                    .wrap()
+                kumo_rune::say("Select a region for your new resource.", type_::MD, k.text_subtle).wrap()
                     .mb(16.0),
             )
             .child(select_el)
@@ -389,11 +384,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .padding(32.0)
             .child(header("Create Resource", type_::XL, close.clone(), k))
             .child(
-                rune::text("Search and select a region for your new resource.")
-                    .font(type_::MD)
-                    .offset(0.0, 0.1795)
-                    .color(k.text_subtle)
-                    .wrap()
+                kumo_rune::say("Search and select a region for your new resource.", type_::MD, k.text_subtle).wrap()
                     .mb(16.0),
             )
             .child(el().w_full().child(combo_el))
@@ -419,11 +410,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .padding(32.0)
             .child(header("Resource Actions", type_::XL, close.clone(), k))
             .child(
-                rune::text("Choose an action for the selected resource.")
-                    .font(type_::MD)
-                    .offset(0.0, 0.1795)
-                    .color(k.text_subtle)
-                    .wrap()
+                kumo_rune::say("Choose an action for the selected resource.", type_::MD, k.text_subtle).wrap()
                     .mb(16.0),
             )
             .child(row().w_fit().child(dropdown))
