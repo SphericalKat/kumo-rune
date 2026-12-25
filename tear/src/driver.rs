@@ -142,6 +142,8 @@ impl<S> App<S> {
         if new && self.unseen > FRAME - 0.001 {
             self.watch.see(Frame::new(self.rt.clock(), self.rt.elements()));
             (self.unseen, self.moving) = (0.0, moving);
+        } else if !new {
+            self.watch.quiet = self.rt.clock();
         }
     }
 
@@ -280,7 +282,9 @@ impl<S: 'static> Host for Model<S> {
         let survey = ["TEAR_RULE", "TEAR_SURVEY"].iter().any(|v| std::env::var_os(v).is_some());
         if step.then.is_none() && !survey {
             (self.check)(app, &step.act)?;
-            self.same_as_fresh(app)?;
+            if std::env::var_os("TEAR_OWN").is_none() {
+                self.same_as_fresh(app)?;
+            }
         }
         Ok(json!({ "copied": app.copied, "focus": app.focus().map(|e| e.key.or(e.label)) }))
     }
