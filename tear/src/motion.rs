@@ -305,7 +305,8 @@ impl Watch {
     pub fn see(&mut self, frame: Frame) {
         if self.touched {
             self.touched_at = frame.time;
-            self.key_until = if self.by_key { frame.time + 0.1 } else { f64::NEG_INFINITY };
+            // Focus can come back later than the key, as when a dialog has closed. Base UI shows what focus opens at once.
+            self.key_until = if self.by_key { f64::INFINITY } else { f64::NEG_INFINITY };
         }
         for i in 0..frame.parts.len() {
             if frame.parts[i].free || frame.parts[i].layer {
@@ -391,6 +392,10 @@ impl Watch {
         let ms = if part.leaving { m.out } else { m.ms };
         let first = self.last.is_none();
         let before = self.before(frame);
+        // It came and went between two seen frames. Nothing tells how far it had come.
+        if part.leaving && m.enters && !first && !self.tracks.contains_key(&(part.path.clone(), n)) {
+            return;
+        }
         let track = self.tracks.entry((part.path.clone(), n)).or_insert_with(|| {
             let rest = Css::rest(if first || !m.enters { goal } else { goal_of(frame, i, false) });
             Track { now: rest, before: rest, ends: [None; 2], log: VecDeque::new(), missed: false, seen: 0.0 }
@@ -567,11 +572,9 @@ impl Watch {
         if moves {
             // One eased motion speeds up once and then slows down. If it speeds up again, it has a new target, as a toast
             // that leaves while it still makes room, and CSS starts its time anew.
-            if let [.., (a, _), (b, _)] = run.steps[..]
-                && b < a
-                && step > b * 1.5
-                && step > slack
-            {
+            // The same holds if it goes back.
+            let again = matches!(run.steps[..], [.., (a, _), (b, _)] if b < a && step > b * 1.5 && step > slack);
+            if again || back {
                 run.begin = before;
             }
             run.steps.push((step, frame.time - before));

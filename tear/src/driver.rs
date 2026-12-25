@@ -195,7 +195,9 @@ impl<S> App<S> {
         (self.copied, self.hit) = (None, false);
         self.turnable = step.act.clicked().filter(|_| step.then.is_some()).map(str::to_owned);
         self.before = self.rt.elements();
-        self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)));
+        // Waiting and a change of the theme are no input: what the last key began goes on.
+        let idle = matches!(step.act, Act::Wait(_) | Act::Theme);
+        self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)) || idle && self.watch.by_key);
         match &step.act {
             Act::Move(spot) => self.slide(spot, false),
             Act::Click(spot) | Act::SlowClick(spot) => {
