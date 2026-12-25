@@ -248,7 +248,7 @@ impl<'a> Tooltip<'a> {
         };
         trigger = trigger.on_visible_handler(visibility);
         let content = open.then(|| {
-            let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM, k.text_default).wrap());
+            let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM.tracking(-0.16), k.text_default).wrap());
             let panel = col().px(10.0).py(6.0).child(body).inert();
             let panel = arrowed(panel, self.ui, &self.key, headless::tooltip_key(&self.key), self.side, 6.0, 10.0, k);
             let origin = self.ui.origins.get(&self.key).copied().unwrap_or_else(|| default_origin(self.side));
@@ -447,18 +447,26 @@ impl<'a> Popover<'a> {
         }
         let mut pop = headless::Popover::new(self.key.clone())
             .open(open)
+            .modal(false)
             .trigger(trigger)
             .floating(
-                FloatingPlacement::new(centered(self.side, self.align)).gap(8.0).margin(5.0).fit(self.fit),
+                FloatingPlacement::new(centered(self.side, self.align))
+                    .gap(8.0)
+                    .margin(if self.fit { 4.5 } else { 5.0 })
+                    .fit(self.fit),
             );
         if let Some(close) = close.clone() {
-            pop = pop.on_close_handler(close);
+            if self.hover_delay.is_some() {
+                pop = pop.dismiss(headless::Dismiss::escape_only_handler(close));
+            } else {
+                pop = pop.on_close_handler(close);
+            }
         }
         if open {
-            let line = BASE.lh(24.0);
+            let line = BASE.lh(24.0).tracking(-0.16);
             let name = self.title.clone();
             let desc = self.description.clone();
-            let mut panel = col().px(16.0).py(12.0);
+            let mut panel = col().px(16.0).py(12.0).max_w_full();
             if let Some(t) = self.title {
                 panel = panel.child(say(t, weight(line, 500.0), k.text_default).wrap());
             }

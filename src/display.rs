@@ -79,6 +79,12 @@ impl Text {
         self
     }
 
+    /// Extra space between letters in points.
+    pub fn tracking(mut self, points: f32) -> Self {
+        self.style = self.style.tracking(points);
+        self
+    }
+
     /// Quieter text.
     pub fn secondary(mut self) -> Self {
         self.ink = Ink::Subtle;

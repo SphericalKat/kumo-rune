@@ -56,7 +56,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .w_full()
                 .px(12.0)
                 .py(8.0)
-                .child(Text::new(format!("Notification {i}")).size(Size::Sm).build(k));
+                .child(Text::new(format!("Notification {i}")).size(Size::Sm).tracking(-0.16).build(k));
             if i < 10 {
                 line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
             }
@@ -92,7 +92,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .w_full()
                 .px(12.0)
                 .py(8.0)
-                .child(Text::new(format!("Row {i}")).size(Size::Sm).build(k));
+                .child(Text::new(format!("Row {i}")).size(Size::Sm).tracking(-0.16).build(k));
             if i < 12 {
                 line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
             }
@@ -129,11 +129,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .title("Settings")
         .description("Configure your preferences below.")
         .on_open_change(|s: &mut crate::State, open| state(s).with_close = open);
-    let close_button = close_pop.close_button(Button::new("Close").size(Size::Sm)).build(k);
+    let close_button = close_pop.close_button(Button::new("Close").size(Size::Sm).tracking(-0.16)).build(k);
     out.push((
         "With Close Button",
         close_pop
-            .content(col().mt(12.0).child(close_button))
+            .content(row().mt(12.0).child(close_button))
             .build(Button::new("Open Settings").build(k), k, layer),
     ));
     let sides = [
@@ -156,11 +156,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .width(256.0)
         .on_open_change(|s: &mut crate::State, open| state(s).custom = open);
     let sign_out = custom_pop
-        .close_button(Button::new("Sign Out").ghost().size(Size::Sm))
+        .close_button(Button::new("Sign Out").ghost().size(Size::Sm).tracking(-0.16))
         .with(|e| e.grow(1.0).shrink().flex_basis(0.0))
         .build(k);
     let profile = Button::new("Profile")
         .size(Size::Sm)
+        .tracking(-0.16)
         .with(|e| e.grow(1.0).shrink().flex_basis(0.0))
         .build(k);
     let top = row()
@@ -169,8 +170,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .child(rune::el().size(40.0, 40.0).radius(20.0).fill(k.recessed))
         .child(
             col()
-                .child(Text::new("Jane Doe").medium().leading(24.0).build(k))
-                .child(Text::new("jane@example.com").size(Size::Sm).secondary().build(k)),
+                .child(Text::new("Jane Doe").medium().leading(24.0).tracking(-0.16).build(k))
+                .child(Text::new("jane@example.com").size(Size::Sm).secondary().tracking(-0.16).build(k)),
         );
     let bottom = row()
         .w_full()
@@ -188,15 +189,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(Button::new("User Profile").build(k), k, layer),
     ));
     let hover_pop = Popover::new(&s.ui, "pop-hover", page.hover)
+        .width(689.0)
         .open_on_hover(0.2)
         .title("Hover Triggered")
         .description("This popover opens on hover with a 200ms delay. It can still contain interactive content like buttons and links.")
         .on_open_change(|s: &mut crate::State, open| state(s).hover = open);
-    let got_it = hover_pop.close_button(Button::new("Got it").size(Size::Sm)).build(k);
+    let got_it = hover_pop.close_button(Button::new("Got it").size(Size::Sm).tracking(-0.16)).build(k);
     out.push((
         "Open on Hover",
         hover_pop
-            .content(col().mt(12.0).child(got_it))
+            .content(row().mt(12.0).child(got_it))
             .build(Button::new("Hover Me").build(k), k, layer),
     ));
     out.push(("Virtual Anchor", virtual_anchor(s, k, layer)));
@@ -209,10 +211,8 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
     let header = row()
         .w_full()
         .fill(k.elevated)
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
-        .border_layout()
-        .child(row().grow(1.0).shrink().flex_basis(0.0).px(16.0).py(8.0).child(head_cell("Name")))
-        .child(row().w(120.0).px(16.0).py(8.0).child(head_cell("Status")))
+        .child(row().grow(1.723).shrink().flex_basis(0.0).px(16.0).py(8.0).child(head_cell("Name")))
+        .child(row().grow(1.0).shrink().flex_basis(0.0).px(16.0).py(8.0).child(head_cell("Status")))
         .child(row().w(48.0).px(16.0).py(8.0));
     let mut table = col()
         .w_full()
@@ -233,7 +233,7 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
             .fill(if selected { k.recessed } else { k.base })
             .child(
                 row()
-                    .grow(1.0)
+                    .grow(1.723)
                     .shrink()
                     .flex_basis(0.0)
                     .px(16.0)
@@ -242,7 +242,9 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
             )
             .child(
                 row()
-                    .w(120.0)
+                    .grow(1.0)
+                    .shrink()
+                    .flex_basis(0.0)
                     .px(16.0)
                     .py(8.0)
                     .child(Text::new(status).size(Size::Sm).secondary().build(k)),
@@ -252,7 +254,7 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
             line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
         }
         let pop = Popover::new(&s.ui, format!("pop-row-{i}"), selected)
-            .side(Side::Left)
+            .side(Side::Bottom)
             .virtual_anchor()
             .title(format!("Edit {name}"))
             .description("The popover anchors to the selected row, not the icon button.")
@@ -261,8 +263,8 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
                     state(s).selected = None;
                 }
             });
-        let close = pop.close_button(Button::new("Close").size(Size::Sm)).build(k);
-        let anchor = pop.content(col().mt(12.0).child(close)).build(line, k, layer).w_full();
+        let close = pop.close_button(Button::new("Close").size(Size::Sm).tracking(-0.16)).build(k);
+        let anchor = pop.content(row().mt(12.0).child(close)).build(line, k, layer).w_full();
         table = table.child(anchor);
     }
     table

@@ -46,6 +46,7 @@ pub struct Button {
     joined: Option<(bool, bool)>,
     ringless: bool,
     ink: Option<Color>,
+    tracking: f32,
 }
 
 impl Button {
@@ -64,6 +65,7 @@ impl Button {
             joined: None,
             ringless: false,
             ink: None,
+            tracking: 0.0,
         }
     }
 
@@ -111,6 +113,12 @@ impl Button {
 
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Extra space between letters in points.
+    pub fn tracking(mut self, points: f32) -> Self {
+        self.tracking = points;
         self
     }
 
@@ -187,6 +195,7 @@ impl Button {
             Size::Base => (36.0, 12.0, 10.0, 6.0, 8.0, weight(BASE, 500.0).lh(20.0)),
             Size::Lg => (40.0, 16.0, 14.0, 8.0, 8.0, weight(BASE, 500.0).lh(20.0)),
         };
+        let font = font.tracking(self.tracking);
         let off = self.disabled || self.loading;
         let text_off = fade(k.text_default, 0.7);
         let ink = match self.variant {
