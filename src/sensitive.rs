@@ -173,7 +173,12 @@ impl<'a> SensitiveInput<'a> {
         {
             container = container.on_focus_lost_handler(away);
         }
+        let (hlens, hkey) = (Rc::clone(&self.ui.lens), self.key.clone());
+        container = container.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+            hlens(s.reborrow()).set_sensitive_hover(&hkey, on);
+        }));
         let focused = self.ui.is_sensitive_focus(&self.key);
+        let hovered = self.ui.is_sensitive_hover(&self.key);
         let ring = |corners| {
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring(2.0, 0.0, k.brand).inert()
         };
@@ -314,8 +319,9 @@ impl<'a> SensitiveInput<'a> {
             let done = self.ui.is_copied(&self.key);
             let (lens, id, value) = (Rc::clone(&self.ui.lens), self.key.clone(), self.edit.text.clone());
             let then = self.on_copy;
-            let rest = if self.edit.focused || focused { 1.0 } else { 0.0015 };
             let motion = rune::Curve::tween_proportional(FAST, EASE);
+            let visible = self.edit.focused || focused || hovered;
+            let opacity = self.ui.sensitive_copy_opacity(&self.key, visible);
             let copy = row()
                 .key("copy")
                 .role("button")
@@ -325,8 +331,8 @@ impl<'a> SensitiveInput<'a> {
                 .press_on_return()
                 .pin(None, Some(-21.0), Some(8.0), None)
                 .animated_changes()
-                .group_opacity(rest, 1.0)
-                .group_motion(motion, motion)
+                .opacity(if visible { 1.0 } else { 0.0015 })
+                .live_opacity(opacity.smooth_with(motion))
                 .px(8.0)
                 .py(2.0)
                 .corners([6.0, 6.0, 0.0, 0.0])

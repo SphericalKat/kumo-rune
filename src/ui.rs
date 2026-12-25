@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{Anim, BoolHandler, Curve, Easing, El, KeyEvent, KeyHandler, Side, StateAccess, Transition, Tx, el};
+use rune::{Anim, BoolHandler, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx, el};
 use rune_headless::Lens;
 
 use crate::chart::motion::Motion;
@@ -464,6 +464,10 @@ pub(crate) struct SensitiveState {
     inline_focus: Option<(String, bool)>,
     /// Sensitive inputs with focus inside.
     focus: HashSet<String>,
+    /// Sensitive inputs under the pointer.
+    hover: HashSet<String>,
+    /// Smoothed visibility of each sensitive input's copy button.
+    opacity: RefCell<HashMap<String, Live<f32>>>,
 }
 
 /// How long the scrollbar of a dialog stays after the last scroll, in seconds.
@@ -728,6 +732,26 @@ impl Ui {
 
     pub(crate) fn is_sensitive_focus(&self, key: &str) -> bool {
         self.sensitive.focus.contains(key)
+    }
+
+    pub(crate) fn set_sensitive_hover(&mut self, key: &str, inside: bool) {
+        if inside {
+            self.sensitive.hover.insert(key.to_owned());
+        } else {
+            self.sensitive.hover.remove(key);
+        }
+    }
+
+    pub(crate) fn is_sensitive_hover(&self, key: &str) -> bool {
+        self.sensitive.hover.contains(key)
+    }
+
+    pub(crate) fn sensitive_copy_opacity(&self, key: &str, visible: bool) -> Live<f32> {
+        let target = if visible { 1.0 } else { 0.0015 };
+        let live =
+            self.sensitive.opacity.borrow_mut().entry(key.to_owned()).or_insert_with(|| Live::new(target)).clone();
+        live.set(target);
+        live
     }
 
     pub(crate) fn set_inline_hover(&mut self, key: &str, on: bool) {
