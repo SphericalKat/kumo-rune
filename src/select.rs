@@ -46,6 +46,7 @@ impl SelectOption {
         self
     }
 
+    /// Stops choosing this option.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -96,7 +97,7 @@ impl Wiring {
     }
 
     fn selected_index(&self) -> Option<usize> {
-        self.opts.iter().position(|o| self.selected.iter().any(|id| id == &o.id))
+        self.opts.iter().position(|o| self.selected.contains(&o.id))
     }
 
     fn highlight(&self, mut s: StateAccess<'_>) -> Option<usize> {
@@ -112,6 +113,14 @@ impl Wiring {
             let mem = (ui)(s.reborrow()).selects.entry(self.key.clone()).or_default();
             f(mem);
         }
+    }
+
+    fn highlight_option(&self, s: StateAccess<'_>, i: usize) {
+        self.set_mem(s, |mem| {
+            mem.active = true;
+            mem.highlight = Some(i);
+            mem.typing.clear();
+        });
     }
 
     fn open_state(&self, mut s: StateAccess<'_>, highlight: Option<usize>, by_key: bool) {
@@ -158,11 +167,7 @@ impl Wiring {
         }
         let id = opt.id.clone();
         if self.multiple {
-            self.set_mem(s.reborrow(), |mem| {
-                mem.active = true;
-                mem.highlight = Some(i);
-                mem.typing.clear();
-            });
+            self.highlight_option(s.reborrow(), i);
             if let Some(toggle) = &self.toggle {
                 toggle(s, &id, tx);
             }
@@ -184,11 +189,7 @@ impl Wiring {
     }
 
     fn move_to(&self, mut s: StateAccess<'_>, next: usize, tx: &mut Tx) {
-        self.set_mem(s.reborrow(), |mem| {
-            mem.active = true;
-            mem.highlight = Some(next);
-            mem.typing.clear();
-        });
+        self.highlight_option(s.reborrow(), next);
         let key = self.option_key(next);
         tx.focus(key.clone(), true);
         tx.scroll_into_view_in(self.list_key(), key);
@@ -257,7 +258,8 @@ impl Wiring {
     fn open_typeahead(&self, mut s: StateAccess<'_>, text: &str, now: f64, tx: &mut Tx) -> bool {
         let prefix = self.typing_prefix(s.reborrow(), text, now);
         let count = self.opts.len();
-        let start = self.highlight_or_selected(s.reborrow()).map_or(0, |i| (i + 1) % count.max(1));
+        let start =
+            self.highlight(s.reborrow()).or_else(|| self.selected_index()).map_or(0, |i| (i + 1) % count.max(1));
         match self.find_match(&prefix, start, true) {
             Some(i) => {
                 self.move_to(s, i, tx);
@@ -268,10 +270,6 @@ impl Wiring {
                 true
             }
         }
-    }
-
-    fn highlight_or_selected(&self, s: StateAccess<'_>) -> Option<usize> {
-        self.highlight(s).or_else(|| self.selected_index())
     }
 
     fn closed_typeahead(&self, mut s: StateAccess<'_>, text: &str, now: f64, tx: &mut Tx) -> bool {
@@ -494,11 +492,13 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// Text shown when nothing is selected.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.placeholder = text.into();
         self
     }
 
+    /// The trigger height.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -516,6 +516,7 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// Stops opening and choosing.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -533,11 +534,13 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// Adds one choice.
     pub fn option(mut self, id: impl Into<String>, label: impl Into<String>) -> Self {
         self.options.push(SelectOption::new(id, label));
         self
     }
 
+    /// Adds several choices.
     pub fn options(mut self, options: impl IntoIterator<Item = SelectOption>) -> Self {
         self.options.extend(options);
         self
@@ -555,6 +558,7 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// Lets people choose more than one option.
     pub fn multiple(mut self, multiple: bool) -> Self {
         self.multiple = multiple;
         self
@@ -572,6 +576,7 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// How the list lines up with the trigger.
     pub fn align(mut self, align: Align) -> Self {
         self.align = align;
         self
@@ -625,6 +630,7 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// Draws the select; an open list goes into `layer`.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let key = self.key.clone();
         let selected: Rc<Vec<String>> = Rc::new(self.selected.clone());
@@ -634,7 +640,7 @@ impl<'a> Select<'a> {
                 .map(|o| OptMeta { id: o.id.clone(), label: o.label.clone(), disabled: o.disabled })
                 .collect(),
         );
-        let selected_index = opts.iter().position(|o| selected.iter().any(|id| id == &o.id));
+        let selected_index = opts.iter().position(|o| selected.contains(&o.id));
         let off = self.disabled || self.loading;
         let open = self.state.is_open() && !off;
         let ui_handle = self.ui;
@@ -678,13 +684,9 @@ impl<'a> Select<'a> {
             if !has_selection && !self.multiple { self.placeholder.clone() } else { render(&selected) }
         } else if has_selection {
             if self.multiple {
-                opts.iter()
-                    .filter(|o| selected.iter().any(|id| id == &o.id))
-                    .map(|o| o.label.clone())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                opts.iter().filter(|o| selected.contains(&o.id)).map(|o| o.label.clone()).collect::<Vec<_>>().join(", ")
             } else {
-                opts.iter().find(|o| selected.iter().any(|id| id == &o.id)).map(|o| o.label.clone()).unwrap_or_default()
+                opts.iter().find(|o| selected.contains(&o.id)).map(|o| o.label.clone()).unwrap_or_default()
             }
         } else {
             self.placeholder.clone()
@@ -852,7 +854,7 @@ impl<'a> Select<'a> {
                 }
             }
 
-            let is_selected = selected.iter().any(|id| id == &opt.id);
+            let is_selected = selected.contains(&opt.id);
             let is_highlighted = highlight == Some(i);
             let disabled = opt.disabled;
             let mut line = row()
@@ -898,11 +900,7 @@ impl<'a> Select<'a> {
                 let row_key = wiring.option_key(i);
                 line = line.on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
                     if inside {
-                        hover.set_mem(s.reborrow(), |mem| {
-                            mem.active = true;
-                            mem.highlight = Some(i);
-                            mem.typing.clear();
-                        });
+                        hover.highlight_option(s.reborrow(), i);
                         tx.focus(row_key.clone(), false);
                     }
                 }));
@@ -910,11 +908,7 @@ impl<'a> Select<'a> {
             let focus = wiring.clone();
             line = line.on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
                 if on {
-                    focus.set_mem(s.reborrow(), |mem| {
-                        mem.active = true;
-                        mem.highlight = Some(i);
-                        mem.typing.clear();
-                    });
+                    focus.highlight_option(s.reborrow(), i);
                 }
             }));
             if highlight == Some(i) && open {
