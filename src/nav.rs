@@ -427,6 +427,8 @@ pub struct PageState {
     edit: TextEdit,
     size_select: headless::SelectState,
     page_select: headless::SelectState,
+    /// The names of the button under the pointer and of the one with the focus.
+    raised: [Option<String>; 2],
 }
 
 impl PageState {
@@ -437,6 +439,7 @@ impl PageState {
             edit: TextEdit::new(page.to_string()),
             size_select: headless::SelectState::new(),
             page_select: headless::SelectState::new(),
+            raised: [None, None],
         }
     }
 
@@ -883,8 +886,23 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
             }));
         let e = if off { e.ink(k.text_inactive) } else { e };
         let fill = if off { k.overlay } else { k.base };
+        // The buttons share their borders. The hovered one covers its neighbours', and the focused one covers it.
+        let order = ctx.state.raised.iter().rposition(|n| n.as_deref() == Some(name)).map_or(0, |i| i as i16 + 1);
+        let raise = |i: usize| {
+            let (access, name) = (Rc::clone(&ctx.access), name.to_owned());
+            BoolHandler::from_erased(move |s, on, _| {
+                let raised = &mut access(s).raised[i];
+                if on {
+                    *raised = Some(name.clone());
+                } else if raised.as_deref() == Some(name.as_str()) {
+                    *raised = None;
+                }
+            })
+        };
+        let (hover, focused) = (raise(0), raise(1));
         let e = e
             .with(move |e| {
+                let e = e.paint_order(order).on_hover_change_handler(hover).on_focus_change_handler(focused);
                 e.w(42.0).fill(fill).border(1.0, line).focus_ring(0.0, 0.0, Color::TRANSPARENT).focus_border(focus)
             })
             .build(k);
@@ -972,7 +990,7 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
     }
     if ctx.state.edit.focused && !ctx.simple && ctx.page_selector == PageSelector::Input {
         // Over the buttons on both sides, which overlap the field by a point.
-        bar = bar.child(el().absolute(82.0, 0.0).w(50.0).h(36.0).border(1.0, k.focus_soft()).inert());
+        bar = bar.child(el().absolute(82.0, 0.0).w(50.0).h(36.0).border(1.0, k.focus_soft()).paint_order(2).inert());
     }
     col().grow(1.0).items_end().child(bar)
 }
