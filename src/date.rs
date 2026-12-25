@@ -602,6 +602,7 @@ pub struct DatePicker {
     week_numbers: bool,
     pad: f32,
     hide_weekdays: bool,
+    reverse_months: bool,
 }
 
 impl DatePicker {
@@ -641,6 +642,7 @@ impl DatePicker {
             week_numbers: false,
             pad: 0.0,
             hide_weekdays: false,
+            reverse_months: false,
         }
     }
 
@@ -733,6 +735,12 @@ impl DatePicker {
         self
     }
 
+    /// Shows the months from last to first, left to right. Navigation keeps its order.
+    pub fn reverse_months(mut self, reverse: bool) -> Self {
+        self.reverse_months = reverse;
+        self
+    }
+
     /// Hides the weekday names above the days.
     pub fn hide_weekdays(mut self, hide: bool) -> Self {
         self.hide_weekdays = hide;
@@ -785,7 +793,10 @@ impl DatePicker {
         let st = self.state.clone();
         let count = ctx.months;
         let view = st.view;
-        let visible = visible_months(view, count);
+        let mut visible = visible_months(view, count);
+        if self.reverse_months {
+            visible.reverse();
+        }
         let stacked = rune::memo::window_width().unwrap_or(1088.0) < 640.0;
         let show_outside = self.show_outside_days.unwrap_or(count == 1);
         let week_cols = if self.week_numbers { 8.0 } else { 7.0 };
@@ -807,6 +818,13 @@ impl DatePicker {
         }
 
         let slide = st.slide.clone();
+        let old_months: Vec<CalendarMonth> = slide.as_ref().map_or_else(Vec::new, |slide| {
+            let mut months = slide.months.clone();
+            if self.reverse_months {
+                months.reverse();
+            }
+            months
+        });
         let enter_dx = slide.as_ref().map_or(0.0, |s| if s.dir > 0 { pane_w } else { -pane_w });
         let exit_dx = -enter_dx;
 
@@ -832,7 +850,7 @@ impl DatePicker {
             pane = pane.child(caption);
 
             if let Some(slide) = &slide
-                && let Some(old) = slide.months.get(i).copied()
+                && let Some(old) = old_months.get(i).copied()
             {
                 pane = pane.child(
                     el().key(format!("{}-cap-{}-{}", ctx.key, slide.stamp, i))
@@ -902,7 +920,7 @@ impl DatePicker {
             clip = clip.child(table);
 
             if let Some(slide) = &slide
-                && let Some(old) = slide.months.get(i).copied()
+                && let Some(old) = old_months.get(i).copied()
             {
                 let old_rows = rows_for(old, self.fixed_weeks, ctx.week_start);
                 let old_h = old_rows as f32 * 40.0;

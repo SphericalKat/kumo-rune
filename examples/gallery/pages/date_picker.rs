@@ -35,6 +35,7 @@ pub struct State {
     week: DatePickerState,
     no_weekdays: DatePickerState,
     paged: DatePickerState,
+    reversed: DatePickerState,
 }
 
 impl Default for State {
@@ -56,6 +57,7 @@ impl Default for State {
             week: DatePickerState::with_focus(None, TODAY),
             no_weekdays: DatePickerState::with_focus(None, TODAY),
             paged: DatePickerState::with_focus(None, TODAY),
+            reversed: DatePickerState::with_focus(None, TODAY),
         }
     }
 }
@@ -316,6 +318,13 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .build(k);
 
+    let reversed = DatePicker::new("dp-reversed", &page.reversed, |s: &mut crate::State| &mut state(s).reversed)
+        .today(TODAY)
+        .months(2)
+        .reverse_months(true)
+        .pad(12.0)
+        .build(k);
+
     vec![
         ("Single Date Selection", single_a),
         ("Single Date Selection", single_b),
@@ -330,5 +339,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Week Starts on Monday", week),
         ("Hidden Weekday Names", no_weekdays),
         ("Paged Navigation", paged),
+        ("Reversed Months", reversed),
     ]
 }
