@@ -346,6 +346,9 @@ fn glide_from_scaled(key: String, axis: usize, pos: &ScrollPos, to: f32, start: 
     let mut schedule = None;
     GLIDES.with_borrow_mut(|glides| {
         let entry = glides.entry(key.clone()).or_insert((0, None));
+        if entry.1.as_ref().is_some_and(|glide| start - glide.frame_at > 0.25) {
+            entry.1 = None;
+        }
         if let Some(glide) = entry.1.as_mut() {
             let target = glide.pending.unwrap_or(glide.target);
             if (target - to).abs() < 0.01 {
