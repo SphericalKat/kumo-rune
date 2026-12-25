@@ -12,6 +12,11 @@ pub struct State {
     switch_disabled: bool,
     check_disabled: bool,
     text_disabled: bool,
+    text_invalid: bool,
+    check_invalid: bool,
+    tag_disabled: bool,
+    tag_seen: String,
+    tag_due: Option<f64>,
     press_due: Option<f64>,
     switch_due: Option<f64>,
     check_due: Option<f64>,
@@ -29,6 +34,11 @@ fn init() -> State {
         switch_disabled: false,
         check_disabled: false,
         text_disabled: false,
+        text_invalid: false,
+        check_invalid: false,
+        tag_disabled: false,
+        tag_seen: String::new(),
+        tag_due: None,
         press_due: None,
         switch_due: None,
         check_due: None,
@@ -57,6 +67,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .build(k);
     let accept = Checkbox::new("Accept", s.accepted)
         .disabled(s.check_disabled)
+        .invalid(s.check_invalid)
         .on_change(|s: &mut State, on| {
             s.accepted = on;
             s.check_due = Some(0.0);
@@ -65,6 +76,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     let text = Input::new(&s.text)
         .label("Name")
         .disabled(s.text_disabled)
+        .invalid(s.text_invalid)
         .on_edit(|s: &mut State| &mut s.text)
         .on_change(|s: &mut State, _tx: &mut Tx| {
             if s.text_due.is_none() {
@@ -72,7 +84,12 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             }
         })
         .build(k);
-    let tags = TagInput::new("tags", &s.tags, |s: &mut State| &mut s.tags).label("Labels").width(280.0).build(k);
+    let tags = TagInput::new("tags", &s.tags, |s: &mut State| &mut s.tags)
+        .label("Labels")
+        .width(280.0)
+        .disabled(s.tag_disabled)
+        .validate_value(|value, _| value != "bad")
+        .build(k);
     let page = col()
         .w_full()
         .h_full()
@@ -112,12 +129,26 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     }
     if arm(&mut s.check_due, clock) {
         s.check_disabled = true;
+        s.check_invalid = true;
         s.check_due = None;
         changed = true;
     }
     if arm(&mut s.text_due, clock) {
         s.text_disabled = true;
+        s.text_invalid = true;
         s.text_due = None;
+        changed = true;
+    }
+    let seen = format!("{}|{}", s.tags.tags.join(","), s.tags.edit.text);
+    if seen != s.tag_seen {
+        s.tag_seen = seen;
+        if s.tag_due.is_none() && !s.tag_disabled {
+            s.tag_due = Some(0.0);
+        }
+    }
+    if arm(&mut s.tag_due, clock) {
+        s.tag_disabled = true;
+        s.tag_due = None;
         changed = true;
     }
     changed
@@ -130,6 +161,7 @@ fn check(app: &App<State>, _: &Act) -> Result<(), Failure> {
         (s.switch_disabled, "Wifi"),
         (s.check_disabled, "Accept"),
         (s.text_disabled, "Name"),
+        (s.tag_disabled, "tags-field"),
     ] {
         if disabled {
             rule("disabled-shows-on-the-control", app.at(spot).is_some_and(|e| e.disabled), || {
@@ -151,8 +183,8 @@ pub fn model() -> Model<State> {
         drags: &[],
         spots: &["Outline", "Wifi", "Accept", "Name", "tags-field"],
         keys: &["Tab", "BackTab", "Space", "Enter"],
-        texts: &["a"],
-        pastes: &[],
+        texts: &["a", "bad"],
+        pastes: &["bad"],
         waits: &[400],
         wheels: &[],
         check,
