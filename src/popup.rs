@@ -103,12 +103,13 @@ pub struct Tooltip<'a> {
     text: String,
     side: Side,
     open: bool,
+    disabled: bool,
 }
 
 impl<'a> Tooltip<'a> {
     /// `key` must be unique in the window.
     pub fn new(ui: &'a Ui, key: impl Into<String>, text: impl Into<String>) -> Tooltip<'a> {
-        Tooltip { ui, key: key.into(), text: text.into(), side: Side::Top, open: false }
+        Tooltip { ui, key: key.into(), text: text.into(), side: Side::Top, open: false, disabled: false }
     }
 
     pub fn side(mut self, side: Side) -> Self {
@@ -122,9 +123,16 @@ impl<'a> Tooltip<'a> {
         self
     }
 
+    /// Keeps the tooltip in place but off, as Kumo's `disabled` prop does.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
-        let state = self.ui.tip.as_ref().filter(|(key, _)| *key == self.key);
-        let open = self.open || state.is_some();
+        let disabled = self.disabled;
+        let state = if disabled { None } else { self.ui.tip.as_ref().filter(|(key, _)| *key == self.key) };
+        let open = !disabled && (self.open || state.is_some());
         let from_keys = self.open || state.is_some_and(|(_, keys)| *keys);
         let set = |lens: &headless::Lens<Ui>, keyboard: bool| {
             let (lens, key) = (Rc::clone(lens), self.key.clone());
@@ -158,9 +166,12 @@ impl<'a> Tooltip<'a> {
             .label(self.text.clone())
             .open(open)
             .trigger(trigger)
-            .floating(FloatingPlacement::new(centered(self.side)).gap(10.0).fit(false))
-            .on_trigger_hover_handler(set(&self.ui.lens, false))
-            .on_trigger_focus_handler(set(&self.ui.lens, true));
+            .floating(FloatingPlacement::new(centered(self.side)).gap(10.0).fit(false));
+        if !disabled {
+            tip = tip
+                .on_trigger_hover_handler(set(&self.ui.lens, false))
+                .on_trigger_focus_handler(set(&self.ui.lens, true));
+        }
         if let Some(content) = content {
             tip = tip.content(content);
         }
