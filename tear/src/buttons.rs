@@ -24,7 +24,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     });
     let theme = theme.build(k);
     let outline = Button::new("Outline").outline().icon(&icons::PLUS).build(k).key("outline");
-    let primary = Button::new("Primary").build(k);
+    let primary = Button::new("Primary").primary().build(k);
     let ghost = Button::new("Ghost").ghost().build(k);
     let wifi = Switch::new("Wifi", s.on).on_change(|s: &mut State, on| s.on = on).build(k).key("themed");
     let accept = Checkbox::new("Accept", s.accept).on_change(|s: &mut State, on| s.accept = on).build(k);

@@ -17,6 +17,7 @@ mod select;
 mod sensitive;
 mod sidebar;
 mod slider;
+mod states;
 mod suggest;
 mod table;
 mod tabs;
@@ -51,5 +52,6 @@ fn main() -> std::io::Result<()> {
         Box::new(toolbar::model()),
         Box::new(clipboard_text::model()),
         Box::new(buttons::model()),
+        Box::new(states::model()),
     ])
 }

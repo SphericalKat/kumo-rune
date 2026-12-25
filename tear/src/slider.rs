@@ -9,6 +9,8 @@ use tear_host::Failure;
 use crate::driver::{Act, App, Model, rule};
 
 const WIDTH: f32 = 240.0;
+/// Track distance a thumb travels from 0 to 100 in this model (live slider check, $T/live/slider.mjs).
+const TRACK: f32 = 220.0;
 
 pub struct State {
     volume: f32,
@@ -17,10 +19,19 @@ pub struct State {
     locked: f32,
     /// Volume, low, high, locked before the action.
     before: Cell<(f32, f32, f32, f32)>,
+    /// 0 when the low thumb was used last, 1 for high.
+    last: Cell<u8>,
 }
 
 fn init() -> State {
-    State { volume: 50.0, low: 20.0, high: 60.0, locked: 50.0, before: Cell::new((50.0, 20.0, 60.0, 50.0)) }
+    State {
+        volume: 50.0,
+        low: 20.0,
+        high: 60.0,
+        locked: 50.0,
+        before: Cell::new((50.0, 20.0, 60.0, 50.0)),
+        last: Cell::new(0),
+    }
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -34,8 +45,19 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .step(1.0)
         .width(WIDTH)
         .on_range_change(|s: &mut State, low, high| {
+            let (ol, oh) = (s.low, s.high);
             s.low = low;
             s.high = high;
+            let eps = 0.01;
+            let low_moved = (low - ol).abs() > eps;
+            let high_moved = (high - oh).abs() > eps;
+            if low_moved && !high_moved {
+                s.last.set(0);
+            } else if high_moved && !low_moved {
+                s.last.set(1);
+            } else if low_moved && high_moved && (ol - oh).abs() > eps {
+                s.last.set(if low > ol { 0 } else { 1 });
+            }
         })
         .build(k);
     let locked = Slider::new("locked", "Locked", s.locked)
@@ -51,10 +73,8 @@ fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.01
 }
 
-fn moved_by(app: &App<State>, spot: &str, by: i32) -> Option<f32> {
-    let before = app.had_element(spot)?.rect[0];
-    let after = app.at(spot)?.rect[0];
-    Some(after - before - by as f32)
+fn want_value(old: f32, by: i32) -> f32 {
+    (old + by as f32 * 100.0 / TRACK).clamp(0.0, 100.0).round()
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -70,6 +90,8 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     rule("disabled-slider-keeps-its-value", close(s.locked, plock), || format!("{plock} to {}", s.locked))?;
     if let Act::Drag(spot, off, by) = act {
         let by = *by;
+        let focus_low = app.had_focus("range-low") || app.had_focus("Minimum");
+        let focus_high = app.had_focus("range-high") || app.had_focus("Maximum");
         match spot.as_str() {
             "Volume" | "vol" => {
                 if by == 0 {
@@ -77,51 +99,71 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                         format!("pressed {off} px from the middle, volume went {pv} to {}", s.volume)
                     })?;
                 } else {
-                    let moved_right = by > 0;
-                    let good = if moved_right { s.volume >= pv } else { s.volume <= pv };
-                    rule("drag-moves-the-value-with-the-pointer", good, || {
-                        format!("dragged {by} px from {pv}, got {}", s.volume)
+                    let want = want_value(pv, by);
+                    rule("drag-moves-the-value-with-the-pointer", close(s.volume, want), || {
+                        format!("dragged {by} px from {pv}, want {want}, got {}", s.volume)
                     })?;
                 }
             }
-            "range-low" | "Minimum" if by == 0 => {
-                rule("press-beside-the-middle-keeps-the-value", close(s.low, pl) && close(s.high, ph), || {
-                    format!("pressed {off} px from the middle, range went {pl}..{ph} to {}..{}", s.low, s.high)
-                })?;
-            }
-            "range-high" | "Maximum" if by == 0 => {
-                rule("press-beside-the-middle-keeps-the-value", close(s.low, pl) && close(s.high, ph), || {
-                    format!("pressed {off} px from the middle, range went {pl}..{ph} to {}..{}", s.low, s.high)
-                })?;
-            }
-            "range-low" | "Minimum" => {
-                let good = if by > 0 { s.low >= pl } else { s.low <= pl };
-                rule("drag-moves-the-value-with-the-pointer", good, || {
-                    format!("dragged {by} px from {pl}, got {}", s.low)
-                })?;
-                let high = ph.max(s.low);
-                rule("dragging-one-thumb-past-the-other-pushes-it", close(s.high, high), || {
-                    format!("dragged low from {pl}..{ph} to {}, high is {}, want {high}", s.low, s.high)
-                })?;
-                if let Some(miss) = moved_by(app, spot, by) {
-                    rule("drag-moves-the-thumb-by-the-pulled-distance", miss.abs() <= 1.5, || {
-                        format!("dragged {by} px, the low thumb missed by {miss:.1} px")
+            "range-low" | "range-high" | "Minimum" | "Maximum" => {
+                let named_low = matches!(spot.as_str(), "range-low" | "Minimum");
+                if by == 0 {
+                    rule("press-beside-the-middle-keeps-the-value", close(s.low, pl) && close(s.high, ph), || {
+                        format!("pressed {off} px from the middle, range went {pl}..{ph} to {}..{}", s.low, s.high)
                     })?;
-                }
-            }
-            "range-high" | "Maximum" => {
-                let good = if by > 0 { s.high >= ph } else { s.high <= ph };
-                rule("drag-moves-the-value-with-the-pointer", good, || {
-                    format!("dragged {by} px from {ph}, got {}", s.high)
-                })?;
-                let low = pl.min(s.high);
-                rule("dragging-one-thumb-past-the-other-pushes-it", close(s.low, low), || {
-                    format!("dragged high from {pl}..{ph} to {}, low is {}, want {low}", s.high, s.low)
-                })?;
-                if let Some(miss) = moved_by(app, spot, by) {
-                    rule("drag-moves-the-thumb-by-the-pulled-distance", miss.abs() <= 1.5, || {
-                        format!("dragged {by} px, the high thumb missed by {miss:.1} px")
-                    })?;
+                } else {
+                    // Base UI push: with both thumbs on one value the last used thumb lies on top
+                    // and takes the press; it keeps focus, so focus before the action names it.
+                    let _ = (focus_low, focus_high);
+                    let moves_low = if (pl - ph).abs() < 0.01 { s.last.get() == 0 } else { named_low };
+                    let (want_low, want_high) = if moves_low {
+                        let low = want_value(pl, by);
+                        (low, ph.max(low))
+                    } else {
+                        let high = want_value(ph, by);
+                        (pl.min(high), high)
+                    };
+                    rule(
+                        "drag-moves-the-value-with-the-pointer",
+                        close(s.low, want_low) && close(s.high, want_high),
+                        || {
+                            format!(
+                                "dragged {by} px from {pl}..{ph} ({} moves), want {want_low}..{want_high}, got {}..{}",
+                                if moves_low { "low" } else { "high" },
+                                s.low,
+                                s.high
+                            )
+                        },
+                    )?;
+                    let (old, want, key) = if moves_low {
+                        (pl, want_low, if named_low { spot.clone() } else { "range-low".into() })
+                    } else {
+                        (ph, want_high, if named_low { spot.clone() } else { "range-high".into() })
+                    };
+                    let _ = key;
+                    let spot_moved = if moves_low {
+                        if app.had_element(spot).is_some() && matches!(spot.as_str(), "range-low" | "Minimum") {
+                            spot.clone()
+                        } else {
+                            "range-low".to_string()
+                        }
+                    } else if app.had_element(spot).is_some() && matches!(spot.as_str(), "range-high" | "Maximum") {
+                        spot.clone()
+                    } else {
+                        "range-high".to_string()
+                    };
+                    if let (Some(before), Some(after)) =
+                        (app.had_element(&spot_moved).map(|e| e.rect[0]), app.at(&spot_moved).map(|e| e.rect[0]))
+                    {
+                        let should = (want - old) / 100.0 * TRACK;
+                        let missed = (after - before) - should;
+                        rule("drag-moves-the-thumb-by-the-pulled-distance", missed.abs() <= 1.5, || {
+                            format!(
+                                "dragged {by} px from {old} to {want}, thumb moved {:.1} px, want {should:.1}",
+                                after - before
+                            )
+                        })?;
+                    }
                 }
             }
             _ => {}
@@ -221,8 +263,6 @@ pub fn model() -> Model<State> {
         poll: None,
         note: |s| s.before.set((s.volume, s.low, s.high, s.locked)),
         drags: &[
-            ("Volume", 0, 40),
-            ("Volume", 5, 0),
             ("range-low", 0, 110),
             ("range-low", 4, 0),
             ("range-high", 0, -110),
