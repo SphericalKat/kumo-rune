@@ -892,7 +892,11 @@ fn render_blocks(
                 rows.push(split_row(lines[i]));
                 i += 1;
             }
-            blocks.push(Block { el: table(&head, &rows, path, labels, handler, k, ui, blocks.len()), mt: 16.0, mb: 16.0 });
+            blocks.push(Block {
+                el: table(&head, &rows, path, labels, handler, k, ui, blocks.len()),
+                mt: 16.0,
+                mb: 16.0,
+            });
             continue;
         }
         let mut paragraph: Vec<&str> = Vec::new();
@@ -936,12 +940,8 @@ fn block_focus(kind: &str, key: &str, index: usize) -> Live<f32> {
 }
 
 fn block_hairline(live: &Live<f32>, k: &Theme) -> El {
-    let overlay = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(6.0)
-        .live_opacity(live)
-        .inert()
-        .a11y_hidden();
+    let overlay =
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(6.0).live_opacity(live).inert().a11y_hidden();
     ringed(overlay, 1.0, k.hairline, &[])
 }
 
@@ -957,8 +957,7 @@ fn code_block(code: &str, ink: Color, labels: &Labels, k: &Theme, index: usize) 
     let font = TextStyle { size: 12.0, ..BASE }.lh(20.0).mono();
     let body = plain_text(code.to_owned(), font, ink).nowrap();
     let pre = block_hide_hairline(
-        el()
-            .w_full()
+        el().w_full()
             .radius(6.0)
             .clip_rounded(6.0)
             .fill(k.recessed)
@@ -1152,10 +1151,8 @@ fn table(
     }
     let key = table_key(path, head, rows);
     let live = block_focus("table", &key, index);
-    let scroll = block_hide_hairline(
-        scroll_table(key, &sizes, cells, labels, ui, k).radius(6.0).clip_rounded(6.0),
-        &live,
-    );
+    let scroll =
+        block_hide_hairline(scroll_table(key, &sizes, cells, labels, ui, k).radius(6.0).clip_rounded(6.0), &live);
     el().w_full().radius(6.0).child(scroll).child(block_hairline(&live, k))
 }
 
