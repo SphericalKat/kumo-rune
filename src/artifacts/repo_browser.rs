@@ -2586,5 +2586,5 @@ fn refresh_handler<S: 'static>(access: &Access<S>) -> TxHandler {
 
 /// Kumo's `focus:ring-kumo-focus/50` on a button border, mixed in sRGB over the toolbar surface.
 fn pointer_focus_ring(k: &Theme) -> rune::Color {
-    crate::button::over(k.focus_soft(), if k.dark { k.base } else { k.canvas })
+    crate::base::over(k.focus_soft(), if k.dark { k.base } else { k.canvas })
 }
