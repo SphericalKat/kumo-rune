@@ -30,22 +30,17 @@ fn label_text(words: impl Into<String>, bold: bool, color: Color) -> El {
 /// Visual style of each series.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChartKind {
-    /// Chooses the line option.
     #[default]
     Line,
-    /// Chooses the bar option.
     Bar,
 }
 
 /// Line style of a vertical reference marker.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MarkerLineStyle {
-    /// Chooses the solid option.
     Solid,
-    /// Chooses the dashed option.
     #[default]
     Dashed,
-    /// Chooses the dotted option.
     Dotted,
 }
 
@@ -65,16 +60,16 @@ pub enum MarkerLineStyle {
 /// ```
 #[derive(Clone, Debug)]
 pub struct TimeseriesData {
-    /// The name text.
+    /// The series name shown in the tooltip.
     pub name: String,
-    /// The data entries in order.
+    /// The `[timestamp_ms, value]` points in order.
     pub data: Vec<[f64; 2]>,
-    /// The colour for color.
+    /// The colour of the series line, bars and dots.
     pub color: Color,
 }
 
 impl TimeseriesData {
-    /// Creates a new TimeseriesData.
+    /// Creates a series from `[timestamp_ms, value]` points.
     pub fn new(name: impl Into<String>, color: Color, data: impl IntoIterator<Item = [f64; 2]>) -> TimeseriesData {
         TimeseriesData { name: name.into(), data: data.into_iter().collect(), color }
     }
@@ -94,43 +89,39 @@ impl TimeseriesData {
 /// ```
 #[derive(Clone, Debug)]
 pub struct TimeseriesMarker {
-    /// The timestamp value.
+    /// The time on the x axis in milliseconds.
     pub timestamp: f64,
-    /// The label, when the TimeseriesMarker sets it.
+    /// The label on the marker line and in its tooltip. The tooltip says "Reference marker" when it is unset.
     pub label: Option<String>,
-    /// The description, when the TimeseriesMarker sets it.
+    /// A second line of text in the marker's tooltip.
     pub description: Option<String>,
-    /// The color, when the TimeseriesMarker sets it.
+    /// The marker line and label colour. By default it uses the chart's axis text colour.
     pub color: Option<Color>,
-    /// The line style of the TimeseriesMarker.
+    /// The dash pattern of the marker line. Dashed by default.
     pub line_style: MarkerLineStyle,
 }
 
 impl TimeseriesMarker {
-    /// Creates a new TimeseriesMarker.
+    /// Creates a dashed marker at `timestamp` in milliseconds, with no label.
     pub fn new(timestamp: f64) -> TimeseriesMarker {
         TimeseriesMarker { timestamp, label: None, description: None, color: None, line_style: MarkerLineStyle::Dashed }
     }
 
-    /// Sets the label of the TimeseriesMarker.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
     }
 
-    /// Sets the description of the TimeseriesMarker.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
-    /// Sets the color of the TimeseriesMarker.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
-    /// Sets the line style of the TimeseriesMarker.
     pub fn line_style(mut self, style: MarkerLineStyle) -> Self {
         self.line_style = style;
         self
@@ -149,21 +140,20 @@ impl TimeseriesMarker {
 /// ```
 #[derive(Clone, Debug)]
 pub struct TimeseriesThreshold {
-    /// The value value.
+    /// The value on the y axis where the line draws.
     pub value: f64,
-    /// The label, when the TimeseriesThreshold sets it.
+    /// The text drawn at the right end of the threshold line. Without it the line has no text.
     pub label: Option<String>,
-    /// The colour for color.
+    /// The line and label colour.
     pub color: Color,
 }
 
 impl TimeseriesThreshold {
-    /// Creates a new TimeseriesThreshold.
+    /// Creates a threshold line at `value` with `color` and no label.
     pub fn new(value: f64, color: Color) -> TimeseriesThreshold {
         TimeseriesThreshold { value, label: None, color }
     }
 
-    /// Sets the label of the TimeseriesThreshold.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
@@ -173,20 +163,16 @@ impl TimeseriesThreshold {
 /// Which series rows a tooltip shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TooltipMode {
-    /// Chooses the all option.
     #[default]
     All,
-    /// Chooses the single option.
     Single,
 }
 
 /// Which axes the tooltip follows the cursor on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FollowCursor {
-    /// Chooses the both option.
     #[default]
     Both,
-    /// Chooses the x option.
     X,
 }
 
@@ -302,97 +288,97 @@ impl<'a> TimeseriesChart<'a> {
         }
     }
 
-    /// Sets the kind of the TimeseriesChart.
+    /// Draws every series as lines or as stacked bars. Lines by default.
     pub fn kind(mut self, kind: ChartKind) -> Self {
         self.kind = kind;
         self
     }
 
-    /// Sets the markers of the TimeseriesChart.
+    /// Replaces the vertical reference markers on the time axis.
     pub fn markers(mut self, markers: impl IntoIterator<Item = TimeseriesMarker>) -> Self {
         self.markers = markers.into_iter().collect();
         self
     }
 
-    /// Sets the thresholds of the TimeseriesChart.
+    /// Replaces the horizontal threshold lines on the value axis.
     pub fn thresholds(mut self, thresholds: impl IntoIterator<Item = TimeseriesThreshold>) -> Self {
         self.thresholds = thresholds.into_iter().collect();
         self
     }
 
-    /// Sets the x name of the TimeseriesChart.
+    /// A name centred under the time axis. It reserves space at the bottom.
     pub fn x_name(mut self, name: impl Into<String>) -> Self {
         self.x_name = Some(name.into());
         self
     }
 
-    /// Sets the y name of the TimeseriesChart.
+    /// A name rotated along the left of the value axis. It reserves space on the left.
     pub fn y_name(mut self, name: impl Into<String>) -> Self {
         self.y_name = Some(name.into());
         self
     }
 
-    /// Sets the x tick count of the TimeseriesChart.
+    /// How many time ticks to aim for. 5 by default; 0 counts as 1.
     pub fn x_tick_count(mut self, count: usize) -> Self {
         self.x_tick_count = count.max(1);
         self
     }
 
-    /// Sets the y tick count of the TimeseriesChart.
+    /// How many value ticks to aim for. 5 by default; 0 counts as 1.
     pub fn y_tick_count(mut self, count: usize) -> Self {
         self.y_tick_count = Some(count.max(1));
         self
     }
 
-    /// Sets the x hide overlap of the TimeseriesChart.
+    /// Hides x tick labels that would overlap a neighbour. On by default.
     pub fn x_hide_overlap(mut self, hide: bool) -> Self {
         self.x_hide_overlap = hide;
         self
     }
 
-    /// Sets the x tick format of the TimeseriesChart.
+    /// Formats each x tick from its timestamp in milliseconds. The chart picks a time format by default.
     pub fn x_tick_format(mut self, f: impl Fn(f64) -> String + 'static) -> Self {
         self.x_tick_format = Some(Rc::new(f));
         self
     }
 
-    /// Sets the y tick format of the TimeseriesChart.
+    /// Formats each y tick from its value.
     pub fn y_tick_format(mut self, f: impl Fn(f64) -> String + 'static) -> Self {
         self.y_tick_format = Some(Rc::new(f));
         self
     }
 
-    /// Sets the tooltip value format of the TimeseriesChart.
+    /// Formats each series value in the tooltip. Whole numbers show as integers by default; others round to three decimals.
     pub fn tooltip_value_format(mut self, f: impl Fn(f64) -> String + 'static) -> Self {
         self.tooltip_value_format = Some(Rc::new(f));
         self
     }
 
-    /// Sets the tooltip timestamp format of the TimeseriesChart.
+    /// Formats the tooltip timestamp, given in milliseconds. The default shows a month, day and time such as "Jan 1, 12:00:00".
     pub fn tooltip_timestamp_format(mut self, f: impl Fn(f64) -> String + 'static) -> Self {
         self.tooltip_timestamp_format = Some(Rc::new(f));
         self
     }
 
-    /// Sets the tooltip footer of the TimeseriesChart.
+    /// A muted line at the bottom of the tooltip.
     pub fn tooltip_footer(mut self, footer: impl Into<String>) -> Self {
         self.tooltip_footer = Some(footer.into());
         self
     }
 
-    /// Sets the tooltip mode of the TimeseriesChart.
+    /// All lists every series at the hovered time. Single lists only the series nearest the pointer's height.
     pub fn tooltip_mode(mut self, mode: TooltipMode) -> Self {
         self.tooltip_mode = mode;
         self
     }
 
-    /// Sets the tooltip maximum items of the TimeseriesChart.
+    /// The most series rows a tooltip lists. 10 by default; extra rows show as a "+N more" line.
     pub fn tooltip_max_items(mut self, max: usize) -> Self {
         self.tooltip_max_items = max;
         self
     }
 
-    /// Sets the tooltip follow cursor of the TimeseriesChart.
+    /// Both lets the tooltip follow the pointer's height too. X pins it to the top and follows it sideways.
     pub fn tooltip_follow_cursor(mut self, follow: FollowCursor) -> Self {
         self.tooltip_follow = follow;
         self
@@ -410,37 +396,37 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
-    /// Sets the incomplete before of the TimeseriesChart.
+    /// Draws the part of each line at or before this timestamp dashed, as an unfinished end. Bar charts ignore it.
     pub fn incomplete_before(mut self, at: f64) -> Self {
         self.incomplete_before = Some(at);
         self
     }
 
-    /// Sets the incomplete after of the TimeseriesChart.
+    /// Draws the part of each line at or after this timestamp dashed, as an unfinished end. Bar charts ignore it.
     pub fn incomplete_after(mut self, at: f64) -> Self {
         self.incomplete_after = Some(at);
         self
     }
 
-    /// Sets the enable legend selection of the TimeseriesChart.
+    /// Does nothing. The chart never reads this flag; hide series from your own legend with [`TimeseriesChart::hidden`].
     pub fn enable_legend_selection(mut self, on: bool) -> Self {
         self.enable_legend_selection = on;
         self
     }
 
-    /// Sets the height of the TimeseriesChart.
+    /// The chart's height in points. 350 by default.
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
         self
     }
 
-    /// Sets the gradient of the TimeseriesChart.
+    /// Fills the area under each line with a vertical fading gradient. Off by default.
     pub fn gradient(mut self, on: bool) -> Self {
         self.gradient = on;
         self
     }
 
-    /// Sets the loading of the TimeseriesChart.
+    /// Draws a skeleton in place of the chart while data loads. Off by default.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
@@ -452,13 +438,13 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
-    /// Sets the y minimum interval of the TimeseriesChart.
+    /// The smallest gap between y ticks, in value units. By default the chart picks the gap.
     pub fn y_min_interval(mut self, interval: f64) -> Self {
         self.y_min_interval = Some(interval);
         self
     }
 
-    /// Sets the aria description of the TimeseriesChart.
+    /// The accessible name of the chart. "Chart" by default.
     pub fn aria_description(mut self, description: impl Into<String>) -> Self {
         self.aria_description = Some(description.into());
         self
@@ -479,7 +465,8 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
-    /// Sets the callback that runs for the time range change event.
+    /// Runs with the selected timestamps in milliseconds after someone drags across the plot.
+    /// Setting it turns on drag selection and a crosshair cursor.
     pub fn on_time_range_change<S: 'static>(mut self, f: impl Fn(&mut S, f64, f64) + 'static) -> Self {
         self.on_time_range_change = Some(on(move |s: &mut S, (from, to): (f64, f64)| f(s, from, to)));
         self
@@ -546,7 +533,6 @@ impl<'a> TimeseriesChart<'a> {
         mem.held.replace(self.strands());
     }
 
-    /// Builds the TimeseriesChart element for the theme.
     pub fn build(mut self, k: &Theme) -> El {
         let key = self.key.clone();
         let lens = Rc::clone(&self.ui.lens);

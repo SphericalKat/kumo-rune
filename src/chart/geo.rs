@@ -23,7 +23,7 @@ pub type Polygon = Vec<Ring>;
 /// ```
 #[derive(Clone, Debug, Default)]
 pub struct MapGeoJson {
-    /// The features entries in order.
+    /// The regions, in file order.
     pub features: Vec<MapFeature>,
 }
 
@@ -42,7 +42,7 @@ pub struct MapGeoJson {
 /// ```
 #[derive(Clone, Debug)]
 pub struct MapFeature {
-    /// The name text.
+    /// The region name. It also appears in `properties` under "name".
     pub name: String,
     /// Feature properties, including `name`. Used to join data rows to regions.
     pub properties: Vec<(String, String)>,

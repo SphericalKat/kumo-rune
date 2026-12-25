@@ -34,14 +34,13 @@ const HOVER_GROWTH: f64 = 5.0;
 /// ```
 #[derive(Clone, Debug)]
 pub struct PieSlice {
-    /// The name text.
+    /// The slice label. Data changes match slices by name.
     pub name: String,
-    /// The value value.
+    /// The slice's size on the chart. Negative or non-finite values count as zero.
     pub value: f64,
 }
 
 impl PieSlice {
-    /// Creates a new PieSlice.
     pub fn new(name: impl Into<String>, value: f64) -> PieSlice {
         PieSlice { name: name.into(), value }
     }
@@ -49,13 +48,13 @@ impl PieSlice {
 
 /// What a pie tooltip describes.
 pub struct PieTooltipParams {
-    /// The name text.
+    /// The slice name.
     pub name: String,
-    /// The value value.
+    /// The slice's value as you passed it to [`PieSlice`].
     pub value: f64,
-    /// The percent value.
+    /// The slice's share of the total, from 0 to 100. It is 0 when the total is 0.
     pub percent: f64,
-    /// The colour for color.
+    /// The slice colour in the dark or light palette.
     pub color: Color,
 }
 
@@ -85,7 +84,7 @@ pub struct PieChart<'a> {
 }
 
 impl<'a> PieChart<'a> {
-    /// Creates a new PieChart.
+    /// Creates a chart with `key` for the slices. Height is 400 points and the tooltip shows by default.
     pub fn new(ui: &'a Ui, key: impl Into<String>, slices: Vec<PieSlice>) -> PieChart<'a> {
         PieChart {
             ui,
@@ -99,7 +98,7 @@ impl<'a> PieChart<'a> {
         }
     }
 
-    /// Sets the height of the PieChart.
+    /// The chart's height in points. 400 by default.
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
         self
@@ -123,13 +122,12 @@ impl<'a> PieChart<'a> {
         self
     }
 
-    /// Sets the dark of the PieChart.
+    /// Picks the dark or light palette. It follows the theme by default.
     pub fn dark(mut self, dark: bool) -> Self {
         self.is_dark_mode = Some(dark);
         self
     }
 
-    /// Builds the PieChart element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
         let palette = Theme { dark, ..*k };

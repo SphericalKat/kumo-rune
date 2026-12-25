@@ -33,9 +33,9 @@ const MAX_ZOOM_FACTOR: f32 = 8.0;
 /// ```
 #[derive(Clone, Debug)]
 pub struct MapTooltip {
-    /// The title, when the MapTooltip sets it.
+    /// The first line, in the default text colour. `None` leaves the line out.
     pub title: Option<String>,
-    /// The detail, when the MapTooltip sets it.
+    /// The muted second line, or the same line when `inline` is set. `None` leaves it out.
     pub detail: Option<String>,
     /// One line, 12-point title and detail 8 points apart, instead of two stacked lines.
     pub inline: bool,
@@ -304,7 +304,6 @@ impl<'a, T> BubbleMap<'a, T> {
         self
     }
 
-    /// Builds the BubbleMap element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
         let palette = Theme { dark, ..*k };
@@ -858,7 +857,6 @@ impl<'a, T> ChoroplethMap<'a, T> {
         self
     }
 
-    /// Builds the ChoroplethMap element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
         let palette = Theme { dark, ..*k };

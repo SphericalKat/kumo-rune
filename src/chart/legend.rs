@@ -126,7 +126,6 @@ impl LegendItem {
         self
     }
 
-    /// Builds the LegendItem element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let dim = |e: El| if self.inactive { e.opacity(0.5) } else { e };
         let mut root = if self.loading {
