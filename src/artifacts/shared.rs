@@ -5,12 +5,13 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use rune::{
-    Anim, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, GrowthSpec, IconSource, IntoPressHandler, Key,
-    KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, Span, Spring, StateAccess, StateRef, TextDecoration, TextEdit,
-    TextStyle, Transition, Tx, TxHandler, col, el, row,
+    Anim, AnyPressHandler, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, GrowthSpec, IconSource,
+    IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, PointerButton, Span, Spring,
+    StateAccess, StateRef, TextDecoration, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
+use super::actions::StateLens;
 use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
@@ -21,6 +22,7 @@ use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
 use crate::type_::{BASE, LG, SM, XS, weight};
 use crate::{Button, ButtonVariant, Loader, Theme, Ui, icons};
+use rune::BoolHandler;
 
 /// The root key of the Artifacts block, used to keep scrolling inside the block.
 pub const ARTIFACTS_ROOT_KEY: &str = "artifacts-root";
@@ -96,12 +98,115 @@ pub fn row_classes(e: El, k: &Theme) -> El {
     row_frame(e, k, true)
 }
 
-/// An invisible keyboard stop at a control's place that survives the control going away.
-///
-/// Focus it with `Tx::focus(key, false)` before the control disappears: no ring shows, and Tab
-/// goes on from this place. It is outside the Tab order.
-pub fn focus_anchor(key: impl Into<String>) -> El {
-    el().key(key.into()).size(0.0, 0.0).focusable(true).tab_index(-1).no_focus_ring().a11y_hidden()
+/// One invisible stop that holds the place of a control that left while it had the focus.
+#[derive(Clone)]
+pub struct FocusStop {
+    state: StopState,
+    key: String,
+    held: bool,
+}
+
+#[derive(Clone)]
+enum StopState {
+    Art(StateLens),
+    Diff(headless::Lens<super::diff_view::DiffViewState>),
+}
+
+impl StopState {
+    fn take(&self, mut s: StateAccess<'_>, key: &str) {
+        let own = match self {
+            Self::Art(lens) => &mut lens(s.reborrow()).focus_stop,
+            Self::Diff(lens) => &mut lens(s.reborrow()).focus_stop,
+        };
+        if own.as_deref() == Some(key) {
+            *own = None;
+        }
+    }
+}
+
+impl FocusStop {
+    /// A stop for `key` in the artifacts state reached by `lens`.
+    pub fn new(state: &super::state::ArtifactsState, lens: StateLens, key: impl Into<String>) -> Self {
+        let key = key.into();
+        let held = state.focus_stop.as_deref() == Some(key.as_str());
+        Self { state: StopState::Art(lens), key, held }
+    }
+
+    /// A stop for `key` in a diff view state reached by `lens`; `held` is its held key now.
+    pub fn for_diff(
+        lens: headless::Lens<super::diff_view::DiffViewState>,
+        held: Option<&str>,
+        key: impl Into<String>,
+    ) -> Self {
+        let key = key.into();
+        let held = held == Some(key.as_str());
+        Self { state: StopState::Diff(lens), key, held }
+    }
+
+    /// Wraps `handler`: if the control holds the focus now, the stop takes it once the change shows.
+    pub fn on_press(&self, handler: TxHandler) -> TxHandler {
+        let (state, key, control) = (self.state.clone(), self.key.clone(), self.control_key());
+        TxHandler::from_erased(move |mut s, tx| {
+            if tx.focus_within(&control) {
+                match &state {
+                    StopState::Art(lens) => lens(s.reborrow()).focus_stop = Some(key.clone()),
+                    StopState::Diff(lens) => lens(s.reborrow()).focus_stop = Some(key.clone()),
+                }
+                tx.focus(key.clone(), false);
+            }
+            handler.call(s.reborrow(), tx);
+        })
+    }
+
+    /// Puts `control` into `place`, and the stop directly after it while held, so Shift+Tab reaches the control.
+    ///
+    /// `control` may hold several controls. Returns `None` when there is none and nothing is held, so no
+    /// layout is added.
+    pub fn around(&self, place: El, control: Option<El>) -> Option<El> {
+        self.build(place, control, false)
+    }
+
+    /// Like [`Self::around`], with the stop directly before the control, for a control that Kumo builds anew:
+    /// Tab reaches the new one.
+    pub fn before(&self, place: El, control: Option<El>) -> Option<El> {
+        self.build(place, control, true)
+    }
+
+    fn build(&self, place: El, control: Option<El>, before: bool) -> Option<El> {
+        if control.is_none() && !self.held {
+            return None;
+        }
+        let stop = self.held.then(|| {
+            let (state, own) = (self.state.clone(), self.key.clone());
+            el().key(self.key.clone())
+                .pin(Some(0.0), Some(0.0), None, None)
+                .size(1.0, 1.0)
+                .fill(Color::TRANSPARENT)
+                .role("none")
+                .focusable(true)
+                .tab_index(-1)
+                .no_focus_ring()
+                .hover_passes_below()
+                .wheel_passes_below()
+                .a11y_hidden()
+                .chain_on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _tx| {
+                    if !on {
+                        state.take(s.reborrow(), &own);
+                    }
+                }))
+        });
+        let control = control.map(|control| control.key(self.control_key()));
+        let place = place.key(format!("{}-place", self.key));
+        Some(if before {
+            place.children(stop.into_iter().chain(control))
+        } else {
+            place.children(control.into_iter().chain(stop))
+        })
+    }
+
+    fn control_key(&self) -> String {
+        format!("{}-control", self.key)
+    }
 }
 
 /// Drops the bottom divider of a built row when it is the last of its list.
@@ -921,6 +1026,7 @@ pub struct ArtifactsListFooter<'a, T> {
     retry_icon: Option<IconSource>,
     retry: Option<TxHandler>,
     load_more: Option<TxHandler>,
+    stop: Option<FocusStop>,
     labels: Option<&'a Labels>,
 }
 
@@ -935,6 +1041,7 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
             retry_icon: None,
             retry: None,
             load_more: None,
+            stop: None,
             labels: None,
         }
     }
@@ -975,12 +1082,18 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         self
     }
 
+    /// Keeps the place of the button for the keyboard with a held stop.
+    pub fn stop(mut self, stop: FocusStop) -> Self {
+        self.stop = Some(stop);
+        self
+    }
+
     /// Builds the footer, or `None` when the list has no more pages.
     pub fn build(self, k: &Theme) -> Option<El> {
         let list = self.list?;
         let page = list.data.as_ref()?;
         if !page.has_more {
-            return None;
+            return self.stop.as_ref().and_then(|stop| stop.around(col().w_full(), None));
         }
         let labels = labels_or(self.labels);
         let failed_more = list.failed == Some(LoadFailure::More) && list.error.is_some();
@@ -1009,9 +1122,16 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         }
         let handler = if failed_more { self.retry } else { self.load_more };
         if let Some(handler) = handler {
-            button = button.on_press(handler);
+            button = match &self.stop {
+                Some(stop) => button.on_press(stop.on_press(handler)),
+                None => button.on_press(handler),
+            };
         }
-        Some(footer.child(button.build(k)))
+        let footer = footer.child(button.build(k));
+        match &self.stop {
+            Some(stop) => stop.around(col().w_full(), Some(footer)),
+            None => Some(footer),
+        }
     }
 }
 
@@ -1029,7 +1149,13 @@ pub fn on_row_key<K: AsRef<str>>(event: &KeyEvent, rows: &[K], current: usize, t
         Key::Up => current.saturating_sub(1),
         _ => return false,
     };
-    tx.focus(rows[next].as_ref().to_owned(), true);
+    let key = rows[next].as_ref().to_owned();
+    tx.focus(key.clone(), true);
+    if event.key == Key::End {
+        tx.scroll_to_bottom_instant(key);
+    } else {
+        tx.scroll_into_view(key);
+    }
     true
 }
 
@@ -1315,6 +1441,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .shrink()
             .motion(Spring::NONE)
             .frame_motion(Anim::INSTANT)
+            .transition(Transition::none())
             .cursor(if open { Cursor::Default } else { Cursor::Pointer })
             .no_focus_ring()
             .child(icon);
@@ -1402,6 +1529,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .fill(Color::TRANSPARENT)
             .hover_fill(k.tint)
             .hover_motion(curve, curve)
+            .transition(Transition::none())
             .animated_changes();
         container = match self.open_width {
             OpenWidth::Points(points) if open => {
@@ -1425,6 +1553,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .min_w(0.0)
             .h_full()
             .items_center()
+            .transition(Transition::none())
             .clip_rounded(6.0)
             .pl(if open { 8.0 } else { 0.0 })
             .pr(if open { 2.0 } else { 0.0 })
@@ -1669,7 +1798,13 @@ impl<'a> ArtifactsMatches<'a> {
                         Key::Up => index.saturating_sub(1),
                         _ => return false,
                     };
-                    tx.focus(match_row_key(&keys, next), true);
+                    let key = match_row_key(&keys, next);
+                    tx.focus(key.clone(), true);
+                    if event.key == Key::End {
+                        tx.scroll_to_bottom_instant(key);
+                    } else {
+                        tx.scroll_into_view(key);
+                    }
                     true
                 });
             }
@@ -1923,6 +2058,34 @@ pub(super) fn closes_popup(close: TxHandler) -> TxHandler {
         }
         close.call(s, tx);
     })
+}
+
+/// Closes a popup on a primary press outside its panel and its trigger, as `src/popup.rs` does.
+///
+/// Unlike a headless popover's outside-press scrim, it lets the press reach the control under it.
+pub(super) fn closes_on_outside_press(surface: El, popup_key: String, trigger_key: String, close: TxHandler) -> El {
+    surface.on_any_press_handler(AnyPressHandler::from_erased(move |_s, button, p, tx| {
+        if button != PointerButton::Primary {
+            return;
+        }
+        let at = [p.window_x, p.window_y];
+        let (popup_key, trigger_key, close) = (popup_key.clone(), trigger_key.clone(), close.clone());
+        let held = tx.focus_within(&headless::content_key(&popup_key));
+        tx.read_elements_erased(move |s, elements, tx| {
+            let in_popup = elements
+                .iter()
+                .any(|e| e.path.split('/').any(|seg| seg.starts_with(&popup_key)) && crate::popup::inside(at, e.rect));
+            let on_trigger = elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some(trigger_key.as_str()) && crate::popup::inside(at, e.rect));
+            if !in_popup && !on_trigger {
+                if held && crate::popup::press_takes_focus(elements, at) {
+                    tx.instant();
+                }
+                close.call(s, tx);
+            }
+        });
+    }))
 }
 
 /// The key of a file search result, shared by the list and the search field's arrow keys.

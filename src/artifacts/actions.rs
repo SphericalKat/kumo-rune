@@ -14,6 +14,7 @@ use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use super::files::{FileViewKind, can_download, file_view};
 use super::labels::Labels;
+use super::root::moved_lens;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, closed_dialog, closes_popup, copy_text,
     is_copied, popup_below, sheet_row_classes, tipped,
@@ -632,13 +633,14 @@ impl<'a> ArtifactsRepoMenu<'a> {
                     self.labels.tokens.clone(),
                     &icons::LOCK_SIMPLE,
                     false,
-                    TxHandler::from_erased(move |mut s, _tx| {
-                        let state = lens(s.reborrow());
-                        state.create_form.error = None;
-                        state.create_form.pending = false;
+                    TxHandler::from_erased(move |s, tx| {
                         let mut next = location.clone();
                         next.tab = Tab::Tokens;
-                        state.navigate(Some(Location::Repo(next)));
+                        moved_lens(s, tx, &lens, |state| {
+                            state.create_form.error = None;
+                            state.create_form.pending = false;
+                            state.navigate(Some(Location::Repo(next)));
+                        });
                     }),
                 ));
             }
@@ -1100,17 +1102,18 @@ fn fork_dialog(
         let handler = fork.clone();
         let settle: Settle = {
             let lens = Rc::clone(&lens);
-            Rc::new(move |mut s, result, _tx| match result {
+            Rc::new(move |s, result, tx| match result {
                 Ok(ActionResult::Repo(repo)) => {
-                    let state = lens(s.reborrow());
-                    state.create_form.name = TextEdit::new(suggestion.clone());
-                    state.create_form.error = None;
-                    state.create_form.description = TextEdit::default();
-                    state.navigate(Some(Location::Repo(RepoLocation {
-                        namespace: new_namespace.clone(),
-                        repo: repo.name,
-                        ..RepoLocation::default()
-                    })));
+                    moved_lens(s, tx, &lens, |state| {
+                        state.create_form.name = TextEdit::new(suggestion.clone());
+                        state.create_form.error = None;
+                        state.create_form.description = TextEdit::default();
+                        state.navigate(Some(Location::Repo(RepoLocation {
+                            namespace: new_namespace.clone(),
+                            repo: repo.name,
+                            ..RepoLocation::default()
+                        })));
+                    });
                 }
                 Ok(_) => {}
                 Err(error) => {
@@ -1241,14 +1244,15 @@ fn delete_dialog(
         let copy_key = copy_key.clone();
         let settle: Settle = {
             let lens = Rc::clone(&lens);
-            Rc::new(move |mut s, result, _tx| match result {
+            Rc::new(move |mut s, result, tx| match result {
                 Ok(_) => {
-                    let state = lens(s.reborrow());
-                    state.create_form.name = TextEdit::default();
-                    state.create_form.error = None;
-                    state.create_form.description = TextEdit::default();
-                    state.navigate(None);
-                    clear_copied(ui_lens(s), &copy_key);
+                    clear_copied(ui_lens(s.reborrow()), &copy_key);
+                    moved_lens(s, tx, &lens, |state| {
+                        state.create_form.name = TextEdit::default();
+                        state.create_form.error = None;
+                        state.create_form.description = TextEdit::default();
+                        state.navigate(None);
+                    });
                 }
                 Err(error) => {
                     lens(s).create_form.error =
@@ -1606,18 +1610,19 @@ fn repo_action_rows(
             list = list.child(
                 SheetAction::new(&icons::LOCK_SIMPLE, labels.tokens.clone())
                     .width(row_width)
-                    .on_press(TxHandler::from_erased(move |mut s, _tx| {
-                        let state = lens(s.reborrow());
-                        state.create_form.error = None;
-                        state.create_form.pending = false;
-                        state.repo_dialog = None;
-                        state.navigate(Some(Location::Repo(RepoLocation {
-                            namespace: namespace.clone(),
-                            repo: repo.clone(),
-                            git_ref: git_ref.clone(),
-                            tab: Tab::Tokens,
-                            ..RepoLocation::default()
-                        })));
+                    .on_press(TxHandler::from_erased(move |s, tx| {
+                        moved_lens(s, tx, &lens, |state| {
+                            state.create_form.error = None;
+                            state.create_form.pending = false;
+                            state.repo_dialog = None;
+                            state.navigate(Some(Location::Repo(RepoLocation {
+                                namespace: namespace.clone(),
+                                repo: repo.clone(),
+                                git_ref: git_ref.clone(),
+                                tab: Tab::Tokens,
+                                ..RepoLocation::default()
+                            })));
+                        });
                     }))
                     .build(k),
             );
@@ -1646,19 +1651,20 @@ fn repo_action_rows(
             list = list.child(
                 SheetAction::new(alternate.icon, alternate.label)
                     .width(row_width)
-                    .on_press(TxHandler::from_erased(move |mut s, _tx| {
-                        let state = lens(s.reborrow());
-                        state.create_form.error = None;
-                        state.create_form.pending = false;
-                        state.repo_dialog = None;
-                        state.navigate(Some(Location::Repo(RepoLocation {
-                            namespace: namespace.clone(),
-                            repo: repo.clone(),
-                            git_ref: git_ref.clone(),
-                            file: Some(path.clone()),
-                            plain: next_plain,
-                            ..RepoLocation::default()
-                        })));
+                    .on_press(TxHandler::from_erased(move |s, tx| {
+                        moved_lens(s, tx, &lens, |state| {
+                            state.create_form.error = None;
+                            state.create_form.pending = false;
+                            state.repo_dialog = None;
+                            state.navigate(Some(Location::Repo(RepoLocation {
+                                namespace: namespace.clone(),
+                                repo: repo.clone(),
+                                git_ref: git_ref.clone(),
+                                file: Some(path.clone()),
+                                plain: next_plain,
+                                ..RepoLocation::default()
+                            })));
+                        });
                     }))
                     .build(k),
             );

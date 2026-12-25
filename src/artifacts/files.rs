@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rune::text::advance;
 use rune::{
     Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key, KeyEvent,
-    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Tx, TxHandler, col, el, row,
+    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -18,7 +18,7 @@ use super::previews::{
     ArtifactsPreview, MAX_PREVIEW_BYTES, PreviewSlot, file_byte_size, find_preview_for_file, find_preview_for_path,
     options_file_icon, preview_byte_limit,
 };
-use super::root::FileActionFn;
+use super::root::{FileActionFn, moved, moved_lens, moved_replace};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsFileListRetry, ArtifactsMatches,
     ArtifactsSkeleton, ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus,
@@ -35,7 +35,7 @@ use super::util::{
     parent_path, resolve_location, split_lines,
 };
 use crate::base::{
-    EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, on, ringed, say, say_pretty,
+    EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, ringed, say, say_pretty,
     still, toward,
 };
 use crate::popup::Tips;
@@ -220,9 +220,12 @@ pub fn finder_input_key_handler<S: 'static>(
             let Some(first) = matches.first() else {
                 return false;
             };
-            state.open_file(first.clone());
-            state.arrival = true;
-            state.arrival_ring = tx.by_keys();
+            let ring = tx.by_keys();
+            moved(s, tx, &access, |state| {
+                state.open_file(first.clone());
+                state.arrival = true;
+                state.arrival_ring = ring;
+            });
             true
         }
         Key::Down => {
@@ -321,9 +324,11 @@ impl<'a, S: 'static> Ctx<'a, S> {
                     ..RepoLocation::default()
                 }
             };
-            let state = access(s);
-            state.navigate(Some(Location::Repo(next)));
-            state.arrival_ring = tx.by_keys();
+            let ring = tx.by_keys();
+            moved(s, tx, &access, |state| {
+                state.navigate(Some(Location::Repo(next)));
+                state.arrival_ring = ring;
+            });
         })
     }
 }
@@ -706,8 +711,10 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         if view_state.kind == Some(FileKind::Text) {
                             let access = Rc::clone(&ctx.access);
                             let target = path.clone();
-                            slot = slot.on_show_code(move |s: &mut S| {
-                                show_view_in(access(s), &target, FileViewKind::Code);
+                            slot = slot.on_show_code(move |s: &mut S, tx: &mut Tx| {
+                                moved(s, tx, &access, |state| {
+                                    show_view_in(state, &target, FileViewKind::Code);
+                                });
                             });
                         }
                         parts.push(slot.width(ctx.width).build(k, layer));
@@ -816,8 +823,10 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                 ..RepoLocation::default()
             };
             let access = Rc::clone(&ctx.access);
-            root = root.on_mount(move |s: &mut S, _: &mut Tx| {
-                access(s).navigate(Some(Location::Repo(next.clone())));
+            root = root.on_mount(move |s: &mut S, tx: &mut Tx| {
+                moved_replace(s, tx, &access, |state| {
+                    state.navigate_replacing(Some(Location::Repo(next.clone())));
+                });
             });
         } else if ctx.arrived && ready {
             let access = Rc::clone(&ctx.access);
@@ -910,6 +919,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         let mut fading = row()
             .key(format!("{prefix}-content"))
             .min_w(0.0)
+            .transition(Transition::none())
             .animated_changes()
             .frame_motion(Anim::INSTANT)
             .opacity(if finder_open { 0.0 } else { 1.0 })
@@ -925,7 +935,14 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             fading = fading.inert().a11y_hidden();
         }
         // Only the row fades; the parts in it change at once.
-        let mut content = row().min_w(0.0).grow(1.0).shrink().items_center().gap(8.0).instant_changes();
+        let mut content = row()
+            .min_w(0.0)
+            .grow(1.0)
+            .shrink()
+            .items_center()
+            .gap(8.0)
+            .instant_changes()
+            .transition(Transition::none());
         content = content.children(self.children);
         if ctx.state.toolbar_mode == ToolbarMode::Wide {
             let preview = if let Some(pending) = &pending {
@@ -1437,14 +1454,16 @@ fn entry_row<S: 'static>(
     let access = Rc::clone(access);
     let target = path.clone();
     let press = TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-        let state = access(s);
-        if is_folder {
-            state.open_folder(target.clone());
-        } else {
-            state.open_file(target.clone());
-        }
-        state.arrival = true;
-        state.arrival_ring = tx.by_keys();
+        let ring = tx.by_keys();
+        moved(s, tx, &access, |state| {
+            if is_folder {
+                state.open_folder(target.clone());
+            } else {
+                state.open_file(target.clone());
+            }
+            state.arrival = true;
+            state.arrival_ring = ring;
+        });
     });
     headless::Button::new(base.child(inner)).on_press(press).build()
 }
@@ -1592,20 +1611,18 @@ fn view_tabs<S: 'static>(
         .radius(6.0)
         .fill(k.base)
         .paint_order(1)
+        .transition(Transition::none())
         .animated_changes()
         .frame_motion(Anim::INSTANT)
         .inert()
         .a11y_hidden();
     let indicator = ringed(indicator, 1.0, k.line, SHADOW_SM);
     let track = el().absolute(0.0, 0.0).w(total).h(26.0).radius(6.0).fill(k.recessed).inert().a11y_hidden();
-    let change = {
+    let lens = super::actions::state_lens({
         let access = Rc::clone(&access);
-        let path = path.to_owned();
-        on(move |s: &mut S, index: usize| {
-            let next = if index == 1 { FileViewKind::Code } else { FileViewKind::Preview };
-            show_view_in(access(s), &path, next);
-        })
-    };
+        move |s: &mut S| access(s)
+    });
+    let path = path.to_owned();
     let tabs_key = format!("{prefix}-view-tabs");
     let items = labels_text.into_iter().enumerate().map(|(index, label)| {
         let trigger = row()
@@ -1625,7 +1642,10 @@ fn view_tabs<S: 'static>(
         .tabs(items)
         .tablist(row().h(34.0).items_center().gap(0.0).px(2.0).py(4.0).ml(-2.0).mt(-4.0).paint_order(2).w_fit());
     let mut tabs = tabs;
-    tabs = tabs.on_select_handler(Rc::new(move |s, index, _, tx| change(index).call(s, tx)));
+    tabs = tabs.on_select_handler(Rc::new(move |s, index, _, tx| {
+        let next = if index == 1 { FileViewKind::Code } else { FileViewKind::Preview };
+        moved_lens(s, tx, &lens, |state| show_view_in(state, &path, next));
+    }));
     let mut outer = el()
         .h(26.0)
         .w(total)
@@ -1635,6 +1655,7 @@ fn view_tabs<S: 'static>(
         .child(track)
         .child(indicator)
         .child(tabs.build_tablist());
+    outer = outer.transition(Transition::none());
     if inert {
         outer = outer.inert().a11y_hidden();
     }
@@ -1698,7 +1719,9 @@ fn file_actions<S: 'static>(
             items.push((
                 alternate.icon.clone(),
                 alternate.label.clone(),
-                TxHandler::new(move |s: &mut S, _: &mut Tx| show_view_in(access(s), &path, next)),
+                TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                    moved(s, tx, &access, |state| show_view_in(state, &path, next));
+                }),
             ));
         }
         if let Some(key) = &copy_key {
@@ -1817,10 +1840,12 @@ fn finder_row<S: 'static>(
     let acc = Rc::clone(access);
     let target = path.to_owned();
     let press = TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-        let state = acc(s);
-        state.open_file(target.clone());
-        state.arrival = true;
-        state.arrival_ring = tx.by_keys();
+        let ring = tx.by_keys();
+        moved(s, tx, &acc, |state| {
+            state.open_file(target.clone());
+            state.arrival = true;
+            state.arrival_ring = ring;
+        });
     });
     let trigger_key = finder_trigger_key(prefix);
     let input_key = finder_input_key(prefix);
@@ -1840,6 +1865,7 @@ fn finder_row<S: 'static>(
             }
             if event.key == Key::Up && index == 0 {
                 tx.focus(input_key.clone(), true);
+                tx.scroll_into_view(input_key.clone());
                 return true;
             }
             on_row_key(event, nav_keys.as_slice(), index, tx)

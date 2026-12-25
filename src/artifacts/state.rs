@@ -12,7 +12,10 @@ use rune::{StateAccess, TextEdit, Tx};
 use super::actions::StateLens;
 use super::diff_view::DiffViewState;
 use super::file_tree::ArtifactsTreeState;
-use super::types::{ArtifactsError, CompareMode, CreateMode, DiffMode, Location, NewToken, Repo, RepoLocation, Tab};
+use super::types::{
+    ArtifactsError, ArtifactsNavigateDetails, CompareMode, CreateMode, DiffMode, Location, NewToken, Repo,
+    RepoLocation, Tab,
+};
 
 /// How wide the file toolbar lays itself out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -127,11 +130,33 @@ pub(crate) fn settle_finished(mut s: StateAccess<'_>, lens: &StateLens, tx: &mut
     }
 }
 
+/// A location-change callback with the app state erased behind `Any`.
+pub(crate) type LocationChangeHandler =
+    Rc<dyn for<'a, 'b> Fn(&'a mut dyn std::any::Any, Option<Location>, ArtifactsNavigateDetails, &'b mut Tx)>;
+
+/// A location-change callback that receives the erased app state access.
+pub(crate) type LocationAccessHandler =
+    Rc<dyn for<'a, 'b> Fn(StateAccess<'a>, Option<Location>, ArtifactsNavigateDetails, &'b mut Tx)>;
+
+#[derive(Clone, Default)]
+pub(crate) struct LocationHook {
+    pub(crate) typed: Option<LocationChangeHandler>,
+    pub(crate) access: Option<LocationAccessHandler>,
+}
+
+impl fmt::Debug for LocationHook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("LocationHook").field(&self.typed.is_some()).finish()
+    }
+}
+
 /// The place in the block and the open controls.
 #[derive(Clone, Debug)]
 pub struct ArtifactsState {
     /// Where the block shows. `None` is the repository list.
     pub location: Option<Location>,
+    /// The location-change callback installed by the root builder.
+    pub(crate) location_hook: std::cell::RefCell<LocationHook>,
     /// The repository list's search text.
     pub filter: TextEdit,
     pub filtering: bool,
@@ -181,6 +206,8 @@ pub struct ArtifactsState {
     pub file_menu_open: bool,
     /// The last navigation asked the next view to take focus.
     pub arrival: bool,
+    /// The single invisible keyboard stop that holds the focus place after a control left.
+    pub focus_stop: Option<String>,
     /// The last navigation came from the keyboard, so the arrival focus shows its ring.
     pub arrival_ring: bool,
     /// The file key whose code view shows every line.
@@ -232,6 +259,7 @@ impl Default for ArtifactsState {
     fn default() -> ArtifactsState {
         ArtifactsState {
             location: None,
+            location_hook: std::cell::RefCell::new(LocationHook::default()),
             filter: TextEdit::default(),
             filtering: false,
             finder_open: false,
@@ -258,6 +286,7 @@ impl Default for ArtifactsState {
             diff: DiffViewState::new(),
             file_menu_open: false,
             arrival: false,
+            focus_stop: None,
             arrival_ring: false,
             show_all_lines: None,
             finder_limit_query: String::new(),
@@ -332,13 +361,33 @@ impl ArtifactsState {
         state
     }
 
+    /// Installs the erased location callback for this build.
+    pub(crate) fn set_location_hook(&self, hook: LocationHook) {
+        *self.location_hook.borrow_mut() = hook;
+    }
+
+    pub(crate) fn location_change(&self) -> LocationHook {
+        self.location_hook.borrow().clone()
+    }
+
     /// The open repository and where in it, if the block is in one.
     pub fn repo_location(&self) -> Option<&RepoLocation> {
         self.location.as_ref().and_then(Location::repo)
     }
 
     /// Goes somewhere. Closes transient controls and clears the finder when it leaves the files view.
+    ///
+    /// This is the app moving the block, so `Artifacts::on_location_change` does not run.
     pub fn navigate(&mut self, location: Option<Location>) {
+        self.navigate_inner(location);
+    }
+
+    /// Goes somewhere after a folder correction. The caller supplies `replace`.
+    pub(crate) fn navigate_replacing(&mut self, location: Option<Location>) {
+        self.navigate_inner(location);
+    }
+
+    fn navigate_inner(&mut self, location: Option<Location>) {
         let same_repo = match (&self.location, &location) {
             (Some(Location::Repo(before)), Some(Location::Repo(after))) => {
                 before.repo == after.repo && before.namespace == after.namespace && before.git_ref == after.git_ref

@@ -11,11 +11,13 @@ use rune_headless as headless;
 
 use super::diff_view::{ArtifactsDiffBrowser, ArtifactsDiffToolbar, DiffViewState, initially_expanded};
 use super::labels::Labels;
+use super::repo_browser::lens_of;
+use super::root::moved;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsListFooter, ArtifactsSkeleton,
-    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, ResourceStateOptions,
-    SKELETON_WIDTHS, drop_last_divider, list_classes, on_row_key, resource_state, row_classes, stale_error,
-    stale_list_error, status_of, status_of_list,
+    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, FocusStop,
+    ResourceStateOptions, SKELETON_WIDTHS, drop_last_divider, list_classes, on_row_key, resource_state, row_classes,
+    stale_error, stale_list_error, status_of, status_of_list,
 };
 use super::state::ArtifactsState;
 use super::types::{
@@ -259,6 +261,7 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
                 .retry_label(labels.retry_commits.clone())
                 .retry_icon(&icons::ARROWS_CLOCKWISE)
                 .labels(labels)
+                .stop(FocusStop::new(self.state, lens_of(&self.access), format!("{list_key}-load-anchor")))
                 .on_retry(refresh);
             if let Some(load_more) = self.load_more.clone() {
                 footer = footer.on_load_more(load_more);
@@ -697,10 +700,12 @@ fn status_name(status: ArtifactsStatus) -> &'static str {
 fn navigate_handler<S: 'static>(access: &Access<S>, target: RepoLocation) -> TxHandler {
     let access = Rc::clone(access);
     TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-        let state = access(s);
-        let was_open = state.repo_location().is_some_and(|location| location.tab == Tab::Commits);
-        state.navigate(Some(Location::Repo(target.clone())));
-        state.note_branch_label(was_open, tx.clock());
+        let now = tx.clock();
+        moved(s, tx, &access, |state| {
+            let was_open = state.repo_location().is_some_and(|location| location.tab == Tab::Commits);
+            state.navigate(Some(Location::Repo(target.clone())));
+            state.note_branch_label(was_open, now);
+        });
     })
 }
 
@@ -1350,6 +1355,7 @@ fn commit_diff_files<S: 'static>(
     .on_expand_all(Some(on_expand.clone()))
     .on_collapse_all(Some(on_collapse.clone()))
     .ui(ctx.ui)
+    .width(ctx.width)
     .build(k, layer);
     let browser = ArtifactsDiffBrowser::new(files, mode, labels, ctx.diff_state, {
         let diff_access = Rc::clone(ctx.diff_access);

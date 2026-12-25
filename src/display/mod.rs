@@ -22,7 +22,7 @@ pub use layer_card::{LayerCard, surface};
 pub use link::{Link, LinkVariant};
 pub use meter::Meter;
 pub use text::Text;
-pub use toc::{TableOfContents, TocGroup};
+pub use toc::{TableOfContents, TableOfContentsActive, TocGroup};
 
 use rune::{BoolHandler, Color, Curve, El, Live, TextDecoration, el};
 

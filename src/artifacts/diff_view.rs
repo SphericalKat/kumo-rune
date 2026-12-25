@@ -19,7 +19,7 @@ use super::diff::{
 use super::file_tree::{FileTree, FileTreeState};
 use super::labels::Labels;
 use super::previews::{ArtifactsPreview, file_icon};
-use super::shared::{ArtifactsFileLabel, closes_popup, focus_anchor, popup_below, tipped};
+use super::shared::{ArtifactsFileLabel, FocusStop, closes_popup, popup_below, tipped};
 use super::types::{
     ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffRenderer, DiffStats, FileIconRenderer, RenderDiffInput,
 };
@@ -96,6 +96,8 @@ pub struct DiffViewState {
     browser: BrowserMemory,
     pending_scroll: Option<String>,
     expansions: Expansions,
+    /// The invisible stop that holds a gone gap control's place in the Tab order.
+    pub(super) focus_stop: Option<String>,
     trees: HashMap<String, FileTreeState>,
 }
 
@@ -493,8 +495,9 @@ struct RowCtx {
     highlight: HighlightCtx,
     /// The tooltips of the list, and the name of this file in them.
     tips: Option<(Tips, String)>,
-    /// Prefix of the focus anchor key of each gap in this file.
+    /// Prefix of the focus stop key of each gap in this file.
     gap_key_prefix: String,
+    stop: Option<(Lens<DiffViewState>, Option<String>)>,
 }
 
 /// Renders one file's diff lines: split or unified rows, gap controls and word highlights.
@@ -506,6 +509,7 @@ pub struct ArtifactsDiffLines<'a> {
     on_expand: Option<On<(usize, ExpandDirection)>>,
     width: f32,
     tips: Option<Tips>,
+    stop: Option<(Lens<DiffViewState>, Option<String>)>,
 }
 
 /// Which way a gap expands.
@@ -526,7 +530,14 @@ impl<'a> ArtifactsDiffLines<'a> {
             on_expand: None,
             width: 0.0,
             tips: None,
+            stop: None,
         }
+    }
+
+    /// Gives the gap controls the lens of the diff state that holds the stop key.
+    pub fn stop(mut self, stop: (Lens<DiffViewState>, Option<String>)) -> Self {
+        self.stop = Some(stop);
+        self
     }
 
     /// The buttons that show hidden lines report to these tooltips; the caller draws the open one.
@@ -633,6 +644,7 @@ impl<'a> ArtifactsDiffLines<'a> {
             highlight: HighlightCtx { lang, highlighter: self.highlighter.clone(), old: sides.0, new: sides.1 },
             tips: self.tips.map(|tips| (tips, input.path.clone())),
             gap_key_prefix,
+            stop: self.stop.clone(),
         }));
         let rows = Rc::new(rows);
         let virtual_rows = rows.len() > VIRTUALIZE_ROWS;
@@ -817,11 +829,13 @@ fn gap_row(
 ) -> El {
     let DiffRow::Gap { gap, hidden, up, down, header } = diff_row else { return el() };
     let anchor_key = format!("{}{}", ctx.gap_key_prefix, gap);
+    let stop =
+        ctx.stop.as_ref().map(|(lens, held)| FocusStop::for_diff(lens.clone(), held.as_deref(), anchor_key.clone()));
     if *hidden == 0 && header.is_none() {
         if !controls {
             return el().a11y_hidden();
         }
-        return el().h(0.0).child(focus_anchor(anchor_key));
+        return stop.and_then(|stop| stop.around(col().h(0.0), None)).unwrap_or_else(|| el().h(0.0).a11y_hidden());
     }
     let expandable = controls && (*up || *down);
     let bar = row()
@@ -835,23 +849,14 @@ fn gap_row(
         return bar.a11y_hidden();
     }
     let mut buttons = row().h_full().shrink().items_center().gap(2.0).px(4.0).w(width);
-    let anchor = if controls { Some(focus_anchor(anchor_key.clone())) } else { None };
-    if let Some(anchor) = anchor {
-        buttons = buttons.child(anchor);
-    }
-    let hidden_now = *hidden;
     let button = |icon: &'static rune::Icon, label: &str, direction: ExpandDirection, ctx_gap: usize| {
         let handler = on_expand.as_ref().map(|f| f((ctx_gap, direction)));
         let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs);
         if let Some(handler) = handler {
-            let focus = anchor_key.clone();
-            let disappears = direction == ExpandDirection::All || hidden_now <= EXPAND_STEP + COLLAPSE_THRESHOLD;
-            b = b.on_press(TxHandler::from_erased(move |mut s, tx| {
-                if disappears {
-                    tx.focus(focus.clone(), false);
-                }
-                handler.call(s.reborrow(), tx);
-            }));
+            b = b.on_press(match &stop {
+                Some(stop) => stop.on_press(handler),
+                None => handler,
+            });
         }
         let button = b.build(k);
         match &ctx.tips {
@@ -867,6 +872,9 @@ fn gap_row(
     }
     if expandable && *hidden > EXPAND_STEP {
         buttons = buttons.child(button(&ARROWS_OUT_LINE_VERTICAL, &ctx.labels.expand_all, ExpandDirection::All, *gap));
+    }
+    if let Some(stop) = &stop {
+        buttons = stop.before(row().h_full().shrink(), Some(buttons)).unwrap_or_else(el);
     }
     let text = header.clone().unwrap_or_else(|| ctx.labels.hidden_lines(*hidden));
     let content =
@@ -1210,6 +1218,7 @@ impl<'a> ArtifactsDiff<'a> {
                 .expansions(self.expansions)
                 .on_expand(self.on_expand.clone())
                 .width(self.width)
+                .stop((self.access.clone(), self.state.focus_stop.clone()))
                 .tips(tips)
                 .build(k)
         };
@@ -1450,6 +1459,7 @@ pub struct ArtifactsDiffToolbar<'a> {
     on_collapse_all: Option<On<()>>,
     leading: Option<El>,
     hide_controls: bool,
+    width: f32,
     labels: &'a Labels,
     menu_key: String,
     state: &'a DiffViewState,
@@ -1488,6 +1498,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             on_collapse_all: None,
             leading: None,
             hide_controls: false,
+            width: 1024.0,
             labels,
             menu_key: "artifacts-diff-list-options".into(),
             state,
@@ -1541,6 +1552,12 @@ impl<'a> ArtifactsDiffToolbar<'a> {
         self
     }
 
+    /// The width the block lays itself out in, for its narrow layout. Default 1024.
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
+    }
+
     pub fn menu_key(mut self, menu_key: impl Into<String>) -> Self {
         self.menu_key = menu_key.into();
         self
@@ -1567,12 +1584,14 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             labels.files_changed_at_least(self.files.len())
         };
         let has_leading = self.leading.is_some();
+        let narrow = self.width < 640.0;
         let mut bar = row()
             .w_full()
             .min_h(40.0)
             .shrink()
+            .flex_wrap()
             .items_center()
-            .gap(12.0)
+            .gaps(6.0, 12.0)
             .px(16.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
             .border_layout();
@@ -1611,6 +1630,10 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             });
             match (menu, has_leading) {
                 (Some(menu), false) => {
+                    controls = controls.w_full().min_w(0.0).justify_between().child(left).child(menu);
+                    bar = bar.child(controls);
+                }
+                (Some(menu), true) if narrow => {
                     controls = controls.w_full().min_w(0.0).justify_between().child(left).child(menu);
                     bar = bar.child(controls);
                 }
@@ -1661,6 +1684,7 @@ fn file_card(
     on_expand: &Option<On<(String, usize, ExpandDirection)>>,
     width: f32,
     tips: &Option<Tips>,
+    stop: &(Lens<DiffViewState>, Option<String>),
     render_diff: &Option<DiffRenderer>,
     render_file_icon: &Option<FileIconRenderer>,
     previews: &[ArtifactsPreview],
@@ -1732,6 +1756,7 @@ fn file_card(
                 .on_expand(handler)
                 .width(width)
                 .tips(tips.clone())
+                .stop(stop.clone())
                 .build(k)
         };
         let mut body = col().w_full().child(lines);
@@ -1991,6 +2016,7 @@ impl<'a> ArtifactsDiffList<'a> {
                     .on_expand_all(self.on_expand_all.clone())
                     .on_collapse_all(on_collapse_all.clone())
                     .ui(self.ui)
+                    .width(self.width)
                     .build(k, layer),
             );
         }
@@ -2006,6 +2032,7 @@ impl<'a> ArtifactsDiffList<'a> {
             open_gap_tip(ui, &tips, labels, k, layer);
             tips
         });
+        let stop = (self.access.clone(), self.state.focus_stop.clone());
         if files.len() > VIRTUALIZE_FILES {
             let files_owned: Rc<Vec<DiffFile>> = Rc::new(files.to_vec());
             let mut forced_set = expanded.clone();
@@ -2022,6 +2049,7 @@ impl<'a> ArtifactsDiffList<'a> {
             let width = self.width;
             let theme = *k;
             let card_tips = tips.clone();
+            let card_stop = stop.clone();
             let count = files.len();
             let key_files = Rc::clone(&files_owned);
             let cards = col().w_full().growth(GrowthSpec::default()).virtual_rows_erased(
@@ -2043,6 +2071,7 @@ impl<'a> ArtifactsDiffList<'a> {
                         &on_expand,
                         width,
                         &card_tips,
+                        &card_stop,
                         &self.render_diff,
                         &self.render_file_icon,
                         &self.previews,
@@ -2067,6 +2096,7 @@ impl<'a> ArtifactsDiffList<'a> {
                     &on_expand,
                     self.width,
                     &tips,
+                    &stop,
                     &self.render_diff,
                     &self.render_file_icon,
                     &self.previews,
