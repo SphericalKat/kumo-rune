@@ -1,6 +1,5 @@
 //! The block's safe Markdown renderer.
 
-use std::cell::Cell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -782,7 +781,6 @@ fn render_blocks(
     k: &Theme,
     ui: Option<&Ui>,
 ) -> Vec<Block> {
-    BLOCK_SEQ.with(|seq| seq.set(0));
     let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = normalized.split('\n').collect();
     let mut blocks = Vec::new();
@@ -801,7 +799,7 @@ fn render_blocks(
                 i += 1;
             }
             i += 1;
-            blocks.push(Block { el: code_block(&code.join("\n"), ink, labels, k), mt: 16.0, mb: 16.0 });
+            blocks.push(Block { el: code_block(&code.join("\n"), blocks.len(), ink, labels, k), mt: 16.0, mb: 16.0 });
             continue;
         }
         if let Some((level, content)) = heading(line) {
@@ -920,20 +918,7 @@ fn fence_marker(line: &str) -> Option<&'static str> {
     }
 }
 
-thread_local! {
-    static BLOCK_SEQ: Cell<usize> = const { Cell::new(0) };
-}
-
-/// A key unique to one markdown block in this view.
-fn next_block_key(kind: &str) -> String {
-    let n = BLOCK_SEQ.with(|seq| {
-        let n = seq.get();
-        seq.set(n + 1);
-        n
-    });
-    format!("md-{kind}-{n}")
-}
-
+/// Covers the hairline with the page colour while the block keyed `target` has the focus ring.
 fn block_hairline(target: &str, k: &Theme) -> El {
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(6.0)
@@ -942,8 +927,10 @@ fn block_hairline(target: &str, k: &Theme) -> El {
         .a11y_hidden()
 }
 
-fn code_block(code: &str, ink: Color, labels: &Labels, k: &Theme) -> El {
-    let key = next_block_key("pre");
+fn code_block(code: &str, index: usize, ink: Color, labels: &Labels, k: &Theme) -> El {
+    let mut hash = DefaultHasher::new();
+    (code, index).hash(&mut hash);
+    let key = format!("md-pre-{:x}", hash.finish());
     let font = TextStyle { size: 12.0, ..BASE }.lh(20.0).mono();
     let body = plain_text(code.to_owned(), font, ink).nowrap();
     let pre = el()
@@ -1131,11 +1118,8 @@ fn table(
             cells.push(cell_el.child(content));
         }
     }
-    let key = next_block_key("table");
-    let scroll = scroll_table(table_key(path, head, rows), &sizes, cells, labels, ui, k)
-        .radius(6.0)
-        .clip_rounded(6.0)
-        .key(key.clone());
+    let key = table_key(path, head, rows);
+    let scroll = scroll_table(key.clone(), &sizes, cells, labels, ui, k).radius(6.0).clip_rounded(6.0);
     ringed(el().w_full().radius(6.0).child(scroll).child(block_hairline(&key, k)), 1.0, k.hairline, &[])
 }
 
