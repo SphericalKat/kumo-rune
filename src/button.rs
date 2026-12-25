@@ -674,6 +674,10 @@ impl<'a> ButtonGroup<'a> {
             }
             children.push(e);
         }
-        row().role("group").label(self.label).w_fit().children(children)
+        let group = row().role("group").label(self.label).w_fit().children(children);
+        match &self.focus {
+            Some(track) => track.watch_keys(group),
+            None => group,
+        }
     }
 }

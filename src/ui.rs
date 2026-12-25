@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{Anim, BoolHandler, Curve, Easing, El, Side, StateAccess, Transition, Tx, el};
+use rune::{Anim, BoolHandler, Curve, Easing, El, KeyEvent, KeyHandler, Side, StateAccess, Transition, Tx, el};
 use rune_headless::Lens;
 
 use crate::chart::motion::Motion;
@@ -355,12 +355,30 @@ pub(crate) struct FocusTrack {
     key: String,
     lens: Lens<Ui>,
     at: Option<(usize, bool)>,
+    all: Rc<RefCell<HashMap<String, (usize, bool)>>>,
 }
 
 impl FocusTrack {
     pub(crate) fn new(ui: &Ui, key: impl Into<String>) -> FocusTrack {
         let key = key.into();
-        FocusTrack { at: ui.group_focus.borrow().get(&key).copied(), key, lens: Rc::clone(&ui.lens) }
+        let all = Rc::clone(&ui.group_focus);
+        let at = all.borrow().get(&key).copied();
+        FocusTrack { at, key, lens: Rc::clone(&ui.lens), all }
+    }
+
+    /// Counts a clicked child as focused by the keyboard from the next key on, because its ring shows from then on.
+    pub(crate) fn watch_keys(&self, group: El) -> El {
+        let (all, key) = (Rc::clone(&self.all), self.key.clone());
+        group.chain_on_key_preview_handler(KeyHandler::any(move |ev: &KeyEvent, tx: &mut Tx| {
+            if let Some((_, keyboard @ false)) = all.borrow_mut().get_mut(&key)
+                && !crate::base::is_chord(ev)
+            {
+                *keyboard = true;
+                // Rune draws nothing for a key that no one takes.
+                tx.invalidate_memos_by_prefix("");
+            }
+            false
+        }))
     }
 
     /// The child that holds focus, and whether the keyboard focused it.
