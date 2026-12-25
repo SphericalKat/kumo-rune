@@ -24,16 +24,6 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     kumo_rune::root(col().w_full().h_full().padding(40.0).gap(30.0).items_start().child(theme).child(clip), layer)
 }
 
-fn copy_key(app: &App<State>) -> Option<&'static str> {
-    if app.at("Copied").is_some() {
-        Some("Copied")
-    } else if app.at("Copy to clipboard").is_some() {
-        Some("Copy to clipboard")
-    } else {
-        None
-    }
-}
-
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     if app.hit && act.clicked() == Some("Copy to clipboard") {
         rule("copy-copies", app.copied.as_deref() == Some("hello"), || format!("clipboard got {:?}", app.copied))?;

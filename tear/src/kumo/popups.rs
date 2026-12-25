@@ -67,7 +67,7 @@ pub const MOVES: &[Move] = &[
         enters: true,
     },
     // toast.tsx:415, `transform_0.5s_cubic-bezier(0.22,1,0.36,1),opacity_0.5s,height_0.15s`
-    timed("toast-*", What::Y, 500.0, TOAST),
+    timed("toast-*", What::Top, 500.0, TOAST),
     timed("toast-*", What::Scale, 500.0, TOAST),
     timed("toast-*", What::Opacity, 500.0, Ease(0.25, 0.1, 0.25, 1.0)),
     // toast.tsx:436, `transition-opacity [transition-duration:250ms]`

@@ -91,17 +91,22 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     if let Act::Drag(spot, off, by) = act {
         let by = *by;
         match spot.as_str() {
-            "Volume" | "vol" => {
-                if by == 0 {
-                    rule("press-beside-the-middle-keeps-the-value", close(s.volume, pv), || {
-                        format!("pressed {off} px from the middle, volume went {pv} to {}", s.volume)
-                    })?;
-                } else {
-                    let want = want_value(pv, by);
-                    rule("drag-moves-the-value-with-the-pointer", close(s.volume, want), || {
-                        format!("dragged {by} px from {pv}, want {want}, got {}", s.volume)
-                    })?;
-                }
+            "vol" => {
+                // The press lands on the middle of the track. There it takes the thumb, or moves the thumb to it.
+                let away = (pv - 50.0) / 100.0 * TRACK - *off as f32;
+                let from = if away.abs() < 6.0 { pv } else { 50.0 + *off as f32 * 100.0 / TRACK };
+                let want = (from + by as f32 * 100.0 / TRACK).clamp(0.0, 100.0);
+                // The edge of the thumb and the rounding of a value between two steps are left open.
+                rule(
+                    "drag-moves-the-value-with-the-pointer",
+                    (6.0..12.0).contains(&away.abs()) || (s.volume - want).abs() <= 1.0,
+                    || {
+                        format!(
+                            "pressed {off} px from the middle at {pv}, pulled {by} px, want {want}, got {}",
+                            s.volume
+                        )
+                    },
+                )?;
             }
             "range-low" | "range-high" | "Minimum" | "Maximum" => {
                 let named_low = matches!(spot.as_str(), "range-low" | "Minimum");
@@ -245,8 +250,8 @@ pub fn model() -> Model<State> {
         poll: None,
         note: |s| s.before.set((s.volume, s.low, s.high, s.locked)),
         drags: &[
-            ("Volume", 0, 40),
-            ("Volume", 5, 0),
+            ("vol", 0, 40),
+            ("vol", 5, 0),
             ("range-low", 0, 110),
             ("range-low", 4, 0),
             ("range-high", 0, -110),

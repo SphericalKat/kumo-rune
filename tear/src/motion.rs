@@ -122,6 +122,8 @@ pub enum What {
     Scale,
     X,
     Y,
+    /// The place on the screen, for a part whose parent changes its size at the same time.
+    Top,
     Width,
     Height,
     /// A turn by 180 degrees, read from the box around the turned square.
@@ -400,6 +402,7 @@ impl Watch {
             What::Scale => (frame.scale(i), 0.006),
             What::X => (own[0], 0.6),
             What::Y => (own[1], 0.6),
+            What::Top => (part.rect[1], 0.6),
             What::Width => (own[2], 0.6),
             What::Height => (own[3], 0.6),
             What::HalfTurn => (part.rect[2] / part.goal[2].max(0.1), 0.05),
@@ -486,6 +489,7 @@ impl Watch {
             What::Scale => (one(frame.scale(i)), 0.002),
             What::X => (one(own[0]), 0.3),
             What::Y => (one(own[1]), 0.3),
+            What::Top => (one(part.rect[1]), 0.3),
             What::Width => (one(own[2]), 0.3),
             What::Height => (one(own[3]), 0.3),
             What::HalfTurn => (one(part.rect[2] / part.goal[2].max(0.1)), 0.02),
