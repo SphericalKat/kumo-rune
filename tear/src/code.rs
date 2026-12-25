@@ -45,7 +45,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .show_copy_button(true)
         .copies(&s.ui, "code-copy")
         .build(&k);
-    let block = el().key("code-block").w_full().child(code);
+    let block = el().key("code-block").w_full().shrink_by(0.0).child(code);
     let scroller = col()
         .key("code-view")
         .w_full()
