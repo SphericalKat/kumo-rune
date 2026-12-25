@@ -1,6 +1,8 @@
 //! Diff line rendering, toolbar, list and browser.
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -14,9 +16,10 @@ use super::diff::{
     DiffHunk, DiffLine, DiffLineType, ParsedFileDiff, align_change_block, compute_file_diff,
     compute_word_diff_ranges, diff_source_lines, hunk_header, parse_unified_patch, utf16_to_byte,
 };
-use super::file_tree::FileTreeState;
+use super::file_tree::{FileTree, FileTreeState};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
+use super::shared::ArtifactsFileLabel;
 use super::types::{ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffStats, RenderDiffInput};
 use super::util::base_name;
 use crate::base::{
@@ -78,6 +81,7 @@ const FOLDER_FILL: rune::Icon = rune::Icon::svg(
 pub struct DiffViewState {
     menu: Option<String>,
     browser: BrowserMemory,
+    pending_scroll: Option<String>,
     trees: HashMap<String, FileTreeState>,
 }
 
@@ -90,7 +94,6 @@ impl DiffViewState {
 #[derive(Clone, Debug, Default)]
 struct BrowserMemory {
     files_key: String,
-    open: HashSet<String>,
     selected: Option<String>,
 }
 
@@ -1565,6 +1568,7 @@ pub struct ArtifactsDiffList<'a> {
     width: f32,
     list_key: String,
     browser_list: bool,
+    forced_open: Option<String>,
     state: &'a DiffViewState,
     access: Lens<DiffViewState>,
 }
@@ -1608,6 +1612,7 @@ impl<'a> ArtifactsDiffList<'a> {
             width: 0.0,
             list_key: "artifacts-diff-list".into(),
             browser_list: false,
+            forced_open: None,
             state,
             access,
         }
@@ -1699,6 +1704,12 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
+    /// A file the browser selected, shown open until someone collapses it.
+    pub fn forced_open(mut self, forced_open: Option<String>) -> Self {
+        self.forced_open = forced_open;
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         self.build_inner(k, layer, false)
     }
@@ -1713,7 +1724,32 @@ impl<'a> ArtifactsDiffList<'a> {
         if let Some(jump) = &self.jump_to_path {
             expanded.insert(jump.clone());
         }
-        let any_expanded = !expanded.is_empty();
+        let forced_open = self.forced_open.clone();
+        let any_expanded = !expanded.is_empty() || forced_open.is_some();
+        let on_toggle: Option<On<String>> = self.on_toggle.clone().map(|f| {
+            let access = Rc::clone(&self.access);
+            let wrapped: On<String> = Rc::new(move |path: String| {
+                let handler = f(path);
+                let access = Rc::clone(&access);
+                TxHandler::from_erased(move |mut s, tx| {
+                    access(s.reborrow()).browser.selected = None;
+                    handler.call(s, tx);
+                })
+            });
+            wrapped
+        });
+        let on_collapse_all: Option<On<()>> = self.on_collapse_all.clone().map(|f| {
+            let access = Rc::clone(&self.access);
+            let wrapped: On<()> = Rc::new(move |()| {
+                let handler = f(());
+                let access = Rc::clone(&access);
+                TxHandler::from_erased(move |mut s, tx| {
+                    access(s.reborrow()).browser.selected = None;
+                    handler.call(s, tx);
+                })
+            });
+            wrapped
+        });
         let empty_expansions = HashMap::new();
         let expansions = self.expansions.unwrap_or(&empty_expansions);
         let mut list = col().w_full().min_w(0.0).gap(0.0).key(self.list_key.clone());
@@ -1729,7 +1765,7 @@ impl<'a> ArtifactsDiffList<'a> {
                     .on_mode_change(self.on_mode_change.clone())
                     .any_expanded(any_expanded)
                     .on_expand_all(self.on_expand_all.clone())
-                    .on_collapse_all(self.on_collapse_all.clone())
+                    .on_collapse_all(on_collapse_all.clone())
                     .build(k, layer),
             );
         }
@@ -1746,9 +1782,13 @@ impl<'a> ArtifactsDiffList<'a> {
         }
         if files.len() > VIRTUALIZE_FILES {
             let files_owned: Rc<Vec<DiffFile>> = Rc::new(files.to_vec());
-            let expanded_owned: Rc<HashSet<String>> = Rc::new(expanded.clone());
+            let mut forced_set = expanded.clone();
+            if let Some(path) = &forced_open {
+                forced_set.insert(path.clone());
+            }
+            let expanded_owned: Rc<HashSet<String>> = Rc::new(forced_set);
             let labels_owned: Rc<Labels> = Rc::new(labels.clone());
-            let toggle = self.on_toggle.clone();
+            let toggle = on_toggle.clone();
             let highlighter = self.highlighter.clone();
             let expansions_owned: Rc<HashMap<(String, usize), Expansion>> = Rc::new(expansions.clone());
             let on_expand = self.on_expand.clone();
@@ -1785,14 +1825,14 @@ impl<'a> ArtifactsDiffList<'a> {
             list = list.child(cards);
         } else {
             for (index, file) in files.iter().enumerate() {
-                let open = expanded.contains(&file.path);
+                let open = expanded.contains(&file.path) || forced_open.as_deref() == Some(file.path.as_str());
                 list = list.child(file_card(
                     file,
                     open,
                     index == files.len() - 1,
                     self.mode,
                     labels,
-                    &self.on_toggle,
+                    &on_toggle,
                     &self.highlighter,
                     expansions,
                     &self.on_expand,
@@ -1928,8 +1968,11 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
         let files_key = paths.join("\n");
         let list_key = format!("{}-list", self.browser_key);
+        let memory = self.state.browser.for_key(&files_key);
+        let selected = memory.selected.clone();
+        let pending = self.state.pending_scroll.clone();
         let list_access = Rc::clone(&self.list.access);
-        let list = self.list.list_key(list_key.clone()).build_inner(k, layer, true);
+        let list = self.list.list_key(list_key.clone()).forced_open(selected).build_inner(k, layer, true);
         let mut outer = col().w_full().min_w(0.0).min_h(0.0).grow(1.0);
         if nav {
             let tree = browser_tree(
@@ -1940,21 +1983,36 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
                 &list_key,
                 labels,
                 self.state,
-                &list_access,
+                &self.access,
                 k,
             );
+            let probe_access = Rc::clone(&self.access);
+            let probe_key = list_key.clone();
+            let probe = el()
+                .key(format!("{}-scroll-probe", self.browser_key))
+                .absolute(0.0, 0.0)
+                .size(if pending.is_some() { 2.0 } else { 1.0 }, 1.0)
+                .inert()
+                .a11y_hidden()
+                .on_layout_tx(move |s: &mut S, _rect, tx| {
+                    let state = probe_access(s);
+                    if let Some(path) = state.pending_scroll.take() {
+                        tx.scroll_into_view_in(probe_key.clone(), format!("diff-file-{path}"));
+                    }
+                });
             outer = outer
                 .grid_columns(&[rune::GridTrack::fixed(288.0), rune::GridTrack::fr(1.0)])
                 .child(tree)
-                .child(list);
+                .child(col().w_full().min_w(0.0).min_h(0.0).grow(1.0).child(probe).child(list));
         } else {
             outer = outer.child(list);
         }
+        let _ = list_access;
         outer
     }
 }
 
-fn browser_tree(
+fn browser_tree<S: 'static>(
     files: &[DiffFile],
     paths: &[String],
     files_key: &str,
@@ -1962,113 +2020,72 @@ fn browser_tree(
     list_key: &str,
     labels: &Labels,
     state: &DiffViewState,
-    access: &Lens<DiffViewState>,
+    access: &Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut DiffViewState>,
     k: &Theme,
 ) -> El {
-    let _ = browser_key;
-    let memory = state.browser.for_key(files_key);
-    let (open, selected) = (memory.open, memory.selected);
-    let mut folders: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
-    for path in paths {
-        let parts: Vec<&str> = path.split('/').collect();
-        let mut folder = String::new();
-        for (i, part) in parts.iter().enumerate() {
-            let entry = folders.entry(folder.clone()).or_default();
-            if i == parts.len() - 1 {
-                entry.1.push(part.to_string());
-            } else {
-                if !entry.0.contains(&part.to_string()) {
-                    entry.0.push(part.to_string());
-                }
-                folder = if folder.is_empty() { part.to_string() } else { format!("{folder}/{part}") };
-            }
-        }
-    }
-    let mut rows: Vec<(String, String, bool, usize)> = Vec::new();
-    fn walk(
-        folder: &str,
-        depth: usize,
-        folders: &HashMap<String, (Vec<String>, Vec<String>)>,
-        open: &HashSet<String>,
-        rows: &mut Vec<(String, String, bool, usize)>,
-    ) {
-        let Some((dirs, files)) = folders.get(folder) else { return };
-        let mut dirs = dirs.clone();
-        dirs.sort_by(|a, b| natural(a, b));
-        let mut files = files.clone();
-        files.sort_by(|a, b| natural(a, b));
-        for dir in dirs {
-            let path = if folder.is_empty() { dir.clone() } else { format!("{folder}/{dir}") };
-            let is_open = open.is_empty() || open.contains(&path);
-            rows.push((path.clone(), dir, true, depth));
-            if is_open {
-                walk(&path, depth + 1, folders, open, rows);
-            }
-        }
-        for file in files {
-            let path = if folder.is_empty() { file.clone() } else { format!("{folder}/{file}") };
-            rows.push((path, file, false, depth));
-        }
-    }
-    walk("", 0, &folders, &open, &mut rows);
-    let by_path: HashMap<&str, &DiffFile> = files.iter().map(|f| (f.path.as_str(), f)).collect();
-    let mut list = col().w_full().h_full().py(6.0);
-    for (path, label, directory, depth) in rows {
-        let is_selected = selected.as_deref() == Some(path.as_str());
-        let fill = if is_selected { k.tint } else { Color::TRANSPARENT };
-        let pad = 8.0 + (depth as f32 * 12.0).min(84.0);
-        let mut content = row().items_center().gap(6.0).w_full().h(28.0).min_w(0.0)
-            .child(if directory {
-                glyph(&crate::icons::CARET_RIGHT, 12.0, k.text_subtle).shrink()
-            } else {
-                el().size(12.0, 12.0).shrink()
-            });
-        if directory {
-            content = content.child(glyph(&FOLDER_FILL, 16.0, k.brand));
+    let _ = list_key;
+    let mut hasher = DefaultHasher::new();
+    files_key.hash(&mut hasher);
+    let tree_key = format!("{browser_key}-{:x}", hasher.finish());
+    let empty = FileTreeState::new();
+    let tree_state = state.trees.get(&tree_key).unwrap_or(&empty);
+    let selected = state.browser.for_key(files_key).selected;
+    let access_for_tree = Rc::clone(access);
+    let key_for_access = tree_key.clone();
+    let select_access = Rc::clone(access);
+    let files_key_owned = files_key.to_owned();
+    let stats: Rc<HashMap<String, (u32, u32)>> =
+        Rc::new(files.iter().map(|f| (f.path.clone(), (f.additions, f.deletions))).collect());
+    let labels_owned: Rc<Labels> = Rc::new(labels.clone());
+    let theme = *k;
+    let mut tree = FileTree::new(tree_key, tree_state, move |s: &mut S| {
+        let state = access_for_tree(s);
+        state.trees.entry(key_for_access.clone()).or_default()
+    })
+    .paths(paths.to_vec())
+    .default_expand_all(true)
+    .compact_folders(true)
+    .sticky_folders(true)
+    .label(labels.changed_files.clone())
+    .on_select(move |s: &mut S, path: String| {
+        let state = select_access(s);
+        state.browser.files_key = files_key_owned.clone();
+        state.browser.selected = Some(path.clone());
+        state.pending_scroll = Some(path);
+    })
+    .render_icon(move |item| {
+        if item.directory {
+            None
         } else {
-            content = content.child(ArtifactsFileIcon::new(&path).build(k));
+            Some(ArtifactsFileIcon::new(&item.path).size(16.0).build(&theme))
         }
-        content = content.child(say(label, SM, k.text_default).truncate().grow(1.0).shrink());
-        if let Some(file) = by_path.get(path.as_str()).filter(|_| !directory) {
-            content = content.child(diff_stats_text(file.additions, file.deletions, labels, k));
+    })
+    .render_label(move |item| {
+        if item.directory {
+            None
+        } else {
+            Some(row().min_w(0.0).grow(1.0).shrink().child(ArtifactsFileLabel::new(&item.label).build(&theme)))
         }
-        let key = path.clone();
-        let files_key = files_key.to_owned();
-        let list_scope = list_key.to_owned();
-        let press_access = Rc::clone(access);
-        let press = TxHandler::from_erased(move |s, tx: &mut Tx| {
-            let state = press_access(s);
-            if state.browser.files_key != files_key {
-                state.browser = BrowserMemory { files_key: files_key.clone(), ..BrowserMemory::default() };
-            }
-            if directory {
-                if !state.browser.open.remove(&key) {
-                    state.browser.open.insert(key.clone());
-                }
-            } else {
-                state.browser.selected = Some(key.clone());
-                tx.scroll_into_view_in(list_scope.clone(), format!("diff-file-{key}"));
-            }
-        });
-        let e = row()
-            .w_full()
-            .h(28.0)
-            .mx(6.0)
-            .pl(pad)
-            .pr(8.0)
-            .radius(6.0)
-            .fill(fill)
-            .hover_fill(k.tint)
-            .cursor(Cursor::Pointer)
-            .unselectable()
-            .role("treeitem")
-            .focusable(true)
-            .press_on_return()
-            .focus_ring(2.0, -2.0, k.brand)
-            .on_press(press)
-            .child(content);
-        list = list.child(e);
+    })
+    .render_trailing(move |item| {
+        if item.directory {
+            return None;
+        }
+        let (additions, deletions) = *stats.get(&item.path)?;
+        Some(diff_stats_text(additions, deletions, labels_owned.as_ref(), &theme))
+    });
+    if let Some(path) = selected {
+        tree = tree.selected(path);
+    } else {
+        tree = tree.no_selection();
     }
+    let inner = col()
+        .w_full()
+        .h_full()
+        .max_h_frac(1.0)
+        .min_h(0.0)
+        .sticky_top(0.0)
+        .child(tree.build(k));
     let nav = col()
         .w_full()
         .min_w(0.0)
@@ -2076,41 +2093,8 @@ fn browser_tree(
         .border_sides([0.0, 1.0, 0.0, 0.0], k.hairline)
         .border_layout()
         .fill(k.base)
-        .child(el().w_full().h_full().max_h_frac(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list));
+        .child(inner);
     el().role("navigation").label(labels.changed_files.clone()).min_h(0.0).child(nav)
-}
-
-fn natural(a: &str, b: &str) -> std::cmp::Ordering {
-    let (a, b) = (a.to_lowercase(), b.to_lowercase());
-    let (mut ai, mut bi) = (0usize, 0usize);
-    let (ab, bb) = (a.as_bytes(), b.as_bytes());
-    while ai < ab.len() && bi < bb.len() {
-        if ab[ai].is_ascii_digit() && bb[bi].is_ascii_digit() {
-            let astart = ai;
-            while ai < ab.len() && ab[ai].is_ascii_digit() {
-                ai += 1;
-            }
-            let bstart = bi;
-            while bi < bb.len() && bb[bi].is_ascii_digit() {
-                bi += 1;
-            }
-            let an: u128 = a[astart..ai].parse().unwrap_or(0);
-            let bn: u128 = b[bstart..bi].parse().unwrap_or(0);
-            match an.cmp(&bn) {
-                std::cmp::Ordering::Equal => {}
-                other => return other,
-            }
-        } else {
-            match ab[ai].cmp(&bb[bi]) {
-                std::cmp::Ordering::Equal => {
-                    ai += 1;
-                    bi += 1;
-                }
-                other => return other,
-            }
-        }
-    }
-    ai.cmp(&bi).then_with(|| a.len().cmp(&b.len()))
 }
 
 const _: () = {
