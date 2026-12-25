@@ -857,10 +857,17 @@ impl<'a> Popover<'a> {
             }
             if let Some(close) = dismiss {
                 let (lens, key, outside) = (Rc::clone(&self.ui.lens), self.key.clone(), close.clone());
+                let content = headless::content_key(&self.key);
                 panel = panel.on_any_press_handler(AnyPressHandler::from_erased(move |mut s, button, p, tx| {
                     if button == PointerButton::Primary
                         && lens(s.reborrow()).popups.pressed_outside(&key, [p.window_x, p.window_y], tx.clock())
                     {
+                        // A press that moves focus to another control closes at once, as Base UI's focus-out reason does.
+                        let to_control =
+                            tx.focused().is_some_and(|f| !f.ends_with("-trigger")) && !tx.focus_within(&content);
+                        if to_control {
+                            tx.instant();
+                        }
                         lens(s.reborrow()).popups.pop_hover_clear(&key);
                         outside.call(s, tx);
                     }
