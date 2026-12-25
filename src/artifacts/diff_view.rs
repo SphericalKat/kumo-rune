@@ -1197,7 +1197,7 @@ fn diff_options_menu(
     let key_owned = key.to_owned();
     let trigger_key = key_owned.clone();
     let trigger_access = Rc::clone(access);
-    let trigger = Button::icon_only(&DOTS_THREE_BOLD, &labels.diff_options)
+    let mut trigger = Button::icon_only(&DOTS_THREE_BOLD, &labels.diff_options)
         .ghost()
         .size(Size::Sm)
         .on_press(TxHandler::from_erased(move |s, _tx| {
@@ -1205,6 +1205,9 @@ fn diff_options_menu(
         }))
         .build(k)
         .press_on_return();
+    if open {
+        trigger = trigger.fill(k.tint);
+    }
     let close_key = key_owned.clone();
     let close_access = Rc::clone(access);
     let close = TxHandler::from_erased(move |s, _tx| {
@@ -1438,7 +1441,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
         if !self.hide_controls {
             let mut left = row().shrink().items_center().gap(12.0)
                 .child(say(file_count, weight(XS, 500.0), k.text_default).nowrap())
-                .child(diff_stats_text(totals.additions, totals.deletions, labels, k));
+                .child(diff_stats_text(totals.additions, totals.deletions, labels, k).offset(0.0, -0.5));
             let mut controls = row().items_center().gap(12.0);
             if has_leading {
                 controls = controls.pt(6.5).pb(5.5);
