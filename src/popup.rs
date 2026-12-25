@@ -27,6 +27,7 @@ fn arrowed(
     natural: Option<(String, f32, f32)>,
     radius: f32,
     gap: f32,
+    show_arrow: bool,
     k: &Theme,
 ) -> El {
     let shape = Shape::new()
@@ -37,29 +38,33 @@ fn arrowed(
     let placed = ui.arrows.get(key).copied();
     let side = placed.map_or(side, |a| a.side);
     let along = placed.map(|a| a.along);
-    let holder = match side {
-        Side::Top | Side::Bottom => {
-            let arrow = if side == Side::Top { arrow.rotate(PI) } else { arrow };
-            let line = row().h(10.0).child(match along {
-                Some(x) => arrow.absolute(x - 10.0, 0.0),
-                None => arrow,
-            });
-            let line = if along.is_none() { line.justify_center() } else { line };
-            let (top, bottom) = if side == Side::Top { (None, Some(-8.0)) } else { (Some(-8.0), None) };
-            line.pin(Some(0.0), top, Some(0.0), bottom)
-        }
-        Side::Left | Side::Right => {
-            let arrow = arrow.rotate(if side == Side::Left { FRAC_PI_2 } else { -FRAC_PI_2 });
-            let line = col().w(20.0).child(match along {
-                Some(y) => arrow.absolute(0.0, y - 5.0),
-                None => arrow,
-            });
-            let line = if along.is_none() { line.justify_center() } else { line };
-            let (left, right) = if side == Side::Left { (None, Some(-13.0)) } else { (Some(-13.0), None) };
-            line.pin(left, Some(0.0), right, Some(0.0))
+    let holder = if !show_arrow {
+        el()
+    } else {
+        match side {
+            Side::Top | Side::Bottom => {
+                let arrow = if side == Side::Top { arrow.rotate(PI) } else { arrow };
+                let line = row().h(10.0).child(match along {
+                    Some(x) => arrow.absolute(x - 10.0, 0.0),
+                    None => arrow,
+                });
+                let line = if along.is_none() { line.justify_center() } else { line };
+                let (top, bottom) = if side == Side::Top { (None, Some(-8.0)) } else { (Some(-8.0), None) };
+                line.pin(Some(0.0), top, Some(0.0), bottom)
+            }
+            Side::Left | Side::Right => {
+                let arrow = arrow.rotate(if side == Side::Left { FRAC_PI_2 } else { -FRAC_PI_2 });
+                let line = col().w(20.0).child(match along {
+                    Some(y) => arrow.absolute(0.0, y - 5.0),
+                    None => arrow,
+                });
+                let line = if along.is_none() { line.justify_center() } else { line };
+                let (left, right) = if side == Side::Left { (None, Some(-13.0)) } else { (Some(-13.0), None) };
+                line.pin(left, Some(0.0), right, Some(0.0))
+            }
         }
     };
-    let ring = if k.dark { -1.0 } else { 0.0 };
+    let ring = if k.dark && show_arrow { -1.0 } else { 0.0 };
     let edge = el()
         .pin(Some(-1.0 - ring), Some(-1.0 - ring), Some(-1.0 - ring), Some(-1.0 - ring))
         .radius(radius + 1.0 + ring)
@@ -239,6 +244,9 @@ pub struct Tooltip<'a> {
     disabled: bool,
     delay: f64,
     close_delay: f64,
+    arrow: bool,
+    gap: f32,
+    pad: (f32, f32),
 }
 
 impl<'a> Tooltip<'a> {
@@ -255,6 +263,9 @@ impl<'a> Tooltip<'a> {
             disabled: false,
             delay: 0.6,
             close_delay: 0.0,
+            arrow: true,
+            gap: 10.0,
+            pad: (10.0, 6.0),
         }
     }
 
@@ -296,6 +307,24 @@ impl<'a> Tooltip<'a> {
     /// An element in place of the text.
     pub fn content(mut self, e: El) -> Self {
         self.content = Some(e);
+        self
+    }
+
+    /// Whether the panel points at its trigger with an arrow. On unless you turn it off.
+    pub fn arrow(mut self, arrow: bool) -> Self {
+        self.arrow = arrow;
+        self
+    }
+
+    /// The gap between the trigger and the panel. 10 points unless you set it.
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap.max(0.0);
+        self
+    }
+
+    /// The padding inside the panel, across and down. 10 and 6 unless you set them.
+    pub fn padding(mut self, x: f32, y: f32) -> Self {
+        self.pad = (x.max(0.0), y.max(0.0));
         self
     }
 
@@ -368,10 +397,11 @@ impl<'a> Tooltip<'a> {
         };
         trigger = trigger.on_visible_handler(visibility);
         let placed_side = self.ui.sides.get(&self.key).copied().unwrap_or(self.side);
+        let (pad_x, pad_y) = self.pad;
         let content = open.then(|| {
             let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM, k.text_default).wrap());
             let body_key = format!("{}-body", self.key);
-            let panel = col().px(10.0).py(6.0).child(body.key(body_key.clone())).inert();
+            let panel = col().px(pad_x).py(pad_y).child(body.key(body_key.clone())).inert();
             let panel = arrowed(
                 panel,
                 self.ui,
@@ -379,9 +409,10 @@ impl<'a> Tooltip<'a> {
                 headless::tooltip_key(&self.key),
                 self.side,
                 self.align,
-                Some((body_key, 20.0, 12.0)),
+                Some((body_key, pad_x * 2.0, pad_y * 2.0)),
                 6.0,
-                10.0,
+                self.gap,
+                self.arrow,
                 k,
             );
             let origin = self.ui.origins.get(&self.key).copied().unwrap_or_else(|| default_origin(self.side));
@@ -392,7 +423,9 @@ impl<'a> Tooltip<'a> {
             .label(self.text.clone())
             .open(open)
             .trigger(trigger)
-            .floating(FloatingPlacement::new(centered(placed_side, self.align)).gap(10.0).margin(5.0).fit(true))
+            .floating(
+                FloatingPlacement::new(centered(placed_side, self.align)).gap(self.gap).margin(5.0).fit(self.arrow),
+            )
             .on_trigger_hover_handler(hover)
             .on_trigger_focus_handler(focus);
         if let Some(content) = content {
@@ -643,6 +676,7 @@ impl<'a> Popover<'a> {
                 None,
                 8.0,
                 8.0,
+                true,
                 k,
             );
             let curve = Curve::tween(POPUP, EASE);

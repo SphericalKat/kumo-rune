@@ -312,7 +312,7 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                 say("Page", TextStyle { weight: 500.0, ..type_::SM }, k.text_default),
             ]),
         ),
-        ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k)),
+        ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k, layer)),
         ("CommandPalette", {
             CommandPalette::new("commands", &s.palette, |s: &mut State| &mut s.palette)
                 .group("Commands")
