@@ -381,7 +381,8 @@ impl Watch {
             Track { now: rest, before: rest, ends: [None; 2], log: VecDeque::new(), missed: false, seen: 0.0 }
         });
         track.seen = frame.time;
-        if (goal - track.now.to).abs() > 0.05 {
+        let turned = (goal - track.now.to).abs() > 0.05;
+        if turned {
             track.before = track.now;
             track.now = track.before.turn(m, goal, ms, before);
         }
@@ -425,19 +426,33 @@ impl Watch {
             track.now = Css::rest(goal);
             track.before = track.now;
         }
-        let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
-        for step in 0..=16 {
-            let t = frame.time + (f64::from(step) / 8.0 - 1.0) * FRAME;
-            let css = if t < track.now.begin { &track.before } else { &track.now };
-            let v = shape(css.at(m.ease, t));
-            (low, high) = (low.min(v), high.max(v));
+        let band = |now: &Css, before: &Css| {
+            let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
+            for step in 0..=16 {
+                let t = frame.time + (f64::from(step) / 8.0 - 1.0) * FRAME;
+                let v = shape(if t < now.begin { before } else { now }.at(m.ease, t));
+                (low, high) = (low.min(v), high.max(v));
+            }
+            (low, high)
+        };
+        let misses = |(low, high): (f32, f32)| seen < low - slack || seen > high + slack;
+        let (mut low, mut high) = band(&track.now, &track.before);
+        if turned && misses((low, high)) {
+            // A browser shows one more frame of the old motion and turns then. A part that did so follows that curve
+            // from here on. A part that turned at once does not get the extra frame.
+            let late = track.before.turn(m, goal, ms, frame.time);
+            let wide = band(&late, &track.before);
+            if !misses(wide) {
+                track.now = late;
+                (low, high) = wide;
+            }
         }
         let since = (frame.time - track.now.begin) * 1000.0;
         track.log.push_back(format!("{since:.0} ms: {seen:.2}, Kumo {low:.2} to {high:.2}"));
         if track.log.len() > 7 {
             track.log.pop_front();
         }
-        let off = seen < low - slack || seen > high + slack;
+        let off = misses((low, high));
         // One frame off can be a late measurement. Two are a fault, unless the first one is already the end.
         let finished = off && since < ms * 0.4 && (seen - shape(goal)).abs() <= slack;
         let fault = off && (track.missed || finished);
