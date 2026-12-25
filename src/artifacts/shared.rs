@@ -423,8 +423,10 @@ pub fn copy_text(
             let owner = tx
                 .focused_path()
                 .and_then(|path| path.rsplit('/').take(2).find(|part| !part.starts_with('#')).map(str::to_owned));
-            state_lens(s.reborrow()).copy_failed =
-                super::state::CopyFailure { open: true, edit: rune::TextEdit::new(&hand), owner };
+            // All selected from the end, so that the field shows the start of a long text.
+            let mut edit = rune::TextEdit::new(&hand);
+            edit.set_selection(hand.len(), 0);
+            state_lens(s.reborrow()).copy_failed = super::state::CopyFailure { open: true, edit, owner };
         }
     });
 }

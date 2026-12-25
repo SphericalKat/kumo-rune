@@ -1414,8 +1414,8 @@ fn diff_file(path: &str, before: Option<&FileValue>, after: Option<&FileValue>) 
         additions: diff.additions,
         deletions: diff.deletions,
         patch: format_unified_patch(&diff),
-        old_file: before.map(|_| DiffFileContents { contents: old_text.to_owned(), ..DiffFileContents::default() }),
-        new_file: after.map(|_| DiffFileContents { contents: new_text.to_owned(), ..DiffFileContents::default() }),
+        old_file: before.map(|_| DiffFileContents { contents: old_text.to_owned() }),
+        new_file: after.map(|_| DiffFileContents { contents: new_text.to_owned() }),
         ..DiffFile::default()
     })
 }
