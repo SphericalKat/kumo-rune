@@ -407,6 +407,16 @@ fn tab_owner(trigger: El, ui: &Ui, key: &str, open: bool) -> El {
 const HOVERED_TIP: EscapeBand = EscapeBand::new("hovered tooltip", -1);
 
 /// A name or a hint that shows while the pointer rests on a control, or while the keyboard focuses it.
+///
+/// ```
+/// # use kumo_rune::{Button, Theme, Tooltip, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let trigger = Button::new("Save").build(k);
+/// let _ = Tooltip::new(&app.ui, "save", "Save changes").build(trigger, k, &mut layer);
+/// ```
 pub struct Tooltip<'a> {
     ui: &'a Ui,
     key: String,
@@ -755,6 +765,17 @@ impl Tips {
 }
 
 /// A small panel beside its trigger.
+///
+/// ```
+/// # use kumo_rune::{Button, Text, Theme, Ui, Popover};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let trigger = Button::new("Info").build(k);
+/// let body = Text::new("Details").build(k);
+/// let _ = Popover::new(&app.ui, "info", false).content(body).build(trigger, k, &mut layer);
+/// ```
 pub struct Popover<'a> {
     ui: &'a Ui,
     key: String,

@@ -84,6 +84,14 @@ struct Rules {
 
 /// A field that turns what you type into tags. Return, Tab, a comma or leaving the field adds one; Backspace in an empty
 /// field removes the last.
+///
+/// ```
+/// # use kumo_rune::{TagInput, TagInputState, Theme};
+/// struct App { tags: TagInputState }
+/// let app = App { tags: TagInputState::new(Vec::<String>::new()) };
+/// let k = Theme::light();
+/// let _ = TagInput::new("tags", &app.tags, |s: &mut App| &mut s.tags).build(k);
+/// ```
 pub struct TagInput<'a, S> {
     key: String,
     state: &'a TagInputState,

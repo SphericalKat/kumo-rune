@@ -31,7 +31,7 @@ Save this code as `src/main.rs`:
 
 ```rust
 use kumo_rune::{Button, LayerDialog, Switch, Text, Theme, Toast, Ui, toasts, type_};
-use rune::{App, AppSpec, Cx, El, Tx, col};
+use rune::{App, AppSpec, Cx, El, KeyEvent, Tx, col};
 
 struct State {
     ui: Ui,
@@ -49,6 +49,10 @@ fn init() -> State {
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
+}
+
+fn capture_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    s.ui.key_capture(event, tx)
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -99,6 +103,7 @@ fn main() {
         poll: Some(poll),
         ..AppSpec::new("Kumo for Rune", (640.0, 480.0), init, view)
     })
+    .on_key_capture(capture_key)
     .srgb_blend(true)
     .font_smoothing(rune::FontSmoothing::Off)
     .run();
@@ -112,6 +117,7 @@ The parts of this app:
 - `layer` collects the popups. `kumo_rune::root(page, layer)` draws them over `page`.
 - `Ui` holds what the components remember between frames: tooltips, toasts, copy feedback, and more. Keep one per window, and call `Ui::poll` from `AppSpec::poll`.
 - `srgb_blend(true)` and `font_smoothing(rune::FontSmoothing::Off)` make text and see-through colours look as they do in a browser.
+- `capture_key` passes key events to `s.ui.key_capture(event, tx)` from the app's `on_key_capture` hook. F6 then moves focus into the toasts and back. Without that call, F6 does nothing. While no toast shows, `key_capture` returns `false` and leaves F6 to your app.
 
 ## State and popups
 
@@ -127,6 +133,11 @@ A component that opens a popup takes `layer: &mut Vec<El>` in `build`.
 Make one `layer` in every `view`, pass it to all of these components, and give it to `kumo_rune::root`.
 Build a dialog in every `view`, also while it is closed.
 It then plays its closing animation as Kumo does.
+
+To let people reach toasts from the keyboard, call `s.ui.key_capture(event, tx)` from the app's `on_key_capture` hook.
+F6 then moves focus into the toasts and returns it to where it was.
+Without that call, F6 does nothing.
+The call returns `false` while no toast shows, so F6 stays free for your app.
 
 People can select the text of a page and of its popups, as on a web page.
 Text in buttons, links, and other things to press is left out.
@@ -278,7 +289,6 @@ Our working comparison table has the full list and measurements.
 - `Menubar` and `DateRangePicker`: Kumo deprecates them. Use `Tabs` and `DatePicker` with `DatePickerState::new_range`.
 - Kumo's general `Chart`, which takes arbitrary ECharts options. Use the charts listed above.
 - `KumoLocaleProvider`, which translates the built-in words of all components at once. Pass your words to each component, for example with `.labels(...)`.
-- `Code` `values`: Kumo declares the prop and shows it in one example comment, but no Kumo renderer uses it. kumo-rune does not implement it.
 
 ### Choices that protect data or keyboard users
 

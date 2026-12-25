@@ -22,6 +22,7 @@ In the examples, `s` is your state, `k` is the theme, `layer` is the list of pop
 - Take `let k = Theme::of(cx.system_dark());` in `view` and pass `k` to every `.build(k)`.
 - Keep one `Ui` in your state: `ui: Ui::new(|s: &mut State| &mut s.ui)`. Forward the poll hook: `fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool { s.ui.poll(clock, tx) }`.
 - Make `let mut layer = Vec::new();` in every `view`. Pass `&mut layer` to each component that asks for it and to `toasts(&s.ui, k, &mut layer)`. Then return `kumo_rune::root(page, layer)`.
+- Forward the window's `on_key_capture` hook to `s.ui.key_capture(event, tx)`. F6 then moves focus into the toasts and back. Without that call, F6 does nothing.
 - Fill the page with `k.canvas`. `root` reads this fill to choose the highlight colour of selected text.
 - Your state owns the open, selected, checked, and typed values. Pass them in, and change them in callbacks. `Ui` holds tooltips, toasts, and copy feedback. Components with a state of their own (`SelectState`, `SuggestState`, `PageState`, `TagInputState`, `DatePickerState`, `SidebarState`, `DeleteState`, `GlobeState`) take a reference and a closure that finds that state in yours.
 
@@ -275,6 +276,11 @@ LayerCard::new("Recent requests", LayerCard::new("Last hour", body, k).build(k),
 Pass your flag as `open` and always call `build`.
 Do not wrap the call in `if`: the dialog then closes with another motion, and it cannot turn back when someone opens it again halfway.
 
+For two dialogs on top of each other, call `LayerDialog::new(&s.ui, key, ...)` with a different `key` and open flag for each, and call `.build(k, layer)` for both in every view.
+Pass the same `layer` to both.
+The top dialog takes Escape and presses first, and closing it returns focus to the dialog below.
+Set `.trigger_key(...)` on a dialog opened from a button so its focus returns there.
+
 ```rust
 // Good
 LayerDialog::new(&s.ui, "edit-worker", "Edit Worker", form, s.open)
@@ -287,6 +293,19 @@ if s.open {
     LayerDialog::new(&s.ui, "edit-worker", "Edit Worker", form, true)
         .on_close(|s: &mut State| s.open = false)
         .build(k, layer);
+}
+```
+
+### `toast-focus` Make toasts reachable with F6
+
+Call `s.ui.key_capture(event, tx)` from the app's `on_key_capture` hook.
+F6 moves focus into the toasts and returns it to where it was.
+Without that call, F6 does nothing.
+While no toast shows, `key_capture` returns `false` and leaves F6 to your app.
+
+```rust
+fn capture_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    s.ui.key_capture(event, tx)
 }
 ```
 

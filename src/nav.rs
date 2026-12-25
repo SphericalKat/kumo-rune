@@ -24,6 +24,14 @@ struct TabEntry {
 }
 
 /// A row of pages, one of them open.
+///
+/// ```
+/// # use kumo_rune::{Tabs, Theme, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let _ = Tabs::new(&app.ui, "docs", "Documentation", 0).tab("Overview").tab("Settings").build(k);
+/// ```
 pub struct Tabs<'a> {
     ui: &'a Ui,
     key: String,

@@ -946,6 +946,9 @@ pub(crate) fn set_focus(ui: &mut Ui, on: bool) {
 }
 
 /// Draws the toasts of `ui` over the window, in the bottom right corner.
+///
+/// Show a toast with [`Ui::toast`], and call [`Ui::key_capture`] from the app's `on_key_capture` hook
+/// so that F6 can move focus into the toasts.
 pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
     let window_w = rune::memo::window_width().unwrap_or(1088.0);
     let small = window_w < 640.0;

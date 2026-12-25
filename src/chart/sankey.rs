@@ -154,25 +154,9 @@ impl ChartTooltip {
 /// The item a Sankey tooltip describes.
 pub enum SankeyTooltipParams {
     /// The pointer is over a node, its name, node data, and colour.
-    Node {
-        /// The node's label.
-        name: String,
-        /// The node the pointer is over.
-        node: SankeyNode,
-        /// The node's colour.
-        color: Color,
-    },
+    Node { name: String, node: SankeyNode, color: Color },
     /// The pointer is over a link, its name, end nodes, and flow value.
-    Link {
-        /// The link's label.
-        name: String,
-        /// The name of the node the link leaves.
-        source: String,
-        /// The name of the node the link reaches.
-        target: String,
-        /// The flow value on the link.
-        value: f64,
-    },
+    Link { name: String, source: String, target: String, value: f64 },
 }
 
 type Click = Rc<dyn Fn(StateAccess<'_>, usize)>;
