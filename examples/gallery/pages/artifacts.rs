@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use kumo_rune::artifacts::{
-    ActionResult, CreateRepoInput, RepoTarget, TokenScope, find_readme, join_path, Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsPreview, ArtifactsPreviewMatch,
+    ActionResult, CreateRepoInput, RepoTarget, TokenScope, find_readme, join_path, Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsMarkdown, ArtifactsPreview, ArtifactsPreviewMatch,
     ArtifactsRepoParts, ArtifactsState, ChangeStatus, Commit, CommitDetail, ErrorCode, FileContents, FileData,
     FileStatusLabels, Labels, ListResource, Location, Page, Person, PreviewError, PreviewInput, RefEntry, Refs, Repo,
     RepoLocation, Resource, Tab, Timestamp, TreeEntry, builtins, now_millis, previews,
@@ -277,7 +277,7 @@ impl Default for State {
         State {
             width: 0.0,
             load: LoadStates { select: SelectState::new(), mode: LoadMode::Ready, artifacts: ArtifactsState::new() },
-            hero: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], match art_case().as_str() { "fails" => DemoMode::Fails, "older" => DemoMode::OlderFail, _ => DemoMode::Normal }), RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0])),
+            hero: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal), RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0])),
             repository: ArtifactsState::at(Some(RepoLocation::new("docs").into())),
             state_demo: ArtifactsState::new(),
             hash: HashScene {
@@ -475,6 +475,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     ]
 }
 
+#[expect(clippy::too_many_arguments, reason = "the demo page passes its parts on")]
 fn state_artifacts(
     ui: &kumo_rune::Ui,
     page: &State,
@@ -694,73 +695,11 @@ fn scene_data(scene: &DemoScene, options: &ArtifactsOptions) -> ArtifactsData {
         Ok(page) => ListResource::ready(page),
         Err(error) => ListResource::failed(error),
     };
-    case_data(scene, &mut data);
     scene.hold_back(&mut data);
     data
 }
 
-fn art_case() -> String { std::env::var("ART_CASE").unwrap_or_default() }
-
-fn case_data(scene: &DemoScene, data: &mut ArtifactsData) {
-    use kumo_rune::artifacts::{FolderWalk, TreeEntryType};
-    let case = art_case();
-    let Some(Location::Repo(at)) = &scene.artifacts.location else { return };
-    let ns = at.namespace.clone().unwrap_or_default();
-    match case.as_str() {
-        "walk" | "toast" => {
-            data.paths = Resource::failed(ArtifactsError::new("501 Not Implemented"));
-            let mut walk = FolderWalk { complete: scene.artifacts.finder_open, ..FolderWalk::default() };
-            let read = |path: &str| scene.api.tree(&ns, &at.repo, &at.git_ref, path).ok();
-            if let Some(entries) = read("") { walk.folders.set("", entries); }
-            let mut want: Vec<String> = scene.artifacts.expanded.iter().cloned().collect();
-            if scene.artifacts.finder_open { want.extend(["src".into(), "src/routes".into(), "src/lib".into(), "test".into(), "tests".into(), "docs".into(), "data".into(), "assets".into(), ".github".into(), ".github/workflows".into()]); }
-            for path in want {
-                if case == "toast" && scene.artifacts.generation == 0 && !scene.artifacts.finder_open {
-                    walk.folder_error = Some((path, ArtifactsError::new("504 Gateway Timeout")));
-                } else if let Some(entries) = read(&path) && !entries.is_empty() { walk.folders.set(path, entries); }
-            }
-            data.walk = walk;
-        }
-        "many" => {
-            data.paths = Resource::failed(ArtifactsError::new("501 Not Implemented"));
-            let entry = |name: String, kind| TreeEntry { name, kind, ..TreeEntry::default() };
-            let mut root: Vec<TreeEntry> = (0..100).map(|i| entry(format!("dir-{i:03}"), TreeEntryType::Tree)).collect();
-            root.push(entry("README.md".into(), TreeEntryType::Blob));
-            data.tree = Resource::ready(root.clone());
-            let mut walk = FolderWalk::default();
-            walk.folders.set("", root);
-            let all = scene.pages > 1;
-            if scene.artifacts.finder_open {
-                for i in 0..if all { 100 } else { 64 } { walk.folders.set(format!("dir-{i:03}"), vec![entry(format!("file-{i:03}.ts"), TreeEntryType::Blob)]); }
-            }
-            walk.complete = all;
-            data.walk = walk;
-        }
-        "big" if at.file.as_deref().is_some_and(|f| f.ends_with(".ts")) => {
-            data.file = Resource::ready(FileData { path: at.file.clone().unwrap_or_default(), file: FileContents { contents: (0..12000).map(|i| format!("const line{i} = {i};")).collect::<Vec<_>>().join("\n") }, size: Some(300_000), ..FileData::default() });
-        }
-        "stall" => {
-            *data = ArtifactsData { repo: data.repo.clone(), refs: data.refs.clone(), ..ArtifactsData::default() };
-        }
-        "photos" => {
-            let person = kumo_rune::artifacts::Person { name: String::new(), email: "maya@example.com".into(), ..Default::default() };
-            data.authors.set_direct(&person, Some(kumo_rune::artifacts::Author { avatar_url: Some("x".into()), ..Default::default() }));
-        }
-        "md" => if at.tab == Tab::Files { data.file = Resource::ready(FileData { path: "README.md".into(), file: FileContents { contents: include_str!("/private/var/folders/54/tnzn8jvj6q5glgyn8lzr55_00000gn/T/opencode/hunt/w/artifacts/sample.md").into() }, size: Some(900), ..FileData::default() }); }
-        "deep" => {
-            if let Some(paths) = data.paths.data.as_mut() { paths.push("one/two/three/four/x.ts".into()); }
-            if at.file.as_deref() == Some("one/two/three/four/x.ts") {
-                data.file = Resource::ready(FileData { path: "one/two/three/four/x.ts".into(), file: FileContents { contents: "const x = 1;".into() }, size: Some(12), ..FileData::default() });
-            }
-        }
-        "toobig" => data.file = Resource::failed(ArtifactsError::new("File too large").status(413)),
-        "stale" => {
-            data.tokens.error = Some(ArtifactsError::new("503 Service Unavailable"));
-        }
-        _ => {}
-    }
-}
-
+#[expect(clippy::too_many_arguments, reason = "the demos share one builder")]
 fn demo_artifacts<'a>(
     ui: &'a kumo_rune::Ui,
     scene: &'a DemoScene,
@@ -804,7 +743,6 @@ fn demo_artifacts<'a>(
                 Ok(None)
             })
             .on_download(|_, file, tx| download(file, tx))
-            .on_keep_searching(move |s: &mut crate::State| field(s).pages = 2)
             .on_load_more(move |s: &mut crate::State| {
                 let scene = field(s);
                 if scene.replies.is_empty() {
@@ -919,10 +857,6 @@ fn composed_layout(
 /// What every demo shares: code coloured by the library's own small highlighter.
 fn base_options() -> ArtifactsOptions {
     ArtifactsOptions {
-        photos: (art_case() == "photos").then(|| {
-            let pixels = rune::Pixels::from_rgba(1, 1, vec![249, 115, 22, 255]);
-            std::rc::Rc::new(move |_: &str| Some(pixels.clone())) as _
-        }),
         highlighter: Some(std::rc::Rc::new(|code, language| {
             CodeLang::from_name(language).map_or_else(Vec::new, |lang| highlight(code, lang))
         })),
@@ -945,15 +879,31 @@ fn download(file: &FileData, tx: &mut Tx) {
     });
 }
 
-/// The built-in previews, HTML, which is off by default, and a checklist for `.todo` files.
+/// The built-in previews, with Markdown replaced by the app's renderer, HTML,
+/// which is off by default, and a checklist for `.todo` files.
 fn demo_previews() -> Vec<ArtifactsPreview> {
-    let mut list = previews();
+    let mut list: Vec<ArtifactsPreview> = previews().into_iter().filter(|preview| preview.id != "markdown").collect();
+    let mut markdown = builtins().markdown;
+    markdown.render = markdown_preview;
+    list.push(markdown);
     list.push(builtins().html);
     list.push(
         ArtifactsPreview::new("todo", ArtifactsPreviewMatch::new().extensions(["todo"]), todo_preview)
             .label("Checklist"),
     );
     list
+}
+
+/// The app's own Markdown preview, built from the library's safe Markdown renderer.
+fn markdown_preview(input: &PreviewInput) -> Result<El, PreviewError> {
+    let mut markdown = ArtifactsMarkdown::new(input.text, input.path).labels(input.labels);
+    if let Some(link) = input.link {
+        markdown = markdown.on_link_handler(link.clone());
+    }
+    Ok(match input.ui {
+        Some(ui) => markdown.build_with_ui(input.theme, ui),
+        None => markdown.build(input.theme),
+    })
 }
 
 const CHECK_SQUARE_FILL: Icon = Icon::svg(
