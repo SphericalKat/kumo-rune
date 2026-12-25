@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use rune::{
     Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
-    ScrollSpec, Transition, Tx, TxHandler, col, el, row,
+    PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
@@ -566,14 +566,22 @@ impl<'a> LayerDialog<'a> {
                 }
             })
             .child(content);
-        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let body_view = col()
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .child(scroller)
-            .children(scrollbar(self.ui, &self.key, k))
-            .on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| lens(s).set_bar_hover(&key, on)));
+        let body_view = col().w_full().shrink().min_h(0.0).child(scroller).children(scrollbar(self.ui, &self.key, k));
+        // On a phone the sheet slides in under a resting pointer: Kumo's bar waits for a move there. On desktop the dialog opens in place under it.
+        let body_view = if desktop {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            body_view.on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| lens(s).set_bar_hover(&key, on)))
+        } else {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let enter = PointerHandler::from_erased(move |s, _, _| lens(s).set_bar_hover(&key, true));
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let leave = BoolHandler::from_erased(move |s, on, _| {
+                if !on {
+                    lens(s).set_bar_hover(&key, false);
+                }
+            });
+            body_view.on_pointer_move_local_handler(enter).on_hover_change_handler(leave)
+        };
         let mut primary = still(col())
             .w_full()
             .shrink()
