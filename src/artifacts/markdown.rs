@@ -521,7 +521,7 @@ pub(super) fn aligned_shift(style: TextStyle) -> f32 {
     let browser = up.round() + (line - up.round() - down.round()) / 2.0;
     let rune = (line - up - down) / 2.0 + up;
     let snapped = (rune * 2.0).floor() / 2.0;
-    let mono = if style.family == Family::Mono { 0.0 } else { 0.0 };
+    let mono = if style.family == Family::Mono { 0.5 } else { 0.0 };
     browser - snapped + mono
 }
 
@@ -892,7 +892,7 @@ fn fence_marker(line: &str) -> Option<&'static str> {
 
 fn code_block(code: &str, ink: Color, labels: &Labels, k: &Theme) -> El {
     let font = TextStyle { size: 12.0, ..BASE }.lh(20.0).mono();
-    let body = say_aligned(code.to_owned(), font, ink).nowrap();
+    let body = say_nudged(code.to_owned(), font, ink, -0.5).nowrap();
     let pre = el()
         .w_full()
         .radius(6.0)
