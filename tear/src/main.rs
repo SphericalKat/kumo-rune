@@ -4,7 +4,10 @@ mod date;
 mod driver;
 mod dropdown;
 mod fields;
+mod folds;
+mod kumo;
 mod layers;
+mod motion;
 mod pagination;
 mod popups;
 mod select;
@@ -31,5 +34,6 @@ fn main() -> std::io::Result<()> {
         Box::new(select::model()),
         Box::new(layers::model()),
         Box::new(tooltip::model()),
+        Box::new(folds::model()),
     ])
 }

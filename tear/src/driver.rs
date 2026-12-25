@@ -3,7 +3,9 @@
 use rune::{Cx, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, Tx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tear_host::{Choice, Failure, Host, HostCtx, Hosts, Test, TestInfo, World};
+use tear_host::{Choice, Failure, GenDesc, Host, HostCtx, Hosts, Test, TestInfo, World, g};
+
+use crate::motion::{FRAME, Frame, Watch, same_as_fresh};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Act {
@@ -30,6 +32,18 @@ impl Act {
         }
     }
 }
+
+/// An action, how long a press is held, and when the next action comes. All times are in frames of 1/60 s.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Step {
+    act: Act,
+    hold: u32,
+    /// Nothing: after everything has come to rest.
+    then: Option<u32>,
+}
+
+const SIZE: (f32, f32) = (600.0, 500.0);
+const ENV: Env = Env { system_dark: false, scale: 2.0 };
 
 type Check<S> = fn(&App<S>, &Act) -> Result<(), Failure>;
 
@@ -64,6 +78,9 @@ pub struct App<S: 'static> {
     /// The screen before the last action.
     before: Vec<ElementInfo>,
     pointer: (f32, f32),
+    /// Whether the last action was cut short by this one.
+    hurried: bool,
+    watch: Watch,
 }
 
 impl<S> App<S> {
@@ -110,8 +127,17 @@ impl<S> App<S> {
 
     fn run(&mut self, seconds: f64) {
         for _ in 0..(seconds * 60.0).ceil() as u32 {
-            self.rt.frame(1.0 / 60.0);
+            self.frame(FRAME);
         }
+    }
+
+    fn frame(&mut self, seconds: f64) {
+        self.rt.frame(seconds);
+        self.watch.see(Frame::new(self.rt.clock(), self.rt.elements()));
+    }
+
+    fn touch(&mut self, by_key: bool) {
+        (self.watch.touched, self.watch.by_key) = (true, by_key);
     }
 
     fn slide(&mut self, spot: &str, slow: bool) {
@@ -120,11 +146,13 @@ impl<S> App<S> {
         let (x0, y0) = self.pointer;
         let [x, y, w, h] = e.rect;
         let (x1, y1) = (x + w / 2.0, y + h / 2.0);
-        let steps = (x1 - x0).abs().max((y1 - y0).abs()).ceil().max(1.0);
+        let far = (x1 - x0).abs().max((y1 - y0).abs()).ceil().max(1.0);
+        let steps = if self.hurried && !slow { far.min(12.0) } else { far };
         for i in 1..=steps as u32 {
             let t = i as f32 / steps;
             self.rt.pointer_move(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
-            self.rt.frame(1.0 / 240.0);
+            self.touch(false);
+            self.frame(1.0 / 240.0);
             if slow && i as f32 > steps - 30.0 {
                 self.run(0.15);
             }
@@ -132,17 +160,20 @@ impl<S> App<S> {
         self.pointer = (x1, y1);
     }
 
-    fn apply(&mut self, act: &Act) {
+    fn apply(&mut self, step: &Step) {
         (self.copied, self.hit) = (None, false);
         self.before = self.rt.elements();
-        match act {
+        self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)));
+        match &step.act {
             Act::Move(spot) => self.slide(spot, false),
             Act::Click(spot) | Act::SlowClick(spot) => {
-                self.slide(spot, matches!(act, Act::SlowClick(_)));
+                self.slide(spot, matches!(step.act, Act::SlowClick(_)));
                 let (x, y) = self.pointer;
                 self.rt.pointer_down(x, y);
-                self.rt.frame(1.0 / 60.0);
+                self.touch(false);
+                self.run(f64::from(step.hold + 1) * FRAME);
                 self.rt.pointer_up(x, y);
+                self.touch(false);
             }
             Act::Wheel(dy) => {
                 let (x, y) = self.pointer;
@@ -155,13 +186,20 @@ impl<S> App<S> {
             Act::Type(text) => {
                 for c in text.chars() {
                     self.rt.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::NONE });
-                    self.rt.frame(1.0 / 60.0);
+                    self.frame(FRAME);
                 }
             }
             Act::Paste(text) => self.rt.paste(text.clone()),
             Act::Wait(ms) => self.run(f64::from(*ms) / 1000.0),
         }
-        self.run(0.4);
+        self.hurried = step.then.is_some();
+        match step.then {
+            Some(frames) => self.run(f64::from(frames) * FRAME),
+            None => {
+                self.run(0.4);
+                self.watch.rest();
+            }
+        }
         self.copied = self.rt.take_copy_request().as_deref().map(str::to_owned);
     }
 }
@@ -197,22 +235,35 @@ pub fn rule(name: &str, ok: bool, message: impl FnOnce() -> String) -> Result<()
 
 impl<S: 'static> Host for Model<S> {
     type App = App<S>;
-    type Action = Act;
+    type Action = Step;
     type Reply = Value;
     type Snap = Value;
 
     fn open(&self, _: &HostCtx) -> Result<App<S>, Failure> {
-        let env = Env { system_dark: false, scale: 2.0 };
-        let mut rt = Runtime::new((self.init)(), self.view, (600.0, 500.0), env);
+        let mut rt = Runtime::new((self.init)(), self.view, SIZE, ENV);
         rt.poll = self.poll;
-        let mut app = App { rt, copied: None, hit: false, before: Vec::new(), pointer: (590.0, 490.0) };
+        let mut app = App {
+            rt,
+            copied: None,
+            hit: false,
+            before: Vec::new(),
+            pointer: (590.0, 490.0),
+            hurried: false,
+            watch: Watch::default(),
+        };
         app.run(0.4);
         Ok(app)
     }
 
-    fn act(&self, app: &mut App<S>, act: Act, _: &HostCtx) -> Result<Value, Failure> {
-        app.apply(&act);
-        (self.check)(app, &act)?;
+    fn act(&self, app: &mut App<S>, step: Step, _: &HostCtx) -> Result<Value, Failure> {
+        app.apply(&step);
+        if let Some(fault) = app.watch.fault.take() {
+            return Err(fault);
+        }
+        if step.then.is_none() && std::env::var_os("TEAR_RULE").is_none() {
+            (self.check)(app, &step.act)?;
+            self.same_as_fresh(app)?;
+        }
         Ok(json!({ "copied": app.copied, "focus": app.focus().map(|e| e.key.or(e.label)) }))
     }
 
@@ -222,9 +273,30 @@ impl<S: 'static> Host for Model<S> {
     }
 }
 
+impl<S: 'static> Model<S> {
+    /// Draws the same state in a window without a past and compares.
+    fn same_as_fresh(&self, app: &mut App<S>) -> Result<(), Failure> {
+        let state = std::mem::replace(&mut app.rt.state, (self.init)());
+        let mut fresh = Runtime::new(state, self.view, SIZE, ENV);
+        for _ in 0..4 {
+            fresh.frame(1.0);
+        }
+        let frame = Frame::new(fresh.clock(), fresh.elements());
+        app.rt.state = std::mem::replace(&mut fresh.state, (self.init)());
+        app.watch.last().map_or(Ok(()), |now| same_as_fresh(now, &frame))
+    }
+}
+
+/// Half of the steps wait for rest. The others are cut short after 0 to 300 ms.
+fn step(name: &str, act: Act) -> Choice<Step> {
+    let hold = if act.clicked().is_some() { g::int(0, 12) } else { g::constant(0) };
+    let then: GenDesc = g::frequency([(1, g::constant(Value::Null)), (1, g::int(0, 18))]);
+    Choice::generated(name, g::object([("act", g::constant(json!(act))), ("hold", hold), ("then", then)]))
+}
+
 impl<S: 'static> Test for Model<S> {
     type State = ();
-    type Action = Act;
+    type Action = Step;
 
     fn info(&self) -> TestInfo {
         TestInfo {
@@ -247,27 +319,27 @@ impl<S: 'static> Test for Model<S> {
 
     fn state(&self) {}
 
-    fn choices(&self, w: &World<'_, ()>) -> Vec<Choice<Act>> {
+    fn choices(&self, w: &World<'_, ()>) -> Vec<Choice<Step>> {
         let app = w.app::<App<S>>("ui");
         let on_screen = self.spots.iter().filter(|s| app.at(s).is_some());
         let mut all: Vec<_> = on_screen
             .flat_map(|s| {
                 [
-                    Choice::exact(Act::Click(s.to_string())).weight(2),
-                    Choice::exact(Act::SlowClick(s.to_string())),
-                    Choice::exact(Act::Move(s.to_string())),
+                    step("click", Act::Click(s.to_string())).weight(2),
+                    step("slowclick", Act::SlowClick(s.to_string())),
+                    step("move", Act::Move(s.to_string())),
                 ]
             })
             .collect();
-        all.extend(self.keys.iter().map(|k| Choice::exact(Act::Key(k.to_string())).weight(2)));
-        all.extend(self.texts.iter().map(|t| Choice::exact(Act::Type(t.to_string()))));
-        all.extend(self.pastes.iter().map(|t| Choice::exact(Act::Paste(t.to_string()))));
-        all.extend(self.waits.iter().map(|ms| Choice::exact(Act::Wait(*ms))));
-        all.extend(self.wheels.iter().map(|dy| Choice::exact(Act::Wheel(*dy))));
+        all.extend(self.keys.iter().map(|k| step("key", Act::Key(k.to_string())).weight(2)));
+        all.extend(self.texts.iter().map(|t| step("type", Act::Type(t.to_string()))));
+        all.extend(self.pastes.iter().map(|t| step("paste", Act::Paste(t.to_string()))));
+        all.extend(self.waits.iter().map(|ms| step("wait", Act::Wait(*ms))));
+        all.extend(self.wheels.iter().map(|dy| step("wheel", Act::Wheel(*dy))));
         all
     }
 
-    fn act(&self, w: &mut World<'_, ()>, act: Act) -> Result<(), Failure> {
+    fn act(&self, w: &mut World<'_, ()>, act: Step) -> Result<(), Failure> {
         w.send("ui", act);
         Ok(())
     }
