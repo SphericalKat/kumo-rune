@@ -385,7 +385,8 @@ fn name_button(ui: &Ui, key: String, name: &str, k: &Theme) -> El {
         glyph(&icons::CHECK_BOLD, 12.0, k.text_default)
     } else {
         glyph(&icons::COPY_BOLD, 12.0, k.text_subtle).group_color(k.text_default)
-    }
+    };
+    let icon = icon.offset(0.0, 0.5);
     let (lens, id, text) = (Rc::clone(&ui.lens), key.clone(), name.to_owned());
     focus_ring(still(row()), k)
         .key(key)
