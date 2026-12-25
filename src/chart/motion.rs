@@ -76,6 +76,12 @@ impl<const N: usize> Tween<N> {
         self.at + self.seconds
     }
 
+    /// Where the next motion starts after a change at `now`: from the place on screen when it begins, or from the
+    /// end of a motion that has not begun, as ECharts does for several changes at once.
+    pub(crate) fn resume(&self, now: f64) -> [f32; N] {
+        if self.at > now { self.to } else { self.now(now + START_DELAY) }
+    }
+
     pub(crate) fn now(&self, now: f64) -> [f32; N] {
         if now >= self.end() {
             return self.to;

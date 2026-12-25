@@ -373,7 +373,8 @@ impl<'a, T> BubbleMap<'a, T> {
                 shape = draw_bubble(shape, &view, point, *size, 0.0);
             }
             for i in order {
-                shape = draw_bubble(shape, &view, &shape_points[i], shown.get(i).map_or(0.0, |bubble| bubble.0), states[i]);
+                shape =
+                    draw_bubble(shape, &view, &shape_points[i], shown.get(i).map_or(0.0, |bubble| bubble.0), states[i]);
             }
             shape
         };

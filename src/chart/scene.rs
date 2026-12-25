@@ -208,7 +208,7 @@ impl State {
         let old = std::mem::take(&mut self.marks);
         let at = now + START_DELAY;
         let place = |&(id, to): &Mark| match old.iter().find(|old| old.0 == id) {
-            Some((_, old)) => (id, Tween::new(old.now(at), to, at, UPDATE_SECONDS, Ease::CubicInOut)),
+            Some((_, old)) => (id, Tween::new(old.resume(now), to, at, UPDATE_SECONDS, Ease::CubicInOut)),
             None => (id, Tween::still(to)),
         };
         self.marks = marks.iter().map(place).collect();
@@ -227,7 +227,7 @@ impl State {
         bars.iter()
             .enumerate()
             .map(|(i, &to)| match old.get(i) {
-                Some(old) => Tween::new(old.now(at), to, at, UPDATE_SECONDS, Ease::CubicInOut),
+                Some(old) => Tween::new(old.resume(now), to, at, UPDATE_SECONDS, Ease::CubicInOut),
                 None => Tween::new([to[0], to[1], to[2], 0.0], to, enter_at, ENTER_SECONDS, Ease::CubicInOut),
             })
             .collect()

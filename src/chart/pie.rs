@@ -509,7 +509,7 @@ impl SliceState {
             let (angles, label, fade) = match old {
                 _ if resized => (Tween::still(target.angles), Tween::still(place), Tween::still([1.0])),
                 Some(old) => (
-                    Tween::new(old.angles.now(at), target.angles, at, UPDATE_SECONDS, Ease::CubicInOut),
+                    Tween::new(old.angles.resume(now), target.angles, at, UPDATE_SECONDS, Ease::CubicInOut),
                     Tween::new(old.label.to(), place, at, UPDATE_SECONDS, Ease::CubicInOut),
                     Tween::still([1.0]),
                 ),
