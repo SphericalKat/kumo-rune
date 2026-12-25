@@ -72,6 +72,12 @@ pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
 }
 
+/// This many points, rounded to whole pixels of the screen, but at least one pixel.
+pub(crate) fn whole_pixels(points: f32) -> f32 {
+    let scale = SCREEN_SCALE.get();
+    (points * scale).round().max(1.0) / scale
+}
+
 /// The width a browser gives 20 characters of a field without a width: `(input, textarea)`.
 ///
 /// It rounds the average width of a character to the pixels of the screen, so the width depends on the screen.
