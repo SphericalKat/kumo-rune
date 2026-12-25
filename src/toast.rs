@@ -2,8 +2,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::{
-    Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler,
-    LiveRegion, PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
+    Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, Key, KeyEvent, KeyHandler,
+    LayoutHandler, LiveRegion, PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
 };
 
 use crate::base::{SHADOW_LG, Size, browser_outline, fade, glyph, ringed, say};
