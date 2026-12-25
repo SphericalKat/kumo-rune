@@ -7,7 +7,7 @@ use rune::{
 };
 use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
 
-use crate::base::{SHADOW_LG, SHADOW_XS, Size, fade, glyph, ringed, say, still};
+use crate::base::{SHADOW_LG, Size, glyph, ringed, say, still};
 use crate::input::{bare, field_box, metrics};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -887,7 +887,7 @@ impl<'a> Autocomplete<'a> {
             .w_full()
             .h(h)
             .select_all_on_focus(true)
-            .pt(((h - font.line_px()) / 2.0).ceil())
+            .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pad)
             .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
@@ -1317,7 +1317,7 @@ impl<'a> Combobox<'a> {
             .w_full()
             .h(h)
             .select_all_on_focus(true)
-            .pt(((h - font.line_px()) / 2.0).ceil())
+            .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pr)
             .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {

@@ -5,7 +5,7 @@ use rune::{
     row,
 };
 
-use crate::base::{Size, glyph, still};
+use crate::base::{EASE, Size, glyph, still};
 use crate::loader::shimmer_line;
 use crate::{Button, Theme, icons};
 
@@ -103,8 +103,13 @@ impl<'a> SidebarContent<'a> {
             .child(inner)
             .child(el().key(ctx.keyed("pad-right")).shrink_by(0.0).animated_width(extra, pad_anim));
 
-        let (access, top_live, bottom_live) =
-            (ctx.access.clone(), ctx.state.fade_top.clone(), ctx.state.fade_bottom.clone());
+        let (access, top_live, bottom_live, thumb_live) = (
+            ctx.access.clone(),
+            ctx.state.fade_top.clone(),
+            ctx.state.fade_bottom.clone(),
+            ctx.state.scrollbar_thumb.clone(),
+        );
+        let thumb_update = thumb_live.clone();
         let viewport = col()
             .key(ctx.viewport_key())
             .w_full()
@@ -115,10 +120,16 @@ impl<'a> SidebarContent<'a> {
             .on_scroll_offset_handler(move |mut s, pos, tx| {
                 let st = access(s.reborrow());
                 let max = pos.max[1];
+                let offset = pos.offset[1];
+                let view_h = pos.viewport[1];
+                st.scroll_offset = offset;
+                st.scroll_max = max;
+                st.scroll_view_h = view_h;
+                thumb_update.set(thumb_rect(offset, max, view_h));
                 let norm = if max <= 0.0 {
                     0.0
                 } else {
-                    let clamped = pos.offset[1].clamp(0.0, max);
+                    let clamped = offset.clamp(0.0, max);
                     let start = clamped;
                     let end = max - clamped;
                     let within_start = start <= 1.0;
@@ -156,15 +167,78 @@ impl<'a> SidebarContent<'a> {
             .inert()
             .a11y_hidden();
 
-        el().key(ctx.keyed("content"))
+        let mut content = el()
+            .key(ctx.keyed("content"))
             .min_w(0.0)
             .min_h(0.0)
             .grow(1.0)
             .clip_rounded(0.0)
+            .hover_group_pointer()
             .child(viewport)
             .child(top_fade)
-            .child(bottom_fade)
+            .child(bottom_fade);
+        if !collapsed {
+            let curve = Curve::tween(0.15, EASE);
+            let thumb = el()
+                .key(ctx.keyed("scrollbar-thumb"))
+                .pin(Some(0.0), Some(0.0), None, None)
+                .size(4.0, 4.0)
+                .radius(2.0)
+                .fill(k.line)
+                .live_rect(&thumb_live);
+            let track = el()
+                .key(ctx.keyed("scrollbar"))
+                .pin(None, Some(0.0), Some(0.0), Some(0.0))
+                .w(6.0)
+                .group_opacity(0.0, 1.0)
+                .group_motion(curve, curve)
+                .on_drag_handler(scrollbar_drag(ctx))
+                .child(thumb);
+            content = content.child(track);
+        }
+        content
     }
+}
+
+fn thumb_rect(offset: f32, max: f32, view_h: f32) -> [f32; 4] {
+    if max <= 0.0 || view_h <= 0.0 {
+        return [1.0, 1.0, 4.0, 0.0];
+    }
+    let ratio = view_h / (view_h + max);
+    let size = ((view_h - 1.0) * ratio).max(16.0);
+    let travel = (view_h - size - 1.0).max(0.0);
+    let top = 1.0 + (offset.clamp(0.0, max) / max) * travel;
+    [1.0, top, 4.0, size]
+}
+
+fn scrollbar_drag(ctx: &SidebarContext) -> DragHandler {
+    let (access, viewport) = (ctx.access.clone(), ctx.viewport_key());
+    DragHandler::from_erased(move |mut s, drag: &mut Drag, tx: &mut Tx| {
+        let (offset, max, view_h) = {
+            let st = access(s.reborrow());
+            (st.scroll_offset, st.scroll_max, st.scroll_view_h)
+        };
+        let rect = thumb_rect(offset, max, view_h);
+        let travel = (view_h - rect[3] - 1.0).max(0.0);
+        if max <= 0.0 || travel <= 0.0 {
+            return;
+        }
+        match drag.phase {
+            Phase::Down => {
+                let on_thumb = drag.y >= rect[1] && drag.y <= rect[1] + rect[3];
+                drag.data = if on_thumb { drag.y - rect[1] } else { rect[3] / 2.0 };
+                if !on_thumb {
+                    let top = (drag.y - drag.data - 1.0).clamp(0.0, travel);
+                    tx.scroll_to_instant(viewport.clone(), 0.0, top / travel * max);
+                }
+            }
+            Phase::Move => {
+                let top = (drag.y - drag.data - 1.0).clamp(0.0, travel);
+                tx.scroll_to_instant(viewport.clone(), 0.0, top / travel * max);
+            }
+            Phase::Up => {}
+        }
+    })
 }
 
 /// The bottom section of a sidebar.

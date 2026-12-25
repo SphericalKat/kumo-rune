@@ -1,7 +1,11 @@
-use rune::{Color, Cursor, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
+use rune::live::Property;
+use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
-use crate::base::{SHADOW_XS, Size, Wire, fade, glyph, oklab_gradient, ringed, say, still, toward, wired};
+use crate::base::{
+    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, recolor, ringed, say, still,
+    toward, wired,
+};
 use crate::loader::spinner;
 use crate::popup::Tooltip;
 use crate::type_::{BASE, XS, weight};
@@ -337,6 +341,9 @@ impl Button {
 
         let drop: &[Shadow] = if self.joined.is_some() { &[] } else { SHADOW_XS };
         let ring = |e: El, color: Color| if self.ringless { e } else { ringed(e, 1.0, color, drop) };
+        // For a border that `hover_edge` draws: a second one under it would darken both.
+        let shade =
+            |e: El| if self.ringless { e } else { drop.iter().fold(e.shadow_outside(), |e, s| e.box_shadow(*s)) };
         let emphasis = matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive);
         let tone = match self.variant {
             ButtonVariant::Primary => Some(self.tone.unwrap_or(k.brand)),
@@ -353,13 +360,14 @@ impl Button {
                 let base = ring(e.fill(toward(tone, 1.0, 0.3)), ring_color);
                 let gradient =
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).inert().a11y_hidden();
-                let rest = oklab_gradient(gradient.fill(tone), start, tone);
+                let rest = oklab_gradient(gradient.fill(tone), start, tone).box_shadow(lit);
                 let hovered = oklab_gradient(
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).inert().a11y_hidden(),
                     top,
                     tone,
-                );
-                base.box_shadow(lit).hover_group_pointer().child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
+                )
+                .box_shadow(lit);
+                base.hover_group_pointer().child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
             }
             ButtonVariant::Secondary if off => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::Secondary => ring(e.fill(k.base).hover_fill(k.tint), k.line),
@@ -367,7 +375,7 @@ impl Button {
             ButtonVariant::SecondaryDestructive => {
                 let edge = hover_edge(k.line, fade(k.danger, 0.3), corners);
                 hover_ring_edge = Some(edge);
-                ring(e.fill(k.base), k.line)
+                shade(e.fill(k.base))
             }
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
@@ -376,11 +384,11 @@ impl Button {
                     let line = fade(accent, 0.5);
                     let edge = hover_edge(line, line, corners);
                     hover_ring_edge = Some(edge);
-                    ring(e, line).hover_fill(fade(accent, 0.1))
+                    shade(e).hover_fill(fade(accent, 0.1))
                 } else {
                     let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
                     hover_ring_edge = Some(edge);
-                    ring(e, k.line)
+                    shade(e)
                 }
             }
         };
@@ -398,6 +406,11 @@ impl Button {
         } else {
             self.icon_size.unwrap_or(font.size)
         };
+        // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
+        let colors = Curve::tween_proportional(FAST, EASE);
+        // The keys keep the icon and the label when a disabled button loses its hover ring.
+        let outline = self.variant == ButtonVariant::Outline;
+        let hover_ink = outline && !off && self.accent.is_none();
         let mut content = Vec::new();
         if self.loading && !self.refresh {
             content.push(spinner(if self.size == Size::Lg { 16.0 } else { 14.0 }, ink));
@@ -406,6 +419,12 @@ impl Button {
             if self.refresh && self.loading {
                 g = g.looping(LoopSpec::rotation(1.0));
             }
+            if hover_ink {
+                g = g.group_color(k.text_strong).group_motion(colors, colors);
+            }
+            if outline {
+                g = recolor(g.key("icon"), Property::TextColor, ink, colors);
+            }
             if let Some(sequence) = self.icon_sequence {
                 g = g.sequence(sequence);
             }
@@ -413,11 +432,8 @@ impl Button {
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
-            let words = if self.variant == ButtonVariant::Outline && !off && self.accent.is_none() {
-                words.group_color(k.text_strong)
-            } else {
-                words
-            };
+            let words = if hover_ink { words.group_color(k.text_strong).group_motion(colors, colors) } else { words };
+            let words = if outline { recolor(words.key("label"), Property::TextColor, ink, colors) } else { words };
             content.push(words);
         }
         if emphasis {
@@ -451,12 +467,12 @@ impl Button {
         };
         e = e.no_focus_ring();
         if let Some((width, color)) = self.focus {
-            e = e.focus_ring(width, 0.0, color);
+            e = e.children(keyboard_rings(ring_overlay(corners, width, color)));
         } else {
             if let Some(color) = pointer {
                 e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
             }
-            e = e.child(ring_overlay(corners, 2.0, keyboard));
+            e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard)));
         }
 
         let name = if self.label.is_empty() && has_title {

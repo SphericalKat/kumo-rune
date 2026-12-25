@@ -4,7 +4,7 @@ use rune::{
     Color, Cursor, Drag, DragHandler, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle, Tx, col, icon, row, text_input,
 };
 
-use crate::base::{Size, Wire, browser_shift, selection_color, wired};
+use crate::base::{Size, Wire, field_width, selection_color, wired};
 use crate::input::{field_box, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Theme, Ui};
@@ -21,12 +21,8 @@ fn metrics(size: Size) -> (f32, f32, f32, TextStyle) {
 
 /// The width a browser gives a bare textarea of this size.
 fn intrinsic(size: Size) -> f32 {
-    match size {
-        Size::Xs => 167.0,
-        Size::Sm => 171.0,
-        Size::Base => 199.0,
-        Size::Lg => 207.0,
-    }
+    let (_, pad, _, font) = metrics(size);
+    field_width(font).1 + 2.0 * pad
 }
 
 static GRIP: Icon = Icon::svg(
@@ -56,11 +52,11 @@ pub struct InputArea<'a> {
     invalid: bool,
     disabled: bool,
     ui: Option<&'a Ui>,
-    key: Option<String>,
     wire: Vec<Wire>,
 }
 
 impl<'a> InputArea<'a> {
+    /// A textarea bound to `edit`.
     pub fn new(edit: &'a TextEdit) -> InputArea<'a> {
         InputArea {
             edit,
@@ -75,13 +71,13 @@ impl<'a> InputArea<'a> {
             invalid: false,
             disabled: false,
             ui: None,
-            key: None,
             wire: Vec::new(),
         }
     }
 
     field_setters!();
 
+    /// The text and padding size.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -93,6 +89,7 @@ impl<'a> InputArea<'a> {
         self
     }
 
+    /// The field's width.
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
@@ -104,6 +101,7 @@ impl<'a> InputArea<'a> {
         self
     }
 
+    /// The least number of lines shown while auto-resizing.
     pub fn min_rows(mut self, rows: usize) -> Self {
         self.min_rows = rows.max(1);
         self
@@ -115,22 +113,18 @@ impl<'a> InputArea<'a> {
         self
     }
 
-    /// Remembers the height someone drags the corner to. `key` must be unique in the window.
+    /// Remembers the height someone drags the corner to.
     pub fn ui(mut self, ui: &'a Ui) -> Self {
         self.ui = Some(ui);
         self
     }
 
-    pub fn resize_key(mut self, key: impl Into<String>) -> Self {
-        self.key = Some(key.into());
-        self
-    }
-
+    /// Draws the textarea.
     pub fn build(self, k: &Theme) -> El {
         let (line, px, radius, font) = metrics(self.size);
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
         let ink = if self.disabled { k.text_inactive } else { k.text_default };
-        let key = self.key.unwrap_or_else(|| format!("area-{:x}", self.edit as *const TextEdit as usize));
+        let key = format!("area-{:x}", self.edit as *const TextEdit as usize);
         let resized = self.ui.and_then(|ui| ui.resized(&key)).map(|(_, h)| h);
 
         let field = text_input(self.edit, font)
@@ -145,7 +139,6 @@ impl<'a> InputArea<'a> {
             .w_full()
             .px(px)
             .py(8.0)
-            .offset(0.0, browser_shift(font))
             .selection_color(selection_color(k));
         let field = wired(field, self.wire);
 

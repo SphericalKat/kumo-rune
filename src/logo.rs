@@ -1,7 +1,7 @@
 use rune::{Color as Ink, Cursor, Curve, El, Shadow, Shape, Span, rich, row};
 
 use crate::Theme;
-use crate::base::{EASE, FAST, SHADOW_SM, browser_shift};
+use crate::base::{EASE, FAST, SHADOW_SM};
 use crate::type_::{SM, weight};
 
 const ORANGE: u32 = 0xff5e1f;
@@ -143,11 +143,7 @@ impl PoweredByCloudflare {
             CloudflareLogoColor::White => (Ink::BLACK, Ink::WHITE, Ink::WHITE.alpha(0.2)),
         };
         let style = weight(SM, 500.0);
-        let words = rich("Powered by Cloudflare", vec![Span::new(11, 21).weight(600.0)])
-            .font(style)
-            .color(fg)
-            .nowrap()
-            .offset(0.0, browser_shift(style));
+        let words = rich("Powered by Cloudflare", vec![Span::new(11, 21).weight(600.0)]).font(style).color(fg).nowrap();
         let logo =
             CloudflareLogo::new(16.0 * 49.0 / 22.0).variant(CloudflareLogoVariant::Glyph).color(self.color).build(k);
         let curve = Curve::tween(FAST, EASE);

@@ -1,14 +1,13 @@
 use kumo_rune::{
     Autocomplete, Badge, BadgeVariant, Banner, BannerVariant, Button, ButtonGroup, Checkbox, ClipboardText,
-    CloudflareLogo, Code, Collapsible, Column, Combobox, CommandPalette, DatePicker, DateValue, Dialog, Dropdown,
-    DropdownItem, Flow, Grid, GridVariant, Input, InputArea, InputGroup, Label, LayerCard, LayerDialog, Link,
-    LinkVariant, Loader, Meter, Pagination, Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider,
-    StatusDot, Switch, Table, TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say,
-    surface, type_,
+    CloudflareLogo, Code, Collapsible, Column, Combobox, DatePicker, Dialog, Dropdown, DropdownItem, Flow, Grid,
+    GridVariant, Input, InputArea, Label, LayerCard, LayerDialog, LayerDialogSize, Link, LinkVariant, Loader, Meter,
+    Pagination, Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider, StatusDot, Switch, Table,
+    TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say, surface, type_,
 };
-use rune::{El, TextStyle, col, el, row, text};
+use rune::{El, TextStyle, Tx, col, el, row, text};
 
-use crate::State;
+use crate::{State, pages};
 
 type Cells = Vec<(&'static str, El)>;
 
@@ -43,7 +42,6 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Input",
             col()
-                .w(190.0)
                 .gap(12.0)
                 .child(
                     Input::new(&s.text)
@@ -56,6 +54,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     Input::new(&s.invalid)
                         .label("Invalid text")
                         .invalid(true)
+                        .read_only(true)
                         .on_edit(|s: &mut State| &mut s.invalid)
                         .build(k),
                 ),
@@ -64,7 +63,6 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             "Tag Input",
             TagInput::new("tags", &s.tags, |s: &mut State| &mut s.tags)
                 .placeholder("Add a label")
-                .label("Add tag")
                 .width(280.0)
                 .build(k),
         ),
@@ -88,7 +86,6 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     Input::new(&s.record)
                         .label("Search DNS records")
                         .placeholder("Search...")
-                        .width(190.0)
                         .on_edit(|s: &mut State| &mut s.record),
                 )
                 .button(Button::icon_only(&icons::MAGNIFYING_GLASS, "Search"))
@@ -97,7 +94,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Autocomplete",
-            el().w(298.0).child(
+            el().w_full().child(
                 Autocomplete::new("fruit", "Fruits", &s.autocomplete, |s: &mut State| &mut s.autocomplete)
                     .placeholder("Search fruits…")
                     .options(["Apple", "Banana", "Cherry", "Grape", "Mango", "Orange"])
@@ -106,7 +103,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Combobox",
-            el().w(298.0).child(
+            el().w_full().child(
                 Combobox::new("issue", "Issue", &s.combobox, |s: &mut State| &mut s.combobox)
                     .placeholder("Select an issue...")
                     .option("bug", "bug")
@@ -134,13 +131,18 @@ fn toggles(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     .action(Button::new("Delete").destructive().on_press(|s: &mut State| s.dialog_open = false))
                     .on_close(|s: &mut State| s.dialog_open = false)
                     .ui(&s.ui)
+                    .viewport(s.window.get().0, s.window.get().1)
                     .build(k, layer);
             Button::new("Delete").on_press(|s: &mut State| s.dialog_open = true).build(k)
         }),
         (
             "Tooltip",
             row().gap(8.0).children([
-                Tooltip::new(&s.ui, "tip-add", "Add").build(Button::icon_only(&icons::PLUS, "Add").build(k), k, layer),
+                Tooltip::new(&s.ui, "tip-add", "Add").open(true).build(
+                    Button::icon_only(&icons::PLUS, "Add").build(k),
+                    k,
+                    layer,
+                ),
                 Tooltip::new(&s.ui, "tip-language", "Change language").build(
                     Button::icon_only(&icons::TRANSLATE, "Change language").build(k),
                     k,
@@ -213,6 +215,8 @@ fn surfaces(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                 s.layer_dialog_open,
             )
             .description("Search components and jump to a page.")
+            .size(LayerDialogSize::Sm)
+            .viewport(s.window.get().0, s.window.get().1)
             .on_close(|s: &mut State| s.layer_dialog_open = false)
             .build(k, layer);
             Button::new("Open dialog").on_press(|s: &mut State| s.layer_dialog_open = true).build(k)
@@ -261,27 +265,24 @@ fn navigation(s: &State, k: &'static Theme) -> Cells {
         ),
         ("CloudflareLogo", CloudflareLogo::new(192.0).build(k)),
         ("Toast", Button::new("Give me a toast").on_press(|s: &mut State| s.toast_pending += 1).build(k)),
-        ("Pagination", Pagination::new("pagination", &s.pager, 10, |s: &mut State| &mut s.pager).build(k)),
         (
-            "InputArea",
-            InputArea::new(&s.area)
-                .label("Name")
-                .placeholder("Enter your name")
-                .width(199.0)
-                .on_edit(|s: &mut State| &mut s.area)
-                .build(k),
-        ),
-        (
-            "InputGroup",
-            el().w(288.0).child(
-                InputGroup::new(&s.domain)
-                    .label("Subdomain")
-                    .suffix(".workers.dev")
-                    .end(rune::icon(&icons::CHECK_CIRCLE_DUOTONE, 18.0).color(k.text_success))
-                    .on_edit(|s: &mut State| &mut s.domain)
+            "Pagination",
+            el().w(214.0).child(
+                Pagination::new("pagination", &s.pager, 10, |s: &mut State| &mut s.pager)
+                    .total(100, 10)
+                    .controls()
                     .build(k),
             ),
         ),
+        (
+            "InputArea",
+            InputArea::new(&s.area)
+                .placeholder("Enter your name")
+                .ui(&s.ui)
+                .on_edit(|s: &mut State| &mut s.area)
+                .build(k),
+        ),
+        ("InputGroup", pages::input_group::subdomain(&s.ui, "home-group-loading", &s.domain, |s| &mut s.domain, k)),
         ("Meter", Meter::new("My meter", 0.75).value_text("100 / 5,000").build(k)),
     ]
 }
@@ -290,17 +291,19 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
     vec![
         (
             "Slider",
-            Slider::range("slider", "Range", s.slider.0, s.slider.1)
+            Slider::range("slider", "", s.slider.0, s.slider.1)
+                .get_aria_label(|index| if index == 0 { "Minimum" } else { "Maximum" }.into())
+                .width(192.0)
                 .on_range_change(|s: &mut State, low, high| s.slider = (low, high))
                 .build(k),
         ),
         (
             "DatePicker",
-            col().padding(16.0).fill(k.base).scale(0.85).child(
-                DatePicker::new("date-picker", &s.date, |s: &mut State| &mut s.date)
-                    .today(DateValue::new(2026, 12, 25).unwrap())
-                    .build(k),
-            ),
+            col()
+                .padding(16.0)
+                .fill(k.base)
+                .scale(0.85)
+                .child(DatePicker::new("date-picker", &s.date, |s: &mut State| &mut s.date).today(s.today).build(k)),
         ),
         (
             "Breadcrumbs",
@@ -313,19 +316,17 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             ]),
         ),
         ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k, layer)),
-        ("CommandPalette", {
-            CommandPalette::new("commands", &s.palette, |s: &mut State| &mut s.palette)
-                .group("Commands")
-                .item(Some((&icons::FOLDER).into()), "Create New Project", |s: &mut State| s.palette.close())
-                .item(Some((&icons::GEAR).into()), "Open Settings", |s: &mut State| s.palette.close())
-                .item(Some((&icons::MAGNIFYING_GLASS).into()), "Search Files", |s: &mut State| s.palette.close())
-                .group("Pages")
-                .item(Some((&icons::HOUSE).into()), "Home", |s: &mut State| s.palette.close())
-                .item(Some((&icons::CHART_LINE).into()), "Dashboard", |s: &mut State| s.palette.close())
-                .item(Some((&icons::USERS).into()), "Users", |s: &mut State| s.palette.close())
-                .build(k, layer);
-            Button::new("Open Command Palette").on_press(|s: &mut State| s.palette.open()).build(k)
-        }),
+        (
+            "CommandPalette",
+            pages::command_palette::basic_demo(
+                "commands",
+                &s.palette,
+                |s| &mut s.palette,
+                |s| &mut s.palette.palette,
+                k,
+                layer,
+            ),
+        ),
     ]
 }
 
@@ -343,9 +344,13 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Link",
             col().gap(8.0).children([
-                Link::new("Default link", "#").font(type_::SM).build(k),
-                Link::new("Current color link", "#").font(type_::SM).variant(LinkVariant::Current).build(k),
-                Link::new("Plain link", "#").font(type_::SM).variant(LinkVariant::Plain).build(k),
+                Link::action("Default link", to_top).font(type_::SM).build(k).w_full(),
+                Link::action("Current color link", to_top)
+                    .font(type_::SM)
+                    .variant(LinkVariant::Current)
+                    .build(k)
+                    .w_full(),
+                Link::action("Plain link", to_top).font(type_::SM).variant(LinkVariant::Plain).build(k).w_full(),
             ]),
         ),
         (
@@ -387,6 +392,7 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             Popover::new(&s.ui, "popover", s.popover_open)
                 .title("Popover Title")
                 .description("This is a popover.")
+                .legacy()
                 .on_open_change(|s: &mut State, open| s.popover_open = open)
                 .build(Button::new("Open Popover").build(k), k, layer),
         ),
@@ -400,13 +406,11 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "SensitiveInput",
-            el().w(222.0).child(
-                SensitiveInput::new(&s.ui, "secret", &s.secret, s.revealed)
-                    .label("Secret")
-                    .on_reveal(|s: &mut State, on| s.revealed = on)
-                    .on_edit(|s: &mut State| &mut s.secret)
-                    .build(k),
-            ),
+            SensitiveInput::new(&s.ui, "secret", &s.secret, s.revealed)
+                .read_only(true)
+                .on_reveal(|s: &mut State, on| s.revealed = on)
+                .on_edit(|s: &mut State| &mut s.secret)
+                .build(k),
         ),
     ]
 }
@@ -414,7 +418,8 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
 fn table(k: &'static Theme) -> Cells {
     let worker = |name: &str, dot| {
         let label = if dot == StatusDot::Success { "Active" } else { "Paused" };
-        [Text::new(name).size(Size::Sm).build(k), Badge::dot(label, dot).build(k)]
+        // A browser sets the badge on the baseline of an 18.57 line, which makes the line 20.5 high.
+        [Text::new(name).size(Size::Sm).build(k), col().h(20.5).child(Badge::dot(label, dot).build(k))]
     };
     vec![
         (
@@ -451,3 +456,8 @@ fn table(k: &'static Theme) -> Cells {
 }
 
 fn idle(_: &mut State) {}
+
+/// What a link to `#` does: Kumo's site jumps to the top.
+fn to_top(_: &mut State, tx: &mut Tx) {
+    tx.scroll_to_instant("gallery-scroll-home", 0.0, 0.0);
+}

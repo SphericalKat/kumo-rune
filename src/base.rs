@@ -1,8 +1,14 @@
+use std::cell::{Cell, RefCell};
 use std::f32::consts::PI;
 use std::rc::Rc;
 
-use rune::{Anim, Color, Curve, Easing, El, IconSource, Shadow, TextStyle, Transition, TxHandler, icon, text};
-use std::collections::HashSet;
+use rune::live::{Bound, Property};
+use rune::{
+    Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, Shadow, Spring, TextStyle,
+    Transition, Tx, TxHandler, icon, text,
+};
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use crate::Theme;
 
@@ -50,11 +56,38 @@ pub(crate) const DRAWER: Easing = Easing::cubic(0.32, 0.72, 0.0, 1.0);
 
 /// A CSS `box-shadow: 0 0 0 <width> <color>` ring outside the box, over `shadows`.
 pub(crate) fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El {
-    let mut e = e.shadow_outside().box_shadow(Shadow { spread: width, color, ..Shadow::default() });
-    for shadow in shadows {
-        e = e.box_shadow(*shadow);
+    // Rune paints a later shadow over an earlier one, unlike CSS.
+    let e = shadows.iter().fold(e.shadow_outside(), |e, shadow| e.box_shadow(*shadow));
+    e.box_shadow(Shadow { spread: width, color, ..Shadow::default() })
+}
+
+thread_local! {
+    /// The pixels per point of the screen, as [`crate::Ui::poll`] last saw them.
+    static SCREEN_SCALE: Cell<f32> = const { Cell::new(2.0) };
+}
+
+/// Remembers the screen's scale, and says whether it changed.
+pub(crate) fn set_screen_scale(scale: f32) -> bool {
+    SCREEN_SCALE.replace(scale) != scale
+}
+
+/// This many points, rounded to whole pixels of the screen, but at least one pixel.
+pub(crate) fn whole_pixels(points: f32) -> f32 {
+    let scale = SCREEN_SCALE.get();
+    (points * scale).round().max(1.0) / scale
+}
+
+/// The width a browser gives 20 characters of a field without a width: `(input, textarea)`.
+///
+/// It rounds the average width of a character to the pixels of the screen, so the width depends on the screen.
+pub(crate) fn field_width(style: TextStyle) -> (f32, f32) {
+    let scale = SCREEN_SCALE.get();
+    match style.size > 12.0 {
+        true if scale < 1.5 => (166.0, 175.0),
+        true => (159.0, 168.0),
+        false if scale < 1.25 => (145.0, 155.0),
+        false => (136.0, 146.5),
     }
-    e
 }
 
 /// Kumo states change at once; only the parts that say so animate.
@@ -62,7 +95,7 @@ pub(crate) fn still(e: El) -> El {
     e.instant_changes().hover_motion_within(Anim::INSTANT, Anim::INSTANT)
 }
 
-/// Text placed on the same baseline as a browser.
+/// Text that breaks its lines as a browser does. Rune and a browser on the same screen agree on the baseline.
 pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     say_pretty(words, style, color).wrap_greedy()
 }
@@ -70,22 +103,7 @@ pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
 /// Like [`say`], but a paragraph does not end on one short word. This is `text-wrap: pretty` in CSS.
 pub fn say_pretty(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     let words: String = words.into();
-    text(words).font(style).color(color).offset(0.0, browser_shift(style))
-}
-
-/// How far a browser draws a line of text below where Rune does.
-///
-/// Both round the font's ascent and descent, and round the space above the line down. A browser rounds to whole points,
-/// Rune to the pixels of the screen, so the two agree on a 1x screen and can differ by half a point on a 2x screen.
-pub(crate) fn browser_shift(style: TextStyle) -> f32 {
-    // The ascent and descent of Inter and of Menlo, for a font size of 1.
-    let (up, down) = if style.family == rune::Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
-    let baseline = |scale: f32| {
-        let (up, down) = ((up * style.size * scale).round(), (down * style.size * scale).round());
-        (up + ((style.line_px() * scale - up - down) / 2.0).floor()) / scale
-    };
-    // Rune rounds the shifted baseline again. Three quarters of the way reaches the right pixel on both screens.
-    (baseline(1.0) - baseline(2.0)) * 0.75
+    text(words).font(style).color(color)
 }
 
 pub(crate) fn glyph(i: impl Into<IconSource>, size: f32, color: Color) -> El {
@@ -144,6 +162,81 @@ pub(crate) fn fade(color: Color, amount: f32) -> Color {
 /// Kumo's keyboard focus ring.
 pub(crate) fn focus_ring(e: El, k: &Theme) -> El {
     e.focus_ring(2.0, 0.0, k.brand)
+}
+
+/// 1 from the first key after a press until the next press, else 0.
+///
+/// A browser shows `:focus-visible` on a clicked control as soon as any key goes down. Rune waits for a key that moves
+/// focus, so Space or a letter would leave a clicked control without its ring.
+static KEYED: LazyLock<Live<f32>> = LazyLock::new(|| Live::new(0.0));
+
+thread_local! {
+    /// The control that had the focus at the last key. A click on it keeps its ring.
+    static KEYED_AT: RefCell<Option<String>> = RefCell::default();
+}
+
+/// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
+pub(crate) fn watch_keys(e: El) -> El {
+    e.chain_on_key_preview_handler(KeyHandler::any(|ev: &KeyEvent, tx: &mut Tx| {
+        if tx.focus_visible() {
+            KEYED.set(0.0);
+        } else if !is_chord(ev) {
+            KEYED.set(1.0);
+        }
+        if !is_chord(ev) {
+            KEYED_AT.set(tx.focused_path().map(str::to_owned));
+        }
+        false
+    }))
+}
+
+/// Whether a modifier other than Shift is down. Such a key does not show the focus ring in a browser.
+pub(crate) fn is_chord(ev: &KeyEvent) -> bool {
+    ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo
+}
+
+/// Ends what [`watch_keys`] started, unless the press is on the control that had the ring. Rune has moved the focus
+/// by now, and does not say from where, so a click straight after Tab still ends the ring.
+pub(crate) fn watch_presses(e: El) -> El {
+    e.on_any_press_handler(AnyPressHandler::any(|_, _, tx| {
+        let again = KEYED_AT.with_borrow(|at| at.is_some() && at.as_deref() == tx.focused_path());
+        KEYED.set(if again { 1.0 } else { 0.0 });
+        if !again {
+            KEYED_AT.take();
+        }
+    }))
+}
+
+/// `ring` as CSS `:focus-visible` shows it: after Tab, and after a click followed by any key.
+/// `ring` is an overlay that carries the focus ring and nothing else.
+pub(crate) fn keyboard_rings(ring: El) -> [El; 2] {
+    [ring.clone(), ring.focus_ring_always().live_opacity(&*KEYED)]
+}
+
+/// Lands colours at once in `e` and below, as CSS does without a `transition`. `instant_changes` leaves their spring on.
+///
+/// An element with a motion of its own keeps it, and so does everything inside [`El::animated_changes`].
+pub(crate) fn colors_at_once(mut e: El) -> El {
+    if e.cold.rare_get().is_some_and(|r| r.animated_changes) {
+        return e;
+    }
+    e.children = std::mem::take(&mut e.children).into_iter().map(colors_at_once).collect();
+    if e.cold.rare_get().is_none_or(|r| r.motion.is_none()) { e.motion(Spring::NONE) } else { e }
+}
+
+/// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.
+///
+/// On its own Rune moves a colour by a spring only. A live value takes any curve but holds one colour, so each colour
+/// gets a value of its own, and an element that changes its colour changes the value it follows.
+pub(crate) fn recolor(mut e: El, part: Property, color: Color, motion: Anim) -> El {
+    thread_local!(static COLORS: RefCell<HashMap<[u32; 4], Live<Color>>> = RefCell::default());
+    let bits = [color.r, color.g, color.b, color.a].map(f32::to_bits);
+    let live = COLORS.with_borrow_mut(|c| c.entry(bits).or_insert_with(|| Live::new(color)).clone());
+    let mut bound = Bound::new(live.smooth_with(motion), part);
+    // Without this the element jumps to a value it has not followed before.
+    bound.mark_pending_set();
+    e.bind_live(bound);
+    e
 }
 
 /// A callback that takes one value, with the app's state type erased.

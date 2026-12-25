@@ -4,13 +4,6 @@ use rune::{El, Side, TextEdit, col, el};
 
 use super::Demos;
 
-fn browser_shift(style: rune::TextStyle) -> f32 {
-    let (up, down) = if style.family == rune::Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
-    let (up, down, line) = (up * style.size, down * style.size, style.line_px());
-    let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
-    browser - ((line - up - down) / 2.0 + up)
-}
-
 pub struct State {
     value: TextEdit,
     icons: TextEdit,
@@ -89,12 +82,12 @@ fn field(label: Option<El>, control: El, under: Option<El>) -> El {
 
 fn note(text: &str, k: &Theme) -> El {
     let style = SM.lh(13.0 * 1.375);
-    rune::text(text).font(style).color(k.text_subtle).offset(0.0, browser_shift(style)).wrap()
+    rune::text(text).font(style).color(k.text_subtle).wrap()
 }
 
 fn error(text: &str, k: &Theme) -> El {
     let style = SM.lh(13.0 * 1.375);
-    rune::text(text).font(style).color(k.text_danger).offset(0.0, browser_shift(style)).wrap()
+    rune::text(text).font(style).color(k.text_danger).wrap()
 }
 
 fn kbd(keys: &str, k: &Theme) -> El {
@@ -104,7 +97,7 @@ fn kbd(keys: &str, k: &Theme) -> El {
         .py(2.0)
         .radius(4.0)
         .fill(k.control)
-        .child(rune::text(keys).font(style).color(k.text_subtle).offset(0.0, browser_shift(style)))
+        .child(rune::text(keys).font(style).color(k.text_subtle))
 }
 
 fn icon_button(icon: impl Into<rune::IconSource>, name: &str, k: &Theme) -> Button {
@@ -117,35 +110,39 @@ fn icon_button(icon: impl Into<rune::IconSource>, name: &str, k: &Theme) -> Butt
         .with(|e| e.layer_opacity(1.0))
 }
 
+/// A name that is checked 1.5 seconds after the last change. The home page shows it too.
+pub fn subdomain(
+    ui: &Ui,
+    key: &'static str,
+    edit: &TextEdit,
+    access: impl for<'a> Fn(&'a mut crate::State) -> &'a mut TextEdit + Copy + 'static,
+    k: &'static Theme,
+) -> El {
+    let mut group = InputGroup::new(edit).with(|e| e.max_len(20)).label("Subdomain").suffix(".workers.dev").ui(ui).on_edit(access).on_change(
+        move |s: &mut crate::State, tx| {
+            let empty = access(s).text.is_empty();
+            s.ui.set_flag(key, !empty);
+            if !empty {
+                s.ui.after_flag(key, false, 1.5, tx);
+            }
+        },
+    );
+    if !edit.text.is_empty() {
+        group = if ui.flag(key) {
+            group.end(Loader::new().size_points(18.0).color(k.text_subtle).build(k))
+        } else {
+            group.end_icon(&icons::CHECK_CIRCLE_DUOTONE, k.text_success)
+        };
+    }
+    el().w(288.0).child(group.build(k))
+}
+
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let page = &s.pages.input_group;
     let mut out: Demos = Vec::new();
 
     // 0 InputGroup
-    let loading = s.ui.flag("group-loading");
-    let empty = page.value.text.is_empty();
-    let mut group = InputGroup::new(&page.value)
-        .label("Subdomain")
-        .suffix(".workers.dev")
-        .ui(&s.ui)
-        .on_edit(|s| &mut state(s).value)
-        .on_change(|s: &mut crate::State, tx| {
-            let empty = state(s).value.text.is_empty();
-            if empty {
-                s.ui.set_flag("group-loading", false);
-            } else {
-                s.ui.set_flag("group-loading", true);
-                s.ui.after_flag("group-loading", false, 1.5, tx);
-            }
-        });
-    if !empty {
-        if loading {
-            group = group.end(Loader::new().points(18.0).color(k.text_subtle).build(k));
-        } else {
-            group = group.end_icon(&icons::CHECK_CIRCLE_DUOTONE, k.text_success);
-        }
-    }
-    out.push(("Input Group", el().w(288.0).child(group.build(k))));
+    out.push(("Input Group", subdomain(&s.ui, "group-loading", &page.value, |s| &mut state(s).value, k)));
 
     // 1 Icons
     let group = InputGroup::new(&page.icons)
@@ -247,7 +244,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // 6 Loading
     let group = InputGroup::new(&page.loading)
         .label("kumo")
-        .end(Loader::new().points(18.0).color(k.text_subtle).build(k))
+        .end(Loader::new().size_points(18.0).color(k.text_subtle).build(k))
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).loading)
         .build(k);
@@ -256,7 +253,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // 7 Suffix
     let ok = InputGroup::new(&page.suffix[0])
         .label("Subdomain")
-        .suffix(".workers.dev")
+        .suffix(".workers.dev").with(|e| e.max_len(20))
         .end_icon(&icons::CHECK_CIRCLE_DUOTONE, k.text_success)
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).suffix[0])
@@ -264,7 +261,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let bad = InputGroup::new(&page.suffix[1])
         .label("Subdomain")
         .invalid(true)
-        .suffix(".workers.dev")
+        .suffix(".workers.dev").with(|e| e.max_len(20))
         .end_icon(&icons::X_CIRCLE_DUOTONE, k.text_danger)
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).suffix[1])

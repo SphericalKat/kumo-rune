@@ -1,9 +1,11 @@
+use std::rc::Rc;
+
 use rune::{
     Anim, BoolHandler, Color, Cursor, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion, TextEdit, TxHandler,
     el, row,
 };
 
-use crate::base::{EASE, FAST, On, Size, Wire, glyph, on, ringed, say, wired};
+use crate::base::{EASE, FAST, On, Size, Wire, field_width, glyph, keyboard_rings, on, ringed, say, wired};
 use crate::input::{bare, metrics};
 use crate::type_::XS;
 use crate::{Field, Theme, Ui, icons};
@@ -18,7 +20,6 @@ pub struct SensitiveInput<'a> {
     revealed: bool,
     label: Option<String>,
     size: Size,
-    invalid: bool,
     disabled: bool,
     read_only: bool,
     description: Option<String>,
@@ -38,7 +39,6 @@ impl<'a> SensitiveInput<'a> {
             revealed,
             label: None,
             size: Size::Base,
-            invalid: false,
             disabled: false,
             read_only: false,
             description: None,
@@ -55,61 +55,66 @@ impl<'a> SensitiveInput<'a> {
         self
     }
 
+    /// The control height.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
     }
 
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-
+    /// Stops edits and dims the field.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
+    /// Lets people select and copy the value but not edit it.
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
         self
     }
 
+    /// Helper text below the field.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// A message below the field that also turns its ring red.
     pub fn error(mut self, text: impl Into<String>) -> Self {
         self.error = Some(text.into());
         self
     }
 
+    /// Runs when the field changes between masked and revealed.
     pub fn on_reveal<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.reveal = Some(on(f));
         self
     }
 
+    /// Runs after the copy button copies the value.
     pub fn on_copy<M>(mut self, f: impl IntoPressHandler<M>) -> Self {
         self.on_copy = Some(f.into_tx_handler());
         self
     }
 
+    /// Where the value lives, as in [`crate::Input::on_edit`].
     pub fn on_edit<S: 'static>(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
         self.wire.push(Box::new(move |e| e.on_edit(f)));
         self
     }
 
+    /// Draws the field.
     pub fn build(self, k: &Theme) -> El {
         let (h, pad, _, radius, font) = metrics(self.size);
-        let (pr, icon_size, natural) = match self.size {
-            Size::Xs => (20.0, 12.0, 165.0),
-            Size::Sm => (24.0, 12.0, 169.0),
-            Size::Base => (32.0, 16.0, 198.0),
-            Size::Lg => (40.0, 16.0, 206.0),
+        let (pr, icon_size) = match self.size {
+            Size::Xs => (20.0, 12.0),
+            Size::Sm => (24.0, 12.0),
+            Size::Base => (32.0, 16.0),
+            Size::Lg => (40.0, 16.0),
         };
+        let natural = field_width(font).0 + pr;
         let aria = self.label.clone().unwrap_or_else(|| "Sensitive value".into());
-        let invalid = self.invalid || self.error.is_some();
+        let invalid = self.error.is_some();
         let has_value = !self.edit.text.is_empty();
         let masked = has_value && !self.revealed;
         let toggle = |to: bool| self.reveal.as_ref().map(|f| f(to));
@@ -139,7 +144,7 @@ impl<'a> SensitiveInput<'a> {
         } else if self.disabled {
             container = container.cursor(Cursor::NotAllowed);
         }
-        let (flens, fkey) = (std::rc::Rc::clone(&self.ui.lens), self.key.clone());
+        let (flens, fkey) = (Rc::clone(&self.ui.lens), self.key.clone());
         let hide_on_leave = if self.revealed && has_value { hide.clone() } else { None };
         container = container.on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
             let was = flens(s.reborrow()).is_sensitive_focus(&fkey);
@@ -158,13 +163,15 @@ impl<'a> SensitiveInput<'a> {
             container = container.on_focus_lost_handler(away);
         }
         let focused = self.ui.is_sensitive_focus(&self.key);
+        let ring = |corners| {
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring(2.0, 0.0, k.brand).inert()
+        };
 
         if masked {
-            let mut mask = row()
+            // The whole field reveals the value. Only the part before the eye changes its words under the pointer.
+            let mut mask = el()
                 .key("mask")
-                .pin(Some(0.0), Some(0.0), Some(pr), Some(0.0))
-                .items_center()
-                .px(pad)
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .unselectable()
                 .focus_ring(0.0, 0.0, Color::TRANSPARENT)
                 .role("button")
@@ -173,23 +180,18 @@ impl<'a> SensitiveInput<'a> {
                 .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer });
             if !self.disabled {
                 let show = toggle(true);
-                let (key, read_only, lens) = (self.key.clone(), self.read_only, std::rc::Rc::clone(&self.ui.lens));
-                mask = mask
-                    .focusable(true)
-                    .press_on_return()
-                    .hover_group()
-                    .hover_motion(Anim::INSTANT, Anim::INSTANT)
-                    .on_press(TxHandler::from_erased(move |mut s, tx| {
-                        if let Some(show) = &show {
-                            show.call(s.reborrow(), tx);
-                        }
-                        if !read_only {
-                            tx.focus_in(key.clone(), "value", false);
-                        } else {
-                            lens(s.reborrow()).set_sensitive_focus(&key, false);
-                            tx.blur();
-                        }
-                    }));
+                let (key, read_only, lens) = (self.key.clone(), self.read_only, Rc::clone(&self.ui.lens));
+                mask = mask.focusable(true).press_on_return().on_press(TxHandler::from_erased(move |mut s, tx| {
+                    if let Some(show) = &show {
+                        show.call(s.reborrow(), tx);
+                    }
+                    if !read_only {
+                        tx.focus_in(key.clone(), "value", false);
+                    } else {
+                        lens(s.reborrow()).set_sensitive_focus(&key, false);
+                        tx.blur();
+                    }
+                }));
             } else {
                 mask = mask.focusable(true).tab_index(-1);
             }
@@ -207,7 +209,15 @@ impl<'a> SensitiveInput<'a> {
                         .group_motion(Anim::INSTANT, Anim::INSTANT),
                 );
             }
-            mask = mask.child(el().child(bullet).children(reveal_word));
+            let mut words = row()
+                .pin(Some(0.0), Some(0.0), Some(pr), Some(0.0))
+                .items_center()
+                .px(pad)
+                .child(el().child(bullet).children(reveal_word));
+            if !self.disabled {
+                words = words.hover_group().hover_motion(Anim::INSTANT, Anim::INSTANT);
+            }
+            mask = mask.child(words);
             let mut spacer = row().w(natural).grow(1.0).shrink();
             if self.disabled {
                 let dots = "•".repeat(self.edit.text.chars().count());
@@ -251,7 +261,8 @@ impl<'a> SensitiveInput<'a> {
                 .focusable(true)
                 .tab_index(if shown { 0 } else { -1 })
                 .radius(4.0)
-                .focus_ring(2.0, 0.0, k.brand)
+                .no_focus_ring()
+                .children(keyboard_rings(ring([4.0; 4])))
                 .hover_group()
                 .hover_motion(Anim::INSTANT, Anim::INSTANT)
                 .cursor(Cursor::Pointer)
@@ -259,12 +270,13 @@ impl<'a> SensitiveInput<'a> {
                 .size(icon_size, icon_size)
                 .child(
                     glyph(if shown { &icons::EYE_SLASH } else { &icons::EYE }, icon_size, k.text_subtle)
-                        .group_color(k.text_default),
+                        .group_color(k.text_default)
+                        .group_focus_within("toggle"),
                 );
             if shown {
                 eye = eye.press_on_return();
                 if let Some(hide) = hide.clone() {
-                    let (lens, key) = (std::rc::Rc::clone(&self.ui.lens), self.key.clone());
+                    let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
                     eye = eye.on_press(TxHandler::from_erased(move |mut s, tx| {
                         lens(s.reborrow()).set_sensitive_focus(&key, true);
                         hide.call(s.reborrow(), tx);
@@ -274,17 +286,17 @@ impl<'a> SensitiveInput<'a> {
                     }));
                 }
             } else {
-                eye = eye.opacity(0.0);
+                eye = eye.opacity(0.0).inert();
             }
             container = container.child(eye);
         }
 
         if has_value && !self.disabled {
             let done = self.ui.is_copied(&self.key);
-            let (lens, id, value) = (std::rc::Rc::clone(&self.ui.lens), self.key.clone(), self.edit.text.clone());
+            let (lens, id, value) = (Rc::clone(&self.ui.lens), self.key.clone(), self.edit.text.clone());
             let then = self.on_copy;
             let rest = if self.edit.focused || focused { 1.0 } else { 0.0015 };
-            let motion = rune::Curve::tween(FAST, EASE);
+            let motion = rune::Curve::tween_proportional(FAST, EASE);
             let copy = row()
                 .key("copy")
                 .role("button")
@@ -301,7 +313,8 @@ impl<'a> SensitiveInput<'a> {
                 .corners([6.0, 6.0, 0.0, 0.0])
                 .fill(k.brand)
                 .hover_brightness(1.2)
-                .focus_ring(2.0, 0.0, k.brand)
+                .no_focus_ring()
+                .children(keyboard_rings(ring([6.0, 6.0, 0.0, 0.0])))
                 .cursor(Cursor::Pointer)
                 .on_press(TxHandler::from_erased(move |mut s, tx| {
                     lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);

@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use rune::{ClipboardContent, El, Key, KeyEvent, TextEdit, col, row};
 
-use crate::base::{Access, Size, fade, ringed, say};
+use crate::base::{Access, Size, fade, field_width, ringed, say};
 use crate::input::bare;
 use crate::type_::{BASE, SM};
 use crate::{Button, Field, Theme, icons};
@@ -21,6 +21,7 @@ pub struct TagInputState {
 }
 
 impl TagInputState {
+    /// A state with these starting tags.
     pub fn new<T: Into<String>>(tags: impl IntoIterator<Item = T>) -> TagInputState {
         TagInputState { tags: tags.into_iter().map(Into::into).collect(), edit: TextEdit::default(), message: None }
     }
@@ -79,7 +80,6 @@ pub struct TagInput<'a, S> {
     label: Option<String>,
     description: Option<String>,
     error: Option<String>,
-    invalid: bool,
     width: Option<f32>,
     max_values: Option<usize>,
     validate: Option<Validate>,
@@ -92,6 +92,7 @@ pub struct TagInput<'a, S> {
 }
 
 impl<'a, S: 'static> TagInput<'a, S> {
+    /// A field bound to `state`, which `access` reaches in your app state.
     pub fn new(
         key: impl Into<String>,
         state: &'a TagInputState,
@@ -105,7 +106,6 @@ impl<'a, S: 'static> TagInput<'a, S> {
             label: None,
             description: None,
             error: None,
-            invalid: false,
             width: None,
             max_values: None,
             validate: None,
@@ -118,6 +118,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
         }
     }
 
+    /// Text shown while the field is empty.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.placeholder = text.into();
         self
@@ -129,18 +130,15 @@ impl<'a, S: 'static> TagInput<'a, S> {
         self
     }
 
+    /// Helper text below the field.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// A message below the field that also turns its ring red.
     pub fn error(mut self, text: impl Into<String>) -> Self {
         self.error = Some(text.into());
-        self
-    }
-
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
         self
     }
 
@@ -156,11 +154,13 @@ impl<'a, S: 'static> TagInput<'a, S> {
         self
     }
 
+    /// Stops edits and tag removal.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
+    /// Shows the tags without letting anyone change them.
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
         self
@@ -190,11 +190,13 @@ impl<'a, S: 'static> TagInput<'a, S> {
         self
     }
 
+    /// The field's width.
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
     }
 
+    /// Draws the field and its tags.
     pub fn build(self, k: &Theme) -> El {
         let field_key = format!("{}-field", self.key);
         let rules = Rules {
@@ -205,7 +207,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
         };
         let remove_label = self.remove_label.unwrap_or_else(|| Rc::new(|v| format!("Remove {v}")));
         let field_error = self.error.clone().or_else(|| self.state.message.clone());
-        let invalid = self.invalid || field_error.is_some();
+        let invalid = field_error.is_some();
         let focus = if invalid { k.danger } else { k.focus_soft() };
         let mut e = ringed(
             row()
@@ -272,7 +274,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
             .invalid(field_error.is_some())
             .disabled(disabled)
             .read_only(read_only)
-            .w(174.0)
+            .w(field_width(BASE).0 + 8.0)
             .min_w(128.0)
             .grow(1.0)
             .shrink()

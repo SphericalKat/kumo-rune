@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, GridTrack, StateAccess, TextStyle, Tx, col, el, ro
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{On, SHADOW_XS, on, ringed, say, say_pretty, still};
+use crate::base::{On, SHADOW_XS, keyboard_rings, on, ringed, say, say_pretty, still};
 use crate::choice::{Focus, Hover, control_box};
 use crate::type_::{BASE, SM, weight};
 
@@ -261,13 +261,11 @@ impl RadioGroup {
             let (style, color) = self.legend_style.unwrap_or((weight(BASE, 500.0), k.text_default));
             say(self.label.clone(), style, color)
         });
-        let error = self.error.map(|e| say(e, SM, k.text_danger));
+        let error = self.error.map(|e| say(e, SM, k.text_danger).wrap());
         let description = self.description.map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap());
-        let mut root = col().gap(if matches!(self.appearance, RadioAppearance::Card | RadioAppearance::Segmented) {
-            8.0
-        } else {
-            16.0
-        });
+        let mut root = col().max_w_frac(1.0).gap(
+            if matches!(self.appearance, RadioAppearance::Card | RadioAppearance::Segmented) { 8.0 } else { 16.0 },
+        );
         if self.appearance == RadioAppearance::Card && self.horizontal {
             root = root.w_full();
         }
@@ -390,11 +388,14 @@ fn segment(option: &RadioOption, checked: bool, index: usize, count: usize, grou
         .corners(corners)
         .pl(if first { 11.0 } else { 12.0 })
         .pr(if last { 11.0 } else { 12.0 })
-        .focus_ring(2.0, 2.0, k.brand)
+        .no_focus_ring()
         .unselectable()
         .cursor(if blocked { Cursor::NotAllowed } else { Cursor::Pointer })
         .child(back)
-        .child(say(option.label.clone(), weight(SM, 500.0), ink).a11y_hidden());
+        .child(say(option.label.clone(), weight(SM, 500.0), ink).a11y_hidden())
+        .children(keyboard_rings(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring(2.0, 2.0, k.brand).inert(),
+        ));
     if option.invalid {
         e = ringed(e, 1.0, k.danger, &[]);
     }

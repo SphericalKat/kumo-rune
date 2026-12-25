@@ -1,8 +1,9 @@
+use rune::live::Property;
 use rune::{Color, Cursor, Curve, El, Shadow, Spring, TextStyle, col, el, row, row_reverse};
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{EASE_OUT, On, POPUP, Size, on, say, say_pretty, still};
+use crate::base::{EASE_OUT, On, POPUP, Size, keyboard_rings, on, recolor, say, say_pretty, still};
 use crate::field::Label;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
@@ -283,9 +284,10 @@ impl SwitchGroup {
             let (style, color) = self.legend_style.unwrap_or((weight(BASE, 500.0), k.text_default));
             say(self.legend.clone(), style, color)
         });
-        let error = self.error.map(|e| say(e, SM, k.text_danger));
+        let error = self.error.map(|e| say(e, SM, k.text_danger).wrap());
         let description = self.description.map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap());
         col()
+            .max_w_frac(1.0)
             .role("group")
             .label(self.legend)
             .gap(16.0)
@@ -310,25 +312,31 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
         Size::Base => 18.0,
         Size::Lg => 20.0,
     };
-    let (track, ring, thumb) = match (neutral, on) {
-        (false, true) => (k.switch_on, k.switch_on_ring, k.switch_on_thumb),
-        (false, false) => (k.switch_off, k.switch_off_ring, k.base),
-        (true, true) => (k.switch_neutral_on, k.switch_neutral_on_ring, k.switch_neutral_on_thumb),
-        (true, false) => (k.switch_neutral_off, k.hairline, k.base),
+    let (track_off, track_on, thumb_on) = if neutral {
+        (k.switch_neutral_off, k.switch_neutral_on, k.switch_neutral_on_thumb)
+    } else {
+        (k.switch_off, k.switch_on, k.switch_on_thumb)
     };
-    let slide = Curve::tween(POPUP, EASE_OUT);
-    let tone = Spring::new(POPUP, 0.0);
-    let knob = el()
-        .key("thumb")
-        .size(h, h)
-        .absolute(if on { h } else { 0.0 }, 0.0)
-        .radius(5.0)
-        .continuous_corners()
-        .fill(thumb)
-        .frame_motion(slide)
-        .motion(tone)
-        .box_shadow(Shadow { blur: 1.0, spread: 0.5, color: k.shadow_edge, ..Shadow::default() })
-        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: k.shadow_drop, ..Shadow::default() });
+    let thumb_off = k.base;
+    let ring = match (neutral, on) {
+        (false, true) => k.switch_on_ring,
+        (false, false) => k.switch_off_ring,
+        (true, true) => k.switch_neutral_on_ring,
+        (true, false) => k.hairline,
+    };
+    let slide = Curve::tween_proportional(POPUP, EASE_OUT);
+    let edge = Shadow { blur: 1.0, spread: 0.5, color: k.shadow_edge, ..Shadow::default() };
+    let drop = Shadow { y: 1.0, blur: 2.0, color: k.shadow_drop, ..Shadow::default() };
+    let round = |e: El, shadow: Shadow| {
+        let e = e.radius(5.0).continuous_corners().animated_changes().box_shadow(shadow);
+        recolor(e, Property::Shadow, shadow.color, slide)
+    };
+    // Rune moves the colour of an element's first shadow only, so each shadow has its own element.
+    let face = round(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert(), edge);
+    let face_color = if on { thumb_on } else { thumb_off };
+    let face = recolor(face.fill(face_color), Property::Fill, face_color, slide);
+    let knob = round(el().key("thumb").size(h, h).absolute(if on { h } else { 0.0 }, 0.0).frame_motion(slide), drop)
+        .child(face);
     let ring_el = el()
         .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
         .radius(6.0)
@@ -336,26 +344,24 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
         .border(1.0, ring)
         .motion(Spring::NONE)
         .inert();
-    let mut track_el = el()
-        .key("track")
-        .size(h * 2.0, h)
-        .radius(5.0)
-        .continuous_corners()
-        .fill(track)
-        .animated_changes()
-        .motion(tone)
-        .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer })
-        .child(ring_el)
-        .child(knob);
+    let mut track_el =
+        el().key("track").size(h * 2.0, h).radius(5.0).continuous_corners().animated_changes().cursor(if disabled {
+            Cursor::NotAllowed
+        } else {
+            Cursor::Pointer
+        });
+    let track = if on { track_on } else { track_off };
+    track_el = recolor(track_el.fill(track), Property::Fill, track, slide).child(ring_el).child(knob);
     if in_group {
         track_el = track_el.child(focus_ring(1.0, k.focus_soft()).focus_ring_always());
     }
-    track_el.child(focus_ring(2.0, k.brand))
+    track_el.children(keyboard_rings(focus_ring(2.0, k.brand)))
 }
 
 fn focus_ring(width: f32, color: Color) -> El {
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(5.0)
+        // Rune rounds the outer edge of a ring on these corners more than Chrome does.
+        .radius(5.0 - 0.3 * width)
         .continuous_corners()
         .focus_ring(width, 0.0, color)
         .motion(Spring::NONE)

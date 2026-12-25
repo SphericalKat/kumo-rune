@@ -316,8 +316,7 @@ impl<'a> DeleteResource<'a> {
             format!("{before}{} {}.", self.name, self.kind.to_lowercase()),
             vec![rune::Span::new(name.start, name.end).weight(500.0).color(k.text_default)],
         );
-        let warning =
-            warning.font(BASE).color(k.text_subtle).max_w(PROSE).offset(0.0, crate::base::browser_shift(BASE));
+        let warning = warning.font(BASE).color(k.text_subtle).max_w(PROSE);
         let matches = if self.any_case {
             self.state.typed.text.to_lowercase() == self.name.to_lowercase()
         } else {
@@ -390,7 +389,7 @@ fn name_button(ui: &Ui, key: String, name: &str, k: &Theme) -> El {
         .hover_fill(k.fill)
         .hover_group()
         .cursor(Cursor::Pointer)
-        .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy(&id, &text, tx)))
+        .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy_for(&id, &text, 1.5, tx)))
         .child(say(name, weight(MONO, 600.0), k.text_default).a11y_hidden())
         .child(icon)
 }

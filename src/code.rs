@@ -146,7 +146,7 @@ impl<'a> Code<'a> {
         let done = self.ui.is_some_and(|ui| ui.is_copied(&self.key));
         let style = MONO.lh(21.125);
         let mut spans: Vec<Span> = if let Some(lang) = self.lang {
-            highlight(&self.code, lang, k)
+            highlight(&self.code, lang)
                 .into_iter()
                 .map(|(range, kind)| Span::new(range.start, range.end).color(kind.color(k)))
                 .collect()
@@ -290,7 +290,7 @@ impl Kind {
     }
 }
 
-fn highlight(src: &str, lang: CodeLang, _k: &Theme) -> Vec<(std::ops::Range<usize>, Kind)> {
+fn highlight(src: &str, lang: CodeLang) -> Vec<(std::ops::Range<usize>, Kind)> {
     let mut out = Vec::new();
     match lang {
         CodeLang::TypeScript | CodeLang::Tsx | CodeLang::JavaScript | CodeLang::Jsx => {

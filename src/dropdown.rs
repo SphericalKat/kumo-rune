@@ -140,11 +140,6 @@ impl DropdownItem {
         self
     }
 
-    /// Shows a tick after the label.
-    pub fn checked(self, checked: bool) -> Self {
-        self.selected(checked)
-    }
-
     /// Makes the item a checkbox that shows its tick on the left.
     pub fn checkbox(mut self, checked: bool) -> Self {
         self.check = Some(checked);
@@ -277,11 +272,6 @@ impl<'a> Dropdown<'a> {
     pub fn inset_label(mut self, text: impl Into<String>) -> Self {
         self.entries.push(Entry::Label { text: text.into(), inset: true });
         self
-    }
-
-    /// A group label.
-    pub fn heading(self, text: impl Into<String>) -> Self {
-        self.label(text)
     }
 
     pub fn separator(mut self) -> Self {
