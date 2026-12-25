@@ -45,6 +45,8 @@ pub(crate) fn landed(e: El) -> El {
     e.instant_changes().frame_motion(Anim::INSTANT)
 }
 
+/// Chrome's smooth scroll. It lasts `sqrt(distance in device pixels) / 60` seconds.
+const SCROLL: Easing = Easing::cubic(0.4, 0.0, 0.0, 1.0);
 pub(crate) const FAST: f32 = 0.1;
 pub(crate) const POPUP: f32 = 0.15;
 
@@ -286,7 +288,7 @@ impl Glide {
             return self.target;
         }
         let part = ((now - self.start) as f32 / self.seconds).clamp(0.0, 1.0);
-        self.initial + (self.target - self.initial) * scroll_ease(part)
+        self.initial + (self.target - self.initial) * SCROLL.eval(part)
     }
 }
 
@@ -300,46 +302,6 @@ thread_local! {
 fn scroll_duration(delta: f32, scale: f32) -> f32 {
     let device_pixels = (delta.abs() * scale).sqrt();
     device_pixels.min(90.0) / 60.0
-}
-
-/// The `cubic-bezier(0.4, 0, 0, 1)` timing function at `x`, as Chromium evaluates it.
-fn scroll_ease(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0) as f64;
-    if x <= 0.0 || x >= 1.0 {
-        return x as f32;
-    }
-    let (x1, y1, x2, y2) = (0.4_f64, 0.0_f64, 0.0_f64, 1.0_f64);
-    let cx = 3.0 * x1;
-    let bx = 3.0 * (x2 - x1) - cx;
-    let ax = 1.0 - cx - bx;
-    let cy = 3.0 * y1;
-    let by = 3.0 * (y2 - y1) - cy;
-    let ay = 1.0 - cy - by;
-    let sample_x = |t: f64| ((ax * t + bx) * t + cx) * t;
-    let sample_y = |t: f64| ((ay * t + by) * t + cy) * t;
-    let derivative_x = |t: f64| (3.0 * ax * t + 2.0 * bx) * t + cx;
-    let mut t = x;
-    for _ in 0..8 {
-        let error = sample_x(t) - x;
-        if error.abs() < 1e-7 {
-            return sample_y(t) as f32;
-        }
-        let slope = derivative_x(t);
-        if slope.abs() < 1e-7 {
-            break;
-        }
-        t = (t - error / slope).clamp(0.0, 1.0);
-    }
-    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
-    for _ in 0..60 {
-        t = (lo + hi) * 0.5;
-        if sample_x(t) < x {
-            lo = t;
-        } else {
-            hi = t;
-        }
-    }
-    sample_y(t) as f32
 }
 
 /// Scrolls the view keyed `key` vertically to `to`, as Chrome's `scrollTo({ top: to, behavior: "smooth" })` does.
