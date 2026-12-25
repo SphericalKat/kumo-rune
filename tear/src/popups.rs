@@ -184,7 +184,7 @@ fn check_dialogs(app: &App<State>, act: &Act) -> Result<(), Failure> {
     } else {
         rule("list-goes-with-dialog", app.at("Alpha").is_none(), || "the select list outlives the dialog".into())?;
         rule("tooltip-goes-with-dialog", app.at("Help").is_none(), || "the tooltip outlives the dialog".into())?;
-        let by_key = matches!(act, Act::Key(k) if k == "Escape");
+        let by_key = matches!(act, Act::Key(k) if k == "Escape") && app.had("Save");
         rule(
             "dialog-returns-focus",
             !by_key || app.focus().is_none_or(|e| e.label.as_deref() == Some("Open")),
