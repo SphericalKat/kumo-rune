@@ -230,6 +230,7 @@ impl<'a> Dialog<'a> {
             Transition::scale(0.9),
             curve,
             curve,
+            curve,
             place,
             on_close,
             self.key.clone(),
@@ -719,12 +720,15 @@ impl<'a> LayerDialog<'a> {
         let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
             lens(s.reborrow()).set_panel_rect(&key, rect);
         }));
+        // The sheet only slides; its opacity lane lands at once on entry, so a close in the middle of the entry fades nothing.
+        let fade_in = if desktop { enter } else { Anim::INSTANT };
         mount_with(
             dialog,
             card,
             from,
             enter,
             exit,
+            fade_in,
             place,
             close.filter(|_| !self.dismiss_disabled),
             self.key.clone(),
@@ -821,8 +825,8 @@ fn closed(place: El, id: String, owner: Option<String>) -> El {
 }
 
 /// Lets a panel enter and leave on its own, though [`crate::root`] tells the layers to change at once.
-fn moving(panel: El, from: Transition, enter: Anim, exit: Anim) -> El {
-    panel.animated_changes().transition(from).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
+fn moving(panel: El, from: Transition, enter: Anim, exit: Anim, fade_in: Anim) -> El {
+    panel.animated_changes().transition(from).transition_motion(enter, exit).transition_opacity_motion(fade_in, exit)
 }
 
 /// Puts a panel over the window.
@@ -833,6 +837,7 @@ fn mount_with(
     from: Transition,
     enter: Anim,
     exit: Anim,
+    fade_in: Anim,
     place: El,
     close: Option<TxHandler>,
     id: String,
@@ -845,7 +850,7 @@ fn mount_with(
         .transition(Transition::opacity())
         .transition_motion(enter, exit)
         .transition_opacity_motion(enter, exit);
-    let panel = watch_keys(moving(panel, from, enter, exit));
+    let panel = watch_keys(moving(panel, from, enter, exit, fade_in));
     if let Some(close) = close {
         dialog = dialog.on_close_handler(close);
     }
