@@ -9,7 +9,7 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{EASE, FAST, On, fade, glyph, on, popup_motion, recolor, row_fill, say, watch_window};
-use crate::popup::{BRIDGE_WAIT, Bridge, Step, inside, menu_surface, pass_focus_on};
+use crate::popup::{inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
 
 const ITEM: TextStyle = BASE;
@@ -18,7 +18,10 @@ const SUBMENU_DELAY: f64 = 0.1;
 /// How long after a press opened the menu its release over an item chooses that item.
 const DRAG_PATIENCE: f64 = 0.2;
 
-use crate::ui::{MenuMemory, Ui};
+use crate::ui::{
+    MenuMemory, Sub, Ui, close_root, default_sub_id, hover_mounts, perform_leave, pointer_watcher, report_sub,
+    sub_sync_el,
+};
 use crate::{Button, Theme, icons};
 
 /// A trigger for a [`Dropdown`]: a built button, or any element.
@@ -39,35 +42,18 @@ impl IntoTrigger for Button {
 }
 
 /// The items of a submenu.
+#[derive(Default)]
 pub struct Submenu {
     entries: Vec<Entry>,
-    open: Option<bool>,
-    default_open: bool,
-    toggle: Option<On<bool>>,
-    disabled: bool,
-    close_parent_on_esc: bool,
-    open_on_hover: bool,
-    delay: f64,
-    close_delay: f64,
-}
-
-impl Default for Submenu {
-    fn default() -> Submenu {
-        Submenu {
-            entries: Vec::new(),
-            open: None,
-            default_open: false,
-            toggle: None,
-            disabled: false,
-            close_parent_on_esc: false,
-            open_on_hover: true,
-            delay: SUBMENU_DELAY,
-            close_delay: 0.0,
-        }
-    }
+    ctl: SubCtl,
 }
 
 impl Submenu {
+    /// Whether the menu should open this submenu at once when it opens.
+    pub(crate) fn seeded(&self) -> bool {
+        self.ctl.default_open && self.ctl.open != Some(false)
+    }
+
     /// An empty submenu. Hover opens it after 0.1 seconds and its items stay closed until chosen.
     pub fn new() -> Submenu {
         Submenu::default()
@@ -75,50 +61,49 @@ impl Submenu {
 
     /// Opens or closes the submenu from your state. Without it, the submenu keeps its own open state.
     pub fn open(mut self, open: bool) -> Self {
-        self.open = Some(open);
+        self.ctl.open = Some(open);
         self
     }
 
     /// Starts with the submenu open.
     pub fn default_open(mut self) -> Self {
-        self.default_open = true;
+        self.ctl.default_open = true;
         self
     }
 
     /// Runs when the submenu opens or closes: `.on_open_change(|s: &mut App, open| s.sub = open)`.
     pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.toggle = Some(on(f));
+        self.ctl.toggle = Some(on(f));
         self
     }
 
-    /// Stops opening the submenu and choosing its items.
-    /// Stops choosing the row. Off by default.
+    /// Stops opening the submenu and choosing its items. Off by default.
     pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
+        self.ctl.disabled = disabled;
         self
     }
 
     /// Closes the whole menu, not only the submenu, when Escape is pressed inside it.
     pub fn close_parent_on_esc(mut self, close: bool) -> Self {
-        self.close_parent_on_esc = close;
+        self.ctl.close_parent_on_esc = close;
         self
     }
 
     /// Opens the submenu when the pointer rests on its trigger. On by default.
     pub fn open_on_hover(mut self, on: bool) -> Self {
-        self.open_on_hover = on;
+        self.ctl.hover_off = !on;
         self
     }
 
     /// Seconds the pointer rests on the trigger before the submenu opens. Defaults to 0.1.
     pub fn delay(mut self, seconds: f64) -> Self {
-        self.delay = seconds.max(0.0);
+        self.ctl.delay = Some(seconds.max(0.0));
         self
     }
 
     /// Seconds the submenu stays open after the pointer leaves it. Defaults to 0.
     pub fn close_delay(mut self, seconds: f64) -> Self {
-        self.close_delay = seconds.max(0.0);
+        self.ctl.close_delay = seconds.max(0.0);
         self
     }
 
@@ -147,7 +132,7 @@ impl Submenu {
     }
 }
 
-enum Entry {
+pub(crate) enum Entry {
     Item(DropdownItem),
     Label { text: String, inset: bool },
     Separator,
@@ -156,14 +141,26 @@ enum Entry {
 }
 
 /// Settings of one submenu shared by its trigger, rows and keyboard.
-#[derive(Clone)]
-struct SubCtl {
-    open: Option<bool>,
+#[derive(Clone, Default)]
+pub(crate) struct SubCtl {
+    pub open: Option<bool>,
     toggle: Option<On<bool>>,
     close_parent_on_esc: bool,
-    open_on_hover: bool,
-    delay: f64,
+    disabled: bool,
+    default_open: bool,
+    hover_off: bool,
+    delay: Option<f64>,
     close_delay: f64,
+}
+
+impl SubCtl {
+    fn hover_on(&self) -> bool {
+        !self.hover_off
+    }
+
+    fn open_delay(&self) -> f64 {
+        self.delay.unwrap_or(SUBMENU_DELAY)
+    }
 }
 
 /// One command of a [`Dropdown`].
@@ -289,7 +286,7 @@ impl DropdownItem {
     }
 }
 
-type Close = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
+pub(crate) type Close = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
 type Highlight = Rc<dyn Fn(StateAccess<'_>, Option<&str>)>;
 
 /// A menu of commands under a trigger.
@@ -467,11 +464,26 @@ impl<'a> Dropdown<'a> {
         let memory = self.ui.menus.get(&key).cloned().unwrap_or_default();
         let visible = self.ui.is_visible(&key);
         let highlight = self.highlight.clone();
-        let highlight_on_hover = self.highlight_on_hover;
-        let open_on_hover = self.open_on_hover;
-        let hover_delay = self.delay;
-        let close_delay = self.close_delay;
-        let subs = Rc::new(sub_controls(&self.entries));
+        let app_open = self.open && visible;
+        let open = (self.open || memory.hover.opened) && visible;
+        let first_id = first_id(&self.entries);
+        let last_id = interactive_count(&self.entries).checked_sub(1).map(|at| at.to_string());
+        let default_sub = default_sub_id(&self.entries);
+        let height_est = estimate_height(&self.entries);
+        let room = memory
+            .trigger_rect
+            .zip(memory.window)
+            .map(|([_, y, _, h], (_, wh))| (y - self.side_offset - 5.0).max(wh - y - h - self.side_offset - 5.0));
+        let margin = if room.is_some_and(|room| height_est > room) { 4.5 } else { 5.0 };
+        let w_est = memory.popup_rect.map(|r| r[2]).unwrap_or(144.0);
+        let h_est = memory.popup_rect.map(|r| r[3]).unwrap_or(height_est);
+        let placement = Placement::from_parts(self.side, self.align);
+        let fp = FloatingPlacement::new(placement).gap(self.side_offset).margin(margin);
+        let resolved = memory.trigger_rect.zip(memory.window).map(|(a, win)| fp.compute(edges(a), (w_est, h_est), win));
+        let (side, align) = resolved.map_or((self.side, self.align), |r| (r.side, r.align));
+        let toggle = self.toggle.clone();
+        let close = closer(toggle.as_ref(), &lens, &key, &anchor_key, false, highlight.clone());
+        let escape_close = closer(toggle.as_ref(), &lens, &key, &anchor_key, true, highlight.clone());
 
         // Measures the window so the popup's landing point and origin are known before it opens.
         let bounds_key = format!("{key}-bounds");
@@ -507,253 +519,24 @@ impl<'a> Dropdown<'a> {
             });
         });
 
-        let first_id = first_id(&self.entries);
-        let last_id = interactive_count(&self.entries).checked_sub(1).map(|at| at.to_string());
-        let default_sub = default_sub_id(&self.entries);
-        let all_subs = sub_ids(&self.entries);
-        let hover_open = self.ui.popups.pop_hover_open(&key);
-        let app_open = self.open && visible;
-        let open = (self.open || hover_open) && visible;
-        let height_est = estimate_height(&self.entries);
-        let room = memory
-            .trigger_rect
-            .zip(memory.window)
-            .map(|([_, y, _, h], (_, wh))| (y - self.side_offset - 5.0).max(wh - y - h - self.side_offset - 5.0));
-        let margin = if room.is_some_and(|room| height_est > room) { 4.5 } else { 5.0 };
-        let w_est = memory.popup_rect.map(|r| r[2]).unwrap_or(144.0);
-        let h_est = memory.popup_rect.map(|r| r[3]).unwrap_or(height_est);
-        let placement = Placement::from_parts(self.side, self.align);
-        let resolved = memory.trigger_rect.zip(memory.window).map(|(a, win)| {
-            FloatingPlacement::new(placement).gap(self.side_offset).margin(margin).compute(
-                edges(a),
-                (w_est, h_est),
-                win,
-            )
-        });
-        let side = resolved.map_or(self.side, |r| r.side);
-        let align = resolved.map_or(self.align, |r| r.align);
-        let toggle = self.toggle.clone();
-        let close = closer(toggle.as_ref(), &lens, &key, &anchor_key, false, highlight.clone());
-        let escape_close = closer(toggle.as_ref(), &lens, &key, &anchor_key, true, highlight.clone());
-        if let Some(toggle) = toggle.clone() {
-            let (lens_p, key_p, toggle_p) = (Rc::clone(&lens), key.clone(), toggle.clone());
-            let content = content_key.clone();
-            let first = first_id.as_ref().map(|id| format!("{content_key}-item-{id}"));
-            let (default_p, subs_p) = (default_sub.clone(), all_subs.clone());
-            let pressed_open = app_open;
-            trig = trig.on_press(TxHandler::from_erased(move |mut s, tx| {
-                let by_keys = tx.by_keys() || tx.focus_visible();
-                let (hovered, stick) = {
-                    let ui = (lens_p)(s.reborrow());
-                    let h = ui.popups.pop_hover_open(&key_p);
-                    let mode = ui.flag(&hover_mode_flag(&key_p));
-                    let opened = ui.menus.get(&key_p).map_or(0.0, |m| m.opened_at);
-                    let stick = h && mode && tx.clock() - opened < 0.5;
-                    ui.popups.pop_hover_clear(&key_p);
-                    ui.set_flag(&hover_mode_flag(&key_p), false);
-                    ui.set_flag(&hover_report_flag(&key_p), false);
-                    ui.set_flag(&hover_close_flag(&key_p), false);
-                    if let Some(m) = ui.menus.get_mut(&key_p) {
-                        if m.bridge.is_some() && m.sub.is_none() {
-                            m.bridge = None;
-                        }
-                        m.leaving = false;
-                    }
-                    (h, stick)
-                };
-                if stick {
-                    toggle_p(true).call(s, tx);
-                    return;
-                }
-                let was_open = pressed_open || hovered;
-                {
-                    let m = (lens_p)(s.reborrow()).menus.entry(key_p.clone()).or_default();
-                    m.reset();
-                    m.by_keys = by_keys;
-                    m.ring = by_keys;
-                    m.opened_at = tx.clock();
-                }
-                for id in &subs_p {
-                    (lens_p)(s.reborrow()).set_flag(&sub_report_flag(&key_p, id), false);
-                    (lens_p)(s.reborrow()).set_flag(&sub_natural_flag(&key_p, id), false);
-                }
-                if !was_open && let Some(id) = &default_p {
-                    (lens_p)(s.reborrow()).menus.entry(key_p.clone()).or_default().open_sub(id, false);
-                    (lens_p)(s.reborrow()).set_flag(&sub_report_flag(&key_p, id), true);
-                }
-                if tx.by_keys() {
-                    tx.instant();
-                }
-                if !was_open {
-                    let target = if let Some(id) = &default_p {
-                        format!("{content}-item-{id}")
-                    } else {
-                        first.clone().filter(|_| by_keys).unwrap_or_else(|| content.clone())
-                    };
-                    tx.focus_when_shown(target, by_keys);
-                }
-                toggle_p(!was_open).call(s, tx);
-            }));
-
-            let (lens_k, key_k, prefix) = (Rc::clone(&lens), key.clone(), content_key.clone());
-            let (first, last, toggle_k) = (first_id.clone(), last_id.clone(), toggle.clone());
-            let (default_k, subs_k) = (default_sub.clone(), all_subs.clone());
-            let esc_k = escape_close.clone();
-            trig = trig.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
-                if open {
-                    if matches!(ev.key, Key::Escape)
-                        && let Some(esc) = &esc_k
-                    {
-                        esc(s, tx);
-                        return true;
-                    }
-                    return false;
-                }
-                let up = match &ev.key {
-                    Key::Down => false,
-                    Key::Up => true,
-                    _ => return false,
-                };
-                let target = if let Some(id) = &default_k {
-                    Some(id.clone())
-                } else if up {
-                    last.clone()
-                } else {
-                    first.clone()
-                };
-                {
-                    let ui = (lens_k)(s.reborrow());
-                    ui.popups.pop_hover_clear(&key_k);
-                    ui.set_flag(&hover_mode_flag(&key_k), false);
-                    ui.set_flag(&hover_report_flag(&key_k), false);
-                    ui.set_flag(&hover_close_flag(&key_k), false);
-                    let m = ui.menus.entry(key_k.clone()).or_default();
-                    m.reset();
-                    m.by_keys = true;
-                    m.ring = true;
-                    m.from_up = up;
-                }
-                for id in &subs_k {
-                    (lens_k)(s.reborrow()).set_flag(&sub_report_flag(&key_k, id), false);
-                    (lens_k)(s.reborrow()).set_flag(&sub_natural_flag(&key_k, id), false);
-                }
-                if let Some(id) = &default_k {
-                    (lens_k)(s.reborrow()).menus.entry(key_k.clone()).or_default().open_sub(id, false);
-                    (lens_k)(s.reborrow()).set_flag(&sub_report_flag(&key_k, id), true);
-                }
-                tx.instant();
-                toggle_k(true).call(s.reborrow(), tx);
-                if let Some(id) = target {
-                    tx.focus_when_shown(format!("{prefix}-item-{id}"), true);
-                }
-                true
-            }));
-        }
-
-        if open_on_hover {
-            let (pl, pk, pressed_open_key) = (Rc::clone(&lens), key.clone(), open);
-            trig = trig.on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, p, tx: &mut Tx| {
-                let at = [p.window_x, p.window_y];
-                let (moved, already) = {
-                    let ui = (pl)(s.reborrow());
-                    ui.set_flag(&hover_close_flag(&pk), false);
-                    let already = ui.popups.pop_hover_open(&pk);
-                    let m = ui.menus.entry(pk.clone()).or_default();
-                    let old = m.pointer;
-                    let d2 = (at[0] - old[0]).powi(2) + (at[1] - old[1]).powi(2);
-                    m.pointer = at;
-                    if m.bridge.is_some() && m.sub.is_none() {
-                        m.bridge = None;
-                    }
-                    m.leaving = false;
-                    (d2 >= 2.0, already)
-                };
-                if moved && !pressed_open_key && !already {
-                    (pl)(s.reborrow()).popups.pop_hover_enter(&pk, hover_delay, tx);
-                }
-                tx.live_only();
-            }));
-            let (hl, hk, hclose) = (Rc::clone(&lens), key.clone(), close.clone());
-            trig = trig.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
-                if on {
-                    {
-                        let ui = (hl)(s.reborrow());
-                        ui.set_flag(&hover_close_flag(&hk), false);
-                        if let Some(m) = ui.menus.get_mut(&hk) {
-                            if m.bridge.is_some() && m.sub.is_none() {
-                                m.bridge = None;
-                            }
-                            m.leaving = false;
-                        }
-                    }
-                    tx.live_only();
-                } else {
-                    let mut close_now = false;
-                    {
-                        let ui = (hl)(s.reborrow());
-                        let open_internal = ui.popups.pop_hover_open(&hk);
-                        if !open_internal {
-                            ui.popups.pop_hover_leave(&hk, 0.0, tx);
-                            if let Some(m) = ui.menus.get_mut(&hk)
-                                && m.bridge.is_some()
-                                && m.sub.is_none()
-                            {
-                                m.bridge = None;
-                            }
-                        } else {
-                            let mode = ui.flag(&hover_mode_flag(&hk)) || open_internal;
-                            let has_sub = ui.menus.get(&hk).is_some_and(|m| m.sub.is_some());
-                            if mode && !has_sub {
-                                let (from, rects) = {
-                                    let m = ui.menus.get(&hk).unwrap();
-                                    (m.pointer, m.trigger_rect.zip(m.popup_rect))
-                                };
-                                let mut bridge = Bridge::new(from);
-                                let step = rects.map_or(Step::Close, |(a, panel)| {
-                                    bridge.step(from, true, tx.clock(), side, a, panel)
-                                });
-                                ui.set_flag(&hover_close_flag(&hk), false);
-                                match step {
-                                    Step::Stay => {
-                                        if let Some(m) = ui.menus.get_mut(&hk) {
-                                            m.bridge = Some(bridge);
-                                        }
-                                    }
-                                    Step::Wait => {
-                                        if let Some(m) = ui.menus.get_mut(&hk) {
-                                            m.bridge = Some(bridge);
-                                        }
-                                        ui.after_flag(&hover_close_flag(&hk), true, BRIDGE_WAIT + close_delay, tx);
-                                    }
-                                    Step::Close => {
-                                        if let Some(m) = ui.menus.get_mut(&hk) {
-                                            m.bridge = None;
-                                        }
-                                        if close_delay <= 0.0 {
-                                            close_now = true;
-                                        } else {
-                                            ui.after_flag(&hover_close_flag(&hk), true, close_delay, tx);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if close_now {
-                        if let Some(c) = &hclose {
-                            c(s, tx);
-                        } else {
-                            let ui = (hl)(s.reborrow());
-                            ui.popups.pop_hover_clear(&hk);
-                            ui.set_flag(&hover_close_flag(&hk), false);
-                            ui.menus.entry(hk.clone()).or_default().reset();
-                        }
-                    } else {
-                        tx.live_only();
-                    }
-                }
-            }));
-        }
+        let w = MenuBuild {
+            key: &key,
+            content: &content_key,
+            lens: &lens,
+            toggle: toggle.as_ref(),
+            close: close.as_ref(),
+            escape_close: escape_close.as_ref(),
+            app_open,
+            open,
+            open_on_hover: self.open_on_hover,
+            delay: self.delay,
+            close_delay: self.close_delay,
+            side,
+            default_sub: default_sub.as_deref(),
+            first_id: first_id.as_deref(),
+            last_id: last_id.as_deref(),
+        };
+        trig = wire_keys(wire_press(wire_hover(trig, &w), &w), &w);
 
         let mut pop = headless::Popover::new(key.clone())
             .open(open)
@@ -761,11 +544,7 @@ impl<'a> Dropdown<'a> {
             .label(self.label)
             .has_popup(Some(HasPopup::Menu))
             .modal(false)
-            .floating(
-                FloatingPlacement::new(Placement::from_parts(self.side, self.align))
-                    .gap(self.side_offset)
-                    .margin(margin),
-            );
+            .floating(fp);
         if open {
             let default_target = if memory.by_keys && memory.active.is_none() {
                 if memory.from_up { last_id.clone() } else { first_id.clone() }
@@ -774,7 +553,6 @@ impl<'a> Dropdown<'a> {
             };
             let ctx = Ctx {
                 lens: &lens,
-                ui: self.ui,
                 top_key: &key,
                 memory: &memory,
                 close: close.as_ref(),
@@ -782,11 +560,8 @@ impl<'a> Dropdown<'a> {
                 k,
                 in_sub: false,
                 default_target: default_target.as_deref(),
-                highlight_on_hover,
+                highlight_on_hover: self.highlight_on_hover,
                 highlight: highlight.clone(),
-                side,
-                close_delay,
-                subs: Rc::clone(&subs),
             };
             let iconed = has_icons(&self.entries);
             let count = interactive_count(&self.entries);
@@ -842,153 +617,28 @@ impl<'a> Dropdown<'a> {
                     }
                 });
             });
-
             let (ox, oy) = origin(side, align, self.side_offset, w_est, h_est);
             surface = popup_motion(surface.origin(ox, oy), 0.95);
             let (dx, dy) = cross_offset(side, align, self.align_offset);
             let surface = if dx != 0.0 || dy != 0.0 { surface.offset(dx, dy) } else { surface };
-            let (ph_lens, ph_key, ph_close) = (Rc::clone(&lens), key.clone(), close.clone());
-            let surface = surface
-                .on_pointer_move_local_handler(pointer_tracker(
-                    &lens,
-                    &key,
-                    close.clone(),
-                    side,
-                    close_delay,
-                    Rc::clone(&subs),
-                ))
-                .on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx: &mut Tx| {
-                    if on {
-                        {
-                            let ui = (ph_lens)(s.reborrow());
-                            ui.set_flag(&hover_close_flag(&ph_key), false);
-                            if let Some(m) = ui.menus.get_mut(&ph_key) {
-                                if m.bridge.is_some() && m.sub.is_none() {
-                                    m.bridge = None;
-                                }
-                                m.leaving = false;
-                            }
-                        }
-                        tx.live_only();
-                    } else {
-                        let mut close_now = false;
-                        {
-                            let ui = (ph_lens)(s.reborrow());
-                            let mode = ui.flag(&hover_mode_flag(&ph_key)) || ui.popups.pop_hover_open(&ph_key);
-                            let sub_open = ui.menus.get(&ph_key).is_some_and(|m| m.sub.is_some());
-                            if mode && !sub_open && !tx.is_hovered(&anchor_key) {
-                                if close_delay <= 0.0 {
-                                    close_now = true;
-                                } else {
-                                    ui.set_flag(&hover_close_flag(&ph_key), false);
-                                    ui.after_flag(&hover_close_flag(&ph_key), true, close_delay, tx);
-                                    tx.live_only();
-                                }
-                            }
-                        }
-                        if close_now {
-                            if let Some(c) = &ph_close {
-                                c(s, tx);
-                            } else {
-                                let ui = (ph_lens)(s.reborrow());
-                                ui.popups.pop_hover_clear(&ph_key);
-                                ui.set_flag(&hover_close_flag(&ph_key), false);
-                                ui.menus.entry(ph_key.clone()).or_default().reset();
-                            }
-                        }
-                    }
-                }));
-            let shields: Vec<El> = shield(memory.trigger_rect, memory.window)
-                .into_iter()
-                .map(|e| {
-                    e.on_pointer_move_local_handler(pointer_tracker(
-                        &lens,
-                        &key,
-                        close.clone(),
-                        side,
-                        close_delay,
-                        Rc::clone(&subs),
-                    ))
-                })
-                .collect();
-            layer.extend(shields);
-            if hover_open && !self.ui.flag(&hover_report_flag(&key)) {
-                let (hl, hk, h_report, h_mode, h_close_flag, h_toggle, h_content) = (
-                    Rc::clone(&lens),
-                    key.clone(),
-                    hover_report_flag(&key),
-                    hover_mode_flag(&key),
-                    hover_close_flag(&key),
-                    toggle.clone(),
-                    content_key.clone(),
-                );
-                layer.push(
-                    el().key(format!("{key}-hover-open"))
-                        .absolute(0.0, 0.0)
-                        .size(0.0, 0.0)
-                        .inert()
-                        .a11y_hidden()
-                        .on_mount_handler(TxHandler::from_erased(move |mut s, tx| {
-                            (hl)(s.reborrow()).set_flag(&h_report, true);
-                            (hl)(s.reborrow()).set_flag(&h_mode, true);
-                            (hl)(s.reborrow()).set_flag(&h_close_flag, false);
-                            (hl)(s.reborrow()).menus.entry(hk.clone()).or_default().opened_at = tx.clock();
-                            if let Some(t) = &h_toggle {
-                                t(true).call(s.reborrow(), tx);
-                            }
-                            tx.focus_when_shown(h_content.clone(), false);
-                        })),
-                );
-            }
-            if self.ui.flag(&hover_close_flag(&key)) {
-                let (hl, hk, h_flag, h_mode, h_report, h_close) = (
-                    Rc::clone(&lens),
-                    key.clone(),
-                    hover_close_flag(&key),
-                    hover_mode_flag(&key),
-                    hover_report_flag(&key),
-                    close.clone(),
-                );
-                layer.push(
-                    el().key(format!("{key}-hover-close"))
-                        .absolute(0.0, 0.0)
-                        .size(0.0, 0.0)
-                        .inert()
-                        .a11y_hidden()
-                        .on_mount_handler(TxHandler::from_erased(move |mut s, tx| {
-                            (hl)(s.reborrow()).set_flag(&h_flag, false);
-                            if let Some(c) = &h_close {
-                                c(s, tx);
-                            } else {
-                                let ui = (hl)(s.reborrow());
-                                ui.popups.pop_hover_clear(&hk);
-                                ui.set_flag(&h_mode, false);
-                                ui.set_flag(&h_report, false);
-                                ui.menus.entry(hk.clone()).or_default().reset();
-                            }
-                        })),
-                );
-            }
+            let surface = watch_window(surface, pointer_watcher(&lens, &key, close.clone(), side, self.close_delay));
+            layer.extend(shield(memory.trigger_rect, memory.window));
+            layer.extend(hover_mounts(
+                &lens,
+                &key,
+                toggle.as_ref(),
+                &content_key,
+                close.as_ref(),
+                &memory,
+                self.ui.now,
+            ));
             pop = pop.content(surface);
             if let Some(close) = &close {
                 trig = drag_from_trigger(trig, &lens, &key, items, close);
             }
             let anchor = pop.trigger(trig).build(layer);
-            if memory.sub.is_some() && memory.sub_hovered {
-                let sub_shields: Vec<El> = shield(memory.sub_rect(), memory.window)
-                    .into_iter()
-                    .map(|e| {
-                        e.on_pointer_move_local_handler(pointer_tracker(
-                            &lens,
-                            &key,
-                            close.clone(),
-                            side,
-                            close_delay,
-                            Rc::clone(&subs),
-                        ))
-                    })
-                    .collect();
-                layer.extend(sub_shields);
+            if memory.sub.id.is_some() && memory.sub.hovered {
+                layer.extend(shield(memory.sub_rect(), memory.window));
             }
             layer.append(&mut sub_layers);
             return anchor;
@@ -998,6 +648,119 @@ impl<'a> Dropdown<'a> {
         }
         pop.trigger(trig).build(layer)
     }
+}
+
+/// The shared settings of the trigger handlers.
+struct MenuBuild<'a> {
+    key: &'a str,
+    content: &'a str,
+    lens: &'a Lens<Ui>,
+    toggle: Option<&'a On<bool>>,
+    close: Option<&'a Close>,
+    escape_close: Option<&'a Close>,
+    app_open: bool,
+    open: bool,
+    open_on_hover: bool,
+    delay: f64,
+    close_delay: f64,
+    side: Side,
+    default_sub: Option<&'a str>,
+    first_id: Option<&'a str>,
+    last_id: Option<&'a str>,
+}
+
+fn wire_press(trig: El, w: &MenuBuild<'_>) -> El {
+    let Some(toggle) = w.toggle.cloned() else { return trig };
+    let (lens, key, content) = (Rc::clone(w.lens), w.key.to_owned(), w.content.to_owned());
+    let (first, def, pressed) =
+        (w.first_id.map(|id| format!("{content}-item-{id}")), w.default_sub.map(str::to_owned), w.app_open);
+    trig.on_press(TxHandler::from_erased(move |mut s, tx| {
+        let by_keys = tx.by_keys() || tx.focus_visible();
+        let (stick, was_open) = {
+            let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
+            (m.sticky_hover(tx.clock()), pressed || m.hover.opened)
+        };
+        if stick {
+            (lens)(s.reborrow()).menus.entry(key.clone()).or_default().forget_hover();
+            toggle(true).call(s, tx);
+            return;
+        }
+        {
+            let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
+            m.reset_open(by_keys, false, tx.clock(), (!was_open).then_some(def.as_deref()).flatten());
+        }
+        if tx.by_keys() {
+            tx.instant();
+        }
+        if !was_open {
+            let target = def.as_ref().map(|id| format!("{content}-item-{id}")).unwrap_or_else(|| {
+                if by_keys { first.clone().unwrap_or_else(|| content.clone()) } else { content.clone() }
+            });
+            tx.focus_when_shown(target, by_keys);
+        }
+        toggle(!was_open).call(s, tx);
+    }))
+}
+
+fn wire_keys(trig: El, w: &MenuBuild<'_>) -> El {
+    let Some(toggle) = w.toggle.cloned() else { return trig };
+    let (lens, key, prefix, open, esc) =
+        (Rc::clone(w.lens), w.key.to_owned(), w.content.to_owned(), w.open, w.escape_close.cloned());
+    let (first, last, def) =
+        (w.first_id.map(str::to_owned), w.last_id.map(str::to_owned), w.default_sub.map(str::to_owned));
+    trig.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
+        if open {
+            let Some(esc) = esc.as_ref().filter(|_| matches!(ev.key, Key::Escape)) else { return false };
+            esc(s, tx);
+            return true;
+        }
+        let up = match ev.key {
+            Key::Down => false,
+            Key::Up => true,
+            _ => return false,
+        };
+        let target = def.clone().or_else(|| if up { last.clone() } else { first.clone() });
+        {
+            let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
+            m.reset_open(true, up, tx.clock(), def.as_deref());
+        }
+        tx.instant();
+        toggle(true).call(s.reborrow(), tx);
+        if let Some(id) = target {
+            tx.focus_when_shown(format!("{prefix}-item-{id}"), true);
+        }
+        true
+    }))
+}
+
+fn wire_hover(mut trig: El, w: &MenuBuild<'_>) -> El {
+    if !w.open_on_hover {
+        return trig;
+    }
+    let (lens, key, delay, open) = (Rc::clone(w.lens), w.key.to_owned(), w.delay, w.open);
+    trig = trig.on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, p, tx: &mut Tx| {
+        let at = [p.window_x, p.window_y];
+        let due = (lens)(s.reborrow()).menus.entry(key.clone()).or_default().pointer_moved(at, tx.clock(), delay, open);
+        match due {
+            Some(due) => tx.wake_at(due),
+            None => tx.live_only(),
+        }
+    }));
+    let (hl, hk, hclose, side, cd) = (Rc::clone(w.lens), w.key.to_owned(), w.close.cloned(), w.side, w.close_delay);
+    trig.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
+        if on {
+            (hl)(s.reborrow()).menus.entry(hk.clone()).or_default().pointer_back();
+            tx.live_only();
+            return;
+        }
+        let leave = (hl)(s.reborrow()).menus.entry(hk.clone()).or_default().trigger_left(tx.clock(), side, cd);
+        match leave {
+            Some(leave) => {
+                perform_leave(leave, s, tx, |s, tx| close_root(hclose.as_ref(), &hl, &hk, s, tx));
+            }
+            None => tx.live_only(),
+        }
+    }))
 }
 
 struct Keys {
@@ -1020,9 +783,11 @@ struct Wires {
 
 impl Keys {
     fn top_key(&self, mut s: StateAccess<'_>, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let m = (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default();
-        m.ring = true;
-        let memory = m.clone();
+        let memory = {
+            let m = (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default();
+            m.ring = true;
+            m.clone()
+        };
         match &ev.key {
             Key::PageUp | Key::PageDown => true,
             Key::Tab => tab_out(&self.lens, &self.trigger, self.close.as_ref(), s, ev, tx),
@@ -1033,20 +798,12 @@ impl Keys {
                 else {
                     return false;
                 };
-                let was_open = ctl.open.unwrap_or(memory.sub.as_deref() == Some(id.as_str()));
-                {
+                let was_open = {
                     let m = (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default();
-                    m.sub = Some(id.clone());
-                    m.active = Some(id.clone());
-                    m.by_keys = false;
-                    m.sub_hovered = false;
-                }
+                    m.right_sub(id, ctl.open, ctl.close_delay)
+                };
                 if !was_open {
-                    (self.lens)(s.reborrow()).set_flag(&sub_report_flag(&self.key, id), true);
-                    (self.lens)(s.reborrow()).set_flag(&sub_natural_flag(&self.key, id), true);
-                    if let Some(t) = &ctl.toggle {
-                        t(true).call(s.reborrow(), tx);
-                    }
+                    report_sub(&self.lens, &self.key, id, true, ctl.toggle.as_ref(), s.reborrow(), tx);
                 }
                 tx.instant();
                 if let Some(first) = first {
@@ -1054,56 +811,25 @@ impl Keys {
                 }
                 true
             }
-            Key::Left => {
-                let Some(sub) = memory.sub.clone() else { return false };
+            Key::Left | Key::Escape if memory.sub.id.is_some() => {
+                let sub = memory.sub.id.clone().unwrap_or_default();
                 let found = self
                     .sub_triggers
                     .iter()
                     .find(|(_, id, _, _)| *id == sub)
                     .map(|(k, _, _, c)| (k.clone(), c.clone()));
-                let was_open = found.as_ref().is_some_and(|(_, c)| c.open.unwrap_or(true));
-                {
-                    let m = (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default();
-                    m.sub = None;
-                    m.active = Some(sub.clone());
-                }
-                if let Some((trigger_key, ctl)) = found {
-                    if was_open {
-                        (self.lens)(s.reborrow()).set_flag(&sub_report_flag(&self.key, &sub), false);
-                        if let Some(t) = &ctl.toggle {
-                            t(false).call(s.reborrow(), tx);
-                        }
-                    }
-                    tx.instant();
-                    tx.focus(trigger_key, true);
-                }
-                true
-            }
-            Key::Escape if memory.sub.is_some() => {
-                let sub = memory.sub.clone().unwrap_or_default();
-                let found = self
-                    .sub_triggers
-                    .iter()
-                    .find(|(_, id, _, _)| *id == sub)
-                    .map(|(k, _, _, c)| (k.clone(), c.clone()));
-                if found.as_ref().is_some_and(|(_, c)| c.close_parent_on_esc)
+                if matches!(ev.key, Key::Escape)
+                    && found.as_ref().is_some_and(|(_, c)| c.close_parent_on_esc)
                     && let Some(close) = &self.escape_close
                 {
                     close(s, tx);
                     return true;
                 }
                 let was_open = found.as_ref().is_some_and(|(_, c)| c.open.unwrap_or(true));
-                {
-                    let m = (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default();
-                    m.sub = None;
-                    m.active = Some(sub.clone());
-                }
+                (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default().close_sub_key(&sub);
                 if let Some((trigger_key, ctl)) = found {
                     if was_open {
-                        (self.lens)(s.reborrow()).set_flag(&sub_report_flag(&self.key, &sub), false);
-                        if let Some(t) = &ctl.toggle {
-                            t(false).call(s.reborrow(), tx);
-                        }
+                        report_sub(&self.lens, &self.key, &sub, false, ctl.toggle.as_ref(), s.reborrow(), tx);
                     }
                     tx.instant();
                     tx.focus(trigger_key, true);
@@ -1136,126 +862,6 @@ fn tab_out(
     lens(s).popups.leaving = !ev.mods.shift;
     tx.focus(trigger.to_owned(), true);
     true
-}
-
-#[allow(clippy::too_many_arguments)]
-fn drive_pointer(
-    lens: &Lens<Ui>,
-    key: &str,
-    at: [f32; 2],
-    close: Option<Close>,
-    side: Side,
-    close_delay: f64,
-    subs: Rc<HashMap<String, SubCtl>>,
-    mut s: StateAccess<'_>,
-    tx: &mut Tx,
-) -> bool {
-    let mut sub_closed = false;
-    let mut touched = false;
-    let mut root_close: Option<f64> = None;
-    let close_flag = hover_close_flag(key);
-    {
-        let ui = lens(s.reborrow());
-        let root_mode = ui.flag(&hover_mode_flag(key)) || ui.popups.pop_hover_open(key);
-        let m = ui.menus.entry(key.to_owned()).or_default();
-        m.pointer = at;
-        if m.bridge.is_some() {
-            if let Some(id) = m.sub.clone() {
-                if m.sub_panel.is_some_and(|(r, _)| inside(at, r)) {
-                    m.bridge = None;
-                    touched = true;
-                    if m.sub_due.as_ref().is_some_and(|(s, _)| s.is_empty()) {
-                        m.sub_due = None;
-                    }
-                } else {
-                    let cd = subs.get(&id).map_or(0.0, |c| c.close_delay);
-                    m.leaving = false;
-                    touched = true;
-                    if m.travel(false, tx, cd) {
-                        sub_closed = true;
-                    }
-                }
-            } else if root_mode {
-                let leaving = std::mem::take(&mut m.leaving);
-                touched = true;
-                if let (Some(a), Some(panel)) = (m.trigger_rect, m.popup_rect) {
-                    if let Some(bridge) = &mut m.bridge {
-                        match bridge.step(at, leaving, tx.clock(), side, a, panel) {
-                            Step::Stay => root_close = Some(-1.0),
-                            Step::Wait => root_close = Some(BRIDGE_WAIT + close_delay),
-                            Step::Close => {
-                                m.bridge = None;
-                                root_close = Some(close_delay);
-                            }
-                        }
-                    }
-                } else {
-                    m.bridge = None;
-                    root_close = Some(close_delay);
-                }
-            } else {
-                m.bridge = None;
-            }
-        } else if root_mode && m.sub.is_none() {
-            let inside_menu =
-                m.popup_rect.is_some_and(|r| inside(at, r)) || m.trigger_rect.is_some_and(|r| inside(at, r));
-            if !inside_menu {
-                touched = true;
-                root_close = Some(close_delay);
-            }
-        }
-    }
-    let mut changed = sub_closed;
-    if sub_closed {
-        let mem = lens(s.reborrow()).menus.entry(key.to_owned()).or_default().clone();
-        highlight_under(&mem, key, tx);
-    }
-    if let Some(secs) = root_close {
-        if secs < 0.0 {
-            lens(s.reborrow()).set_flag(&close_flag, false);
-        } else if secs <= 0.0 {
-            if let Some(c) = &close {
-                c(s, tx);
-                return true;
-            }
-            let ui = lens(s.reborrow());
-            ui.popups.pop_hover_clear(key);
-            ui.set_flag(&close_flag, false);
-            ui.menus.entry(key.to_owned()).or_default().reset();
-            changed = true;
-        } else {
-            let ui = lens(s.reborrow());
-            ui.set_flag(&close_flag, false);
-            ui.after_flag(&close_flag, true, secs, tx);
-        }
-    }
-    changed || touched || root_close.is_some()
-}
-
-fn pointer_tracker(
-    lens: &Lens<Ui>,
-    key: &str,
-    close: Option<Close>,
-    side: Side,
-    close_delay: f64,
-    subs: Rc<HashMap<String, SubCtl>>,
-) -> PointerHandler {
-    let (lens, key) = (Rc::clone(lens), key.to_owned());
-    PointerHandler::from_erased(move |mut s, p, tx: &mut Tx| {
-        if !drive_pointer(
-            &lens,
-            &key,
-            [p.window_x, p.window_y],
-            close.clone(),
-            side,
-            close_delay,
-            Rc::clone(&subs),
-            s.reborrow(),
-            tx,
-        ) {
-            tx.live_only();
-        }
-    })
 }
 
 /// Takes the pointer from everything around `hole`, so that only the open menu and its trigger react to it.
@@ -1299,8 +905,8 @@ fn drag_from_trigger(trigger: El, lens: &Lens<Ui>, key: &str, presses: Vec<(Stri
             return;
         }
         let patient = tx.clock() - m.opened_at > DRAG_PATIENCE;
-        let menu = if m.sub_panel.is_some_and(|(r, _)| m.sub.is_some() && inside(at, r)) {
-            format!("{key}-sub-{}", m.sub.clone().unwrap_or_default())
+        let menu = if m.sub.panel.is_some_and(|(r, _)| m.sub.id.is_some() && inside(at, r)) {
+            format!("{key}-sub-{}", m.sub.id.clone().unwrap_or_default())
         } else {
             headless::content_key(&key)
         };
@@ -1323,83 +929,43 @@ fn row_key(menu: &str, path: &str) -> Option<String> {
 }
 
 impl MenuMemory {
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.active = None;
-        self.sub = None;
         self.by_keys = false;
         self.from_up = false;
         self.under = None;
         self.lit = None;
-        self.sub_due = None;
-        self.sub_hovered = false;
-        self.bridge = None;
+        self.forget_hover();
+        self.sub = Default::default();
     }
 
     /// Whether a point is on the trigger, the menu or its open submenu.
     fn covers(&self, at: [f32; 2]) -> bool {
-        let sub = self.sub_panel.filter(|_| self.sub.is_some()).map(|(r, _)| r);
+        let sub = self.sub.panel.filter(|_| self.sub.id.is_some()).map(|(r, _)| r);
         [self.trigger_rect, self.popup_rect, sub].into_iter().flatten().any(|r| inside(at, r))
     }
 
     /// The box of the open submenu's trigger.
-    fn sub_rect(&self) -> Option<[f32; 4]> {
-        self.sub.as_ref().and_then(|id| self.sub_rects.get(id)).copied()
+    pub(crate) fn sub_rect(&self) -> Option<[f32; 4]> {
+        self.sub.id.as_ref().and_then(|id| self.sub_rects.get(id)).copied()
     }
 
-    fn open_sub(&mut self, id: &str, hovered: bool) {
-        self.sub = Some(id.to_owned());
+    pub(crate) fn open_sub(&mut self, id: &str, hovered: bool, natural: bool, close_delay: f64) {
+        let reported = self.sub.reported.take();
+        self.sub = Sub { id: Some(id.to_owned()), hovered, natural, close_delay, ..Sub::default() };
+        self.sub.reported = reported;
         self.active = Some(id.to_owned());
-        self.sub_due = None;
-        self.sub_hovered = hovered;
-        self.bridge = None;
-        self.sub_panel = None;
     }
 
-    fn close_sub(&mut self) {
-        self.sub = None;
-        self.sub_hovered = false;
-        self.sub_due = None;
-        self.bridge = None;
-    }
-
-    /// Follows the pointer on its way from a submenu's trigger to the submenu. Reports whether it strayed.
-    fn travel(&mut self, leaving: bool, tx: &mut Tx, close_delay: f64) -> bool {
-        let (at, now) = (self.pointer, tx.clock());
-        let placed = self.sub_rect().zip(self.sub_panel);
-        let Some(bridge) = &mut self.bridge else { return false };
-        bridge.close_at = None;
-        let step = placed.map_or(Step::Stay, |(a, (p, side))| bridge.step(at, leaving, now, side, a, p));
-        match step {
-            Step::Stay => {
-                if self.sub_due.as_ref().is_some_and(|(s, _)| s.is_empty()) {
-                    self.sub_due = None;
-                }
-                false
-            }
-            Step::Wait => {
-                let due = now + BRIDGE_WAIT + close_delay;
-                self.sub_due = Some((String::new(), due));
-                tx.wake_at(due);
-                false
-            }
-            Step::Close => {
-                if close_delay <= 0.0 {
-                    self.close_sub();
-                    true
-                } else {
-                    let due = now + close_delay;
-                    self.sub_due = Some((String::new(), due));
-                    self.bridge = None;
-                    tx.wake_at(due);
-                    false
-                }
-            }
-        }
+    pub(crate) fn close_sub(&mut self) {
+        let reported = self.sub.reported.take();
+        self.sub = Default::default();
+        self.sub.reported = reported;
     }
 }
 
 /// Highlights the row that the closed submenu's shield kept from the pointer.
-fn highlight_under(m: &MenuMemory, key: &str, tx: &mut Tx) {
+pub(crate) fn highlight_under(m: &MenuMemory, key: &str, tx: &mut Tx) {
     let (menu, ring) = (headless::content_key(key), m.ring);
     tx.animated();
     tx.element_at_in_erased(menu.clone(), m.pointer[0], m.pointer[1], move |_, picked, tx| {
@@ -1409,39 +975,51 @@ fn highlight_under(m: &MenuMemory, key: &str, tx: &mut Tx) {
     });
 }
 
-/// Opens the submenus whose delay has passed, and closes those the pointer did not reach.
+/// Whether a timer is due, or waits for it.
+fn due(at: Option<f64>, clock: f64, tx: &mut Tx) -> bool {
+    let Some(due) = at else { return false };
+    if due <= clock {
+        return true;
+    }
+    tx.wake_at(due);
+    false
+}
+
+/// Opens the submenu whose delay has passed and closes the ones the pointer did not reach.
 pub(crate) fn poll(menus: &mut HashMap<String, MenuMemory>, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     for (key, m) in menus.iter_mut() {
-        if let Some((id, due)) = m.sub_due.clone() {
-            if due <= clock {
-                if id.is_empty() {
-                    m.close_sub();
-                    highlight_under(m, key, tx);
-                    changed = true;
-                } else {
-                    let row = format!("{}-item-{}", headless::content_key(key), id);
-                    let lit = m.lit.as_deref() == Some(row.as_str());
-                    let previous = m.active.clone();
-                    m.open_sub(&id, true);
-                    if !lit {
-                        m.active = previous;
-                    }
-                    tx.animated();
-                    changed = true;
-                }
-            } else {
-                tx.wake_at(due);
-            }
-        }
-        match m.bridge.as_ref().and_then(|b| b.close_at) {
-            Some(due) if due <= clock => {
-                m.close_sub();
-                highlight_under(m, key, tx);
+        if due(m.hover.open_at, clock, tx) {
+            m.hover.open_at = None;
+            if !m.hover.opened {
+                m.hover.opened = true;
+                m.hover.reported = false;
                 changed = true;
             }
-            Some(due) => tx.wake_at(due),
-            None => {}
+        }
+        if due(m.hover.close_at, clock, tx) {
+            changed = true;
+        }
+        if due(m.sub.open_at, clock, tx) {
+            if let Some(id) = m.sub.pending.take() {
+                let row = format!("{}-item-{}", headless::content_key(key), id);
+                let lit = m.lit.as_deref() == Some(row.as_str());
+                let previous = m.active.clone();
+                let delay = m.sub.close_delay;
+                m.open_sub(&id, true, true, delay);
+                if !lit {
+                    m.active = previous;
+                }
+                tx.animated();
+                changed = true;
+            } else {
+                m.sub.open_at = None;
+            }
+        }
+        if due(m.sub.close_at, clock, tx) {
+            m.close_sub();
+            highlight_under(m, key, tx);
+            changed = true;
         }
     }
     changed
@@ -1449,7 +1027,6 @@ pub(crate) fn poll(menus: &mut HashMap<String, MenuMemory>, clock: f64, tx: &mut
 
 struct Ctx<'a> {
     lens: &'a Lens<Ui>,
-    ui: &'a Ui,
     top_key: &'a str,
     memory: &'a MenuMemory,
     close: Option<&'a Close>,
@@ -1459,9 +1036,23 @@ struct Ctx<'a> {
     default_target: Option<&'a str>,
     highlight_on_hover: bool,
     highlight: Option<Highlight>,
-    side: Side,
-    close_delay: f64,
-    subs: Rc<HashMap<String, SubCtl>>,
+}
+
+impl Ctx<'_> {
+    /// Marks the row highlighted on press and calls on_item_highlighted when the highlight moves to it.
+    fn lit_handler(&self, row: &str, label: &str) -> impl Fn(StateAccess<'_>, &mut Tx) + 'static {
+        let (lens, key, row, label, cb) =
+            (Rc::clone(self.lens), self.top_key.to_owned(), row.to_owned(), label.to_owned(), self.highlight.clone());
+        move |mut s, _| {
+            let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
+            if m.lit.as_deref() != Some(row.as_str()) {
+                m.lit = Some(row.clone());
+                if let Some(h) = &cb {
+                    h(s.reborrow(), Some(label.as_str()));
+                }
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1517,18 +1108,9 @@ fn build_rows(
                 let toggle = item.toggle.clone();
                 let checked = item.check.unwrap_or(false);
                 let press = item.press.clone();
-                let (hl_lens, hl_key, hl_row, hl_cb, hl_label) =
-                    (Rc::clone(ctx.lens), ctx.top_key.to_owned(), key_el.clone(), ctx.highlight.clone(), label);
+                let mark = ctx.lit_handler(&key_el, &label);
                 let press = TxHandler::from_erased(move |mut s, tx| {
-                    {
-                        let m = (hl_lens)(s.reborrow()).menus.entry(hl_key.clone()).or_default();
-                        if m.lit.as_deref() != Some(hl_row.as_str()) {
-                            m.lit = Some(hl_row.clone());
-                            if let Some(h) = &hl_cb {
-                                h(s.reborrow(), Some(hl_label.as_str()));
-                            }
-                        }
-                    }
+                    mark(s.reborrow(), tx);
                     if let Some(close) = &close {
                         if tx.by_keys() {
                             tx.instant();
@@ -1568,23 +1150,9 @@ fn build_rows(
                         let close = if item.close_on_click == Some(true) { ctx.close.cloned() } else { None };
                         let press = item.press.clone();
                         if close.is_some() || press.is_some() || !ctx.highlight_on_hover {
-                            let (hl_lens, hl_key, hl_row, hl_cb, hl_label) = (
-                                Rc::clone(ctx.lens),
-                                ctx.top_key.to_owned(),
-                                key_el.clone(),
-                                ctx.highlight.clone(),
-                                label,
-                            );
+                            let mark = ctx.lit_handler(&key_el, &label);
                             let wrapped = TxHandler::from_erased(move |mut s, tx| {
-                                {
-                                    let m = (hl_lens)(s.reborrow()).menus.entry(hl_key.clone()).or_default();
-                                    if m.lit.as_deref() != Some(hl_row.as_str()) {
-                                        m.lit = Some(hl_row.clone());
-                                        if let Some(h) = &hl_cb {
-                                            h(s.reborrow(), Some(hl_label.as_str()));
-                                        }
-                                    }
-                                }
+                                mark(s.reborrow(), tx);
                                 if let Some(close) = &close {
                                     close(s.reborrow(), tx);
                                 }
@@ -1601,33 +1169,15 @@ fn build_rows(
                 rows.push(group);
             }
             Entry::Submenu { trigger, content } => {
-                let Submenu {
-                    entries,
-                    open: ctl_open,
-                    default_open: _,
-                    toggle: ctl_toggle,
-                    disabled: ctl_disabled,
-                    close_parent_on_esc,
-                    open_on_hover,
-                    delay,
-                    close_delay,
-                } = content;
+                let Submenu { entries, ctl } = content;
                 let mut trigger = trigger;
-                if ctl_disabled {
+                if ctl.disabled {
                     trigger.disabled = true;
                 }
                 let id = at.to_string();
                 at += 1;
-                let memory_open = !ctx.in_sub && ctx.memory.sub.as_deref() == Some(id.as_str());
-                let is_open = ctl_open.unwrap_or(memory_open);
-                let ctl = SubCtl {
-                    open: ctl_open,
-                    toggle: ctl_toggle.clone(),
-                    close_parent_on_esc,
-                    open_on_hover,
-                    delay,
-                    close_delay,
-                };
+                let memory_open = !ctx.in_sub && ctx.memory.sub.id.as_deref() == Some(id.as_str());
+                let is_open = ctl.open.unwrap_or(memory_open);
                 let active = is_active(ctx, &id, at - 1);
                 let key_el = format!("{prefix}-item-{id}");
                 let lit = ctx.memory.lit.as_ref() == Some(&key_el);
@@ -1642,37 +1192,9 @@ fn build_rows(
                     rows.push(track_focus(e.aria_disabled(true), ctx, &key_el, &id, &label, None));
                     continue;
                 }
-                let report_flag = sub_report_flag(ctx.top_key, &id);
-                let natural_flag = sub_natural_flag(ctx.top_key, &id);
-                if memory_open && ctx.memory.sub_hovered && !ctx.ui.flag(&natural_flag) {
-                    let (rl, flag) = (Rc::clone(ctx.lens), natural_flag.clone());
-                    sub_layers.push(
-                        el().key(format!("{prefix}-sub-{id}-natural"))
-                            .absolute(0.0, 0.0)
-                            .size(0.0, 0.0)
-                            .inert()
-                            .a11y_hidden()
-                            .on_mount_handler(TxHandler::from_erased(move |mut s, _| {
-                                (rl)(s.reborrow()).set_flag(&flag, true);
-                            })),
-                    );
-                }
-                if memory_open != ctx.ui.flag(&report_flag) {
-                    let (rl, flag, cb, want) =
-                        (Rc::clone(ctx.lens), report_flag.clone(), ctl.toggle.clone(), memory_open);
-                    sub_layers.push(
-                        el().key(format!("{prefix}-sub-{id}-report-{memory_open}"))
-                            .absolute(0.0, 0.0)
-                            .size(0.0, 0.0)
-                            .inert()
-                            .a11y_hidden()
-                            .on_mount_handler(TxHandler::from_erased(move |mut s, tx| {
-                                (rl)(s.reborrow()).set_flag(&flag, want);
-                                if let Some(t) = &cb {
-                                    t(want).call(s, tx);
-                                }
-                            })),
-                    );
+                let reported = ctx.memory.sub.reported.as_deref() == Some(id.as_str());
+                if memory_open != reported {
+                    sub_layers.push(sub_sync_el(ctx.lens, ctx.top_key, prefix, &id, memory_open, ctl.toggle.clone()));
                 }
                 let first_id = first_id(&entries);
                 let (rl, rk, rkey, rid) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), key_el.clone(), id.clone());
@@ -1689,42 +1211,18 @@ fn build_rows(
                 let first_key = first_id.clone().map(|f| format!("{sub_key}-item-{f}"));
                 let (lens, top_key, sub_id, first) =
                     (Rc::clone(ctx.lens), ctx.top_key.to_owned(), id.clone(), first_key.clone());
-                let (hl_lens, hl_key, hl_row, hl_cb, hl_label) =
-                    (Rc::clone(ctx.lens), ctx.top_key.to_owned(), key_el.clone(), ctx.highlight.clone(), label);
-                let (p_ctl, p_flag, p_natural) = (ctl.clone(), report_flag.clone(), natural_flag.clone());
+                let mark = ctx.lit_handler(&key_el, &label);
+                let p_ctl = ctl.clone();
                 e = e.on_press(TxHandler::from_erased(move |mut s, tx| {
                     let by_keys = tx.by_keys() || tx.focus_visible();
-                    {
-                        let m = (hl_lens)(s.reborrow()).menus.entry(hl_key.clone()).or_default();
-                        if m.lit.as_deref() != Some(hl_row.as_str()) {
-                            m.lit = Some(hl_row.clone());
-                            if let Some(h) = &hl_cb {
-                                h(s.reborrow(), Some(hl_label.as_str()));
-                            }
-                        }
-                    }
-                    let (was_open, now_open) = {
-                        let m = (lens)(s.reborrow()).menus.entry(top_key.clone()).or_default();
-                        let was = p_ctl.open.unwrap_or(m.sub.as_deref() == Some(sub_id.as_str()));
-                        let now = if was && by_keys { false } else { was || !was };
-                        if now != was {
-                            if now {
-                                m.open_sub(&sub_id, false);
-                            } else {
-                                m.close_sub();
-                            }
-                        }
-                        m.by_keys = false;
-                        (was, now)
-                    };
+                    mark(s.reborrow(), tx);
+                    let (was_open, now_open) = (lens)(s.reborrow())
+                        .menus
+                        .entry(top_key.clone())
+                        .or_default()
+                        .toggle_sub(&sub_id, p_ctl.open, by_keys, p_ctl.close_delay);
                     if now_open != was_open {
-                        (hl_lens)(s.reborrow()).set_flag(&p_flag, now_open);
-                        if now_open {
-                            (hl_lens)(s.reborrow()).set_flag(&p_natural, true);
-                        }
-                        if let Some(t) = &p_ctl.toggle {
-                            t(now_open).call(s, tx);
-                        }
+                        report_sub(&lens, &top_key, &sub_id, now_open, p_ctl.toggle.as_ref(), s.reborrow(), tx);
                     }
                     if by_keys {
                         tx.instant();
@@ -1759,7 +1257,6 @@ fn submenu_popup(
     let height = estimate_height(&entries);
     let sub_ctx = Ctx {
         lens: ctx.lens,
-        ui: ctx.ui,
         top_key: ctx.top_key,
         memory: ctx.memory,
         close: ctx.close,
@@ -1769,9 +1266,6 @@ fn submenu_popup(
         default_target: None,
         highlight_on_hover: ctx.highlight_on_hover,
         highlight: None,
-        side: ctx.side,
-        close_delay: ctx.close_delay,
-        subs: Rc::clone(&ctx.subs),
     };
     let mut rows = Vec::new();
     let mut nested = Vec::new();
@@ -1795,8 +1289,7 @@ fn submenu_popup(
     let (lens, top_key, sub_id, trig, close) =
         (Rc::clone(ctx.lens), ctx.top_key.to_owned(), sub_id.to_owned(), trigger_key.to_owned(), ctx.close.cloned());
     let root_close = ctx.escape_close.or(ctx.close).cloned();
-    let (s_ctl, s_flag) = (ctl.clone(), sub_report_flag(ctx.top_key, &sub_id));
-    let (s_natural, root_trig) = (sub_natural_flag(ctx.top_key, &sub_id), headless::trigger_key(ctx.top_key));
+    let (s_ctl, root_trig) = (ctl.clone(), headless::trigger_key(ctx.top_key));
     let key_sub_id = sub_id.clone();
     surface = surface.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
         {
@@ -1813,21 +1306,15 @@ fn submenu_popup(
                 true
             }
             Key::Left | Key::Escape => {
-                let was_open = {
+                let (was_open, natural) = {
                     let m = (lens)(s.reborrow()).menus.entry(top_key.clone()).or_default();
-                    let open = s_ctl.open.unwrap_or(m.sub.as_deref() == Some(key_sub_id.as_str()));
-                    if m.sub.as_deref() == Some(key_sub_id.as_str()) {
-                        m.close_sub();
-                    }
-                    m.active = Some(key_sub_id.clone());
-                    open
+                    let open = s_ctl.open.unwrap_or(m.sub.id.as_deref() == Some(key_sub_id.as_str()));
+                    let natural = m.sub.natural;
+                    m.close_sub_key(&key_sub_id);
+                    (open, natural)
                 };
-                let natural = (lens)(s.reborrow()).flag(&s_natural);
                 if was_open {
-                    (lens)(s.reborrow()).set_flag(&s_flag, false);
-                    if let Some(t) = &s_ctl.toggle {
-                        t(false).call(s.reborrow(), tx);
-                    }
+                    report_sub(&lens, &top_key, &key_sub_id, false, s_ctl.toggle.as_ref(), s.reborrow(), tx);
                 }
                 tx.instant();
                 tx.focus(if natural { trig.clone() } else { root_trig.clone() }, true);
@@ -1858,104 +1345,10 @@ fn submenu_popup(
             if let Some(mut r) = rect {
                 r[0] += dx;
                 r[1] += dy;
-                lens(s).menus.entry(key).or_default().sub_panel = Some((r, side));
+                lens(s).menus.entry(key).or_default().sub.panel = Some((r, side));
             }
         });
     });
-    let (lens, key, ctl_w) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), ctl.clone());
-    let surface = watch_window(
-        surface,
-        PointerHandler::from_erased(move |mut s, p, tx: &mut Tx| {
-            let mut closed = false;
-            let mut touched = false;
-            {
-                let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
-                m.pointer = [p.window_x, p.window_y];
-                let over_panel = m.sub_panel.is_some_and(|(r, _)| inside(m.pointer, r));
-                if over_panel {
-                    if m.sub_due.as_ref().is_some_and(|(s, _)| s.is_empty()) {
-                        m.sub_due = None;
-                        touched = true;
-                    }
-                    if m.bridge.is_some() {
-                        m.bridge = None;
-                        touched = true;
-                    }
-                } else if m.bridge.is_some() {
-                    touched = true;
-                    closed = m.travel(false, tx, ctl_w.close_delay);
-                }
-            }
-            if closed {
-                let mem = (lens)(s.reborrow()).menus.entry(key.clone()).or_default().clone();
-                highlight_under(&mem, &key, tx);
-            } else if !touched {
-                tx.live_only();
-            }
-        }),
-    );
-    let (hl, hk, hid, hctl, hflag, htrig) = (
-        Rc::clone(ctx.lens),
-        ctx.top_key.to_owned(),
-        sub_id.to_owned(),
-        ctl.clone(),
-        sub_report_flag(ctx.top_key, &sub_id),
-        trigger_key.to_owned(),
-    );
-    let surface = surface.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
-        if on {
-            {
-                let ui = (hl)(s.reborrow());
-                let m = ui.menus.entry(hk.clone()).or_default();
-                if m.sub_due.as_ref().is_some_and(|(s, _)| s.is_empty()) {
-                    m.sub_due = None;
-                }
-                if m.bridge.is_some() && m.sub.as_deref() == Some(hid.as_str()) && m.sub_hovered {
-                    m.bridge = None;
-                }
-            }
-            tx.live_only();
-        } else {
-            let (is_open, hovered) = {
-                let ui = (hl)(s.reborrow());
-                let m = ui.menus.entry(hk.clone()).or_default();
-                (m.sub.as_deref() == Some(hid.as_str()), m.sub_hovered)
-            };
-            if !is_open || !hovered {
-                return;
-            }
-            if tx.is_hovered(&htrig) {
-                return;
-            }
-            let cd = hctl.close_delay;
-            let mut closed_now = false;
-            {
-                let ui = (hl)(s.reborrow());
-                let m = ui.menus.entry(hk.clone()).or_default();
-                if cd <= 0.0 {
-                    m.close_sub();
-                    closed_now = true;
-                } else {
-                    let due = tx.clock() + cd;
-                    m.sub_due = Some((String::new(), due));
-                    tx.wake_at(due);
-                }
-            }
-            if closed_now {
-                let was_open = hctl.open.unwrap_or(true);
-                if was_open {
-                    (hl)(s.reborrow()).set_flag(&hflag, false);
-                    if let Some(t) = &hctl.toggle {
-                        t(false).call(s.reborrow(), tx);
-                    }
-                }
-                let mem = (hl)(s.reborrow()).menus.entry(hk.clone()).or_default().clone();
-                highlight_under(&mem, &hk, tx);
-            } else {
-                tx.animated();
-            }
-        }
-    }));
     let placed = FloatingPlacement::new(placement).gap(gap).margin(5.0).apply(surface, trigger_key);
     sub_layers.push(placed);
 }
@@ -1984,81 +1377,31 @@ fn bind_hover(e: El, ctx: &Ctx<'_>, menu: &str, id: &str, label: &str, sub: Opti
         ctx.highlight.clone(),
         sub.cloned(),
     );
-    let (pl, pk, pclose, pside, pdelay, psubs) =
-        (Rc::clone(&lens), key.clone(), ctx.close.cloned(), ctx.side, ctx.close_delay, Rc::clone(&ctx.subs));
-    let e = e.on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, p, tx: &mut Tx| {
-        if !drive_pointer(
-            &pl,
-            &pk,
-            [p.window_x, p.window_y],
-            pclose.clone(),
-            pside,
-            pdelay,
-            Rc::clone(&psubs),
-            s.reborrow(),
-            tx,
-        ) {
-            tx.live_only();
-        }
-    }));
     e.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
-        let sub_open = {
+        let r = {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
-            !in_sub && m.sub.as_deref() == Some(id.as_str())
+            let ctl = ctl.as_ref().map(|c| (c.hover_on(), c.open_delay(), c.close_delay));
+            let over_row = !on && tx.hovered().is_some_and(|k| k.contains("-item-"));
+            let r = m.row_hover(&id, &row, on, hover_on, in_sub, opens_sub, over_row, ctl, tx.clock());
+            if hover_on {
+                tx.focus(if on { row.clone() } else { menu.clone() }, r.ring);
+            }
+            r
         };
-        if on {
-            {
-                let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
-                if m.sub_due.as_ref().is_some_and(|(s, _)| s.is_empty()) {
-                    m.sub_due = None;
-                }
-                m.under = Some(row.clone());
-                if hover_on {
-                    m.active = Some(id.clone());
-                }
-                if !in_sub && !sub_open {
-                    m.close_sub();
-                    m.sub_due = None;
-                    if let Some(c) = &ctl
-                        && c.open_on_hover
-                    {
-                        let due = tx.clock() + c.delay;
-                        m.sub_due = Some((id.clone(), due));
-                        tx.wake_at(due);
-                    }
-                }
-                m.bridge = None;
-                if hover_on {
-                    tx.focus(row.clone(), m.ring);
-                }
-            }
-        } else {
-            let mut report_none = false;
-            {
-                let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
-                if m.under.as_ref() == Some(&row) {
-                    m.under = None;
-                    if m.sub_due.as_ref().is_some_and(|(sid, _)| sid == &id) {
-                        m.sub_due = None;
-                    }
-                    let over_row = tx.hovered().is_some_and(|k| k.contains("-item-"));
-                    if hover_on {
-                        tx.focus(menu.clone(), m.ring);
-                        if !over_row && m.lit.as_deref() == Some(row.as_str()) {
-                            m.lit = None;
-                            report_none = true;
-                        }
-                    }
-                    if sub_open && m.sub_hovered && ctl.is_some() {
-                        let close_delay = ctl.as_ref().map_or(0.0, |c| c.close_delay);
-                        m.bridge = Some(Bridge::new(m.pointer));
-                        m.travel(true, tx, close_delay);
-                    }
-                }
-            }
-            if report_none && let Some(h) = &cb {
-                h(s, None);
-            }
+        if let Some(due) = r.due {
+            tx.wake_at(due);
+        }
+        if r.report
+            && let Some(h) = &cb
+        {
+            h(s.reborrow(), None);
+        }
+        if r.closed {
+            let mem = (lens)(s.reborrow()).menus.entry(key.clone()).or_default().clone();
+            highlight_under(&mem, &key, tx);
+        }
+        if let Some(leave) = r.leave {
+            perform_leave(leave, s, tx, |_, _| {});
         }
     }))
 }
@@ -2079,21 +1422,12 @@ fn track_focus(e: El, ctx: &Ctx<'_>, row: &str, id: &str, label: &str, sub_id: O
         {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
             if on {
-                let old = m.lit.clone();
-                if old.as_deref() != Some(row.as_str()) {
-                    m.lit = Some(row.clone());
-                    let from_sub = old.as_deref().is_some_and(|l| l.contains("-sub-"));
-                    let same_active = m.active.as_deref() == Some(id.as_str());
-                    report = !(from_sub && same_active);
-                }
+                report = m.lit_entered(&row, &id);
                 if m.ring && !tx.focus_visible() {
                     tx.focus(row.clone(), true);
                 }
             } else if m.lit.as_ref() == Some(&row) {
-                let keep = sub_row.as_ref().is_some_and(|id| m.sub.as_deref() == Some(id.as_str()));
-                if !keep {
-                    m.lit = None;
-                }
+                m.lit_left(&row, sub_row.as_ref().is_some_and(|id| m.sub.id.as_deref() == Some(id.as_str())));
             }
         }
         if report && let Some(h) = &cb {
@@ -2199,12 +1533,7 @@ fn closer(
     let (lens, key, trigger) = (Rc::clone(lens), key.to_owned(), trigger.to_owned());
     Some(Rc::new(move |mut s, tx| {
         let was_lit = {
-            let ui = (lens)(s.reborrow());
-            ui.popups.pop_hover_clear(&key);
-            ui.set_flag(&hover_mode_flag(&key), false);
-            ui.set_flag(&hover_report_flag(&key), false);
-            ui.set_flag(&hover_close_flag(&key), false);
-            let m = ui.menus.entry(key.clone()).or_default();
+            let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
             let lit = m.lit.take();
             m.reset();
             lit
@@ -2235,90 +1564,6 @@ fn interactive_count(entries: &[Entry]) -> usize {
 
 fn first_id(entries: &[Entry]) -> Option<String> {
     (interactive_count(entries) > 0).then(|| "0".to_owned())
-}
-
-fn sub_report_flag(key: &str, id: &str) -> String {
-    format!("{key}-sub-{id}-reported")
-}
-
-fn sub_natural_flag(key: &str, id: &str) -> String {
-    format!("{key}-sub-{id}-natural")
-}
-
-fn hover_mode_flag(key: &str) -> String {
-    format!("{key}-hover-mode")
-}
-
-fn hover_report_flag(key: &str) -> String {
-    format!("{key}-hover-report")
-}
-
-fn hover_close_flag(key: &str) -> String {
-    format!("{key}-hover-close")
-}
-
-fn sub_controls(entries: &[Entry]) -> HashMap<String, SubCtl> {
-    let mut out = HashMap::new();
-    let mut at = 0usize;
-    for entry in entries {
-        match entry {
-            Entry::Item(_) => at += 1,
-            Entry::Submenu { content, .. } => {
-                out.insert(
-                    at.to_string(),
-                    SubCtl {
-                        open: content.open,
-                        toggle: content.toggle.clone(),
-                        close_parent_on_esc: content.close_parent_on_esc,
-                        open_on_hover: content.open_on_hover,
-                        delay: content.delay,
-                        close_delay: content.close_delay,
-                    },
-                );
-                at += 1;
-            }
-            Entry::RadioGroup(items) => at += items.len(),
-            Entry::Label { .. } | Entry::Separator => {}
-        }
-    }
-    out
-}
-
-fn default_sub_id(entries: &[Entry]) -> Option<String> {
-    let mut at = 0usize;
-    for entry in entries {
-        match entry {
-            Entry::Item(_) | Entry::Submenu { .. } => {
-                if let Entry::Submenu { content, .. } = entry
-                    && content.open != Some(false)
-                    && content.default_open
-                {
-                    return Some(at.to_string());
-                }
-                at += 1;
-            }
-            Entry::RadioGroup(items) => at += items.len(),
-            Entry::Label { .. } | Entry::Separator => {}
-        }
-    }
-    None
-}
-
-fn sub_ids(entries: &[Entry]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut at = 0usize;
-    for entry in entries {
-        match entry {
-            Entry::Item(_) => at += 1,
-            Entry::Submenu { .. } => {
-                out.push(at.to_string());
-                at += 1;
-            }
-            Entry::RadioGroup(items) => at += items.len(),
-            Entry::Label { .. } | Entry::Separator => {}
-        }
-    }
-    out
 }
 
 fn has_icons(entries: &[Entry]) -> bool {
