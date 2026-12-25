@@ -70,7 +70,8 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Select",
-            Select::new("version", "Select version", &s.select, |s: &mut State| &mut s.select)
+            Select::new(&s.ui, "version", &s.select, |s: &mut State| &mut s.select)
+                .name("Select version")
                 .placeholder("Select version")
                 .width(200.0)
                 .option("all", "All deployed versions")

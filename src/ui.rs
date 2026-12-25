@@ -28,6 +28,20 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// What each select remembers while it is open or being typed into.
+    pub(crate) selects: HashMap<String, SelectMem>,
+}
+
+/// A select's highlight, typeahead prefix, anchor rect and focus modality.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct SelectMem {
+    pub active: bool,
+    pub highlight: Option<usize>,
+    pub opened_by_key: bool,
+    pub typing: String,
+    pub typing_at: f64,
+    pub anchor: Option<[f32; 4]>,
+    pub pointer_focus: bool,
 }
 
 /// Where a popup landed beside its trigger.
@@ -52,6 +66,7 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            selects: HashMap::new(),
         }
     }
 

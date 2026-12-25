@@ -7,8 +7,9 @@ use rune::{
     TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
+use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, glyph, popup_motion, ringed, say, still};
 
-use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, SHADOW_XS, Size, fade, glyph, popup_motion, ringed, say, still};
+
 use crate::type_::{BASE, SM, weight};
 use crate::ui::{Arrow, Ui};
 use crate::{Button, Theme, icons};
@@ -443,157 +444,6 @@ fn menu_item(
             press.call(s, tx);
         }
     }))
-}
-
-/// One choice from a list that opens under the field.
-pub struct Select<'a> {
-    key: String,
-    state: &'a headless::SelectState,
-    lens: headless::Lens<headless::SelectState>,
-    label: String,
-    placeholder: String,
-    options: Vec<headless::SelectOption>,
-    current: Option<String>,
-    size: Size,
-    width: Option<f32>,
-    disabled: bool,
-    invalid: bool,
-    choose: Option<headless::StrHandler>,
-}
-
-impl<'a> Select<'a> {
-    /// `access` reaches the [`SelectState`](headless::SelectState) in your state. Screen readers read `label`.
-    pub fn new<S: 'static>(
-        key: impl Into<String>,
-        label: impl Into<String>,
-        state: &'a headless::SelectState,
-        access: impl for<'b> Fn(&'b mut S) -> &'b mut headless::SelectState + 'static,
-    ) -> Select<'a> {
-        Select {
-            key: key.into(),
-            state,
-            lens: crate::ui::lens(access),
-            label: label.into(),
-            placeholder: String::new(),
-            options: Vec::new(),
-            current: None,
-            size: Size::Base,
-            width: None,
-            disabled: false,
-            invalid: false,
-            choose: None,
-        }
-    }
-
-    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        self.placeholder = text.into();
-        self
-    }
-
-    pub fn option(mut self, id: impl Into<String>, label: impl Into<String>) -> Self {
-        self.options.push(headless::SelectOption::new(id, label));
-        self
-    }
-
-    /// Options with a group, a detail or a disabled state.
-    pub fn options(mut self, options: impl IntoIterator<Item = headless::SelectOption>) -> Self {
-        self.options.extend(options);
-        self
-    }
-
-    /// The id of the chosen option.
-    pub fn current(mut self, id: Option<&str>) -> Self {
-        self.current = id.map(str::to_owned);
-        self
-    }
-
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The width of the field, and the least width of the list. Without it, each is as wide as its text.
-    pub fn width(mut self, points: f32) -> Self {
-        self.width = Some(points);
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-
-    /// Runs with the id of the option someone chooses.
-    pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.choose = Some(Rc::new(move |s, id, _| f(s.downcast::<S>(), id)));
-        self
-    }
-
-    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
-        let (h, pad, _, radius, font) = crate::input::metrics(self.size);
-        let font = if h > 30.0 { font.lh(20.0) } else { font };
-        let (gap, chevron) = match self.size {
-            Size::Xs => (4.0, 12.0),
-            Size::Sm => (4.0, 14.0),
-            Size::Base => (6.0, 16.0),
-            Size::Lg => (8.0, 18.0),
-        };
-        let chosen = self.options.iter().find(|o| Some(o.id()) == self.current.as_deref());
-        let (words, ink) = match chosen {
-            _ if self.disabled => (self.placeholder.clone(), fade(k.text_default, 0.7)),
-            Some(option) => (option.label().to_owned(), k.text_default),
-            None => (self.placeholder.clone(), k.text_placeholder),
-        };
-        let words = if self.disabled { chosen.map_or(words, |o| o.label().to_owned()) } else { words };
-        let mut trigger = still(row())
-            .h(h)
-            .items_center()
-            .justify_between()
-            .gap(gap)
-            .px(pad)
-            .radius(radius)
-            .fill(if self.disabled { fade(k.control, 0.5) } else { k.control })
-            .unselectable()
-            .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer })
-            .focus_ring(2.0, -2.0, if self.invalid { k.danger } else { k.brand })
-            .child(say(words, font, ink).truncate().shrink())
-            .child(glyph(&icons::CARET_UP_DOWN, chevron, k.text_subtle));
-        trigger = ringed(trigger, 1.0, if self.invalid { k.danger } else { k.line }, SHADOW_XS);
-        trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
-        if let Some(width) = self.width {
-            trigger = trigger.w(width);
-        }
-        let (ink, tint) = (k.text_default, k.tint);
-        let min = self.width.unwrap_or(0.0).max(144.0);
-        let mut select = headless::Select::new(self.key)
-            .label(self.label)
-            .placeholder(self.placeholder)
-            .options(self.options)
-            .current(self.current.as_deref())
-            .disabled(self.disabled)
-            .press_on_return(true)
-            .popup_autofocus(true)
-            .open_state_lens(self.state, self.lens)
-            .floating(FloatingPlacement::new(Placement::BottomStart).gap(4.0))
-            .trigger(trigger)
-            .surface(menu_surface(k.base, k).min_w(min))
-            .rows_container(col().w_full().py(6.0))
-            .render_group(move |_, name| {
-                row().px(14.0).py(6.0).child(say(name, weight(BASE, 600.0), ink)).key(format!("group-{name}"))
-            })
-            .render_option(move |o| {
-                option_row(o.label, o.selected, o.disabled, ink).focus_highlight(tint).no_focus_ring()
-            });
-        if let Some(choose) = self.choose {
-            select = select.on_choose_handler(choose);
-        }
-        select.build_with(layer, |rows| col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows))
-    }
 }
 
 /// A row of a select's or an autocomplete's list.
