@@ -688,6 +688,13 @@ impl Ui {
         toast::dismiss(self, id, clock);
     }
 
+    /// Moves focus into the toasts and back when you press F6. Call it from the app's `on_key_capture` hook.
+    ///
+    /// Returns whether it used the key. While no toast shows, F6 stays free for the app.
+    pub fn key_capture(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        toast::key_capture(self, ev, tx)
+    }
+
     /// Copies `text` and shows the copied state for `seconds`.
     pub fn copy_for(&mut self, key: impl Into<String>, text: impl Into<String>, seconds: f64, tx: &mut Tx) {
         tx.copy(text.into());

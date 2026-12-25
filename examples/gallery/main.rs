@@ -224,6 +224,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     kumo_rune::root(page, layer)
 }
 
+fn capture_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    s.ui.key_capture(event, tx)
+}
+
 /// The keys that work everywhere: Cmd+K or Ctrl+K opens the search, D changes the theme.
 fn app_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let command = event.mods.cmd || event.mods.ctrl;
@@ -374,6 +378,7 @@ fn main() {
         on_key: Some(app_key),
         ..AppSpec::new("Kumo for Rune", (1088.0, 800.0), init, view)
     })
+    .on_key_capture(capture_key)
     .on_url_change(|s: &mut State, url, _| {
         let (page, demo) = route(url);
         goto(s, page);
