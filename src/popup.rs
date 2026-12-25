@@ -319,6 +319,7 @@ pub struct Dropdown {
     key: String,
     open: bool,
     placement: Placement,
+    width: Option<f32>,
     entries: Vec<Entry>,
     label: String,
     toggle: Option<crate::base::On<bool>>,
@@ -331,6 +332,7 @@ impl Dropdown {
             key: key.into(),
             open,
             placement: Placement::BottomEnd,
+            width: None,
             entries: Vec::new(),
             label: label.into(),
             toggle: None,
@@ -339,6 +341,12 @@ impl Dropdown {
 
     pub fn placement(mut self, placement: Placement) -> Self {
         self.placement = placement;
+        self
+    }
+
+    /// A fixed width for the menu in points. Without it, the menu fits its items.
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = Some(points);
         self
     }
 
@@ -399,7 +407,11 @@ impl Dropdown {
                 });
             }
             let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
-            let surface = menu_surface(k.control, k).focus_group().child(view);
+            let mut surface = menu_surface(k.control, k).focus_group();
+            if let Some(width) = self.width {
+                surface = surface.w(width);
+            }
+            let surface = surface.child(view);
             pop = pop.content(popup_motion(surface, 0.95));
         }
         pop.build(layer)

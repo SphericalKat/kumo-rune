@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{Curve, El, Icon, KeyEvent, ScrollSpec, Transition, Tx, TxHandler, col, el, row};
+use rune::{Curve, El, Icon, Key, KeyEvent, ScrollSpec, Transition, Tx, TxHandler, col, el, row};
 use rune_headless as headless;
 
 use super::labels::Labels;
@@ -10,8 +10,8 @@ use super::root::{Access, CreateRepoFn};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsListFooter, ArtifactsSearchMorph, ArtifactsSkeleton,
     ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, SKELETON_WIDTHS,
-    interactive_row_classes, list_classes, on_row_key, row_classes, row_last_classes, stale_list_error,
-    status_of_list, title_classes,
+    interactive_row_classes, list_classes, on_row_key, row_classes, row_last_classes, search_morph_trigger_key,
+    stale_list_error, status_of_list, title_classes,
 };
 use super::state::ArtifactsState;
 use super::types::{
@@ -214,7 +214,31 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                     .on_edit(move |s: &mut S| &mut acc_edit(s).filter)
                     .on_open_change(move |s: &mut S, open| acc_open(s).filtering = open);
                 morph = if compact { morph.open_fill() } else { morph.open_width(256.0) };
-                header = header.child(morph.build(k));
+                let morph = morph.build(k);
+                let base = el().shrink().radius(6.0);
+                let mut ring = if filter_open {
+                    base.focus_within_ring(1.0, 0.0, k.brand)
+                } else {
+                    base.focus_visible_within_ring(1.0, 0.0, k.brand)
+                };
+                if filter_open && compact {
+                    ring = ring.grow(1.0).min_w(0.0);
+                }
+                if filter_open {
+                    let acc_key = Rc::clone(&access);
+                    let trigger_key = search_morph_trigger_key(&format!("{prefix}-search"));
+                    ring = ring.on_key_preview(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
+                        if event.key != Key::Escape {
+                            return false;
+                        }
+                        let state = acc_key(s);
+                        state.filter.replace_text("");
+                        state.filtering = false;
+                        tx.focus(trigger_key.clone(), true);
+                        true
+                    });
+                }
+                header = header.child(ring.child(morph));
             }
             if can_any {
                 if can_create && can_import {
@@ -229,6 +253,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         .icon(&icons::PLUS)
                         .key(format!("{prefix}-new"));
                     let menu = Dropdown::new(menu_key.clone(), labels.new_repository.clone(), open)
+                        .width(208.0)
                         .on_open_change(move |s: &mut S, open| acc_menu(s).new_repo_menu_open = open)
                         .item(
                             DropdownItem::new(labels.create_from_scratch.clone())
