@@ -866,7 +866,13 @@ fn mount_with(
         .transition(Transition::opacity())
         .transition_motion(enter, exit)
         .transition_opacity_motion(enter, exit);
-    let panel = watch_keys(moving(panel, from, enter, exit));
+    // Rune drops `fade_last` when a panel leaves while its opacity still enters. A sheet enters solid, so this ends at once.
+    let solid = from.removal.opacity_window != (0.0, 1.0);
+    let mut panel = moving(panel, from, enter, exit);
+    if solid {
+        panel = panel.transition_opacity_motion(Anim::INSTANT, exit);
+    }
+    let panel = watch_keys(panel);
     if let Some(close) = close {
         dialog = dialog.on_close_handler(close);
     }
