@@ -28,7 +28,7 @@ SOFTWARE.
 //!
 //! Glyphs are generated from `@pierre/vscode-icons` 0.0.14 and adapted to Kumo colour tokens.
 
-use rune::{Color, El, FillRule, Shape, ShapeGradient, el, icon, oklch};
+use rune::{Color, El, FillRule, IconSource, Shape, ShapeGradient, el, icon, oklch};
 
 use crate::Theme;
 use crate::icons;
@@ -1536,18 +1536,25 @@ pub fn file_kind(path: &str) -> Option<&'static str> {
 pub struct ArtifactsFileIcon {
     path: String,
     custom: Option<El>,
+    preview: Option<IconSource>,
     size: f32,
 }
 
 impl ArtifactsFileIcon {
     /// A 16-point icon for `path`.
     pub fn new(path: impl Into<String>) -> Self {
-        ArtifactsFileIcon { path: path.into(), custom: None, size: 16.0 }
+        ArtifactsFileIcon { path: path.into(), custom: None, preview: None, size: 16.0 }
     }
 
     /// Replaces the glyph with a custom icon, such as a preview's icon.
     pub fn custom(mut self, icon: El) -> Self {
         self.custom = Some(icon);
+        self
+    }
+
+    /// A preview's own icon, such as `find_preview_icon(previews, path)`. It wins over the kind glyph.
+    pub fn preview(mut self, icon: Option<IconSource>) -> Self {
+        self.preview = icon;
         self
     }
 
@@ -1560,6 +1567,15 @@ impl ArtifactsFileIcon {
     pub fn build(self, k: &Theme) -> El {
         if let Some(custom) = self.custom {
             return el().size(self.size, self.size).shrink().center().color(k.text_subtle).a11y_hidden().child(custom);
+        }
+        if let Some(source) = self.preview {
+            return el()
+                .size(self.size, self.size)
+                .shrink()
+                .center()
+                .color(k.text_subtle)
+                .a11y_hidden()
+                .child(icon(source, self.size).color(k.text_subtle).a11y_hidden());
         }
         let Some(kind) = file_kind(&self.path) else {
             return icon(&icons::FILE, self.size).color(k.text_subtle).shrink().a11y_hidden();
