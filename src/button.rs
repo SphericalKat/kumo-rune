@@ -46,6 +46,8 @@ pub struct Button {
     joined: Option<(bool, bool)>,
     ringless: bool,
     ink: Option<Color>,
+    tone: Option<Color>,
+    accent: Option<(Color, Color)>,
 }
 
 impl Button {
@@ -64,6 +66,8 @@ impl Button {
             joined: None,
             ringless: false,
             ink: None,
+            tone: None,
+            accent: None,
         }
     }
 
@@ -180,6 +184,19 @@ impl Button {
         self
     }
 
+    /// The colour a primary button's fill and ring are mixed from.
+    pub(crate) fn tone(mut self, tone: Color) -> Self {
+        self.tone = Some(tone);
+        self
+    }
+
+    /// An outline button in a toast's accent: its ring and text take the accent, and hover fills with a tenth of it.
+    pub(crate) fn accent(mut self, accent: Color, ink: Color) -> Self {
+        self.accent = Some((accent, ink));
+        self.ink = Some(ink);
+        self
+    }
+
     pub fn build(self, k: &Theme) -> El {
         let (h, pad, pad_icon, gap, radius, font) = match self.size {
             Size::Xs => (20.0, 6.0, 4.0, 4.0, 4.0, weight(XS, 500.0)),
@@ -219,7 +236,7 @@ impl Button {
         let ring = |e: El, color: Color| if self.ringless { e } else { ringed(e, 1.0, color, drop) };
         e = match self.variant {
             ButtonVariant::Primary | ButtonVariant::Destructive => {
-                let tone = if self.variant == ButtonVariant::Primary { k.brand } else { k.danger };
+                let tone = self.tone.unwrap_or(if self.variant == ButtonVariant::Primary { k.brand } else { k.danger });
                 let (top, start) = (toward(tone, 1.0, 0.3), toward(tone, 1.0, 0.15));
                 let lit = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: top, inset: true };
                 e = ring(oklab_gradient(e.fill(tone), start, tone), toward(tone, 0.0, 0.1));
@@ -241,7 +258,13 @@ impl Button {
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
             ButtonVariant::Outline => {
-                hover_ring(ringed(e, 0.0, Color::TRANSPARENT, drop), k.line, fade(k.focus, 0.25), corners)
+                if let Some((accent, _)) = self.accent {
+                    let line = fade(accent, 0.5);
+                    e = hover_ring(ringed(e.fill(Color::TRANSPARENT), 0.0, Color::TRANSPARENT, drop), line, line, corners);
+                    e.hover_fill(fade(accent, 0.1))
+                } else {
+                    hover_ring(ringed(e, 0.0, Color::TRANSPARENT, drop), k.line, fade(k.focus, 0.25), corners)
+                }
             }
         };
 
@@ -253,8 +276,11 @@ impl Button {
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
-            let words =
-                if self.variant == ButtonVariant::Outline && !off { words.group_color(k.text_strong) } else { words };
+            let words = if self.variant == ButtonVariant::Outline && !off && self.accent.is_none() {
+                words.group_color(k.text_strong)
+            } else {
+                words
+            };
             e = e.child(words);
         }
         e = e.unselectable().cursor(if off { Cursor::NotAllowed } else { Cursor::Pointer });

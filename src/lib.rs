@@ -31,7 +31,7 @@ pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
 pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
 pub use clipboard::{ClipboardText, InlineCopyText};
-pub use date::DatePicker;
+pub use date::{CaptionLayout, DateMode, DatePicker, DatePickerState, NavLayout};
 pub use dialog::{Dialog, DialogSize, LayerDialog};
 pub use display::{
     Badge, BadgeVariant, Banner, BannerVariant, Breadcrumbs, CloudflareLogo, Code, Column, Empty, Flow, Grid,
@@ -44,11 +44,11 @@ pub use input::{
 pub use loader::{Loader, SkeletonLine};
 pub use nav::{Collapsible, PageState, Pagination, Tabs};
 pub use popup::{Dropdown, DropdownItem, Popover, Select, Tooltip};
-pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};
+pub use rune_headless::{DateRange, DateValue, Placement, SelectOption, SelectState};
 pub use slider::Slider;
 pub use suggest::{Autocomplete, Combobox, CommandPalette, SuggestState};
 pub use theme::Theme;
-pub use toast::{Toast, ToastVariant, toasts};
+pub use toast::{Toast, ToastAction, ToastVariant, toasts};
 pub use ui::Ui;
 
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.

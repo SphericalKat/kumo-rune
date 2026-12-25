@@ -85,7 +85,7 @@ fn init() -> State {
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
+    let mut changed = pages::poll(s, clock, tx);
     while s.toast_pending > 0 {
         s.toast_pending -= 1;
         s.ui.toast(

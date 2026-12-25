@@ -178,6 +178,7 @@ pub struct Popover<'a> {
     description: Option<String>,
     content: Option<El>,
     close: Option<TxHandler>,
+    pad: Option<f32>,
 }
 
 impl<'a> Popover<'a> {
@@ -191,6 +192,7 @@ impl<'a> Popover<'a> {
             description: None,
             content: None,
             close: None,
+            pad: None,
         }
     }
 
@@ -215,6 +217,12 @@ impl<'a> Popover<'a> {
         self
     }
 
+    /// Equal padding on every side. 16 by 12 unless you set it.
+    pub fn pad(mut self, points: f32) -> Self {
+        self.pad = Some(points);
+        self
+    }
+
     /// Runs on Escape and on a press outside.
     pub fn on_close<M>(mut self, close: impl IntoPressHandler<M>) -> Self {
         self.close = Some(close.into_tx_handler());
@@ -232,9 +240,10 @@ impl<'a> Popover<'a> {
         if self.open {
             let line = BASE.lh(24.0);
             let name = self.title.clone();
+            let (px, py) = self.pad.map_or((16.0, 12.0), |p| (p, p));
             let panel = col()
-                .px(16.0)
-                .py(12.0)
+                .px(px)
+                .py(py)
                 .children(self.title.map(|t| say(t, weight(line, 500.0), k.text_default)))
                 .children(self.description.map(|d| say(d, line, k.text_subtle)))
                 .children(self.content);
