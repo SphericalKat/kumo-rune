@@ -1638,8 +1638,15 @@ fn view_tabs<S: 'static>(
         .tablist(row().h(34.0).items_center().gap(0.0).px(2.0).py(4.0).ml(-2.0).mt(-4.0).paint_order(2).w_fit());
     let mut tabs = tabs;
     tabs = tabs.on_select_handler(Rc::new(move |s, index, _, tx| change(index).call(s, tx)));
-    let mut outer =
-        el().h(26.0).w(total).shrink_by(0.0).mr(4.0).radius(6.0).child(track).child(indicator).child(tabs.build_tablist());
+    let mut outer = el()
+        .h(26.0)
+        .w(total)
+        .shrink_by(0.0)
+        .mr(4.0)
+        .radius(6.0)
+        .child(track)
+        .child(indicator)
+        .child(tabs.build_tablist());
     if inert {
         outer = outer.inert().a11y_hidden();
     }

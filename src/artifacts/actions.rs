@@ -953,14 +953,17 @@ impl<'a> ArtifactsCloneButton<'a> {
         button = button.disabled(disabled).key(format!("{}-clone-trigger", self.key));
         if !disabled {
             let lens = Rc::clone(&lens);
-            button = button.on_press(TxHandler::from_erased(move |mut s, _tx| {
+            button = button.on_press(TxHandler::from_erased(move |mut s, tx| {
                 let state = lens(s.reborrow());
                 state.create_form.error = None;
                 state.create_form.pending = false;
                 if compact {
                     open_clone_sheet(state, CLONE_BUTTON_OWNER);
+                } else if state.clone_open && !state.clone_emptied {
+                    close_clone_popover(state, &lens, tx);
                 } else {
-                    state.clone_open = !state.clone_open;
+                    state.clone_open = true;
+                    state.clone_emptied = false;
                 }
             }));
         }
@@ -988,9 +991,9 @@ impl<'a> ArtifactsCloneButton<'a> {
         let popover_open = self.state.clone_open;
         let close = {
             let lens = Rc::clone(&lens);
-            TxHandler::from_erased(move |mut s, _tx| {
+            TxHandler::from_erased(move |mut s, tx| {
                 let state = lens(s.reborrow());
-                state.clone_open = false;
+                close_clone_popover(state, &lens, tx);
                 state.create_form.error = None;
                 state.create_form.pending = false;
             })
@@ -1013,28 +1016,53 @@ impl<'a> ArtifactsCloneButton<'a> {
                         .child(say(title.clone(), weight(SM.lh(20.0), 600.0), k.text_default).key("clone-title"))
                         .child(say_pretty(description, XS, k.text_subtle).wrap().key("clone-desc")),
                 );
-            for child in clone_body(
-                self.ui,
-                self.state,
-                self.data,
-                self.options,
-                self.labels,
-                &lens,
-                self.create_token.as_ref(),
-                &repo_name,
-                Size::Base,
-                k,
-            ) {
-                panel = panel.child(child);
+            let emptied = self.state.clone_emptied;
+            if !emptied {
+                panel = panel.children(clone_body(
+                    self.ui,
+                    self.state,
+                    self.data,
+                    self.options,
+                    self.labels,
+                    &lens,
+                    self.create_token.as_ref(),
+                    &repo_name,
+                    Size::Base,
+                    k,
+                ));
             }
             let panel = SHADOW_MD
                 .iter()
                 .fold(panel.shadow_outside(), |e, shadow| e.box_shadow(*shadow))
                 .box_shadow(rune::Shadow { spread: 1.0, color: k.line, inset: k.dark, ..rune::Shadow::default() });
-            pop = pop.content(popup_below(panel, true, 6.0, 204.0, 0.9));
+            pop = pop.content(popup_below(panel, true, 6.0, if emptied { 86.0 } else { 204.0 }, 0.9));
         }
         pop.build(layer)
     }
+}
+
+/// Closes the clone popover as Kumo does: the body goes at once, and what is left of the popover fades.
+///
+/// Rune fades the last frame that it drew, so the popover stays for one frame without its body.
+fn close_clone_popover(state: &mut ArtifactsState, lens: &StateLens, tx: &mut Tx) {
+    if tx.by_keys() {
+        state.clone_open = false;
+        return;
+    }
+    if !state.clone_open || state.clone_emptied {
+        return;
+    }
+    state.clone_emptied = true;
+    let lens = Rc::clone(lens);
+    tx.after_presented_erased(move |mut s, _, tx| {
+        let state = lens(s.reborrow());
+        // A press may have opened it again.
+        if state.clone_emptied {
+            tx.animated();
+            state.clone_open = false;
+            state.clone_emptied = false;
+        }
+    });
 }
 
 #[expect(clippy::too_many_arguments, reason = "the dialog reads the block's inputs")]

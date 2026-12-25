@@ -11,7 +11,7 @@ use super::root::{Access, CreateRepoFn};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsListFooter, ArtifactsSearchMorph, ArtifactsSkeleton,
     ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, SKELETON_WIDTHS,
-    closed_dialog, interactive_row_classes, list_classes, on_row_key, row_classes, row_last_classes, stale_list_error,
+    closed_dialog, drop_last_divider, interactive_row_classes, list_classes, on_row_key, row_classes, stale_list_error,
     status_of_list, title_classes,
 };
 use super::state::{ActionResult, ArtifactsState, Settle, answer};
@@ -259,7 +259,23 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 CreateMode::Empty => self.create_repo.clone(),
                 CreateMode::Import => self.import_repo.clone(),
             };
-            create_dialog(self.ui, k, layer, &prefix, labels, state, &access, mode, namespace, keep_namespace, submit);
+            // The menu gives its trigger a key of its own.
+            let trigger =
+                if can_create && can_import { format!("{prefix}-new-menu-trigger") } else { format!("{prefix}-new") };
+            create_dialog(
+                self.ui,
+                k,
+                layer,
+                &prefix,
+                labels,
+                state,
+                &access,
+                mode,
+                namespace,
+                keep_namespace,
+                submit,
+                trigger,
+            );
         } else {
             let window = rune::memo::window_size().unwrap_or((1024.0, 768.0));
             closed_dialog(self.ui, format!("{prefix}-create-dialog"), window, k, layer);
@@ -373,7 +389,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             let mut list = list_classes(col()).key(format!("{prefix}-rows")).role("list").busy(pending);
             for (index, repo) in visible.iter().enumerate() {
                 let row_key = keys[index].clone();
-                let base = if index + 1 == count { row_last_classes(row(), k) } else { row_classes(row(), k) };
+                let base = row_classes(row(), k);
                 let mut visual = interactive_row_classes(base, k);
                 let mut left = col().min_w(0.0).grow(1.0).gap(2.0).mr(if compact { 16.0 } else { 40.0 });
                 left = left.child(say(repo.name.clone(), weight(SM, 500.0), k.text_default).truncate().max_w(576.0));
@@ -399,6 +415,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 let row_el = headless::Button::new(visual).on_press(pressed).build().key(row_key).on_key(
                     move |_s: &mut S, event: &KeyEvent, tx: &mut Tx| on_row_key(event, nav_keys.as_slice(), index, tx),
                 );
+                let row_el = drop_last_divider(row_el, index, count);
                 list = list.child(
                     el().key(format!("{}-{}", repo.namespace.as_deref().unwrap_or(""), repo.name))
                         .role("listitem")
@@ -487,6 +504,7 @@ fn create_dialog<S: 'static>(
     namespace: String,
     keep_namespace: bool,
     submit: Option<CreateRepoFn<S>>,
+    trigger: String,
 ) {
     let form = &state.create_form;
     let name = form.name.text.trim().to_owned();
@@ -507,6 +525,8 @@ fn create_dialog<S: 'static>(
             let state = access(s);
             if !state.create_form.pending {
                 state.navigate(None);
+                // The dialog gives the focus back to its button, not to the first row.
+                state.arrival = false;
             }
         })
     };
@@ -637,7 +657,7 @@ fn create_dialog<S: 'static>(
         .dismiss_label(labels.cancel.clone())
         .dismiss_disabled(pending)
         .on_close(close)
-        .trigger_key(format!("{prefix}-new"))
+        .trigger_key(trigger)
         .still()
         .action(LayerDialogAction::new(title).loading(pending).disabled(!can_submit).on_press(submit_handler));
     dialog.build(k, layer);
