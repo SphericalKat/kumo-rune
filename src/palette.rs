@@ -23,12 +23,12 @@ pub type HighlightRange = (usize, usize);
 /// Text with the matching parts of a search drawn on a warning background.
 ///
 /// Your app keeps the search text and its matching ranges between frames.
-/// ///
-/// /// ```
-/// /// # use kumo_rune::{HighlightedText, Theme};
-/// /// let k = Theme::light();
-/// /// let _ = HighlightedText::new("api gateway").highlights([(0, 2)]).build(k);
-/// /// ```
+///
+/// ```
+/// # use kumo_rune::{HighlightedText, Theme};
+/// let k = Theme::light();
+/// let _ = HighlightedText::new("api gateway").highlights([(0, 2)]).build(k);
+/// ```
 pub struct HighlightedText {
     text: String,
     highlights: Vec<HighlightRange>,
@@ -37,7 +37,7 @@ pub struct HighlightedText {
 }
 
 impl HighlightedText {
-    /// Creates a new HighlightedText.
+    /// Starts text with no highlighted ranges.
     pub fn new(text: impl Into<String>) -> HighlightedText {
         HighlightedText { text: text.into(), highlights: Vec::new(), font: BASE, color: None }
     }
@@ -60,7 +60,6 @@ impl HighlightedText {
         self
     }
 
-    /// Builds the HighlightedText element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let len = self.text.chars().map(char::len_utf16).sum::<usize>();
         let ranges: Vec<HighlightRange> = merge_highlights(self.highlights)
@@ -140,7 +139,7 @@ pub struct ResultItem {
 }
 
 impl ResultItem {
-    /// Creates a new ResultItem.
+    /// Starts a result with only a title. The arrow shows by default.
     pub fn new(title: impl Into<String>) -> ResultItem {
         ResultItem {
             title: title.into(),
@@ -156,7 +155,7 @@ impl ResultItem {
         }
     }
 
-    /// Sets the icon of the ResultItem.
+    /// Shows `icon` before the breadcrumbs and title.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -207,7 +206,7 @@ impl ResultItem {
         self
     }
 
-    /// Sets the callback that runs for the press event.
+    /// Runs when someone presses the row. It does not run if the row is non-interactive.
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
@@ -491,7 +490,7 @@ impl<'a> CommandPalettePanel<'a> {
         }
     }
 
-    /// Sets the placeholder of the CommandPalettePanel.
+    /// The placeholder text in the search field. "Type a command or search..." by default.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.placeholder = text.into();
         self
@@ -956,7 +955,7 @@ pub struct CommandPaletteDialog {
 }
 
 impl CommandPaletteDialog {
-    /// Creates a new CommandPaletteDialog.
+    /// Starts a dialog for `key` that is open when `open` is true and has no content.
     pub fn new(key: impl Into<String>, open: bool) -> CommandPaletteDialog {
         CommandPaletteDialog { key: key.into(), open, content: None, close: None, focus_return: None }
     }
@@ -979,7 +978,6 @@ impl CommandPaletteDialog {
         self
     }
 
-    /// Builds the CommandPaletteDialog element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let popup = self.open.then(|| {
             let content = still(self.content.unwrap_or_else(col));
@@ -1015,7 +1013,7 @@ pub struct CommandPalette<'a> {
 }
 
 impl<'a> CommandPalette<'a> {
-    /// Creates a new CommandPalette.
+    /// Starts a palette that closes its state on Escape or a press outside. It draws only while `state` is open.
     pub fn new<S: 'static>(
         key: impl Into<String>,
         state: &'a SuggestState,
@@ -1029,49 +1027,49 @@ impl<'a> CommandPalette<'a> {
         CommandPalette { panel: CommandPalettePanel::with_access(key.into(), state, access), close: Some(close) }
     }
 
-    /// Sets the placeholder of the CommandPalette.
+    /// The placeholder text in the search field. "Type a command or search..." by default.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.panel = self.panel.placeholder(text);
         self
     }
 
-    /// Sets the empty of the CommandPalette.
+    /// The text that shows when nothing matches. "No results found" by default.
     pub fn empty(mut self, text: impl Into<String>) -> Self {
         self.panel = self.panel.empty(text);
         self
     }
 
-    /// Sets the empty content of the CommandPalette.
+    /// Your own element in place of the empty message.
     pub fn empty_content(mut self, e: El) -> Self {
         self.panel = self.panel.empty_content(e);
         self
     }
 
-    /// Sets the loading of the CommandPalette.
+    /// Shows a spinner instead of the rows.
     pub fn loading(mut self, loading: bool) -> Self {
         self.panel = self.panel.loading(loading);
         self
     }
 
-    /// Sets the loading content of the CommandPalette.
+    /// Your own element in place of the spinner.
     pub fn loading_content(mut self, e: El) -> Self {
         self.panel = self.panel.loading_content(e);
         self
     }
 
-    /// Sets the leading of the CommandPalette.
+    /// Replaces the search icon at the start of the field.
     pub fn leading(mut self, e: El) -> Self {
         self.panel = self.panel.leading(e);
         self
     }
 
-    /// Sets the trailing of the CommandPalette.
+    /// An element after the field.
     pub fn trailing(mut self, e: El) -> Self {
         self.panel = self.panel.trailing(e);
         self
     }
 
-    /// Sets the footer of the CommandPalette.
+    /// The footer under the list.
     pub fn footer(mut self, content: El) -> Self {
         self.panel = self.panel.footer(content);
         self
@@ -1083,7 +1081,7 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    /// Sets the group of the CommandPalette.
+    /// Starts a group. The items after it belong to it.
     pub fn group(mut self, label: impl Into<String>) -> Self {
         self.panel = self.panel.group(label);
         self
@@ -1095,7 +1093,7 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    /// Configures the item of the CommandPalette.
+    /// Adds an item that runs `press` when someone chooses it.
     pub fn item<M>(
         mut self,
         icon: Option<IconSource>,
@@ -1112,31 +1110,31 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    /// Sets the item disabled of the CommandPalette.
+    /// Makes the item added last disabled.
     pub fn item_disabled(mut self) -> Self {
         self.panel = self.panel.item_disabled();
         self
     }
 
-    /// Sets the result item of the CommandPalette.
+    /// Adds a rich row with breadcrumbs, highlights and an icon.
     pub fn result_item(mut self, item: ResultItem) -> Self {
         self.panel = self.panel.result_item(item);
         self
     }
 
-    /// Sets the filter of the CommandPalette.
+    /// Keeps only the items your function accepts for the trimmed query. Every item shows by default.
     pub fn filter(mut self, filter: impl Fn(&str, &str) -> bool + 'static) -> Self {
         self.panel = self.panel.filter(filter);
         self
     }
 
-    /// Sets the callback that runs for the new tab event.
+    /// Runs on Cmd+Enter or Ctrl+Enter with the index of the highlighted item.
     pub fn on_new_tab<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.panel = self.panel.on_new_tab(f);
         self
     }
 
-    /// Sets the callback that runs for the highlight event.
+    /// Runs when the highlighted item changes, or with `None` when nothing is highlighted.
     pub fn on_highlight<S: 'static>(mut self, f: impl Fn(&mut S, Option<usize>) + 'static) -> Self {
         self.panel = self.panel.on_highlight(f);
         self
@@ -1148,7 +1146,6 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    /// Builds the CommandPalette element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let key = self.panel.key.clone();
         let open = self.panel.state.open;

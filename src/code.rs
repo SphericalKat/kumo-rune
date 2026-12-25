@@ -155,7 +155,7 @@ pub struct Code<'a> {
 }
 
 impl<'a> Code<'a> {
-    /// Creates a new Code.
+    /// Creates a Default block that shows `code` with no language.
     pub fn new(code: impl Into<String>) -> Code<'a> {
         Code {
             code: code.into(),
@@ -183,7 +183,7 @@ impl<'a> Code<'a> {
         self
     }
 
-    /// Sets the variant of the Code.
+    /// Chooses the frame: Default draws a border and padding, Plain draws neither.
     pub fn variant(mut self, variant: CodeVariant) -> Self {
         self.variant = variant;
         self
@@ -220,7 +220,6 @@ impl<'a> Code<'a> {
         self
     }
 
-    /// Builds the Code element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let plain = self.variant == CodeVariant::Plain;
         let line_count = self.code.split('\n').count();

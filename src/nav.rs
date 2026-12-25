@@ -64,7 +64,7 @@ impl<'a> Tabs<'a> {
         }
     }
 
-    /// Sets the tab of the Tabs.
+    /// Adds a tab that shows `label`, after the tabs already added.
     pub fn tab(mut self, label: impl Into<String>) -> Self {
         let label = label.into();
         self.tabs.push(TabEntry { label, content: None, disabled: false });
@@ -110,13 +110,12 @@ impl<'a> Tabs<'a> {
         self
     }
 
-    /// Sets the callback that runs for the change event.
+    /// Runs with the 0-based index of the tab someone opens.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.change = Some(on(f));
         self
     }
 
-    /// Builds the Tabs element for the theme.
     pub fn build(self, k: &Theme) -> El {
         if self.tabs.is_empty() {
             return el().hidden(true);
@@ -477,7 +476,7 @@ impl PageState {
         }
     }
 
-    /// Configures the page of the PageState.
+    /// The open page, counting from 1.
     pub fn page(&self) -> usize {
         self.page
     }
@@ -509,21 +508,21 @@ const DEFAULT_PAGE_SIZES: [usize; 4] = [25, 50, 100, 250];
 /// ```
 #[derive(Clone, Debug)]
 pub struct PaginationLabels {
-    /// The navigation text.
+    /// The accessible name of the button bar. "Pagination" by default.
     pub navigation: String,
     /// The text before the page size selector. Empty shows none.
     pub per_page: String,
-    /// The first page text.
+    /// The accessible name of the first-page button.
     pub first_page: String,
-    /// The previous page text.
+    /// The accessible name of the previous-page button.
     pub previous_page: String,
-    /// The next page text.
+    /// The accessible name of the next-page button.
     pub next_page: String,
-    /// The last page text.
+    /// The accessible name of the last-page button.
     pub last_page: String,
-    /// The page number text.
+    /// The accessible name of the page number field or select.
     pub page_number: String,
-    /// The page size text.
+    /// The accessible name of the page size select.
     pub page_size: String,
 }
 
@@ -545,10 +544,10 @@ impl Default for PaginationLabels {
 /// How the full controls choose a page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PageSelector {
-    /// Chooses the input option.
+    /// A text field that takes a page number.
     #[default]
     Input,
-    /// Chooses the dropdown option.
+    /// A select of every page number up to the last page.
     Dropdown,
 }
 
@@ -797,13 +796,12 @@ impl<'a> Pagination<'a> {
         self
     }
 
-    /// Sets the callback that runs for the change event.
+    /// Runs with the new page number when someone moves to another page.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.change = Some(on(f));
         self
     }
 
-    /// Builds the Pagination element for the theme.
     pub fn build(self, k: &Theme) -> El {
         self.build_with(k, &mut Vec::new())
     }
@@ -1176,13 +1174,12 @@ impl<'a> Collapsible<'a> {
         self
     }
 
-    /// Sets the callback that runs for the toggle event.
+    /// Runs with whether the panel is open after someone presses the trigger.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
     }
 
-    /// Builds the Collapsible element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let curve = Curve::tween_proportional(FAST, EASE_OUT);
         let trigger = self.trigger.unwrap_or_else(|| {
