@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use rune::{ClipboardContent, El, Key, KeyEvent, TextEdit, col, row};
 
-use crate::base::{Access, Size, fade, ringed, say};
+use crate::base::{Access, Size, fade, field_width, ringed, say};
 use crate::input::bare;
 use crate::type_::{BASE, SM};
 use crate::{Button, Field, Theme, icons};
@@ -274,7 +274,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
             .invalid(field_error.is_some())
             .disabled(disabled)
             .read_only(read_only)
-            .w(174.0)
+            .w(field_width(BASE).0 + 8.0)
             .min_w(128.0)
             .grow(1.0)
             .shrink()
