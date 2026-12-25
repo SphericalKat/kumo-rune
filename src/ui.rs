@@ -2,10 +2,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{BoolHandler, ScrollGlide, Spring, StateAccess, Tx};
+use rune::{BoolHandler, ScrollGlide, Side, Spring, StateAccess, Tx};
 use rune_headless::Lens;
 
-use crate::popup::PopupState;
+use crate::dropdown;
+use crate::popup::{Bridge, PopupState};
 use crate::toast::{self, ClipboardToast, Toast};
 
 /// What the library remembers for one window: the open tooltip, the toasts and the last copy.
@@ -204,8 +205,28 @@ pub(crate) struct MenuMemory {
     pub popup_rect: Option<[f32; 4]>,
     /// The window's size, for working out where a popup lands before it is drawn.
     pub window: Option<(f32, f32)>,
-    /// The submenu trigger's laid-out rect.
-    pub sub_rect: Option<[f32; 4]>,
+    /// The laid-out rect of each submenu trigger, by its id.
+    pub sub_rects: HashMap<String, [f32; 4]>,
+    /// The open submenu's laid-out rect, and the side of its trigger it is on.
+    pub sub_panel: Option<([f32; 4], Side)>,
+    /// Whether the keyboard moved the highlight last. The highlighted row then shows the focus ring.
+    pub ring: bool,
+    /// The highlighted item's element.
+    pub lit: Option<String>,
+    /// The item under the pointer.
+    pub under: Option<String>,
+    /// The submenu that opens once the pointer has stayed on its trigger.
+    pub sub_due: Option<(String, f64)>,
+    /// Whether the pointer opened the submenu and has not been in it.
+    pub sub_hovered: bool,
+    /// The pointer's way from the submenu's trigger to the submenu.
+    pub bridge: Option<Bridge>,
+    /// Whether the pointer has just left the submenu's trigger. The next move tells where.
+    pub leaving: bool,
+    /// Where the pointer was last seen.
+    pub pointer: [f32; 2],
+    /// When a press on the trigger opened the menu.
+    pub opened_at: f64,
 }
 
 /// Copy and focus state of sensitive inputs, inline copies and their reveals.
@@ -270,6 +291,7 @@ impl Ui {
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.now = clock;
         let mut changed = self.popups.tick(clock, &self.invisible, tx);
+        changed |= dropdown::poll(&mut self.menus, clock, tx);
         if self.visibility_dirty {
             self.visibility_dirty = false;
             changed = true;
@@ -384,7 +406,7 @@ impl Ui {
         anchor: &str,
         text: &str,
         copied_text: &str,
-        side: rune::Side,
+        side: Side,
         seconds: f64,
         tx: &mut Tx,
     ) {

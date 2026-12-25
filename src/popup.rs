@@ -3,8 +3,8 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Cursor, Curve, El, EscapeBand, Icon, IntoPressHandler, PointerHandler, Shape, Side, Transition,
-    Tx, TxHandler, col, el, row,
+    AnyPressHandler, BoolHandler, Color, Cursor, Curve, El, EscapeBand, Icon, IntoPressHandler, Key, KeyHandler,
+    PointerButton, PointerHandler, Shape, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -256,6 +256,111 @@ fn hover_panel(panel: El, ui: &Ui, key: &str) -> El {
     let (lens, key) = (Rc::clone(&ui.lens), key.to_owned());
     panel.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
         lens(s).popups.panel_hover(&key, on, tx);
+    }))
+}
+
+/// The way a Tab press moves the focus.
+#[derive(Clone, Copy)]
+enum Way {
+    On,
+    Back,
+}
+
+/// An invisible stop at one end of a popover's Tab order, as Base UI's focus guards are.
+fn focus_guard(key: String, reached: impl Fn(StateAccess<'_>, &mut Tx) + 'static) -> El {
+    el().key(key)
+        .pin(Some(0.0), Some(0.0), None, None)
+        .size(1.0, 1.0)
+        .role("none")
+        .a11y_hidden()
+        .focusable(true)
+        .no_focus_ring()
+        .on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx| {
+            if on {
+                reached(s, tx);
+            }
+        }))
+}
+
+fn guard_key(key: &str) -> String {
+    format!("{key}-guard-start")
+}
+
+/// Moves the focus into a popover as it opens, and ties its Tab order to the trigger's place in the page.
+fn tab_loop(mut panel: El, ui: &Ui, key: &str, close: &TxHandler) -> El {
+    let (content, trigger) = (headless::content_key(key), headless::trigger_key(key));
+    let start = {
+        let (lens, content, trigger) = (Rc::clone(&ui.lens), content.clone(), trigger.clone());
+        focus_guard(guard_key(key), move |s, tx| {
+            let popups = &mut lens(s).popups;
+            match popups.tabbing(tx.clock()) {
+                Some(Way::Back) => tx.focus(trigger.clone(), true),
+                Some(Way::On) => tx.focus_next_in(content.clone(), true),
+                None => tx.focus_next_in(content.clone(), popups.entered_by_keys),
+            }
+        })
+    };
+    let end = {
+        let (lens, close, trigger, content) = (Rc::clone(&ui.lens), close.clone(), trigger.clone(), content.clone());
+        focus_guard(format!("{key}-guard-end"), move |mut s, tx| {
+            let popups = &mut lens(s.reborrow()).popups;
+            if popups.tabbing(tx.clock()).is_some() {
+                popups.leaving = true;
+                tx.instant();
+                close.call(s, tx);
+                tx.focus(trigger.clone(), true);
+            } else {
+                tx.focus(content.clone(), false);
+            }
+        })
+    };
+    panel.children.insert(0, start);
+    let (lens, on_panel) = (Rc::clone(&ui.lens), Rc::clone(&ui.lens));
+    panel
+        .child(end)
+        .focusable(true)
+        .tab_index(-1)
+        .no_focus_ring()
+        .on_focus_change_handler(BoolHandler::from_erased(move |s, on, _| on_panel(s).popups.on_panel = on))
+        .chain_on_key_handler(KeyHandler::from_erased(move |s, ev, tx| {
+            if ev.key != Key::Tab {
+                return false;
+            }
+            let popups = &mut lens(s).popups;
+            let back = ev.mods.shift && popups.on_panel;
+            if back {
+                tx.focus(trigger.clone(), true);
+            } else {
+                popups.tabbed = Some((tx.clock(), if ev.mods.shift { Way::Back } else { Way::On }));
+            }
+            back
+        }))
+}
+
+/// Sends the focus from a trigger to the stop after it when Tab closed its popup.
+pub(crate) fn pass_focus_on(trigger: El, ui: &Ui) -> El {
+    let lens = Rc::clone(&ui.lens);
+    trigger.chain_on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+        if on && std::mem::take(&mut lens(s).popups.leaving) {
+            tx.focus_next_in("kit-root", true);
+        }
+    }))
+}
+
+/// The trigger's side of [`tab_loop`]: Tab enters the open popover, and leaves for the stop after the trigger.
+fn tab_owner(trigger: El, ui: &Ui, key: &str, open: bool) -> El {
+    let trigger = pass_focus_on(trigger, ui);
+    if !open {
+        return trigger;
+    }
+    let (lens, guard) = (Rc::clone(&ui.lens), guard_key(key));
+    trigger.chain_on_key_handler(KeyHandler::from_erased(move |s, ev, tx| {
+        let enter = ev.key == Key::Tab && !ev.mods.shift;
+        if enter {
+            lens(s).popups.entered_by_keys = true;
+            tx.focus(guard.clone(), false);
+        }
+        enter
     }))
 }
 
@@ -634,6 +739,10 @@ impl<'a> Popover<'a> {
                 let stick = popups.pop_just_hovered(&key, tx.clock());
                 let hovered = popups.pop_hover_open(&key);
                 popups.pop_hover_clear(&key);
+                popups.entered_by_keys = tx.by_keys();
+                if !open {
+                    tx.focus(guard_key(&key), false);
+                }
                 if tx.by_keys() {
                     tx.instant();
                 }
@@ -641,6 +750,7 @@ impl<'a> Popover<'a> {
             }));
         }
         trigger = trigger.on_visible_handler(scrolled_away(self.ui, &self.key, false));
+        trigger = tab_owner(trigger, self.ui, &self.key, open && !hover_open);
         if let Some(delay) = self.hover_delay {
             let (lens, key, close_delay) = (Rc::clone(&self.ui.lens), self.key.clone(), self.close_delay);
             trigger = rest_on(trigger, self.ui, &self.key);
@@ -661,9 +771,6 @@ impl<'a> Popover<'a> {
                 .fit(self.fit),
         );
         let dismiss = on_close.or_else(|| close.clone());
-        if let Some(close) = dismiss.clone().filter(|_| self.hover_delay.is_none()) {
-            pop = pop.dismiss(headless::Dismiss::outside_only_handler(headless::scrim_key(&self.key), close));
-        }
         if open {
             let line = BASE.lh(24.0);
             let name = self.title.clone();
@@ -712,8 +819,24 @@ impl<'a> Popover<'a> {
                 panel = hover_panel(panel, self.ui, &self.key);
             }
             if let Some(close) = dismiss {
+                let (lens, key, outside) = (Rc::clone(&self.ui.lens), self.key.clone(), close.clone());
+                panel = panel.on_any_press_handler(AnyPressHandler::from_erased(move |mut s, button, p, tx| {
+                    if button == PointerButton::Primary
+                        && lens(s.reborrow()).popups.pressed_outside(&key, [p.window_x, p.window_y], tx.clock())
+                    {
+                        lens(s.reborrow()).popups.pop_hover_clear(&key);
+                        outside.call(s, tx);
+                    }
+                }));
+                if !hover_open {
+                    panel = tab_loop(panel, self.ui, &self.key, &close);
+                }
+                let owner = headless::trigger_key(&self.key);
                 panel = panel.chain_on_escape_handler(TxHandler::from_erased(move |s, tx| {
                     tx.instant();
+                    if !hover_open {
+                        tx.return_focus(owner.clone(), true);
+                    }
                     close.call(s, tx);
                 }));
             }
@@ -724,12 +847,8 @@ impl<'a> Popover<'a> {
             if let Some(desc) = desc {
                 pop = pop.description(desc);
             }
-            if let Some(mut b) = self.backdrop {
-                b = b.absolute(0.0, 0.0).w_full().h_full().role("presentation").unselectable();
-                if let Some(close) = close.clone() {
-                    b = b.on_press(close);
-                }
-                layer.push(b);
+            if let Some(b) = self.backdrop {
+                layer.push(b.absolute(0.0, 0.0).w_full().h_full().role("presentation").unselectable().hit());
             }
         }
         pop.build(layer)
@@ -777,6 +896,16 @@ pub(crate) struct PopupState {
     bridge: Option<Bridge>,
     /// Where the pointer was last seen.
     pointer: [f32; 2],
+    /// When a popover last took a press on itself. The popovers behind it ignore that press.
+    press_taken: f64,
+    /// Whether the keyboard moves the focus into the opening popover, which then shows its ring.
+    entered_by_keys: bool,
+    /// The last Tab press inside a popover.
+    tabbed: Option<(f64, Way)>,
+    /// Whether the focus is on a popover's panel and not on a control in it.
+    on_panel: bool,
+    /// Whether the focus passes the trigger on its way out of a popover.
+    pub(crate) leaving: bool,
 }
 
 impl PopupState {
@@ -991,6 +1120,20 @@ impl PopupState {
         self.pop_hover.get(key).is_some_and(|p| p.open)
     }
 
+    /// The way the focus goes if a Tab press inside a popover moves it.
+    fn tabbing(&self, now: f64) -> Option<Way> {
+        self.tabbed.filter(|(at, _)| now - at < 0.05).map(|(_, way)| way)
+    }
+
+    /// Whether a press missed the popover with `key`, its trigger, and every popover in front of it.
+    fn pressed_outside(&mut self, key: &str, at: [f32; 2], now: f64) -> bool {
+        let Some([anchor, panel]) = self.rects.get(key) else { return true };
+        if inside(at, *panel) {
+            self.press_taken = now;
+        }
+        self.press_taken != now && !inside(at, *anchor)
+    }
+
     /// Whether hovering opened the popover less than half a second ago. A press then keeps it open.
     fn pop_just_hovered(&self, key: &str, now: f64) -> bool {
         self.pop_hover.get(key).is_some_and(|p| p.open && now - p.opened_at < PATIENT_PRESS)
@@ -1047,15 +1190,7 @@ impl PopupState {
 
     /// Lets the pointer travel from a trigger to its open popup.
     fn cross(&mut self, key: &str, tip: bool, close_delay: f64, tx: &mut Tx) {
-        self.bridge = Some(Bridge {
-            key: key.to_owned(),
-            tip,
-            close_delay,
-            from: self.pointer,
-            landed: false,
-            last: None,
-            close_at: None,
-        });
+        self.bridge = Some(Bridge { key: key.to_owned(), tip, close_delay, ..Bridge::new(self.pointer) });
         self.travel(true, tx);
     }
 
@@ -1173,14 +1308,15 @@ struct PopHover {
 }
 
 /// How long the pointer may stop on its way to a popup.
-const BRIDGE_WAIT: f64 = 0.04;
+pub(crate) const BRIDGE_WAIT: f64 = 0.04;
 /// How long after hovering opened a popover a press on its trigger keeps it open.
 const PATIENT_PRESS: f64 = 0.5;
 /// The pointer speed, in points per second, under which it no longer heads for the popup.
 const SLOW: f32 = 100.0;
 
 /// The pointer's way from a trigger to its popup, as Base UI's `safePolygon` checks it.
-struct Bridge {
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Bridge {
     key: String,
     tip: bool,
     close_delay: f64,
@@ -1188,17 +1324,29 @@ struct Bridge {
     from: [f32; 2],
     landed: bool,
     last: Option<([f32; 2], f64)>,
-    close_at: Option<f64>,
+    pub close_at: Option<f64>,
 }
 
-enum Step {
+pub(crate) enum Step {
     Stay,
     Wait,
     Close,
 }
 
 impl Bridge {
-    fn step(&mut self, at: [f32; 2], leaving: bool, now: f64, side: Side, anchor: [f32; 4], panel: [f32; 4]) -> Step {
+    pub(crate) fn new(from: [f32; 2]) -> Bridge {
+        Bridge { from, ..Bridge::default() }
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        at: [f32; 2],
+        leaving: bool,
+        now: f64,
+        side: Side,
+        anchor: [f32; 4],
+        panel: [f32; 4],
+    ) -> Step {
         if inside(at, panel) {
             self.landed = true;
             if !leaving {
@@ -1281,7 +1429,7 @@ impl Bridge {
     }
 }
 
-fn inside(at: [f32; 2], r: [f32; 4]) -> bool {
+pub(crate) fn inside(at: [f32; 2], r: [f32; 4]) -> bool {
     at[0] >= r[0] && at[0] <= r[0] + r[2] && at[1] >= r[1] && at[1] <= r[1] + r[3]
 }
 
