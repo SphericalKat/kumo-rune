@@ -511,6 +511,7 @@ impl Lexer<'_> {
                 state.import_mode = false;
                 state.decl_mode = false;
                 state.after_params = false;
+                state.interface_pending = false;
                 i += 1;
                 continue;
             }
@@ -557,9 +558,10 @@ impl Lexer<'_> {
             state.expect_interface = word == "interface";
             return;
         }
-        if matches!(word, "type" | "satisfies") {
+        if word == "type" && self.bytes.get(next).copied().is_some_and(is_ident_start) {
             self.push(start, end, Kind::Keyword);
             state.expect_name = true;
+            state.expect_interface = true;
             return;
         }
         if is_keyword(word) {
@@ -770,6 +772,7 @@ fn is_keyword(word: &str) -> bool {
             | "public"
             | "readonly"
             | "return"
+            | "satisfies"
             | "static"
             | "super"
             | "switch"
