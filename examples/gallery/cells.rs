@@ -378,12 +378,8 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             Popover::new(&s.ui, "popover", s.popover_open)
                 .title("Popover Title")
                 .description("This is a popover.")
-                .on_close(|s: &mut State| s.popover_open = false)
-                .build(
-                    Button::new("Open Popover").on_press(|s: &mut State| s.popover_open = !s.popover_open).build(k),
-                    k,
-                    layer,
-                ),
+                .on_open_change(|s: &mut State, open| s.popover_open = open)
+                .build(Button::new("Open Popover").build(k), k, layer),
         ),
         (
             "Radio",

@@ -51,8 +51,8 @@ fn popups(s: &State, _: &mut Cx<State>) -> El {
     let popover = Popover::new(&s.ui, "pop", s.popover)
         .title("Title")
         .content(Button::new("Inside").build(k))
-        .on_close(|s: &mut State| s.popover = false)
-        .build(Button::new("Popover").on_press(|s: &mut State| s.popover = !s.popover).build(k), k, &mut layer);
+        .on_open_change(|s: &mut State, open| s.popover = open)
+        .build(Button::new("Popover").build(k), k, &mut layer);
     let tip =
         Tooltip::new(&s.ui, "tip", "Add it").build(Button::icon_only(&icons::PLUS, "Add").build(k), k, &mut layer);
     page(vec![menu, popover, tip], layer)

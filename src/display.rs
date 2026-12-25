@@ -73,6 +73,12 @@ impl Text {
         self
     }
 
+    /// The line height in points.
+    pub fn leading(mut self, px: f32) -> Self {
+        self.style = self.style.lh(px);
+        self
+    }
+
     /// Quieter text.
     pub fn secondary(mut self) -> Self {
         self.ink = Ink::Subtle;
