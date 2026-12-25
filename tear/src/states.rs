@@ -46,7 +46,8 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .outline()
         .disabled(s.outline_disabled)
         .on_press(|s: &mut State, _tx: &mut Tx| s.press_due = Some(0.0))
-        .build(k);
+        .build(k)
+        .key("outline");
     let wifi = Switch::new("Wifi", s.on)
         .disabled(s.switch_disabled)
         .on_change(|s: &mut State, on| {
