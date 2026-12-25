@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{Curve, El, Icon, Key, KeyEvent, ScrollSpec, Transition, Tx, TxHandler, col, el, row};
+use rune::{El, Icon, Key, KeyEvent, Tx, TxHandler, col, el, row};
 use rune_headless as headless;
 
 use super::labels::Labels;
@@ -19,12 +19,12 @@ use super::types::{
     Timestamp,
 };
 use super::util::{DESCRIPTION_MAX_LENGTH, NAME_MAX_LENGTH, https_remote, valid_name};
-use crate::base::{EASE, POPUP, SHADOW_DIALOG, Size, fade, glyph, ringed, say};
+use crate::base::{Size, glyph, say};
 use crate::display::surface;
-use crate::type_::{BASE, MD, SM, XS, weight};
+use crate::type_::{BASE, SM, XS, weight};
 use crate::{
     Badge, BadgeVariant, Banner, BannerVariant, Button, ButtonVariant, Dropdown, DropdownItem, Field, Input, Label,
-    Theme, Ui, icons,
+    LayerDialog, LayerDialogAction, LayerDialogSize, Theme, Ui, icons,
 };
 
 const FILE_PLUS: Icon = Icon::svg(
@@ -280,7 +280,19 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 CreateMode::Empty => self.create_repo.clone(),
                 CreateMode::Import => self.import_repo.clone(),
             };
-            create_dialog(k, layer, &prefix, labels, state, &access, mode, namespace, keep_namespace, submit);
+            create_dialog(
+                self.ui,
+                k,
+                layer,
+                &prefix,
+                labels,
+                state,
+                &access,
+                mode,
+                namespace,
+                keep_namespace,
+                submit,
+            );
         }
 
         if partial && !visible.is_empty() && repos.error.is_none() {
@@ -494,6 +506,7 @@ fn repo_row_skeleton(index: usize, k: &Theme, compact: bool) -> El {
 
 #[expect(clippy::too_many_arguments, reason = "the create form reads the block's state and actions")]
 fn create_dialog<S: 'static>(
+    ui: &Ui,
     k: &Theme,
     layer: &mut Vec<El>,
     prefix: &str,
@@ -641,46 +654,18 @@ fn create_dialog<S: 'static>(
     }
     let form_el = fields.key(format!("{prefix}-create-form"));
 
-    let cancel_hover = fade(k.fill, 0.5);
-    let cancel = Button::new(labels.cancel.clone())
-        .ghost()
-        .disabled(pending)
-        .on_press(close.clone())
-        .with(move |e| e.hover_fill(cancel_hover))
-        .build(k);
-    let primary =
-        Button::new(title.clone()).primary().loading(pending).disabled(!can_submit).on_press(submit_handler).build(k);
-    let actions =
-        row().w_full().shrink_by(0.0).items_center().justify_between().gap(8.0).pt(7.0).child(cancel).child(primary);
-
-    let words =
-        col().shrink().child(say(title.clone(), weight(MD, 500.0), k.text_default).wrap().role("heading").level(2));
-    let head = row().w_full().items_start().justify_between().gap(16.0).px(18.0).py(16.0).child(words);
-    let body = col().w_full().shrink().pt(2.0).px(18.0).pb(18.0).scroll(ScrollSpec::default()).child(form_el);
-    let page = col().w_full().shrink().radius(8.0).fill(k.base).child(head).child(body);
-    let panel = col()
-        .w_full()
-        .max_w(448.0)
-        .shrink()
-        .padding(6.0)
-        .radius(12.0)
-        .fill(k.elevated)
-        .child(el().absolute(0.0, 0.0).size(1.0, 1.0).focusable(true).tab_index(-1).autofocus())
-        .child(ringed(page, 1.0, k.fill, &[]))
-        .child(actions);
-    let panel = ringed(panel, 1.0, k.line, SHADOW_DIALOG);
-    let place = col().center().px(16.0).py(48.0);
-    let from = Transition::offset(0.0, 8.0).combined(Transition::opacity());
-    let curve = Curve::tween(POPUP, EASE);
-    let scrim = el().fill(k.recessed.alpha(0.8)).transition(Transition::opacity()).transition_motion(curve, curve);
     let dialog_key = format!("{prefix}-create-dialog");
-    let dialog = headless::Dialog::new(dialog_key)
-        .label(title)
-        .open(true)
-        .close_disabled(pending)
-        .on_close_handler(close)
-        .content(panel.transition(from).transition_motion(curve, curve))
-        .scrim(scrim)
-        .layer_box(place);
-    dialog.build(layer);
+    let dialog = LayerDialog::new(ui, dialog_key, title.clone(), form_el, true)
+        .size(LayerDialogSize::Sm)
+        .dismiss_label(labels.cancel.clone())
+        .dismiss_disabled(pending)
+        .on_close(close)
+        .trigger_key(format!("{prefix}-new"))
+        .action(
+            LayerDialogAction::new(title)
+                .loading(pending)
+                .disabled(!can_submit)
+                .on_press(submit_handler),
+        );
+    dialog.build(k, layer);
 }
