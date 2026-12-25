@@ -9,10 +9,10 @@ use super::actions::state_lens;
 use super::labels::Labels;
 use super::repo_list::ArtifactsRepoList;
 use super::shared::ARTIFACTS_ROOT_KEY;
-use super::state::{ArtifactsState, settle_finished};
+use super::state::{ArtifactsState, LocationChangeHandler, settle_finished};
 use super::types::{
-    ArtifactsData, ArtifactsError, ArtifactsOptions, CreateRepoInput, FileData, Location, NewToken, Repo, RepoTarget,
-    Tab, TokenScope,
+    ArtifactsData, ArtifactsError, ArtifactsNavigateDetails, ArtifactsOptions, CreateRepoInput, FileData, Location,
+    NewToken, Repo, RepoTarget, Tab, TokenScope,
 };
 use super::util::{derive_repo_state, find_readme, resolve_location};
 use crate::{Theme, Ui};
@@ -105,6 +105,7 @@ pub struct Artifacts<'a, S: 'static> {
     keep_searching: Option<TxHandler>,
     download: Option<FileActionFn<S>>,
     view_raw: Option<FileActionFn<S>>,
+    on_location_change: Option<LocationChangeHandler>,
 }
 
 impl<'a, S: 'static> Artifacts<'a, S> {
@@ -138,6 +139,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             keep_searching: None,
             download: None,
             view_raw: None,
+            on_location_change: None,
         }
     }
 
@@ -261,11 +263,32 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         self
     }
 
+    /// Runs when the block moves to another place.
+    ///
+    /// `location` is where it moved; `details.replace` is true for a correction such as opening
+    /// a folder named as a file. The app owns the place: setting `ArtifactsState::location` in the
+    /// callback refuses or redirects the move. Moving the place in the app's state directly does
+    /// not run this callback.
+    pub fn on_location_change(
+        mut self,
+        handler: impl Fn(&mut S, Option<Location>, ArtifactsNavigateDetails, &mut Tx) + 'static,
+    ) -> Self {
+        let erased: LocationChangeHandler = Rc::new(move |s, location, details, tx| {
+            if let Some(app) = s.downcast_mut::<S>() {
+                handler(app, location, details, tx);
+            }
+        });
+        self.on_location_change = Some(erased);
+        self
+    }
+
     /// Builds the block; dialogs go into `layer`.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        self.state.set_location_hook(self.on_location_change.clone());
         let labels = self.labels.unwrap_or(&DEFAULT_LABELS);
         let arrived = self.state.arrival;
         let finish_access = Rc::clone(&self.access);
+        let drain_access = Rc::clone(&self.access);
         let has_file_sidebar = has_file_sidebar(self.state, self.data);
         let mut root = col().key(ARTIFACTS_ROOT_KEY).w_full().min_w(0.0);
         if self.repository.is_none() && has_file_sidebar {
@@ -318,7 +341,30 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                 ),
             );
         }
+        if self.state.has_pending_navigation() {
+            let access = drain_access;
+            root = root.child(
+                el().key("artifacts-navigate-drain")
+                    .absolute(0.0, 0.0)
+                    .size(1.0, 1.0)
+                    .inert()
+                    .a11y_hidden()
+                    .on_mount(move |s: &mut S, tx: &mut Tx| {
+                        drain_navigation(s, &access, tx);
+                    }),
+            );
+        }
         root.child(content)
+    }
+}
+
+/// Delivers queued location moves to the app's callback in order.
+fn drain_navigation<S: 'static>(s: &mut S, access: &Access<S>, tx: &mut Tx) {
+    while let Some((location, details)) = access(s).take_navigation() {
+        let Some(hook) = access(s).location_change() else {
+            break;
+        };
+        hook(s, location, details, tx);
     }
 }
 

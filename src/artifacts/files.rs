@@ -817,7 +817,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
             };
             let access = Rc::clone(&ctx.access);
             root = root.on_mount(move |s: &mut S, _: &mut Tx| {
-                access(s).navigate(Some(Location::Repo(next.clone())));
+                access(s).navigate_replacing(Some(Location::Repo(next.clone())));
             });
         } else if ctx.arrived && ready {
             let access = Rc::clone(&ctx.access);

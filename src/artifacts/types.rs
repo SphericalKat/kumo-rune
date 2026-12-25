@@ -1062,6 +1062,16 @@ impl Default for ArtifactsOptions {
     }
 }
 
+/// How a move in the block happened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ArtifactsNavigateDetails {
+    /// True when the move corrects the last one, such as opening a folder named as a file.
+    pub replace: bool,
+}
+
+/// Alias for [`ArtifactsNavigateDetails`].
+pub type NavigateDetails = ArtifactsNavigateDetails;
+
 /// Formats milliseconds since the Unix epoch as ISO 8601 in UTC.
 pub fn iso_from_millis(millis: i64) -> String {
     let remainder = millis.rem_euclid(1000);
