@@ -1,5 +1,5 @@
 use kumo_rune::{Size, TableOfContents, Text, Theme};
-use rune::{El, ScrollGlide, ScrollSpec, Spring, Tx, col, el, row};
+use rune::{Easing, El, ScrollSource, ScrollSpec, Tx, col, el, row};
 
 use super::Demos;
 
@@ -21,6 +21,40 @@ const SPY: [&str; 4] = ["Overview", "Installation", "Usage", "API"];
 const SECTION: f32 = 161.94;
 const SECTION_HEIGHT: f32 = 137.94;
 
+const SPY_VIEW: &str = "toc-scrollspy-scroll";
+
+/// Scrolls the Scrollspy demo as CSS `scroll-behavior: smooth` does in Chrome, for `sqrt(distance) / 60` seconds.
+fn smooth_scroll(to: f32, tx: &mut Tx) {
+    let start = tx.clock();
+    tx.read_scroll_offset_erased(SPY_VIEW, move |_, pos, tx| {
+        if let Some(pos) = pos {
+            let to = to.round().min(pos.max[1].floor());
+            scroll_frame(pos.offset[1], pos.offset[1], to, start, tx);
+        }
+    });
+}
+
+/// Moves one frame closer to `to`. It stops when something else moves the view away from `last`.
+fn scroll_frame(from: f32, last: f32, to: f32, start: f64, tx: &mut Tx) {
+    tx.after_presented_erased(move |_, _, tx| {
+        tx.live_only();
+        let now = tx.clock();
+        tx.read_scroll_offset_erased(SPY_VIEW, move |_, pos, tx| {
+            tx.live_only();
+            let seconds = (to - from).abs().sqrt() / 60.0;
+            if seconds == 0.0 || pos.is_none_or(|pos| (pos.offset[1] - last).abs() > 1.0) {
+                return;
+            }
+            let part = ((now - start) as f32 / seconds).min(1.0);
+            let at = from + (to - from) * Easing::cubic(0.4, 0.0, 0.0, 1.0).eval(part);
+            tx.scroll_to_instant(SPY_VIEW, 0.0, at);
+            if part < 1.0 {
+                scroll_frame(from, at, to, start, tx);
+            }
+        });
+    });
+}
+
 fn wrapper(e: El) -> El {
     el().w(192.0).child(e)
 }
@@ -31,7 +65,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         HEADINGS
             .iter()
             .fold(TableOfContents::new("On this page"), |toc, heading| {
-                toc.item(*heading, *heading == "Usage", idle)
+                toc.plain_item(*heading, *heading == "Usage")
             })
             .build(k),
     );
@@ -40,12 +74,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         toc.item(*title, i == page.scrollspy, move |s: &mut crate::State, tx: &mut Tx| {
             state(s).scrollspy = i;
             let target = (16.0 + SECTION * i as f32 - 8.0).max(0.0);
-            tx.scroll_to_glide(
-                "toc-scrollspy-scroll",
-                0.0,
-                target,
-                ScrollGlide::new().spring(Spring::new(0.184, 0.0)),
-            );
+            smooth_scroll(target, tx);
         })
     });
     let sections = SPY.iter().map(|title| {
@@ -56,7 +85,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .child(Text::new(copy).size(Size::Sm).secondary().build(k).mb(24.0))
     });
     let spy_content = col()
-        .key("toc-scrollspy-scroll")
+        .key(SPY_VIEW)
         .grow(1.0)
         .h(256.0)
         .radius(8.0)
@@ -64,6 +93,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .padding(17.0)
         .scroll(ScrollSpec::default())
         .on_scroll_offset_state(|s: &mut crate::State, pos, tx| {
+            // Like Kumo, keep the clicked entry marked while the page scrolls to it.
+            if pos.source == ScrollSource::Programmatic {
+                tx.live_only();
+                return;
+            }
             let offset = pos.offset[1];
             let mut active = SPY.len() - 1;
             for i in 0..SPY.len() {
@@ -101,19 +135,19 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let no_active = wrapper(
         HEADINGS
             .iter()
-            .fold(TableOfContents::new("On this page"), |toc, heading| toc.item(*heading, false, idle))
+            .fold(TableOfContents::new("On this page"), |toc, heading| toc.plain_item(*heading, false))
             .build(k),
     );
     let group = wrapper(
         TableOfContents::new("On this page")
-            .item("Overview", true, idle)
+            .plain_item("Overview", true)
             .group_link("Examples", false, idle, |g| {
-                g.item("Basic example", false, idle).item("Advanced example", false, idle)
+                g.plain_item("Basic example", false).plain_item("Advanced example", false)
             })
             .group("Getting Started", |g| {
-                g.item("Installation", false, idle).item("Configuration", false, idle)
+                g.plain_item("Installation", false).plain_item("Configuration", false)
             })
-            .group_link("API", false, idle, |g| g.item("Props", false, idle).item("Events", false, idle))
+            .group_link("API", false, idle, |g| g.plain_item("Props", false).plain_item("Events", false))
             .build(k),
     );
     let without_title = wrapper(
@@ -121,7 +155,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .iter()
             .take(3)
             .fold(TableOfContents::without_title(), |toc, heading| {
-                toc.item(*heading, *heading == "Introduction", idle)
+                toc.plain_item(*heading, *heading == "Introduction")
             })
             .build(k),
     );
