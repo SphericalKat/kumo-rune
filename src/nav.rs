@@ -1110,6 +1110,18 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
 }
 
 /// A title that folds its content away.
+///
+/// Keep the open flag in your app state. [`Ui`] remembers the panel's fold under `key`.
+///
+/// ```
+/// # use kumo_rune::{Collapsible, Text, Theme, Ui};
+/// struct App { ui: Ui, open: bool }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), open: false };
+/// let k = Theme::light();
+/// let _ = Collapsible::new(&app.ui, "details", "Details", Text::new("More information.").build(k), app.open)
+///     .on_toggle(|s: &mut App, open| s.open = open)
+///     .build(k);
+/// ```
 pub struct Collapsible<'a> {
     ui: &'a Ui,
     key: String,

@@ -20,6 +20,21 @@ enum Crumb {
 }
 
 /// Where a page sits in the app.
+///
+/// Build it from your app state on each frame, with the current page last.
+///
+/// ```
+/// # use kumo_rune::{Breadcrumbs, Theme};
+/// struct App { section: &'static str }
+/// let app = App { section: "Breadcrumbs" };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Breadcrumbs::new()
+///     .link("Home", |s: &mut App| s.section = "Home")
+///     .link("Docs", |s: &mut App| s.section = "Docs")
+///     .page(app.section)
+///     .build(k, &mut layer);
+/// ```
 #[derive(Default)]
 pub struct Breadcrumbs<'a> {
     items: Vec<Crumb>,

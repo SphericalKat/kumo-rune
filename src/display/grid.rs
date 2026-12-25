@@ -26,6 +26,15 @@ pub enum GridVariant {
 }
 
 /// Children in equal columns.
+///
+/// The grid keeps nothing between frames; pass the width of its parent to [`Grid::build`].
+///
+/// ```
+/// # use kumo_rune::{Grid, GridVariant, Text, Theme};
+/// let k = Theme::light();
+/// let cards = ["One", "Two", "Three"].map(|word| Text::new(word).build(k));
+/// let _ = Grid::new(GridVariant::ThreeUp).gap(24.0).children(cards).build(800.0, k);
+/// ```
 pub struct Grid {
     variant: GridVariant,
     gap: Option<f32>,
