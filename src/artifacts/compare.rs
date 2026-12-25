@@ -352,7 +352,6 @@ fn comparison<S: 'static>(
     .on_collapse_all(Some(on_collapse))
     .hide_toolbar(true)
     .ui(view.ui)
-    .highlighter(view.options.highlighter.clone())
     .render_diff(view.options.render_diff.clone())
     .render_file_icon(view.options.render_file_icon.clone())
     .previews(view.options.previews.clone())

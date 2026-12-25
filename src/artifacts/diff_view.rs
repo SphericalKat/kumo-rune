@@ -24,18 +24,17 @@ use super::types::{
     ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffRenderer, DiffStats, FileIconRenderer, RenderDiffInput,
 };
 use super::util::base_name;
+use crate::CodeLang;
 use crate::base::{On, SHADOW_LG, Size, fade, glyph, ringed, say, say_pretty, still};
-use crate::code::Token;
+use crate::code::highlight_colors;
 use crate::display::{Badge, BadgeVariant};
 use crate::popup::Tips;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Button, Theme, Tooltip, Ui};
 
-/// Highlights one chunk of code, returning byte ranges and token kinds.
-pub type Highlighter = super::code::Highlighter;
-
-type TokenRuns = Rc<Vec<(Range<usize>, Token)>>;
+/// Coloured byte ranges, as the highlighter hands them out.
+type TokenRuns = Rc<[(Range<usize>, Color)]>;
 
 const LINE_HEIGHT: f32 = 20.0;
 const GAP_HEIGHT: f32 = 32.0;
@@ -390,7 +389,7 @@ impl HighlightSide {
         Some(HighlightSide { starts, runs, chunks: HashMap::new() })
     }
 
-    fn locate(&mut self, lang: &str, number: usize, highlighter: &Highlighter) -> Option<(TokenRuns, usize, usize)> {
+    fn locate(&mut self, lang: CodeLang, number: usize, k: &Theme) -> Option<(TokenRuns, usize, usize)> {
         let mut lo = 0usize;
         let mut hi = self.starts.len().checked_sub(1)?;
         let mut run: Option<usize> = None;
@@ -440,8 +439,7 @@ impl HighlightSide {
         }
         let chunk = self.chunks.get_mut(&id)?;
         if chunk.tokens.is_none() {
-            let tokens = highlighter(&chunk.text, lang);
-            chunk.tokens = Some(Rc::new(tokens));
+            chunk.tokens = highlight_colors(&chunk.text, lang, k);
         }
         let tokens = Rc::clone(chunk.tokens.as_ref()?);
         let at = index - block * CHUNK_LINES;
@@ -461,31 +459,28 @@ impl HighlightSide {
                 line_tokens.push((a..b, *token));
             }
         }
-        Some((Rc::new(line_tokens), start, end))
+        Some((line_tokens.into(), start, end))
     }
 }
 
 struct HighlightCtx {
-    lang: Option<&'static str>,
-    highlighter: Option<Highlighter>,
+    lang: Option<CodeLang>,
     old: Option<HighlightSide>,
     new: Option<HighlightSide>,
 }
 
 impl HighlightCtx {
-    fn tokens_for(&mut self, line: &DiffLine) -> Vec<(Range<usize>, Token)> {
+    fn tokens_for(&mut self, line: &DiffLine, k: &Theme) -> Vec<(Range<usize>, Color)> {
         let Some(lang) = self.lang else { return Vec::new() };
-        let Some(highlighter) = self.highlighter.as_ref() else { return Vec::new() };
-        let highlighter = Rc::clone(highlighter);
         let found = match line.kind {
-            DiffLineType::Del => line.old_number.and_then(|n| self.old.as_mut()?.locate(lang, n, &highlighter)),
-            DiffLineType::Add => line.new_number.and_then(|n| self.new.as_mut()?.locate(lang, n, &highlighter)),
+            DiffLineType::Del => line.old_number.and_then(|n| self.old.as_mut()?.locate(lang, n, k)),
+            DiffLineType::Add => line.new_number.and_then(|n| self.new.as_mut()?.locate(lang, n, k)),
             DiffLineType::Context => line
                 .new_number
-                .and_then(|n| self.new.as_mut().and_then(|side| side.locate(lang, n, &highlighter)))
-                .or_else(|| line.old_number.and_then(|n| self.old.as_mut()?.locate(lang, n, &highlighter))),
+                .and_then(|n| self.new.as_mut().and_then(|side| side.locate(lang, n, k)))
+                .or_else(|| line.old_number.and_then(|n| self.old.as_mut()?.locate(lang, n, k))),
         };
-        found.map(|(tokens, _, _)| (*tokens).clone()).unwrap_or_default()
+        found.map(|(tokens, _, _)| tokens.to_vec()).unwrap_or_default()
     }
 }
 
@@ -504,7 +499,6 @@ struct RowCtx {
 pub struct ArtifactsDiffLines<'a> {
     input: RenderDiffInput,
     labels: &'a Labels,
-    highlighter: Option<Highlighter>,
     expansions: Option<&'a HashMap<usize, Expansion>>,
     on_expand: Option<On<(usize, ExpandDirection)>>,
     width: f32,
@@ -522,16 +516,7 @@ pub enum ExpandDirection {
 
 impl<'a> ArtifactsDiffLines<'a> {
     pub fn new(input: RenderDiffInput, labels: &'a Labels) -> ArtifactsDiffLines<'a> {
-        ArtifactsDiffLines {
-            input,
-            labels,
-            highlighter: None,
-            expansions: None,
-            on_expand: None,
-            width: 0.0,
-            tips: None,
-            stop: None,
-        }
+        ArtifactsDiffLines { input, labels, expansions: None, on_expand: None, width: 0.0, tips: None, stop: None }
     }
 
     /// Gives the gap controls the lens of the diff state that holds the stop key.
@@ -543,11 +528,6 @@ impl<'a> ArtifactsDiffLines<'a> {
     /// The buttons that show hidden lines report to these tooltips; the caller draws the open one.
     fn tips(mut self, tips: Option<Tips>) -> Self {
         self.tips = tips;
-        self
-    }
-
-    pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
-        self.highlighter = highlighter;
         self
     }
 
@@ -620,7 +600,7 @@ impl<'a> ArtifactsDiffLines<'a> {
             let last = diff.as_ref().and_then(last_number).unwrap_or(0);
             old_len.max(new_len).max(last).to_string().len()
         };
-        let lang = super::code::code_language(&input.path);
+        let lang = super::code::code_language(&input.path).and_then(CodeLang::from_name);
         let sparse = input.patch.as_ref().is_none_or(|p| p.len() <= MAX_HIGHLIGHT_CHARS);
         let fits = |text: Option<&str>, lines: Option<&Vec<String>>| match text {
             None => sparse,
@@ -629,7 +609,7 @@ impl<'a> ArtifactsDiffLines<'a> {
         let old_enabled = fits(input.old_contents.as_deref(), old_lines.as_ref());
         let new_enabled = fits(input.new_contents.as_deref(), new_lines.as_ref());
         let hunks: &[DiffHunk] = diff.as_ref().map(|d| d.hunks.as_slice()).unwrap_or(&[]);
-        let sides = if self.highlighter.is_some() && lang.is_some() {
+        let sides = if lang.is_some() {
             (
                 HighlightSide::create(old_enabled, old_lines.as_deref(), hunks, true),
                 HighlightSide::create(new_enabled, new_lines.as_deref(), hunks, false),
@@ -641,7 +621,7 @@ impl<'a> ArtifactsDiffLines<'a> {
         let ctx = Rc::new(RefCell::new(RowCtx {
             digits,
             labels: labels.clone(),
-            highlight: HighlightCtx { lang, highlighter: self.highlighter.clone(), old: sides.0, new: sides.1 },
+            highlight: HighlightCtx { lang, old: sides.0, new: sides.1 },
             tips: self.tips.map(|tips| (tips, input.path.clone())),
             gap_key_prefix,
             stop: self.stop.clone(),
@@ -945,7 +925,7 @@ fn gutter(type_: DiffLineType, numbers: Vec<El>, k: &Theme) -> El {
 }
 
 fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &Theme) -> El {
-    let tokens = ctx.highlight.tokens_for(line);
+    let tokens = ctx.highlight.tokens_for(line, k);
     let ranges = if line.kind == DiffLineType::Context {
         Vec::new()
     } else {
@@ -996,7 +976,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
                 continue;
             }
             if let Some(token) = token {
-                color = Some(token.color(k));
+                color = Some(token);
             }
             if let Some(ink) = color {
                 spans.push(rune::Span::new(a, b).mono().color(ink));
@@ -1109,7 +1089,6 @@ pub struct ArtifactsDiff<'a> {
     state: &'a DiffViewState,
     access: Lens<DiffViewState>,
     on_mode_change: Option<On<DiffMode>>,
-    highlighter: Option<Highlighter>,
     render_diff: Option<DiffRenderer>,
     render_file_icon: Option<FileIconRenderer>,
     previews: Vec<ArtifactsPreview>,
@@ -1135,7 +1114,6 @@ impl<'a> ArtifactsDiff<'a> {
             state,
             access: lens(access),
             on_mode_change: None,
-            highlighter: None,
             render_diff: None,
             render_file_icon: None,
             previews: Vec::new(),
@@ -1153,11 +1131,6 @@ impl<'a> ArtifactsDiff<'a> {
 
     pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
         self.on_mode_change = on_mode_change;
-        self
-    }
-
-    pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
-        self.highlighter = highlighter;
         self
     }
 
@@ -1214,7 +1187,6 @@ impl<'a> ArtifactsDiff<'a> {
             render(&lines_input)
         } else {
             ArtifactsDiffLines::new(lines_input, labels)
-                .highlighter(self.highlighter.clone())
                 .expansions(self.expansions)
                 .on_expand(self.on_expand.clone())
                 .width(self.width)
@@ -1679,7 +1651,6 @@ fn file_card(
     mode: DiffMode,
     labels: &Labels,
     on_toggle: &Option<On<String>>,
-    highlighter: &Option<Highlighter>,
     expansions: &HashMap<(String, usize), Expansion>,
     on_expand: &Option<On<(String, usize, ExpandDirection)>>,
     width: f32,
@@ -1751,7 +1722,6 @@ fn file_card(
             render(&input)
         } else {
             ArtifactsDiffLines::new(input, labels)
-                .highlighter(highlighter.clone())
                 .expansions(Some(&map))
                 .on_expand(handler)
                 .width(width)
@@ -1783,7 +1753,6 @@ pub struct ArtifactsDiffList<'a> {
     jump_to_path: Option<String>,
     hide_toolbar: bool,
     labels: &'a Labels,
-    highlighter: Option<Highlighter>,
     render_diff: Option<DiffRenderer>,
     render_file_icon: Option<FileIconRenderer>,
     previews: Vec<ArtifactsPreview>,
@@ -1828,7 +1797,6 @@ impl<'a> ArtifactsDiffList<'a> {
             jump_to_path: None,
             hide_toolbar: false,
             labels,
-            highlighter: None,
             render_diff: None,
             render_file_icon: None,
             previews: Vec::new(),
@@ -1900,11 +1868,6 @@ impl<'a> ArtifactsDiffList<'a> {
         let mut this = self;
         this.labels = labels;
         this
-    }
-
-    pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
-        self.highlighter = highlighter;
-        self
     }
 
     /// Draws each file's diff lines instead of the built-in viewer. File headers stay drawn by the list.
@@ -2042,7 +2005,6 @@ impl<'a> ArtifactsDiffList<'a> {
             let expanded_owned: Rc<HashSet<String>> = Rc::new(forced_set);
             let labels_owned: Rc<Labels> = Rc::new(labels.clone());
             let toggle = on_toggle.clone();
-            let highlighter = self.highlighter.clone();
             let expansions_owned: Rc<HashMap<(String, usize), Expansion>> = Rc::new(expansions.clone());
             let on_expand = on_expand.clone();
             let mode = self.mode;
@@ -2066,7 +2028,6 @@ impl<'a> ArtifactsDiffList<'a> {
                         mode,
                         &labels_owned,
                         &toggle,
-                        &highlighter,
                         &expansions_owned,
                         &on_expand,
                         width,
@@ -2091,7 +2052,6 @@ impl<'a> ArtifactsDiffList<'a> {
                     self.mode,
                     labels,
                     &on_toggle,
-                    &self.highlighter,
                     expansions,
                     &on_expand,
                     self.width,
@@ -2190,11 +2150,6 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
 
     pub fn hide_toolbar(mut self, hide_toolbar: bool) -> Self {
         self.list = self.list.hide_toolbar(hide_toolbar);
-        self
-    }
-
-    pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
-        self.list = self.list.highlighter(highlighter);
         self
     }
 

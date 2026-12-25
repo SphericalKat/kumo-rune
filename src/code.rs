@@ -1,91 +1,99 @@
-mod highlight;
-
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::ops::Range;
 use std::rc::Rc;
+use std::time::Duration;
 
-use rune::{Color, Curve, El, GridTrack, LineFill, Span, TxHandler, col, el, row};
+use rune::{Color, Curve, El, GridTrack, LineFill, Span, Tx, TxHandler, col, el, row};
+use rune_highlights::{Highlighter, Lang};
 
 use crate::base::{EASE, FAST, Size};
 use crate::display::browser_focus;
 use crate::type_::MONO;
 use crate::{Button, Theme, Ui};
 
-pub use highlight::{CodeLang, Token, highlight};
+/// The coloured byte ranges of a highlighted block, shared with the cache.
+type ColoredRuns = Rc<[(Range<usize>, Color)]>;
 
-impl Token {
-    pub(crate) fn color(self, k: &Theme) -> Color {
+/// The kinds of token that [`Code`] colours by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Token {
+    Keyword,
+    Function,
+    Parameter,
+    Constant,
+}
+
+/// The languages Kumo bundles for highlighting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeLang {
+    JavaScript,
+    TypeScript,
+    Jsx,
+    Tsx,
+    Json,
+    Jsonc,
+    Html,
+    Css,
+    Python,
+    Yaml,
+    Markdown,
+    Graphql,
+    Sql,
+    Bash,
+    Shell,
+    Diff,
+    Hcl,
+    Toml,
+}
+
+impl CodeLang {
+    /// Reads a language name or one of Kumo's aliases, such as `"ts"` or `"sh"`.
+    pub fn from_name(name: &str) -> Option<CodeLang> {
+        Some(match name {
+            "javascript" | "js" | "cjs" | "mjs" => CodeLang::JavaScript,
+            "typescript" | "ts" | "cts" | "mts" => CodeLang::TypeScript,
+            "jsx" => CodeLang::Jsx,
+            "tsx" => CodeLang::Tsx,
+            "json" => CodeLang::Json,
+            "jsonc" => CodeLang::Jsonc,
+            "html" => CodeLang::Html,
+            "css" => CodeLang::Css,
+            "python" | "py" => CodeLang::Python,
+            "yaml" | "yml" => CodeLang::Yaml,
+            "markdown" | "md" => CodeLang::Markdown,
+            "graphql" | "gql" => CodeLang::Graphql,
+            "sql" => CodeLang::Sql,
+            "bash" | "sh" | "zsh" => CodeLang::Bash,
+            "shell" => CodeLang::Shell,
+            "diff" => CodeLang::Diff,
+            "hcl" => CodeLang::Hcl,
+            "toml" => CodeLang::Toml,
+            _ => return None,
+        })
+    }
+
+    /// The name the highlighter uses for this language.
+    fn highlight_name(self) -> &'static str {
         match self {
-            Token::Keyword => k.code_keyword,
-            Token::Function => k.code_function,
-            Token::Parameter => k.code_parameter,
-            Token::Constant => k.code_constant,
-            Token::String => k.code_string,
-            Token::Comment => k.code_comment,
-            Token::Tag => k.code_tag,
-            Token::TagPunctuation => k.code_jsx_punct,
-            Token::Attribute if k.dark => k.code_keyword,
-            Token::Attribute => k.code_function,
-            Token::Property => k.code_property,
-            Token::Unit => k.code_unit,
-            Token::MarkdownText => k.code_text,
-            Token::MarkdownHeading => k.code_constant,
-            Token::MarkdownCode => k.code_property,
-            Token::MarkdownLink => {
-                if k.dark {
-                    k.code_text
-                } else {
-                    k.code_string
-                }
-            }
-            Token::MarkdownLinkUrl => {
-                if k.dark {
-                    k.code_constant
-                } else {
-                    k.code_text
-                }
-            }
-            Token::MarkdownQuoteLinkUrl => {
-                if k.dark {
-                    k.code_constant
-                } else {
-                    k.code_tag
-                }
-            }
-            Token::MarkdownList => k.code_parameter,
-            Token::MarkdownQuote => {
-                if k.dark {
-                    k.code_text
-                } else {
-                    k.code_tag
-                }
-            }
-            Token::MarkdownRule => {
-                if k.dark {
-                    Color::srgb(0x65737e)
-                } else {
-                    k.code_constant
-                }
-            }
-            Token::MarkdownEscape => {
-                if k.dark {
-                    k.code_keyword
-                } else {
-                    k.code_constant
-                }
-            }
-            Token::MarkdownTitle => {
-                if k.dark {
-                    Color::srgb(0xa0a0a0)
-                } else {
-                    k.code_string
-                }
-            }
-            Token::MarkdownReference => {
-                if k.dark {
-                    k.code_constant
-                } else {
-                    k.code_string
-                }
-            }
+            CodeLang::JavaScript => "javascript",
+            CodeLang::TypeScript => "typescript",
+            CodeLang::Jsx => "jsx",
+            CodeLang::Tsx => "tsx",
+            CodeLang::Json => "json",
+            CodeLang::Jsonc => "jsonc",
+            CodeLang::Html => "html",
+            CodeLang::Css => "css",
+            CodeLang::Python => "python",
+            CodeLang::Yaml => "yaml",
+            CodeLang::Markdown => "markdown",
+            CodeLang::Graphql => "graphql",
+            CodeLang::Sql => "sql",
+            CodeLang::Bash => "bash",
+            CodeLang::Shell => "shell",
+            CodeLang::Diff => "diff",
+            CodeLang::Hcl => "hcl",
+            CodeLang::Toml => "toml",
         }
     }
 }
@@ -101,6 +109,10 @@ pub enum CodeVariant {
 }
 
 /// A highlighted code block with optional line numbers, line highlights and a copy button.
+///
+/// With [`Code::lang`], the block shows plain text in the subtle text colour until the highlighter
+/// is ready. On the web, the app must call [`Ui::poll`] so the block redraws when the highlighter
+/// loads.
 ///
 /// ```
 /// # use kumo_rune::{Code, CodeLang, Theme};
@@ -142,7 +154,7 @@ impl<'a> Code<'a> {
         self
     }
 
-    /// Highlights the code with the theme for `lang`.
+    /// Highlights the code as `lang`.
     pub fn lang(mut self, lang: CodeLang) -> Self {
         self.lang = Some(lang);
         self
@@ -190,16 +202,29 @@ impl<'a> Code<'a> {
         let single = line_count == 1;
         let done = self.ui.is_some_and(|ui| ui.is_copied(&self.key));
         let style = MONO.lh(21.125);
-        let mut spans: Vec<Span> = if let Some(lang) = self.lang {
-            highlight(&self.code, lang)
-                .into_iter()
-                .map(|(range, kind)| Span::new(range.start, range.end).color(kind.color(k)))
-                .collect()
-        } else {
-            self.tokens.iter().map(|(range, token)| Span::new(range.start, range.end).color(token.color(k))).collect()
+        let runs = self.lang.and_then(|lang| highlight_colors(&self.code, lang, k));
+        let mut spans: Vec<Span> = match (self.lang, &runs) {
+            (Some(_), Some(runs)) => {
+                runs.iter().map(|(range, ink)| Span::new(range.start, range.end).color(*ink)).collect()
+            }
+            (Some(_), None) => Vec::new(),
+            (None, _) => self
+                .tokens
+                .iter()
+                .map(|(range, token)| {
+                    let ink = match token {
+                        Token::Keyword => k.code_keyword,
+                        Token::Function => k.code_function,
+                        Token::Parameter => k.code_parameter,
+                        Token::Constant => k.code_constant,
+                    };
+                    Span::new(range.start, range.end).color(ink)
+                })
+                .collect(),
         };
         spans.sort_by_key(|s| s.start);
-        let mut body = crate::base::say(self.code.clone(), style, k.code_text).nowrap().selectable(true).spans(spans);
+        let text_ink = if self.lang.is_some() && runs.is_none() { k.text_subtle } else { k.code_text };
+        let mut body = crate::base::say(self.code.clone(), style, text_ink).nowrap().selectable(true).spans(spans);
         if !self.highlight_lines.is_empty() {
             let ink = if k.dark { Color::WHITE.alpha(0.08) } else { Color::BLACK.alpha(0.05) };
             let outset = if plain { 0.0 } else { 16.0 };
@@ -288,5 +313,254 @@ impl<'a> Code<'a> {
             container = container.child(copy);
         }
         container
+    }
+}
+
+/// Keeps the app polling while the highlighter loads, and reports when the view must be built
+/// again. Called from [`Ui::poll`].
+pub(crate) fn poll(tx: &mut Tx) -> bool {
+    if !WAITING.get() {
+        return false;
+    }
+    if still_loading() {
+        tx.wake_after(POLL_EVERY);
+        return false;
+    }
+    WAITING.set(false);
+    highlights_ready()
+}
+
+/// The coloured byte ranges of `code` as `lang` lexes it, for the theme `k`. Returns `None` while
+/// the highlighter is not ready, so the caller shows plain text.
+pub(crate) fn highlight_colors(code: &str, lang: CodeLang, k: &Theme) -> Option<ColoredRuns> {
+    if let Some(runs) = CACHE.with_borrow(|cache| cache.lookup(lang, k.dark, code)) {
+        return Some(runs);
+    }
+    if still_loading() {
+        WAITING.set(true);
+        return None;
+    }
+    if !highlights_ready() {
+        return None;
+    }
+    let (tokens, _) = HIGHLIGHTER.with_borrow_mut(|highlighter| highlighter.highlight_checked(rune_lang(lang), code));
+    let colors = token_colors(lang, k.dark);
+    let runs: ColoredRuns = tokens.into_iter().map(|(range, token)| (range, colors[token.index()])).collect();
+    CACHE.with_borrow_mut(|cache| cache.store(lang, k.dark, code, Rc::clone(&runs)));
+    Some(runs)
+}
+
+thread_local! {
+    static HIGHLIGHTER: RefCell<Highlighter> = RefCell::new(Highlighter::new());
+    static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
+    static WAITING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// How many highlighted blocks the cache keeps.
+const CACHE_BLOCKS: usize = 64;
+
+/// How many bytes of source the cache keeps.
+const CACHE_BYTES: usize = 4 * 1024 * 1024;
+
+/// How often a waiting block asks again, in seconds.
+const POLL_EVERY: Duration = Duration::from_millis(100);
+
+/// Light and dark colours of each token name, as Kumo's Shiki themes colour it. Each colour is
+/// `0xRRGGBBAA`.
+const TOKEN_COLORS: &[(&str, u32, u32)] = &[
+    ("attribute", 0x032F62FF, 0xFFC799FF),
+    ("attribute.jsx", 0x6F42C1FF, 0xA0A0A0FF),
+    ("boolean", 0x005CC5FF, 0xFFFFFFFF),
+    ("comment", 0x6A737DFF, 0x8B8B8B94),
+    ("comment.doc", 0x6A737DFF, 0x8B8B8B94),
+    ("constant", 0x005CC5FF, 0xFFFFFFFF),
+    ("constant.builtin", 0x005CC5FF, 0xFFC799FF),
+    ("diff.minus", 0xB31D28FF, 0xFF8080FF),
+    ("diff.plus", 0x22863AFF, 0x99FFE4FF),
+    ("emphasis", 0x24292EFF, 0xFFFFFFFF),
+    ("emphasis.strong", 0x24292EFF, 0xFFFFFFFF),
+    ("function", 0x6F42C1FF, 0xFFC799FF),
+    ("function.definition", 0x6F42C1FF, 0xFFC799FF),
+    ("function.method", 0x6F42C1FF, 0xFFC799FF),
+    ("keyword", 0xD73A49FF, 0xFFC799FF),
+    ("keyword.control", 0xD73A49FF, 0xA0A0A0FF),
+    ("keyword.declaration", 0xD73A49FF, 0xA0A0A0FF),
+    ("keyword.import", 0xD73A49FF, 0xA0A0A0FF),
+    ("keyword.jsdoc", 0xD73A49FF, 0xA0A0A0FF),
+    ("keyword.operator", 0xD73A49FF, 0xA0A0A0FF),
+    ("label", 0x24292EFF, 0xFFFFFFFF),
+    ("link_text", 0x032F62FF, 0xFFFFFFFF),
+    ("link_uri", 0x24292EFF, 0xFFC799FF),
+    ("markup.strikethrough", 0x24292EFF, 0xFFFFFFFF),
+    ("number", 0x005CC5FF, 0xFFC799FF),
+    ("operator", 0xD73A49FF, 0xA0A0A0FF),
+    ("property", 0x24292EFF, 0xFFFFFFFF),
+    ("property.json_key", 0x005CC5FF, 0xFFC799FF),
+    ("punctuation.bracket", 0x24292EFF, 0xFFFFFFFF),
+    ("punctuation.bracket.html", 0x24292EFF, 0xA0A0A0FF),
+    ("punctuation.bracket.jsx", 0x24292EFF, 0xA0A0A0FF),
+    ("punctuation.delimiter", 0x24292EFF, 0xFFFFFFFF),
+    ("punctuation.delimiter.html", 0x24292EFF, 0xFFFFFFFF),
+    ("punctuation.delimiter.jsx", 0xD73A49FF, 0xA0A0A0FF),
+    ("punctuation.list_marker", 0xE36209FF, 0xFFFFFFFF),
+    ("punctuation.markup", 0x24292EFF, 0xFFFFFFFF),
+    ("punctuation.special", 0x032F62FF, 0x99FFE4FF),
+    ("selector.class", 0x6F42C1FF, 0xFFC799FF),
+    ("selector.id", 0x6F42C1FF, 0xFFC799FF),
+    ("selector.pseudo", 0x6F42C1FF, 0xA0A0A0FF),
+    ("string", 0x032F62FF, 0x99FFE4FF),
+    ("string.escape", 0x005CC5FF, 0xA0A0A0FF),
+    ("string.regex", 0x032F62FF, 0xA0A0A0FF),
+    ("string.special", 0x005CC5FF, 0xA0A0A0FF),
+    ("tag", 0x24292EFF, 0xA0A0A0FF),
+    ("tag.component.jsx", 0x005CC5FF, 0xFFC799FF),
+    ("tag.doctype", 0x22863AFF, 0xFFC799FF),
+    ("tag.jsx", 0x22863AFF, 0xFFC799FF),
+    ("text.jsx", 0x24292EFF, 0xFFFFFFFF),
+    ("text.literal", 0x24292EFF, 0xFFFFFFFF),
+    ("title", 0x005CC5FF, 0xFFC799FF),
+    ("type", 0x6F42C1FF, 0xFFC799FF),
+    ("type.builtin", 0x005CC5FF, 0xFFC799FF),
+    ("type.class", 0x6F42C1FF, 0xFFC799FF),
+    ("variable", 0x24292EFF, 0xFFFFFFFF),
+    ("variable.parameter", 0xE36209FF, 0xFFFFFFFF),
+    ("variable.special", 0x24292EFF, 0xFFFFFFFF),
+];
+
+/// Colours that differ from [`TOKEN_COLORS`] for one language only.
+fn language_colors(lang: CodeLang) -> &'static [(&'static str, u32, u32)] {
+    match lang {
+        CodeLang::Css => &[
+            ("attribute", 0x6F42C1FF, 0xA0A0A0FF),
+            ("function", 0x005CC5FF, 0xFFC799FF),
+            ("keyword", 0xD73A49FF, 0xA0A0A0FF),
+            ("property", 0x005CC5FF, 0xFFFFFFFF),
+            ("punctuation.delimiter", 0x24292EFF, 0xA0A0A0FF),
+            ("variable", 0xE36209FF, 0xFFFFFFFF),
+        ],
+        CodeLang::Diff => &[
+            ("attribute", 0x24292EFF, 0xFFFFFFFF),
+            ("constant", 0x24292EFF, 0xFFFFFFFF),
+            ("number", 0x24292EFF, 0xFFFFFFFF),
+        ],
+        CodeLang::Graphql => &[
+            ("constant", 0x005CC5FF, 0xFFC799FF),
+            ("function", 0xE36209FF, 0xFFFFFFFF),
+            ("keyword", 0xD73A49FF, 0xA0A0A0FF),
+            ("property", 0xE36209FF, 0xFFFFFFFF),
+            ("string", 0x6A737DFF, 0x8B8B8B94),
+            ("type", 0x005CC5FF, 0xFFC799FF),
+            ("variable", 0xE36209FF, 0xFFFFFFFF),
+        ],
+        CodeLang::Hcl => &[
+            ("function", 0x005CC5FF, 0xFFC799FF),
+            ("keyword.declaration", 0x6F42C1FF, 0xFFC799FF),
+            ("punctuation.special", 0xD73A49FF, 0xFFC799FF),
+            ("type.builtin", 0xD73A49FF, 0xA0A0A0FF),
+        ],
+        CodeLang::Html => &[
+            ("property", 0x005CC5FF, 0xFFFFFFFF),
+            ("selector.pseudo", 0x6F42C1FF, 0xFFC799FF),
+            ("tag", 0x22863AFF, 0xFFC799FF),
+        ],
+        CodeLang::Markdown => &[
+            ("comment", 0x24292EFF, 0xFFFFFFFF),
+            ("function", 0x24292EFF, 0xFFFFFFFF),
+            ("string", 0x24292EFF, 0xFFFFFFFF),
+        ],
+        CodeLang::Python => &[
+            ("constant.builtin", 0x005CC5FF, 0xFFFFFFFF),
+            ("function", 0x24292EFF, 0xFFFFFFFF),
+            ("function.method", 0x24292EFF, 0xFFFFFFFF),
+            ("type", 0x24292EFF, 0xFFFFFFFF),
+            ("variable.parameter", 0x24292EFF, 0xFFFFFFFF),
+            ("variable.special", 0x005CC5FF, 0xA0A0A0FF),
+        ],
+        CodeLang::Shell => &[("string.special", 0x032F62FF, 0x99FFE4FF)],
+        CodeLang::Sql => &[("type.builtin", 0xD73A49FF, 0xA0A0A0FF)],
+        CodeLang::Toml => &[("constant", 0x005CC5FF, 0xFFC799FF), ("operator", 0x24292EFF, 0xFFFFFFFF)],
+        CodeLang::Tsx => &[("constant.builtin", 0x005CC5FF, 0xFFFFFFFF)],
+        CodeLang::TypeScript => &[("keyword", 0xD73A49FF, 0xA0A0A0FF), ("punctuation.special", 0xD73A49FF, 0xA0A0A0FF)],
+        CodeLang::Yaml => &[("property", 0x22863AFF, 0xFFC799FF)],
+        _ => &[],
+    }
+}
+
+/// The colour of each token type of `lang`, indexed by [`rune_highlights::Token::index`].
+fn token_colors(lang: CodeLang, dark: bool) -> Vec<Color> {
+    rune_highlights::Token::all()
+        .map(|token| {
+            let name = token.name();
+            let (light, night) = language_colors(lang)
+                .iter()
+                .chain(TOKEN_COLORS)
+                .find(|entry| entry.0 == name)
+                .map_or(DEFAULT_COLOR, |&(_, light, night)| (light, night));
+            rgba(if dark { night } else { light })
+        })
+        .collect()
+}
+
+/// Ink for text no token colour names: Shiki's default text colour, light and dark.
+const DEFAULT_COLOR: (u32, u32) = (0x24292EFF, 0xFFFFFFFF);
+
+fn rgba(value: u32) -> Color {
+    Color::srgb_u8((value >> 24) as u8, (value >> 16) as u8, (value >> 8) as u8).alpha((value & 0xFF) as f32 / 255.0)
+}
+
+fn rune_lang(lang: CodeLang) -> Lang {
+    Lang::from_name(lang.highlight_name()).unwrap_or(Lang::PLAIN)
+}
+
+/// Whether the highlighter gives settled results. On the web, it does once `highlights.wasm` loads.
+fn highlights_ready() -> bool {
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        rune_highlights::web_ready_generation() > 0
+    }
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        true
+    }
+}
+
+/// Whether the highlighter still answers with provisional results.
+fn still_loading() -> bool {
+    HIGHLIGHTER.with_borrow_mut(|highlighter| highlighter.highlight_checked(rune_lang(CodeLang::JavaScript), "x").1)
+}
+
+/// Highlighted blocks, oldest first. The cache keeps the last [`CACHE_BLOCKS`] blocks and at most
+/// [`CACHE_BYTES`] of source.
+#[derive(Default)]
+struct Cache {
+    entries: VecDeque<CacheEntry>,
+    bytes: usize,
+}
+
+struct CacheEntry {
+    lang: CodeLang,
+    dark: bool,
+    code: String,
+    runs: ColoredRuns,
+}
+
+impl Cache {
+    fn lookup(&self, lang: CodeLang, dark: bool, code: &str) -> Option<ColoredRuns> {
+        self.entries
+            .iter()
+            .find(|entry| entry.lang == lang && entry.dark == dark && entry.code == code)
+            .map(|entry| Rc::clone(&entry.runs))
+    }
+
+    fn store(&mut self, lang: CodeLang, dark: bool, code: &str, runs: ColoredRuns) {
+        if code.len() > CACHE_BYTES {
+            return;
+        }
+        while self.entries.len() >= CACHE_BLOCKS || self.bytes + code.len() > CACHE_BYTES {
+            let Some(old) = self.entries.pop_front() else { break };
+            self.bytes -= old.code.len();
+        }
+        self.bytes += code.len();
+        self.entries.push_back(CacheEntry { lang, dark, code: code.to_owned(), runs });
     }
 }
