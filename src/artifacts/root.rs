@@ -340,6 +340,8 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                 .load_more(self.load_more)
                 .build(k, layer),
         };
+        root = root.child(content);
+        // After the content: in front of it, this element would shift the page and lose its scroll position and focus.
         if self.state.finished() {
             let access = finish_access;
             let lens = state_lens(move |s: &mut S| access(s));
@@ -352,7 +354,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                 ),
             );
         }
-        root.child(content)
+        root
     }
 }
 
