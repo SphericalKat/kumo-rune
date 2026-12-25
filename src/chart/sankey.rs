@@ -151,6 +151,16 @@ pub enum LinkColor {
 }
 
 /// The content and size of a custom tooltip.
+///
+/// A tooltip is built when it shows; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{ChartTooltip, Text, Theme};
+/// let k = Theme::light();
+/// let content = Text::new("100 MB").build(k);
+/// let tip = ChartTooltip::new(content, 120.0, 40.0);
+/// # let _ = tip;
+/// ```
 pub struct ChartTooltip {
     /// The content element.
     pub content: El,
@@ -169,10 +179,26 @@ impl ChartTooltip {
 
 /// The item a Sankey tooltip describes.
 pub enum SankeyTooltipParams {
-    /// The pointer is over a node, its name, node data, and colour.
-    Node { name: String, node: SankeyNode, color: Color },
-    /// The pointer is over a link, its name, end nodes, and flow value.
-    Link { name: String, source: String, target: String, value: f64 },
+    /// The pointer is over a node.
+    Node {
+        /// The node's name.
+        name: String,
+        /// The node as the chart receives it, with its value, colour and extra tooltip rows.
+        node: SankeyNode,
+        /// The node's fill colour.
+        color: Color,
+    },
+    /// The pointer is over a link.
+    Link {
+        /// The link's name, written as `source → target`.
+        name: String,
+        /// The source node's name.
+        source: String,
+        /// The target node's name.
+        target: String,
+        /// The flow value.
+        value: f64,
+    },
 }
 
 type Click = Rc<dyn Fn(StateAccess<'_>, usize)>;
