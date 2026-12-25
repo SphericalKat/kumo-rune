@@ -23,6 +23,7 @@ mod select;
 mod sidebar;
 mod slider;
 mod suggest;
+mod table;
 mod theme;
 mod toast;
 mod toolbar;
@@ -42,8 +43,8 @@ pub use date::DatePicker;
 pub use dialog::{Dialog, DialogSize, LayerDialog};
 pub use display::{
     Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, CloudflareLogo, Code,
-    Column, Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text,
-    TocGroup, Token, kbd, surface,
+    Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, Token,
+    kbd, surface,
 };
 pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, Label};
@@ -55,6 +56,7 @@ pub use popup::{Popover, Select, Tooltip};
 pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};
 pub use slider::Slider;
 pub use suggest::{Autocomplete, Combobox, CommandPalette, SuggestState};
+pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
 pub use theme::Theme;
 pub use toast::{Toast, ToastVariant, toasts};
 pub use toolbar::Toolbar;
