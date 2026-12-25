@@ -120,13 +120,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         ));
     let active = ["tab1", "tab2", "tab3"][page.controlled.min(2)];
     let code = row()
-        .h(20.0)
+        .h(19.0)
+        .mt(0.5)
         .items_center()
-        .ml(1.0)
         .px(6.0)
         .radius(4.0)
         .fill(k.base)
         .border(1.0, k.hairline)
+        .border_layout()
         .child(kumo_rune::say(active, CODE, k.text_subtle));
     let controlled = col()
         .items_start()

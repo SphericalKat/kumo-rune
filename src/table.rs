@@ -255,20 +255,6 @@ impl ResizeHandle {
     }
 }
 
-/// Whether content is taller than a 21-point text line, making its row taller than 45 points.
-fn tall_content(el: &El) -> bool {
-    let h = el.style.size().height;
-    if h.tag() == 0 && h.value() > 21.0 {
-        return true;
-    }
-    if let Some(t) = &el.text
-        && t.style.line_px() > 21.0
-    {
-        return true;
-    }
-    el.children.iter().any(tall_content)
-}
-
 struct Row {
     cells: Vec<El>,
     selected: bool,
@@ -428,16 +414,13 @@ impl Table {
             } else {
                 k.base
             };
-            let tall = cells.iter().any(tall_content);
             let mut cells = cells.into_iter();
             for (c, column) in columns.iter().enumerate() {
                 let Some(content) = cells.next() else { break };
                 let cell = match &column.head {
                     Head::Check(_) => el().role("cell").fill(bg).items_center().child(content.w_full()),
                     Head::Text(_) => {
-                        // Rune rounds half-point flex centring down; taller rows need a quarter point to land on the browser's pixel.
-                        let cell = row().items_center().fill(bg).role("cell").child(content);
-                        let mut cell = if tall { cell.pt(12.25).pb(11.75).px(12.0) } else { cell.padding(12.0) };
+                        let mut cell = row().items_center().padding(12.0).fill(bg).role("cell").child(content);
                         cell = match column.align {
                             Edge::Start => cell,
                             Edge::Center => cell.justify_center(),
