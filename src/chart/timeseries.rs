@@ -907,7 +907,6 @@ struct Layout {
     thresholds: Vec<TimeseriesThreshold>,
     marker_label_y: Vec<f32>,
     threshold_y: Vec<f32>,
-    incomplete_after: Option<f64>,
 }
 
 impl Layout {
