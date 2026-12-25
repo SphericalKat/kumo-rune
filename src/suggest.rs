@@ -1315,7 +1315,8 @@ impl<'a> Combobox<'a> {
             .disabled(disabled)
             .w_full()
             .h(h)
-            .select_all_on_focus(true)
+            // Only Tab selects the text. The arrow opens the list as it moves the focus here.
+            .select_all_on_focus(!state.open)
             .pt(((h - font.line_px()) / 2.0).ceil())
             .pl(pad)
             .pr(pr)
@@ -1401,7 +1402,7 @@ impl<'a> Combobox<'a> {
             caret
         } else {
             let toggle = wire.clone();
-            caret.on_press(TxHandler::from_erased(move |mut s, tx| {
+            caret.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
                 let state = (toggle.state)(s.reborrow());
                 if state.open {
                     toggle.close(s);
@@ -1489,7 +1490,7 @@ impl<'a> Combobox<'a> {
         let toggle = wire.clone();
         let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
-        btn = btn.on_press(TxHandler::from_erased(move |mut s, tx| {
+        btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
             let opened = {
                 let state = (toggle.state)(s.reborrow());
                 if state.open {
@@ -1570,7 +1571,7 @@ impl<'a> Combobox<'a> {
         let toggle = wire.clone();
         let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
-        btn = btn.on_press(TxHandler::from_erased(move |mut s, tx| {
+        btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
             let opened = {
                 let state = (toggle.state)(s.reborrow());
                 if state.open {
