@@ -53,7 +53,6 @@ fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.pagination
 }
 
-const SIZES: [usize; 4] = [25, 50, 100, 250];
 const CUSTOM_SIZES: [usize; 3] = [10, 20, 50];
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
@@ -94,7 +93,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .total(500, page.per_page)
     .info_auto()
     .separator()
-    .page_size(page.per_page, SIZES, |s: &mut crate::State, size| {
+    .page_size(page.per_page, |s: &mut crate::State, size| {
         let state = state(s);
         state.per_page = size;
         state.page_size.set_page(1);
@@ -108,7 +107,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .total(200, page.custom_per_page)
         .info_auto()
         .separator()
-        .page_size(page.custom_per_page, CUSTOM_SIZES, |s: &mut crate::State, size| {
+        .page_size_options(page.custom_per_page, CUSTOM_SIZES, |s: &mut crate::State, size| {
             let state = state(s);
             state.custom_per_page = size;
             state.custom_options.set_page(1);
@@ -128,7 +127,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .total(500, page.right_per_page)
         .info_auto()
         .row(|parts| {
-            parts.controls().separator().page_size(page.right_per_page, SIZES, |s: &mut crate::State, size| {
+            parts.controls().separator().page_size(page.right_per_page, |s: &mut crate::State, size| {
                 let state = state(s);
                 state.right_per_page = size;
                 state.right.set_page(1);
@@ -164,7 +163,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .total(500, page.dropdown_per_page)
     .info_auto()
     .separator()
-    .page_size(page.dropdown_per_page, SIZES, |s: &mut crate::State, size| {
+    .page_size(page.dropdown_per_page, |s: &mut crate::State, size| {
         let state = state(s);
         state.dropdown_per_page = size;
         state.dropdown.set_page(1);

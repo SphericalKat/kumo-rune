@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-mod artifacts;
+pub mod artifacts;
 mod base;
 mod blocks;
 mod button;
@@ -39,7 +39,8 @@ mod toolbar;
 pub mod type_;
 mod ui;
 
-pub use base::{Size, say, say_pretty};
+pub use artifacts::{ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsState, Location};
+pub use base::{On, Size, say, say_pretty};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
 pub use chart::{
@@ -50,7 +51,7 @@ pub use chart::{
     TimeseriesThreshold, TooltipMode, TooltipValue, format_number,
 };
 pub use checkbox::{Checkbox, CheckboxAppearance, CheckboxGroup};
-pub use clipboard::{ClipboardText, InlineCopyText};
+pub use clipboard::{ClipboardText, ClipboardTooltip, InlineCopyText};
 pub use code::{Code, CodeLang, CodeVariant, Token};
 pub use date::{CaptionLayout, DateMode, DatePicker, DatePickerState, NavLayout, WeekNumberLabels};
 pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
@@ -77,7 +78,7 @@ pub use rune_headless::{DateLabels, DateRange, DateValue, Placement, SelectState
 pub use select::{Select, SelectOption};
 pub use sensitive::SensitiveInput;
 pub use sidebar::*;
-pub use slider::Slider;
+pub use slider::{Slider, ThumbAlignment, ThumbCollision};
 pub use suggest::{Autocomplete, Combobox, SuggestState};
 pub use switch::{Switch, SwitchGroup};
 pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};

@@ -366,6 +366,7 @@ const SCENES: &[Scene] = popup_scenes!(
 );
 
 fn main() {
+    use_browser_svg_font();
     App::new(AppSpec::<State> {
         fonts: type_::FONTS,
         families: type_::FAMILIES,
@@ -383,4 +384,22 @@ fn main() {
     .srgb_blend(true)
     .font_smoothing(rune::FontSmoothing::Off)
     .run();
+}
+
+/// SVG text without a named font is Arial in a browser. Keeps Rune's default when Arial is not installed.
+fn use_browser_svg_font() {
+    let mut options = rune::SvgRasterOptions::new(4096);
+    let mut found = false;
+    for path in rune::text::fonts::system_fonts::system_font_files(&["arial"]) {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("").to_ascii_lowercase();
+        if matches!(name.as_str(), "arial.ttf" | "arial bold.ttf" | "arialbd.ttf")
+            && let Ok(bytes) = std::fs::read(&path)
+        {
+            options = options.font_bytes(bytes);
+            found = true;
+        }
+    }
+    if found && let Err(error) = rune::ImageCache::set_default_svg_fonts(&options.fallback_family("Arial")) {
+        eprintln!("gallery: {error}");
+    }
 }

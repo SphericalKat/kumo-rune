@@ -1,5 +1,5 @@
-use kumo_rune::{Checkbox, CheckboxAppearance, CheckboxGroup, Theme, type_};
-use rune::{El, el};
+use kumo_rune::{Checkbox, CheckboxAppearance, CheckboxGroup, Theme, icons, say, type_};
+use rune::{El, el, icon, row};
 
 use super::Demos;
 
@@ -16,6 +16,7 @@ pub struct State {
     custom: [bool; 3],
     card: [bool; 4],
     card_horizontal: [bool; 4],
+    own_legend: [bool; 3],
 }
 
 impl Default for State {
@@ -33,6 +34,7 @@ impl Default for State {
             custom: [true, false, false],
             card: [true, false, false, false],
             card_horizontal: [true, false, false, false],
+            own_legend: [true, false, false],
         }
     }
 }
@@ -129,6 +131,15 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .legend_style(type_::SM, k.text_subtle)
         .build(k);
 
+    let own_legend = group3("Notification preferences", page.own_legend, |s| &mut state(s).own_legend)
+        .legend_content(
+            row()
+                .gap(6.0)
+                .items_center()
+                .child(icon(&icons::ENVELOPE, 16.0).color(k.text_subtle).a11y_hidden())
+                .child(say("Notification preferences", type_::SM, k.text_subtle)),
+        )
+        .build(k);
     vec![
         ("Basic", basic),
         ("Default", default),
@@ -143,5 +154,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         ("Checkbox Card (Horizontal)", card_horizontal),
         ("Visually Hidden Legend", sr_only),
         ("Custom Legend Styling", custom),
+        ("Legend Content", own_legend),
     ]
 }
