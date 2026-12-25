@@ -7,9 +7,10 @@ use rune::{
 use rune_headless::{self as headless, Lens};
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, landed, oklab_stops, on, ringed, say, smooth_scroll, still,
+    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, keyboard_rings, landed, oklab_stops, on, ringed, say,
+    smooth_scroll, still,
 };
-use crate::display::browser_outline;
+use crate::display::browser_focus;
 use crate::input::bare;
 use crate::type_::{BASE, SM, XS, tabular, weight};
 use crate::ui::lens;
@@ -1047,13 +1048,21 @@ impl<'a> Collapsible<'a> {
                 .instant_entrances()
                 .rotate(if self.open { std::f32::consts::PI } else { 0.0 })
                 .rotate_motion(curve);
-            browser_outline(row(), k)
+            let ring = el()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .focus_ring(2.0, -1.0, browser_focus(k))
+                .focus_ring_radius(3.0)
+                .inert()
+                .a11y_hidden();
+            row()
                 .items_center()
                 .gap(4.0)
                 .unselectable()
                 .cursor(Cursor::Pointer)
                 .child(say(self.title.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden())
                 .child(caret)
+                .children(keyboard_rings(ring))
+                .no_focus_ring()
         });
         let mut fold = headless::Disclosure::new(self.key.clone(), self.open).label(self.title).trigger(trigger);
         if let Some(toggle) = self.toggle {
