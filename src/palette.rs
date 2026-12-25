@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
-    PointerHandler, ScrollSpec, Span, Transition, TxHandler, col, el, row,
+    Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, PointerHandler,
+    ScrollSpec, Span, Transition, TxHandler, col, el, row,
 };
 use rune_headless::Lens;
 
@@ -302,7 +302,9 @@ impl RowContext {
                         report_highlight(st, Some(flat))
                     }
                 };
-                if let Some(flat) = report && let Some(cb) = &highlight {
+                if let Some(flat) = report
+                    && let Some(cb) = &highlight
+                {
                     cb(flat).call(s, tx);
                 }
             }));
@@ -601,7 +603,9 @@ impl<'a> CommandPalettePanel<'a> {
                     let flat = active_position(st.active, &shown, &entries).map(|at| shown[at]);
                     report_highlight(st, flat)
                 };
-                if let Some(flat) = report && let Some(cb) = &highlight {
+                if let Some(flat) = report
+                    && let Some(cb) = &highlight
+                {
                     cb(flat).call(s, tx);
                 }
             }))
@@ -668,7 +672,9 @@ impl<'a> CommandPalettePanel<'a> {
                             st.active = Some(next);
                             report_highlight(st, Some(flat))
                         };
-                        if let Some(flat) = report && let Some(cb) = &highlight {
+                        if let Some(flat) = report
+                            && let Some(cb) = &highlight
+                        {
                             cb(flat).call(s.reborrow(), tx);
                         }
                         tx.scroll_into_view_in(list_key.clone(), row_key(&key, flat));
@@ -720,7 +726,9 @@ impl<'a> CommandPalettePanel<'a> {
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
                         let row = match &entry.body {
-                            ItemBody::Simple { icon, label } => simple_row(icon.as_ref(), label, entry.disabled, highlighted, k),
+                            ItemBody::Simple { icon, label } => {
+                                simple_row(icon.as_ref(), label, entry.disabled, highlighted, k)
+                            }
                             ItemBody::Result(item) => result_row(item, highlighted, k),
                         };
                         children.push(rows.bind(row, flat, at, shown.len()));
@@ -733,13 +741,14 @@ impl<'a> CommandPalettePanel<'a> {
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
                         let row = match &entry.body {
-                            ItemBody::Simple { icon, label } => simple_row(icon.as_ref(), label, entry.disabled, highlighted, k),
+                            ItemBody::Simple { icon, label } => {
+                                simple_row(icon.as_ref(), label, entry.disabled, highlighted, k)
+                            }
                             ItemBody::Result(item) => result_row(item, highlighted, k),
                         };
                         items = items.child(rows.bind(row, flat, at, shown.len()));
                     }
-                    let heading =
-                        say(label.clone(), weight(XS, 600.0), k.text_subtle).px(8.0).pt(4.0).a11y_hidden();
+                    let heading = say(label.clone(), weight(XS, 600.0), k.text_subtle).px(8.0).pt(4.0).a11y_hidden();
                     let group =
                         col().key(group_key).w_full().gap(8.0).role("group").label(label).child(heading).child(items);
                     children.push(group);
@@ -747,8 +756,7 @@ impl<'a> CommandPalettePanel<'a> {
             }
             let listbox = col().key(listbox_key).role("listbox").label("Results").w_full().gap(12.0).children(children);
             if shown.is_empty() {
-                let content =
-                    empty_content.unwrap_or_else(|| say(empty_text, MD, k.text_subtle).a11y_hidden());
+                let content = empty_content.unwrap_or_else(|| say(empty_text, MD, k.text_subtle).a11y_hidden());
                 let empty = col().w_full().padding(32.0).items_center().child(content);
                 col().w_full().child(listbox).child(el().role("status").w_full().child(empty))
             } else {
@@ -782,7 +790,8 @@ impl<'a> CommandPalettePanel<'a> {
         });
         col()
             .w_full()
-            .max_h_frac(0.6)
+            .shrink()
+            .min_h(0.0)
             .radius(8.0)
             .clip_rounded(8.0)
             .fill(k.elevated)
@@ -866,14 +875,20 @@ impl CommandPaletteDialog {
     }
 
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
-        let popup = self.open.then(|| surface(self.content.unwrap_or_else(col), k));
+        let popup = self.open.then(|| {
+            let card = col()
+                .w_full()
+                .max_w(672.0)
+                .max_h_frac(0.6)
+                .shrink()
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .fill(k.base)
+                .child(self.content.unwrap_or_else(col));
+            ringed(card, 1.0, k.line, SHADOW_XS)
+        });
         mount_dialog(self.key, popup, self.close, self.focus_return, k, layer);
     }
-}
-
-fn surface(content: El, k: &Theme) -> El {
-    let card = col().w_full().max_w(672.0).radius(8.0).clip_rounded(8.0).fill(k.base).child(content);
-    ringed(card, 1.0, k.line, SHADOW_XS)
 }
 
 /// A window-wide search for commands and pages. Open it with [`SuggestState::open`].
@@ -985,7 +1000,8 @@ impl<'a> CommandPalette<'a> {
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let key = self.panel.key.clone();
         let open = self.panel.state.open;
-        let panel = open.then(|| surface(self.panel.build_panel(k), k));
+        let panel =
+            open.then(|| ringed(self.panel.build_panel(k).max_h_frac(0.6).max_w(672.0), 1.0, k.line, SHADOW_XS));
         mount_dialog(key, panel, self.close, None, k, layer);
     }
 }
