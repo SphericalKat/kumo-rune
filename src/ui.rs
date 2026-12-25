@@ -103,8 +103,12 @@ impl Ui {
     }
 
     pub(crate) fn copy(&mut self, key: &str, text: &str, tx: &mut Tx) {
+        self.copy_within(key, text, COPIED_SECS, tx);
+    }
+
+    pub(crate) fn copy_within(&mut self, key: &str, text: &str, seconds: f64, tx: &mut Tx) {
         tx.copy(text);
-        self.copied = Some((key.to_owned(), tx.clock() + COPIED_SECS));
+        self.copied = Some((key.to_owned(), tx.clock() + seconds));
         self.wake(tx);
     }
 

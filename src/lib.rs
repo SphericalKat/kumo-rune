@@ -26,7 +26,7 @@ mod toast;
 pub mod type_;
 mod ui;
 
-pub use base::Size;
+pub use base::{Size, say};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
 pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
@@ -34,8 +34,9 @@ pub use clipboard::{ClipboardText, InlineCopyText};
 pub use date::DatePicker;
 pub use dialog::{Dialog, DialogSize, LayerDialog};
 pub use display::{
-    Badge, BadgeVariant, Banner, BannerVariant, Breadcrumbs, CloudflareLogo, Code, Column, Empty, Flow, Grid,
-    GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text, Token, kbd, surface,
+    Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, CloudflareLogo, Code,
+    Column, Empty, Flow, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents,
+    Text, Token, kbd, surface,
 };
 pub use field::{Field, Label};
 pub use input::{
