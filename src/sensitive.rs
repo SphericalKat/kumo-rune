@@ -263,7 +263,8 @@ impl<'a> SensitiveInput<'a> {
                 .size(icon_size, icon_size)
                 .child(
                     glyph(if shown { &icons::EYE_SLASH } else { &icons::EYE }, icon_size, k.text_subtle)
-                        .group_color(k.text_default),
+                        .group_color(k.text_default)
+                        .group_focus_within("toggle"),
                 );
             if shown {
                 eye = eye.press_on_return();
@@ -288,7 +289,7 @@ impl<'a> SensitiveInput<'a> {
             let (lens, id, value) = (Rc::clone(&self.ui.lens), self.key.clone(), self.edit.text.clone());
             let then = self.on_copy;
             let rest = if self.edit.focused || focused { 1.0 } else { 0.0015 };
-            let motion = rune::Curve::tween(FAST, EASE);
+            let motion = rune::Curve::tween_proportional(FAST, EASE);
             let copy = row()
                 .key("copy")
                 .role("button")
