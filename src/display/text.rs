@@ -11,13 +11,20 @@ pub struct Text {
     ink: Ink,
     size: Size,
     mono: bool,
-    heading: u8,
+    heading: Heading,
     weight: f32,
     tabular: bool,
     truncate: bool,
     pretty: bool,
     level: Option<u8>,
     line: Option<f32>,
+}
+
+enum Heading {
+    None,
+    Default,
+    H1,
+    H2,
 }
 
 enum Ink {
@@ -37,7 +44,7 @@ impl Text {
             ink: Ink::Default,
             size: Size::Base,
             mono: false,
-            heading: 0,
+            heading: Heading::None,
             weight: 400.0,
             tabular: false,
             truncate: false,
@@ -47,7 +54,7 @@ impl Text {
         }
     }
 
-    /// Replaces the words with an element of your own, such as inline links or styled text.
+    /// Replaces the words with an element of your own. The element brings its own font and colour.
     pub fn content(mut self, content: El) -> Self {
         self.content = Some(content);
         self
@@ -55,19 +62,19 @@ impl Text {
 
     /// A heading at 16 on 24, weight 600. Pass [`Text::level`] for a semantic heading.
     pub fn heading(mut self) -> Self {
-        self.heading = 1;
+        self.heading = Heading::Default;
         self
     }
 
     /// Kumo's deprecated page-title heading: 30 on 36, weight 600.
     pub fn heading1(mut self) -> Self {
-        self.heading = 2;
+        self.heading = Heading::H1;
         self
     }
 
     /// Kumo's deprecated section heading: 24 on 32, weight 600.
     pub fn heading2(mut self) -> Self {
-        self.heading = 3;
+        self.heading = Heading::H2;
         self
     }
 
@@ -158,22 +165,26 @@ impl Text {
             Ink::Error => k.text_danger,
             Ink::Custom(color) => color,
         };
-        let style = if self.heading == 2 {
-            weight(XXL, 600.0)
-        } else if self.heading == 3 {
-            weight(XL, 600.0)
-        } else if self.heading > 0 {
-            weight(if self.size == Size::Lg { LG } else { MD }, 600.0)
-        } else if self.mono {
-            if self.size == Size::Lg { MONO_LG } else { MONO }
-        } else {
-            let style = match self.size {
-                Size::Xs => XS,
-                Size::Sm => SM,
-                Size::Base => BASE,
-                Size::Lg => MD,
-            };
-            weight(style, self.weight)
+        let style = match self.heading {
+            Heading::H1 => weight(XXL, 600.0),
+            Heading::H2 => weight(XL, 600.0),
+            Heading::Default => weight(if self.size == Size::Lg { LG } else { MD }, 600.0),
+            Heading::None if self.mono => {
+                if self.size == Size::Lg {
+                    MONO_LG
+                } else {
+                    MONO
+                }
+            }
+            Heading::None => {
+                let style = match self.size {
+                    Size::Xs => XS,
+                    Size::Sm => SM,
+                    Size::Base => BASE,
+                    Size::Lg => MD,
+                };
+                weight(style, self.weight)
+            }
         };
         let style = if self.tabular { tabular(style) } else { style };
         let style = if let Some(px) = self.line { style.lh(px) } else { style };
