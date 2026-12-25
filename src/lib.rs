@@ -13,6 +13,7 @@ mod dialog;
 mod display;
 mod dropdown;
 mod field;
+mod flow;
 pub mod icons;
 mod input;
 mod loader;
@@ -29,9 +30,13 @@ mod toast;
 pub mod type_;
 mod ui;
 
-pub use base::Size;
+pub use base::{Size, say};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
+pub use chart::{
+    BubbleMap, ChartPalette, ChoroplethMap, GeoView, GlobeMap, GlobeMarker, GlobeState, MapFeature, MapGeoJson,
+    MapProjection, MapTooltip, format_number,
+};
 pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
 pub use clipboard::{ClipboardText, InlineCopyText};
 pub use code::{Code, CodeLang, CodeVariant, Token};
@@ -42,6 +47,7 @@ pub use display::{
     LinkVariant, Meter, StatusDot, Table, TableOfContents, Text, kbd, surface,
 };
 pub use field::{Field, Label};
+pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{
     Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, Toolbar, pressable, search_input,
 };

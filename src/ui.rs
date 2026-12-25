@@ -51,6 +51,38 @@ pub(crate) struct MenuMemory {
     pub window: Option<(f32, f32)>,
     /// The submenu trigger's laid-out rect.
     pub sub_rect: Option<[f32; 4]>,
+    /// Measured node sizes and canvas state for each [`crate::Flow`].
+    pub(crate) flow: HashMap<String, crate::flow::FlowMemory>,
+    /// The window's logical clock at the last poll.
+    pub(crate) now: f64,
+    /// Per-chart layout size, hover target and running animation.
+    pub(crate) charts: HashMap<String, ChartMemory>,
+}
+
+/// A chart's hovered item and the pointer's local position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ChartHover {
+    pub index: usize,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// The state a chart remembers between frames.
+#[derive(Default)]
+pub(crate) struct ChartMemory {
+    pub width: f32,
+    pub height: f32,
+    pub started: Option<f64>,
+    pub duration: f64,
+    pub until: f64,
+    pub hover: Option<ChartHover>,
+    /// When the current map hover began, and the target that just left.
+    pub hover_since: f64,
+    pub hover_prev: Option<(usize, f64)>,
+    /// Map roam offset and zoom factor.
+    pub pan: [f32; 2],
+    pub zoom: f32,
+    pub last_pointer: Option<[f32; 2]>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -76,11 +108,15 @@ impl Ui {
             toasts_open: false,
             folding: HashMap::new(),
             menus: HashMap::new(),
+            flow: HashMap::new(),
+            now: 0.0,
+            charts: HashMap::new(),
         }
     }
 
     /// Call this from the app's poll hook. It returns whether the view must be built again.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        self.now = clock;
         let before = self.toasts.len();
         if !self.toasts_open {
             self.toasts.retain(|t| t.due.is_none_or(|due| due > clock));
@@ -93,6 +129,19 @@ impl Ui {
         let folds = self.folding.len();
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
+        let mut active = false;
+        for chart in self.charts.values_mut() {
+            if chart.until > clock {
+                active = true;
+            } else if chart.until > 0.0 {
+                chart.until = 0.0;
+                changed = true;
+            }
+        }
+        if active {
+            changed = true;
+            tx.wake_after(std::time::Duration::ZERO);
+        }
         self.wake(tx);
         changed
     }
