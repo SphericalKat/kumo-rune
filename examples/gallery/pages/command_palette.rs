@@ -72,7 +72,7 @@ fn pick(page: &mut Basic, title: &str) {
 }
 
 fn hint(k: &Theme, keys: &str, label: &str) -> El {
-    let style = TextStyle { size: 10.0, ..type_::XS.lh(40.0 / 3.0) };
+    let style = TextStyle { size: 10.0, ..type_::XS.lh(40.0 / 3.0) }.mono();
     let cap = row()
         .px(6.0)
         .py(2.0)
