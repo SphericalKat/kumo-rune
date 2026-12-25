@@ -1915,6 +1915,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                         .complete(complete)
                         .folders_read(found.folders_read)
                         .walking(found.walking)
+                        .footer_inset(16.0)
                         .labels(labels);
                 if let Some(keep) = self.keep_searching.as_ref().filter(|_| found.can_continue) {
                     matches = matches.on_keep_searching(keep.clone());
