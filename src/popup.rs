@@ -1035,9 +1035,12 @@ impl PopupState {
             return;
         }
         let now = tx.clock();
-        if self.tips.warm(key, now) {
+        if let Some(warmth) = self.tips.warm(key, now) {
             self.open_tip(key, false);
-            tx.instant();
+            // The tooltip that closed a moment ago comes back with its motion, from where it is.
+            if warmth == Warmth::Neighbour {
+                tx.instant();
+            }
         } else if delay <= 0.0 {
             self.open_tip(key, false);
         } else {
@@ -1303,8 +1306,15 @@ struct TipState {
     closing: Option<(String, f64)>,
     /// The group of each tooltip that has one.
     groups: HashMap<String, String>,
-    /// Until when the tooltips of a group open without a delay, after one of them closed.
-    warm_until: HashMap<String, f64>,
+    /// The tooltip of each group that closed last, and until when the group opens without a delay after it.
+    closed: HashMap<String, (String, f64)>,
+}
+
+/// Which tooltip of a group lets another one open without a delay.
+#[derive(PartialEq, Eq)]
+enum Warmth {
+    Neighbour,
+    Itself,
 }
 
 impl TipState {
@@ -1315,16 +1325,20 @@ impl TipState {
         };
     }
 
-    /// Whether another tooltip of the same group is open or closed a moment ago.
-    fn warm(&self, key: &str, now: f64) -> bool {
-        let Some(group) = self.groups.get(key) else { return false };
+    /// The tooltip of the same group that is open or closed a moment ago, if there is one.
+    fn warm(&self, key: &str, now: f64) -> Option<Warmth> {
+        let group = self.groups.get(key)?;
         let mut open = self.open.iter().map(|(key, _)| key).chain(&self.held);
-        open.any(|key| self.groups.get(key) == Some(group)) || self.warm_until.get(group).is_some_and(|at| now < *at)
+        if open.any(|key| self.groups.get(key) == Some(group)) {
+            return Some(Warmth::Neighbour);
+        }
+        let (last, until) = self.closed.get(group)?;
+        (now < *until).then(|| if last == key { Warmth::Itself } else { Warmth::Neighbour })
     }
 
     fn cool(&mut self, key: &str, now: f64) {
         if let Some(group) = self.groups.get(key) {
-            self.warm_until.insert(group.clone(), now + GROUP_RESET);
+            self.closed.insert(group.clone(), (key.to_owned(), now + GROUP_RESET));
         }
     }
 }
