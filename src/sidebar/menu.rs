@@ -1,14 +1,17 @@
 //! The groups, menus, badges and sliding views of a sidebar.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
+use rune::live::Property;
 use rune::{
-    Anim, AnimExt, BoolHandler, Color, Cursor, Curve, El, IconSource, IntoPressHandler, Side, TextStyle, TxHandler,
-    col, el, row,
+    Anim, AnimExt, BoolHandler, Color, Cursor, Curve, El, IconSource, IntoPressHandler, Live, Side, TextStyle,
+    TxHandler, col, el, row,
 };
 
 use super::{SIDEBAR_EASE, SidebarContext};
-use crate::base::{EASE, On, Wire, glyph, landed, on, say, wired};
+use crate::base::{EASE, On, Wire, glyph, landed, on, recolor, say, wired};
 use crate::type_::{SM, weight};
 use crate::{Theme, Ui, icons};
 
@@ -18,6 +21,14 @@ fn collapsed(ctx: &SidebarContext) -> bool {
 
 fn side_motion(ctx: &SidebarContext) -> Anim {
     Curve::tween_proportional(ctx.animation(), SIDEBAR_EASE)
+}
+
+thread_local! {
+    static FOCUS_INK: RefCell<HashMap<String, Live<f32>>> = RefCell::default();
+}
+
+fn focus_ink(key: String) -> Live<f32> {
+    FOCUS_INK.with_borrow_mut(|map| map.entry(key).or_insert_with(|| Live::new(0.0)).clone())
 }
 
 fn item_wrap(ctx: &SidebarContext, item_id: Option<String>, collapsed: bool, button: El) -> El {
@@ -109,14 +120,15 @@ impl<'a> SidebarGroupLabel<'a> {
             .instant_entrances()
             .animated_height(clip_h, motion)
             .child(landed(inner));
-        let line = el()
-            .key(ctx.keyed(&format!("group-label-line-{}", self.label)))
-            .w_full()
-            .h(1.0)
-            .fill(k.line)
-            .opacity(line_opacity)
-            .opacity_motion(motion)
-            .frame_motion(Anim::INSTANT);
+        let line = recolor(
+            el().key(ctx.keyed(&format!("group-label-line-{}", self.label))).w_full().h(1.0).fill(k.line),
+            Property::Fill,
+            k.line,
+            motion,
+        )
+        .opacity(line_opacity)
+        .opacity_motion(motion)
+        .frame_motion(Anim::INSTANT);
         let border_box = col()
             .key(ctx.keyed(&format!("group-label-box-{}", self.label)))
             .w_full()
@@ -347,11 +359,13 @@ impl<'a> SidebarMenuButton<'a> {
         let button_key = ctx.keyed(&format!("menu-button-{label}"));
         let hover_key = ctx.keyed(&format!("menu-hover-{label}"));
         let color_curve: Anim = Curve::tween_proportional(ctx.animation(), EASE);
+        let focus_live = focus_ink(format!("{button_key}-focus"));
 
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
             extras.push(
                 SidebarMenuChevron::new(ctx, open)
+                    .color_motion(color_curve)
                     .named(&label)
                     .hover_with(hover_key.clone())
                     .focus_with(button_key.clone())
@@ -370,16 +384,44 @@ impl<'a> SidebarMenuButton<'a> {
             .animated_changes()
             .instant_entrances();
         if let Some(icon) = self.icon.take() {
-            content = content.child(landed(
-                glyph(icon, icon_size, ink)
-                    .key(ctx.keyed(&format!("menu-icon-{label}")))
+            let base = recolor(
+                glyph(icon.clone(), icon_size, ink).frame_motion(Anim::INSTANT),
+                Property::TextColor,
+                ink,
+                color_curve,
+            );
+            let strong = recolor(
+                glyph(icon, icon_size, k.text_strong).absolute(0.0, 0.0).frame_motion(Anim::INSTANT),
+                Property::TextColor,
+                k.text_strong,
+                color_curve,
+            )
+            .live_opacity(focus_live.clone().smooth_with(color_curve));
+            content = content.child(
+                el().key(ctx.keyed(&format!("menu-icon-{label}")))
                     .shrink_by(0.0)
                     .opacity(0.4)
-                    .group_color(k.text_strong)
-                    .group_focus_within(button_key.clone())
-                    .group_motion(color_curve, color_curve),
-            ));
+                    .child(base)
+                    .child(strong),
+            );
         }
+        let label_base = recolor(
+            say(self.label.clone(), font, ink).truncate().frame_motion(Anim::INSTANT),
+            Property::TextColor,
+            ink,
+            color_curve,
+        );
+        let label_strong = recolor(
+            say(self.label.clone(), font, k.text_strong)
+                .truncate()
+                .absolute(0.0, 0.0)
+                .w_full()
+                .frame_motion(Anim::INSTANT),
+            Property::TextColor,
+            k.text_strong,
+            color_curve,
+        )
+        .live_opacity(focus_live.clone().smooth_with(color_curve));
         content = content.child(landed(
             row()
                 .key(ctx.keyed(&format!("menu-label-{label}")))
@@ -389,14 +431,7 @@ impl<'a> SidebarMenuButton<'a> {
                 .items_center()
                 .gap(8.0)
                 .clip_rounded(0.0)
-                .child(
-                    say(self.label.clone(), font, ink)
-                        .truncate()
-                        .shrink()
-                        .group_color(k.text_strong)
-                        .group_focus_within(button_key.clone())
-                        .group_motion(color_curve, color_curve),
-                )
+                .child(el().shrink().min_w(0.0).child(label_base).child(label_strong))
                 .children(extras),
         ));
 
@@ -413,6 +448,7 @@ impl<'a> SidebarMenuButton<'a> {
             .fill(rest)
             .hover_fill(k.tint)
             .focus_fill(k.tint)
+            .hover_group_pointer()
             .no_focus_ring()
             .focusable(true)
             .press_on_return()
@@ -435,6 +471,14 @@ impl<'a> SidebarMenuButton<'a> {
         if let Some(key) = controls {
             button = button.controls(key);
         }
+        let focus_set = focus_live.clone();
+        button = button.on_focus_change_any(move |focused, tx| {
+            let target = if focused && tx.focus_visible() { 1.0 } else { 0.0 };
+            if focus_set.get() != target {
+                focus_set.set(target);
+                tx.animated();
+            }
+        });
         let press = match (self.press.take(), extra_press) {
             (Some(first), Some(second)) => Some(TxHandler::from_erased(move |mut s, tx| {
                 first.call(s.reborrow(), tx);
@@ -626,16 +670,35 @@ impl<'a> SidebarMenuSubButton<'a> {
         let button_key = ctx.keyed(&format!("sub-button-{label}"));
         let hover_key = ctx.keyed(&format!("sub-hover-{label}"));
         let color_curve: Anim = Curve::tween_proportional(0.15, EASE);
+        let focus_live = focus_ink(format!("{button_key}-focus"));
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
             extras.push(
                 SidebarMenuChevron::new(ctx, open)
+                    .color_motion(color_curve)
                     .named(&label)
                     .hover_with(hover_key.clone())
                     .focus_with(button_key.clone())
                     .build(k),
             );
         }
+        let label_base = recolor(
+            say(self.label.clone(), font, ink).truncate().frame_motion(Anim::INSTANT),
+            Property::TextColor,
+            ink,
+            color_curve,
+        );
+        let label_strong = recolor(
+            say(self.label.clone(), font, k.text_strong)
+                .truncate()
+                .absolute(0.0, 0.0)
+                .w_full()
+                .frame_motion(Anim::INSTANT),
+            Property::TextColor,
+            k.text_strong,
+            color_curve,
+        )
+        .live_opacity(focus_live.clone().smooth_with(color_curve));
         let content = row()
             .key(ctx.keyed(&format!("sub-content-{label}")))
             .grow(1.0)
@@ -646,14 +709,7 @@ impl<'a> SidebarMenuSubButton<'a> {
             .clip_rounded(0.0)
             .animated_changes()
             .instant_entrances()
-            .child(landed(
-                say(self.label.clone(), font, ink)
-                    .truncate()
-                    .shrink()
-                    .group_color(k.text_strong)
-                    .group_focus_within(button_key.clone())
-                    .group_motion(color_curve, color_curve),
-            ))
+            .child(el().shrink().min_w(0.0).child(label_base).child(label_strong))
             .children(extras.into_iter().map(landed));
         let mut button = row()
             .key(button_key)
@@ -668,6 +724,7 @@ impl<'a> SidebarMenuSubButton<'a> {
             .fill(rest)
             .hover_fill(k.tint)
             .focus_fill(k.tint)
+            .hover_group_pointer()
             .no_focus_ring()
             .focusable(true)
             .press_on_return()
@@ -690,6 +747,14 @@ impl<'a> SidebarMenuSubButton<'a> {
         if let Some(key) = controls {
             button = button.controls(key);
         }
+        let focus_set = focus_live.clone();
+        button = button.on_focus_change_any(move |focused, tx| {
+            let target = if focused && tx.focus_visible() { 1.0 } else { 0.0 };
+            if focus_set.get() != target {
+                focus_set.set(target);
+                tx.animated();
+            }
+        });
         let press = match (self.press.take(), extra_press) {
             (Some(first), Some(second)) => Some(TxHandler::from_erased(move |mut s, tx| {
                 first.call(s.reborrow(), tx);
@@ -713,11 +778,19 @@ pub struct SidebarMenuChevron<'a> {
     name: Option<String>,
     hover_key: Option<String>,
     focus_key: Option<String>,
+    color_motion: Anim,
 }
 
 impl<'a> SidebarMenuChevron<'a> {
     pub fn new(ctx: &'a SidebarContext, open: bool) -> SidebarMenuChevron<'a> {
-        SidebarMenuChevron { ctx, open, name: None, hover_key: None, focus_key: None }
+        let color_motion = Curve::tween_proportional(ctx.animation(), EASE);
+        SidebarMenuChevron { ctx, open, name: None, hover_key: None, focus_key: None, color_motion }
+    }
+
+    /// The curve of the button's text colour, which the arrow follows. Main buttons take 250 ms, sub buttons 150 ms.
+    pub(crate) fn color_motion(mut self, motion: Anim) -> Self {
+        self.color_motion = motion;
+        self
     }
 
     pub(crate) fn named(mut self, name: impl Into<String>) -> Self {
@@ -737,13 +810,18 @@ impl<'a> SidebarMenuChevron<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let curve: Anim = Curve::tween_proportional(0.2, EASE);
-        let mut icon = glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
-            .animated_changes()
-            .instant_entrances()
-            .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
-            .rotate_motion(curve)
-            .group_opacity(0.4, 1.0)
-            .group_motion(curve, curve);
+        let mut icon = recolor(
+            glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
+                .animated_changes()
+                .instant_entrances()
+                .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
+                .rotate_motion(curve)
+                .group_opacity(0.4, 1.0)
+                .group_motion(curve, curve),
+            Property::TextColor,
+            k.text_default,
+            self.color_motion,
+        );
         if let Some(key) = self.focus_key {
             icon = icon.group_color(k.text_strong).group_focus_within(key).group_motion(curve, curve);
         }

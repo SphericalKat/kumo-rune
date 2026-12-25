@@ -19,6 +19,8 @@ pub struct State {
     loading_until: Option<f64>,
     no_autocomplete: SuggestState,
     result_item: SuggestState,
+    custom_parts: SuggestState,
+    custom_list: SuggestState,
 }
 
 impl State {
@@ -72,7 +74,7 @@ fn pick(page: &mut Basic, title: &str) {
 }
 
 fn hint(k: &Theme, keys: &str, label: &str) -> El {
-    let style = TextStyle { size: 10.0, ..type_::XS.lh(40.0 / 3.0) };
+    let style = TextStyle { size: 10.0, ..type_::XS.lh(40.0 / 3.0) }.mono();
     let cap = row()
         .px(6.0)
         .py(2.0)
@@ -247,6 +249,64 @@ fn result_item_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
     )
 }
 
+
+fn custom_parts_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
+    let items = [
+        ("Create New Project", "Start from a blank project"),
+        ("Open Settings", "Theme, keys and more"),
+        ("Search Files", "Find a file by name"),
+    ];
+    let heading = row()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .px(8.0)
+        .pt(4.0)
+        .child(say("Commands", type_::XS, k.text_subtle))
+        .child(say("3 actions", type_::XS, k.text_subtle));
+    let mut palette = CommandPalette::new("palette-custom-parts", page, |s: &mut crate::State| {
+        &mut s.pages.command_palette.custom_parts
+    })
+    .placeholder("Search commands...")
+    .empty("No commands found")
+    .group_content("Commands", heading);
+    for (title, description) in items {
+        let body = col()
+            .gap(0.0)
+            .child(say(title, type_::SM, k.text_default))
+            .child(say(description, type_::XS, k.text_subtle));
+        palette = palette.item_content(title, body, |s: &mut crate::State| {
+            s.pages.command_palette.custom_parts.close();
+        });
+    }
+    palette.build(k, layer);
+    el().child(
+        Button::new("Open with Custom Parts")
+            .on_press(|s: &mut crate::State| s.pages.command_palette.custom_parts.show())
+            .build(k),
+    )
+}
+
+fn custom_list_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
+    let content = col()
+        .w_full()
+        .gap(8.0)
+        .padding(16.0)
+        .child(say("Your own list", type_::SM, k.text_default))
+        .child(say("A fixed panel of shortcuts under the same search field.", type_::XS, k.text_subtle));
+    CommandPalette::new("palette-custom-list", page, |s: &mut crate::State| {
+        &mut s.pages.command_palette.custom_list
+    })
+    .placeholder("Type to search...")
+    .list_content(content)
+    .build(k, layer);
+    el().child(
+        Button::new("Open with Custom List")
+            .on_press(|s: &mut crate::State| s.pages.command_palette.custom_list.show())
+            .build(k),
+    )
+}
+
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let page = &s.pages.command_palette;
     vec![
@@ -276,5 +336,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Loading State", loading_demo(page, k, layer)),
         ("Disabling Browser Autocomplete", no_autocomplete_demo(&page.no_autocomplete, k, layer)),
         ("ResultItem with Breadcrumbs", result_item_demo(&page.result_item, k, layer)),
+        ("Custom Heading and Item Content", custom_parts_demo(&page.custom_parts, k, layer)),
+        ("Custom List Content", custom_list_demo(&page.custom_list, k, layer)),
     ]
 }

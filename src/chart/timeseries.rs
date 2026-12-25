@@ -5,14 +5,19 @@ use std::rc::Rc;
 
 use rune::{
     BoolHandler, Color, Cursor, Drag, El, LineCap, LineJoin, LocalTime, PointerEvent, PointerHandler, Shadow,
-    ShapeGradient, StateAccess, StrokeStyle, TextStyle, Tx, col, el, row,
+    ShapeGradient, StateAccess, StrokeStyle, TextStyle, Transition, Tx, col, el, row,
 };
 
-use crate::base::{On, SHADOW_MD, on, say};
+use crate::base::{On, SHADOW_MD, on, ringed, say};
 use crate::chart::color::{ChartPalette, TextColor};
+use crate::chart::motion::{Channel, ENTER_SECONDS, Glow, Glows, Part, lift};
+use crate::chart::scene::{Mapping, Mark, SceneView, Stage, Strand, StrandView, continued};
 use crate::type_::{XS, weight};
 use crate::ui::ChartHover;
 use crate::{Theme, Ui};
+
+/// The share of its slot that a bar fills.
+const BAR_SHARE: f32 = 0.69;
 
 fn label_style(bold: bool) -> TextStyle {
     crate::chart::maps::arial(12.0, if bold { 700.0 } else { 400.0 }, 12.0)
@@ -153,10 +158,13 @@ pub struct TimeseriesChart<'a> {
     height: f32,
     gradient: bool,
     loading: bool,
+    reduced_motion: bool,
     y_min_interval: Option<f64>,
     aria_description: Option<String>,
     highlighted: Option<String>,
     hidden: Vec<bool>,
+    /// For each entry of `data` that newer data dropped, whether it is an unfinished end.
+    dropped: Vec<Option<bool>>,
     on_time_range_change: Option<On<(f64, f64)>>,
 }
 
@@ -195,10 +203,12 @@ impl<'a> TimeseriesChart<'a> {
             height: 350.0,
             gradient: false,
             loading: false,
+            reduced_motion: false,
             y_min_interval: None,
             aria_description: None,
             highlighted: None,
             hidden: Vec::new(),
+            dropped: Vec::new(),
             on_time_range_change: None,
         }
     }
@@ -325,6 +335,12 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
+    /// Stops the loading shimmer when the user prefers reduced motion.
+    pub fn reduced_motion(mut self, on: bool) -> Self {
+        self.reduced_motion = on;
+        self
+    }
+
     pub fn y_min_interval(mut self, interval: f64) -> Self {
         self.y_min_interval = Some(interval);
         self
@@ -342,6 +358,9 @@ impl<'a> TimeseriesChart<'a> {
     }
 
     /// Hides the series whose flag is `true`, as a legend selection does.
+    ///
+    /// A switch between light and dark shows all series again, until you pass other flags.
+    /// Reset your own flags at the same time, so your legend matches the chart.
     pub fn hidden(mut self, hidden: impl IntoIterator<Item = bool>) -> Self {
         self.hidden = hidden.into_iter().collect();
         self
@@ -356,27 +375,94 @@ impl<'a> TimeseriesChart<'a> {
         self.data.iter().enumerate().map(|(i, _)| !self.hidden.get(i).copied().unwrap_or(false)).collect()
     }
 
-    pub fn build(self, k: &Theme) -> El {
+    /// The series as Kumo hands them to ECharts: the unfinished ends of a line are dashed lines of their own.
+    fn strands(&self) -> Vec<Strand> {
+        let mut out: Vec<Strand> = Vec::new();
+        for (series, s) in self.data.iter().enumerate() {
+            let first = out.iter().filter(|other| other.key.0 == s.name).count();
+            if let Some(unfinished) = self.dropped.get(series).copied().flatten() {
+                let key = (s.name.clone(), first);
+                out.push(Strand { key, series, color: s.color, unfinished, data: s.data.clone() });
+                continue;
+            }
+            let line = self.kind == ChartKind::Line;
+            let part = |at: Option<f64>, keep: fn(f64, f64) -> bool| -> Vec<[f64; 2]> {
+                let Some(at) = at.filter(|_| line) else { return Vec::new() };
+                s.data.iter().copied().filter(|p| keep(p[0], at)).collect()
+            };
+            let before = part(self.incomplete_before, |t, at| t <= at);
+            let after = part(self.incomplete_after, |t, at| t >= at);
+            let complete = complete_points(&s.data, &before, &after);
+            let ends = [before, after].into_iter().filter(|part| !part.is_empty());
+            for (i, data) in std::iter::once(complete).chain(ends).enumerate() {
+                out.push(Strand { key: (s.name.clone(), first + i), series, color: s.color, unfinished: i > 0, data });
+            }
+        }
+        out
+    }
+
+    /// Brings back the series that new data dropped. ECharts merges new data into the old and goes on drawing them.
+    fn keep_dropped(&mut self, mem: &crate::ui::ChartMemory) {
+        let fresh = self.strands();
+        let old = mem.held.take();
+        let origins = continued(old.iter().map(|strand| &strand.key), &fresh);
+        if (0..old.len()).any(|j| !origins.contains(&Some(j))) {
+            let (own, hidden) = (std::mem::take(&mut self.data), std::mem::take(&mut self.hidden));
+            let mut placed = vec![false; own.len()];
+            let mut place = |chart: &mut Self, series: usize| {
+                if !std::mem::replace(&mut placed[series], true) {
+                    chart.data.push(own[series].clone());
+                    chart.hidden.push(hidden.get(series).copied().unwrap_or(false));
+                    chart.dropped.push(None);
+                }
+            };
+            for (j, strand) in old.into_iter().enumerate() {
+                if let Some(i) = origins.iter().position(|origin| *origin == Some(j)) {
+                    place(self, fresh[i].series);
+                    continue;
+                }
+                self.hidden.push(mem.scene.showed(&strand.key.0) == Some(false));
+                self.dropped.push(Some(strand.unfinished));
+                self.data.push(TimeseriesData { name: strand.key.0, data: strand.data, color: strand.color });
+            }
+            for series in 0..own.len() {
+                place(self, series);
+            }
+        }
+        mem.held.replace(self.strands());
+    }
+
+    pub fn build(mut self, k: &Theme) -> El {
         let key = self.key.clone();
         let lens = Rc::clone(&self.ui.lens);
         let ui = self.ui;
         let now = ui.now;
         let height = self.height;
         let loaded = ui.charts.get(&key);
-        let started = loaded.and_then(|m| m.started);
         let width = loaded.map_or(0.0, |m| m.width);
         let origin = loaded.map_or([0.0, 0.0], |m| m.origin);
-        let hover = loaded.and_then(|m| m.hover);
-        let brush = loaded.and_then(|m| m.brush);
-        let emph = loaded.and_then(|m| m.emph);
-        let emph_at = loaded.map_or(0.0, |m| m.emph_at);
-        let emph_left = loaded.and_then(|m| m.emph_left);
-
         if self.loading {
             return self.build_loading(k, &key, &lens, now);
         }
 
-        let progress = started.map_or(0.0, |s| ((now - s) / 1.0).clamp(0.0, 1.0)) as f32;
+        if let Some(mem) = loaded {
+            let pointed = mem.hover.get();
+            let switched = mem.scheme(k.dark, now);
+            // Kumo draws this tooltip itself, so it stays as it was until the pointer moves.
+            if switched && pointed.is_some() {
+                mem.stale.set(pointed);
+            }
+            self.hidden = mem.hidden.pass(self.hidden, switched);
+            self.highlighted = mem.highlighted.pass(self.highlighted, switched);
+            if mem.loading.get() {
+                mem.held.take();
+            }
+            self.keep_dropped(mem);
+        }
+        let hover = loaded.and_then(|m| m.hover.get());
+        let brush = loaded.and_then(|m| m.brush.get());
+        let undotted = loaded.and_then(|m| m.undotted);
+
         let visible = self.visible();
         let axis_text = ChartPalette::text(TextColor::Primary, k);
         let axis_line = if k.dark { Color::srgb(0xCBCBCE) } else { Color::srgb(0x54555A) };
@@ -386,48 +472,91 @@ impl<'a> TimeseriesChart<'a> {
 
         let layout =
             Layout::new(&self, &visible, width, height, axis_text, axis_line, grid_line, marker_label_bg, k.dark);
-        let cur_pose = [
-            layout.grid.x,
-            layout.grid.y,
-            layout.grid.w,
-            layout.grid.h,
-            layout.y_min as f32,
-            layout.y_max as f32,
-            0.0,
-            0.0,
-        ];
-        let mut prev_pose: Option<([f32; 8], f32)> = None;
-        if let Some(mem) = ui.charts.get(&key) {
-            if !mem.pose_ok.get() {
-                mem.pose_ok.set(true);
-                mem.pose_from.set(cur_pose);
-                mem.pose_to.set(cur_pose);
-                mem.pose_at.set(now);
-            } else if mem.pose_to.get() != cur_pose {
-                let old = mem.pose_to.get();
-                let from = if mem.pose_until.get() > now && mem.pose_from.get() != old {
-                    // Start again from the pose on screen.
-                    let t = ((now - mem.pose_at.get()) / 0.5).clamp(0.0, 1.0) as f32;
-                    let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
-                    std::array::from_fn(|i| mem.pose_from.get()[i] + (old[i] - mem.pose_from.get()[i]) * e)
-                } else {
-                    old
-                };
-                mem.pose_from.set(from);
-                mem.pose_to.set(cur_pose);
-                mem.pose_at.set(now);
-                mem.pose_until.set(now + 0.5);
+        let highlight = self.highlighted.as_ref().and_then(|name| self.data.iter().position(|s| s.name == *name));
+        let strands = Rc::new(self.strands());
+        let on_axis = hover.is_some_and(|h| matches!(h.target, crate::ui::ChartTarget::Axis));
+        let marker = hover.and_then(|h| match h.target {
+            crate::ui::ChartTarget::Marker(index) => Some(index),
+            _ => None,
+        });
+        let mut looks: Vec<SeriesLook> = Vec::new();
+        let mut scene =
+            SceneView { marks: layout.marks().into_iter().map(|mark| mark.1).collect(), ..SceneView::default() };
+        if let Some(mem) = loaded {
+            if mem.loading.replace(false) {
+                mem.duration.set(ENTER_SECONDS);
+                mem.restart(now);
             }
-            let until = mem.pose_until.get();
-            if until > now {
-                let t = ((now - mem.pose_at.get()) / 0.5).clamp(0.0, 1.0) as f32;
-                let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
-                prev_pose = Some((mem.pose_from.get(), e));
+            // Series hide and return one at a time, in order, so a line starts from the scale before the last step.
+            let mut stages = Vec::new();
+            let mut shown: Vec<bool> =
+                self.data.iter().zip(&visible).map(|(s, &now)| mem.scene.showed(&s.name).unwrap_or(now)).collect();
+            for i in 0..visible.len() {
+                if shown[i] != visible[i] {
+                    shown[i] = visible[i];
+                    let step = Layout::new(
+                        &self,
+                        &shown,
+                        width,
+                        height,
+                        axis_text,
+                        axis_line,
+                        grid_line,
+                        marker_label_bg,
+                        k.dark,
+                    );
+                    stages.push(step.stage(shown.clone()));
+                }
             }
+            stages.push(layout.stage(visible.clone()));
+            scene = mem.scene.set(&strands, &stages, [width, height], mem.started.get(), now);
+            let dimmed = |series: usize| match highlight {
+                Some(highlight) => hover.is_none() && highlight != series,
+                None => self.highlighted.is_some(),
+            };
+            let mut glows = mem.glows.borrow_mut();
+            // New data can put another time under a resting pointer.
+            if let Some(h) = hover.filter(|_| on_axis) {
+                let at = glows.at();
+                glows.go(at, Some(layout.nearest_timestamp(&self.data, &visible, h.x)), &strands);
+            }
+            looks.extend(strands.iter().enumerate().map(|(i, strand)| {
+                let line = self.kind == ChartKind::Line;
+                let [mut glow, mut area, dot] = glows.look(i);
+                if hover.is_none() && highlight == Some(strand.series) {
+                    (glow, area) = (Glow::Lifted, Glow::Lifted);
+                } else if dimmed(strand.series) {
+                    (glow, area) = (Glow::Faded, Glow::Faded);
+                }
+                let lifted = glow == Glow::Lifted;
+                let bars: &[[f64; 2]] = if line { &[] } else { &strand.data };
+                SeriesLook {
+                    opacity: mem.motion.state(Channel::Opacity, i, if glow == Glow::Faded { 0.1 } else { 1.0 }, now),
+                    dot,
+                    lifted,
+                    lift: mem.motion.state(Channel::Lift, i, if line && lifted { 1.0 } else { 0.0 }, now),
+                    area_lifted: area == Glow::Lifted,
+                    area_lift: mem.motion.state(
+                        Channel::AreaLift,
+                        i,
+                        if area == Glow::Lifted { 1.0 } else { 0.0 },
+                        now,
+                    ),
+                    top_bar: bars.iter().position(|point| lifted && glows.time() == Some(point[0])),
+                    bar_lifts: bars
+                        .iter()
+                        .enumerate()
+                        .map(|(bar, point)| {
+                            let to = if lifted && glows.time() == Some(point[0]) { 1.0 } else { 0.0 };
+                            mem.motion.state(Channel::Lift, (i + 1) << 24 | bar, to, now)
+                        })
+                        .collect(),
+                }
+            }));
         }
+        let words = layout.texts(&scene.marks);
         let layout = Rc::new(layout);
         let brush_active = self.on_time_range_change.is_some();
-        let highlighted = self.highlighted.clone();
         let follow = self.tooltip_follow;
         let boundary = self.tooltip_boundary;
         let axis_hover = hover.filter(|h| matches!(h.target, crate::ui::ChartTarget::Axis));
@@ -437,6 +566,7 @@ impl<'a> TimeseriesChart<'a> {
         let markers = self.markers.clone();
         let thresholds = self.thresholds.clone();
         let vis = visible.clone();
+        let drawn = Rc::clone(&strands);
         let lshape = Rc::clone(&layout);
         let shape = move |[w, h]: [f32; 2], _scale: f32| -> rune::Shape {
             let mut s = rune::Shape::new();
@@ -456,15 +586,13 @@ impl<'a> TimeseriesChart<'a> {
                     axis_line: l.axis_line,
                     marker_label_bg: l.marker_label_bg,
                     dark: l.dark,
-                    progress,
-                    highlighted: highlighted.as_deref(),
+                    scene: &scene,
+                    strands: &drawn,
+                    looks: &looks,
                     hover: axis_hover,
+                    marker,
+                    undotted,
                     brush: brush.filter(|_| brush_active),
-                    now,
-                    emph,
-                    emph_at,
-                    emph_left,
-                    prev: prev_pose,
                 },
             );
             s
@@ -474,17 +602,17 @@ impl<'a> TimeseriesChart<'a> {
             .key(key.clone())
             .w_full()
             .h(height)
-            .pixel_snap(false)
             .role("img")
-            .label(self.aria_description.clone().unwrap_or_else(|| "Chart".to_owned()))
-            .shape_with(shape);
-
-        for child in layout.texts(k) {
-            root = root.child(child);
+            .label(self.aria_description.clone().unwrap_or_else(|| "Chart".to_owned()));
+        if let Some(mem) = loaded {
+            root = root.child(mem.canvas().pixel_snap(false).shape_with(shape).children(words));
         }
 
-        if let Some(h) = hover {
-            let tip = build_tooltip(&self, &layout, h, k, origin, viewport, follow, boundary);
+        let stale = loaded.and_then(|m| m.stale.get());
+        if let Some(mem) = loaded
+            && let Some(h) = hover.or(stale)
+        {
+            let tip = build_tooltip(&self, &layout, h, mem, k, origin, viewport, follow, boundary);
             root = root.child(tip);
         }
 
@@ -492,21 +620,13 @@ impl<'a> TimeseriesChart<'a> {
         let lens_layout = Rc::clone(&lens);
         let key_layout = key.clone();
         root = root.on_layout_handler(rune::LayoutHandler::from_erased(
-            move |mut s: StateAccess<'_>, [x, y, w, h]: [f32; 4], tx: &mut Tx| {
+            move |mut s: StateAccess<'_>, rect: [f32; 4], tx: &mut Tx| {
                 let ui = lens_layout(s.reborrow());
                 let clock = tx.clock();
                 ui.now = clock;
                 let c = ui.charts.entry(key_layout.clone()).or_default();
-                c.origin = [x, y];
-                if (c.width - w).abs() > 0.01 || (c.height - h).abs() > 0.01 {
-                    c.width = w;
-                    c.height = h;
-                }
-                if c.started.is_none() {
-                    c.started = Some(clock);
-                    c.duration = 1.0;
-                    c.until = clock + 1.0;
-                }
+                c.place(rect);
+                c.enter(clock, ENTER_SECONDS);
             },
         ));
 
@@ -517,83 +637,102 @@ impl<'a> TimeseriesChart<'a> {
         let data_hover = self.data.clone();
         let vis_hover = visible.clone();
         let markers_hover = self.markers.clone();
-        let kind_hover = self.kind;
+        let strands_hover = Rc::clone(&strands);
         root = root.on_pointer_move_local_handler(PointerHandler::from_erased(
             move |mut s: StateAccess<'_>, ev: PointerEvent, tx: &mut Tx| {
                 let ui = lens_hover(s.reborrow());
-                let clock = tx.clock();
                 let c = ui.charts.entry(key_hover.clone()).or_default();
+                if c.stale.get().is_some() {
+                    c.undotted = None;
+                }
                 let m = nearest_marker(&lh, &markers_hover, ev.x, ev.y);
                 let g = lh.grid;
-                let inside = ev.x >= g.x && ev.x <= g.right() && ev.y >= g.y && ev.y <= g.bottom();
+                let inside = g.contains(ev.x, ev.y);
                 if m.is_none() && !inside {
-                    set_emphasis(c, None, clock);
-                    c.hover = None;
+                    c.glows.get_mut().go(None, None, &strands_hover);
+                    c.point_at(None);
                     return;
                 }
                 let target = match m {
                     Some((i, _)) => crate::ui::ChartTarget::Marker(i),
                     None => crate::ui::ChartTarget::Axis,
                 };
-                c.hover = Some(ChartHover { target, x: ev.x, y: ev.y });
-                if let Some(b) = c.brush {
-                    c.brush = Some([b[0], ev.x]);
+                let time = lh.nearest_timestamp(&data_hover, &vis_hover, ev.x);
+                if c.undotted.is_some_and(|at| at != time) {
+                    c.undotted = None;
                 }
-                let next = if matches!(target, crate::ui::ChartTarget::Axis) {
-                    emphasis_at(kind_hover, &lh, &data_hover, &vis_hover, ev.x, ev.y)
+                c.point_at(Some(ChartHover { target, x: ev.x, y: ev.y }));
+                if let Some(b) = c.brush.get() {
+                    c.brush.set(Some([b[0], ev.x]));
+                }
+                let glows = c.glows.get_mut();
+                if m.is_some() {
+                    glows.go(None, None, &strands_hover);
                 } else {
-                    None
-                };
-                set_emphasis(c, next, clock);
-                let _ = &mut s;
+                    let dots = c.undotted.is_none();
+                    let drawn = c.scene.at(&strands_hover, tx.clock());
+                    let next = part_at(&lh, &strands_hover, &drawn, glows, dots, [ev.x, ev.y]);
+                    glows.go(next, Some(time), &strands_hover);
+                }
             },
         ));
         let lens_leave = Rc::clone(&lens);
         let key_leave = key.clone();
-        root = root.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
+        root = root.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
             if !on {
                 let ui = lens_leave(s.reborrow());
-                let clock = tx.clock();
                 let c = ui.charts.entry(key_leave.clone()).or_default();
-                set_emphasis(c, None, clock);
-                c.hover = None;
+                c.glows.get_mut().leave();
+                c.point_at(None);
             }
         }));
+
+        // ECharts shows a hand over its bars, and the arrow over its lines.
+        if self.kind == ChartKind::Bar && hover.is_some() && loaded.is_some_and(|c| c.glows.borrow().at().is_some()) {
+            root = root.cursor(Cursor::Pointer);
+        }
 
         // Brush selection.
         if brush_active {
             let lens_drag = Rc::clone(&lens);
             let key_drag = key.clone();
             let lc2 = Rc::clone(&layout);
+            let data_drag = self.data.clone();
+            let strands_drag = Rc::clone(&strands);
+            let vis_drag = visible.clone();
             let range2 = self.on_time_range_change.clone();
             root = root.cursor(Cursor::Crosshair).on_drag_handler(rune::DragHandler::from_erased(
                 move |mut s: StateAccess<'_>, drag: &mut Drag, tx: &mut Tx| {
                     let mut done: Option<(f64, f64)> = None;
                     {
                         let ui = lens_drag(s.reborrow());
-                        let clock = tx.clock();
                         let c = ui.charts.entry(key_drag.clone()).or_default();
-                        let hover = ChartHover { target: crate::ui::ChartTarget::Axis, x: drag.x, y: drag.y };
+                        let hover = lc2.grid.contains(drag.x, drag.y).then_some(ChartHover {
+                            target: crate::ui::ChartTarget::Axis,
+                            x: drag.x,
+                            y: drag.y,
+                        });
                         match drag.phase {
                             rune::Phase::Down => {
-                                c.brush = Some([drag.x, drag.x]);
-                                c.hover = Some(hover);
+                                c.brush.set(Some([drag.x, drag.x]));
+                                c.point_at(hover);
                             }
                             rune::Phase::Move => {
-                                if let Some(b) = c.brush {
-                                    c.brush = Some([b[0], drag.x]);
+                                if let Some(b) = c.brush.get() {
+                                    c.brush.set(Some([b[0], drag.x]));
                                 }
-                                c.hover = Some(hover);
+                                c.point_at(hover);
                             }
                             rune::Phase::Up => {
-                                if let Some([a, b]) = c.brush {
-                                    c.brush = None;
+                                if let Some([a, b]) = c.brush.take() {
                                     done = Some(lc2.times_at(a.min(b), a.max(b)));
+                                    c.undotted = Some(lc2.nearest_timestamp(&data_drag, &vis_drag, drag.x));
                                 }
-                                c.hover = Some(hover);
+                                c.point_at(hover);
                             }
                         }
-                        set_emphasis(c, None, clock);
+                        let time = hover.map(|h| lc2.nearest_timestamp(&data_drag, &vis_drag, h.x));
+                        c.glows.get_mut().go(None, time, &strands_drag);
                     }
                     if let (Some((from, to)), Some(range)) = (done, &range2) {
                         range((from, to)).call(s, tx);
@@ -610,8 +749,12 @@ impl<'a> TimeseriesChart<'a> {
         let dark = k.dark;
         let bar = self.kind == ChartKind::Bar;
         let height = self.height;
-        let started = self.ui.charts.get(key).and_then(|m| m.started);
-        let phase = started.map_or(0.0, |s| ((((now - s) % 1.8) + 1.8) % 1.8) as f32 / 1.8);
+        let still = self.reduced_motion;
+        let started = self.ui.charts.get(key).and_then(|m| {
+            m.load(now, still);
+            m.started.get()
+        });
+        let phase = (!still).then(|| started.map_or(0.0, |s| ((((now - s) % 1.8) + 1.8) % 1.8) as f32 / 1.8));
         let shape =
             move |[w, h]: [f32; 2], _scale: f32| -> rune::Shape { loading_shape(w, h, bar, color, dark, phase) };
         let lens_layout = Rc::clone(lens);
@@ -624,101 +767,88 @@ impl<'a> TimeseriesChart<'a> {
             .label("Loading chart")
             .shape_with(shape)
             .on_layout_handler(rune::LayoutHandler::from_erased(
-                move |mut s: StateAccess<'_>, [x, y, w, h]: [f32; 4], tx: &mut Tx| {
+                move |mut s: StateAccess<'_>, rect: [f32; 4], tx: &mut Tx| {
                     let ui = lens_layout(s.reborrow());
                     let clock = tx.clock();
                     ui.now = clock;
                     let c = ui.charts.entry(key_layout.clone()).or_default();
-                    c.origin = [x, y];
-                    c.width = w;
-                    c.height = h;
-                    if c.started.is_none() {
-                        c.started = Some(clock);
-                        c.duration = 1.8;
-                        c.until = f64::INFINITY;
-                    }
+                    c.place(rect);
+                    c.load(clock, still);
                 },
             ))
     }
 }
 
-fn set_emphasis(c: &mut crate::ui::ChartMemory, next: Option<usize>, clock: f64) {
-    if c.emph != next {
-        if let Some(old) = c.emph {
-            c.emph_left = Some((old, clock));
-        }
-        c.emph = next;
-        c.emph_at = clock;
-        c.until = c.until.max(clock + 0.3);
+/// The part of a series under the pointer, where the chart draws it at this moment. `dots` says whether the dots of the
+/// time under the pointer show.
+fn part_at(
+    l: &Layout,
+    strands: &[Strand],
+    drawn: &[StrandView],
+    glows: &Glows,
+    dots: bool,
+    [x, y]: [f32; 2],
+) -> Option<(usize, Part)> {
+    // The last bar lies over the others.
+    let on_bar = |&[left, base, w, h]: &[f32; 4]| {
+        x >= left && x <= left + w && y >= base.min(base + h) && y <= base.max(base + h)
+    };
+    if let Some(hit) =
+        drawn.iter().rev().find_map(|view| Some((view.index, Part::Bar(view.bars.iter().rposition(on_bar)?))))
+    {
+        return Some(hit);
     }
+    let mut order: Vec<&StrandView> = drawn.iter().filter(|view| !view.points.is_empty()).collect();
+    order.sort_by_key(|view| glows.look(view.index)[0] == Glow::Lifted);
+    let dot = glows.time().filter(|_| dots);
+    let on_dot = |i: usize| {
+        let Some(point) = dot.and_then(|time| strands[i].at(time)) else { return false };
+        let [cx, cy] = [l.map_x(point[0]), l.map_y(point[1])];
+        (x - cx).hypot(y - cy) <= dot_radius(glows.look(i)[2]) + if l.dark { 0.0 } else { 1.0 }
+    };
+    if let Some(view) = order.iter().rev().find(|view| on_dot(view.index)) {
+        return Some((view.index, Part::Dot(dot.unwrap_or_default().to_bits())));
+    }
+    let on_line = |view: &StrandView| view.points.windows(2).any(|p| on_segment([x, y], p[0], p[1], 5.0));
+    let in_area = |view: &StrandView| {
+        l.gradient
+            && !view.unfinished
+            && view.points.windows(2).any(|p| {
+                let (a, b) = (p[0], p[1]);
+                a[0] <= x && x < b[0] && y >= a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+            })
+    };
+    let mut shapes: Vec<(u8, &StrandView, Part)> = Vec::new();
+    for view in drawn.iter().filter(|view| !view.points.is_empty()) {
+        let [line, area, _] = glows.look(view.index);
+        shapes.push((layer(false, line == Glow::Lifted), view, Part::Line));
+        shapes.push((layer(true, area == Glow::Lifted), view, Part::Area));
+    }
+    shapes.sort_by_key(|shape| shape.0);
+    let hit = |view: &StrandView, part: Part| if part == Part::Area { in_area(view) } else { on_line(view) };
+    shapes.iter().rev().find(|&&(_, view, part)| hit(view, part)).map(|&(_, view, part)| (view.index, part))
 }
 
-fn emphasis_at(
-    kind: ChartKind,
-    l: &Layout,
-    data: &[TimeseriesData],
-    visible: &[bool],
-    x: f32,
-    y: f32,
-) -> Option<usize> {
-    let grid = l.grid;
-    if x < grid.x || x > grid.right() || y < grid.y || y > grid.bottom() {
-        return None;
-    }
-    match kind {
-        ChartKind::Line => {
-            let mut best: Option<(f32, usize)> = None;
-            for (i, series) in data.iter().enumerate() {
-                if !visible.get(i).copied().unwrap_or(true) {
-                    continue;
-                }
-                let mut pts = Vec::with_capacity(series.data.len());
-                for p in &series.data {
-                    pts.push([l.map_x(p[0]), l.map_y(p[1])]);
-                }
-                for pair in pts.windows(2) {
-                    let (a, b) = (pair[0], pair[1]);
-                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                    let len2 = dx * dx + dy * dy;
-                    let t =
-                        if len2 > 1e-9 { (((x - a[0]) * dx + (y - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
-                    let (px, py) = (a[0] + dx * t, a[1] + dy * t);
-                    let d = ((x - px).powi(2) + (y - py).powi(2)).sqrt();
-                    if d <= 6.0 && best.is_none_or(|(bd, _)| d < bd) {
-                        best = Some((d, i));
-                    }
-                }
-            }
-            best.map(|(_, i)| i)
-        }
-        ChartKind::Bar => {
-            let band = l.band?;
-            let n = (grid.w / band).round().max(1.0);
-            let idx_f = (x - grid.x) / band;
-            let idx = idx_f.floor().clamp(0.0, n - 1.0) as usize;
-            let bar_w = band * 0.69;
-            let gap = (band - bar_w) / 2.0;
-            let left = grid.x + idx as f32 * band + gap;
-            if x < left || x > left + bar_w {
-                return None;
-            }
-            let v = l.y_min
-                + (1.0 - ((y - grid.y) / grid.h.max(f32::EPSILON)).clamp(0.0, 1.0)) as f64 * (l.y_max - l.y_min);
-            let mut stack = 0.0f64;
-            for (i, series) in data.iter().enumerate() {
-                if !visible.get(i).copied().unwrap_or(true) {
-                    continue;
-                }
-                let Some(p) = series.data.get(idx) else { continue };
-                let next = stack + p[1];
-                if v <= next.max(stack) && v >= next.min(stack) {
-                    return Some(i);
-                }
-                stack = next;
-            }
-            None
-        }
-    }
+/// The CSS blur of the glow around a marker label. Kumo asks for 8, and the canvas of a browser blurs less than CSS.
+const LABEL_GLOW: f32 = 5.12;
+
+/// The layer of a line or an area. A lifted area lies over a line that is not lifted.
+fn layer(area: bool, lifted: bool) -> u8 {
+    u8::from(!area) + u8::from(lifted)
+}
+
+/// How large the dot of a series is under the pointer.
+fn dot_radius(glow: Glow) -> f32 {
+    if glow == Glow::Lifted { 3.3 } else { 3.0 }
+}
+
+/// Whether ECharts counts a point as on a line. Past its ends, a line reaches `width` further.
+fn on_segment([x, y]: [f32; 2], a: [f32; 2], b: [f32; 2], width: f32) -> bool {
+    let within = |v: f32, p: f32, q: f32| v >= p.min(q) - width && v <= p.max(q) + width;
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    within(x, a[0], b[0])
+        && within(y, a[1], b[1])
+        && (dx * (y - a[1]) - dy * (x - a[0])).abs() <= width / 2.0 * dx.hypot(dy)
 }
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
@@ -738,10 +868,14 @@ impl Rect {
     fn bottom(self) -> f32 {
         self.y + self.h
     }
+    fn contains(self, x: f32, y: f32) -> bool {
+        x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
+    }
 }
 
 #[derive(Clone, Debug)]
 struct XTick {
+    value: f64,
     level: usize,
     not_nice: bool,
     x: f32,
@@ -752,6 +886,7 @@ struct XTick {
 
 #[derive(Clone, Debug)]
 struct YTick {
+    value: f64,
     y: f32,
     label: String,
 }
@@ -778,7 +913,10 @@ struct Layout {
     x_extent: [f64; 2],
     y_min: f64,
     y_max: f64,
+    /// The width of one bar's slot. A line chart has none.
     band: Option<f32>,
+    /// The bars of every series as x, base, width and signed height.
+    bars: Vec<Vec<[f32; 4]>>,
     x_ticks: Vec<XTick>,
     y_ticks: Vec<YTick>,
     x_name: Option<String>,
@@ -787,8 +925,6 @@ struct Layout {
     thresholds: Vec<TimeseriesThreshold>,
     marker_label_y: Vec<f32>,
     threshold_y: Vec<f32>,
-    incomplete_before: Option<f64>,
-    incomplete_after: Option<f64>,
 }
 
 impl Layout {
@@ -828,31 +964,11 @@ impl Layout {
 
         // Y data extent: stacked totals for bars, raw values for lines.
         let (mut dmin, mut dmax) = (f64::INFINITY, f64::NEG_INFINITY);
+        let stacks = if kind == ChartKind::Bar { stack(&chart.data, visible) } else { Vec::new() };
         if kind == ChartKind::Bar {
-            let max_len = chart
-                .data
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| visible.get(*i).copied().unwrap_or(true))
-                .map(|(_, s)| s.data.len())
-                .max()
-                .unwrap_or(0);
-            for idx in 0..max_len {
-                let mut total = 0.0;
-                let mut any = false;
-                for (i, s) in chart.data.iter().enumerate() {
-                    if !visible.get(i).copied().unwrap_or(true) {
-                        continue;
-                    }
-                    if let Some(p) = s.data.get(idx) {
-                        total += p[1];
-                        any = true;
-                    }
-                }
-                if any {
-                    dmin = dmin.min(total);
-                    dmax = dmax.max(total);
-                }
+            for [_, top] in stacks.iter().flatten() {
+                dmin = dmin.min(*top);
+                dmax = dmax.max(*top);
             }
         } else {
             for (i, s) in chart.data.iter().enumerate() {
@@ -915,18 +1031,7 @@ impl Layout {
         let grid_bottom = if chart.x_name.is_some() { h - 47.0 } else { h - 24.0 };
         let raw_w = (w - 24.0 - grid_x).max(0.0);
 
-        let n_points = if kind == ChartKind::Bar {
-            chart
-                .data
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| visible.get(*i).copied().unwrap_or(true))
-                .map(|(_, s)| s.data.len())
-                .max()
-                .unwrap_or(0)
-        } else {
-            0
-        };
+        let slots = if kind == ChartKind::Bar { bar_slots(&chart.data, visible) } else { 0.0 };
 
         let x_ticks_raw = time_ticks(xmin, xmax, chart.x_tick_count);
         let mut labels: Vec<(String, bool, bool, f64)> = x_ticks_raw
@@ -940,14 +1045,16 @@ impl Layout {
             })
             .collect();
         // ECharts' outer bounds shrink the grid so x labels stay inside the canvas.
-        let raw_band = (kind == ChartKind::Bar && n_points > 0).then(|| raw_w / n_points as f32);
+        let raw_band = (slots > 0.0).then(|| raw_w / slots);
         let raw_grid = Rect { x: grid_x, y: 24.0, w: raw_w, h: (grid_bottom - 24.0).max(0.0) };
         let (mut over_l, mut over_r) = (0.0f32, 0.0f32);
-        for (label, _bold, _, v) in &labels {
+        for (label, _bold, _, v) in labels.iter().filter(|label| !label.2) {
             let cx = map_x(&raw_grid, raw_band, [xmin, xmax], *v);
             let half = sans_width(label) / 2.0;
-            over_l = over_l.max(0.0 - (cx - half) + 3.0);
-            over_r = over_r.max((cx + half) - w + 3.0);
+            // A label moves with the grid by its share of the width, so the grid gives way by more than the overflow.
+            let share = ((cx - raw_grid.x) / raw_w.max(f32::EPSILON)).clamp(1e-4, 1.0);
+            over_l = over_l.max((3.0 - (cx - half)) / (1.0 - share).max(1e-4));
+            over_r = over_r.max((cx + half + 3.0 - w) / share);
         }
         over_l = over_l.clamp(0.0, raw_w * 0.25);
         over_r = over_r.clamp(0.0, raw_w * 0.25);
@@ -957,14 +1064,28 @@ impl Layout {
             w: (raw_w - over_l - over_r).max(0.0),
             h: (grid_bottom - 24.0).max(0.0),
         };
-        let band = (kind == ChartKind::Bar && n_points > 0).then(|| grid.w / n_points as f32);
+        let band = (slots > 0.0).then(|| grid.w / slots);
+
+        let bars = chart
+            .data
+            .iter()
+            .zip(&stacks)
+            .map(|(series, stack)| {
+                let w = band.unwrap_or(0.0) * BAR_SHARE;
+                let bar = |(p, ends): (&[f64; 2], &[f64; 2])| {
+                    let [base, top] = ends.map(|v| map_y(&grid, y_min, y_max, v));
+                    [map_x(&grid, band, [xmin, xmax], p[0]) - w / 2.0, base, w, top - base]
+                };
+                series.data.iter().zip(stack).map(bar).collect()
+            })
+            .collect();
 
         let mut x_ticks: Vec<XTick> = x_ticks_raw
             .into_iter()
             .zip(labels.drain(..))
             .map(|(t, (label, bold, not_nice, _))| {
                 let x = map_x(&grid, band, [xmin, xmax], t.value);
-                XTick { level: t.level, not_nice, x, label, bold, show: !t.not_nice }
+                XTick { value: t.value, level: t.level, not_nice, x, label, bold, show: !t.not_nice }
             })
             .collect();
         // Hide overlapping x labels.
@@ -977,7 +1098,7 @@ impl Layout {
         let y_ticks: Vec<YTick> = y_values
             .iter()
             .zip(y_labels)
-            .map(|(v, label)| YTick { y: map_y(&grid, y_min, y_max, *v), label })
+            .map(|(v, label)| YTick { value: *v, y: map_y(&grid, y_min, y_max, *v), label })
             .collect();
 
         // Marker clusters.
@@ -1023,6 +1144,7 @@ impl Layout {
             y_min,
             y_max,
             band,
+            bars,
             x_ticks,
             y_ticks,
             x_name: chart.x_name.clone(),
@@ -1031,9 +1153,28 @@ impl Layout {
             thresholds: chart.thresholds.clone(),
             marker_label_y,
             threshold_y,
-            incomplete_before: chart.incomplete_before,
-            incomplete_after: chart.incomplete_after,
         }
+    }
+
+    /// The place of every tick on the value axis, then on the time axis.
+    fn marks(&self) -> Vec<Mark> {
+        let g = self.grid;
+        let across = self.y_ticks.iter().map(|t| ((false, t.value.to_bits()), [t.y, snap(t.y), g.x, g.right()]));
+        let down = self.x_ticks.iter().map(|t| ((true, t.value.to_bits()), [t.x, snap(t.x), g.bottom(), g.bottom()]));
+        across.chain(down).collect()
+    }
+
+    /// Where the series go when the chart has this layout.
+    fn stage(&self, visible: Vec<bool>) -> Stage {
+        let (g, band) = (self.grid, self.band.unwrap_or(0.0));
+        let x1 = (g.w - band).max(0.0) as f64 / (self.x_extent[1] - self.x_extent[0]).max(f64::EPSILON);
+        let y1 = -(g.h as f64) / (self.y_max - self.y_min).max(f64::EPSILON);
+        let x = [(g.x + band / 2.0) as f64 - self.x_extent[0] * x1, x1];
+        let mapping = Mapping { x, y: [g.bottom() as f64 - self.y_min * y1, y1] };
+        // An area ends at zero, or at the end of the axis that is closest to zero.
+        let base = self.map_y(0f64.clamp(self.y_min, self.y_max));
+        let marks = self.marks();
+        Stage { mapping, base, visible, marks, bars: (self.kind == ChartKind::Bar).then(|| self.bars.clone()) }
     }
 
     fn map_x(&self, ts: f64) -> f32 {
@@ -1081,25 +1222,27 @@ impl Layout {
         Some([x - 21.0, self.grid.y + 5.0, 16.0, w + 8.0])
     }
 
-    fn texts(&self, _k: &Theme) -> Vec<El> {
+    /// The words around the plot. `marks` are the ticks' places at this moment.
+    fn texts(&self, marks: &[[f32; 4]]) -> Vec<El> {
         let mut out = Vec::new();
         if self.grid.w <= 0.0 {
             return out;
         }
-        for t in &self.y_ticks {
+        let (across, down) = marks.split_at(self.y_ticks.len().min(marks.len()));
+        for (t, &[y, _, left, _]) in self.y_ticks.iter().zip(across) {
             let style = label_style(false);
             let w = crate::chart::maps::measure_text(&t.label, style);
             let text = crate::chart::maps::arial_text(t.label.clone(), style, self.axis_text);
-            out.push(right_aligned(text, self.grid.x - 15.0, t.y, w + 24.0));
+            out.push(right_aligned(text, left - 15.0, y, w + 24.0));
         }
-        for t in &self.x_ticks {
+        for (t, &[x, _, bottom, _]) in self.x_ticks.iter().zip(down) {
             if !t.show {
                 continue;
             }
             let style = label_style(t.bold);
             let w = crate::chart::maps::measure_text(&t.label, style);
             let text = crate::chart::maps::arial_text(t.label.clone(), style, self.axis_text);
-            out.push(centered(text, t.x, self.grid.bottom() + 14.0, w + 24.0));
+            out.push(centered(text, x, bottom + 14.0, w + 24.0));
         }
         if let Some(name) = &self.x_name {
             let style = label_style(false);
@@ -1129,16 +1272,17 @@ impl Layout {
             let bg = self.marker_label_bg;
             let style = label_style(false);
             let w = crate::chart::maps::measure_text(label, style);
-            let text = crate::chart::maps::arial_text(label.clone(), style, color).rotate(PI / 2.0);
+            let text = crate::chart::maps::arial_text(label.clone(), style, color);
             let card = col()
+                .rotate(-PI / 2.0)
                 .px(4.0)
                 .py(2.0)
                 .radius(6.0)
                 .fill(bg)
                 .shadow_outside()
-                .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 8.0, spread: 0.0, color: bg, inset: false })
+                .box_shadow(Shadow { x: 0.0, y: 0.0, blur: LABEL_GLOW, spread: 0.0, color: bg, inset: false })
                 .child(text);
-            let cx = x - 11.5;
+            let cx = x - 13.0;
             let cy = self.grid.y + 9.0 + w / 2.0;
             out.push(
                 col()
@@ -1153,6 +1297,12 @@ impl Layout {
         }
         out
     }
+}
+
+/// The place of a one-point line on whole points, as ECharts rounds it.
+fn snap(v: f32) -> f32 {
+    let d = (v * 2.0).round();
+    if ((d as i64) + 1) % 2 == 0 { d / 2.0 } else { (d + 1.0) / 2.0 }
 }
 
 fn centered(text: El, cx: f32, center_y: f32, width: f32) -> El {
@@ -1185,6 +1335,41 @@ fn map_y(grid: &Rect, min: f64, max: f64, v: f64) -> f32 {
     grid.y + grid.h * (1.0 - ((v - min) / span) as f32)
 }
 
+/// The start and end value of every bar. As in ECharts, bars above zero and bars below zero stack on their own.
+fn stack(data: &[TimeseriesData], visible: &[bool]) -> Vec<Vec<[f64; 2]>> {
+    let mut ends: Vec<[f64; 2]> = Vec::new();
+    data.iter()
+        .enumerate()
+        .map(|(i, series)| {
+            if !visible.get(i).copied().unwrap_or(true) {
+                return Vec::new();
+            }
+            ends.resize(ends.len().max(series.data.len()), [0.0; 2]);
+            let bar = |(p, ends): (&[f64; 2], &mut [f64; 2])| {
+                let end = &mut ends[usize::from(p[1] < 0.0)];
+                let base = *end;
+                *end += p[1];
+                [base, *end]
+            };
+            series.data.iter().zip(&mut ends).map(bar).collect()
+        })
+        .collect()
+}
+
+/// How many bars fit side by side when the closest two just touch.
+fn bar_slots(data: &[TimeseriesData], visible: &[bool]) -> f32 {
+    let shown = data.iter().enumerate().filter(|(i, _)| visible.get(*i).copied().unwrap_or(true));
+    let mut times: Vec<f64> = shown.flat_map(|(_, s)| s.data.iter().map(|p| p[0])).collect();
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    let gap = times.windows(2).map(|t| t[1] - t[0]).fold(f64::INFINITY, f64::min);
+    match (times.first(), times.last()) {
+        (Some(first), Some(last)) if gap.is_finite() => ((last - first) / gap + 1.0) as f32,
+        (Some(_), _) => 1.0,
+        _ => 0.0,
+    }
+}
+
 // ─── Drawing ──────────────────────────────────────────────────────────────────
 
 struct DrawOpts<'a> {
@@ -1194,32 +1379,28 @@ struct DrawOpts<'a> {
     axis_line: Color,
     marker_label_bg: Color,
     dark: bool,
-    progress: f32,
-    highlighted: Option<&'a str>,
+    scene: &'a SceneView,
+    strands: &'a [Strand],
+    looks: &'a [SeriesLook],
     hover: Option<ChartHover>,
+    /// The marker cluster under the pointer.
+    marker: Option<usize>,
+    undotted: Option<f64>,
     brush: Option<[f32; 2]>,
-    now: f64,
-    emph: Option<usize>,
-    emph_at: f64,
-    emph_left: Option<(usize, f64)>,
-    prev: Option<([f32; 8], f32)>,
 }
 
-fn series_alpha(o: &DrawOpts, i: usize, name: &str) -> f32 {
-    let mut a = if o.highlighted.is_some_and(|n| n != name) { 0.1 } else { 1.0 };
-    let ease = |t: f32| 1.0 - (1.0 - t).powi(3);
-    if let Some(e) = o.emph {
-        if i != e {
-            let t = (((o.now - o.emph_at) / 0.3).clamp(0.0, 1.0)) as f32;
-            a *= 1.0 - 0.9 * ease(t);
-        }
-    } else if let Some((e, since)) = o.emph_left
-        && i != e
-    {
-        let t = (((o.now - since) / 0.3).clamp(0.0, 1.0)) as f32;
-        a *= 0.1 + 0.9 * ease(t);
-    }
-    a
+/// How one strand looks at this moment.
+struct SeriesLook {
+    opacity: f32,
+    /// Whether it lies over the others.
+    lifted: bool,
+    dot: Glow,
+    lift: f32,
+    area_lifted: bool,
+    area_lift: f32,
+    bar_lifts: Vec<f32>,
+    /// The bar under the pointer.
+    top_bar: Option<usize>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1239,10 +1420,6 @@ fn draw_chart(
     if grid.w <= 0.0 || grid.h <= 0.0 {
         return;
     }
-    let snap = |v: f32| -> f32 {
-        let d = (v * 2.0).round();
-        if ((d as i64) + 1) % 2 == 0 { d / 2.0 } else { (d + 1.0) / 2.0 }
-    };
     let dash_style = |cap: LineCap, join: LineJoin, dash: Option<[f32; 2]>| {
         let mut st = StrokeStyle::new().with_cap(cap).with_join(join);
         if let Some(d) = dash {
@@ -1252,11 +1429,11 @@ fn draw_chart(
     };
 
     // Split lines.
-    for t in &l.y_ticks {
-        let y = snap(t.y);
+    let (across, down) = o.scene.marks.split_at(l.y_ticks.len().min(o.scene.marks.len()));
+    for &[_, y, left, right] in across {
         let st = dash_style(LineCap::Butt, LineJoin::Round, Some([4.0, 2.0]));
         s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
-            points: vec![[grid.x, y], [grid.right(), y]],
+            points: vec![[left, y], [right, y]],
             closed: false,
             width: 1.0,
             style: st,
@@ -1264,98 +1441,72 @@ fn draw_chart(
         })));
     }
 
-    // Areas first.
-    let clip_right = grid.x - 1.0 + ((grid.w + 2.0).ceil()) * o.progress;
-    let line_progress = o.progress;
-    for (i, series) in data.iter().enumerate() {
-        if !visible.get(i).copied().unwrap_or(true) {
-            continue;
-        }
-        let dim = series_alpha(o, i, &series.name);
-        if o.kind == ChartKind::Line && o.gradient {
-            let before: Vec<[f64; 2]> = match l.incomplete_before {
-                Some(at) => series.data.iter().copied().filter(|p| p[0] <= at).collect(),
-                None => Vec::new(),
-            };
-            let after: Vec<[f64; 2]> = match l.incomplete_after {
-                Some(at) => series.data.iter().copied().filter(|p| p[0] >= at).collect(),
-                None => Vec::new(),
-            };
-            let complete = complete_points(&series.data, &before, &after);
-            let pts = screen_points(l, &complete, o);
-            let mut_alpha = dim;
-            draw_area(s, l, &pts, series.color, mut_alpha, clip_right);
-            if !before.is_empty() {
-                let pts = screen_points(l, &before, o);
-                draw_area(s, l, &pts, series.color, mut_alpha, clip_right);
-            }
-            if !after.is_empty() {
-                let pts = screen_points(l, &after, o);
-                draw_area(s, l, &pts, series.color, mut_alpha, clip_right);
-            }
-        }
-    }
-
+    let clip_right = |strand: &StrandView| grid.x - 1.0 + (grid.w + 2.0).ceil() * strand.reveal;
     // Axis ticks.
-    for t in &l.y_ticks {
-        let y = snap(t.y);
+    for &[_, y, left, _] in across {
         s.ops.push(rune::shape::Op::Segment {
-            a: [grid.x, y],
-            b: [grid.x - 5.0, y],
+            a: [left, y],
+            b: [left - 5.0, y],
             width: 1.0,
             cap: LineCap::Butt,
             color: o.axis_line,
         });
     }
-    for t in &l.x_ticks {
+    for (t, &[_, x, bottom, _]) in l.x_ticks.iter().zip(down) {
         if !t.show {
             continue;
         }
-        let x = snap(t.x);
         s.ops.push(rune::shape::Op::Segment {
-            a: [x, grid.bottom()],
-            b: [x, grid.bottom() + 5.0],
+            a: [x, bottom],
+            b: [x, bottom + 5.0],
             width: 1.0,
             cap: LineCap::Butt,
             color: o.axis_line,
         });
     }
 
-    // Lines or bars.
-    if o.kind == ChartKind::Bar {
-        draw_bars(s, l, data, visible, o);
-    } else {
-        let clip_right = grid.x - 1.0 + ((grid.w + 2.0).ceil()) * line_progress;
-        for (i, series) in data.iter().enumerate() {
-            if !visible.get(i).copied().unwrap_or(true) {
-                continue;
-            }
-            let dim = series_alpha(o, i, &series.name);
-            let color = series.color.alpha(dim);
-            let before: Vec<[f64; 2]> = match l.incomplete_before {
-                Some(at) => series.data.iter().copied().filter(|p| p[0] <= at).collect(),
-                None => Vec::new(),
-            };
-            let after: Vec<[f64; 2]> = match l.incomplete_after {
-                Some(at) => series.data.iter().copied().filter(|p| p[0] >= at).collect(),
-                None => Vec::new(),
-            };
-            let complete = complete_points(&series.data, &before, &after);
-            draw_line(s, l, &complete, color, clip_right, None, o);
-            if !before.is_empty() {
-                draw_line(s, l, &before, color, clip_right, Some([4.0, 2.0]), o);
-            }
-            if !after.is_empty() {
-                draw_line(s, l, &after, color, clip_right, Some([4.0, 2.0]), o);
+    // Areas, and lines or bars.
+    let mut shapes: Vec<(u8, &StrandView, bool)> = Vec::new();
+    for strand in &o.scene.strands {
+        let Some(look) = o.looks.get(strand.index) else { continue };
+        shapes.push((layer(false, o.kind == ChartKind::Line && look.lifted), strand, false));
+        if o.kind == ChartKind::Line && o.gradient && !strand.unfinished {
+            shapes.push((layer(true, look.area_lifted), strand, true));
+        }
+    }
+    shapes.sort_by_key(|shape| shape.0);
+    let mut top_bar = None;
+    for (_, strand, area) in shapes {
+        let (Some(series), Some(look)) = (data.get(strand.series), o.looks.get(strand.index)) else { continue };
+        if area {
+            draw_area(s, strand, lift(series.color, look.area_lift), look.opacity, clip_right(strand));
+            continue;
+        }
+        for (i, bar) in strand.bars.iter().enumerate() {
+            let lifted = look.bar_lifts.get(i).copied().unwrap_or(0.0);
+            let color = lift(series.color, lifted).alpha(look.opacity);
+            if look.top_bar == Some(i) {
+                top_bar = Some((*bar, color));
+            } else {
+                draw_bar(s, *bar, color);
             }
         }
+        let color = lift(series.color, look.lift).alpha(look.opacity);
+        draw_line(s, strand, color, clip_right(strand));
+    }
+    // Only the bar under the pointer lies over the others, not its whole series.
+    if let Some((bar, color)) = top_bar {
+        draw_bar(s, bar, color);
+    }
+    for (bar, color) in &o.scene.leaving {
+        draw_bar(s, *bar, *color);
     }
 
     // Threshold lines.
     for (t, y) in thresholds.iter().zip(&l.threshold_y) {
         let st = dash_style(LineCap::Butt, LineJoin::Round, Some([4.0, 2.0]));
         s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
-            points: vec![[grid.x, *y], [grid.right(), *y]],
+            points: vec![[grid.x, on_pixels(*y, 1.0)], [grid.right(), on_pixels(*y, 1.0)]],
             closed: false,
             width: 1.0,
             style: st,
@@ -1366,17 +1517,20 @@ fn draw_chart(
     // Marker lines.
     for (idx, c) in l.marker_clusters.iter().enumerate() {
         let x = l.marker_label_y[idx];
-        let color = c.color.unwrap_or(o.axis_text);
+        let hovered = o.marker == Some(idx);
+        let color = lift(c.color.unwrap_or(o.axis_text), if hovered { 1.0 } else { 0.0 });
+        let width = if hovered { 2.0 } else { 1.0 };
         let dash = match c.line_style {
             MarkerLineStyle::Solid => None,
-            MarkerLineStyle::Dashed => Some([4.0, 2.0]),
-            MarkerLineStyle::Dotted => Some([1.0, 1.0]),
+            MarkerLineStyle::Dashed => Some([4.0 * width, 2.0 * width]),
+            MarkerLineStyle::Dotted => Some([width, width]),
         };
         let st = dash_style(LineCap::Butt, LineJoin::Round, dash);
+        let x = on_pixels(x, width);
         s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
             points: vec![[x, grid.bottom()], [x, grid.y]],
             closed: false,
-            width: 1.0,
+            width,
             style: st,
             color,
         })));
@@ -1386,10 +1540,9 @@ fn draw_chart(
     if let Some(h) = o.hover {
         if o.kind == ChartKind::Bar {
             if let Some(band) = l.band {
-                let n = (grid.w / band).round().max(1.0);
-                let idx = (((h.x - grid.x - band / 2.0) / band).round()).clamp(0.0, n - 1.0);
+                let x = l.map_x(l.nearest_timestamp(data, visible, h.x)) - band / 2.0;
                 s.ops.push(rune::shape::Op::Rect {
-                    rect: [grid.x + idx * band, grid.y, band, grid.h],
+                    rect: [x, grid.y, band, grid.h],
                     radius: 0.0,
                     color: Color::srgb(0x818288).alpha(0.2),
                 });
@@ -1397,23 +1550,28 @@ fn draw_chart(
         } else {
             let ts = l.nearest_timestamp(data, visible, h.x);
             let x = l.map_x(ts);
+            for (strand, look) in o.strands.iter().zip(o.looks) {
+                if !visible.get(strand.series).copied().unwrap_or(true) || o.undotted == Some(ts) {
+                    continue;
+                }
+                if let Some(point) = strand.at(ts) {
+                    let alpha = if look.dot == Glow::Faded { 0.1 } else { 1.0 };
+                    circle(
+                        s,
+                        l.map_x(point[0]),
+                        l.map_y(point[1]),
+                        dot_radius(look.dot),
+                        strand.color.alpha(alpha),
+                        o.dark,
+                    );
+                }
+            }
+            // ECharts draws this line above the dots.
             s.ops.push(rune::shape::Op::Rect {
                 rect: [x - 0.5, grid.y, 1.0, grid.h],
                 radius: 0.0,
                 color: Color::srgb(0x818288).alpha(0.2),
             });
-            for (i, series) in data.iter().enumerate() {
-                if !visible.get(i).copied().unwrap_or(true) {
-                    continue;
-                }
-                if let Some((t, v)) = find_nearest(&series.data, ts) {
-                    let cx = l.map_x(t);
-                    let cy = l.map_y(v);
-                    let dim = series_alpha(o, i, &series.name);
-                    let color = series.color.alpha(dim);
-                    circle(s, cx, cy, 3.3, color, o.dark);
-                }
-            }
         }
     }
 
@@ -1446,21 +1604,6 @@ fn complete_points(data: &[[f64; 2]], before: &[[f64; 2]], after: &[[f64; 2]]) -
     let end = data.len().saturating_sub(after.len()) + 1;
     let end = end.min(data.len());
     if end <= start { Vec::new() } else { data[start..end].to_vec() }
-}
-
-fn screen_points(l: &Layout, pts: &[[f64; 2]], o: &DrawOpts) -> Vec<[f32; 2]> {
-    let cur: Vec<[f32; 2]> = pts.iter().map(|p| [l.map_x(p[0]), l.map_y(p[1])]).collect();
-    let Some((old, t)) = o.prev else { return cur };
-    let old_grid = Rect { x: old[0], y: old[1], w: old[2], h: old[3] };
-    let span = ((old[5] - old[4]) as f64).max(f64::EPSILON);
-    pts.iter()
-        .zip(cur)
-        .map(|(p, c)| {
-            let ox = map_x(&old_grid, l.band, l.x_extent, p[0]);
-            let oy = old_grid.y + old_grid.h * (1.0 - (((p[1] - old[4] as f64) / span).clamp(0.0, 1.0)) as f32);
-            [ox + (c[0] - ox) * t, oy + (c[1] - oy) * t]
-        })
-        .collect()
 }
 
 fn clip_line_x(pts: &[[f32; 2]], right: f32) -> Vec<[f32; 2]> {
@@ -1501,11 +1644,17 @@ fn clip_poly_x(poly: &[[f32; 2]], right: f32) -> Vec<[f32; 2]> {
     out
 }
 
-fn draw_area(s: &mut rune::Shape, l: &Layout, pts: &[[f32; 2]], color: Color, dim: f32, clip_right: f32) {
+/// The place of a level or upright line whose edges lie on whole points: ECharts' `subPixelOptimize`.
+fn on_pixels(place: f32, width: f32) -> f32 {
+    let halves = (place * 2.0 + 0.5).floor();
+    if (halves + width.round()) % 2.0 == 0.0 { halves / 2.0 } else { (halves + 1.0) / 2.0 }
+}
+
+fn draw_area(s: &mut rune::Shape, strand: &StrandView, color: Color, dim: f32, clip_right: f32) {
+    let (pts, bottom) = (&strand.points, strand.base);
     if pts.len() < 2 {
         return;
     }
-    let bottom = l.grid.bottom();
     let mut poly: Vec<[f32; 2]> = pts.to_vec();
     poly.push([pts[pts.len() - 1][0], bottom]);
     poly.push([pts[0][0], bottom]);
@@ -1513,28 +1662,28 @@ fn draw_area(s: &mut rune::Shape, l: &Layout, pts: &[[f32; 2]], color: Color, di
     if clipped.len() < 3 {
         return;
     }
-    let grad = ShapeGradient::vertical(color.alpha(0.4 * 0.7 * dim), color.alpha(0.0));
+    let top = clipped.iter().fold(f32::INFINITY, |top, p| top.min(p[1]));
+    let bottom = clipped.iter().fold(top, |low, p| low.max(p[1]));
+    // Rune fills a gradient in bands, too few for the eye on a dark page. One stop per colour level gives
+    // the bands of a browser. Rune drops the stops after the 64th.
+    let strong = 0.4 * 0.7 * dim;
+    let levels = (strong * 255.0).ceil().clamp(1.0, 63.0);
+    let stops: Vec<(f32, Color)> =
+        (0..=levels as u32).map(|i| i as f32 / levels).map(|t| (t, color.alpha(strong * (1.0 - t)))).collect();
+    let grad = ShapeGradient::linear([0.0, top], [0.0, bottom], stops);
     let idx = s.push_gradient(grad);
     s.ops.push(rune::shape::Op::FillGradient { points: clipped, gradient: idx });
 }
 
-fn draw_line(
-    s: &mut rune::Shape,
-    l: &Layout,
-    data: &[[f64; 2]],
-    color: Color,
-    clip_right: f32,
-    dash: Option<[f32; 2]>,
-    o: &DrawOpts,
-) {
-    let pts = screen_points(l, data, o);
-    let pts = clip_line_x(&pts, clip_right);
+fn draw_line(s: &mut rune::Shape, strand: &StrandView, color: Color, clip_right: f32) {
+    let pts = clip_line_x(&strand.points, clip_right);
     if pts.len() < 2 {
         return;
     }
     let mut st = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Bevel);
-    if let Some(d) = dash {
-        st = st.with_dash_array(d);
+    if strand.unfinished {
+        // ECharts' dashes are four times as long as the line is wide.
+        st = st.with_dash_array([8.0, 4.0]);
     }
     s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
         points: pts,
@@ -1545,36 +1694,9 @@ fn draw_line(
     })));
 }
 
-fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: &[bool], o: &DrawOpts) {
-    let grid = l.grid;
-    let Some(band) = l.band else { return };
-    let n = (grid.w / band).round().max(1.0) as usize;
-    let t = o.progress.clamp(0.0, 1.0);
-    let ease = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
-    let bar_w = band * 0.69;
-    let gap = (band - bar_w) / 2.0;
-    for idx in 0..n {
-        let mut stack = 0.0f64;
-        for (i, series) in data.iter().enumerate() {
-            if !visible.get(i).copied().unwrap_or(true) {
-                continue;
-            }
-            let Some(p) = series.data.get(idx) else { continue };
-            let value = p[1];
-            let base_y = l.map_y(stack);
-            stack += value;
-            let end_y = l.map_y(stack);
-            let full = (base_y - end_y).abs();
-            let height = full * ease;
-            if height <= 0.0 {
-                continue;
-            }
-            let top = if value >= 0.0 { base_y - height } else { base_y };
-            let dim = series_alpha(o, i, &series.name);
-            let color = series.color.alpha(dim);
-            let x = grid.x + idx as f32 * band + gap;
-            s.ops.push(rune::shape::Op::Rect { rect: [x, top, bar_w, height], radius: 0.0, color });
-        }
+fn draw_bar(s: &mut rune::Shape, [x, base, w, h]: [f32; 4], color: Color) {
+    if h != 0.0 {
+        s.ops.push(rune::shape::Op::Rect { rect: [x, base.min(base + h), w, h.abs()], radius: 0.0, color });
     }
 }
 
@@ -1589,7 +1711,7 @@ fn circle(s: &mut rune::Shape, cx: f32, cy: f32, r: f32, color: Color, dark: boo
     if dark {
         s.ops.push(rune::shape::Op::Fill { points: pts, color, anti_alias: true });
     } else {
-        s.ops.push(rune::shape::Op::Fill { points: pts.clone(), color: Color::WHITE, anti_alias: true });
+        s.ops.push(rune::shape::Op::Fill { points: pts.clone(), color: Color::WHITE.alpha(color.a), anti_alias: true });
         s.ops.push(rune::shape::Op::Stroke { points: pts, closed: true, width: 2.0, cap: LineCap::Butt, color });
     }
 }
@@ -1602,7 +1724,8 @@ fn nearest_marker(l: &Layout, markers: &[TimeseriesMarker], px: f32, py: f32) ->
     }
     for (idx, c) in l.marker_clusters.iter().enumerate() {
         let x = l.marker_label_y[idx];
-        if (px - x).abs() <= 4.0 && py >= l.grid.y - 10.0 && py <= l.grid.bottom() + 10.0 {
+        // The line sits on a half point, and ECharts reaches 2.5 points around it.
+        if (px - x.floor() - 0.5).abs() <= 2.5 && py >= l.grid.y - 2.5 && py <= l.grid.bottom() + 2.5 {
             return Some((idx, c.timestamp));
         }
         if let Some(rect) = l.marker_label_rect(idx)
@@ -1644,6 +1767,16 @@ struct TooltipRow {
     color: Color,
 }
 
+/// What the tooltip says: a time, the series rows it shows, how many more there are, and its markers.
+#[derive(Clone, Default)]
+pub(crate) struct TooltipRows {
+    time: f64,
+    rows: Vec<TooltipRow>,
+    hidden: usize,
+    /// The reference markers it lists, and the colour of those without one.
+    marker: Option<(MarkerCluster, Color)>,
+}
+
 fn tooltip_rows(data: &[TimeseriesData], visible: &[bool], ts: f64) -> Vec<TooltipRow> {
     let mut seen = Vec::new();
     let mut rows = Vec::new();
@@ -1675,6 +1808,7 @@ fn build_tooltip(
     chart: &TimeseriesChart,
     l: &Layout,
     h: ChartHover,
+    mem: &crate::ui::ChartMemory,
     k: &Theme,
     origin: [f32; 2],
     viewport: [f32; 2],
@@ -1682,6 +1816,15 @@ fn build_tooltip(
     boundary: Option<[f32; 4]>,
 ) -> El {
     let visible = chart.visible();
+    // Kumo lists the series of the newest data only.
+    let own: Vec<bool> =
+        visible.iter().enumerate().map(|(i, on)| *on && chart.dropped.get(i).copied().flatten().is_none()).collect();
+    let latest = |rows: &dyn Fn() -> TooltipRows| {
+        if mem.stale.get().is_none() {
+            mem.rows.replace(rows());
+        }
+        mem.rows.borrow().clone()
+    };
     let format_ts = |ts: f64| -> String {
         match &chart.tooltip_timestamp_format {
             Some(f) => f(ts),
@@ -1695,17 +1838,24 @@ fn build_tooltip(
         }
     };
     let mut content = col().w_full();
+    // Rune fades a colour when an element is reused, so each kind of content is its own element.
+    let mut identity = String::from("axis");
     let mut est_w: f32 = 0.0;
     let mut est_h: f32 = 16.0; // padding top+bottom
-    let mut is_marker = false;
     let marker_idx = match h.target {
         crate::ui::ChartTarget::Marker(i) => Some(i),
         _ => None,
     };
     if let Some(idx) = marker_idx {
-        is_marker = true;
-        if let Some(c) = l.marker_clusters.get(idx) {
-            let state_color = c.color.unwrap_or(l.axis_text);
+        identity = format!("marker-{idx}");
+        let TooltipRows { rows, hidden, marker, .. } = latest(&|| {
+            let Some(c) = l.marker_clusters.get(idx) else { return TooltipRows::default() };
+            let all = tooltip_rows(&chart.data, &own, c.timestamp);
+            let (rows, hidden) = limit_rows(all, chart.tooltip_max_items);
+            let marker = Some((c.clone(), c.color.unwrap_or(l.axis_text)));
+            TooltipRows { time: c.timestamp, rows, hidden, marker }
+        });
+        if let Some((c, state_color)) = marker {
             if c.markers.len() == 1 {
                 let ts_text = format_ts(c.markers[0].timestamp);
                 est_w = est_w.max(inter_width(&ts_text, 600));
@@ -1741,8 +1891,6 @@ fn build_tooltip(
                 list = list.child(item);
             }
             content = content.child(list);
-            let all = tooltip_rows(&chart.data, &visible, c.timestamp);
-            let (rows, hidden) = limit_rows(all, chart.tooltip_max_items);
             if !rows.is_empty() {
                 est_h += 17.0; // mt8 + border 1 + pt8
                 let section = series_rows(&rows, hidden, &format_val, k, &mut est_w, &mut est_h);
@@ -1756,61 +1904,52 @@ fn build_tooltip(
             }
         }
     } else {
-        let ts = l.nearest_timestamp(&chart.data, &visible, h.x);
-        let ts_text = format_ts(ts);
+        let TooltipRows { time, rows, hidden, .. } = latest(&|| {
+            let time = l.nearest_timestamp(&chart.data, &visible, h.x);
+            let all = tooltip_rows(&chart.data, &own, time);
+            let (rows, hidden) = if chart.tooltip_mode == TooltipMode::Single {
+                let cursor_value =
+                    l.y_min + (1.0 - ((h.y - l.grid.y) / l.grid.h.max(f32::EPSILON)) as f64) * (l.y_max - l.y_min);
+                let away = |row: &TooltipRow| (row.value - cursor_value).abs();
+                (all.into_iter().min_by(|a, b| away(a).total_cmp(&away(b))).into_iter().collect(), 0)
+            } else {
+                limit_rows(all, chart.tooltip_max_items)
+            };
+            TooltipRows { time, rows, hidden, marker: None }
+        });
+        if let ([row], TooltipMode::Single) = (rows.as_slice(), chart.tooltip_mode) {
+            identity = format!("axis-{}", row.name);
+        }
+        let ts_text = format_ts(time);
         est_w = est_w.max(inter_width(&ts_text, 600));
         content = content.child(say(ts_text, weight(XS, 600.0), k.text_default).mb(4.0));
         est_h += 20.0;
-        let all = tooltip_rows(&chart.data, &visible, ts);
-        let (rows, hidden) = if chart.tooltip_mode == TooltipMode::Single {
-            let cursor_value =
-                l.y_min + (1.0 - ((h.y - l.grid.y) / l.grid.h.max(f32::EPSILON)) as f64) * (l.y_max - l.y_min);
-            if !all.is_empty() {
-                let mut best = 0usize;
-                let mut best_d = f64::INFINITY;
-                for (i, row) in all.iter().enumerate() {
-                    let d = (row.value - cursor_value).abs();
-                    if d < best_d {
-                        best_d = d;
-                        best = i;
-                    }
-                }
-                (vec![all[best].clone()], 0)
-            } else {
-                (Vec::new(), 0)
-            }
-        } else {
-            limit_rows(all, chart.tooltip_max_items)
-        };
         let section = series_rows(&rows, hidden, &format_val, k, &mut est_w, &mut est_h);
         content = content.child(section);
     }
     if let Some(footer) = &chart.tooltip_footer {
-        est_w = est_w.max(inter_width(footer, 400) + 3.0);
+        est_w = est_w.max(inter_width(footer, 400));
         est_h += 20.0;
         content = content.child(say(footer.clone(), XS, k.text_subtle).mt(4.0));
     }
-    let _ = is_marker;
-    let width = if is_marker { (est_w + 20.0).clamp(150.0, 320.0) } else { (est_w + 18.0).clamp(150.0, 320.0) };
+    let width = (est_w + 16.0).clamp(150.0, 320.0);
     let height = est_h;
     let (x, y) = tooltip_pos(h, width, height, origin, viewport, boundary, follow);
     let x = (origin[0] + x).floor() - origin[0];
     let y = (origin[1] + y).floor() - origin[1];
-    let mut tip = col()
+    let tip = col()
         .absolute(x, y)
         .w(width)
         .padding(8.0)
         .radius(8.0)
         .fill(k.base)
-        .shadow_outside()
-        .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: k.line, inset: false })
         .inert()
         .a11y_hidden()
-        .child(content.w_full());
-    for shadow in SHADOW_MD {
-        tip = tip.box_shadow(*shadow);
-    }
-    tip
+        .transition(Transition::none())
+        .instant_changes()
+        .instant_entrances()
+        .child(content.key(identity).transition(Transition::none()).w_full());
+    ringed(tip, 1.0, k.line, SHADOW_MD)
 }
 
 fn series_rows(
@@ -2248,16 +2387,10 @@ fn time_ticks(extent0: f64, extent1: f64, split_number: usize) -> Vec<RawTimeTic
     create_interval_ticks(min_level_unit, approx, extent0, extent1)
 }
 
-#[derive(Clone, Copy)]
-struct LTick {
-    value: f64,
-    not_add: bool,
-}
-
 fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: f64) -> Vec<RawTimeTick> {
     let span = extent1 - extent0;
     let mut levels_ticks: Vec<Vec<f64>> = Vec::new();
-    let mut current: Vec<LTick> = Vec::new();
+    let mut current: Vec<f64> = Vec::new();
     let mut tick_count = 0usize;
     let mut last_level_tick_count: usize;
 
@@ -2272,12 +2405,12 @@ fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: 
         if pu != next_primary.unwrap_or("") {
             if !current.is_empty() {
                 last_level_tick_count = tick_count;
-                current.sort_by(|a, b| a.value.partial_cmp(&b.value).unwrap_or(std::cmp::Ordering::Equal));
-                let mut dedup: Vec<LTick> = Vec::new();
+                current.sort_by(|a, b| a.total_cmp(b));
+                let mut dedup: Vec<f64> = Vec::new();
                 for (i, t) in current.iter().enumerate() {
-                    if i == 0 || (current[i - 1].value - t.value).abs() > 1e-6 {
+                    if i == 0 || (current[i - 1] - t).abs() > 1e-6 {
                         dedup.push(*t);
-                        if t.value >= extent0 - 1e-6 && t.value <= extent1 + 1e-6 {
+                        if *t >= extent0 - 1e-6 && *t <= extent1 + 1e-6 {
                             tick_count += 1;
                         }
                     }
@@ -2286,7 +2419,8 @@ fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: 
                 if tick_count as f64 > target * 1.5 && last_level_tick_count as f64 > target / 1.5 {
                     break;
                 }
-                levels_ticks.push(dedup.iter().filter(|t| !t.not_add).map(|t| t.value).collect());
+                // The tick past the end stays: the next level fills the space up to it.
+                levels_ticks.push(dedup);
                 if tick_count as f64 > target || bottom_unit == *unit {
                     break;
                 }
@@ -2322,14 +2456,7 @@ fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: 
     ticks
 }
 
-fn add_level_ticks(
-    unit: &str,
-    levels_ticks: &[Vec<f64>],
-    out: &mut Vec<LTick>,
-    approx: f64,
-    extent0: f64,
-    extent1: f64,
-) {
+fn add_level_ticks(unit: &str, levels_ticks: &[Vec<f64>], out: &mut Vec<f64>, approx: f64, extent0: f64, extent1: f64) {
     let pu = primary_unit(unit);
     if (round_time(extent0, pu) - round_time(extent1, pu)).abs() < 1e-6 {
         return;
@@ -2338,7 +2465,7 @@ fn add_level_ticks(
         Some(l) if !l.is_empty() => l.clone(),
         _ => vec![get_first_timestamp_of_unit(extent0, unit), extent1],
     };
-    let mut new_added: Vec<LTick> = Vec::new();
+    let mut new_added: Vec<f64> = Vec::new();
     for pair in last.windows(2) {
         let (start, end) = (pair[0], pair[1]);
         if (start - end).abs() < 1e-6 {
@@ -2360,11 +2487,11 @@ fn add_level_ticks(
     out.extend(new_added);
 }
 
-fn add_ticks_in_span(unit: &str, interval: i64, min_ts: f64, max_ts: f64, extent1: f64, out: &mut Vec<LTick>) {
+fn add_ticks_in_span(unit: &str, interval: i64, min_ts: f64, max_ts: f64, extent1: f64, out: &mut Vec<f64>) {
     let mut t = min_ts;
     let mut guard = 0;
     while t < max_ts - 1e-6 && t <= extent1 + 1e-6 {
-        out.push(LTick { value: t, not_add: false });
+        out.push(t);
         let next = add_unit(t, unit, interval);
         if (next - t).abs() < 1e-6 {
             break;
@@ -2375,7 +2502,8 @@ fn add_ticks_in_span(unit: &str, interval: i64, min_ts: f64, max_ts: f64, extent
             break;
         }
     }
-    out.push(LTick { value: t, not_add: t > extent1 + 1e-6 });
+    // ECharts adds the next tick too, even past the end: the ticks of the next level need it.
+    out.push(t);
 }
 
 fn get_first_timestamp_of_unit(ts: f64, unit: &str) -> f64 {
@@ -2450,40 +2578,9 @@ fn sans_char(c: char) -> f32 {
     }
 }
 
-const INTER_400: [f32; 95] = [
-    3.22, 3.30, 5.44, 7.45, 7.55, 11.63, 7.58, 3.45, 4.22, 4.22, 5.86, 7.78, 3.31, 5.38, 3.31, 4.17, 7.42, 4.73, 7.17,
-    7.27, 7.59, 6.97, 7.30, 6.64, 7.27, 7.30, 3.31, 3.47, 7.78, 7.78, 7.78, 5.98, 11.44, 8.13, 7.70, 8.61, 8.52, 7.06,
-    6.94, 8.80, 8.77, 3.08, 6.70, 7.91, 6.64, 10.69, 8.89, 9.03, 7.52, 9.03, 7.58, 7.55, 7.59, 8.78, 8.13, 11.67, 8.03,
-    8.00, 7.39, 4.22, 4.17, 4.22, 5.50, 5.33, 3.72, 6.59, 7.20, 6.70, 7.20, 6.84, 4.30, 7.20, 6.94, 2.75, 2.75, 6.44,
-    2.75, 10.36, 6.94, 7.05, 7.20, 7.20, 4.36, 6.19, 3.78, 6.94, 6.59, 9.67, 6.41, 6.59, 6.47, 4.97, 3.84, 4.97, 7.78,
-];
-const INTER_500: [f32; 95] = [
-    3.05, 3.50, 5.78, 7.52, 7.59, 11.77, 7.69, 3.59, 4.28, 4.28, 6.09, 7.86, 3.48, 5.41, 3.48, 4.28, 7.59, 4.83, 7.25,
-    7.38, 7.72, 7.08, 7.41, 6.70, 7.41, 7.41, 3.48, 3.64, 7.86, 7.86, 7.86, 6.17, 11.64, 8.36, 7.73, 8.66, 8.52, 7.09,
-    6.92, 8.81, 8.78, 3.13, 6.75, 8.09, 6.64, 10.80, 8.92, 9.05, 7.55, 9.08, 7.63, 7.59, 7.69, 8.73, 8.36, 11.88, 8.27,
-    8.20, 7.53, 4.28, 4.28, 4.28, 5.56, 5.41, 3.89, 6.66, 7.27, 6.77, 7.27, 6.89, 4.41, 7.28, 7.06, 2.88, 2.88, 6.56,
-    2.88, 10.50, 7.06, 7.09, 7.27, 7.27, 4.48, 6.31, 3.92, 7.06, 6.75, 9.80, 6.53, 6.75, 6.56, 5.14, 4.00, 5.14, 7.86,
-];
-const INTER_600: [f32; 95] = [
-    2.88, 3.70, 6.13, 7.58, 7.66, 11.91, 7.80, 3.75, 4.33, 4.33, 6.33, 7.92, 3.67, 5.44, 3.67, 4.39, 7.77, 4.92, 7.33,
-    7.48, 7.84, 7.20, 7.53, 6.77, 7.53, 7.53, 3.67, 3.80, 7.92, 7.92, 7.92, 6.38, 11.84, 8.58, 7.77, 8.69, 8.52, 7.11,
-    6.91, 8.84, 8.80, 3.17, 6.81, 8.28, 6.64, 10.92, 8.95, 9.06, 7.59, 9.13, 7.67, 7.66, 7.77, 8.69, 8.58, 12.09, 8.48,
-    8.41, 7.67, 4.33, 4.39, 4.33, 5.63, 5.48, 4.06, 6.73, 7.34, 6.84, 7.34, 6.94, 4.52, 7.36, 7.19, 2.98, 2.98, 6.69,
-    2.98, 10.66, 7.19, 7.16, 7.34, 7.34, 4.61, 6.44, 4.08, 7.19, 6.89, 9.92, 6.67, 6.91, 6.64, 5.31, 4.16, 5.31, 7.92,
-];
-
-fn inter_width(s: &str, weight: u32) -> f32 {
-    let table = match weight {
-        600.. => &INTER_600,
-        500.. => &INTER_500,
-        _ => &INTER_400,
-    };
-    s.chars()
-        .map(|c| {
-            let i = c as u32;
-            if (32..127).contains(&i) { table[(i - 32) as usize] } else { 7.0 }
-        })
-        .sum()
+/// The width of one line of tooltip text.
+fn inter_width(words: &str, thickness: u32) -> f32 {
+    rune::text::measure(words, &[], weight(XS, thickness as f32), None).0
 }
 
 fn hide_overlapping(ticks: &mut [XTick]) {
@@ -2524,7 +2621,8 @@ fn ease_in_out(t: f32) -> f32 {
     by(u)
 }
 
-fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32) -> rune::Shape {
+/// The loading placeholder. `phase` is how far the shimmer is in its cycle, or none when it stands still.
+fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: Option<f32>) -> rune::Shape {
     let mut s = rune::Shape::new();
     let sx = w / 400.0;
     let stroke_op = if dark { 0.36 } else { 0.6 };
@@ -2533,18 +2631,13 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
     let bar_fill_op = if dark { 0.12 } else { 0.16 };
     let mid = h / 2.0;
     let amp = (h * 0.18).min(40.0);
-    let tx = -400.0 + ease_in_out(phase) * 800.0;
-    let band = |x: f32| -> f32 {
-        // Linear gradient across the moving 400-wide rect: 0 at ends, peak in the middle.
-        let t = (x - tx) / 400.0;
-        if !(0.0..=1.0).contains(&t) {
-            0.0
-        } else if t < 0.5 {
-            t * 2.0
-        } else {
-            (1.0 - t) * 2.0
-        }
-    };
+    let tx = phase.map_or(0.0, |phase| -400.0 + ease_in_out(phase) * 800.0);
+    // The shimmer is a band as wide as the chart, clear at both ends.
+    let shine = ShapeGradient::linear(
+        [tx * sx, 0.0],
+        [(tx + 400.0) * sx, 0.0],
+        [(0.0, color.alpha(0.0)), (0.5, color.alpha(shine_op)), (1.0, color.alpha(0.0))],
+    );
     if bar {
         let slot = 400.0 / 24.0;
         let bar_w = slot * 0.65;
@@ -2557,21 +2650,7 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
             let bw = bar_w * sx;
             let y = h - bar_h;
             s.ops.push(rune::shape::Op::Rect { rect: [x, y, bw, bar_h], radius: 0.0, color: color.alpha(bar_fill_op) });
-            // Shimmer strips clipped to this bar.
-            let steps = 32;
-            for k in 0..steps {
-                let x0 = i as f32 * slot + (slot - bar_w) / 2.0 + bar_w * k as f32 / steps as f32;
-                let x1 = i as f32 * slot + (slot - bar_w) / 2.0 + bar_w * (k + 1) as f32 / steps as f32;
-                let xm = (x0 + x1) / 2.0;
-                let a = band(xm);
-                if a > 0.0 {
-                    s.ops.push(rune::shape::Op::Rect {
-                        rect: [x0 * sx, y, (x1 - x0) * sx, bar_h],
-                        radius: 0.0,
-                        color: color.alpha(shine_op * a),
-                    });
-                }
-            }
+            s = s.rect_gradient([x, y, bw, bar_h], shine.clone());
         }
         return s;
     }
@@ -2589,28 +2668,7 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
     area_pts.push([0.0, h]);
     let grad = ShapeGradient::vertical(color.alpha(fill_op), color.alpha(0.0));
     let gi = s.push_gradient(grad);
-    s.ops.push(rune::shape::Op::FillGradient { points: area_pts, gradient: gi });
-    // Shimmer strips inside the wave area, following the wave edge.
-    let strips = 200usize;
-    for i in 0..strips {
-        let x0 = i as f32 / strips as f32 * 400.0;
-        let x1 = (i + 1) as f32 / strips as f32 * 400.0;
-        let xm = (x0 + x1) / 2.0;
-        let a = band(xm);
-        if a <= 0.0 {
-            continue;
-        }
-        let t0 = x0 / 400.0 * std::f32::consts::TAU;
-        let t1 = x1 / 400.0 * std::f32::consts::TAU;
-        let y0 = mid - wave(t0) * amp;
-        let y1 = mid - wave(t1) * amp;
-        s.ops.push(rune::shape::Op::Fill {
-            points: vec![[x0 * sx, y0], [x1 * sx, y1], [x1 * sx, h], [x0 * sx, h]],
-            color: color.alpha(shine_op * a),
-            anti_alias: true,
-        });
-    }
-    // Wave stroke on top.
+    s.ops.push(rune::shape::Op::FillGradient { points: area_pts.clone(), gradient: gi });
     s.ops.push(rune::shape::Op::Stroke {
         points: line_pts,
         closed: false,
@@ -2618,7 +2676,7 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
         cap: LineCap::Butt,
         color: color.alpha(stroke_op),
     });
-    s
+    s.fill_gradient(area_pts, shine)
 }
 
 fn cluster_markers(markers: &[TimeseriesMarker], interval: f64) -> Vec<MarkerCluster> {

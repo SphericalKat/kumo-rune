@@ -6,11 +6,54 @@ use rune::{
     el, row,
 };
 
-use crate::base::{EASE, FAST, Size, focus_ring, glyph, is_chord, keyboard_rings, recolor, ringed, say, still};
+use crate::base::{
+    EASE, FAST, Size, focus_ring, glyph, hover_wash, is_chord, keyboard_rings, recolor, ringed, say, still,
+};
 use crate::type_::{MONO, XS};
 use crate::{Text, Theme, Ui, icons};
 
 const COPIED_SECS: f64 = 1.5;
+
+/// The wording and side of a [`ClipboardText`] tooltip and its copied toast.
+///
+/// Every field has Kumo's default: "Copy", "Copied" and [`Side::Top`].
+#[derive(Clone, Debug)]
+pub struct ClipboardTooltip {
+    text: String,
+    copied_text: String,
+    side: Side,
+}
+
+impl Default for ClipboardTooltip {
+    fn default() -> ClipboardTooltip {
+        ClipboardTooltip::new()
+    }
+}
+
+impl ClipboardTooltip {
+    /// The defaults: "Copy", "Copied" and the top side.
+    pub fn new() -> ClipboardTooltip {
+        ClipboardTooltip { text: "Copy".into(), copied_text: "Copied".into(), side: Side::Top }
+    }
+
+    /// The words shown while the pointer rests on the button.
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
+    }
+
+    /// The words shown in the toast after a copy.
+    pub fn copied_text(mut self, copied_text: impl Into<String>) -> Self {
+        self.copied_text = copied_text.into();
+        self
+    }
+
+    /// The side of the button where the tooltip and the toast appear.
+    pub fn side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+}
 
 /// Text to copy, with a button that copies it.
 pub struct ClipboardText<'a> {
@@ -20,7 +63,7 @@ pub struct ClipboardText<'a> {
     copy: Option<String>,
     size: Size,
     masked: bool,
-    tooltip: Option<(String, String, Side)>,
+    tooltip: Option<ClipboardTooltip>,
     labels: (String, String, String),
     on_copy: Option<TxHandler>,
 }
@@ -61,7 +104,13 @@ impl<'a> ClipboardText<'a> {
 
     /// Shows a tooltip on hover and an anchored toast after copying.
     pub fn tooltip(mut self, text: impl Into<String>, copied_text: impl Into<String>, side: Side) -> Self {
-        self.tooltip = Some((text.into(), copied_text.into(), side));
+        self.tooltip = Some(ClipboardTooltip::new().text(text).copied_text(copied_text).side(side));
+        self
+    }
+
+    /// Shows a tooltip on hover and an anchored toast after copying. Fields you leave unset keep Kumo's defaults.
+    pub fn with_tooltip(mut self, tooltip: ClipboardTooltip) -> Self {
+        self.tooltip = Some(tooltip);
         self
     }
 
@@ -91,7 +140,7 @@ impl<'a> ClipboardText<'a> {
         let face = |icon, side: f32, key: String| {
             row()
                 .key(key.clone())
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .pin(Some(1.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
                 .transition(Transition::asymmetric(
                     Transition::offset(0.0, side * icon_size).combined(Transition::opacity()),
@@ -114,7 +163,7 @@ impl<'a> ClipboardText<'a> {
         let tooltip_key = format!("{}-tip", self.key);
         let tip_cfg = self.tooltip.clone();
         let tip_for_press = tip_cfg.clone();
-        let copied_label = tip_cfg.as_ref().map_or_else(|| "Copied".to_owned(), |(_, copied, _)| copied.clone());
+        let copied_label = tip_cfg.as_ref().map_or_else(|| "Copied".to_owned(), |t| t.copied_text.clone());
         let copy_label = self.labels.0.clone();
         let copy = row()
             .key(anchor.clone())
@@ -129,16 +178,14 @@ impl<'a> ClipboardText<'a> {
             .h(h)
             .corners([0.0, radius, radius, 0.0])
             .clip_corners([0.0, radius, radius, 0.0])
-            .border_sides([0.0, 0.0, 0.0, 1.0], k.line)
-            .border_layout()
-            .hover_fill(k.tint)
-            .hover_motion(slide, slide)
+            .pl(1.0)
+            .hover_group_pointer()
             .animated_changes()
             .no_focus_ring()
             .cursor(Cursor::Pointer)
             .on_press(TxHandler::from_erased(move |mut s, tx| {
-                if let Some((_, copied, side)) = &tip_for_press {
-                    lens(s.reborrow()).copy_toast(&id, &anchor_id, &value, copied, *side, COPIED_SECS, tx);
+                if let Some(tip) = &tip_for_press {
+                    lens(s.reborrow()).copy_toast(&id, &anchor_id, &value, &tip.copied_text, tip.side, COPIED_SECS, tx);
                 } else {
                     lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);
                 }
@@ -146,38 +193,45 @@ impl<'a> ClipboardText<'a> {
                     then.call(s, tx);
                 }
             }))
+            .child(hover_wash([0.0, radius, radius, 0.0], k.tint, slide))
+            .child(recolor(
+                el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(1.0).fill(k.line),
+                Property::Fill,
+                k.line,
+                slide,
+            ))
             .child(if done {
                 face(&icons::CHECK, 1.0, format!("{}-check", self.key))
             } else {
                 face(&icons::COPY, -1.0, format!("{}-copy-icon", self.key))
             })
             .children(keyboard_rings(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                el().pin(Some(1.0), Some(0.0), Some(0.0), Some(0.0))
                     .corners([0.0, radius, radius, 0.0])
                     .inert()
                     .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
             ));
-        let copy = recolor(copy, Property::Border, k.line, slide);
-        let copy = if let Some((tip_text, _, side)) = &tip_cfg {
-            crate::popup::Tooltip::new(self.ui, &tooltip_key, tip_text)
-                .side(*side)
+        let copy = if let Some(tip) = &tip_cfg {
+            crate::popup::Tooltip::new(self.ui, &tooltip_key, &tip.text)
+                .side(tip.side)
+                .disabled(done)
                 .arrow(false)
                 .gap(8.0)
                 .padding(12.0, 6.0)
-                .content(say(tip_text.to_owned(), XS, k.text_default))
+                .content(say(tip.text.clone(), XS, k.text_default))
                 .build(copy, k, layer)
         } else {
             copy
         };
-        let words =
+        let mut words =
             say(if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() }, font, k.text_default)
                 .truncate()
                 .selectable(true)
-                .grow(1.0)
                 .shrink()
                 .pl(16.0)
                 .pr(8.0);
-        let mut e = row().key(self.key.clone()).h(h).items_center().radius(radius).fill(k.base);
+        words.style.set_flex_grow(1.0);
+        let mut e = row().key(self.key.clone()).h(h).items_center().radius(radius).fill(k.base).shrink();
         e = ringed(e, 1.0, k.line, &[]).child(words);
         if self.masked {
             let (lens, id) = (Rc::clone(&self.ui.lens), self.key.clone());

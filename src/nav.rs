@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use rune::live::Property;
 use rune::{
     Anim, BoolHandler, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler,
     OverscrollBehavior, ScrollPos, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
@@ -7,9 +8,10 @@ use rune::{
 use rune_headless::{self as headless, Lens};
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, landed, oklab_stops, on, ringed, say, smooth_scroll, still,
+    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, hover_ink, keyboard_rings, landed, oklab_stops, on,
+    recolor, ringed, say, selection_color, smooth_scroll, still,
 };
-use crate::display::browser_outline;
+use crate::display::browser_focus;
 use crate::input::bare;
 use crate::type_::{BASE, SM, XS, tabular, weight};
 use crate::ui::lens;
@@ -133,10 +135,10 @@ impl<'a> Tabs<'a> {
             .inert()
             .a11y_hidden();
         let mark = if self.underline {
-            el().pin(Some(0.0), None, None, Some(0.0)).h(2.0).fill(k.brand)
+            recolor(el().pin(Some(0.0), None, None, Some(0.0)).h(2.0).fill(k.brand), Property::Fill, k.brand, slide)
         } else {
             let mark = el().pin(Some(0.0), Some(0.0), None, Some(0.0)).radius(radius).fill(k.base);
-            ringed(mark, 1.0, k.line, SHADOW_SM)
+            recolor(ringed(mark, 1.0, k.line, SHADOW_SM), Property::Fill, k.base, slide)
         };
         if scroll.widths.len() == self.tabs.len() {
             let left = scroll.widths[..selected].iter().sum::<f32>() + gap * selected as f32;
@@ -177,11 +179,12 @@ impl<'a> Tabs<'a> {
                     k.text_default
                 })),
             };
-            e = if self.underline {
-                e.focus_ring(2.0, 0.0, k.brand).hover_fill(if tab.disabled { Color::TRANSPARENT } else { k.tint })
-            } else {
-                e.focus_ring(2.0, -2.0, k.brand)
-            };
+            if self.underline {
+                e = e.hover_fill(if tab.disabled { Color::TRANSPARENT } else { k.tint });
+            }
+            let ring = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).inert();
+            let ring = ring.focus_ring(2.0, if self.underline { 0.0 } else { -2.0 }, k.brand);
+            e = e.children(keyboard_rings(ring));
             if tab.disabled {
                 e = e.layer_opacity(0.5);
             }
@@ -329,7 +332,14 @@ fn tabs_scroll_size(viewport: f32, widths: &[f32]) -> f32 {
     (container * 0.8).floor().max(80.0)
 }
 
-fn tab_scroll_target(viewport: f32, widths: &[f32], offset: f32, i: usize, pad: f32, gap: f32) -> Option<f32> {
+pub(crate) fn tab_scroll_target(
+    viewport: f32,
+    widths: &[f32],
+    offset: f32,
+    i: usize,
+    pad: f32,
+    gap: f32,
+) -> Option<f32> {
     let tab_width = *widths.get(i)?;
     let before: f32 = widths[..i].iter().sum();
     let left = pad + before + gap * i as f32 - offset;
@@ -405,9 +415,12 @@ fn scroll_button(
         button = button.a11y_hidden();
     }
     let color_motion = Curve::tween_proportional(FAST, EASE);
-    let icon = glyph(if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT }, 14.0, k.text_subtle)
-        .group_color(k.text_default)
-        .group_motion(color_motion, color_motion);
+    let icon = hover_ink(
+        glyph(if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT }, 14.0, k.text_subtle),
+        k.text_subtle,
+        k.text_default,
+        color_motion,
+    );
     let inner = row()
         .size(span, span)
         .radius(inner_radius)
@@ -454,10 +467,15 @@ impl PageState {
     }
 }
 
+/// Kumo's default page sizes.
+const DEFAULT_PAGE_SIZES: [usize; 4] = [25, 50, 100, 250];
+
 /// Screen reader names for the pagination controls.
 #[derive(Clone, Debug)]
 pub struct PaginationLabels {
     pub navigation: String,
+    /// The text before the page size selector. Empty shows none.
+    pub per_page: String,
     pub first_page: String,
     pub previous_page: String,
     pub next_page: String,
@@ -470,6 +488,7 @@ impl Default for PaginationLabels {
     fn default() -> Self {
         PaginationLabels {
             navigation: "Pagination".into(),
+            per_page: "Per page:".into(),
             first_page: "First page".into(),
             previous_page: "Previous page".into(),
             next_page: "Next page".into(),
@@ -515,8 +534,13 @@ impl Parts {
         self
     }
 
-    /// A "Per page:" label and a select of page sizes. `f` receives the chosen size.
-    pub fn page_size<S: 'static>(
+    /// A "Per page:" label and a select of the default page sizes, 25, 50, 100 and 250. `f` receives the chosen size.
+    pub fn page_size<S: 'static>(self, value: usize, f: impl Fn(&mut S, usize) + 'static) -> Self {
+        self.page_size_options(value, DEFAULT_PAGE_SIZES, f)
+    }
+
+    /// A "Per page:" label and a select of your page sizes. `f` receives the chosen size.
+    pub fn page_size_options<S: 'static>(
         mut self,
         value: usize,
         options: impl IntoIterator<Item = usize>,
@@ -623,8 +647,13 @@ impl<'a> Pagination<'a> {
         self
     }
 
-    /// A "Per page:" label and select, in a compound layout.
-    pub fn page_size<S: 'static>(
+    /// A "Per page:" label and select of the default page sizes, in a compound layout.
+    pub fn page_size<S: 'static>(self, value: usize, f: impl Fn(&mut S, usize) + 'static) -> Self {
+        self.page_size_options(value, DEFAULT_PAGE_SIZES, f)
+    }
+
+    /// A "Per page:" label and select of your page sizes, in a compound layout.
+    pub fn page_size_options<S: 'static>(
         mut self,
         value: usize,
         options: impl IntoIterator<Item = usize>,
@@ -858,7 +887,11 @@ fn page_size(
             change(size).call(s, tx);
         }
     }));
-    row().items_center().gap(8.0).child(say("Per page:", SM, k.text_subtle)).child(select.build(k, layer))
+    let mut line = row().items_center().gap(8.0);
+    if !ctx.labels.per_page.is_empty() {
+        line = line.child(say(ctx.labels.per_page.clone(), SM, k.text_subtle));
+    }
+    line.child(select.build(k, layer))
 }
 
 fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -887,7 +920,10 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
         let e = if off { e.ink(k.text_inactive) } else { e };
         let fill = if off { k.overlay } else { k.base };
         // The buttons share their borders. The hovered one covers its neighbours', and the focused one covers it.
-        let order = ctx.state.raised.iter().rposition(|n| n.as_deref() == Some(name)).map_or(0, |i| i as i16 + 1);
+        // At the end the faded buttons lie over the border of the one before them.
+        let base = i16::from(off && !first && name != ctx.labels.previous_page);
+        let order =
+            ctx.state.raised.iter().rposition(|n| n.as_deref() == Some(name)).map_or(base, |i| base + i as i16 + 1);
         let raise = |i: usize| {
             let (access, name) = (Rc::clone(&ctx.access), name.to_owned());
             BoolHandler::from_erased(move |s, on, _| {
@@ -941,6 +977,7 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
                     .pt(7.5)
                     .px(13.0)
                     .select_all_on_focus(true)
+                    .selection_color(selection_color(k))
                     .border(1.0, if ctx.state.edit.focused { Color::TRANSPARENT } else { k.line })
                     .ml(-1.0)
                     .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit))
@@ -1004,6 +1041,8 @@ pub struct Collapsible<'a> {
     content: El,
     trigger: Option<El>,
     toggle: Option<On<bool>>,
+    disabled: bool,
+    plain: bool,
 }
 
 impl<'a> Collapsible<'a> {
@@ -1015,13 +1054,35 @@ impl<'a> Collapsible<'a> {
         content: El,
         open: bool,
     ) -> Collapsible<'a> {
-        Collapsible { ui, key: key.into(), title: title.into(), open, content, trigger: None, toggle: None }
+        Collapsible {
+            ui,
+            key: key.into(),
+            title: title.into(),
+            open,
+            content,
+            trigger: None,
+            toggle: None,
+            disabled: false,
+            plain: false,
+        }
     }
 
-    /// Replaces the title and its caret with an element of your own. The content then opens at once and has no line
-    /// beside it.
+    /// Replaces the title and its caret with an element of your own. The default panel keeps its line and animation;
+    /// call [`Collapsible::plain_panel`] to draw the content as it is.
     pub fn trigger(mut self, trigger: El) -> Self {
         self.trigger = Some(trigger);
+        self
+    }
+
+    /// Stops the trigger from folding the content. The panel keeps its appearance.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Draws the content without the default panel's line, padding and animation.
+    pub fn plain_panel(mut self) -> Self {
+        self.plain = true;
         self
     }
 
@@ -1032,7 +1093,6 @@ impl<'a> Collapsible<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let curve = Curve::tween_proportional(FAST, EASE_OUT);
-        let custom = self.trigger.is_some();
         let trigger = self.trigger.unwrap_or_else(|| {
             let caret = glyph(&icons::CARET_DOWN_BOLD, 12.0, k.text_default)
                 .mx(2.0)
@@ -1040,19 +1100,30 @@ impl<'a> Collapsible<'a> {
                 .instant_entrances()
                 .rotate(if self.open { std::f32::consts::PI } else { 0.0 })
                 .rotate_motion(curve);
-            browser_outline(row(), k)
+            let ring = el()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .focus_ring(2.0, -1.0, browser_focus(k))
+                .focus_ring_radius(3.0)
+                .inert()
+                .a11y_hidden();
+            row()
                 .items_center()
                 .gap(4.0)
                 .unselectable()
                 .cursor(Cursor::Pointer)
                 .child(say(self.title.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden())
                 .child(caret)
+                .children(keyboard_rings(ring))
+                .no_focus_ring()
         });
-        let mut fold = headless::Disclosure::new(self.key.clone(), self.open).label(self.title).trigger(trigger);
+        let mut fold = headless::Disclosure::new(self.key.clone(), self.open)
+            .label(self.title)
+            .trigger(trigger)
+            .disabled(self.disabled);
         if let Some(toggle) = self.toggle {
             fold = fold.on_toggle_handler(toggle(!self.open));
         }
-        if custom {
+        if self.plain {
             let content = self.open.then_some(self.content);
             return col().w_full().items_start().child(fold.build()).children(content);
         }

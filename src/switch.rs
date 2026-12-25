@@ -4,6 +4,7 @@ use rune_headless as headless;
 
 use crate::Theme;
 use crate::base::{EASE_OUT, On, POPUP, Size, keyboard_rings, on, pressable_text, recolor, say, say_pretty, still};
+use crate::button::instead_of;
 use crate::field::Label;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
@@ -313,6 +314,8 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
         Size::Base => 18.0,
         Size::Lg => 20.0,
     };
+    // Kumo's squircle radius of 10 points clamps to half the height.
+    let radius = 5.0 * h / 18.0;
     let (track_off, track_on, thumb_on) = if neutral {
         (k.switch_neutral_off, k.switch_neutral_on, k.switch_neutral_on_thumb)
     } else {
@@ -329,7 +332,7 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
     let edge = Shadow { blur: 1.0, spread: 0.5, color: k.shadow_edge, ..Shadow::default() };
     let drop = Shadow { y: 1.0, blur: 2.0, color: k.shadow_drop, ..Shadow::default() };
     let round = |e: El, shadow: Shadow| {
-        let e = e.radius(5.0).continuous_corners().animated_changes().box_shadow(shadow);
+        let e = e.radius(radius).continuous_corners().animated_changes().box_shadow(shadow);
         recolor(e, Property::Shadow, shadow.color, slide)
     };
     // Rune moves the colour of an element's first shadow only, so each shadow has its own element.
@@ -338,31 +341,42 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
     let face = recolor(face.fill(face_color), Property::Fill, face_color, slide);
     let knob = round(el().key("thumb").size(h, h).absolute(if on { h } else { 0.0 }, 0.0).frame_motion(slide), drop)
         .child(face);
+    let track = if on { track_on } else { track_off };
+    // Under an opaque track the ring is a full shape, so that no page shows between the two at the corners.
+    let solid = !neutral;
+    // The ring changes at once: it is a shadow in Kumo, and `transition-colors` leaves shadows out.
     let ring_el = el()
         .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-        .radius(6.0)
+        .radius(radius + 1.0)
         .continuous_corners()
-        .border(1.0, ring)
         .motion(Spring::NONE)
         .inert();
-    let mut track_el =
-        el().key("track").size(h * 2.0, h).radius(5.0).continuous_corners().animated_changes().cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        });
-    let track = if on { track_on } else { track_off };
-    track_el = recolor(track_el.fill(track), Property::Fill, track, slide).child(ring_el).child(knob);
-    if in_group {
-        track_el = track_el.child(focus_ring(1.0, k.focus_soft()).focus_ring_always());
+    let ring_el = if solid { ring_el.fill(ring) } else { ring_el.border(1.0, ring) };
+    let face_track =
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).continuous_corners().fill(track).inert();
+    let face_track = recolor(face_track, Property::Fill, track, slide);
+    let track_el = el().key("track").size(h * 2.0, h).radius(radius).continuous_corners().animated_changes();
+    let mut track_el = track_el.cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer });
+    if !solid {
+        track_el = track_el.child(face_track.clone());
     }
-    track_el.children(keyboard_rings(focus_ring(2.0, k.brand)))
+    track_el = track_el.child(ring_el);
+    // Kumo's rings are shadows under the thumb, so the thumb's shadows darken them.
+    if in_group {
+        let focus = instead_of(ring, k.focus_soft(), k.canvas);
+        track_el = track_el.child(focus_ring(1.0, focus, radius, solid).focus_ring_always());
+    }
+    track_el = track_el.children(keyboard_rings(focus_ring(2.0, k.brand, radius, solid)));
+    if solid {
+        track_el = track_el.child(face_track);
+    }
+    track_el.child(knob)
 }
 
-fn focus_ring(width: f32, color: Color) -> El {
+fn focus_ring(width: f32, color: Color, radius: f32, solid: bool) -> El {
+    let radius = if solid { radius - 0.4 * (width - 1.0) } else { radius - 0.3 * width };
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        // Rune rounds the outer edge of a ring on these corners more than Chrome does.
-        .radius(5.0 - 0.3 * width)
+        .radius(radius)
         .continuous_corners()
         .focus_ring(width, 0.0, color)
         .motion(Spring::NONE)

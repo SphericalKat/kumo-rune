@@ -1,5 +1,7 @@
 //! One page for each component, with the demos of Kumo's documentation in the same order.
 
+mod artifacts_data;
+
 use kumo_rune::Theme;
 use rune::{El, Tx};
 
@@ -10,6 +12,8 @@ macro_rules! pages {
     ($($group:literal: { $($module:ident $slug:literal $title:literal),* $(,)? })*) => {
         $($(pub mod $module;)*)*
 
+        // Every page gets a field, also a page that keeps no state.
+        #[allow(dead_code)]
         #[derive(Default)]
         pub struct States {
             $($(pub $module: $module::State,)*)*
@@ -96,6 +100,7 @@ pages! {
 pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     toast::poll(s, clock, tx)
         | (s.page.as_deref() == Some("select") && select::poll(s, clock, tx))
+        | (s.page.as_deref() == Some("artifacts") && artifacts::poll(s, clock, tx))
         | s.pages.command_palette.poll(clock)
         | s.pages.maps.poll(clock, tx)
 }

@@ -4,8 +4,9 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, PointerHandler,
-    ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, text,
+    Anim, AnyPressHandler, BoolHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, Pick,
+    PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, row,
+    text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -91,15 +92,58 @@ pub(crate) fn browser_outline(e: El, radius: f32, always: bool, k: &Theme) -> El
     e.child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
+/// The two [`browser_outline`] layers, drawn over a sibling of the control keyed `key` so a
+/// scrolling box does not clip them.
+pub(crate) fn browser_outline_for(key: &str, corners: [f32; 4], always: bool, k: &Theme) -> El {
+    let (accent, halo) = if k.dark {
+        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
+    } else {
+        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
+    };
+    let layer = |width: f32, offset: f32, color: Color| {
+        let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring_for(
+            key.to_string(),
+            width,
+            offset,
+            color,
+        );
+        if always { e.focus_ring_always() } else { e }.motion(Spring::NONE).inert()
+    };
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
+}
+
 /// Remembers the screen's scale, and says whether it changed.
 pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
+}
+
+/// The way from this place to the nearest pixel edge of the screen.
+pub(crate) fn to_pixel_edge(place: f32) -> f32 {
+    let scale = SCREEN_SCALE.get();
+    (place * scale).round() / scale - place
+}
+
+/// The width of one pixel of the screen, in points.
+pub(crate) fn one_pixel() -> f32 {
+    1.0 / SCREEN_SCALE.get()
 }
 
 /// This many points, rounded to whole pixels of the screen, but at least one pixel.
 pub(crate) fn whole_pixels(points: f32) -> f32 {
     let scale = SCREEN_SCALE.get();
     (points * scale).round().max(1.0) / scale
+}
+
+/// Rounded to a quarter of a pixel of the screen. Chrome samples the edges of a canvas path four times per pixel.
+pub(crate) fn quarter_pixel(place: f32) -> f32 {
+    let quarters = SCREEN_SCALE.get() * 4.0;
+    (place * quarters).round() / quarters
+}
+
+/// A place in the window, rounded to the pixels of the screen as Floating UI does it: halves go down and right.
+pub(crate) fn whole_place(points: f32) -> f32 {
+    let scale = SCREEN_SCALE.get();
+    (points * scale + 0.5).floor() / scale
 }
 
 /// The width a browser gives 20 characters of a field without a width: `(input, textarea)`.
@@ -141,13 +185,50 @@ pub(crate) fn popup_motion(e: El, scale: f32) -> El {
     e.transition(Transition::scale(scale)).transition_motion(curve, curve)
 }
 
+/// A colour that the screen can't show loses only what is out of range, as in Chrome. Rune shifts the whole colour.
+fn from_oklab_clipped(lab: [f32; 4]) -> Color {
+    let c = Color::from_oklab_unclamped(lab);
+    Color { r: c.r.clamp(0.0, 1.0), g: c.g.clamp(0.0, 1.0), b: c.b.clamp(0.0, 1.0), a: c.a }
+}
+
 /// CSS `linear-gradient(to bottom in oklab, top, bottom)`.
 pub(crate) fn oklab_gradient(e: El, top: Color, bottom: Color) -> El {
     let (a, b) = (top.to_oklab(), bottom.to_oklab());
-    let stops: [(f32, Color); 9] = std::array::from_fn(|i| {
-        let t = i as f32 / 8.0;
-        (t, Color::from_oklab(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)))
-    });
+    let at = |t: f32| from_oklab_clipped(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t));
+    // Rune draws straight lines in sRGB between the stops. Put stops where a channel runs out of range and where
+    // the curve bends most, as Chrome follows the OKLab path through the bend.
+    let (start, end) = (Color::from_oklab_unclamped(a), Color::from_oklab_unclamped(b));
+    let mut positions = vec![0.0_f32, 1.0];
+    for (from, to) in [(start.r, end.r), (start.g, end.g), (start.b, end.b)] {
+        for edge in [0.0, 1.0] {
+            if (from - edge) * (to - edge) < 0.0 {
+                positions.push((edge - from) / (to - from));
+            }
+        }
+    }
+    positions.sort_by(f32::total_cmp);
+    let mut stops: Vec<(f32, Color)> = positions.iter().map(|&t| (t, at(t))).collect();
+    while stops.len() < 12 {
+        let (mut worst, mut most) = (0.0_f32, 0.0_f32);
+        for pair in stops.windows(2) {
+            let ((t0, c0), (t1, c1)) = (pair[0], pair[1]);
+            let (p0, p1) = (c0.premul_srgb(1.0), c1.premul_srgb(1.0));
+            for step in 1..8 {
+                let f = step as f32 / 8.0;
+                let t = t0 + (t1 - t0) * f;
+                let drawn = at(t).premul_srgb(1.0);
+                let error = (0..3).map(|c| (p0[c] + (p1[c] - p0[c]) * f - drawn[c]).abs()).fold(0.0, f32::max);
+                if error > most {
+                    (most, worst) = (error, t);
+                }
+            }
+        }
+        if most < 0.5 / 255.0 {
+            break;
+        }
+        stops.push((worst, at(worst)));
+        stops.sort_by(|x, y| x.0.total_cmp(&y.0));
+    }
     e.linear_gradient(PI, stops)
 }
 
@@ -208,23 +289,31 @@ thread_local! {
 pub(crate) fn smooth_scroll(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
     let key = key.into();
     let start = tx.clock();
+    let scale = tx.scale();
     tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
         if let Some(pos) = pos {
-            glide_from(key, axis, &pos, to, start, tx);
+            glide_from_scaled(key, axis, &pos, to, start, scale, tx);
         }
     });
 }
 
 /// [`smooth_scroll`] for a view whose position is known. `start` is the time of the event that asked for it.
 pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, tx: &mut Tx) {
+    let scale = tx.scale();
+    glide_from_scaled(key, axis, pos, to, start, scale, tx);
+}
+
+fn glide_from_scaled(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, scale: f32, tx: &mut Tx) {
     let run = GLIDES.with_borrow_mut(|glides| {
         let run = glides.get(&key).copied().unwrap_or(0) + 1;
         glides.insert(key.clone(), run);
         run
     });
     let from = pos.offset[axis];
-    // A browser comes to rest on a whole point, and counts whole points of overflow.
-    let to = to.round().clamp(0.0, pos.max[axis].floor());
+    // Chrome rests on whole device pixels: whole points at 1x, half points at 2x.
+    let scale = scale.max(1.0);
+    let max = (pos.max[axis] * scale).floor() / scale;
+    let to = ((to * scale).round() / scale).clamp(0.0, max);
     glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
 }
 
@@ -262,6 +351,12 @@ thread_local! {
 
 /// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
 pub(crate) fn watch_keys(e: El) -> El {
+    // The key that brings the focus in from nowhere reaches no handler.
+    let e = e.chain_on_focus_within_change_handler(BoolHandler::from_erased(|_, inside, tx| {
+        if inside && tx.focus_visible() {
+            KEYED_AT.set(tx.focused_path().map(str::to_owned));
+        }
+    }));
     e.chain_on_key_preview_handler(KeyHandler::any(|ev: &KeyEvent, tx: &mut Tx| {
         if tx.focus_visible() {
             KEYED.set(0.0);
@@ -270,6 +365,11 @@ pub(crate) fn watch_keys(e: El) -> El {
         }
         if !is_chord(ev) {
             KEYED_AT.set(tx.focused_path().map(str::to_owned));
+            // Tab and the arrows move the focus after this. The read asks for nothing; it is the call that Rune answers
+            // after the layout.
+            tx.read_highlights_after_layout_erased("", [""; 0], |_, _, tx| {
+                KEYED_AT.set(tx.focused_path().map(str::to_owned));
+            });
         }
         false
     }))
@@ -280,15 +380,20 @@ pub(crate) fn is_chord(ev: &KeyEvent) -> bool {
     ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo
 }
 
-/// Ends what [`watch_keys`] started, unless the press is on the control that had the ring. Rune has moved the focus
-/// by now, and does not say from where, so a click straight after Tab still ends the ring.
+/// Ends what [`watch_keys`] started, unless the press is on the control that had the ring. Rune moves the focus only
+/// after this, so the place of the press has to tell.
 pub(crate) fn watch_presses(e: El) -> El {
-    e.on_any_press_handler(AnyPressHandler::any(|_, _, tx| {
-        let again = KEYED_AT.with_borrow(|at| at.is_some() && at.as_deref() == tx.focused_path());
-        KEYED.set(if again { 1.0 } else { 0.0 });
-        if !again {
-            KEYED_AT.take();
-        }
+    e.on_any_press_handler(AnyPressHandler::any(|_, press, tx| {
+        KEYED.set(0.0);
+        let Some(ringed) = KEYED_AT.take().filter(|at| tx.focused_path() == Some(at)) else { return };
+        tx.element_at_with_erased(press.x, press.y, Pick::new().interactive(true), move |_, hit, _| {
+            let inside =
+                |path: &str| path.strip_prefix(&ringed).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+            if hit.is_some_and(|hit| inside(hit.path.as_str())) {
+                KEYED.set(1.0);
+                KEYED_AT.set(Some(ringed));
+            }
+        });
     }))
 }
 
@@ -340,6 +445,48 @@ pub(crate) fn page_highlight(dark: bool) -> Color {
     if dark { Color::srgb(0x3e638b).alpha(0.8) } else { Color::srgb(0x80bcfd).alpha(0.6) }
 }
 
+/// Paints a row's highlight behind its content: `color` while `on`, clear otherwise.
+///
+/// A row with a motion fades between the two as CSS `transition-colors` does, from whatever colour it has.
+/// It starts clear when it mounts highlighted.
+pub(crate) fn row_fill(e: El, on: bool, color: Color, motion: Anim) -> El {
+    row_fill_with(e, on, color, motion, true)
+}
+
+/// Like [`row_fill`], but a row that already mounts highlighted keeps it without a fade.
+pub(crate) fn row_fill_steady(e: El, on: bool, color: Color, motion: Anim) -> El {
+    row_fill_with(e, on, color, motion, false)
+}
+
+fn row_fill_with(e: El, on: bool, color: Color, motion: Anim, fade_on_mount: bool) -> El {
+    let target = if on { color } else { Color::TRANSPARENT };
+    if motion.is_instant() {
+        return e.fill(target);
+    }
+    thread_local!(static OPACITIES: RefCell<HashMap<u32, Live<f32>>> = RefCell::default());
+    let value: f32 = if on { 1.0 } else { 0.0 };
+    let live = OPACITIES.with_borrow_mut(|map| map.entry(value.to_bits()).or_insert_with(|| Live::new(value)).clone());
+    let mut bound = Bound::new(live.smooth_with(motion), Property::Opacity);
+    bound.mark_pending_set();
+    let mut tint = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(e.vis.radii())
+        .fill(color)
+        .opacity(value)
+        .animated_changes();
+    if fade_on_mount {
+        tint = tint
+            .transition(Transition::opacity())
+            .transition_motion(motion, Anim::INSTANT)
+            .enter_in_instant()
+            // A plain fade rides an entering palette; a tiny delay gives the row its own fade.
+            .enter_delay(0.0001);
+    }
+    let mut tint = tint.inert().a11y_hidden();
+    tint.bind_live(bound);
+    e.child(recolor(tint, Property::Fill, color, motion))
+}
+
 /// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.
 ///
 /// On its own Rune moves a colour by a spring only. A live value takes any curve but holds one colour, so each colour
@@ -355,8 +502,36 @@ pub(crate) fn recolor(mut e: El, part: Property, color: Color, motion: Anim) -> 
     e
 }
 
+/// A fill shown under the pointer group, which also fades when its colour changes with the theme.
+pub(crate) fn hover_wash(corners: [f32; 4], color: Color, motion: Anim) -> El {
+    recolor(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .corners(corners)
+            .fill(color)
+            .group_opacity(0.0, 1.0)
+            .group_motion(motion, motion),
+        Property::Fill,
+        color,
+        motion,
+    )
+}
+
+/// A text or icon that goes from `rest` to `lit` under the pointer group. Both colours also move when they change
+/// themselves, as with the theme.
+///
+/// These are two copies that fade against each other. They add up inside `dissolve`; laid over each other, they
+/// would thicken the edges of the letters on the way.
+pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
+    let base = recolor(e.clone(), Property::TextColor, rest, motion).group_opacity(1.0, 0.0);
+    let over = recolor(e, Property::TextColor, lit, motion)
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .unselectable()
+        .group_opacity(0.0, 1.0);
+    row().dissolve().child(base.group_motion(motion, motion)).child(over.group_motion(motion, motion))
+}
+
 /// A callback that takes one value, with the app's state type erased.
-pub(crate) type On<T> = Rc<dyn Fn(T) -> TxHandler>;
+pub type On<T> = Rc<dyn Fn(T) -> TxHandler>;
 
 pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static) -> On<T> {
     let f = Rc::new(f);

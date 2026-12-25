@@ -14,7 +14,7 @@ const DEFAULT_PAD_Y: f32 = 64.0;
 const COLUMN_GAP: f32 = 64.0;
 const ROW_GAP: f32 = 16.0;
 const MIN_SCROLLBAR_THUMB_SIZE: f32 = 10.0;
-const FLOW_TEXT: TextStyle = crate::type_::sans(16.0, 20.0);
+const FLOW_TEXT: TextStyle = crate::type_::sans(16.0, 24.0);
 
 /// The direction nodes progress in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

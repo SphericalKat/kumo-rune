@@ -1,9 +1,8 @@
-use rune::live::Property;
 use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
 use crate::base::{
-    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, recolor, ringed, say, still,
+    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, hover_ink, keyboard_rings, oklab_gradient, ringed, say, still,
     toward, wired,
 };
 use crate::loader::spinner;
@@ -55,6 +54,7 @@ pub struct Button {
     fixed: Option<(f32, f32, f32)>,
     ringless: bool,
     focus: Option<(f32, Color)>,
+    ring_left: f32,
     ink: Option<Color>,
     tone: Option<Color>,
     accent: Option<(Color, Color)>,
@@ -84,6 +84,7 @@ impl Button {
             fixed: None,
             ringless: false,
             focus: None,
+            ring_left: 0.0,
             ink: None,
             tone: None,
             accent: None,
@@ -269,7 +270,9 @@ impl Button {
     }
 
     /// The button as a quiet toolbar control: ghost, the toolbar's size, square when icon-only.
-    pub(crate) fn in_toolbar(mut self, size: Size) -> Self {
+    /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus ring outside it.
+    pub(crate) fn in_toolbar(mut self, size: Size, border: f32) -> Self {
+        self.ring_left = -border;
         self.variant = ButtonVariant::Ghost;
         self.variant_set = true;
         self.size = size;
@@ -367,7 +370,10 @@ impl Button {
                     tone,
                 )
                 .box_shadow(lit);
-                base.hover_group_pointer().child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
+                // Kumo's `group-hover` on an emphasis button also lights it while disabled; Rune gives a
+                // disabled element no hover, so an unavailable button takes the group on an outer box.
+                let base = if off { base } else { base.hover_group_pointer() };
+                base.child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
             }
             ButtonVariant::Secondary if off => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::Secondary => ring(e.fill(k.base).hover_fill(k.tint), k.line),
@@ -377,6 +383,7 @@ impl Button {
                 hover_ring_edge = Some(edge);
                 shade(e.fill(k.base))
             }
+            ButtonVariant::Ghost if off => e.fill(Color::TRANSPARENT).group_fill(k.tint),
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
             ButtonVariant::Outline => {
@@ -392,8 +399,13 @@ impl Button {
                 }
             }
         };
+        let outline = self.variant == ButtonVariant::Outline;
+        // An outline button has an outer box, so that its text keeps its fade when it turns off. Without a press or an
+        // address it can be a trigger. Then it has no box, because its press arrives on the element it returns.
+        let boxed = off && (emphasis || self.variant == ButtonVariant::Ghost)
+            || outline && (off || is_link || self.press.is_some());
         if let Some(edge) = hover_ring_edge {
-            e = e.hover_group_pointer().child(edge);
+            e = if boxed { e } else { e.hover_group_pointer() }.child(edge);
         }
 
         let icon_size = if self.refresh {
@@ -409,8 +421,7 @@ impl Button {
         // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
         let colors = Curve::tween_proportional(FAST, EASE);
         // The keys keep the icon and the label when a disabled button loses its hover ring.
-        let outline = self.variant == ButtonVariant::Outline;
-        let hover_ink = outline && !off && self.accent.is_none();
+        let lit = if off || self.accent.is_some() { ink } else { k.text_strong };
         let mut content = Vec::new();
         if self.loading && !self.refresh {
             content.push(spinner(if self.size == Size::Lg { 16.0 } else { 14.0 }, ink));
@@ -419,21 +430,17 @@ impl Button {
             if self.refresh && self.loading {
                 g = g.looping(LoopSpec::rotation(1.0));
             }
-            if hover_ink {
-                g = g.group_color(k.text_strong).group_motion(colors, colors);
-            }
-            if outline {
-                g = recolor(g.key("icon"), Property::TextColor, ink, colors);
-            }
             if let Some(sequence) = self.icon_sequence {
                 g = g.sequence(sequence);
+            }
+            if outline {
+                g = hover_ink(g, ink, lit, colors).key("icon");
             }
             content.push(g);
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
-            let words = if hover_ink { words.group_color(k.text_strong).group_motion(colors, colors) } else { words };
-            let words = if outline { recolor(words.key("label"), Property::TextColor, ink, colors) } else { words };
+            let words = if outline { hover_ink(words, ink, lit, colors).key("label") } else { words };
             content.push(words);
         }
         if emphasis {
@@ -445,9 +452,6 @@ impl Button {
             }
         }
 
-        if self.variant == ButtonVariant::Outline && !off {
-            e = e.hover_group_pointer();
-        }
         if is_link {
             e = e.selectable(true);
         } else {
@@ -462,19 +466,42 @@ impl Button {
         } else {
             match self.variant {
                 ButtonVariant::Ghost => None,
-                // In Kumo the ring takes the place of the border. Here it covers it, so it has the colour that half the
-                // focus colour gives on the page.
-                _ => Some(over(k.focus_soft(), k.canvas)),
+                _ if self.ringless => Some(k.focus_soft()),
+                _ => {
+                    let line = self.accent.map_or(k.line, |(accent, _)| fade(accent, 0.5));
+                    Some(instead_of(line, k.focus_soft(), k.canvas))
+                }
             }
         };
+        // These two keep the border of the hover while the pointer stays after a click.
+        let hover_wins = !off && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::SecondaryDestructive);
         e = e.no_focus_ring();
         if let Some((width, color)) = self.focus {
             e = e.children(keyboard_rings(ring_overlay(corners, width, color)));
         } else {
             if let Some(color) = pointer {
-                e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
+                let ring = ring_overlay(corners, 1.0, color).focus_ring_always();
+                e = e.child(if hover_wins { ring.group_opacity(1.0, 0.0) } else { ring });
             }
-            e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard)));
+            let ring = ring_overlay(corners, 2.0, keyboard).ml(self.ring_left);
+            if hover_wins && self.accent.is_none() {
+                // The hover colour wins over the brand of the 2 px focus ring too. The hover edge draws its
+                // inner pixel, so draw only the outer one: a ring over the edge would blend the colour twice.
+                let hovered = match self.variant {
+                    ButtonVariant::Outline => fade(k.focus, 0.25),
+                    _ => fade(k.danger, 0.3),
+                };
+                let outer = el()
+                    .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+                    .corners(corners.map(|r| if r > 0.0 { r + 1.0 } else { 0.0 }))
+                    .focus_ring(1.0, 0.0, hovered)
+                    .inert()
+                    .a11y_hidden();
+                e = e.children(keyboard_rings(ring).map(|r| r.group_opacity(1.0, 0.0)));
+                e = e.children(keyboard_rings(outer).map(|r| r.group_opacity(0.0, 1.0)));
+            } else {
+                e = e.children(keyboard_rings(ring));
+            }
         }
 
         let name = if self.label.is_empty() && has_title {
@@ -510,6 +537,14 @@ impl Button {
         if self.disabled || off && emphasis {
             e = e.layer_opacity(0.5);
         }
+        if boxed {
+            let compact = self.shape != Shape::Base && self.size == Size::Xs && self.fixed.is_none();
+            let mut frame = row().h(if compact { 14.0 } else { h });
+            if let Some(w) = width.or((self.shape != Shape::Base).then_some(if compact { 14.0 } else { h })) {
+                frame = frame.w(w);
+            }
+            e = frame.hover_group_pointer().child(e.w_full().h_full());
+        }
         e = wired(e, self.wire);
         match (tip, self.title.filter(|_| has_title)) {
             (Some((ui, key)), Some(title)) => Tooltip::new(ui, key, title).build(e, k, layer),
@@ -528,7 +563,7 @@ impl Button {
 }
 
 /// The colour of `top` on the opaque `below`, mixed in sRGB as a browser does it. [`Color`] holds linear light.
-fn over(top: Color, below: Color) -> Color {
+pub(crate) fn over(top: Color, below: Color) -> Color {
     let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
     let decode = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
     let mix = |t: f32, b: f32| decode(encode(t) * top.a + encode(b) * (1.0 - top.a));
@@ -542,6 +577,16 @@ fn ring_overlay(corners: [f32; 4], width: f32, color: Color) -> El {
         .focus_ring(width, 0.0, color)
         .inert()
         .a11y_hidden()
+}
+
+/// The colour that, painted over `line`, looks as `color` does without the line. CSS replaces a ring by another one,
+/// and Rune can only paint the second over the first. If the line hides `page`, the result is right on `page` alone.
+pub(crate) fn instead_of(line: Color, color: Color, page: Color) -> Color {
+    let a = if line.a < 1.0 { 1.0 - (1.0 - color.a) / (1.0 - line.a) } else { 1.0 };
+    let (top, share) = (color.premul_srgb(1.0), if line.a < 1.0 { a - 1.0 } else { 1.0 - color.a });
+    let below = if line.a < 1.0 { line } else { page }.premul_srgb(1.0);
+    let [r, g, b] = std::array::from_fn(|i| ((top[i] + below[i] * share) / a * 255.0).round() as u8);
+    Color::srgb_u8(r, g, b).alpha(a)
 }
 
 /// A ring that changes colour under the pointer, which a shadow can't do.
@@ -633,6 +678,10 @@ impl<'a> ButtonGroup<'a> {
             }
             children.push(e);
         }
-        row().role("group").label(self.label).w_fit().children(children)
+        let group = row().role("group").label(self.label).w_fit().children(children);
+        match &self.focus {
+            Some(track) => track.watch_keys(group),
+            None => group,
+        }
     }
 }

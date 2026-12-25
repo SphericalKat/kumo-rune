@@ -2,13 +2,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{
-    Align, AnyPressHandler, BoolHandler, Curve, DragHandler, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent,
-    KeyHandler, Phase, PointerButton, PointerHandler, ScrollSpec, Side, StateAccess, TextStyle, Tx, TxHandler, col, el,
-    row,
+    Align, Anim, AnyPressHandler, BoolHandler, Curve, DragHandler, El, HasPopup, IconSource, IntoPressHandler, Key,
+    KeyEvent, KeyHandler, Phase, PointerButton, PointerHandler, ScrollSpec, Side, StateAccess, TextStyle, Tx,
+    TxHandler, col, el, live::Property, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
-use crate::base::{EASE, FAST, On, fade, glyph, on, popup_motion, say, watch_window};
+use crate::base::{EASE, FAST, On, fade, glyph, on, popup_motion, recolor, row_fill, say, watch_window};
 use crate::popup::{BRIDGE_WAIT, Bridge, Step, inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
 
@@ -203,6 +203,7 @@ pub struct Dropdown<'a> {
     align: Align,
     side_offset: f32,
     align_offset: f32,
+    width: Option<f32>,
     match_width: bool,
     entries: Vec<Entry>,
     label: String,
@@ -220,6 +221,7 @@ impl<'a> Dropdown<'a> {
             align: Align::End,
             side_offset: 8.0,
             align_offset: 0.0,
+            width: None,
             match_width: false,
             entries: Vec::new(),
             label: label.into(),
@@ -254,6 +256,12 @@ impl<'a> Dropdown<'a> {
     /// Shifts the popup along the trigger's edge.
     pub fn align_offset(mut self, points: f32) -> Self {
         self.align_offset = points;
+        self
+    }
+
+    /// A fixed width for the menu in points. The repository list uses 208 for Kumo's `w-52`.
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = Some(points);
         self
     }
 
@@ -461,6 +469,9 @@ impl<'a> Dropdown<'a> {
                 .tab_index(-1)
                 .no_focus_ring()
                 .child(view);
+            if let Some(width) = self.width {
+                surface = surface.w(width);
+            }
             if self.match_width {
                 let w = memory.trigger_rect.map(|r| r[2]).unwrap_or(0.0);
                 if w > 0.0 {
@@ -873,7 +884,8 @@ fn build_rows(
                     at += 1;
                     let active = is_active(ctx, &id, at - 1);
                     let key_el = format!("{prefix}-item-{id}");
-                    let visual = item_visual(&item, iconed, false, ctx.k);
+                    let lit = ctx.memory.lit.as_ref() == Some(&key_el);
+                    let visual = item_visual(&item, iconed, lit, ctx.k);
                     let mi = headless::MenuItem::new(id.clone(), item.label.clone()).visual(visual);
                     let mut e = mi
                         .radio(item.selected)
@@ -899,7 +911,8 @@ fn build_rows(
                 let is_open = !ctx.in_sub && ctx.memory.sub.as_deref() == Some(id.as_str());
                 let active = is_active(ctx, &id, at - 1);
                 let key_el = format!("{prefix}-item-{id}");
-                let visual = subtrigger_visual(&trigger, iconed, is_open, ctx.k);
+                let lit = ctx.memory.lit.as_ref() == Some(&key_el);
+                let visual = subtrigger_visual(&trigger, iconed, lit, is_open, ctx.k);
                 let mi = headless::MenuItem::new(id.clone(), trigger.label.clone())
                     .has_popup(HasPopup::Menu)
                     .expanded(is_open)
@@ -1121,20 +1134,17 @@ fn track_focus(e: El, ctx: &Ctx<'_>, row: &str) -> El {
     }))
 }
 
-/// `lit` tells a checkbox item that it is highlighted. Its highlight fades, and those of the other items do not.
 fn item_visual(item: &DropdownItem, iconed: bool, lit: bool, k: &Theme) -> El {
     let ink = if item.danger { k.text_danger } else { k.text_default };
     let highlight = if item.danger { fade(k.danger, 0.05) } else { k.tint };
     let has_leading = item.leading.is_some() || item.icon.is_some();
-    let mut visual =
-        row().items_center().gap(8.0).px(8.0).py(6.0).unselectable().radius(6.0).focus_ring(2.0, 0.0, k.brand);
-    if item.check.is_some() {
-        let tint = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(6.0).fill(highlight).animated_changes();
-        visual = visual
-            .child(tint.opacity(if lit { 1.0 } else { 0.0 }).opacity_motion(Curve::tween_proportional(FAST, EASE)));
-    } else {
-        visual = visual.focus_highlight(highlight);
-    }
+    let motion = if item.check.is_some() { Curve::tween_proportional(FAST, EASE) } else { Anim::INSTANT };
+    let mut visual = row_fill(
+        row().items_center().gap(8.0).px(8.0).py(6.0).unselectable().radius(6.0).focus_ring(2.0, 0.0, k.brand),
+        lit,
+        highlight,
+        motion,
+    );
     if item.href.is_some() {
         visual = visual.href(item.href.clone().unwrap_or_default());
     }
@@ -1143,9 +1153,10 @@ fn item_visual(item: &DropdownItem, iconed: bool, lit: bool, k: &Theme) -> El {
     }
     if let Some(checked) = item.check {
         // The label comes first: its place among the children must not change with the tick, or it is laid out anew.
-        visual = visual.child(say(item.label.clone(), ITEM, ink).a11y_hidden());
+        let follow = |e| recolor(e, Property::TextColor, ink, motion);
+        visual = visual.child(follow(say(item.label.clone(), ITEM, ink).a11y_hidden()));
         if checked {
-            visual = visual.child(glyph(&icons::CHECK_BOLD, 12.0, ink).absolute(9.0, 10.5));
+            visual = visual.child(follow(glyph(&icons::CHECK_BOLD, 12.0, ink)).absolute(9.0, 10.5));
         }
         return visual;
     }
@@ -1176,22 +1187,23 @@ fn item_visual(item: &DropdownItem, iconed: bool, lit: bool, k: &Theme) -> El {
     if item.disabled { visual.layer_opacity(0.5) } else { visual }
 }
 
-fn subtrigger_visual(item: &DropdownItem, iconed: bool, open: bool, k: &Theme) -> El {
+fn subtrigger_visual(item: &DropdownItem, iconed: bool, lit: bool, open: bool, k: &Theme) -> El {
     let ink = k.text_default;
-    let mut visual = row()
-        .w_full()
-        .items_center()
-        .gap(8.0)
-        .px(8.0)
-        .py(6.0)
-        .pr(32.0)
-        .unselectable()
-        .radius(6.0)
-        .focus_highlight(k.tint)
-        .focus_ring(2.0, 0.0, k.brand);
-    if open {
-        visual = visual.fill(k.tint);
-    }
+    let mut visual = row_fill(
+        row()
+            .w_full()
+            .items_center()
+            .gap(8.0)
+            .px(8.0)
+            .py(6.0)
+            .pr(32.0)
+            .unselectable()
+            .radius(6.0)
+            .focus_ring(2.0, 0.0, k.brand),
+        lit || open,
+        k.tint,
+        Anim::INSTANT,
+    );
     let has_leading = item.leading.is_some() || item.icon.is_some();
     if let Some(leading) = item.leading.clone() {
         visual = visual.child(leading);

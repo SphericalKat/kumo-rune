@@ -85,8 +85,14 @@ impl CloudflareLogo {
                 shape = shape.fill_svg(path, text);
             }
         }
-        let height = self.width * h / w;
-        rune::el().size(self.width, height).role("img").label("Cloudflare logo").shape(shape.view_box(w, h))
+        let scale = self.width / w;
+        let height = h * scale;
+        // Rune rounds a drawing's box to screen pixels and stretches the drawing into it, which blurs its edges.
+        // A box of whole points keeps its size.
+        let (wide, high) = (self.width.ceil(), height.ceil());
+        let shape = shape.view_box(wide / scale, high / scale);
+        let drawing = rune::el().absolute(0.0, 0.0).size(wide, high).shape(shape);
+        rune::el().size(self.width, height).role("img").label("Cloudflare logo").child(drawing)
     }
 }
 

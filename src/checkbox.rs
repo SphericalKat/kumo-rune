@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
-use rune::{Color, Cursor, El, GridTrack, Spring, TextStyle, col, el, row, row_reverse};
+use rune::{Color, Cursor, El, GridTrack, Spring, TextStyle, TxHandler, col, el, row, row_reverse};
 use rune_headless as headless;
 
 use crate::Theme;
 use crate::base::{On, glyph, on, say, say_pretty, still};
-use crate::choice::{Focus, Hover, control_box};
+use crate::choice::{Focus, Hover, control_box, divided};
 use crate::field::Label;
 use crate::icons;
 use crate::type_::{BASE, SM, weight};
@@ -118,7 +118,7 @@ impl<'a> Checkbox<'a> {
             let key = if lit { k.contrast } else { k.brand };
             Focus { pointer: Some((2.0, ink)), keyboard: Some((2.0, key)) }
         };
-        let mut control = checkbox_control(lit, self.mixed, self.invalid, hover, focus, k);
+        let mut control = checkbox_control(lit, self.mixed, self.invalid, k.hairline, hover, focus, k);
         if self.disabled {
             control = control.layer_opacity(0.5);
         }
@@ -150,14 +150,14 @@ impl<'a> Checkbox<'a> {
     }
 }
 
-fn checkbox_control(lit: bool, mixed: bool, invalid: bool, hover: Hover, focus: Focus, k: &Theme) -> El {
+fn checkbox_control(lit: bool, mixed: bool, invalid: bool, idle: Color, hover: Hover, focus: Focus, k: &Theme) -> El {
     let fill = if lit { k.contrast } else { k.base };
     let ring = if lit {
         k.contrast
     } else if invalid {
         k.danger
     } else {
-        k.hairline
+        idle
     };
     let children = lit
         .then(|| glyph(if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD }, 12.0, k.text_inverse).key("mark"))
@@ -190,6 +190,7 @@ pub struct CheckboxGroup {
     disabled: bool,
     items: Vec<CheckboxItem>,
     change: Option<On<(String, bool)>>,
+    legend_content: Option<El>,
 }
 
 impl CheckboxGroup {
@@ -206,6 +207,7 @@ impl CheckboxGroup {
             disabled: false,
             items: Vec::new(),
             change: None,
+            legend_content: None,
         }
     }
 
@@ -294,6 +296,13 @@ impl CheckboxGroup {
         self
     }
 
+    /// Draws your own element in place of the legend. The `legend` you gave [`CheckboxGroup::new`] stays the
+    /// group's name for screen readers.
+    pub fn legend_content(mut self, content: El) -> Self {
+        self.legend_content = Some(content);
+        self
+    }
+
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
@@ -357,9 +366,12 @@ impl CheckboxGroup {
                         .children(items),
                 ),
         };
-        let legend = (!self.legend_hidden).then(|| {
-            let (style, color) = self.legend_style.unwrap_or((weight(BASE, 500.0), k.text_default));
-            say(self.legend.clone(), style, color)
+        let legend = (!self.legend_hidden).then(|| match self.legend_content {
+            Some(content) => content,
+            None => {
+                let (style, color) = self.legend_style.unwrap_or((weight(BASE, 500.0), k.text_default));
+                say(self.legend.clone(), style, color)
+            }
         });
         let error = self.error.map(|e| say(e, SM, k.text_danger).wrap());
         let description = self.description.map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap());
@@ -413,7 +425,8 @@ fn checkbox_item(
             keyboard: Some((2.0, if lit { k.contrast } else { k.brand })),
         }
     };
-    let mut control = checkbox_control(lit, item.mixed, item.invalid, hover, focus, k);
+    let idle = if is_card { k.line } else { k.hairline };
+    let mut control = checkbox_control(lit, item.mixed, item.invalid, idle, hover, focus, k);
     if !is_card && !blocked {
         control = crate::base::browser_outline(control, 4.0, false, k);
     }
@@ -431,7 +444,10 @@ fn checkbox_item(
     {
         e = e.on_toggle_handler(change((item.value.clone(), !item.checked)));
     }
-    e.build().invalid(item.invalid)
+    let e = e.build().invalid(item.invalid);
+    // A disabled control is not a press target of its own. It is one here so that a press on it leaves the focus
+    // where it was, as Kumo's disabled switch and radio items do.
+    if blocked { e.preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})) } else { e }
 }
 
 fn list_item(item: &CheckboxItem, control: El, control_first: bool, item_disabled: bool, k: &Theme) -> El {
@@ -468,7 +484,6 @@ fn card_item(
     let fill = if item.checked && !item.mixed && !item.invalid { k.tint } else { k.base };
     let mut e = if control_first { row_reverse() } else { row() };
     e = e
-        .w_full()
         .items_start()
         .gap(12.0)
         .padding(12.0)
@@ -482,13 +497,9 @@ fn card_item(
         e = e.hover_fill(k.elevated);
     }
     if is_joined {
-        let bottom = index != count - 1
-            && !(horizontal && !count.is_multiple_of(2) && index == count - 2 && index.is_multiple_of(2));
+        let bottom = index != count - 1 && !(horizontal && index == count - 2 && index.is_multiple_of(2));
         let right = horizontal && index.is_multiple_of(2) && !(index == count - 1 && !count.is_multiple_of(2));
-        if bottom || right {
-            let widths = [0.0, if right { 1.0 } else { 0.0 }, if bottom { 1.0 } else { 0.0 }, 0.0];
-            e = e.border_sides(widths, k.line).border_layout();
-        }
+        e = divided(e, right, bottom, k.line);
         e
     } else {
         let border = if item.invalid {

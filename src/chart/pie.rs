@@ -1,12 +1,17 @@
 //! Pie charts, drawn with ECharts' layout and Rune's shapes.
 
+use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::rc::Rc;
 
 use rune::el::handlers::{BoolHandler, LayoutHandler};
-use rune::{Color, Curve, Easing, El, LineCap, PointerHandler, Shape, TextStyle, el, row, text};
+use rune::{Color, Cursor, El, LineCap, PointerHandler, Shape, TextStyle, el, row, text};
 
 use crate::chart::color::ChartPalette;
+use crate::chart::motion::{
+    Channel, ENTER_SECONDS, Ease, Key, LEAVE_SECONDS, SETTLE_SECONDS, START_DELAY, Tween, UPDATE_SECONDS, Until, keys,
+    lift,
+};
 use crate::ui::{ChartHover, ChartTarget};
 use crate::{Theme, Ui};
 
@@ -15,6 +20,8 @@ use super::sankey::{
 };
 
 const START_ANGLE: f64 = 1.5 * PI;
+/// How far the slice under the pointer grows.
+const HOVER_GROWTH: f64 = 5.0;
 
 /// One slice of a pie chart.
 #[derive(Clone, Debug)]
@@ -99,19 +106,13 @@ impl<'a> PieChart<'a> {
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);
+        if let Some(memory) = mem {
+            memory.scheme(dark, ui.now);
+        }
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
-        let hover = mem.and_then(|m| m.hover);
-        let tip_hover = mem.and_then(|m| m.tip);
-        let elapsed = match mem {
-            Some(m) => match m.started {
-                Some(start) if m.duration > 0.0 => ((now - start) / m.duration).clamp(0.0, 1.0),
-                Some(_) => 1.0,
-                None => 0.0,
-            },
-            None => 1.0,
-        };
-        let progress = cubic_in_out(elapsed);
+        let hover = mem.and_then(|m| m.lit());
+        let tip_hover = mem.and_then(|m| m.tip.get());
         let duration = (self.animation_duration / 1000.0) as f64;
 
         let lens = Rc::clone(&ui.lens);
@@ -121,101 +122,98 @@ impl<'a> PieChart<'a> {
             let clock = tx.clock();
             ui.now = clock;
             let memory = ui.charts.entry(layout_key.clone()).or_default();
-            memory.origin = [rect[0], rect[1]];
-            if (memory.width - rect[2]).abs() > 0.01 {
-                memory.width = rect[2];
-            }
-            if memory.started.is_none() {
-                memory.started = Some(clock);
-                memory.duration = duration;
-                memory.until = clock + duration;
-            }
+            memory.place(rect);
+            memory.enter(clock, duration);
         });
 
-        let mut root = el().key(key.clone()).w_full().h(self.height).pixel_snap(false).on_layout_handler(layout);
+        let mut root = el().key(key.clone()).w_full().h(self.height).on_layout_handler(layout);
         if width <= 0.0 {
             return root;
         }
 
-        let chart = self.compute(width, k, progress);
-        let curve = Curve::tween(0.3, Easing::cubic(1.0 / 3.0, 1.0, 2.0 / 3.0, 1.0));
-        let mut inner = el().absolute(0.0, 0.0).w(width).h(self.height);
-        let origin_x = (chart.cx / width as f64) as f32;
-        let origin_y = if self.height > 0.0 { (chart.cy / self.height as f64) as f32 } else { 0.0 };
-        let scale = if chart.r > 0.0 { ((chart.r + 5.0) / chart.r) as f32 } else { 1.0 };
         let hovered = hover.as_ref().and_then(|h| match h.target {
             ChartTarget::Slice(index) => Some(index),
             _ => None,
         });
-        for (index, slice) in chart.slices.iter().enumerate() {
-            if slice.points.is_empty() {
+        let states: Vec<f32> = (0..self.slices.len())
+            .map(|i| {
+                let to = if hovered == Some(i) { 1.0 } else { 0.0 };
+                mem.map_or(to, |m| {
+                    m.motion.fit(self.slices.len());
+                    m.motion.state(Channel::Lift, i, to, now)
+                })
+            })
+            .collect();
+        let Some(memory) = mem else { return root };
+        let targets = self.targets(width, k);
+        let entrance = (memory.started.get(), duration);
+        let shown = memory.slices.set(&targets.slices, [width, self.height], entrance, now);
+        let layer = |shape: Shape| el().absolute(0.0, 0.0).w(width).h(self.height).shape(shape);
+        let mut inner = el().absolute(0.0, 0.0).w(width).h(self.height);
+        for (slice, target) in shown.slices.iter().zip(&targets.slices) {
+            let mut line = slice.line.clone();
+            // The level part of a stroke one point wide: its middle lies half a point from its edges.
+            for end in &mut line[1..] {
+                end[1] = crate::base::quarter_pixel(end[1] - 0.5) + 0.5;
+            }
+            let line = first_part(&line, slice.fade);
+            let shape = Shape::new().stroke_with(line, false, 1.0, LineCap::Butt, target.color);
+            inner = inner.child(layer(shape));
+        }
+        for sector in &shown.sectors {
+            let state = sector.slice.map_or(0.0, |index| states[index]);
+            let points = targets.sector(sector.start, sector.end, state);
+            if points.is_empty() {
                 continue;
             }
-            let shape = Shape::new().fill(slice.points.clone(), slice.color);
-            let is_hovered = hovered == Some(index);
-            inner = inner.child(
-                el().absolute(0.0, 0.0)
-                    .w(width)
-                    .h(self.height)
-                    .shape(shape)
-                    .origin(origin_x, origin_y)
-                    .scale(if is_hovered { scale } else { 1.0 })
-                    .animated_changes()
-                    .scale_motion(curve)
-                    .paint_order(if is_hovered { 1 } else { 0 }),
-            );
+            let order = i16::from(hovered.is_some() && sector.slice == hovered);
+            inner = inner.child(layer(Shape::new().fill(points, lift(sector.color, state))).paint_order(order));
         }
-        for slice in &chart.slices {
-            if let Some(line) = &slice.line {
-                let shape = Shape::new().stroke_with(line.clone(), false, 1.0, LineCap::Butt, slice.color);
-                inner = inner.child(el().absolute(0.0, 0.0).w(width).h(self.height).shape(shape));
+        // ECharts outlines its labels in the colour of the background, so they stay readable over a slice.
+        let halo = if k.dark { Color::BLACK } else { Color::WHITE };
+        for (index, (slice, target)) in shown.slices.iter().zip(&targets.slices).enumerate() {
+            let label = &target.label;
+            let [x, y] = slice.anchor;
+            let mut words = text(label.words.clone())
+                .font(targets.style)
+                .color(targets.label_color)
+                .opacity(slice.fade)
+                .absolute(if label.align_right { x - label.width } else { x }, y - 6.0)
+                .paint_order(i16::from(hovered == Some(index)))
+                .a11y_hidden();
+            for i in 0..8 {
+                let (dy, dx) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                words = words.text_shadow(dx, dy, 0.0, halo);
             }
+            inner = inner.child(words);
         }
-        for slice in &chart.slices {
-            if let Some(label) = &slice.label {
-                inner = inner.child(
-                    text(label.words.clone())
-                        .font(label.style)
-                        .color(label.color)
-                        .absolute(label.x, label.y)
-                        .a11y_hidden(),
-                );
-            }
-        }
-        let clipped = el().absolute(0.0, 0.0).w(width).h(self.height).clip_rounded(0.0).child(inner);
-        root = root.child(clipped);
+        let clipped = el().pixel_snap(false).absolute(0.0, 0.0).w(width).h(self.height).clip_rounded(0.0).child(inner);
+        let mut canvas = mem.map_or_else(el, |m| m.canvas()).child(clipped);
 
         if self.show_tooltip
             && let Some(hover) = tip_hover
             && let ChartTarget::Slice(index) = hover.target
             && let Some((x, y, border, content)) =
-                chart.tooltip(index, hover, k, self.tooltip_formatter.as_deref(), &self.slices, self.height, width)
+                targets.tooltip(index, hover, k, self.tooltip_formatter.as_deref(), &self.slices, self.height, width)
         {
-            root = root.child(tooltip_shell(x, y, border, content, k));
+            canvas = canvas.child(memory.float(tooltip_shell(border, content, k), x, y));
         }
+        root = root.child(canvas);
 
-        let geometry = Rc::new(chart.hit);
+        let hit = targets.hit(&shown);
         let show_tooltip = self.show_tooltip;
         let move_key = key.clone();
         let lens = Rc::clone(&ui.lens);
         let pointer = PointerHandler::from_erased(move |mut s, p: rune::PointerEvent, tx: &mut rune::Tx| {
-            let target = geometry.hit(p.x, p.y).map(ChartTarget::Slice);
+            let target = hit.hit(p.x, p.y).map(ChartTarget::Slice);
             let ui = lens(s.reborrow());
             let memory = ui.charts.entry(move_key.clone()).or_default();
             let next = target.map(|target| ChartHover { target, x: p.x, y: p.y });
-            if memory.hover != next {
-                memory.hover = next;
-            }
+            memory.hover_on(next);
             if !show_tooltip {
                 return;
             }
-            if let Some(next) = next {
-                memory.tip = Some(next);
-                memory.hide_at = 0.0;
-            } else if memory.tip.is_some() && memory.hide_at == 0.0 {
-                memory.hide_at = tx.clock() + 0.1;
-                tx.wake_at(memory.hide_at);
-            }
+            memory.point_tip(next, tx);
         });
         let leave_key = key.clone();
         let lens = Rc::clone(&ui.lens);
@@ -225,30 +223,24 @@ impl<'a> PieChart<'a> {
             }
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
-                memory.hover = None;
-                if show_tooltip && memory.tip.is_some() && memory.hide_at == 0.0 {
-                    memory.hide_at = tx.clock() + 0.1;
-                    tx.wake_at(memory.hide_at);
+                memory.hover_out();
+                if show_tooltip {
+                    memory.point_tip(None, tx);
                 }
             }
         });
-        root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave)
+        // ECharts shows a hand over its slices.
+        let cursor = if mem.is_some_and(|m| m.hover.get().is_some()) { Cursor::Pointer } else { Cursor::Default };
+        root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).cursor(cursor)
     }
 
-    fn compute(&self, width: f32, k: &Theme, progress: f64) -> PieChartGeometry {
+    /// Where every slice and label belongs.
+    fn targets(&self, width: f32, k: &Theme) -> PieTargets {
         let (w, h) = (width as f64, self.height.max(0.0) as f64);
-        let cx = w * 0.5;
-        let cy = h * 0.5;
-        let r = h.min(w) * 0.25;
+        let (cx, cy, r) = (w * 0.5, h * 0.5, h.min(w) * 0.25);
         let values: Vec<f64> = self.slices.iter().map(|s| finite_non_negative(s.value)).collect();
         let total: f64 = values.iter().sum();
-        let unit = if total > 0.0 {
-            2.0 * PI / total
-        } else if !self.slices.is_empty() {
-            2.0 * PI / self.slices.len() as f64
-        } else {
-            0.0
-        };
+        let unit = if total > 0.0 { 2.0 * PI / total } else { 2.0 * PI / self.slices.len().max(1) as f64 };
         let mut current = START_ANGLE;
         let mut angles = Vec::with_capacity(self.slices.len());
         for value in &values {
@@ -256,28 +248,22 @@ impl<'a> PieChart<'a> {
             angles.push((current, current + angle));
             current += angle;
         }
-        let base = angles.first().map_or(START_ANGLE, |a| a.0);
-        let colors: Vec<Color> = (0..self.slices.len()).map(|i| ChartPalette::color(i, k)).collect();
-
-        let mut slices = Vec::with_capacity(self.slices.len());
-        for (i, _slice) in self.slices.iter().enumerate() {
-            let (full_start, full_end) = angles[i];
-            let start = base + (full_start - base) * progress;
-            let end = base + (full_end - base) * progress;
-            let points = if end - start > 1e-6 { sector_points(cx, cy, r, start, end) } else { Vec::new() };
-            slices.push(PieSliceGeometry { points, color: colors[i], line: None, label: None });
-        }
-
-        let labels = self.label_layout(w, h, cx, cy, r, k, &angles, &self.slices);
-        for (i, label) in labels.into_iter().enumerate() {
-            if let Some(slice) = slices.get_mut(i) {
-                slice.label = label.label;
-                slice.line = label.line;
-            }
-        }
-        let hit_slices = angles.iter().enumerate().map(|(i, &(start, end))| (start, end, i)).collect();
-        let hit = HitPie { cx, cy, r, slices: hit_slices };
-        PieChartGeometry { cx, cy, r, slices, hit }
+        let style = arial(12.0, 400.0, 12.0);
+        let labels = self.label_layout(w, h, cx, cy, r, style, &angles);
+        let slices = keys(self.slices.iter().map(|slice| slice.name.as_str()))
+            .into_iter()
+            .zip(angles)
+            .zip(labels)
+            .enumerate()
+            .map(|(i, ((key, (start, end)), label))| SliceTarget {
+                key,
+                color: ChartPalette::color(i, k),
+                angles: [start as f32, end as f32],
+                label,
+            })
+            .collect();
+        let label_color = if k.dark { Color::srgb(0xcccccc) } else { Color::srgb(0x333333) };
+        PieTargets { cx, cy, r, style, label_color, slices }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -288,12 +274,10 @@ impl<'a> PieChart<'a> {
         cx: f64,
         cy: f64,
         r: f64,
-        k: &Theme,
+        style: TextStyle,
         angles: &[(f64, f64)],
-        slices: &[PieSlice],
     ) -> Vec<SliceLabel> {
-        let style = arial(12.0, 400.0, 12.0);
-        let label_color = if k.dark { Color::srgb(0xcccccc) } else { Color::srgb(0x333333) };
+        let slices = &self.slices;
         let len = 15.0;
         let len2 = 30.0;
         let distance_to_line = 5.0;
@@ -360,16 +344,12 @@ impl<'a> PieChart<'a> {
             let x3 = layout.anchor_x - sign * distance_to_line;
             points[1] = [x2, layout.anchor_y];
             points[2] = [x3, layout.anchor_y];
-            let label_x = if layout.align_right { layout.anchor_x - layout.width } else { layout.anchor_x };
             results.push(SliceLabel {
-                label: Some(PieLabel {
-                    words: layout.text.clone(),
-                    style,
-                    color: label_color,
-                    x: label_x as f32,
-                    y: (layout.anchor_y - 6.0) as f32,
-                }),
-                line: Some(points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()),
+                words: layout.text.clone(),
+                width: layout.width as f32,
+                align_right: layout.align_right,
+                anchor: [layout.anchor_x as f32, layout.anchor_y as f32],
+                line: points.map(|p| [p[0] as f32, p[1] as f32]),
             });
         }
         results
@@ -379,10 +359,6 @@ impl<'a> PieChart<'a> {
 /// The value as drawn: finite and not negative.
 fn finite_non_negative(value: f64) -> f64 {
     if value.is_finite() { value.max(0.0) } else { 0.0 }
-}
-
-fn cubic_in_out(t: f64) -> f64 {
-    if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
 }
 
 fn sector_points(cx: f64, cy: f64, r: f64, start: f64, end: f64) -> Vec<[f32; 2]> {
@@ -400,31 +376,206 @@ fn sector_points(cx: f64, cy: f64, r: f64, start: f64, end: f64) -> Vec<[f32; 2]
 }
 
 struct SliceLabel {
-    label: Option<PieLabel>,
-    line: Option<Vec<[f32; 2]>>,
-}
-
-struct PieLabel {
     words: String,
-    style: TextStyle,
-    color: Color,
-    x: f32,
-    y: f32,
+    width: f32,
+    align_right: bool,
+    /// The end of the text at its line.
+    anchor: [f32; 2],
+    line: [[f32; 2]; 3],
 }
 
-struct PieSliceGeometry {
-    points: Vec<[f32; 2]>,
+struct SliceTarget {
+    key: Key,
     color: Color,
-    line: Option<Vec<[f32; 2]>>,
-    label: Option<PieLabel>,
+    angles: [f32; 2],
+    label: SliceLabel,
 }
 
-struct PieChartGeometry {
+struct PieTargets {
     cx: f64,
     cy: f64,
     r: f64,
-    slices: Vec<PieSliceGeometry>,
-    hit: HitPie,
+    style: TextStyle,
+    label_color: Color,
+    slices: Vec<SliceTarget>,
+}
+
+/// A sector on screen. One that is leaving belongs to no slice.
+struct SectorView {
+    slice: Option<usize>,
+    start: f32,
+    end: f32,
+    color: Color,
+}
+
+/// The label of a slice at one moment.
+struct SliceView {
+    anchor: [f32; 2],
+    line: Vec<[f32; 2]>,
+    /// The opacity of the label, and the share of its line that shows.
+    fade: f32,
+}
+
+struct PieView {
+    slices: Vec<SliceView>,
+    /// From the lowest to the topmost.
+    sectors: Vec<SectorView>,
+}
+
+struct SlicePart {
+    key: Key,
+    /// Its place in the order of appearance. As in ECharts, later sectors lie over earlier ones.
+    rank: usize,
+    color: Color,
+    angles: Tween<2>,
+    /// The label's anchor, then the three points of its line.
+    label: Tween<8>,
+    fade: Tween<1>,
+}
+
+#[derive(Default)]
+struct SliceState {
+    size: [f32; 2],
+    started: Option<f64>,
+    parts: Vec<SlicePart>,
+    leaving: Vec<(SlicePart, Tween<1>)>,
+    next_rank: usize,
+}
+
+/// Remembers the slices of a pie, and moves them when the data changes. As in ECharts, slices are found by name.
+#[derive(Default)]
+pub(crate) struct Slices {
+    state: RefCell<SliceState>,
+    until: Until,
+}
+
+impl Slices {
+    /// Moves the pie to `targets` and returns what it looks like at `now`. `entrance` is its start and length.
+    fn set(&self, targets: &[SliceTarget], size: [f32; 2], entrance: (Option<f64>, f64), now: f64) -> PieView {
+        let mut state = self.state.borrow_mut();
+        let started = entrance.0;
+        let resized = state.size != size;
+        let settling = started.is_some_and(|started| now - started < SETTLE_SECONDS);
+        if state.started != started || (resized && settling) {
+            *state = SliceState { started, ..SliceState::default() };
+        }
+        state.size = size;
+        let same = |(part, target): (&SlicePart, &SliceTarget)| {
+            part.key == target.key && part.angles.to() == target.angles && part.label.to() == target.label.place()
+        };
+        if state.parts.is_empty() {
+            let base = targets.first().map_or(START_ANGLE as f32, |target| target.angles[0]);
+            let at = started.unwrap_or(f64::INFINITY);
+            state.parts = targets
+                .iter()
+                .enumerate()
+                .map(|(rank, target)| SlicePart {
+                    key: target.key.clone(),
+                    rank,
+                    color: target.color,
+                    angles: Tween::new([base; 2], target.angles, at, entrance.1, Ease::CubicInOut),
+                    label: Tween::still(target.label.place()),
+                    fade: Tween::new([0.0], [1.0], at, entrance.1, Ease::CubicInOut),
+                })
+                .collect();
+            state.next_rank = targets.len();
+        } else if state.parts.len() != targets.len() || !state.parts.iter().zip(targets).all(same) {
+            state.change(targets, resized, now);
+        }
+        for (part, target) in state.parts.iter_mut().zip(targets) {
+            part.color = target.color;
+        }
+        state.leaving.retain(|(_, fade)| fade.end() > now);
+        let parts = state.parts.iter().map(|part| part.angles.end().max(part.label.end()).max(part.fade.end()));
+        let end = parts.chain(state.leaving.iter().map(|(_, fade)| fade.end())).fold(0.0, f64::max);
+        self.until.set(if started.is_some() { end } else { 0.0 });
+        state.view(now)
+    }
+
+    pub(crate) fn step(&self, clock: f64) -> bool {
+        self.until.step(clock)
+    }
+}
+
+impl SliceState {
+    /// Slices turn from where they are, and labels move from where they last belonged. A slice that is new opens at
+    /// its start while its label fades in, and one that is gone fades.
+    fn change(&mut self, targets: &[SliceTarget], resized: bool, now: f64) {
+        let at = now + START_DELAY;
+        let mut old: Vec<Option<SlicePart>> = std::mem::take(&mut self.parts).into_iter().map(Some).collect();
+        for target in targets {
+            let place = target.label.place();
+            let part = old.iter_mut().find(|old| old.as_ref().is_some_and(|old| old.key == target.key));
+            let old = part.and_then(Option::take);
+            let rank = old.as_ref().map_or(self.next_rank, |old| old.rank);
+            self.next_rank = self.next_rank.max(rank + 1);
+            let (angles, label, fade) = match old {
+                _ if resized => (Tween::still(target.angles), Tween::still(place), Tween::still([1.0])),
+                Some(old) => (
+                    Tween::new(old.angles.resume(now), target.angles, at, UPDATE_SECONDS, Ease::CubicInOut),
+                    Tween::new(old.label.to(), place, at, UPDATE_SECONDS, Ease::CubicInOut),
+                    Tween::still([1.0]),
+                ),
+                None => (
+                    Tween::new([target.angles[0]; 2], target.angles, at, UPDATE_SECONDS, Ease::CubicInOut),
+                    Tween::still(place),
+                    Tween::new([0.0], [1.0], at, ENTER_SECONDS, Ease::CubicInOut),
+                ),
+            };
+            self.parts.push(SlicePart { key: target.key.clone(), rank, color: target.color, angles, label, fade });
+        }
+        for gone in old.into_iter().flatten().filter(|_| !resized) {
+            self.leaving.push((gone, Tween::new([1.0], [0.0], at, LEAVE_SECONDS, Ease::CubicOut)));
+        }
+    }
+
+    fn view(&self, now: f64) -> PieView {
+        let slice = |part: &SlicePart| {
+            let [x, y, x1, y1, x2, y2, x3, y3] = part.label.now(now);
+            let [fade] = part.fade.now(now);
+            SliceView { anchor: [x, y], line: vec![[x1, y1], [x2, y2], [x3, y3]], fade }
+        };
+        let sector = |part: &SlicePart, slice: Option<usize>, opacity: f32| {
+            let [start, end] = part.angles.now(now);
+            (part.rank, SectorView { slice, start, end, color: part.color.alpha(part.color.a * opacity) })
+        };
+        let staying = self.parts.iter().enumerate().map(|(i, part)| sector(part, Some(i), 1.0));
+        let leaving = self.leaving.iter().map(|(part, fade)| sector(part, None, fade.now(now)[0]));
+        let mut sectors: Vec<(usize, SectorView)> = staying.chain(leaving).collect();
+        sectors.sort_by_key(|(rank, _)| *rank);
+        PieView {
+            slices: self.parts.iter().map(slice).collect(),
+            sectors: sectors.into_iter().map(|(_, sector)| sector).collect(),
+        }
+    }
+}
+
+impl SliceLabel {
+    fn place(&self) -> [f32; 8] {
+        let ([x, y], [[x1, y1], [x2, y2], [x3, y3]]) = (self.anchor, self.line);
+        [x, y, x1, y1, x2, y2, x3, y3]
+    }
+}
+
+/// The first part of a line, by its length.
+fn first_part(line: &[[f32; 2]], share: f32) -> Vec<[f32; 2]> {
+    let length = |pair: &[[f32; 2]]| (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]);
+    let mut left = line.windows(2).map(length).sum::<f32>() * share;
+    if share >= 1.0 || left <= 0.0 {
+        return if share >= 1.0 { line.to_vec() } else { Vec::new() };
+    }
+    let mut out = vec![line[0]];
+    for pair in line.windows(2) {
+        let whole = length(pair);
+        if left < whole {
+            let t = left / whole;
+            out.push([pair[0][0] + (pair[1][0] - pair[0][0]) * t, pair[0][1] + (pair[1][1] - pair[0][1]) * t]);
+            break;
+        }
+        out.push(pair[1]);
+        left -= whole;
+    }
+    out
 }
 
 struct HitPie {
@@ -462,7 +613,21 @@ impl HitPie {
     }
 }
 
-impl PieChartGeometry {
+impl PieTargets {
+    /// The outline of a slice, larger by its hover state.
+    fn sector(&self, start: f32, end: f32, state: f32) -> Vec<[f32; 2]> {
+        if end - start <= 1e-6 {
+            return Vec::new();
+        }
+        sector_points(self.cx, self.cy, self.r + HOVER_GROWTH * state as f64, start as f64, end as f64)
+    }
+
+    /// The slices as they are on screen, for finding the one under the pointer.
+    fn hit(&self, view: &PieView) -> HitPie {
+        let slices = view.sectors.iter().filter_map(|s| Some((s.start as f64, s.end as f64, s.slice?))).collect();
+        HitPie { cx: self.cx, cy: self.cy, r: self.r, slices }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn tooltip(
         &self,
