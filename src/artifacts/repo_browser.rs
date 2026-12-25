@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Current, Cursor, Curve, Easing, EditLens, El, Icon, IconSource, Key, KeyEvent, KeyHandler,
+    Anim, AnimExt, Blend, Current, Cursor, Curve, Easing, EditLens, El, Icon, IconSource, Key, KeyEvent, KeyHandler,
     LayoutHandler, OverscrollBehavior, ScrollGlide, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle,
-    Transition, Tx, TxHandler, col, el, row,
+    Transition, Tx, TxHandler, Velocity, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -784,6 +784,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             if tab == current.tab {
                 return;
             }
+            state.tab_returns = state.tab_before.replace(current.tab) == Some(tab);
             let mut next = RepoLocation::new(current.repo.clone());
             next.namespace = current.namespace.clone();
             next.git_ref = current.git_ref.clone();
@@ -801,7 +802,12 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             state.arrival = false;
         }));
         let tablist = tabs.build_tablist();
-        let slide = Curve::tween_proportional(0.2, EASE);
+        // CSS shortens a move only when it turns back to where it began.
+        let slide = if self.state.tab_returns {
+            Curve::tween_proportional(0.2, EASE)
+        } else {
+            Curve::tween(0.2, EASE).blend(Blend::Merge).velocity(Velocity::Zero)
+        };
         let mark = el()
             .key(format!("{}-mark", self.key))
             .absolute(12.0, 35.0)

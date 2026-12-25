@@ -201,6 +201,10 @@ pub struct ArtifactsState {
     pub generation: u64,
     pub(crate) waiting: Option<Waiting>,
     pub(crate) tab_strip: TabStrip,
+    /// The tab before this one.
+    pub(crate) tab_before: Option<Tab>,
+    /// Whether the last press on a tab went back to the tab before.
+    pub(crate) tab_returns: bool,
 }
 
 /// How far the repository's tabs are scrolled, and how far they can go.
@@ -253,6 +257,8 @@ impl Default for ArtifactsState {
             generation: 0,
             waiting: None,
             tab_strip: TabStrip::default(),
+            tab_before: None,
+            tab_returns: false,
         }
     }
 }
