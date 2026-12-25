@@ -1349,6 +1349,7 @@ fn commit_diff_files<S: 'static>(
     .on_expand_all(Some(on_expand.clone()))
     .on_collapse_all(Some(on_collapse.clone()))
     .ui(ctx.ui)
+    .width(ctx.width)
     .build(k, layer);
     let browser = ArtifactsDiffBrowser::new(files, mode, labels, ctx.diff_state, {
         let diff_access = Rc::clone(ctx.diff_access);
