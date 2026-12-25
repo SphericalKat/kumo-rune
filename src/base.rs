@@ -1,8 +1,9 @@
+use std::cell::RefCell;
 use std::f32::consts::PI;
 use std::rc::Rc;
 
-use rune::{Anim, Color, Curve, Easing, El, IconSource, Shadow, TextStyle, Transition, TxHandler, icon, text};
-use std::collections::HashSet;
+use rune::{Anim, Color, Curve, Easing, El, IconSource, Shadow, TextStyle, Transition, Tx, TxHandler, icon, text};
+use std::collections::{HashMap, HashSet};
 
 use crate::Theme;
 
@@ -30,6 +31,8 @@ impl Size {
 
 pub(crate) const EASE: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
 pub(crate) const EASE_OUT: Easing = Easing::cubic(0.0, 0.0, 0.2, 1.0);
+/// Chrome's smooth scroll. It lasts `sqrt(distance) / 60` seconds.
+const SCROLL: Easing = Easing::cubic(0.4, 0.0, 0.0, 1.0);
 pub(crate) const FAST: f32 = 0.1;
 pub(crate) const POPUP: f32 = 0.15;
 
@@ -144,6 +147,55 @@ pub(crate) fn fade(color: Color, amount: f32) -> Color {
 /// Kumo's keyboard focus ring.
 pub(crate) fn focus_ring(e: El, k: &Theme) -> El {
     e.focus_ring(2.0, 0.0, k.brand)
+}
+
+#[derive(Clone, Copy)]
+struct Glide {
+    from: f32,
+    last: f32,
+    start: f64,
+    run: u64,
+}
+
+thread_local! {
+    /// The newest glide of each scroll view, by key. An older one stops.
+    static GLIDES: RefCell<HashMap<String, u64>> = RefCell::default();
+}
+
+/// Scrolls the view `key` along `axis` to `to`, as CSS `scroll-behavior: smooth` does in Chrome.
+///
+/// Rune glides on springs only, so this sets the offset in each frame. It stops when something else scrolls the view.
+pub(crate) fn glide(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
+    let key = key.into();
+    let run = GLIDES.with_borrow_mut(|glides| {
+        let run = glides.get(&key).copied().unwrap_or(0) + 1;
+        glides.insert(key.clone(), run);
+        run
+    });
+    let start = tx.clock();
+    tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+        if let Some(pos) = pos {
+            let from = pos.offset[axis];
+            let to = to.clamp(0.0, pos.max[axis]);
+            glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
+        }
+    });
+}
+
+fn glide_frame(key: String, axis: usize, to: f32, glide: Glide, tx: &mut Tx) {
+    tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+        tx.live_only();
+        let newest = GLIDES.with_borrow(|glides| glides.get(&key) == Some(&glide.run));
+        let Some(pos) = pos.filter(|pos| newest && (pos.offset[axis] - glide.last).abs() <= 1.0) else { return };
+        let seconds = (to - glide.from).abs().sqrt() / 60.0;
+        let part = if seconds > 0.0 { ((tx.clock() - glide.start) as f32 / seconds).min(1.0) } else { 1.0 };
+        let mut at = pos.offset;
+        at[axis] = glide.from + (to - glide.from) * SCROLL.eval(part);
+        tx.scroll_to_instant(key.clone(), at[0], at[1]);
+        if part < 1.0 {
+            glide_frame(key, axis, to, Glide { last: at[axis], ..glide }, tx);
+        }
+    });
 }
 
 /// A callback that takes one value, with the app's state type erased.

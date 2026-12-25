@@ -6,7 +6,7 @@ use rune::{
 };
 use rune_headless::{self as headless, Lens};
 
-use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, oklab_stops, on, ringed, say, still};
+use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glide, glyph, oklab_stops, on, ringed, say, still};
 use crate::input::bare;
 use crate::type_::{BASE, SM, XS, tabular, weight};
 use crate::ui::lens;
@@ -129,30 +129,32 @@ impl<'a> Tabs<'a> {
             .gap(gap)
             .inert()
             .a11y_hidden();
-        for (i, tab) in self.tabs.iter().enumerate() {
-            let ghost = match &tab.content {
-                Some(content) => content.clone().inert().a11y_hidden().layer_opacity(0.0),
-                None => say(tab.label.clone(), font, Color::TRANSPARENT),
-            };
-            let mut slot = row().h(marks_h).px(pad).child(ghost);
-            if i == selected {
-                let mark = if self.underline {
-                    el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(2.0).fill(k.brand)
-                } else {
-                    let mark = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(k.base);
-                    ringed(mark, 1.0, k.line, SHADOW_SM)
+        let mark = if self.underline {
+            el().pin(Some(0.0), None, None, Some(0.0)).h(2.0).fill(k.brand)
+        } else {
+            let mark = el().pin(Some(0.0), Some(0.0), None, Some(0.0)).radius(radius).fill(k.base);
+            ringed(mark, 1.0, k.line, SHADOW_SM)
+        };
+        if scroll.widths.len() == self.tabs.len() {
+            let left = scroll.widths[..selected].iter().sum::<f32>() + gap * selected as f32;
+            let mark = mark.key(format!("{}-mark", self.key)).animated_changes().mount_whole();
+            let mark = mark.offset(left, 0.0).offset_motion(slide).animated_width(scroll.widths[selected], slide);
+            marks = marks.child(mark);
+        } else {
+            // The first frame, before the tabs are measured.
+            for (i, tab) in self.tabs.iter().enumerate() {
+                let ghost = match &tab.content {
+                    Some(content) => content.clone().inert().a11y_hidden().layer_opacity(0.0),
+                    None => say(tab.label.clone(), font, Color::TRANSPARENT),
                 };
-                slot = slot.child(
-                    mark.key(format!("{}-mark", self.key))
-                        .matched(format!("{}-mark", self.key))
-                        .matched_in_place()
-                        .matched_motion(slide),
-                );
+                let slot = row().h(marks_h).px(pad).child(ghost);
+                let here = (i == selected).then(|| mark.clone().pin(Some(0.0), None, Some(0.0), Some(0.0)));
+                marks = marks.child(slot.children(here));
             }
-            marks = marks.child(slot);
         }
         let ui_lens = Rc::clone(&self.ui.lens);
         let st_key = self.key.clone();
+        let count = self.tabs.len();
         let items = self.tabs.into_iter().enumerate().map(|(i, tab)| {
             let ink = if i == selected { k.text_default } else { k.text_subtle };
             let mut e = still(row())
@@ -185,9 +187,7 @@ impl<'a> Tabs<'a> {
                 let width = rect[2];
                 let ui = ui_lens(s.reborrow());
                 let state = ui.tabs.entry(st_key.clone()).or_default();
-                if state.widths.len() <= i {
-                    state.widths.resize(i + 1, 0.0);
-                }
+                state.widths.resize(count, 0.0);
                 if (state.widths[i] - width).abs() > 0.01 {
                     state.widths[i] = width;
                 } else {
@@ -215,11 +215,10 @@ impl<'a> Tabs<'a> {
                 ui.tabs.get(&st_key).and_then(|state| {
                     let pad = if underline { 0.0 } else { 2.0 };
                     tab_scroll_target(state.viewport, &state.widths, state.offset, i, pad, gap)
-                        .map(|target| (target, (target - state.offset).abs()))
                 })
             };
-            if let Some((target, distance)) = target {
-                ui_lens(s.reborrow()).scroll_later(view_key.clone(), target, scroll_spring(distance), tx);
+            if let Some(target) = target {
+                glide(view_key.clone(), 0, target, tx);
             }
             if let Some(f) = &change {
                 f(i).call(s.reborrow(), tx);
@@ -305,10 +304,6 @@ impl<'a> Tabs<'a> {
     }
 }
 
-fn scroll_spring(distance: f32) -> rune::Spring {
-    rune::Spring::new((0.06 + 0.00052 * distance.abs()).clamp(0.06, 0.22), 0.0)
-}
-
 fn tabs_scroll_size(viewport: f32, widths: &[f32]) -> f32 {
     let container = viewport.round();
     let mut total = 0.0;
@@ -386,7 +381,7 @@ fn scroll_button(
             let distance = tabs_scroll_size(viewport, &widths);
             let target = if left { (offset - distance).max(0.0) } else { offset + distance };
             let target = target.clamp(0.0, max);
-            ui.scroll_later(view_key.clone(), target, scroll_spring(target - offset), tx);
+            glide(view_key.clone(), 0, target, tx);
         }));
     if left {
         button = button.justify_start();

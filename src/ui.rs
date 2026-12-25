@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{BoolHandler, ScrollGlide, Spring, StateAccess, Tx};
+use rune::{BoolHandler, StateAccess, Tx};
 use rune_headless::Lens;
 
 use crate::popup::PopupState;
@@ -45,8 +45,6 @@ pub struct Ui {
     pub(crate) menus: HashMap<String, MenuMemory>,
     /// Scroll position and tab widths of each tab strip.
     pub(crate) tabs: HashMap<String, TabScroll>,
-    /// Scroll glides that start after a short delay, as a browser's smooth scroll does.
-    scrolls: Vec<PendingScroll>,
     /// Measured node sizes and canvas state for each [`crate::Flow`].
     pub(crate) flow: HashMap<String, crate::flow::FlowMemory>,
     /// Whether a trigger scrolled in or out of view since the last poll.
@@ -168,13 +166,6 @@ impl FocusTrack {
     }
 }
 
-pub(crate) struct PendingScroll {
-    due: f64,
-    key: String,
-    x: f32,
-    spring: Spring,
-}
-
 /// How far a tab strip is scrolled, and the width of each tab.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TabScroll {
@@ -256,7 +247,6 @@ impl Ui {
             flags: HashMap::new(),
             timers: Vec::new(),
             tabs: HashMap::new(),
-            scrolls: Vec::new(),
             flow: HashMap::new(),
             visibility_dirty: false,
             now: 0.0,
@@ -329,26 +319,8 @@ impl Ui {
             changed = true;
             tx.wake_after(std::time::Duration::ZERO);
         }
-        let mut due = Vec::new();
-        let mut i = 0;
-        while i < self.scrolls.len() {
-            if self.scrolls[i].due <= clock {
-                due.push(self.scrolls.remove(i));
-            } else {
-                i += 1;
-            }
-        }
-        for scroll in due {
-            tx.scroll_to_glide(scroll.key, scroll.x, 0.0, ScrollGlide::new().spring(scroll.spring));
-        }
         self.wake(tx);
         changed
-    }
-
-    /// Starts a horizontal scroll glide after 45 ms, as a browser's smooth scroll does.
-    pub(crate) fn scroll_later(&mut self, key: String, x: f32, spring: Spring, tx: &mut Tx) {
-        self.scrolls.push(PendingScroll { due: tx.clock() + 0.045, key, x, spring });
-        self.wake(tx);
     }
 
     /// Shows a toast and returns its id. A toast with the same id bumps instead of stacking a copy.
@@ -641,9 +613,8 @@ impl Ui {
             .chain(self.timers.iter().map(|t| t.2))
             .chain(self.toasts.clipboard.iter().map(|t| t.due));
         let pops = self.popups.next_due();
-        let scrolls = self.scrolls.iter().map(|s| s.due);
         let closings = self.dialogs.closing.values().copied();
-        if let Some(due) = rest.chain(pops).chain(scrolls).chain(closings).min_by(f64::total_cmp) {
+        if let Some(due) = rest.chain(pops).chain(closings).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }
     }

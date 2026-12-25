@@ -1,6 +1,8 @@
 //! Smooth scrolling of a sidebar viewport to a tagged item.
 
-use rune::{Spring, Tx};
+use rune::Tx;
+
+use crate::base::glide;
 
 use super::SidebarScrollAlign;
 
@@ -33,12 +35,7 @@ pub(crate) fn glide_to(tx: &mut Tx, viewport: String, target: String, align: Sid
                 if distance < 0.01 {
                     return;
                 }
-                // Chrome's smooth scroll eases out over about 0.3 s for 500 pt. Rune glides scroll
-                // views on a spring only, so an overdamped spring approximates it: 0.05 bounce under
-                // critical, checked against Chrome's frame trace for 23, 373 and 501 pt.
-                let duration = (0.00055 * distance + 0.005).clamp(0.015, 0.45);
-                tx.animated();
-                tx.scroll_to_with(vp, 0.0, to, Spring::new(duration, -0.05));
+                glide(vp, 1, to, tx);
             });
         });
     });
