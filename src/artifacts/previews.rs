@@ -381,8 +381,7 @@ fn picture(
     let scale = (480.0 / height).min(1.0);
     let shown_w = width * scale;
     let frame = row().w_full().justify_center().items_center().fill(k.recessed).padding(24.0).child(
-        el()
-            .w(shown_w)
+        el().w(shown_w)
             .aspect_ratio(width / height)
             .max_h(480.0)
             .max_w_full()
@@ -1067,9 +1066,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
             lens(s).set_json_open(&key, !open);
         }));
     }
-    let summary = summary
-        .child(marker)
-        .child(el().min_w(0.0).grow(1.0).shrink().child(summary_text));
+    let summary = summary.child(marker).child(el().min_w(0.0).grow(1.0).shrink().child(summary_text));
     let mut node = col().w_full().child(summary);
     if open {
         let mut children = col().w_full();
