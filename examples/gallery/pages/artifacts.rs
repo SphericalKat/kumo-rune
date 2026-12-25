@@ -4,14 +4,13 @@ use std::collections::BTreeMap;
 
 use kumo_rune::artifacts::{
     ActionResult, CreateRepoInput, RepoTarget, TokenScope, find_readme, join_path, Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsPreview, ArtifactsPreviewMatch,
-    ArtifactsCloneButton, ArtifactsDeleteButton, ArtifactsDiffList, ArtifactsForkButton, DiffFile, DiffFileContents, DiffFileKind,
-    DiffMode, DiffRenderer, DiffViewState, FileIconRenderer, FileTree, FileTreeDensity, FileTreeState, NewToken,
-    RenderDiffInput, ArtifactsRepoParts, ArtifactsState, ChangeStatus, Commit, CommitDetail, ErrorCode, FileContents,
-    FileData, FileStatusLabels, Labels, ListResource, Location, Page, Person, PreviewError, PreviewInput, RefEntry,
-    Refs, Repo, RepoLocation, Resource, Tab, Timestamp, TreeEntry, builtins, now_millis, previews,
+    ArtifactsRepoParts, ArtifactsState, ChangeStatus, Commit, CommitDetail, ErrorCode, FileContents, FileData,
+    FileStatusLabels, Labels, ListResource, Location, Page, Person, PreviewError, PreviewInput, RefEntry, Refs, Repo,
+    RepoLocation, Resource, Tab, Timestamp, TreeEntry, builtins, now_millis, previews,
 };
+use kumo_rune::type_::BASE;
 use kumo_rune::{Badge, BadgeVariant, ButtonVariant, CodeLang, Select, SelectState, Size, Text, Theme, highlight, say};
-use rune::{El, FileDialogOptions, Icon, LayoutHandler, Span, StateAccess, Tx, col, el, rich, row};
+use rune::{El, FileDialogOptions, Icon, LayoutHandler, Link, LinkHandler, Span, SpanBox, StateAccess, TextStyle, Tx, col, el, rich, row};
 
 use super::Demos;
 use super::artifacts_data::{DEMO_NAMESPACES, DemoApi, DemoMode};
@@ -272,9 +271,6 @@ pub struct State {
     router: ArtifactsState,
     composed: DemoScene,
     renderers: DemoScene,
-    proof_tree: FileTreeState,
-    proof_diff: DiffViewState,
-    nav_app_done: bool,
 }
 
 impl Default for State {
@@ -282,10 +278,7 @@ impl Default for State {
         State {
             width: 0.0,
             load: LoadStates { select: SelectState::new(), mode: LoadMode::Ready, artifacts: ArtifactsState::new() },
-            hero: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], match art_case().as_str() { "fails" => DemoMode::Fails, "older" => DemoMode::OlderFail, _ => DemoMode::Normal }), {
-                let at = RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0]);
-                if art_case() == "navreplace" { at.file("src") } else { at }
-            }),
+            hero: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal), RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0])),
             repository: ArtifactsState::at(Some(RepoLocation::new("docs").into())),
             state_demo: ArtifactsState::new(),
             hash: HashScene {
@@ -299,22 +292,12 @@ impl Default for State {
             router: ArtifactsState::new(),
             composed: DemoScene::new(DemoApi::new("acme-agents", DemoMode::Normal), RepoLocation::new("agent-checkout-app").tab(Tab::Commits)),
             renderers: DemoScene::new(DemoApi::new("acme-agents", DemoMode::Normal), RepoLocation::new("agent-checkout-app").file("data/orders.csv")),
-            proof_tree: FileTreeState::new(),
-            proof_diff: DiffViewState::new(),
-            nav_app_done: false,
         }
     }
 }
 
 /// Runs the made-up API's waits.
 pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
-    if art_case() == "navapp" && !s.pages.artifacts.nav_app_done && clock > 1.2 {
-        s.pages.artifacts.nav_app_done = true;
-        let state = &mut s.pages.artifacts.hero.artifacts;
-        state.navigate(Some(Location::Repo(
-            RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0]).file("README.md"),
-        )));
-    }
     let State { hero, composed, renderers, .. } = &mut s.pages.artifacts;
     hero.poll(clock, tx) | composed.poll(clock, tx) | renderers.poll(clock, tx)
 }
@@ -359,47 +342,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ..base_options()
     };
 
-    let proof_case = art_case();
-    if matches!(
-        proof_case.as_str(),
-        "icon" | "iconfinder" | "diffrender" | "difflist" | "diffrows" | "diffrowsu" | "treecompact" | "treedefault" | "treerelaxed" | "deletealone" | "forkalone" | "clonealone" 
-    ) {
-        return vec![("Proof", proof_demo(s, k, width, window, layer, &proof_case))];
-    }
-
     // 0. Hero: the whole block on the made-up API across two namespaces.
     let hero_options = demo_options(DEMO_NAMESPACES.iter().map(|ns| (*ns).to_owned()).collect());
     let hero_data = scene_data(&page.hero, &hero_options);
-    let hero_builder = demo_artifacts(&s.ui, &page.hero, &hero_options, &hero_data, hero_scene, "artifacts-hero", None, width, window);
-    let hero_builder = if art_case().starts_with("nav") {
-        let mode = art_case();
-        hero_builder.on_location_change(move |s: &mut crate::State, location, details, _tx| {
-            eprintln!(
-                "NAV|{}|{}",
-                kumo_rune::artifacts::format_location(location.as_ref()),
-                details.replace
-            );
-            if mode == "navrefuse"
-                && matches!(&location, Some(Location::Repo(at)) if at.tab == Tab::Commits)
-            {
-                hero_scene(s).artifacts.navigate(Some(Location::Repo(
-                    RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0]),
-                )));
-            }
-            if mode == "navredirect"
-                && matches!(&location, Some(Location::Repo(at)) if at.file.as_deref() == Some("src/index.ts"))
-            {
-                hero_scene(s).artifacts.navigate(Some(Location::Repo(
-                    RepoLocation::new("agent-checkout-app")
-                        .namespace(DEMO_NAMESPACES[0])
-                        .file("README.md"),
-                )));
-            }
-        })
-    } else {
-        hero_builder
-    };
-    let hero = hero_builder.build(k, layer).min_h(560.0);
+    let hero = demo_artifacts(&s.ui, &page.hero, &hero_options, &hero_data, hero_scene, "artifacts-hero", None, width, window)
+        .build(k, layer)
+        .min_h(560.0);
     let hero = col().w_full().on_layout_handler(measure()).child(hero);
 
     // 1. Repository: the starter loaders inside one repository.
@@ -528,7 +476,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     ]
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "the demo page passes its parts on")]
 fn state_artifacts(
     ui: &kumo_rune::Ui,
     page: &State,
@@ -748,86 +696,11 @@ fn scene_data(scene: &DemoScene, options: &ArtifactsOptions) -> ArtifactsData {
         Ok(page) => ListResource::ready(page),
         Err(error) => ListResource::failed(error),
     };
-    case_data(scene, &mut data);
     scene.hold_back(&mut data);
     data
 }
 
-fn art_case() -> String { std::env::var("ART_CASE").unwrap_or_default() }
-
-fn case_data(scene: &DemoScene, data: &mut ArtifactsData) {
-    use kumo_rune::artifacts::{FolderWalk, TreeEntryType};
-    let case = art_case();
-    let Some(Location::Repo(at)) = &scene.artifacts.location else { return };
-    let ns = at.namespace.clone().unwrap_or_default();
-    match case.as_str() {
-        "walk" | "toast" => {
-            data.paths = Resource::failed(ArtifactsError::new("501 Not Implemented"));
-            let mut walk = FolderWalk { complete: scene.artifacts.finder_open, ..FolderWalk::default() };
-            let read = |path: &str| scene.api.tree(&ns, &at.repo, &at.git_ref, path).ok();
-            if let Some(entries) = read("") { walk.folders.set("", entries); }
-            let mut want: Vec<String> = scene.artifacts.expanded.iter().cloned().collect();
-            if scene.artifacts.finder_open { want.extend(["src".into(), "src/routes".into(), "src/lib".into(), "test".into(), "tests".into(), "docs".into(), "data".into(), "assets".into(), ".github".into(), ".github/workflows".into()]); }
-            for path in want {
-                if case == "toast" && scene.artifacts.generation == 0 && !scene.artifacts.finder_open {
-                    walk.folder_error = Some((path, ArtifactsError::new("504 Gateway Timeout")));
-                } else if let Some(entries) = read(&path) && !entries.is_empty() { walk.folders.set(path, entries); }
-            }
-            data.walk = walk;
-        }
-        "many" => {
-            data.paths = Resource::failed(ArtifactsError::new("501 Not Implemented"));
-            let entry = |name: String, kind| TreeEntry { name, kind, ..TreeEntry::default() };
-            let mut root: Vec<TreeEntry> = (0..100).map(|i| entry(format!("dir-{i:03}"), TreeEntryType::Tree)).collect();
-            root.push(entry("README.md".into(), TreeEntryType::Blob));
-            data.tree = Resource::ready(root.clone());
-            let mut walk = FolderWalk::default();
-            walk.folders.set("", root);
-            let all = scene.pages > 1;
-            if scene.artifacts.finder_open {
-                for i in 0..if all { 100 } else { 64 } { walk.folders.set(format!("dir-{i:03}"), vec![entry(format!("file-{i:03}.ts"), TreeEntryType::Blob)]); }
-            }
-            walk.complete = all;
-            data.walk = walk;
-        }
-        "big" if at.file.as_deref().is_some_and(|f| f.ends_with(".ts")) => {
-            data.file = Resource::ready(FileData { path: at.file.clone().unwrap_or_default(), file: FileContents { contents: (0..12000).map(|i| format!("const line{i} = {i};")).collect::<Vec<_>>().join("\n") }, size: Some(300_000), ..FileData::default() });
-        }
-        "stall" => {
-            *data = ArtifactsData { repo: data.repo.clone(), refs: data.refs.clone(), ..ArtifactsData::default() };
-        }
-        "photos" => {
-            let person = kumo_rune::artifacts::Person { name: String::new(), email: "maya@example.com".into() };
-            data.authors.set_direct(&person, Some(kumo_rune::artifacts::Author { avatar_url: Some("x".into()), ..Default::default() }));
-        }
-        "md" => if at.tab == Tab::Files { data.file = Resource::ready(FileData { path: "README.md".into(), file: FileContents { contents: "# Sample\n\nMarkdown preview text.".into() }, size: Some(900), ..FileData::default() }); }
-        "deep" => {
-            if let Some(paths) = data.paths.data.as_mut() { paths.push("one/two/three/four/x.ts".into()); }
-            if at.file.as_deref() == Some("one/two/three/four/x.ts") {
-                data.file = Resource::ready(FileData { path: "one/two/three/four/x.ts".into(), file: FileContents { contents: "const x = 1;".into() }, size: Some(12), ..FileData::default() });
-            }
-        }
-        "imgavif" => {
-            let bytes = "\0\0\0\x10ftypavif\0\0\0\0";
-            data.file = Resource::ready(FileData { path: "photo.avif".into(), url: Some(format!("data:image/avif;base64,{}", base64(bytes.as_bytes()))), is_binary: true, size: Some(bytes.len() as u64), ..FileData::default() });
-        }
-        "imgbad" => {
-            let bytes = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
-            data.file = Resource::ready(FileData { path: "broken.png".into(), url: Some(format!("data:image/png;base64,{}", base64(bytes))), is_binary: true, size: Some(bytes.len() as u64), ..FileData::default() });
-        }
-        "imggood" => {
-            let bytes = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-            data.file = Resource::ready(FileData { path: "good.png".into(), url: Some(format!("data:image/png;base64,{bytes}")), is_binary: true, size: Some(68), ..FileData::default() });
-        }
-        "toobig" => data.file = Resource::failed(ArtifactsError::new("File too large").status(413)),
-        "stale" => {
-            data.tokens.error = Some(ArtifactsError::new("503 Service Unavailable"));
-        }
-        _ => {}
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "the demos share one builder")]
 fn demo_artifacts<'a>(
     ui: &'a kumo_rune::Ui,
     scene: &'a DemoScene,
@@ -871,7 +744,6 @@ fn demo_artifacts<'a>(
                 Ok(None)
             })
             .on_download(|_, file, tx| download(file, tx))
-            .on_keep_searching(move |s: &mut crate::State| field(s).pages = 2)
             .on_load_more(move |s: &mut crate::State| {
                 let scene = field(s);
                 if scene.replies.is_empty() {
@@ -986,10 +858,6 @@ fn composed_layout(
 /// What every demo shares: code coloured by the library's own small highlighter.
 fn base_options() -> ArtifactsOptions {
     ArtifactsOptions {
-        photos: (art_case() == "photos").then(|| {
-            let pixels = rune::Pixels::from_rgba(1, 1, vec![249, 115, 22, 255]);
-            std::rc::Rc::new(move |_: &str| Some(pixels.clone())) as _
-        }),
         highlighter: Some(std::rc::Rc::new(|code, language| {
             CodeLang::from_name(language).map_or_else(Vec::new, |lang| highlight(code, lang))
         })),
@@ -1012,15 +880,247 @@ fn download(file: &FileData, tx: &mut Tx) {
     });
 }
 
-/// The built-in previews, HTML, which is off by default, and a checklist for `.todo` files.
+/// The built-in previews, with Markdown replaced by the app's renderer, HTML,
+/// which is off by default, and a checklist for `.todo` files.
 fn demo_previews() -> Vec<ArtifactsPreview> {
-    let mut list = previews();
+    let mut list: Vec<ArtifactsPreview> = previews().into_iter().filter(|preview| preview.id != "markdown").collect();
+    let mut markdown = builtins().markdown;
+    markdown.render = markdown_preview;
+    list.push(markdown);
     list.push(builtins().html);
     list.push(
         ArtifactsPreview::new("todo", ArtifactsPreviewMatch::new().extensions(["todo"]), todo_preview)
             .label("Checklist"),
     );
     list
+}
+
+/// The app's own Markdown preview: plain text, as the demo shows it, for the README's shapes only.
+fn markdown_preview(input: &PreviewInput) -> Result<El, PreviewError> {
+    let k = input.theme;
+    let body = BASE.lh(24.0);
+    let ink = k.text_default;
+    let lines: Vec<&str> = input.text.lines().collect();
+    let available = (input.width - 48.0).max(0.0);
+    let mut blocks: Vec<El> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i].trim_start();
+        if line.trim().is_empty() {
+            i += 1;
+        } else if line.starts_with("```") {
+            let mut code: Vec<&str> = Vec::new();
+            i += 1;
+            while i < lines.len() && !lines[i].trim_start().starts_with("```") {
+                code.push(lines[i]);
+                i += 1;
+            }
+            i += 1;
+            let mono = TextStyle { size: 14.0, ..body }.mono();
+            blocks.push(col().w_full().min_w(0.0).children(code.into_iter().map(|l| say(l, mono, ink))));
+        } else if let Some(heading) = line.strip_prefix("## ").or_else(|| line.strip_prefix("# ")) {
+            blocks.push(md_inline(heading, body, ink, k, input.link));
+            i += 1;
+        } else if let Some(quote) = line.strip_prefix("> ") {
+            blocks.push(md_inline(quote, body, ink, k, input.link));
+            i += 1;
+        } else if line.starts_with("- [") {
+            let mut items: Vec<El> = Vec::new();
+            while i < lines.len() {
+                let item = lines[i].trim_start();
+                let (done, label) = if let Some(label) = item.strip_prefix("- [x] ").or_else(|| item.strip_prefix("- [X] ")) {
+                    (true, label)
+                } else if let Some(label) = item.strip_prefix("- [ ] ") {
+                    (false, label)
+                } else {
+                    break;
+                };
+                items.push(native_check(done, k).ml(0.0));
+                items.push(say(label, body, ink));
+                i += 1;
+            }
+            blocks.push(col().w_full().min_w(0.0).children(items.chunks(2).map(|pair| {
+                row().h(24.0).gap(3.94).items_start().child(pair[0].clone()).child(pair[1].clone())
+            })));
+        } else if line.starts_with('|') && i + 1 < lines.len() && lines[i + 1].contains("---") {
+            let mut rows: Vec<Vec<&str>> = Vec::new();
+            while i < lines.len() && lines[i].trim_start().starts_with('|') {
+                let trimmed = lines[i].trim().trim_matches('|');
+                rows.push(trimmed.split('|').map(str::trim).collect());
+                i += 1;
+            }
+            rows.remove(1);
+            blocks.push(md_table(&rows, available, body, ink, k, input.link));
+        } else {
+            let mut words: Vec<&str> = vec![lines[i].trim()];
+            i += 1;
+            while i < lines.len() {
+                let next = lines[i].trim_start();
+                if next.trim().is_empty()
+                    || next.starts_with("```")
+                    || next.starts_with("# ")
+                    || next.starts_with("## ")
+                    || next.starts_with("> ")
+                    || next.starts_with("- [")
+                    || next.starts_with('|')
+                {
+                    break;
+                }
+                words.push(lines[i].trim());
+                i += 1;
+            }
+            blocks.push(md_inline(&words.join(" "), body, ink, k, input.link));
+        }
+    }
+    Ok(el().w_full().min_w(0.0).px(24.0).py(20.0).child(col().w_full().min_w(0.0).children(blocks)))
+}
+
+struct MdSeg {
+    text: String,
+    code: bool,
+    href: Option<String>,
+}
+
+fn md_segments(text: &str) -> Vec<MdSeg> {
+    let mut out: Vec<MdSeg> = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        let rest = &text[at..];
+        if let Some(inner) = rest.strip_prefix('`')
+            && let Some(end) = inner.find('`')
+        {
+            out.push(MdSeg { text: inner[..end].to_owned(), code: true, href: None });
+            at += end + 2;
+        } else if let Some(inner) = rest.strip_prefix('[')
+            && let Some(mid) = inner.find("](")
+            && let Some(end) = inner[mid + 2..].find(')')
+        {
+            let href = inner[mid + 2..mid + 2 + end].to_owned();
+            for part in md_segments(&inner[..mid]) {
+                out.push(MdSeg { href: Some(href.clone()), ..part });
+            }
+            at += mid + 2 + end + 2;
+        } else {
+            let next = rest[1..].find(['`', '[']).map(|n| n + 1).unwrap_or(rest.len());
+            let plain = &rest[..next];
+            if let Some(last) = out.last_mut().filter(|seg| !seg.code && seg.href.is_none()) {
+                last.text.push_str(plain);
+            } else {
+                out.push(MdSeg { text: plain.to_owned(), code: false, href: None });
+            }
+            at += next;
+        }
+    }
+    out
+}
+
+fn md_visible(text: &str) -> String {
+    md_segments(text).iter().map(|seg| seg.text.as_str()).collect()
+}
+
+fn md_inline(text: &str, font: TextStyle, ink: rune::Color, k: &Theme, link: Option<&LinkHandler>) -> El {
+    let segments = md_segments(text);
+    let plain = segments.iter().all(|seg| !seg.code && seg.href.is_none());
+    if plain {
+        let content: String = segments.iter().map(|seg| seg.text.as_str()).collect();
+        return say(content, font, ink).wrap();
+    }
+    let mut content = String::new();
+    let mut spans: Vec<Span> = Vec::new();
+    let mut boxes: Vec<(std::ops::Range<usize>, SpanBox)> = Vec::new();
+    let mut links: Vec<Link> = Vec::new();
+    for seg in &segments {
+        let start = content.len();
+        content.push_str(&seg.text);
+        let end = content.len();
+        if seg.code {
+            spans.push(
+                Span::new(start, end)
+                    .mono()
+                    .size(font.size * 0.875)
+                    .weight(500.0)
+                    .color(ink),
+            );
+            boxes.push((
+                start..end,
+                SpanBox::new()
+                    .bg(k.base)
+                    .radius(4.0)
+                    .pad_x(7.0, 7.0)
+                    .pad_y(3.0, 3.25)
+                    .border(k.hairline, 1.0),
+            ));
+        }
+        if let Some(href) = &seg.href
+            && link.is_some()
+        {
+            links.push(Link::new(start..end, href.clone()));
+        }
+    }
+    let mut text = rich(content, spans).font(font).color(ink).wrap();
+    if !boxes.is_empty() {
+        text = text.span_boxes(boxes);
+    }
+    if !links.is_empty()
+        && let Some(handler) = link
+    {
+        text = text.on_link_handler(handler.clone());
+        for item in links {
+            text = text.link(item);
+        }
+    }
+    text
+}
+
+fn md_table(rows: &[Vec<&str>], available: f32, body: TextStyle, ink: rune::Color, k: &Theme, link: Option<&LinkHandler>) -> El {
+    let bold = TextStyle { weight: 700.0, ..body };
+    let mut widths = [0.0f32; 2];
+    for (index, row) in rows.iter().enumerate() {
+        for (column, cell) in row.iter().enumerate().take(2) {
+            let visible = md_visible(cell);
+            let style = if index == 0 { bold } else { body };
+            let width = rune::text::measure(&visible, &[], style, None).0;
+            widths[column] = widths[column].max(width);
+        }
+    }
+    let total = (widths[0] + widths[1]).min(available);
+    let first = widths[0].min(total);
+    let second = (total - first).max(0.0);
+    let columns = [first, second];
+    let mut out = col().w(total).min_w(0.0);
+    for (index, line) in rows.iter().enumerate() {
+        let style = if index == 0 { bold } else { body };
+        let mut cells = Vec::new();
+        for (column, cell) in line.iter().enumerate().take(2) {
+            let text = md_inline(cell, style, ink, k, link);
+            if index == 0 {
+                cells.push(col().w(columns[column]).items_center().child(text));
+            } else {
+                cells.push(col().w(columns[column]).min_w(0.0).child(text));
+            }
+        }
+        out = out.child(row().w(total).items_center().children(cells));
+    }
+    out
+}
+
+const NATIVE_CHECK: Icon = Icon::svg(
+    "native_check",
+    r##"<svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.9 6.6 5.4 9.1 10.2 3.5"/></svg>"##,
+);
+
+fn native_check(done: bool, k: &Theme) -> El {
+    let (fill, border, tick) = match (k.dark, done) {
+        (false, true) => (0xd2d2d2, 0xd2d2d2, Some(0xededed)),
+        (false, false) => (0xf8f8f8, 0xd2d2d2, None),
+        (true, true) => (0x757575, 0x757575, Some(0x525252)),
+        (true, false) => (0x2c2c2c, 0x626262, None),
+    };
+    let mut box_el = el().size(13.0, 13.0).shrink().mt(4.0).radius(3.0).fill(rune::Color::srgb(fill)).border(1.0, rune::Color::srgb(border)).border_layout();
+    if let Some(tick) = tick {
+        box_el = box_el.center().child(rune::icon(&NATIVE_CHECK, 13.0).color(rune::Color::srgb(tick)));
+    }
+    box_el
 }
 
 const CHECK_SQUARE_FILL: Icon = Icon::svg(
@@ -1052,174 +1152,4 @@ fn todo_preview(input: &PreviewInput) -> Result<El, PreviewError> {
             .child(rune::icon(mark, 16.0).color(ink).label(name))
             .child(if done { words.strike(0, label.len(), None) } else { words })
     })))
-}
-
-fn base64(bytes: &[u8]) -> String { const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; let mut out = String::new(); for c in bytes.chunks(3) { let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0)); out.push(T[((n >> 18) & 63) as usize] as char); out.push(T[((n >> 12) & 63) as usize] as char); out.push(if c.len() > 1 { T[((n >> 6) & 63) as usize] as char } else { '=' }); out.push(if c.len() > 2 { T[(n & 63) as usize] as char } else { '=' }); } out }
-
-
-fn proof_icon() -> FileIconRenderer {
-    std::rc::Rc::new(|path: &str| -> Option<El> {
-        path.ends_with(".md").then(|| el().size(10.0, 10.0).radius(2.0).fill(rune::Color::srgb(0xe11d48)))
-    })
-}
-
-fn proof_diff() -> DiffRenderer {
-    std::rc::Rc::new(|_input: &RenderDiffInput| -> El { el().w_full().h(48.0).fill(rune::Color::srgb(0xfef3c7)) })
-}
-
-fn proof_demo(s: &crate::State, k: &'static Theme, width: f32, window: (f32, f32), layer: &mut Vec<El>, case: &str) -> El {
-    let page = &s.pages.artifacts;
-    let mut options = ArtifactsOptions {
-        has_tokens: true,
-        has_compare: true,
-        has_commit_diff: true,
-        can_clone: true,
-        can_create: true,
-        can_import: true,
-        can_fork: true,
-        can_delete: true,
-        namespaces: DEMO_NAMESPACES.iter().map(|ns| (*ns).to_owned()).collect(),
-        ..base_options()
-    };
-    match case {
-        "icon" | "iconfinder" => options.render_file_icon = Some(proof_icon()),
-        "diffrender" => options.render_diff = Some(proof_diff()),
-        "treecompact" | "treedefault" | "treerelaxed" => {
-            let density = match case {
-                "treecompact" => FileTreeDensity::Compact,
-                "treerelaxed" => FileTreeDensity::Relaxed,
-                _ => FileTreeDensity::Default,
-            };
-            let tree = FileTree::new("proof-tree", &page.proof_tree, |s: &mut crate::State| &mut state(s).proof_tree)
-                .paths(vec!["README.md", "docs/guide.md", "src/app.ts", "src/lib/util.ts"])
-                .selected("src/app.ts")
-                .density(density)
-                .build(k);
-            return col().w(256.0).h(320.0).child(tree);
-        }
-        "difflist" | "diffrows" | "diffrowsu" => {
-            let files = if case == "difflist" { proof_files() } else { proof_row_files() };
-            let labels = Labels::default();
-            let mode = if case == "diffrowsu" { DiffMode::Unified } else { DiffMode::Split };
-            let list = ArtifactsDiffList::new(
-                &files,
-                mode,
-                &labels,
-                &page.proof_diff,
-                |s: &mut crate::State| &mut state(s).proof_diff,
-            )
-            .list_key("proof-diff-list")
-            .highlighter(options.highlighter.clone())
-            .width(720.0)
-            .build(k, layer);
-            return col().w(720.0).child(list);
-        }
-        "deletealone" => {
-            return ArtifactsDeleteButton::new(&s.ui, &page.hero.artifacts, &options, &Labels::default())
-                .key("proof-delete")
-                .viewport(window.0, window.1)
-                .label("Delete repository")
-                .access(|s: &mut crate::State| &mut hero_scene(s).artifacts)
-                .on_delete(|_: &mut crate::State, _: &str, _: &RepoTarget| Err(ArtifactsError::new("500 Internal Server Error")))
-                .build(k, layer);
-        }
-        "forkalone" => {
-            return ArtifactsForkButton::new(&s.ui, &page.hero.artifacts, &options, &Labels::default())
-                .key("proof-fork")
-                .viewport(window.0, window.1)
-                .access(|s: &mut crate::State| &mut hero_scene(s).artifacts)
-                .on_fork(|_: &mut crate::State, name: &str, _: &RepoTarget| {
-                    Ok(Some(Repo { name: name.to_owned(), ..Repo::default() }))
-                })
-                .build(k, layer);
-        }
-        "clonealone" => {
-            let data = scene_data(&page.hero, &options);
-            return ArtifactsCloneButton::new(&s.ui, &page.hero.artifacts, &data, &options, &Labels::default())
-                .key("proof-clone")
-                .width(window.0)
-                .viewport(window.0, window.1)
-                .access(|s: &mut crate::State| &mut hero_scene(s).artifacts)
-                .on_create_token(|_: &mut crate::State, scope: TokenScope, _: &RepoTarget| {
-                    Ok(Some(NewToken {
-                        plaintext: "art_v2_demo_proof_token".into(),
-                        scope,
-                        expires_at: Timestamp::seconds(now_millis() / 1000 + 3600),
-                    }))
-                })
-                .build(k, layer);
-        }
-        _ => {}
-    }
-    let data = scene_data(&page.hero, &options);
-    let artifacts =
-        demo_artifacts(&s.ui, &page.hero, &options, &data, hero_scene, "artifacts-proof", None, width, window);
-    let block = artifacts.build(k, layer).min_h(560.0);
-    col().w_full().on_layout_handler(measure()).child(block)
-}
-
-fn proof_files() -> Vec<DiffFile> {
-    vec![DiffFile {
-        path: "src/hello.ts".into(),
-        status: ChangeStatus::Modified,
-        kind: DiffFileKind::Text,
-        additions: 2,
-        deletions: 1,
-        patch: "@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;\n export { a, b };\n".into(),
-        ..DiffFile::default()
-    }]
-}
-
-
-fn proof_row_files() -> Vec<DiffFile> {
-    let text = |contents: &str| Some(DiffFileContents { contents: contents.into(), ..DiffFileContents::default() });
-    vec![
-        DiffFile {
-            path: "src/first.ts".into(),
-            status: ChangeStatus::Modified,
-            kind: DiffFileKind::Text,
-            additions: 1,
-            deletions: 1,
-            patch: "@@ -1,2 +1,2 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n".into(),
-            ..DiffFile::default()
-        },
-        DiffFile {
-            path: "src/adjacent.ts".into(),
-            status: ChangeStatus::Modified,
-            kind: DiffFileKind::Text,
-            additions: 2,
-            deletions: 2,
-            patch: "@@ -1,1 +1,1 @@\n-const a = 1;\n+const a = 2;\n@@ -2,1 +2,1 @@\n-const b = 1;\n+const b = 2;\n".into(),
-            ..DiffFile::default()
-        },
-        DiffFile {
-            path: "src/new.ts".into(),
-            status: ChangeStatus::Added,
-            kind: DiffFileKind::Text,
-            additions: 2,
-            deletions: 0,
-            patch: "@@ -0,0 +1,2 @@\n+line one\n+line two\n".into(),
-            ..DiffFile::default()
-        },
-        DiffFile {
-            path: "src/old.ts".into(),
-            status: ChangeStatus::Deleted,
-            kind: DiffFileKind::Text,
-            additions: 0,
-            deletions: 2,
-            patch: "@@ -1,2 +0,0 @@\n-line one\n-line two\n".into(),
-            ..DiffFile::default()
-        },
-        DiffFile {
-            path: "src/tail.ts".into(),
-            status: ChangeStatus::Modified,
-            kind: DiffFileKind::Text,
-            additions: 1,
-            deletions: 1,
-            patch: "@@ -4,2 +4,2 @@\n const l4 = 4;\n-const l5 = 5;\n+const l5 = 55;\n".into(),
-            old_file: text("l1\nl2\nl3\nconst l4 = 4;\nconst l5 = 5;\nl6\nl7\nl8\n"),
-            new_file: text("l1\nl2\nl3\nconst l4 = 4;\nconst l5 = 55;\nl6\nl7\nl8\n"),
-            ..DiffFile::default()
-        },
-    ]
 }
