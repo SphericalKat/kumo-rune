@@ -1535,6 +1535,7 @@ pub struct ArtifactsMatches<'a> {
     keep_searching: Option<TxHandler>,
     footer_inset: f32,
     labels: Option<&'a Labels>,
+    row_keys: bool,
 }
 
 impl<'a> ArtifactsMatches<'a> {
@@ -1554,12 +1555,19 @@ impl<'a> ArtifactsMatches<'a> {
             keep_searching: None,
             footer_inset: 0.0,
             labels: None,
+            row_keys: true,
         }
     }
 
     /// The start of its keys. Give each block in a window its own.
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = key.into();
+        self
+    }
+
+    /// Whether rows without their own arrow-key handler navigate the list (default true).
+    pub fn row_keys(mut self, on: bool) -> Self {
+        self.row_keys = on;
         self
     }
 
@@ -1651,23 +1659,21 @@ impl<'a> ArtifactsMatches<'a> {
             let row_key = match_row_key(&self.key, index);
             let keys = self.key.clone();
             let row = render(path.as_str()).key(row_key.clone());
-            list = list.child(
-                el().key(index.to_string())
-                    .role("listitem")
-                    .position_in_set(index + 1, count)
-                    .on_key_any(move |event, tx| {
-                        let next = match event.key {
-                            Key::Home => 0,
-                            Key::End => count - 1,
-                            Key::Down => (index + 1).min(count - 1),
-                            Key::Up => index.saturating_sub(1),
-                            _ => return false,
-                        };
-                        tx.focus(match_row_key(&keys, next), true);
-                        true
-                    })
-                    .child(row),
-            );
+            let mut item = el().key(index.to_string()).role("listitem").position_in_set(index + 1, count);
+            if self.row_keys {
+                item = item.on_key_any(move |event, tx| {
+                    let next = match event.key {
+                        Key::Home => 0,
+                        Key::End => count - 1,
+                        Key::Down => (index + 1).min(count - 1),
+                        Key::Up => index.saturating_sub(1),
+                        _ => return false,
+                    };
+                    tx.focus(match_row_key(&keys, next), true);
+                    true
+                });
+            }
+            list = list.child(item.child(row));
         }
         let mut footer = footer_classes(row(), k).flex_wrap().items_center().gap(12.0);
         if self.footer_inset > 0.0 {
