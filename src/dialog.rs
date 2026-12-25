@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use rune::{
     Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
-    PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, row,
+    ScrollSpec, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
@@ -567,23 +567,14 @@ impl<'a> LayerDialog<'a> {
                 }
             })
             .child(content);
-        // The scrollbar waits for a move of the pointer: a dialog that opens under it does not show the bar.
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let enter = PointerHandler::from_erased(move |s, _, _| lens(s).set_bar_hover(&key, true));
-        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let leave = BoolHandler::from_erased(move |s, on, _| {
-            if !on {
-                lens(s).set_bar_hover(&key, false);
-            }
-        });
         let body_view = col()
             .w_full()
             .shrink()
             .min_h(0.0)
             .child(scroller)
             .children(scrollbar(self.ui, &self.key, k))
-            .on_pointer_move_local_handler(enter)
-            .on_hover_change_handler(leave);
+            .on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| lens(s).set_bar_hover(&key, on)));
         let mut primary = still(col())
             .w_full()
             .shrink()
@@ -762,6 +753,7 @@ fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
         .press_motion(fade, fade);
     let viewport_key = viewport_key(key);
     let bar = el()
+        .key(format!("{key}-scrollbar"))
         .pin(None, Some(6.0), Some(2.0), Some(6.0))
         .w(8.0)
         .a11y_hidden()

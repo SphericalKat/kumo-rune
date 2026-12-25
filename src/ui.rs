@@ -372,7 +372,10 @@ impl Ui {
         changed |= self.dialogs.closing.len() != closing;
         let scrolled = self.dialogs.scrolled.len();
         self.dialogs.scrolled.retain(|_, until| *until > clock);
-        changed |= self.dialogs.scrolled.len() != scrolled;
+        if self.dialogs.scrolled.len() != scrolled {
+            tx.animated();
+            changed = true;
+        }
         let before_timers = self.timers.len();
         let mut due = Vec::new();
         self.timers.retain(|timer| {
