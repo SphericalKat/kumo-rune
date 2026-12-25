@@ -117,7 +117,7 @@ impl<'a> InputArea<'a> {
         self
     }
 
-    /// Remembers the height someone drags the corner to. `key` must be unique in the window.
+    /// Remembers the height someone drags the corner to.
     pub fn ui(mut self, ui: &'a Ui) -> Self {
         self.ui = Some(ui);
         self
