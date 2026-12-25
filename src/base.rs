@@ -354,11 +354,33 @@ pub(crate) fn page_highlight(dark: bool) -> Color {
 
 /// Paints a row's highlight behind its content: `color` while `on`, clear otherwise.
 ///
-/// A row with a motion moves between the two as CSS `transition-colors` does, from whatever colour it has.
+/// A row with a motion fades between the two as CSS `transition-colors` does, from whatever colour it has.
+/// It starts clear when it mounts highlighted.
 pub(crate) fn row_fill(e: El, on: bool, color: Color, motion: Anim) -> El {
     let target = if on { color } else { Color::TRANSPARENT };
-    let e = e.fill(target);
-    if motion.is_instant() { e } else { recolor(e, Property::Fill, target, motion) }
+    if motion.is_instant() {
+        return e.fill(target);
+    }
+    thread_local!(static OPACITIES: RefCell<HashMap<u32, Live<f32>>> = RefCell::default());
+    let value: f32 = if on { 1.0 } else { 0.0 };
+    let live = OPACITIES.with_borrow_mut(|map| map.entry(value.to_bits()).or_insert_with(|| Live::new(value)).clone());
+    let mut bound = Bound::new(live.smooth_with(motion), Property::Opacity);
+    bound.mark_pending_set();
+    let mut tint = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(e.vis.radii())
+        .fill(color)
+        .opacity(value)
+        .animated_changes()
+        .transition(Transition::opacity())
+        .transition_motion(motion, Anim::INSTANT)
+        .enter_in_instant()
+        // A plain fade rides an entering palette; a tiny delay gives the row its own fade.
+        .enter_delay(0.0001)
+        .inert()
+        .a11y_hidden();
+    tint.bind_live(bound);
+    e.child(tint)
 }
 
 /// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.

@@ -264,8 +264,10 @@ fn report_highlight(state: &mut SuggestState, flat: Option<usize>) -> Option<Opt
     }
 }
 
-fn row_key(key: &str, option: usize) -> String {
-    format!("{key}-option-{option}")
+fn row_key(key: &str, entries: &[Entry], flat: usize) -> String {
+    let label = entries[flat].label();
+    let nth = entries[..flat].iter().filter(|entry| entry.label() == label).count();
+    format!("{key}-row-{label}-{nth}")
 }
 
 fn item_motion() -> Anim {
@@ -285,7 +287,7 @@ impl RowContext {
         let disabled = self.entries[flat].disabled;
         let label = self.entries[flat].label().to_owned();
         let mut e = e
-            .key(row_key(&self.key, flat))
+            .key(row_key(&self.key, &self.entries, flat))
             .role("option")
             .label(label)
             .position_in_set(at + 1, count)
@@ -703,14 +705,14 @@ impl<'a> CommandPalettePanel<'a> {
                         {
                             cb(flat).call(s.reborrow(), tx);
                         }
-                        tx.scroll_into_view_in(list_key.clone(), row_key(&key, flat));
+                        tx.scroll_into_view_in(list_key.clone(), row_key(&key, &entries, flat));
                         true
                     }
                     _ => false,
                 }
             }));
         let field = match active_at {
-            Some(at) if open => field.active_descendant(row_key(&key, shown[at])),
+            Some(at) if open => field.active_descendant(row_key(&key, &entries, shown[at])),
             _ => field,
         };
         let leading = leading.unwrap_or_else(|| glyph(&icons::MAGNIFYING_GLASS_BOLD, 16.0, k.text_subtle));
