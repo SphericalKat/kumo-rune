@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, ScrollSpec, Side,
-    StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Align, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, PointerHandler,
+    ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
@@ -128,9 +128,10 @@ impl Wiring {
         self.set_mem(s, |mem| {
             mem.active = true;
             mem.highlight = highlight;
-            mem.opened_by_key = by_key;
+            mem.by_key = by_key;
             mem.typing.clear();
             mem.force_ring = false;
+            mem.over_trigger = !by_key;
         });
     }
 
@@ -139,7 +140,7 @@ impl Wiring {
         self.set_mem(s, |mem| {
             mem.active = false;
             mem.highlight = None;
-            mem.opened_by_key = false;
+            mem.by_key = false;
             mem.typing.clear();
         });
     }
@@ -214,8 +215,6 @@ impl Wiring {
             },
             Key::Home => 0,
             Key::End => count - 1,
-            Key::PageDown => (current.unwrap_or(0) + 10).min(count - 1),
-            Key::PageUp => current.unwrap_or(0).saturating_sub(10),
             _ => return false,
         };
         self.move_to(s, next, tx);
@@ -316,6 +315,13 @@ impl Wiring {
         }
     }
 
+    /// The focus ring shows from the first key on.
+    fn list_key_pressed(&self, mut s: StateAccess<'_>, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let taken = self.surface_key(s.reborrow(), ev, tx);
+        self.set_mem(s, |mem| mem.by_key = true);
+        taken
+    }
+
     fn surface_key(&self, mut s: StateAccess<'_>, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let mods = ev.mods;
         match &ev.key {
@@ -337,9 +343,9 @@ impl Wiring {
                 self.activate(s, tx, true);
                 true
             }
-            Key::Down | Key::Up | Key::Home | Key::End | Key::PageUp | Key::PageDown if mods == Mods::default() => {
-                self.step(s, &ev.key, tx)
-            }
+            // Taken, so that the list does not scroll.
+            Key::PageUp | Key::PageDown => true,
+            Key::Down | Key::Up | Key::Home | Key::End if mods == Mods::default() => self.step(s, &ev.key, tx),
             Key::Text(t) if single_char(t) && !mods.ctrl && !mods.alt && !mods.cmd && !mods.logo => {
                 self.open_typeahead(s, t, tx.clock(), tx)
             }
@@ -647,7 +653,7 @@ impl<'a> Select<'a> {
         let remembered = ui_handle.and_then(|ui| ui.selects.get(&key).cloned());
         let pointer_focus = remembered.as_ref().is_some_and(|m| m.pointer_focus) && !off;
         let keyboard_focus = remembered.as_ref().is_some_and(|m| m.keyboard_focus) && !off;
-        let initial_ring = remembered.as_ref().is_some_and(|m| m.keyboard_focus || m.opened_by_key);
+        let initial_ring = remembered.as_ref().is_some_and(|m| m.keyboard_focus || m.by_key);
         let highlight = if open {
             match &remembered {
                 Some(m) if m.active => m.highlight,
@@ -732,6 +738,8 @@ impl<'a> Select<'a> {
         if keyboard_focus {
             trigger = trigger.focus_ring_always();
         }
+        // The scrim takes the pointer from the trigger while the list is open.
+        let hovered = open && remembered.as_ref().is_some_and(|m| m.over_trigger);
         if self.bare {
             trigger = if off { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
         } else {
@@ -740,6 +748,9 @@ impl<'a> Select<'a> {
             trigger = trigger.radius(corner).fill(if off { fade(k.control, 0.5) } else { k.control });
             trigger = ringed(trigger, 1.0, edge, SHADOW_XS);
             trigger = if off { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
+        }
+        if hovered {
+            trigger = trigger.fill(k.tint);
         }
         if off {
             trigger = trigger.focusable(false).disabled(true);
@@ -901,7 +912,9 @@ impl<'a> Select<'a> {
                 line = line.on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
                     if inside {
                         hover.highlight_option(s.reborrow(), i);
-                        tx.focus(row_key.clone(), false);
+                        let mut ring = false;
+                        hover.set_mem(s, |mem| ring = mem.by_key);
+                        tx.focus(row_key.clone(), ring);
                     }
                 }));
             }
@@ -957,6 +970,9 @@ impl<'a> Select<'a> {
         }
         if highlight.is_none() {
             surface = surface.autofocus();
+            if remembered.as_ref().is_some_and(|m| m.by_key) {
+                surface = surface.focus_ring(2.0, -1.0, k.brand).focus_ring_always();
+            }
         }
         if let Some(i) = highlight {
             let scope = list_key;
@@ -976,12 +992,31 @@ impl<'a> Select<'a> {
             );
         }
         let keys = wiring.clone();
-        surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.surface_key(s, ev, tx)));
+        surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.list_key_pressed(s, ev, tx)));
 
         let close = wiring.clone();
         let dismiss =
             Dismiss::modal_handler(scrim_key(&key), TxHandler::from_erased(move |mut s, _| close.close(s.reborrow())));
         let mut surface = dismiss.mount_anchored(surface, &anchor_key, layer);
+        if let Some(scrim) = layer.pop() {
+            let track = wiring.clone();
+            let leave = wiring.clone();
+            layer.push(
+                scrim
+                    .on_pointer_move_local_handler(PointerHandler::from_erased(move |s, p, _| {
+                        track.set_mem(s, |mem| {
+                            mem.over_trigger = mem.anchor.is_some_and(|[x, y, w, h]| {
+                                (x..x + w).contains(&p.window_x) && (y..y + h).contains(&p.window_y)
+                            });
+                        });
+                    }))
+                    .on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| {
+                        if !on {
+                            leave.set_mem(s, |mem| mem.over_trigger = false);
+                        }
+                    })),
+            );
+        }
 
         if self.align_item_with_trigger
             && let Some(rect) = anchor_rect

@@ -76,13 +76,16 @@ pub(crate) enum ChartTarget {
 pub(crate) struct SelectMem {
     pub active: bool,
     pub highlight: Option<usize>,
-    pub opened_by_key: bool,
     pub typing: String,
     pub typing_at: f64,
     pub anchor: Option<[f32; 4]>,
     pub pointer_focus: bool,
     pub keyboard_focus: bool,
     pub force_ring: bool,
+    /// A key was used since the list opened, so the focus ring shows.
+    pub by_key: bool,
+    /// The pointer is over the trigger of the open list.
+    pub over_trigger: bool,
 }
 
 /// A chart's hovered item and the pointer's local position.
