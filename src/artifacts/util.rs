@@ -325,8 +325,9 @@ pub fn https_remote(remote: Option<&str>) -> Option<String> {
 
 /// The default clone command. With a token, `git` puts it in a one-off header
 /// scoped to the remote's host; without one it reads `$ARTIFACTS_TOKEN`.
-pub fn default_clone_commands(input: &CloneInput) -> CloneCommands {
-    let origin = https_origin(&input.remote).expect("HTTPS remote");
+/// `None` when the remote is not a valid HTTPS address.
+pub fn default_clone_commands(input: &CloneInput) -> Option<CloneCommands> {
+    let origin = https_origin(&input.remote)?;
     let header = match &input.token {
         Some(token) => shell_quote(&format!("http.{origin}/.extraHeader=Authorization: Bearer {}", token.plaintext)),
         None => format!(
@@ -334,7 +335,7 @@ pub fn default_clone_commands(input: &CloneInput) -> CloneCommands {
             shell_quote(&format!("http.{origin}/.extraHeader=Authorization: Bearer "))
         ),
     };
-    CloneCommands { git: format!("git -c {header} clone {}", shell_quote(&input.remote)) }
+    Some(CloneCommands { git: format!("git -c {header} clone {}", shell_quote(&input.remote)) })
 }
 
 /// Highlight literal words and the letters that matched a filename abbreviation.
