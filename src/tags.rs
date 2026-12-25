@@ -218,6 +218,8 @@ impl<'a, S: 'static> TagInput<'a, S> {
                 .px(8.0)
                 .py(6.0)
                 .min_h(36.0)
+                .max_w_full()
+                .shrink()
                 .radius(8.0)
                 .fill(k.control),
             1.0,
@@ -277,6 +279,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
             .w(field_width(BASE).0 + 8.0)
             .min_w(128.0)
             .grow(1.0)
+            .flex_basis(field_width(BASE).0 + 8.0)
             .shrink()
             .px(4.0)
             .py(2.0)
@@ -324,7 +327,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
             });
         e = e.child(field);
         let has_label = self.label.is_some();
-        let built = if has_label {
+        if has_label {
             let label = self.label.unwrap_or_default();
             let field = Field::new(label, e).error(field_error).fit();
             match self.description {
@@ -341,7 +344,6 @@ impl<'a, S: 'static> TagInput<'a, S> {
             col().gap(8.0).child(e).child(under)
         } else {
             e
-        };
-        if self.width.is_some() { built } else { col().max_w_full().child(built) }
+        }
     }
 }
