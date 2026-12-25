@@ -150,7 +150,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             ).child(
                 kumo_rune::Text::new(page.controlled_value.clone())
                     .size(Size::Sm)
-                    .medium()
+                    .bold()
                     .build(k),
             ),
         )
