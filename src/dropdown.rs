@@ -1129,7 +1129,7 @@ fn item_visual(item: &DropdownItem, iconed: bool, lit: bool, k: &Theme) -> El {
     let mut visual =
         row().items_center().gap(8.0).px(8.0).py(6.0).unselectable().radius(6.0).focus_ring(2.0, 0.0, k.brand);
     if item.check.is_some() {
-        let tint = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(6.0).fill(highlight);
+        let tint = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(6.0).fill(highlight).animated_changes();
         visual = visual
             .child(tint.opacity(if lit { 1.0 } else { 0.0 }).opacity_motion(Curve::tween_proportional(FAST, EASE)));
     } else {
