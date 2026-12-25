@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, Spring, StateAccess,
+    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, StateAccess,
     Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{CalendarDay, CalendarMonth, DateRange, DateValue, Lens, MonthGrid, Weekday};
@@ -883,14 +883,7 @@ impl DatePicker {
             months = months.child(self.menu(&ctx, &st, pane, kind, k));
         }
 
-        let mut root = col()
-            .key(ctx.key.clone())
-            .w_fit()
-            .radius(12.0)
-            .fill(k.base)
-            .unselectable()
-            .instant_changes()
-            .motion(Spring::NONE);
+        let mut root = col().key(ctx.key.clone()).w_fit().radius(12.0).fill(k.base).unselectable().instant_changes();
         if self.pad > 0.0 {
             root = root.padding(self.pad);
         }

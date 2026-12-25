@@ -1,12 +1,13 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::f32::consts::PI;
 use std::rc::Rc;
 
+use rune::live::{Bound, Property};
 use rune::{
     Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, PointerHandler, Shadow,
-    TextStyle, Transition, Tx, TxHandler, el, icon, text,
+    Spring, TextStyle, Transition, Tx, TxHandler, icon, text,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use crate::Theme;
@@ -55,11 +56,9 @@ pub(crate) const DRAWER: Easing = Easing::cubic(0.32, 0.72, 0.0, 1.0);
 
 /// A CSS `box-shadow: 0 0 0 <width> <color>` ring outside the box, over `shadows`.
 pub(crate) fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El {
-    let mut e = e.shadow_outside().box_shadow(Shadow { spread: width, color, ..Shadow::default() });
-    for shadow in shadows {
-        e = e.box_shadow(*shadow);
-    }
-    e
+    // Rune paints a later shadow over an earlier one, unlike CSS.
+    let e = shadows.iter().fold(e.shadow_outside(), |e, shadow| e.box_shadow(*shadow));
+    e.box_shadow(Shadow { spread: width, color, ..Shadow::default() })
 }
 
 thread_local! {
@@ -171,6 +170,11 @@ pub(crate) fn focus_ring(e: El, k: &Theme) -> El {
 /// focus, so Space or a letter would leave a clicked control without its ring.
 static KEYED: LazyLock<Live<f32>> = LazyLock::new(|| Live::new(0.0));
 
+thread_local! {
+    /// The control that had the focus at the last key. A click on it keeps its ring.
+    static KEYED_AT: RefCell<Option<String>> = RefCell::default();
+}
+
 /// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
 pub(crate) fn watch_keys(e: El) -> El {
     e.chain_on_key_preview_handler(KeyHandler::any(|ev: &KeyEvent, tx: &mut Tx| {
@@ -178,6 +182,9 @@ pub(crate) fn watch_keys(e: El) -> El {
             KEYED.set(0.0);
         } else if !is_chord(ev) {
             KEYED.set(1.0);
+        }
+        if !is_chord(ev) {
+            KEYED_AT.set(tx.focused_path().map(str::to_owned));
         }
         false
     }))
@@ -188,10 +195,15 @@ pub(crate) fn is_chord(ev: &KeyEvent) -> bool {
     ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo
 }
 
-/// Ends what [`watch_keys`] started.
+/// Ends what [`watch_keys`] started, unless the press is on the control that had the ring. Rune has moved the focus
+/// by now, and does not say from where, so a click straight after Tab still ends the ring.
 pub(crate) fn watch_presses(e: El) -> El {
-    e.on_any_press_handler(AnyPressHandler::any(|_, _, _| {
-        KEYED.set(0.0);
+    e.on_any_press_handler(AnyPressHandler::any(|_, _, tx| {
+        let again = KEYED_AT.with_borrow(|at| at.is_some() && at.as_deref() == tx.focused_path());
+        KEYED.set(if again { 1.0 } else { 0.0 });
+        if !again {
+            KEYED_AT.take();
+        }
     }))
 }
 
@@ -201,21 +213,30 @@ pub(crate) fn keyboard_rings(ring: El) -> [El; 2] {
     [ring.clone(), ring.focus_ring_always().live_opacity(&*KEYED)]
 }
 
-/// Two colours of one state, crossfaded: `off` fills `e`, `on` fades over it with `motion`.
+/// Lands colours at once in `e` and below, as CSS does without a `transition`. `instant_changes` leaves their spring on.
 ///
-/// Rune moves a fill by a spring only, so a CSS duration and curve need a second layer.
-pub(crate) fn fade_fill(e: El, off: Color, on: Color, lit: bool, radius: f32, motion: Anim) -> El {
-    let cover = el()
-        .key("on")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(radius)
-        .continuous_corners()
-        .fill(on)
-        .opacity(if lit { 1.0 } else { 0.0 })
-        .animated_changes()
-        .opacity_motion(motion)
-        .inert();
-    e.fill(off).child(cover)
+/// An element with a motion of its own keeps it, and so does everything inside [`El::animated_changes`].
+pub(crate) fn colors_at_once(mut e: El) -> El {
+    if e.cold.rare_get().is_some_and(|r| r.animated_changes) {
+        return e;
+    }
+    e.children = std::mem::take(&mut e.children).into_iter().map(colors_at_once).collect();
+    if e.cold.rare_get().is_none_or(|r| r.motion.is_none()) { e.motion(Spring::NONE) } else { e }
+}
+
+/// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.
+///
+/// On its own Rune moves a colour by a spring only. A live value takes any curve but holds one colour, so each colour
+/// gets a value of its own, and an element that changes its colour changes the value it follows.
+pub(crate) fn recolor(mut e: El, part: Property, color: Color, motion: Anim) -> El {
+    thread_local!(static COLORS: RefCell<HashMap<[u32; 4], Live<Color>>> = RefCell::default());
+    let bits = [color.r, color.g, color.b, color.a].map(f32::to_bits);
+    let live = COLORS.with_borrow_mut(|c| c.entry(bits).or_insert_with(|| Live::new(color)).clone());
+    let mut bound = Bound::new(live.smooth_with(motion), part);
+    // Without this the element jumps to a value it has not followed before.
+    bound.mark_pending_set();
+    e.bind_live(bound);
+    e
 }
 
 /// A callback that takes one value, with the app's state type erased.

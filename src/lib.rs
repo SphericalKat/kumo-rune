@@ -89,9 +89,10 @@ pub use ui::Ui;
 /// Hover colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
 /// [`rune::El::animated_changes`] on the element that moves.
 pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
-    let page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    let page =
+        base::colors_at_once(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     let watches = base::take_watches(&mut layer);
-    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(e).motion(rune::Spring::NONE)).collect();
+    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(base::colors_at_once(e))).collect();
     if cfg!(target_arch = "wasm32") {
         layer.push(first_fade());
     }
