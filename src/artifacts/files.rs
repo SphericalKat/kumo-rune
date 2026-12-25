@@ -216,6 +216,7 @@ pub fn finder_input_key_handler<S: 'static>(
             };
             state.open_file(first.clone());
             state.arrival = true;
+            state.arrival_ring = tx.by_keys();
             true
         }
         Key::Down => {
@@ -316,7 +317,9 @@ impl<'a, S: 'static> Ctx<'a, S> {
                     ..RepoLocation::default()
                 }
             };
-            access(s).navigate(Some(Location::Repo(next)));
+            let state = access(s);
+            state.navigate(Some(Location::Repo(next)));
+            state.arrival_ring = tx.by_keys();
         })
     }
 }
@@ -485,8 +488,11 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
             let access = Rc::clone(&ctx.access);
             let target = first_row.unwrap_or_else(|| format!("{prefix}-files-focus"));
             root = root.on_mount(move |s: &mut S, tx: &mut Tx| {
-                access(s).arrival = false;
-                tx.focus(target.clone(), false);
+                let state = access(s);
+                state.arrival = false;
+                let ring = state.arrival_ring;
+                state.arrival_ring = false;
+                tx.focus(target.clone(), ring);
             });
         }
         root
@@ -607,6 +613,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
             });
         let prefix = ctx.key.clone();
         let view_key = format!("{prefix}-file-{}-{}-{}", location.git_ref, path, status_name(status));
+        let focus_self = view_key.clone();
         let section_key = format!("{prefix}-code-{}-{path}", location.git_ref);
         let ready = status != ArtifactsStatus::Loading;
         let is_code = view_state.view == Some(FileViewKind::Code) && !view_state.large_text;
@@ -813,10 +820,13 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
             });
         } else if ctx.arrived && ready {
             let access = Rc::clone(&ctx.access);
-            let target = if is_code { section_key } else { format!("{prefix}-file-focus") };
+            let target = if is_code { section_key } else { focus_self };
             root = root.on_mount(move |s: &mut S, tx: &mut Tx| {
-                access(s).arrival = false;
-                tx.focus(target.clone(), false);
+                let state = access(s);
+                state.arrival = false;
+                let ring = state.arrival_ring;
+                state.arrival_ring = false;
+                tx.focus(target.clone(), ring);
             });
         }
         root
@@ -948,12 +958,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             .items_center()
             .child(content.grid_place(0, 1, 0, 1));
         if let Some(finder) = self.finder {
-            let finder = if finder_open {
-                finder.justify_self(JustifySelf::Stretch)
-            } else {
-                finder.justify_self(JustifySelf::End)
-            };
-            grid = grid.child(finder.grid_place(0, 1, 0, 1));
+            grid = grid.child(finder.justify_self(JustifySelf::End).grid_place(0, 1, 0, 1));
         }
         let alternate = if ctx.state.toolbar_mode == ToolbarMode::Narrow {
             view_state.alternate.clone()
@@ -1372,7 +1377,7 @@ fn entry_row<S: 'static>(
     let base = interactive_row_classes(row_classes(row(), k), k);
     let access = Rc::clone(access);
     let target = path.clone();
-    let press = TxHandler::new(move |s: &mut S, _: &mut Tx| {
+    let press = TxHandler::new(move |s: &mut S, tx: &mut Tx| {
         let state = access(s);
         if is_folder {
             state.open_folder(target.clone());
@@ -1380,6 +1385,7 @@ fn entry_row<S: 'static>(
             state.open_file(target.clone());
         }
         state.arrival = true;
+        state.arrival_ring = tx.by_keys();
     });
     headless::Button::new(base.child(inner)).on_press(press).build()
 }
@@ -1781,10 +1787,11 @@ fn finder_row<S: 'static>(
     visual = visual.child(text);
     let acc = Rc::clone(access);
     let target = path.to_owned();
-    let press = TxHandler::new(move |s: &mut S, _: &mut Tx| {
+    let press = TxHandler::new(move |s: &mut S, tx: &mut Tx| {
         let state = acc(s);
         state.open_file(target.clone());
         state.arrival = true;
+        state.arrival_ring = tx.by_keys();
     });
     let trigger_key = finder_trigger_key(prefix);
     let input_key = finder_input_key(prefix);

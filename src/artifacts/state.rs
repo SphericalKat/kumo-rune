@@ -73,6 +73,8 @@ pub struct ArtifactsState {
     pub file_menu_open: bool,
     /// The last navigation asked the next view to take focus.
     pub arrival: bool,
+    /// The last navigation came from the keyboard, so the arrival focus shows its ring.
+    pub arrival_ring: bool,
     /// The file key whose code view shows every line.
     pub show_all_lines: Option<String>,
     /// The finder query the match limit belongs to.
@@ -109,6 +111,7 @@ impl Default for ArtifactsState {
             clone_open: false,
             file_menu_open: false,
             arrival: false,
+            arrival_ring: false,
             show_all_lines: None,
             finder_limit_query: String::new(),
             finder_limit: 50,
@@ -150,6 +153,7 @@ impl ArtifactsState {
         let leaving_create = matches!(&self.location, Some(Location::Create(_)));
         self.location = location;
         self.arrival = true;
+        self.arrival_ring = false;
         self.file_menu_open = false;
         self.repo_dialog = None;
         self.clone_open = false;
@@ -160,7 +164,7 @@ impl ArtifactsState {
         }
         if !self.on_files() {
             self.finder_open = false;
-            self.finder_query = TextEdit::default();
+            self.finder_query.replace_text("");
         }
         if !same_repo {
             self.expanded_files.clear();
@@ -186,7 +190,7 @@ impl ArtifactsState {
         location.plain = false;
         self.file_menu_open = false;
         self.finder_open = false;
-        self.finder_query = TextEdit::default();
+        self.finder_query.replace_text("");
         self.remember_file(path);
     }
 
@@ -201,7 +205,7 @@ impl ArtifactsState {
         location.plain = false;
         self.file_menu_open = false;
         self.finder_open = false;
-        self.finder_query = TextEdit::default();
+        self.finder_query.replace_text("");
     }
 
     /// Switches the open tab, keeping the repository and revision.
@@ -276,7 +280,7 @@ impl ArtifactsState {
     /// Closes the file finder and clears its text.
     pub fn close_finder(&mut self) {
         self.finder_open = false;
-        self.finder_query = TextEdit::default();
+        self.finder_query.replace_text("");
     }
 
     /// Starts the create form in `mode`.
