@@ -858,13 +858,21 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
         let go = Rc::clone(go);
         let line = k.line;
         let focus = k.focus_soft();
+        // The page this button leads to is its last: it turns off, and a browser then drops the focus.
+        let ends =
+            if first || name == ctx.labels.previous_page { to <= 1 } else { ctx.known_total && to >= ctx.max_page };
         let e = Button::icon_only(icon, name)
             .icon_size(16.0)
             .joined(!first, !last)
             .ringless()
             .focus_ring(0.0, Color::TRANSPARENT)
             .disabled(off)
-            .on_press(TxHandler::from_erased(move |s, tx| go(s, Some(to), tx)));
+            .on_press(TxHandler::from_erased(move |s, tx| {
+                go(s, Some(to), tx);
+                if ends {
+                    tx.blur();
+                }
+            }));
         let e = if off { e.ink(k.text_inactive) } else { e };
         let fill = if off { k.overlay } else { k.base };
         let e = e

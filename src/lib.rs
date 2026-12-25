@@ -95,7 +95,8 @@ pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
     if cfg!(target_arch = "wasm32") {
         layer.push(first_fade());
     }
-    let root = rune_headless::root(page, base::order_layers(layer));
+    let layer = base::order_layers(layer).into_iter().map(base::watch_keys);
+    let root = base::watch_presses(base::watch_keys(rune_headless::root(page, layer)));
     watches.into_iter().fold(root, |root, watch| root.chain_on_pointer_move_local_handler(watch))
 }
 

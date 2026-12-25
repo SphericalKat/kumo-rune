@@ -1,7 +1,9 @@
-use rune::{Color, Cursor, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
+use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
-use crate::base::{SHADOW_XS, Size, Wire, fade, glyph, oklab_gradient, ringed, say, still, toward, wired};
+use crate::base::{
+    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, ringed, say, still, toward, wired,
+};
 use crate::loader::spinner;
 use crate::popup::Tooltip;
 use crate::type_::{BASE, XS, weight};
@@ -398,6 +400,9 @@ impl Button {
         } else {
             self.icon_size.unwrap_or(font.size)
         };
+        // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
+        let colors = Curve::tween_proportional(FAST, EASE);
+        let hover_ink = self.variant == ButtonVariant::Outline && !off && self.accent.is_none();
         let mut content = Vec::new();
         if self.loading && !self.refresh {
             content.push(spinner(if self.size == Size::Lg { 16.0 } else { 14.0 }, ink));
@@ -406,6 +411,9 @@ impl Button {
             if self.refresh && self.loading {
                 g = g.looping(LoopSpec::rotation(1.0));
             }
+            if hover_ink {
+                g = g.group_color(k.text_strong).group_motion(colors, colors);
+            }
             if let Some(sequence) = self.icon_sequence {
                 g = g.sequence(sequence);
             }
@@ -413,11 +421,7 @@ impl Button {
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
-            let words = if self.variant == ButtonVariant::Outline && !off && self.accent.is_none() {
-                words.group_color(k.text_strong)
-            } else {
-                words
-            };
+            let words = if hover_ink { words.group_color(k.text_strong).group_motion(colors, colors) } else { words };
             content.push(words);
         }
         if emphasis {
@@ -451,12 +455,12 @@ impl Button {
         };
         e = e.no_focus_ring();
         if let Some((width, color)) = self.focus {
-            e = e.focus_ring(width, 0.0, color);
+            e = e.children(keyboard_rings(ring_overlay(corners, width, color)));
         } else {
             if let Some(color) = pointer {
                 e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
             }
-            e = e.child(ring_overlay(corners, 2.0, keyboard));
+            e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard)));
         }
 
         let name = if self.label.is_empty() && has_title {
