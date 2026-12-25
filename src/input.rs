@@ -65,14 +65,6 @@ macro_rules! field_setters {
             self
         }
 
-        /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
-        /// `Option` of either. An empty message shows nothing.
-        pub fn error(mut self, error: impl Into<FieldError>) -> Self {
-            self.error = error.into().present();
-            self.invalid |= self.error.is_some();
-            self
-        }
-
         /// Stops edits and dims the text.
         pub fn disabled(mut self, disabled: bool) -> Self {
             self.disabled = disabled;
@@ -127,6 +119,7 @@ pub struct Input<'a> {
     width: Option<f32>,
     invalid: bool,
     disabled: bool,
+    focusable_when_disabled: bool,
     error: Option<FieldError>,
     wire: Vec<Wire>,
 }
@@ -142,12 +135,27 @@ impl<'a> Input<'a> {
             width: None,
             invalid: false,
             disabled: false,
+            focusable_when_disabled: true,
             error: None,
             wire: Vec::new(),
         }
     }
 
     field_setters!();
+
+    /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
+    /// `Option` of either. An empty message shows nothing.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
+        self.invalid |= self.error.is_some();
+        self
+    }
+
+    /// Whether a disabled input stays in the focus order. On by default. Only a `Toolbar` uses it.
+    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
+        self.focusable_when_disabled = focusable;
+        self
+    }
 
     /// The control height.
     pub fn size(mut self, size: Size) -> Self {
@@ -170,6 +178,11 @@ impl<'a> Input<'a> {
     /// Whether this builder is disabled.
     pub(crate) fn is_disabled(&self) -> bool {
         self.disabled
+    }
+
+    /// Whether a `Toolbar` keeps this input in the focus order while it is disabled. Only a `Toolbar` reads it.
+    pub(crate) fn keeps_focus_when_disabled(&self) -> bool {
+        self.focusable_when_disabled
     }
 
     /// The text element alone, with its padding, for a container that draws the surface.

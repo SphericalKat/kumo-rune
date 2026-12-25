@@ -47,6 +47,8 @@ pub struct Button {
     shape: Shape,
     loading: bool,
     disabled: bool,
+    focusable_when_disabled: bool,
+    locked: Option<bool>,
     press: Option<TxHandler>,
     wire: Vec<Wire>,
     joined: Option<(bool, bool)>,
@@ -77,6 +79,8 @@ impl Button {
             shape: Shape::Base,
             loading: false,
             disabled: false,
+            focusable_when_disabled: true,
+            locked: None,
             press: None,
             wire: Vec::new(),
             joined: None,
@@ -162,6 +166,12 @@ impl Button {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Whether a disabled or loading button stays in the focus order. On by default. Only a `Toolbar` uses it.
+    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
+        self.focusable_when_disabled = focusable;
         self
     }
 
@@ -269,6 +279,24 @@ impl Button {
         (self.disabled || self.loading) && self.title.as_deref().is_none_or(str::is_empty)
     }
 
+    /// Whether a `Toolbar` treats this button as disabled: when `disabled` is set, or while it is loading.
+    pub(crate) fn is_off(&self) -> bool {
+        self.disabled || self.loading && !self.refresh
+    }
+
+    /// Whether a `Toolbar` keeps this button in the focus order while it is disabled. Only a `Toolbar` reads it.
+    pub(crate) fn keeps_focus_when_disabled(&self) -> bool {
+        self.focusable_when_disabled
+    }
+
+    /// Marks this button as a disabled or loading item of a toolbar. `focusable` says whether it stays in the
+    /// focus order: it then keeps its enabled look, dims when it is disabled, and ignores presses through
+    /// `aria-disabled`, as Base UI does for a toolbar item.
+    pub(crate) fn locked_in_toolbar(mut self, focusable: bool) -> Self {
+        self.locked = Some(focusable);
+        self
+    }
+
     /// The button as a quiet toolbar control: ghost, the toolbar's size, square when icon-only.
     /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus ring outside it.
     pub(crate) fn in_toolbar(mut self, size: Size, border: f32) -> Self {
@@ -304,16 +332,26 @@ impl Button {
         // A refresh button keeps taking presses while its icon turns.
         let loading = self.loading && !self.refresh;
         let off = self.disabled || loading;
-        let unavailable = has_title && off;
+        // A locked toolbar item that stays focusable looks enabled and dims only when it is disabled. A titled
+        // button keeps its tooltip path unless the toolbar takes it out of the focus order.
+        let locked = self.locked.is_some();
+        let stays = self.locked == Some(true) && off && !has_title;
+        let unavailable = has_title && off && self.locked != Some(false);
+        // Where the off styling applies.
+        let dim = off && !stays;
+        // A button announced as disabled through `aria-disabled` gets no hover from Rune, so its tint comes from
+        // an outer hover group, as it does for a natively disabled button.
+        let announced = unavailable || stays || (locked && !off);
+        let group_hover = dim || announced;
         let is_link = self.href.is_some();
         let link_like = is_link && !off;
         let ink = match self.variant {
             _ if self.ink.is_some() => self.ink.unwrap_or(k.text_default),
             ButtonVariant::Primary | ButtonVariant::Destructive => Color::WHITE,
-            ButtonVariant::SecondaryDestructive if off => fade(k.text_danger, 0.7),
+            ButtonVariant::SecondaryDestructive if dim => fade(k.text_danger, 0.7),
             ButtonVariant::SecondaryDestructive => k.text_danger,
-            ButtonVariant::Ghost | ButtonVariant::Outline if off => k.text_subtle,
-            ButtonVariant::Secondary if off => fade(k.text_default, 0.7),
+            ButtonVariant::Ghost | ButtonVariant::Outline if dim => k.text_subtle,
+            ButtonVariant::Secondary if dim => fade(k.text_default, 0.7),
             _ => k.text_default,
         };
 
@@ -354,6 +392,9 @@ impl Button {
             _ => None,
         };
         let mut hover_ring_edge = None;
+        // The tint of a disabled-looking ghost button sits on its own layer: a fill on the button itself would
+        // also light while the button has keyboard focus, which Kumo does not do.
+        let mut hover_layer = None;
         e = match self.variant {
             ButtonVariant::Primary | ButtonVariant::Destructive => {
                 let tone = tone.unwrap_or(k.brand);
@@ -372,20 +413,30 @@ impl Button {
                 .box_shadow(lit);
                 // Kumo's `group-hover` on an emphasis button also lights it while disabled; Rune gives a
                 // disabled element no hover, so an unavailable button takes the group on an outer box.
-                let base = if off { base } else { base.hover_group_pointer() };
+                let base = if dim { base } else { base.hover_group_pointer() };
                 base.child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
             }
-            ButtonVariant::Secondary if off => ring(e.fill(fade(k.base, 0.5)), k.line),
+            ButtonVariant::Secondary if dim => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::Secondary => ring(e.fill(k.base).hover_fill(k.tint), k.line),
-            ButtonVariant::SecondaryDestructive if off => ring(e.fill(fade(k.base, 0.5)), k.line),
+            ButtonVariant::SecondaryDestructive if dim => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::SecondaryDestructive => {
                 let edge = hover_edge(k.line, fade(k.danger, 0.3), corners);
                 hover_ring_edge = Some(edge);
                 shade(e.fill(k.base))
             }
-            ButtonVariant::Ghost if off => e.fill(Color::TRANSPARENT).group_fill(k.tint),
+            ButtonVariant::Ghost if group_hover => {
+                hover_layer = Some(
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .corners(corners)
+                        .fill(Color::TRANSPARENT)
+                        .group_fill(k.tint)
+                        .inert()
+                        .a11y_hidden(),
+                );
+                e.fill(Color::TRANSPARENT)
+            }
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
-            ButtonVariant::Outline if off => ring(e, k.line),
+            ButtonVariant::Outline if dim => ring(e, k.line),
             ButtonVariant::Outline => {
                 if let Some((accent, _)) = self.accent {
                     let line = fade(accent, 0.5);
@@ -417,7 +468,10 @@ impl Button {
         // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
         let colors = Curve::tween_proportional(FAST, EASE);
         // The keys keep the icon and the label when a disabled button loses its hover ring.
-        let lit = if off || self.accent.is_some() { ink } else { k.text_strong };
+        let lit = if dim || self.accent.is_some() { ink } else { k.text_strong };
+        if let Some(layer) = hover_layer {
+            e = e.child(layer);
+        }
         let mut content = Vec::new();
         if self.loading && !self.refresh {
             content.push(spinner(if self.size == Size::Lg { 16.0 } else { 14.0 }, ink));
@@ -453,7 +507,7 @@ impl Button {
         } else {
             e = e.unselectable();
         }
-        e = e.cursor(if off { Cursor::NotAllowed } else { Cursor::Pointer });
+        e = e.cursor(if dim || self.disabled { Cursor::NotAllowed } else { Cursor::Pointer });
 
         let edge = tone.map(|t| toward(t, 0.0, 0.1));
         let keyboard = edge.unwrap_or(k.brand);
@@ -470,7 +524,7 @@ impl Button {
             }
         };
         // These two keep the border of the hover while the pointer stays after a click.
-        let hover_wins = !off && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::SecondaryDestructive);
+        let hover_wins = !dim && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::SecondaryDestructive);
         e = e.no_focus_ring();
         if let Some((width, color)) = self.focus {
             e = e.children(keyboard_rings(ring_overlay(corners, width, color)));
@@ -506,7 +560,7 @@ impl Button {
             self.label.clone()
         };
         let mut button = headless::Button::new(still(e)).label(name);
-        if unavailable {
+        if announced {
             button = button.aria_disabled(true);
         } else {
             button = button.disabled(off);
@@ -534,7 +588,7 @@ impl Button {
             e = e.layer_opacity(0.5);
         }
         // The outline button always has the outer box, so that its text keeps its fade when it turns off.
-        if outline || off && (emphasis || self.variant == ButtonVariant::Ghost) {
+        if outline || group_hover && (emphasis || self.variant == ButtonVariant::Ghost) {
             let compact = self.shape != Shape::Base && self.size == Size::Xs && self.fixed.is_none();
             let mut frame = row().h(if compact { 14.0 } else { h });
             if let Some(w) = width.or((self.shape != Shape::Base).then_some(if compact { 14.0 } else { h })) {

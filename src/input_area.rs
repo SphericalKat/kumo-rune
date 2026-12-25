@@ -86,6 +86,13 @@ impl<'a> InputArea<'a> {
     }
 
     field_setters!();
+    /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
+    /// `Option` of either. An empty message shows nothing.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
+        self.invalid |= self.error.is_some();
+        self
+    }
 
     /// The text and padding size.
     pub fn size(mut self, size: Size) -> Self {

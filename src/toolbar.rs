@@ -8,7 +8,7 @@ enum Tool<'a> {
     Button(Button),
     Link(Button),
     Input(Input<'a>),
-    InputGroup(Box<InputGroup<'a>>),
+    InputGroup(InputGroup<'a>),
     Control(El),
     Fill(El),
 }
@@ -29,7 +29,6 @@ pub struct Toolbar<'a> {
     size: Size,
     orientation: ToolbarOrientation,
     disabled: bool,
-    focusable_when_disabled: bool,
     loop_focus: bool,
     tools: Vec<Tool<'a>>,
     focus: Option<FocusTrack>,
@@ -44,7 +43,6 @@ impl<'a> Toolbar<'a> {
             size: Size::Base,
             orientation: ToolbarOrientation::Horizontal,
             disabled: false,
-            focusable_when_disabled: true,
             loop_focus: true,
             tools: Vec::new(),
             focus: None,
@@ -71,12 +69,6 @@ impl<'a> Toolbar<'a> {
         self
     }
 
-    /// Whether a disabled button or input stays in the focus order. On by default. When off, Tab and the arrow keys skip it.
-    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
-        self.focusable_when_disabled = focusable;
-        self
-    }
-
     /// Whether the arrow keys wrap from the last control back to the first. On by default.
     pub fn loop_focus(mut self, loop_focus: bool) -> Self {
         self.loop_focus = loop_focus;
@@ -100,7 +92,7 @@ impl<'a> Toolbar<'a> {
     }
 
     pub fn input_group(mut self, group: InputGroup<'a>) -> Self {
-        self.tools.push(Tool::InputGroup(Box::new(group)));
+        self.tools.push(Tool::InputGroup(group));
         self
     }
 
@@ -143,24 +135,23 @@ impl<'a> Toolbar<'a> {
             });
             let border = if i > 0 { 1.0 } else { 0.0 };
             let mut e = match tool {
-                Tool::Button(b) => lock_button(b, self.disabled, self.focusable_when_disabled)
-                    .in_toolbar(self.size, border)
-                    .corners(corners)
-                    .build(k),
+                Tool::Button(b) => {
+                    lock_button(b, self.disabled).in_toolbar(self.size, border).corners(corners).build(k)
+                }
                 Tool::Link(b) => b.in_toolbar(self.size, border).corners(corners).build(k),
                 Tool::Input(input) => {
                     let item_off = input.is_disabled();
+                    let keeps_focus = input.keeps_focus_when_disabled();
                     let input = input.size(self.size).disabled(false);
-                    let input = if self.disabled || item_off {
-                        input.read_only(true).with(|e| e.aria_disabled(true))
+                    let off = self.disabled || item_off;
+                    // Kumo's disabled toolbar input does not take focus from a press, but it stays in the arrow-key
+                    // order. It also keeps its look and blocks edits.
+                    let input = if off {
+                        input.read_only(true).with(|e| e.keyboard_focus_only().aria_disabled(true))
                     } else {
                         input
                     };
-                    let input = if item_off && !self.focusable_when_disabled {
-                        input.with(|e| e.focusable(false))
-                    } else {
-                        input
-                    };
+                    let input = if off && !keeps_focus { input.with(|e| e.focusable(false)) } else { input };
                     let width = input.width_of();
                     let face = input.face(k);
                     let line = still(row())
@@ -242,17 +233,14 @@ impl<'a> Toolbar<'a> {
     }
 }
 
-/// Locks a button in a disabled bar, or a disabled button. A disabled button dims and stays in the focus order
-/// unless `focusable` is off. A button in a disabled bar keeps its look and stops responding.
-fn lock_button(button: Button, bar_disabled: bool, focusable: bool) -> Button {
-    if button.is_hard_disabled() {
-        return if focusable {
-            button.disabled(false).with(|e| e.layer_opacity(0.5).cursor(Cursor::NotAllowed).aria_disabled(true))
-        } else {
-            button
-        };
+/// Locks a disabled or loading button, or a button in a disabled bar, as a toolbar item. It stays in the focus
+/// order unless it was told not to. The button keeps its look and stops responding through `aria-disabled`.
+fn lock_button(button: Button, bar_disabled: bool) -> Button {
+    if !button.is_off() && !bar_disabled {
+        return button;
     }
-    if bar_disabled { button.with(|e| e.aria_disabled(true)) } else { button }
+    let keeps_focus = button.keeps_focus_when_disabled();
+    button.locked_in_toolbar(keeps_focus)
 }
 
 /// Moves the focus to the tool before or after this field when an arrow key can't move the caret any further.
