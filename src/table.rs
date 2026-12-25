@@ -282,7 +282,7 @@ struct Row {
 /// ```
 /// # use kumo_rune::{Column, Table, Text, Theme};
 /// struct App { selected: usize }
-/// # let app = App { selected: 1 };
+/// let app = App { selected: 1 };
 /// let k = Theme::light();
 /// let text = |words: &str| Text::new(words).build(k);
 /// let _ = Table::new("Workers", [Column::new("Name"), Column::new("Requests").end()])

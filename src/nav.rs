@@ -572,7 +572,7 @@ enum Part {
 /// ```
 /// # use kumo_rune::{PageState, Pagination, Parts, Theme};
 /// struct App { page: PageState, per_page: usize }
-/// # let app = App { page: PageState::new(1), per_page: 25 };
+/// let app = App { page: PageState::new(1), per_page: 25 };
 /// let k = Theme::light();
 /// let mut layer = Vec::new();
 /// let _ = Pagination::new("results", &app.page, 4, |s: &mut App| &mut s.page)
@@ -641,7 +641,7 @@ struct PagerCtx<'a> {
 /// ```
 /// # use kumo_rune::{PageState, Pagination, Theme};
 /// struct App { page: PageState, shown: usize }
-/// # let app = App { page: PageState::new(1), shown: 1 };
+/// let app = App { page: PageState::new(1), shown: 1 };
 /// let k = Theme::light();
 /// let mut layer = Vec::new();
 /// let _ = Pagination::new("results", &app.page, 10, |s: &mut App| &mut s.page)
