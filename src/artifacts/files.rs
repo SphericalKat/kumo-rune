@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key, KeyEvent,
-    LinkHandler, ScrollSpec, Shadow, Tx, TxHandler, col, el, row,
+    Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, IntoPressHandler, JustifySelf, Key,
+    KeyEvent, LinkHandler, ScrollSpec, Shadow, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -30,16 +30,16 @@ use super::types::{
     ArtifactsData, ArtifactsOptions, FileData, Location, RepoLocation, Tab, TreeEntry, TreeEntryType,
 };
 use super::util::{
-    base_name, count_lines, derive_repo_state, find_paths, find_readme, format_bytes, join_path, parent_path,
-    resolve_location, split_lines,
+    base_name, count_lines, derive_repo_state, find_paths, find_readme, format_bytes, https_remote, join_path,
+    parent_path, resolve_location, split_lines,
 };
 use super::util::ResolvedLocation;
 use super::util::RepoState;
 use crate::base::{
-    EASE, EASE_OUT, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, on, ringed, say,
-    still, toward,
+    EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, on, ringed, say, still,
+    toward,
 };
-use crate::type_::{BASE, SM, XS, weight};
+use crate::type_::{BASE, LG, SM, XS, weight};
 use crate::{Badge, BadgeVariant, Button, ButtonVariant, Theme, Ui, icons};
 
 type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
@@ -413,7 +413,9 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
         let body = if repo_state.is_empty_repo {
             let mut empty = ArtifactsEmpty::new(ctx.labels.empty_repository.clone())
                 .icon(glyph(&icons::TERMINAL, 32.0, k.text_default));
-            if ctx.options.can_clone {
+            let can_clone = ctx.options.can_clone
+                && ctx.data.repo.data.as_ref().and_then(|repo| https_remote(repo.remote.as_deref())).is_some();
+            if can_clone {
                 let description = if ctx.options.allow_write_tokens {
                     ctx.labels.empty_repository_hint.clone()
                 } else {
@@ -712,7 +714,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         parts.push(slot.build(k));
                     }
                 }
-                None if view_state.large_text => {
+                Some(_) if view_state.large_text => {
                     parts.push(large_text_file(&ctx, data, view_state.size, k));
                 }
                 None => {
@@ -910,7 +912,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         let view_state = file_view(ctx.state, ctx.data, path.as_deref(), ctx.labels);
         let file = view_state.data.as_ref();
         let pending = if ctx.data.file.is_loading() {
-            location.file.clone().filter(|file| !file.is_empty()).or_else(|| path.clone())
+            location.file.clone().or_else(|| path.clone()).filter(|file| !file.is_empty())
         } else {
             None
         };
@@ -929,7 +931,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             .opacity_motion(if finder_open {
                 Anim::INSTANT
             } else {
-                Curve::tween(0.075, EASE_OUT).delay(0.15)
+                Curve::tween(0.075, EASE).delay(0.15)
             });
         if finder_open {
             content = content.inert().a11y_hidden();
@@ -986,6 +988,12 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
 pub struct ArtifactsFinder<'a, S: 'static> {
     ctx: Ctx<'a, S>,
     on_reveal: Option<RevealFn<S>>,
+    complete: Option<bool>,
+    folders_read: usize,
+    walking: bool,
+    retrying: Option<bool>,
+    keep_searching: Option<TxHandler>,
+    retry_search: Option<TxHandler>,
 }
 
 impl<'a, S: 'static> ArtifactsFinder<'a, S> {
@@ -998,7 +1006,16 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
         labels: &'a Labels,
         access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
     ) -> ArtifactsFinder<'a, S> {
-        ArtifactsFinder { ctx: Ctx::new(ui, state, data, options, labels, access), on_reveal: None }
+        ArtifactsFinder {
+            ctx: Ctx::new(ui, state, data, options, labels, access),
+            on_reveal: None,
+            complete: None,
+            folders_read: 0,
+            walking: false,
+            retrying: None,
+            keep_searching: None,
+            retry_search: None,
+        }
     }
 
     /// Gives the finder its own key prefix.
@@ -1016,6 +1033,42 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
     /// Reveals a path in the file tree. The button is shown when the sidebar exists and this is set.
     pub fn on_reveal(mut self, handler: impl Fn(&mut S, &str) + 'static) -> Self {
         self.on_reveal = Some(Rc::new(handler));
+        self
+    }
+
+    /// Overrides whether every path is known. Set to `false` while folders are still being read.
+    pub fn complete(mut self, complete: bool) -> Self {
+        self.complete = Some(complete);
+        self
+    }
+
+    /// Folders read so far, for the incomplete-search message.
+    pub fn folders_read(mut self, folders: usize) -> Self {
+        self.folders_read = folders;
+        self
+    }
+
+    /// Shows the "Keep searching" button loading.
+    pub fn walking(mut self, walking: bool) -> Self {
+        self.walking = walking;
+        self
+    }
+
+    /// Overrides whether the inline retry shows a spinner.
+    pub fn retrying(mut self, retrying: bool) -> Self {
+        self.retrying = Some(retrying);
+        self
+    }
+
+    /// Runs when "Keep searching" is pressed.
+    pub fn on_keep_searching<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.keep_searching = Some(handler.into_tx_handler());
+        self
+    }
+
+    /// Runs when the inline "Try again" is pressed. The default reloads the current place.
+    pub fn on_retry_search<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.retry_search = Some(handler.into_tx_handler());
         self
     }
 
@@ -1038,7 +1091,8 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
         let query_trim = query_raw.trim().to_owned();
         let idle = query_trim.is_empty();
         let count = ctx.data.paths.data.as_ref().map_or(0, Vec::len);
-        let complete = ctx.data.paths.data.is_some();
+        let complete = self.complete.unwrap_or_else(|| ctx.data.paths.data.is_some());
+        let retrying = self.retrying.unwrap_or(ctx.data.paths.fetching);
         let known: HashSet<&str> = ctx
             .data
             .paths
@@ -1094,6 +1148,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             &ctx.access,
                             &prefix,
                             has_sidebar && self.on_reveal.is_some(),
+                            index + 1 == recent.len(),
                             &self.on_reveal,
                             k,
                         );
@@ -1113,10 +1168,11 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                     ctx.labels.find_file_by_name.clone()
                 };
                 out = out.child(
-                    el()
+                    col()
+                        .w_full()
                         .px(16.0)
                         .py(24.0)
-                        .child(say(text, SM, k.text_subtle).wrap().align(rune::Align::Center)),
+                        .child(say(text, SM, k.text_subtle).wrap().align(rune::Align::Center).w_full()),
                 );
             } else {
                 let all_matches = find_paths(
@@ -1134,6 +1190,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let match_list: Rc<Vec<String>> = Rc::new(all_matches);
                 let row_keys = Rc::clone(&keys);
                 let row_matches = Rc::clone(&match_list);
+                let row_total = row_matches.len();
                 let row_query = query_raw.clone();
                 let row_labels = ctx.labels.clone();
                 let row_access = Rc::clone(&ctx.access);
@@ -1159,25 +1216,35 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                         &row_access,
                         &row_prefix,
                         show_sidebar,
+                        index + 1 == row_total,
                         &row_reveal,
                         &theme,
                     )
                 })
                 .limit(limit)
                 .complete(complete)
+                .folders_read(self.folders_read)
+                .walking(self.walking)
                 .labels(ctx.labels)
                 .on_show_more(move |s: &mut S, next: usize| {
                     let state = access(s);
                     state.finder_limit_query = query_for_limit.clone();
                     state.finder_limit = next;
                 });
+                let matches = if let Some(keep) = self.keep_searching.clone() {
+                    matches.on_keep_searching(keep)
+                } else {
+                    matches
+                };
                 out = out.child(matches.build(k));
             }
-            if ctx.data.paths.error.as_ref().is_some_and(|error| !error.is_size_limit()) {
+            let inline_error = self.folders_read > 0 || self.keep_searching.is_some() || !complete;
+            if inline_error && ctx.data.paths.error.as_ref().is_some_and(|error| !error.is_size_limit()) {
+                let retry = self.retry_search.clone().unwrap_or_else(|| ctx.refresh());
                 out = out.child(
                     ArtifactsFileListRetry::new()
-                        .on_retry(ctx.refresh())
-                        .retrying(ctx.data.paths.fetching)
+                        .on_retry(TxHandler::from_erased(move |mut s, tx| retry.call(s.reborrow(), tx)))
+                        .retrying(retrying)
                         .labels(ctx.labels)
                         .build(k),
                 );
@@ -1352,7 +1419,7 @@ fn readme_section<S: 'static>(
         slot.build(k)
     };
     Some(
-        el()
+        col()
             .role("region")
             .label(entry.name.clone())
             .w_full()
@@ -1456,59 +1523,74 @@ fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: 
         );
         has_buttons = true;
     }
-    let mut contents = col().items_center().gap(8.0).child(
-        say(ctx.labels.large_file_hint.clone(), SM, k.text_subtle)
-            .wrap()
-            .align(rune::Align::Center)
-            .max_w(288.0)
-            .mt(-8.0),
-    );
+    let words = col()
+        .items_center()
+        .gap(10.0)
+        .child(
+            say(ctx.labels.open_as_plain_text.clone(), weight(LG, 600.0), k.text_default)
+                .role("heading")
+                .level(2)
+                .align(rune::Align::Center)
+                .wrap()
+                .wrap_anywhere(),
+        )
+        .child(
+            say(format!("{} · {}", format_bytes(size), ctx.labels.lines(count)), BASE, k.text_subtle)
+                .wrap()
+                .align(rune::Align::Center)
+                .max_w(560.0),
+        );
+    let mut outer = col()
+        .w_full()
+        .min_w(0.0)
+        .items_center()
+        .gap(20.0)
+        .px(16.0)
+        .py(if ctx.width >= 640.0 { 80.0 } else { 48.0 })
+        .child(ArtifactsFileIcon::new(&file.path).size(36.0).build(k))
+        .child(words)
+        .child(
+            say(ctx.labels.large_file_hint.clone(), SM, k.text_subtle)
+                .wrap()
+                .align(rune::Align::Center)
+                .max_w(288.0)
+                .mt(-8.0),
+        );
     if has_buttons {
-        contents = contents.child(buttons);
+        outer = outer.child(buttons);
     }
-    ArtifactsEmpty::new(ctx.labels.open_as_plain_text.clone())
-        .icon(ArtifactsFileIcon::new(&file.path).size(36.0).build(k))
-        .description(format!("{} · {}", format_bytes(size), ctx.labels.lines(count)))
-        .contents(contents)
-        .build(k)
+    outer
 }
 
 fn primary_trailing_button(
     label: String,
     icon: &'static Icon,
-    min_h: f32,
+    height: f32,
     press: TxHandler,
     k: &Theme,
 ) -> El {
     let tone = k.brand;
     let (top, start) = (toward(tone, 1.0, 0.3), toward(tone, 1.0, 0.15));
     let lit = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: top, inset: true };
-    let hovered = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners([8.0; 4]);
+    let hovered = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners([6.0; 4]);
     let hovered = oklab_gradient(hovered.fill(tone), top, tone);
     let body = row()
         .items_center()
         .justify_center()
         .gap(6.0)
-        .h(36.0)
-        .min_h(min_h)
-        .px(12.0)
-        .radius(8.0)
+        .h(height)
+        .px(8.0)
+        .radius(6.0)
         .unselectable()
         .cursor(Cursor::Pointer)
-        .child(
-            row()
-                .items_center()
-                .gap(6.0)
-                .child(say(label.clone(), weight(BASE, 500.0).lh(20.0), Color::WHITE))
-                .child(glyph(icon, 14.0, Color::WHITE)),
-        );
+        .child(say(label.clone(), weight(XS, 500.0), Color::WHITE))
+        .child(glyph(icon, 12.0, Color::WHITE));
     let e = oklab_gradient(body.fill(tone), start, tone);
     let e = ringed(e, 1.0, toward(tone, 0.0, 0.1), SHADOW_XS);
     let e = e.box_shadow(lit).hover_group_pointer().child(hovered.group_opacity(0.0, 1.0).inert());
     headless::Button::new(focus_ring(still(e), k)).label(label).on_press(press).build()
 }
 
-#[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
 fn view_tabs<S: 'static>(
     prefix: &str,
@@ -1752,6 +1834,7 @@ fn finder_row<S: 'static>(
     access: &Access<S>,
     prefix: &str,
     reveal: bool,
+    last: bool,
     on_reveal: &Option<RevealFn<S>>,
     k: &Theme,
 ) -> El {
@@ -1765,9 +1848,11 @@ fn finder_row<S: 'static>(
         .gap(10.0)
         .pl(16.0)
         .pr(4.0)
-        .py(10.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
-        .border_layout()
+        .py(10.0);
+    if !last {
+        visual = visual.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
+    }
+    visual = visual
         .cursor(Cursor::Pointer)
         .hover_fill(k.tint)
         .focus_ring(2.0, -2.0, k.brand)

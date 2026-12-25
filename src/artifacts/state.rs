@@ -59,8 +59,10 @@ pub struct ArtifactsState {
     pub finder_open: bool,
     /// What someone typed into the file finder.
     pub finder_query: TextEdit,
-    /// Files opened lately, newest first.
+    /// Files opened lately, newest first, for the current repository and revision.
     pub recent_files: Vec<String>,
+    /// The repository and revision the recent files belong to.
+    pub recent_key: String,
     /// Open folders in the file tree.
     pub expanded: HashSet<String>,
     pub sidebar_open: bool,
@@ -104,6 +106,7 @@ impl Default for ArtifactsState {
             finder_open: false,
             finder_query: TextEdit::default(),
             recent_files: Vec::new(),
+            recent_key: String::new(),
             expanded: HashSet::new(),
             sidebar_open: true,
             toolbar_mode: ToolbarMode::Wide,
@@ -134,7 +137,9 @@ impl ArtifactsState {
 
     /// Starts at `location`, or at the repository list for `None`.
     pub fn at(location: impl Into<Option<Location>>) -> ArtifactsState {
-        ArtifactsState { location: location.into(), ..ArtifactsState::default() }
+        let mut state = ArtifactsState { location: location.into(), ..ArtifactsState::default() };
+        state.sync_recent();
+        state
     }
 
     /// The open repository and where in it, if the block is in one.
@@ -169,6 +174,7 @@ impl ArtifactsState {
         if !same_repo {
             self.expanded_files.clear();
         }
+        self.sync_recent();
     }
 
     /// Opens a repository at its root on the files tab.
@@ -191,7 +197,7 @@ impl ArtifactsState {
         self.file_menu_open = false;
         self.finder_open = false;
         self.finder_query.replace_text("");
-        self.remember_file(path);
+        self.sync_recent();
     }
 
     /// Opens a folder at the current repository and revision.
@@ -206,6 +212,7 @@ impl ArtifactsState {
         self.file_menu_open = false;
         self.finder_open = false;
         self.finder_query.replace_text("");
+        self.sync_recent();
     }
 
     /// Switches the open tab, keeping the repository and revision.
@@ -234,6 +241,7 @@ impl ArtifactsState {
         location.file = None;
         location.commit = None;
         self.expanded.clear();
+        self.sync_recent();
     }
 
     /// Opens one commit on the commits tab.
@@ -306,9 +314,29 @@ impl ArtifactsState {
         self.location.as_ref().and_then(Location::repo).is_some_and(|location| location.tab == Tab::Files)
     }
 
-    fn remember_file(&mut self, path: String) {
-        self.recent_files.retain(|recent| recent != &path);
-        self.recent_files.insert(0, path);
-        self.recent_files.truncate(20);
+    fn sync_recent(&mut self) {
+        let target = match self.location.as_ref().and_then(Location::repo) {
+            Some(location) => Some((
+                format!("{}\n{}\n{}", location.namespace.as_deref().unwrap_or(""), location.repo, location.git_ref),
+                location.file.clone().filter(|file| !file.is_empty()),
+            )),
+            None => None,
+        };
+        let (key, file) = match target {
+            Some((key, file)) => (key, file),
+            None => (String::new(), None),
+        };
+        let same = key == self.recent_key;
+        if !same {
+            self.recent_key = key;
+            self.recent_files.clear();
+        }
+        if let Some(file) = file
+            && (!same || self.recent_files.first() != Some(&file))
+        {
+            self.recent_files.retain(|recent| recent != &file);
+            self.recent_files.insert(0, file);
+            self.recent_files.truncate(5);
+        }
     }
 }
