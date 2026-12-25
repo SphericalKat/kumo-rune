@@ -1801,7 +1801,12 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 st.sheet.open = false;
                 st.sheet.rows_ready = false;
             }
-            moved(s, tx, &pick_access, |state| state.open_file(path));
+            let ring = tx.by_keys();
+            moved(s, tx, &pick_access, |state| {
+                state.open_file(path);
+                state.arrival = true;
+                state.arrival_ring = ring;
+            });
         });
         let go_access = Rc::clone(&self.tree_access);
         let go_block = Rc::clone(&self.access);
