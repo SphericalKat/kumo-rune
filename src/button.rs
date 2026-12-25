@@ -175,7 +175,7 @@ impl Button {
             .with(move |e| e.size(20.0, 20.0).radius(4.0).hover_fill(hovered))
     }
 
-    pub(crate) fn ink(mut self, ink: Color) -> Self {
+    pub fn ink(mut self, ink: Color) -> Self {
         self.ink = Some(ink);
         self
     }

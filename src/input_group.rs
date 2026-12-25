@@ -1,0 +1,454 @@
+use std::rc::Rc;
+
+use rune::{BoolHandler, Color, Cursor, El, IconSource, TextEdit, TextStyle, Tx, col, el, row, text};
+
+use crate::base::{Size, Wire, browser_shift, glyph, ringed, say, selection_color, still, wired};
+use crate::input::{bare, field_setters};
+use crate::type_::{BASE, XS};
+use crate::{Button, Theme, Ui, icons};
+
+/// One size of an input group.
+struct Tokens {
+    h: f32,
+    outer: f32,
+    seam: f32,
+    radius: f32,
+    font: TextStyle,
+    icon: f32,
+    addon_start: f32,
+    addon_end: f32,
+    button_start: f32,
+    button_end: f32,
+    suffix_pad: f32,
+}
+
+fn tokens(size: Size) -> Tokens {
+    match size {
+        Size::Xs => Tokens {
+            h: 20.0,
+            outer: 6.0,
+            seam: 4.0,
+            radius: 4.0,
+            font: XS,
+            icon: 10.0,
+            addon_start: 6.0,
+            addon_end: 6.0,
+            button_start: 4.0,
+            button_end: 4.0,
+            suffix_pad: 6.0,
+        },
+        Size::Sm => Tokens {
+            h: 26.0,
+            outer: 8.0,
+            seam: 6.0,
+            radius: 6.0,
+            font: XS,
+            icon: 13.0,
+            addon_start: 6.0,
+            addon_end: 6.0,
+            button_start: 4.0,
+            button_end: 4.0,
+            suffix_pad: 8.0,
+        },
+        Size::Base => Tokens {
+            h: 36.0,
+            outer: 12.0,
+            seam: 8.0,
+            radius: 8.0,
+            font: BASE,
+            icon: 18.0,
+            addon_start: 8.0,
+            addon_end: 8.0,
+            button_start: 4.0,
+            button_end: 4.0,
+            suffix_pad: 12.0,
+        },
+        Size::Lg => Tokens {
+            h: 40.0,
+            outer: 16.0,
+            seam: 10.0,
+            radius: 8.0,
+            font: BASE,
+            icon: 20.0,
+            addon_start: 10.0,
+            addon_end: 10.0,
+            button_start: 6.0,
+            button_end: 2.0,
+            suffix_pad: 16.0,
+        },
+    }
+}
+
+fn compact(size: Size) -> Size {
+    match size {
+        Size::Xs | Size::Sm => Size::Xs,
+        Size::Base => Size::Sm,
+        Size::Lg => Size::Base,
+    }
+}
+
+/// A text field with parts inside its surface: an icon, a suffix, a button.
+///
+/// ```
+/// # use kumo_rune::{InputGroup, Theme};
+/// # use rune::TextEdit;
+/// struct App { domain: TextEdit }
+/// # let s = App { domain: TextEdit::default() };
+/// InputGroup::new(&s.domain).suffix(".workers.dev").on_edit(|s: &mut App| &mut s.domain).build(Theme::light());
+/// ```
+pub struct InputGroup<'a> {
+    edit: &'a TextEdit,
+    placeholder: String,
+    label: Option<String>,
+    size: Size,
+    invalid: bool,
+    disabled: bool,
+    start: Vec<El>,
+    start_button: Option<Button>,
+    end: Vec<El>,
+    end_button: Option<Button>,
+    end_action: Option<El>,
+    buttons: Vec<Button>,
+    suffix: Option<String>,
+    ui: Option<&'a Ui>,
+    wire: Vec<Wire>,
+}
+
+impl<'a> InputGroup<'a> {
+    pub fn new(edit: &'a TextEdit) -> InputGroup<'a> {
+        InputGroup {
+            edit,
+            placeholder: String::new(),
+            label: None,
+            size: Size::Base,
+            invalid: false,
+            disabled: false,
+            start: Vec::new(),
+            start_button: None,
+            end: Vec::new(),
+            end_button: None,
+            end_action: None,
+            buttons: Vec::new(),
+            suffix: None,
+            ui: None,
+            wire: Vec::new(),
+        }
+    }
+
+    field_setters!();
+
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// An element before the text.
+    pub fn start(mut self, e: El) -> Self {
+        self.start.push(e);
+        self
+    }
+
+    /// An icon before the text, such as a magnifying glass.
+    pub fn start_icon(self, icon: impl Into<IconSource>, k: &Theme) -> Self {
+        let size = tokens(self.size).icon;
+        self.start(glyph(icon, size, k.text_subtle))
+    }
+
+    /// Quiet text before the text, such as `@`.
+    pub fn start_text(self, text: impl Into<String>, k: &Theme) -> Self {
+        let font = tokens(self.size).font;
+        self.start(say(text, font, k.text_subtle).unselectable())
+    }
+
+    /// A small button in the addon before the text.
+    pub fn start_button(mut self, button: Button) -> Self {
+        self.start_button = Some(button);
+        self
+    }
+
+    /// An element after the text.
+    pub fn end(mut self, e: El) -> Self {
+        self.end.push(e);
+        self
+    }
+
+    /// An icon after the text.
+    pub fn end_icon(self, icon: impl Into<IconSource>, color: Color) -> Self {
+        let size = tokens(self.size).icon;
+        self.end(glyph(icon, size, color))
+    }
+
+    /// Quiet text after the text, such as a domain.
+    pub fn end_text(self, text: impl Into<String>, k: &Theme) -> Self {
+        let font = tokens(self.size).font;
+        self.end(say(text, font, k.text_subtle).unselectable())
+    }
+
+    /// A small button in the addon after the text.
+    pub fn end_button(mut self, button: Button) -> Self {
+        self.end_button = Some(button);
+        self
+    }
+
+    /// A finished button in the addon after the text, such as one wrapped in a tooltip.
+    pub fn end_action(mut self, e: El) -> Self {
+        self.end_action = Some(e);
+        self
+    }
+
+    /// A button beside the input that keeps its own border and size.
+    pub fn button(mut self, button: Button) -> Self {
+        self.buttons.push(button);
+        self
+    }
+
+    /// Quiet text that follows what you type, such as a domain.
+    pub fn suffix(mut self, text: impl Into<String>) -> Self {
+        self.suffix = Some(text.into());
+        self
+    }
+
+    /// Tracks focus so a hybrid group can swap its border colour.
+    pub fn ui(mut self, ui: &'a Ui) -> Self {
+        self.ui = Some(ui);
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let t = tokens(self.size);
+        let name = self.label.unwrap_or_else(|| self.placeholder.clone());
+        let has_start = !self.start.is_empty() || self.start_button.is_some();
+        let has_end = !self.end.is_empty() || self.end_button.is_some() || self.end_action.is_some();
+        let has_addon = has_start || has_end;
+        let hybrid = !self.buttons.is_empty() && has_addon;
+        let individual = !self.buttons.is_empty() && !has_addon;
+        let group_key = format!("group-{:x}", self.edit as *const TextEdit as usize);
+        let focused = self.ui.is_some_and(|ui| ui.focus_within(&group_key));
+
+        let line = if t.font.size > 12.0 {
+            (0.96875 * t.font.size).round() + (0.2412 * t.font.size).round()
+        } else {
+            t.font.line_px()
+        };
+        let fitted = t.font.lh(line);
+        let mut field = bare(self.edit, fitted, k, &self.placeholder)
+            .label(name)
+            .invalid(self.invalid)
+            .disabled(self.disabled)
+            .color(if self.disabled { k.text_inactive } else { k.text_default })
+            .caret_color(if self.disabled { k.text_inactive } else { k.text_default })
+            .offset(0.0, browser_shift(t.font))
+            .selection_color(selection_color(k))
+            .select_all_on_focus(true);
+        field = wired(field, self.wire);
+        let pl = if has_start { t.seam } else { t.outer };
+        let pr = if self.suffix.is_some() {
+            0.0
+        } else if has_end {
+            t.seam
+        } else {
+            t.outer
+        };
+        let field = if self.suffix.is_some() { field.pl(pl).pr(pr) } else { field.pl(pl).pr(pr).grow(1.0).shrink() };
+        let has_suffix = self.suffix.is_some();
+        let value = self.edit.text.clone();
+        let placeholder = self.placeholder.clone();
+        let sized = |field: El, height: f32| -> El {
+            let field = field.h(height).pt(((height - line) / 2.0).ceil());
+            if !has_suffix {
+                return field;
+            }
+            let hidden = |s: String| text(s).font(t.font).color(Color::TRANSPARENT).h(0.0).a11y_hidden();
+            let sizer = col().h(0.0).pl(pl).child(hidden(value.clone())).child(hidden(placeholder.clone()));
+            el().h(height).shrink().child(sizer).child(field.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+        };
+
+        let addon = |els: Vec<El>, pad: (f32, f32)| row().items_center().gap(6.0).pl(pad.0).pr(pad.1).children(els);
+
+        let start_button_el = self.start_button.map(|b| {
+            let mut b = b.ghost().size(compact(self.size)).icon_size(t.icon);
+            if self.disabled {
+                b = b.disabled(true);
+            }
+            let focus = k.focus_soft();
+            b.with(move |e| e.focus_ring(1.5, 0.0, focus).layer_opacity(1.0)).build(k)
+        });
+        let start_contains_button = start_button_el.is_some();
+        let start_pad = if start_contains_button { t.button_start } else { t.addon_start };
+        let mut start_els = self.start;
+        if let Some(button) = start_button_el {
+            start_els.push(button);
+        }
+        let start_addon = has_start.then(|| addon(start_els, (start_pad, 0.0)));
+        let end_button_el = self.end_button.map(|b| {
+            let mut b = b.ghost().size(compact(self.size)).icon_size(t.icon);
+            if self.disabled {
+                b = b.disabled(true);
+            }
+            let focus = k.focus_soft();
+            b.with(move |e| e.focus_ring(1.5, 0.0, focus).layer_opacity(1.0)).build(k)
+        });
+        let contains_button = end_button_el.is_some() || self.end_action.is_some();
+        let end_pad = if contains_button { t.button_end } else { t.addon_end };
+        let mut end_els = self.end;
+        if let Some(button) = end_button_el {
+            end_els.push(button);
+        }
+        if let Some(action) = self.end_action {
+            end_els.push(action);
+        }
+        let end_addon = has_end.then(|| addon(end_els, (0.0, end_pad)));
+
+        let suffix = self.suffix.map(|text| {
+            row()
+                .items_center()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .pr(t.suffix_pad)
+                .child(say(text, t.font, k.text_subtle).truncate().shrink().unselectable())
+        });
+
+        let root = if hybrid {
+            let mut zone = row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .h(t.h)
+                .corners([t.radius, 0.0, 0.0, t.radius])
+                .fill(k.control)
+                .border(
+                    1.0,
+                    if self.invalid {
+                        k.danger
+                    } else if focused {
+                        k.focus_soft()
+                    } else {
+                        k.line
+                    },
+                )
+                .border_layout()
+                .items_center()
+                .gap(0.0)
+                .cursor(Cursor::Text);
+            let inner_h = t.h - 2.0;
+            let field = sized(field, inner_h);
+            if let Some(s) = start_addon {
+                zone = zone.child(s);
+            }
+            zone = zone.child(field);
+            if let Some(s) = suffix {
+                zone = zone.child(s);
+            }
+            if let Some(e) = end_addon {
+                zone = zone.child(e);
+            }
+            let zone = match self.ui {
+                Some(ui) => {
+                    let lens = Rc::clone(&ui.lens);
+                    let key = group_key.clone();
+                    zone.on_focus_within_change_handler(BoolHandler::from_erased(move |s, inside, _| {
+                        lens(s).set_focus_within(&key, inside);
+                    }))
+                }
+                None => zone,
+            };
+            let mut root = row()
+                .w_full()
+                .h(t.h)
+                .radius(t.radius)
+                .fill(k.control)
+                .items_center()
+                .gap(0.0)
+                .cursor(Cursor::Text)
+                .child(zone);
+            let last = self.buttons.len() - 1;
+            for (i, b) in self.buttons.into_iter().enumerate() {
+                root = root.child(direct_button(b, self.size, self.disabled, self.invalid, i == last, k));
+            }
+            root
+        } else if individual {
+            let mut root =
+                row().w_full().h(t.h).radius(t.radius).fill(k.control).items_center().gap(0.0).cursor(Cursor::Text);
+            let field_box = row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .h(t.h)
+                .corners([t.radius, 0.0, 0.0, 0.0])
+                .border(
+                    1.0,
+                    if self.invalid {
+                        k.danger
+                    } else if focused {
+                        k.focus_soft()
+                    } else {
+                        k.line
+                    },
+                )
+                .border_layout()
+                .items_center()
+                .cursor(Cursor::Text);
+            let inner_h = t.h - 2.0;
+            let mut input = sized(field, inner_h);
+            if let Some(s) = suffix {
+                input = input.grow(1.0);
+                root = root
+                    .child(field_box.child(row().grow(1.0).shrink().min_w(0.0).items_center().child(input).child(s)));
+            } else {
+                root = root.child(field_box.child(input));
+            }
+            let last = self.buttons.len() - 1;
+            for (i, b) in self.buttons.into_iter().enumerate() {
+                root = root.child(direct_button(b, self.size, self.disabled, self.invalid, i == last, k));
+            }
+            root
+        } else {
+            let mut e =
+                row().w_full().h(t.h).radius(t.radius).fill(k.control).items_center().gap(0.0).cursor(Cursor::Text);
+            let rest = if self.invalid { k.danger } else { k.line };
+            e = still(ringed(e, 1.0, rest, &[]));
+            if !self.invalid {
+                e = e.focus_within_flat().focus_within_ring(1.5, 0.0, k.focus_soft());
+            }
+            let field = sized(field, t.h);
+            if let Some(s) = start_addon {
+                e = e.child(s);
+            }
+            e = e.child(field);
+            if let Some(s) = suffix {
+                e = e.child(s);
+            }
+            if let Some(a) = end_addon {
+                e = e.child(a);
+            }
+            e
+        };
+        if self.disabled { root.layer_opacity(0.5) } else { root }
+    }
+}
+
+fn direct_button(mut b: Button, size: Size, disabled: bool, invalid: bool, last: bool, k: &Theme) -> El {
+    b = b.size(size).icon_size(tokens(size).icon);
+    if disabled {
+        b = b.disabled(true);
+    }
+    let line = if invalid { k.danger } else { k.line };
+    let focus = k.focus_soft();
+    b.joined(true, !last)
+        .ringless()
+        .with(move |e| {
+            e.ml(-1.0)
+                .border(1.0, line)
+                .border_layout()
+                .focus_ring(0.0, 0.0, Color::TRANSPARENT)
+                .focus_border(focus)
+                .layer_opacity(1.0)
+        })
+        .build(k)
+}
+
+/// A one-line field that shows a magnifying glass.
+pub fn search_input<'a>(edit: &'a TextEdit, k: &Theme) -> InputGroup<'a> {
+    InputGroup::new(edit).start_icon(&icons::MAGNIFYING_GLASS, k)
+}

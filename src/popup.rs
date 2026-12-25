@@ -148,7 +148,11 @@ impl<'a> Tooltip<'a> {
             trigger = trigger.chain_on_escape_handler(TxHandler::from_erased(move |s, tx| escape.call(s, false, tx)));
         }
         let content = open.then(|| {
-            let panel = col().px(10.0).py(6.0).child(say(self.text.clone(), SM, k.text_default)).inert();
+            let panel = col()
+                .px(10.0)
+                .py(6.0)
+                .child(say(self.text.clone(), rune::TextStyle { tracking: -0.16, ..SM }, k.text_default))
+                .inert();
             let panel = arrowed(panel, self.ui, &self.key, headless::tooltip_key(&self.key), self.side, 6.0, k);
             let curve = Curve::tween(POPUP, EASE);
             let delay = if from_keys { 0.0 } else { 0.6 };

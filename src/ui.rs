@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rune::{StateAccess, Tx};
 use rune_headless::Lens;
@@ -28,6 +28,13 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// Fields the person resized, by key.
+    resized: HashMap<String, (f32, f32)>,
+    /// Groups that contain focus, by key.
+    focused: HashSet<String>,
+    /// Small named booleans the library or a page remembers, and when each changes.
+    flags: HashMap<String, bool>,
+    timers: Vec<(String, bool, f64)>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -52,6 +59,10 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            resized: HashMap::new(),
+            focused: HashSet::new(),
+            flags: HashMap::new(),
+            timers: Vec::new(),
         }
     }
 
@@ -69,6 +80,20 @@ impl Ui {
         let folds = self.folding.len();
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
+        let before_timers = self.timers.len();
+        let mut due = Vec::new();
+        self.timers.retain(|timer| {
+            if timer.2 <= clock {
+                due.push((timer.0.clone(), timer.1));
+                false
+            } else {
+                true
+            }
+        });
+        for (key, on) in due {
+            self.flags.insert(key, on);
+        }
+        changed |= self.timers.len() != before_timers;
         self.wake(tx);
         changed
     }
@@ -126,9 +151,51 @@ impl Ui {
         self.folding.contains_key(key)
     }
 
+    /// The size a resizable field was dragged to, if it has been.
+    pub(crate) fn resized(&self, key: &str) -> Option<(f32, f32)> {
+        self.resized.get(key).copied()
+    }
+
+    pub(crate) fn set_resized(&mut self, key: &str, size: (f32, f32)) {
+        self.resized.insert(key.to_owned(), size);
+    }
+
+    pub(crate) fn focus_within(&self, key: &str) -> bool {
+        self.focused.contains(key)
+    }
+
+    /// A named boolean, such as whether a group is loading.
+    pub fn flag(&self, key: &str) -> bool {
+        self.flags.get(key).copied().unwrap_or(false)
+    }
+
+    /// Sets a named boolean.
+    pub fn set_flag(&mut self, key: &str, on: bool) {
+        self.flags.insert(key.to_owned(), on);
+    }
+
+    /// Sets a named boolean after `seconds`.
+    pub fn after_flag(&mut self, key: &str, on: bool, seconds: f64, tx: &mut Tx) {
+        self.timers.push((key.to_owned(), on, tx.clock() + seconds));
+        self.wake(tx);
+    }
+
+    pub(crate) fn set_focus_within(&mut self, key: &str, inside: bool) {
+        if inside {
+            self.focused.insert(key.to_owned());
+        } else {
+            self.focused.remove(key);
+        }
+    }
+
     fn wake(&self, tx: &mut Tx) {
         let toasts = self.toasts.iter().filter(|_| !self.toasts_open).filter_map(|t| t.due);
-        let rest = self.copied.iter().map(|c| c.1).chain(self.folding.values().copied());
+        let rest = self
+            .copied
+            .iter()
+            .map(|c| c.1)
+            .chain(self.folding.values().copied())
+            .chain(self.timers.iter().map(|t| t.2));
         if let Some(due) = toasts.chain(rest).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }

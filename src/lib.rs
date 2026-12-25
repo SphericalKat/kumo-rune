@@ -13,6 +13,8 @@ mod display;
 mod field;
 pub mod icons;
 mod input;
+mod input_area;
+mod input_group;
 mod loader;
 mod nav;
 mod palette;
@@ -38,9 +40,9 @@ pub use display::{
     GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text, Token, kbd, surface,
 };
 pub use field::{Field, Label};
-pub use input::{
-    Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, Toolbar, pressable, search_input,
-};
+pub use input::{Input, SensitiveInput, TagInput, TagInputState, Toolbar, pressable};
+pub use input_area::InputArea;
+pub use input_group::{InputGroup, search_input};
 pub use loader::{Loader, SkeletonLine};
 pub use nav::{Collapsible, PageState, Pagination, Tabs};
 pub use popup::{Dropdown, DropdownItem, Popover, Select, Tooltip};
