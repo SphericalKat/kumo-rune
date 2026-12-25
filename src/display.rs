@@ -766,23 +766,32 @@ pub enum GridVariant {
     ThreeUp,
     FourUp,
     SixUp,
+    /// One column on mobile, two on medium, four on large.
+    OneTwoFourUp,
 }
 
 /// Children in equal columns.
 pub struct Grid {
     variant: GridVariant,
     gap: Option<f32>,
+    mobile_divider: bool,
     items: Vec<El>,
 }
 
 impl Grid {
     pub fn new(variant: GridVariant) -> Grid {
-        Grid { variant, gap: None, items: Vec::new() }
+        Grid { variant, gap: None, mobile_divider: false, items: Vec::new() }
     }
 
     /// Kumo's gaps are 0, 12 and 32. The default is 8, 24 or 32, by width.
     pub fn gap(mut self, points: f32) -> Self {
         self.gap = Some(points);
+        self
+    }
+
+    /// Adds a hairline and bottom padding under each item on narrow windows. Only [`GridVariant::FourUp`] shows it.
+    pub fn mobile_divider(mut self, on: bool) -> Self {
+        self.mobile_divider = on;
         self
     }
 
@@ -797,7 +806,7 @@ impl Grid {
     }
 
     /// `width` is the width to choose the columns by, usually `cx.window_width()`.
-    pub fn build(self, width: f32) -> El {
+    pub fn build(self, width: f32, k: &Theme) -> El {
         let (md, lg, xl) = (width >= 768.0, width >= 1024.0, width >= 1280.0);
         let equal = |n: usize| vec![GridTrack::fr(1.0); n];
         let pick = |base: usize, m: usize, l: usize, x: usize| {
@@ -821,6 +830,7 @@ impl Grid {
             GridVariant::ThreeUp => pick(1, 2, 3, 3),
             GridVariant::FourUp => pick(1, 2, 3, 4),
             GridVariant::SixUp => pick(2, 3, 4, 6),
+            GridVariant::OneTwoFourUp => pick(1, 2, 4, 4),
         };
         let gap = self.gap.unwrap_or(if lg {
             32.0
@@ -829,141 +839,15 @@ impl Grid {
         } else {
             8.0
         });
-        el().w_full().grid_columns(&tracks).gap(gap).children(self.items)
-    }
-}
-
-/// One column of a [`Table`].
-pub struct Column {
-    title: String,
-    track: GridTrack,
-    align: Edge,
-}
-
-#[derive(Clone, Copy)]
-enum Edge {
-    Start,
-    Center,
-    End,
-}
-
-impl Column {
-    /// A column that shares the free width.
-    pub fn new(title: impl Into<String>) -> Column {
-        Column { title: title.into(), track: GridTrack::fr(1.0), align: Edge::Start }
-    }
-
-    /// A fixed width in points.
-    pub fn width(mut self, points: f32) -> Self {
-        self.track = GridTrack::fixed(points);
-        self
-    }
-
-    /// How much of the free width it takes beside the other columns.
-    pub fn share(mut self, share: f32) -> Self {
-        self.track = GridTrack::fr(share);
-        self
-    }
-
-    pub fn center(mut self) -> Self {
-        self.align = Edge::Center;
-        self
-    }
-
-    /// Aligns to the right edge, for numbers.
-    pub fn end(mut self) -> Self {
-        self.align = Edge::End;
-        self
-    }
-
-    fn place(&self, e: El) -> El {
-        match self.align {
-            Edge::Start => e,
-            Edge::Center => e.justify_center(),
-            Edge::End => e.justify_end(),
-        }
-    }
-}
-
-/// The least height of a table row: a browser keeps room for one line of text.
-const ROW: f32 = 44.5;
-
-/// Rows and columns of data.
-pub struct Table {
-    label: String,
-    columns: Vec<Column>,
-    rows: Vec<(Vec<El>, bool, Option<TxHandler>)>,
-    compact: bool,
-}
-
-impl Table {
-    /// Screen readers read `label` as the table's name.
-    pub fn new(label: impl Into<String>, columns: impl IntoIterator<Item = Column>) -> Table {
-        Table { label: label.into(), columns: columns.into_iter().collect(), rows: Vec::new(), compact: false }
-    }
-
-    /// A shorter, tinted header.
-    pub fn compact(mut self) -> Self {
-        self.compact = true;
-        self
-    }
-
-    /// One row, with a cell for each column.
-    pub fn row(mut self, cells: impl IntoIterator<Item = El>) -> Self {
-        self.rows.push((cells.into_iter().collect(), false, None));
-        self
-    }
-
-    /// Tints the row added last.
-    pub fn selected(mut self, selected: bool) -> Self {
-        if let Some(row) = self.rows.last_mut() {
-            row.1 = selected;
-        }
-        self
-    }
-
-    /// Runs when someone presses the row added last.
-    pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
-        if let Some(row) = self.rows.last_mut() {
-            row.2 = Some(press.into_tx_handler());
-        }
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let tracks: Vec<GridTrack> = self.columns.iter().map(|c| c.track).collect();
-        let font = weight(BASE, 600.0);
-        let (ink, fill, py) =
-            if self.compact { (k.text_strong, k.elevated, 8.0) } else { (k.text_default, k.base, 12.0) };
-        let head = self.columns.iter().map(|c| {
-            c.place(row()).items_center().px(12.0).py(py).role("columnheader").child(say(c.title.clone(), font, ink))
+        let divider = self.mobile_divider && self.variant == GridVariant::FourUp && !md;
+        let items = self.items.into_iter().map(|item| {
+            if divider {
+                el().w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout().pb(32.0).child(item)
+            } else {
+                item
+            }
         });
-        let head = el()
-            .role("row")
-            .w_full()
-            .grid_columns(&tracks)
-            .fill(fill)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
-            .border_layout()
-            .children(head);
-        let mut table = col().role("table").label(self.label).w_full().child(head);
-        for (i, (cells, selected, press)) in self.rows.into_iter().enumerate() {
-            let cells = cells
-                .into_iter()
-                .zip(&self.columns)
-                .map(|(e, c)| c.place(row()).items_center().padding(12.0).min_h(ROW).role("cell").child(e));
-            let mut line = still(el()).role("row").w_full().grid_columns(&tracks).children(cells);
-            if selected {
-                line = line.fill(k.tint);
-            } else if i % 2 == 1 {
-                line = line.fill(k.elevated);
-            }
-            if let Some(press) = press {
-                line = focus_ring(line, k).focusable(true).press_on_return().cursor(Cursor::Pointer).on_press(press);
-            }
-            table = table.child(line);
-        }
-        table
+        el().w_full().grid_columns(&tracks).gap(gap).children(items)
     }
 }
 
