@@ -1188,6 +1188,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                         )
                     })
                     .key(self.controls_key.clone())
+                    .row_keys(false)
                     .limit(limit)
                     .complete(complete)
                     .folders_read(search.folders_read)
