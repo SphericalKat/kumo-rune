@@ -1459,6 +1459,7 @@ pub struct ArtifactsDiffToolbar<'a> {
     on_collapse_all: Option<On<()>>,
     leading: Option<El>,
     hide_controls: bool,
+    width: f32,
     labels: &'a Labels,
     menu_key: String,
     state: &'a DiffViewState,
@@ -1497,6 +1498,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             on_collapse_all: None,
             leading: None,
             hide_controls: false,
+            width: 1024.0,
             labels,
             menu_key: "artifacts-diff-list-options".into(),
             state,
@@ -1550,6 +1552,12 @@ impl<'a> ArtifactsDiffToolbar<'a> {
         self
     }
 
+    /// The width the block lays itself out in, for its narrow layout. Default 1024.
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
+    }
+
     pub fn menu_key(mut self, menu_key: impl Into<String>) -> Self {
         self.menu_key = menu_key.into();
         self
@@ -1576,12 +1584,14 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             labels.files_changed_at_least(self.files.len())
         };
         let has_leading = self.leading.is_some();
+        let narrow = self.width < 640.0;
         let mut bar = row()
             .w_full()
             .min_h(40.0)
             .shrink()
+            .flex_wrap()
             .items_center()
-            .gap(12.0)
+            .gaps(6.0, 12.0)
             .px(16.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
             .border_layout();
@@ -1620,6 +1630,10 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             });
             match (menu, has_leading) {
                 (Some(menu), false) => {
+                    controls = controls.w_full().min_w(0.0).justify_between().child(left).child(menu);
+                    bar = bar.child(controls);
+                }
+                (Some(menu), true) if narrow => {
                     controls = controls.w_full().min_w(0.0).justify_between().child(left).child(menu);
                     bar = bar.child(controls);
                 }
@@ -2002,6 +2016,7 @@ impl<'a> ArtifactsDiffList<'a> {
                     .on_expand_all(self.on_expand_all.clone())
                     .on_collapse_all(on_collapse_all.clone())
                     .ui(self.ui)
+                    .width(self.width)
                     .build(k, layer),
             );
         }
