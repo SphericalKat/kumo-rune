@@ -47,6 +47,8 @@ pub struct Button {
     shape: Shape,
     loading: bool,
     disabled: bool,
+    focusable_when_disabled: bool,
+    keep_enabled_while_loading: bool,
     press: Option<TxHandler>,
     wire: Vec<Wire>,
     joined: Option<(bool, bool)>,
@@ -77,6 +79,8 @@ impl Button {
             shape: Shape::Base,
             loading: false,
             disabled: false,
+            focusable_when_disabled: true,
+            keep_enabled_while_loading: false,
             press: None,
             wire: Vec::new(),
             joined: None,
@@ -166,6 +170,12 @@ impl Button {
     /// Stops presses and shows the disabled style.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Whether a disabled or loading button stays in the focus order. On by default. Only a `Toolbar` uses it.
+    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
+        self.focusable_when_disabled = focusable;
         self
     }
 
@@ -277,6 +287,28 @@ impl Button {
         (self.disabled || self.loading) && self.title.as_deref().is_none_or(str::is_empty)
     }
 
+    /// Whether a `Toolbar` treats this button as disabled: when `disabled` is set, or while it is loading.
+    pub(crate) fn is_off(&self) -> bool {
+        self.disabled || self.loading && !self.refresh
+    }
+
+    /// Whether `disabled` is set.
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// Whether a `Toolbar` keeps this button in the focus order while it is disabled. Only a `Toolbar` reads it.
+    pub(crate) fn keeps_focus_when_disabled(&self) -> bool {
+        self.focusable_when_disabled
+    }
+
+    /// Lets a loading button keep the look and pointer of an enabled button while it spins, for a `Toolbar`, which
+    /// adds `aria-disabled`, the cursor and the tint itself. It lives here because the ink colour is chosen at build.
+    pub(crate) fn loading_look_enabled(mut self) -> Self {
+        self.keep_enabled_while_loading = true;
+        self
+    }
+
     /// The button as a quiet toolbar control: ghost, the toolbar's size, square when icon-only.
     /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus ring outside it.
     pub(crate) fn in_toolbar(mut self, size: Size, border: f32) -> Self {
@@ -311,7 +343,7 @@ impl Button {
         let has_title = self.title.as_deref().is_some_and(|t| !t.is_empty());
         // A refresh button keeps taking presses while its icon turns.
         let loading = self.loading && !self.refresh;
-        let off = self.disabled || loading;
+        let off = self.disabled || loading && !self.keep_enabled_while_loading;
         let unavailable = has_title && off;
         let is_link = self.href.is_some();
         let link_like = is_link && !off;

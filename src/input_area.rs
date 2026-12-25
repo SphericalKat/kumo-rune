@@ -5,6 +5,7 @@ use rune::{
 };
 
 use crate::base::{Size, Wire, field_width, selection_color, wired};
+use crate::field::{FieldError, under_error};
 use crate::input::{field_box, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Theme, Ui};
@@ -58,6 +59,7 @@ pub struct InputArea<'a> {
     max_rows: Option<usize>,
     invalid: bool,
     disabled: bool,
+    error: Option<FieldError>,
     ui: Option<&'a Ui>,
     wire: Vec<Wire>,
 }
@@ -77,12 +79,20 @@ impl<'a> InputArea<'a> {
             max_rows: None,
             invalid: false,
             disabled: false,
+            error: None,
             ui: None,
             wire: Vec::new(),
         }
     }
 
     field_setters!();
+    /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
+    /// `Option` of either. An empty message shows nothing.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
+        self.invalid |= self.error.is_some();
+        self
+    }
 
     /// The text and padding size.
     pub fn size(mut self, size: Size) -> Self {
@@ -128,7 +138,8 @@ impl<'a> InputArea<'a> {
     }
 
     /// Draws the textarea.
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(mut self, k: &Theme) -> El {
+        let error = self.error.take();
         let (line, px, radius, font) = metrics(self.size);
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
         let ink = if self.disabled { k.text_inactive } else { k.text_default };
@@ -202,6 +213,10 @@ impl<'a> InputArea<'a> {
         } else if self.auto_resize {
             e = e.w_full();
         }
-        e.children(handle)
+        let e = e.children(handle);
+        match error {
+            Some(error) => under_error(e, error, k),
+            None => e,
+        }
     }
 }

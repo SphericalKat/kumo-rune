@@ -94,6 +94,53 @@ impl<'a> Label<'a> {
     }
 }
 
+/// The message under a field: text of your own, or an element for rich content.
+pub enum FieldError {
+    Empty,
+    Text(String),
+    Content(El),
+}
+
+impl From<String> for FieldError {
+    fn from(text: String) -> Self {
+        FieldError::Text(text)
+    }
+}
+
+impl From<&str> for FieldError {
+    fn from(text: &str) -> Self {
+        FieldError::Text(text.to_owned())
+    }
+}
+
+impl From<El> for FieldError {
+    fn from(content: El) -> Self {
+        FieldError::Content(content)
+    }
+}
+
+impl<T: Into<FieldError>> From<Option<T>> for FieldError {
+    fn from(error: Option<T>) -> Self {
+        error.map_or(FieldError::Empty, Into::into)
+    }
+}
+
+impl FieldError {
+    /// `None` for an empty message, so that no error is drawn.
+    pub(crate) fn present(self) -> Option<FieldError> {
+        match self {
+            FieldError::Empty => None,
+            FieldError::Text(text) if text.is_empty() => None,
+            error => Some(error),
+        }
+    }
+}
+
+/// Draws `error` under a bare control, as a field without a label does.
+pub(crate) fn under_error(control: El, error: FieldError, k: &Theme) -> El {
+    Field::with_label(Label::new(""), control).error(error).build(k)
+}
+
 /// A label, a control, and a description or an error under it.
 ///
 /// ```
@@ -105,7 +152,7 @@ pub struct Field<'a> {
     label: Label<'a>,
     control: El,
     description: Option<String>,
-    error: Option<String>,
+    error: Option<FieldError>,
     control_first: bool,
     horizontal: bool,
     hide_label: bool,
@@ -139,9 +186,10 @@ impl<'a> Field<'a> {
         self
     }
 
-    /// Replaces the description. Also call `invalid(true)` on the control to colour its ring.
-    pub fn error(mut self, text: Option<impl Into<String>>) -> Self {
-        self.error = text.map(Into::into).filter(|text| !text.is_empty());
+    /// Replaces the description with an error message. Pass text, an `El` for rich content, or an
+    /// `Option` of either. Also call `invalid(true)` on the control to colour its ring.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
         self
     }
 
@@ -195,9 +243,10 @@ impl<'a> Field<'a> {
     pub fn build(self, k: &Theme) -> El {
         let small = SM.lh(13.0 * 1.375);
         let under = match (self.error, self.description) {
-            (Some(error), _) => Some(say(error, small, k.text_danger).role("alert").wrap()),
-            (None, Some(text)) => Some(say(text, small, k.text_subtle).wrap()),
-            (None, None) => None,
+            (Some(FieldError::Text(text)), _) => Some(say(text, small, k.text_danger).role("alert").wrap()),
+            (Some(FieldError::Content(content)), _) => Some(content.role("alert")),
+            (Some(FieldError::Empty) | None, Some(text)) => Some(say(text, small, k.text_subtle).wrap()),
+            (Some(FieldError::Empty) | None, None) => None,
         };
         let label = (!self.hide_label && !self.label.is_blank()).then(|| self.label.build(k).unselectable());
         if !self.horizontal {
