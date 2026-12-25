@@ -296,6 +296,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
 
     /// Builds the block; dialogs go into `layer`.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let first_layer = layer.len();
         self.state.set_location_hook(self.on_location_change.clone().unwrap_or_default());
         let labels = self.labels.unwrap_or(&DEFAULT_LABELS);
         let arrived = self.state.arrival;
@@ -353,6 +354,10 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     }),
                 ),
             );
+        }
+        for item in &mut layer[first_layer..] {
+            let e = std::mem::replace(item, el());
+            *item = crate::base::watch_presses(e);
         }
         root
     }

@@ -172,11 +172,9 @@ impl FocusStop {
         self.build(place, control, true)
     }
 
-    fn build(&self, place: El, control: Option<El>, before: bool) -> Option<El> {
-        if control.is_none() && !self.held {
-            return None;
-        }
-        let stop = self.held.then(|| {
+    /// The invisible stop itself while held, or `None` when the control still stands.
+    pub fn marker(&self) -> Option<El> {
+        self.held.then(|| {
             let (state, own) = (self.state.clone(), self.key.clone());
             el().key(self.key.clone())
                 .pin(Some(0.0), Some(0.0), None, None)
@@ -194,7 +192,14 @@ impl FocusStop {
                         state.take(s.reborrow(), &own);
                     }
                 }))
-        });
+        })
+    }
+
+    fn build(&self, place: El, control: Option<El>, before: bool) -> Option<El> {
+        if control.is_none() && !self.held {
+            return None;
+        }
+        let stop = self.marker();
         let control = control.map(|control| control.key(self.control_key()));
         let place = place.key(format!("{}-place", self.key));
         Some(if before {

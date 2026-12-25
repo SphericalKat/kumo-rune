@@ -227,7 +227,9 @@ pub fn finder_input_key_handler<S: 'static>(
                 state.arrival_ring = ring;
             });
             if refused {
-                tx.blur();
+                let stop = finder_stop_key(&controls_key);
+                access(s).focus_stop = Some(stop.clone());
+                tx.focus(stop, false);
             }
             true
         }
@@ -701,7 +703,6 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .labels(ctx.labels)
                             .ui(ctx.ui)
                             .on_link_handler(link)
-                            .highlighter(ctx.options.highlighter.clone())
                             .render_file_icon(ctx.options.render_file_icon.clone())
                             .render_diff(ctx.options.render_diff.clone())
                             .previews(ctx.options.previews.clone())
@@ -744,7 +745,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         if truncated { lines.iter().take(MAX_LINES).cloned().collect() } else { lines.clone() };
                     let contents = if truncated { shown.join("\n") } else { data.file.contents.clone() };
                     let input = super::types::RenderCodeInput { path: path.clone(), contents, lines: shown, truncated };
-                    let code = artifacts_code(&input, ctx.options.highlighter.as_ref(), k);
+                    let code = artifacts_code(&input, k);
                     let section = el()
                         .key(section_key.clone())
                         .role("region")
@@ -1001,6 +1002,10 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         }
         outer
     }
+}
+
+fn finder_stop_key(controls_key: &str) -> String {
+    format!("{controls_key}-finder-stop")
 }
 
 /// Find a file by name: a search box over every path at the current ref.
@@ -1401,7 +1406,6 @@ fn readme_section<S: 'static>(
             .labels(ctx.labels)
             .ui(ctx.ui)
             .on_link_handler(link)
-            .highlighter(ctx.options.highlighter.clone())
             .render_file_icon(ctx.options.render_file_icon.clone())
             .render_diff(ctx.options.render_diff.clone())
             .previews(ctx.options.previews.clone())
@@ -1841,6 +1845,8 @@ fn finder_row<S: 'static>(
     text = text.child(ArtifactsFileLabel::new(name).query(query).style(SM).build(k).min_w(0.0).grow(1.0).shrink());
     visual = visual.child(text);
     let acc = Rc::clone(access);
+    let stop_acc = Rc::clone(access);
+    let stop_key = finder_stop_key(prefix);
     let target = path.to_owned();
     let press = TxHandler::new(move |s: &mut S, tx: &mut Tx| {
         let ring = tx.by_keys();
@@ -1850,7 +1856,8 @@ fn finder_row<S: 'static>(
             state.arrival_ring = ring;
         });
         if refused {
-            tx.blur();
+            stop_acc(s).focus_stop = Some(stop_key.clone());
+            tx.focus(stop_key.clone(), false);
         }
     });
     let trigger_key = finder_trigger_key(prefix);

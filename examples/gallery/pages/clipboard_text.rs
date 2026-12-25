@@ -1,4 +1,4 @@
-use kumo_rune::{ClipboardText, Theme};
+use kumo_rune::{ClipboardText, ClipboardTooltip, Theme};
 use rune::{El, Side, col};
 
 use super::Demos;
@@ -28,6 +28,24 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             "With tooltip",
             ClipboardText::new(ui, "tooltip", "npx kumo add button")
                 .tooltip("Copy", "Copied!", Side::Top)
+                .build(k, layer),
+        ),
+        (
+            "With tooltip defaults",
+            ClipboardText::new(ui, "tooltip-defaults", "npx kumo add button")
+                .with_tooltip(ClipboardTooltip::new())
+                .build(k, layer),
+        ),
+        (
+            "With tooltip copied text",
+            ClipboardText::new(ui, "tooltip-copied", "npx kumo add button")
+                .with_tooltip(ClipboardTooltip::new().copied_text("Copied!"))
+                .build(k, layer),
+        ),
+        (
+            "With tooltip on the bottom",
+            ClipboardText::new(ui, "tooltip-bottom", "npx kumo add button")
+                .with_tooltip(ClipboardTooltip::new().side(Side::Bottom))
                 .build(k, layer),
         ),
     ]

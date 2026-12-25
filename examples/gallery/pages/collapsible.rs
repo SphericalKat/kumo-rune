@@ -14,6 +14,8 @@ pub struct State {
     email: TextEdit,
     team: TextEdit,
     accordion: Option<usize>,
+    disabled: bool,
+    custom_default: bool,
 }
 
 impl Default for State {
@@ -29,6 +31,8 @@ impl Default for State {
             email: TextEdit::default(),
             team: TextEdit::default(),
             accordion: Some(0),
+            disabled: false,
+            custom_default: false,
         }
     }
 }
@@ -81,6 +85,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         page.custom,
     )
     .trigger(trigger)
+    .plain_panel()
     .on_toggle(|s: &mut crate::State, open| state(s).custom = open);
     let kept = col()
         .gap(16.0)
@@ -131,5 +136,29 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             ),
         ),
         ("Accordion", col().w_full().gap(8.0).children(accordion)),
+        (
+            "Disabled",
+            col().w_full().child(
+                Collapsible::new(&s.ui, "disabled", "What is Kumo?", words(kumo), page.disabled)
+                    .disabled(true)
+                    .on_toggle(|s: &mut crate::State, open| state(s).disabled = open)
+                    .build(k),
+            ),
+        ),
+        (
+            "Custom Trigger with Default Panel",
+            col().w_full().child(
+                Collapsible::new(
+                    &s.ui,
+                    "custom-default",
+                    "Details",
+                    words("This panel keeps the default border-left accent under a custom trigger."),
+                    page.custom_default,
+                )
+                .trigger(Button::new("Show details").size(Size::Sm).build(k))
+                .on_toggle(|s: &mut crate::State, open| state(s).custom_default = open)
+                .build(k),
+            ),
+        ),
     ]
 }

@@ -13,7 +13,6 @@ use rune::{
     el, rich, row,
 };
 
-use super::code::Highlighter;
 use super::diff::{format_unified_patch, parse_unified_patch};
 use super::diff_view::{ArtifactsDiffList, DiffViewState, initially_expanded};
 use super::glyphs::ArtifactsFileIcon;
@@ -104,7 +103,6 @@ pub struct PreviewInput<'a> {
     pub labels: &'a Labels,
     pub link: Option<&'a LinkHandler>,
     pub theme: &'a Theme,
-    pub highlighter: Option<&'a Highlighter>,
     pub ui: Option<&'a Ui>,
     pub open: Option<&'a TxHandler>,
     /// Saves the file, for a preview that shows only a part of it.
@@ -557,7 +555,6 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
         let state = DiffViewState::default();
         let list = ArtifactsDiffList::new(&files, DiffMode::Split, input.labels, &state, |s: &mut DiffViewState| s)
             .hide_toolbar(true)
-            .highlighter(input.highlighter.cloned())
             .render_diff(input.render_diff.cloned())
             .render_file_icon(input.render_file_icon.cloned())
             .previews(input.previews.to_vec())
@@ -611,7 +608,6 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
         .on_expand_all(Some(Rc::new(move |()| open_all.clone())))
         .on_collapse_all(Some(Rc::new(move |()| close_all.clone())))
         .ui(Some(ui))
-        .highlighter(input.highlighter.cloned())
         .render_diff(input.render_diff.cloned())
         .render_file_icon(input.render_file_icon.cloned())
         .previews(input.previews.to_vec())
@@ -1380,7 +1376,6 @@ pub struct PreviewSlot<'a> {
     link: Option<LinkHandler>,
     on_show_code: Option<TxHandler>,
     fallback: Option<El>,
-    highlighter: Option<Highlighter>,
     ui: Option<&'a Ui>,
     open: Option<TxHandler>,
     download: Option<TxHandler>,
@@ -1400,7 +1395,6 @@ impl<'a> PreviewSlot<'a> {
             link: None,
             on_show_code: None,
             fallback: None,
-            highlighter: None,
             ui: None,
             open: None,
             download: None,
@@ -1439,11 +1433,6 @@ impl<'a> PreviewSlot<'a> {
 
     pub fn fallback(mut self, fallback: El) -> Self {
         self.fallback = Some(fallback);
-        self
-    }
-
-    pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
-        self.highlighter = highlighter;
         self
     }
 
@@ -1492,7 +1481,6 @@ impl<'a> PreviewSlot<'a> {
             link,
             on_show_code,
             fallback,
-            highlighter,
             ui,
             open,
             download,
@@ -1531,7 +1519,6 @@ impl<'a> PreviewSlot<'a> {
             labels: &labels,
             link: link.as_ref(),
             theme: k,
-            highlighter: highlighter.as_ref(),
             ui,
             open: open.as_ref(),
             download: download.as_ref(),
