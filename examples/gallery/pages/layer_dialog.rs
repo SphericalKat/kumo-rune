@@ -16,6 +16,7 @@ pub struct State {
     split_menus: [bool; 3],
     split_open: [bool; 3],
     email: TextEdit,
+    profile_name: TextEdit,
     confirmation: TextEdit,
     nested: bool,
     pending: bool,
@@ -40,6 +41,7 @@ impl Default for State {
             split_menus: [false; 3],
             split_open: [false; 3],
             email: TextEdit::new("alex@example.com"),
+            profile_name: TextEdit::new("Alex Morgan"),
             confirmation: TextEdit::default(),
             nested: false,
             pending: false,
@@ -280,8 +282,8 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
             .gap(20.0)
             .child(field(
                 "Display name",
-                Input::new(&p.display)
-                    .on_edit(|s: &mut crate::State| &mut page(s).display)
+                Input::new(&p.profile_name)
+                    .on_edit(|s: &mut crate::State| &mut page(s).profile_name)
                     .build(k),
                 k,
             ))
@@ -293,7 +295,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
                 k,
             ));
         let action = LayerDialogAction::new("Save changes")
-            .disabled(p.email.text.is_empty() || p.display.text.is_empty());
+            .disabled(p.email.text.is_empty() || p.profile_name.text.is_empty());
         LayerDialog::new(&s.ui, "layer-cancel", "Edit profile", body, p.open[7])
             .description(
                 "Update the profile information shown to your teammates. Changes are not saved until you confirm.",
@@ -540,7 +542,7 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
                     .border_layout()
                     .px(12.0)
                     .py(8.0)
-                    .child(secondary(&format!("Entry {i}"), k)),
+                    .child(rune::text(format!("Entry {i}")).font(type_::MD).color(k.text_subtle)),
             );
         }
         LayerDialog::new(&s.ui, "layer-tall", "Audit log", list, p.open[14])

@@ -477,7 +477,7 @@ impl<'a> LayerDialog<'a> {
             let clip = col().key(clip_key).w_full().clip_y().frame_motion(Anim::INSTANT).child(text).on_layout_handler(
                 LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
                     let ui = lens(s.reborrow());
-                    if (ui.desc_h(&key) - rect[3]).abs() > 0.01 {
+                    if !ui.condensed(&key) && rect[3] > ui.desc_h(&key) + 0.01 {
                         ui.set_desc_h(&key, rect[3]);
                     }
                 }),
@@ -553,9 +553,9 @@ impl<'a> LayerDialog<'a> {
             && max > 0.5
             && viewport > 12.0
         {
-            let track = viewport - 12.0;
+            let track = (viewport - 14.0).max(1.0);
             let thumb = (track * viewport / (viewport + max)).max(1.0).min(track);
-            let y = 6.0 + (offset / max).clamp(0.0, 1.0) * (track - thumb);
+            let y = 7.0 + (offset / max).clamp(0.0, 1.0) * (track - thumb);
             let bar = el()
                 .pin(None, Some(0.0), Some(0.0), Some(0.0))
                 .w(8.0)

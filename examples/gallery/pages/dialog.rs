@@ -1,6 +1,5 @@
 use kumo_rune::{
-    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Placement, Select, SelectState, SuggestState, Theme,
-    icons, type_,
+    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Select, SelectState, SuggestState, Theme, icons, type_,
 };
 use rune::{El, Span, TextStyle, TxHandler, col, el, rich, row};
 
@@ -91,7 +90,7 @@ fn simple_dialog(title_text: &str, text: &str, actions_el: Option<El>, close: Tx
 
 fn rich_text(content: &str, mono_ranges: &[(usize, usize)], k: &Theme) -> El {
     let spans = mono_ranges.iter().map(|&(s, e)| Span::new(s, e).mono()).collect();
-    rich(content.to_owned(), spans).font(type_::MD).color(k.text_subtle).wrap()
+    rich(content.to_owned(), spans).font(type_::MD).color(k.text_subtle).wrap().pb(1.0)
 }
 
 fn alert_dialog(
@@ -382,7 +381,6 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
     {
         let close = close_handler(9);
         let dropdown = Dropdown::new("dialog-dropdown", "Actions", p.menu_open)
-            .placement(Placement::BottomStart)
             .item(DropdownItem::new("Edit"))
             .item(DropdownItem::new("Duplicate"))
             .separator()
