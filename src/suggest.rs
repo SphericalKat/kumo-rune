@@ -547,7 +547,14 @@ impl PopupWire {
                         keys.close(s);
                         tx.focus(trigger.clone(), true);
                     }
-                    Key::Enter => keys.pick_active(s, tx),
+                    Key::Enter => {
+                        if (keys.state)(s.reborrow()).active.is_some() {
+                            keys.pick_active(s, tx);
+                        } else {
+                            keys.close(s);
+                            tx.focus(trigger.clone(), true);
+                        }
+                    }
                     Key::Tab => {
                         keys.close(s);
                         tx.focus(trigger.clone(), true);
@@ -1315,7 +1322,13 @@ impl<'a> Combobox<'a> {
                         state.open = true;
                         state.active = keys.open_highlight(state, &ev.key);
                     }
-                    Key::Enter if state.open => keys.pick_active(s, tx),
+                    Key::Enter if state.open => {
+                        if state.active.is_some() {
+                            keys.pick_active(s, tx);
+                        } else {
+                            keys.close(s);
+                        }
+                    }
                     Key::Tab if state.open => keys.close(s),
                     Key::Down | Key::Up if state.open => return keys.step(s, &ev.key, tx),
                     _ => return false,
@@ -1638,7 +1651,13 @@ impl<'a> Combobox<'a> {
                         state.open = true;
                         state.active = keys.open_highlight(state, &ev.key);
                     }
-                    Key::Enter if state.open => keys.pick_active(s, tx),
+                    Key::Enter if state.open => {
+                        if state.active.is_some() {
+                            keys.pick_active(s, tx);
+                        } else {
+                            keys.close(s);
+                        }
+                    }
                     Key::Tab if state.open => keys.close(s),
                     Key::Backspace if state.edit.text.is_empty() && !chosen_now.is_empty() => {
                         let next = chosen_now[..chosen_now.len() - 1].to_vec();
