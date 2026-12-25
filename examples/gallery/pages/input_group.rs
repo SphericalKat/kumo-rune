@@ -125,7 +125,7 @@ pub fn subdomain(
     access: impl for<'a> Fn(&'a mut crate::State) -> &'a mut TextEdit + Copy + 'static,
     k: &'static Theme,
 ) -> El {
-    let mut group = InputGroup::new(edit).label("Subdomain").suffix(".workers.dev").ui(ui).on_edit(access).on_change(
+    let mut group = InputGroup::new(edit).label("Subdomain").suffix(".workers.dev").max_len(20).ui(ui).on_edit(access).on_change(
         move |s: &mut crate::State, tx| {
             let empty = access(s).text.is_empty();
             s.ui.set_flag(key, !empty);
@@ -260,7 +260,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // 7 Suffix
     let ok = InputGroup::new(&page.suffix[0])
         .label("Subdomain")
-        .suffix(".workers.dev")
+        .suffix(".workers.dev").max_len(20)
         .end_icon(&icons::CHECK_CIRCLE_DUOTONE, k.text_success)
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).suffix[0])
@@ -268,7 +268,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let bad = InputGroup::new(&page.suffix[1])
         .label("Subdomain")
         .invalid(true)
-        .suffix(".workers.dev")
+        .suffix(".workers.dev").max_len(20)
         .end_icon(&icons::X_CIRCLE_DUOTONE, k.text_danger)
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).suffix[1])
