@@ -115,6 +115,7 @@ pub struct InputGroup<'a> {
     buttons: Vec<Button>,
     suffix: Option<String>,
     ui: Option<&'a Ui>,
+    ringless: bool,
     wire: Vec<Wire>,
 }
 
@@ -136,11 +137,18 @@ impl<'a> InputGroup<'a> {
             buttons: Vec::new(),
             suffix: None,
             ui: None,
+            ringless: false,
             wire: Vec::new(),
         }
     }
 
     field_setters!();
+
+    /// No border of its own, for a toolbar that draws one around all its tools.
+    pub(crate) fn ringless(mut self) -> Self {
+        self.ringless = true;
+        self
+    }
 
     /// The control height and spacing.
     pub fn size(mut self, size: Size) -> Self {
@@ -404,7 +412,7 @@ impl<'a> InputGroup<'a> {
         } else {
             let mut e = root_row();
             let rest = if self.invalid { k.danger } else { k.line };
-            e = still(ringed(e, 1.0, rest, &[]));
+            e = still(if self.ringless { e } else { ringed(e, 1.0, rest, &[]) });
             if !self.invalid {
                 e = e.focus_within_flat().focus_within_ring(1.5, 0.0, k.focus_soft());
             }

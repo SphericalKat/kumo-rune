@@ -109,7 +109,9 @@ impl<'a> Toolbar<'a> {
                         None => line.grow(1.0).min_w(0.0),
                     }
                 }
-                Tool::InputGroup(group) => group.size(self.size).build(k).corners(corners).grow(1.0).min_w(0.0),
+                Tool::InputGroup(group) => {
+                    group.size(self.size).ringless().build(k).corners(corners).grow(1.0).min_w(0.0)
+                }
                 Tool::Control(e) => e.corners(corners),
                 Tool::Fill(e) => e.corners(corners).grow(1.0).min_w(0.0),
             };
