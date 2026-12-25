@@ -1,17 +1,16 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
-use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, glyph, popup_motion, ringed, say, still};
 use rune::AnimExt;
 use rune::{
-    BoolHandler, Color, Cursor, Curve, El, Icon, IconSource, IntoPressHandler, ScrollSpec, Shape, Side, Transition, Tx,
-    TxHandler, col, el, row,
+    BoolHandler, Color, Cursor, Curve, El, Icon, IntoPressHandler, Shape, Side, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
+use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, glyph, popup_motion, ringed, say, still};
 use crate::type_::{BASE, SM, weight};
 use crate::ui::{Arrow, Ui};
-use crate::{Button, Theme, icons};
+use crate::{Theme, icons};
 
 const ARROW_FILL: &str = "M9.66437 2.60207L4.80758 6.97318C4.07308 7.63423 3.11989 8 2.13172 8H0V10H20V8H18.5349C17.5468 8 16.5936 7.63423 15.8591 6.97318L11.0023 2.60207C10.622 2.2598 10.0447 2.25979 9.66437 2.60207Z";
 const ARROW_EDGE: &str = "M8.99542 1.85876C9.75604 1.17425 10.9106 1.17422 11.6713 1.85878L16.5281 6.22989C17.0789 6.72568 17.7938 7.00001 18.5349 7.00001L15.89 7L11.0023 2.60207C10.622 2.2598 10.0447 2.2598 9.66436 2.60207L4.77734 7L2.13171 7.00001C2.87284 7.00001 3.58774 6.72568 4.13861 6.22989L8.99542 1.85876Z";
@@ -263,186 +262,6 @@ pub(crate) fn menu_row(label: &str, ink: Color, disabled: bool) -> El {
         .unselectable()
         .child(say(label, BASE, ink).a11y_hidden().grow(1.0).shrink());
     if disabled { e.layer_opacity(0.5) } else { e }
-}
-
-enum Entry {
-    Item(DropdownItem),
-    Heading(String),
-    Separator,
-}
-
-/// One command of a [`Dropdown`].
-pub struct DropdownItem {
-    label: String,
-    icon: Option<IconSource>,
-    checked: Option<bool>,
-    danger: bool,
-    disabled: bool,
-    press: Option<TxHandler>,
-}
-
-impl DropdownItem {
-    pub fn new(label: impl Into<String>) -> DropdownItem {
-        DropdownItem { label: label.into(), icon: None, checked: None, danger: false, disabled: false, press: None }
-    }
-
-    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
-        self.icon = Some(icon.into());
-        self
-    }
-
-    /// Makes the item one of several choices, with a tick on the chosen one.
-    pub fn checked(mut self, checked: bool) -> Self {
-        self.checked = Some(checked);
-        self
-    }
-
-    pub fn danger(mut self) -> Self {
-        self.danger = true;
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Runs after the menu closes.
-    pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
-        self.press = Some(press.into_tx_handler());
-        self
-    }
-}
-
-/// A menu of commands under a button.
-pub struct Dropdown {
-    key: String,
-    open: bool,
-    placement: Placement,
-    entries: Vec<Entry>,
-    label: String,
-    toggle: Option<crate::base::On<bool>>,
-}
-
-impl Dropdown {
-    /// Screen readers read `label` as the menu's name.
-    pub fn new(key: impl Into<String>, label: impl Into<String>, open: bool) -> Dropdown {
-        Dropdown {
-            key: key.into(),
-            open,
-            placement: Placement::BottomEnd,
-            entries: Vec::new(),
-            label: label.into(),
-            toggle: None,
-        }
-    }
-
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = placement;
-        self
-    }
-
-    pub fn item(mut self, item: DropdownItem) -> Self {
-        self.entries.push(Entry::Item(item));
-        self
-    }
-
-    pub fn heading(mut self, text: impl Into<String>) -> Self {
-        self.entries.push(Entry::Heading(text.into()));
-        self
-    }
-
-    pub fn separator(mut self) -> Self {
-        self.entries.push(Entry::Separator);
-        self
-    }
-
-    /// Opens and closes the menu: `.on_open_change(|s: &mut App, open| s.menu = open)`.
-    pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.toggle = Some(crate::base::on(f));
-        self
-    }
-
-    pub fn build(self, trigger: Button, k: &Theme, layer: &mut Vec<El>) -> El {
-        let mut trigger = trigger.build(k).press_on_return();
-        if let Some(toggle) = &self.toggle {
-            trigger = trigger.on_press(toggle(!self.open));
-        }
-        let mut pop = headless::Popover::new(self.key.clone())
-            .open(self.open)
-            .role("menu")
-            .label(self.label)
-            .has_popup(Some(rune::HasPopup::Menu))
-            .trigger(trigger)
-            .floating(FloatingPlacement::new(self.placement).gap(8.0));
-        let close = self.toggle.as_ref().map(|t| t(false));
-        if let Some(close) = &close {
-            pop = pop.on_close_handler(close.clone());
-        }
-        if self.open {
-            let iconed = self.entries.iter().any(|e| matches!(e, Entry::Item(i) if i.icon.is_some()));
-            let count = self.entries.iter().filter(|e| matches!(e, Entry::Item(_))).count();
-            let mut rows = col().w_full().padding(6.0);
-            let mut at = 0;
-            for entry in self.entries {
-                rows = rows.child(match entry {
-                    Entry::Separator => el().h(1.0).my(4.0).mx(-4.0).fill(k.hairline).role("separator"),
-                    Entry::Heading(text) => row().px(8.0).py(6.0).pl(if iconed { 32.0 } else { 8.0 }).child(say(
-                        text,
-                        weight(BASE, 600.0),
-                        k.text_default,
-                    )),
-                    Entry::Item(item) => {
-                        at += 1;
-                        menu_item(item, &self.key, at - 1, count, iconed, close.clone(), k)
-                    }
-                });
-            }
-            let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
-            let surface = menu_surface(k.control, k).focus_group().child(view);
-            pop = pop.content(popup_motion(surface, 0.95));
-        }
-        pop.build(layer)
-    }
-}
-
-fn menu_item(
-    item: DropdownItem,
-    key: &str,
-    at: usize,
-    count: usize,
-    iconed: bool,
-    close: Option<TxHandler>,
-    k: &Theme,
-) -> El {
-    let ink = if item.danger { k.text_danger } else { k.text_default };
-    let mut visual =
-        menu_row(&item.label, ink, item.disabled).w_full().radius(6.0).focus_highlight(k.tint).no_focus_ring();
-    if let Some(icon) = item.icon {
-        visual = visual.pl(32.0).child(glyph(icon, 16.0, ink).absolute(8.0, 8.5));
-    } else if iconed {
-        visual = visual.pl(32.0);
-    }
-    if item.checked == Some(true) {
-        visual = visual.child(glyph(&icons::CHECK, 16.0, ink));
-    }
-    let mut row = headless::MenuItem::new(at.to_string(), item.label).disabled(item.disabled).visual(visual);
-    if let Some(checked) = item.checked {
-        row = row.radio(checked);
-    }
-    let press = item.press;
-    let e = row.build_menu_item(format!("{key}-item-{at}"), at == 0).position_in_set(at + 1, count).press_on_return();
-    if item.disabled {
-        return e;
-    }
-    e.on_press(TxHandler::from_erased(move |mut s, tx| {
-        if let Some(close) = &close {
-            close.call(s.reborrow(), tx);
-        }
-        if let Some(press) = &press {
-            press.call(s, tx);
-        }
-    }))
 }
 
 /// A row of a select's or an autocomplete's list.

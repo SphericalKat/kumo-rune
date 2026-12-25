@@ -78,7 +78,7 @@ struct OptMeta {
 struct Wiring {
     key: String,
     state: Lens<headless::SelectState>,
-    ui: Lens<Ui>,
+    ui: Option<Lens<Ui>>,
     opts: Rc<Vec<OptMeta>>,
     selected: Rc<Vec<String>>,
     multiple: bool,
@@ -100,7 +100,7 @@ impl Wiring {
     }
 
     fn highlight(&self, mut s: StateAccess<'_>) -> Option<usize> {
-        let remembered = (self.ui)(s.reborrow()).selects.get(&self.key).cloned();
+        let remembered = self.ui.as_ref().and_then(|ui| (ui)(s.reborrow()).selects.get(&self.key).cloned());
         match remembered {
             Some(m) if m.active => m.highlight,
             _ => self.selected_index(),
@@ -108,8 +108,10 @@ impl Wiring {
     }
 
     fn set_mem(&self, mut s: StateAccess<'_>, f: impl FnOnce(&mut SelectMem)) {
-        let mem = (self.ui)(s.reborrow()).selects.entry(self.key.clone()).or_default();
-        f(mem);
+        if let Some(ui) = &self.ui {
+            let mem = (ui)(s.reborrow()).selects.entry(self.key.clone()).or_default();
+            f(mem);
+        }
     }
 
     fn open_state(&self, mut s: StateAccess<'_>, highlight: Option<usize>, by_key: bool) {
@@ -356,7 +358,7 @@ fn single_char(text: &str) -> bool {
 /// A dropdown that picks one value, or several, from a list.
 pub struct Select<'a> {
     key: String,
-    ui: &'a Ui,
+    ui: Option<&'a Ui>,
     state: &'a headless::SelectState,
     lens: Lens<headless::SelectState>,
     name: Option<String>,
@@ -380,6 +382,9 @@ pub struct Select<'a> {
     align: Align,
     side_offset: f32,
     align_item_with_trigger: bool,
+    bare: bool,
+    flat: bool,
+    menu_min: Option<f32>,
 }
 
 impl<'a> Select<'a> {
@@ -392,7 +397,7 @@ impl<'a> Select<'a> {
     ) -> Select<'a> {
         Select {
             key: key.into(),
-            ui,
+            ui: Some(ui),
             state,
             lens: lens(access),
             name: None,
@@ -416,6 +421,48 @@ impl<'a> Select<'a> {
             align: Align::Start,
             side_offset: 4.0,
             align_item_with_trigger: false,
+            bare: false,
+            flat: false,
+            menu_min: None,
+        }
+    }
+
+    /// A select whose open state is reached through a type-erased lens.
+    pub(crate) fn lensed(
+        key: impl Into<String>,
+        label: impl Into<String>,
+        state: &'a headless::SelectState,
+        lens: Lens<headless::SelectState>,
+    ) -> Select<'a> {
+        Select {
+            key: key.into(),
+            ui: None,
+            state,
+            lens,
+            name: Some(label.into()),
+            label: None,
+            optional: false,
+            label_tooltip: None,
+            placeholder: String::new(),
+            size: Size::Base,
+            width: None,
+            loading: false,
+            disabled: false,
+            error: None,
+            description: None,
+            options: Vec::new(),
+            selected: Vec::new(),
+            multiple: false,
+            render_value: None,
+            choose: None,
+            toggle: None,
+            side: Side::Bottom,
+            align: Align::Start,
+            side_offset: 4.0,
+            align_item_with_trigger: false,
+            bare: false,
+            flat: false,
+            menu_min: None,
         }
     }
 
@@ -542,6 +589,30 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// Renders the trigger as a quiet toolbar control: no surface, ring or shadow.
+    pub fn in_toolbar(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
+    /// Square corners and a hairline ring, for a select joined to other controls.
+    pub(crate) fn flat(mut self) -> Self {
+        self.flat = true;
+        self
+    }
+
+    /// The least width of the list, in place of the trigger's width.
+    pub(crate) fn menu_min(mut self, points: f32) -> Self {
+        self.menu_min = Some(points);
+        self
+    }
+
+    /// Runs with the id of the option someone chooses, for a caller that erases the app's state itself.
+    pub(crate) fn on_choose_handler(mut self, handler: StrHandler) -> Self {
+        self.choose = Some(handler);
+        self
+    }
+
     /// Runs with the id of the option someone chooses.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
         self.choose = Some(Rc::new(move |s, id, _| f(s.downcast::<S>(), id)));
@@ -566,7 +637,8 @@ impl<'a> Select<'a> {
         let selected_index = opts.iter().position(|o| selected.iter().any(|id| id == &o.id));
         let off = self.disabled || self.loading;
         let open = self.state.is_open() && !off;
-        let remembered = self.ui.selects.get(&key).cloned();
+        let ui_handle = self.ui;
+        let remembered = ui_handle.and_then(|ui| ui.selects.get(&key).cloned());
         let pointer_focus = remembered.as_ref().is_some_and(|m| m.pointer_focus) && !off;
         let keyboard_focus = remembered.as_ref().is_some_and(|m| m.keyboard_focus) && !off;
         let initial_ring = remembered.as_ref().is_some_and(|m| m.keyboard_focus || m.opened_by_key);
@@ -584,7 +656,7 @@ impl<'a> Select<'a> {
         let wiring = Wiring {
             key: key.clone(),
             state: self.lens.clone(),
-            ui: self.ui.lens.clone(),
+            ui: ui_handle.map(|ui| Rc::clone(&ui.lens)),
             opts: opts.clone(),
             selected: selected.clone(),
             multiple: self.multiple,
@@ -639,8 +711,6 @@ impl<'a> Select<'a> {
             .justify_between()
             .gap(gap)
             .px(pad)
-            .radius(radius)
-            .fill(if off { fade(k.control, 0.5) } else { k.control })
             .unselectable()
             .cursor(if off { Cursor::NotAllowed } else { Cursor::Pointer })
             .role("combobox")
@@ -660,18 +730,30 @@ impl<'a> Select<'a> {
         if keyboard_focus {
             trigger = trigger.focus_ring_always();
         }
-        trigger = ringed(trigger, 1.0, ring_color, SHADOW_XS);
+        if self.bare {
+            trigger = if off { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
+        } else {
+            let edge = if self.flat { k.hairline } else { ring_color };
+            let corner = if self.flat { 0.0 } else { radius };
+            trigger = trigger.radius(corner).fill(if off { fade(k.control, 0.5) } else { k.control });
+            trigger = ringed(trigger, 1.0, edge, SHADOW_XS);
+            trigger = if off { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
+        }
         if off {
             trigger = trigger.focusable(false).disabled(true);
         } else {
-            trigger = trigger.hover_fill(k.tint).focusable(true).press_on_down();
+            trigger = trigger.focusable(true).press_on_down();
             let press = wiring.clone();
             trigger = trigger.on_press(TxHandler::from_erased(move |mut s, _tx| {
                 if (press.state)(s.reborrow()).is_open() {
                     press.close(s);
                 } else {
                     let hl = press.selected_index();
-                    let ring = (press.ui)(s.reborrow()).selects.get(&press.key).is_some_and(|mem| mem.keyboard_focus);
+                    let ring = press
+                        .ui
+                        .as_ref()
+                        .and_then(|ui| (ui)(s.reborrow()).selects.get(&press.key).map(|mem| mem.keyboard_focus))
+                        .unwrap_or(false);
                     press.open_state(s, hl, ring);
                 }
             }));
@@ -679,7 +761,10 @@ impl<'a> Select<'a> {
             trigger = trigger.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.trigger_key(s, ev, tx)));
             let focus = wiring.clone();
             trigger = trigger.on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
-                let force = (focus.ui)(s.reborrow()).selects.get(&focus.key).is_some_and(|mem| mem.force_ring);
+                let force = focus
+                    .ui
+                    .as_ref()
+                    .is_some_and(|ui| (ui)(s.reborrow()).selects.get(&focus.key).is_some_and(|mem| mem.force_ring));
                 let keyboard = on && (tx.focus_visible() || force);
                 let pointer = on && !keyboard;
                 focus.set_mem(s.reborrow(), |mem| {
@@ -691,15 +776,16 @@ impl<'a> Select<'a> {
                 });
             }));
         }
-        let measure = wiring.clone();
-        trigger = trigger.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, _| {
-            let mem = (measure.ui)(s.reborrow()).selects.entry(measure.key.clone()).or_default();
-            if mem.anchor != Some(rect) {
-                mem.anchor = Some(rect);
-            }
-        }));
-        if self.disabled {
-            trigger = trigger.layer_opacity(0.5);
+        if self.ui.is_some() {
+            let measure = wiring.clone();
+            trigger = trigger.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, _| {
+                if let Some(ui) = &measure.ui {
+                    let mem = (ui)(s.reborrow()).selects.entry(measure.key.clone()).or_default();
+                    if mem.anchor != Some(rect) {
+                        mem.anchor = Some(rect);
+                    }
+                }
+            }));
         }
         if let Some(width) = self.width {
             trigger = trigger.w(width);
@@ -717,9 +803,11 @@ impl<'a> Select<'a> {
             if let Some(tip) = &self.label_tooltip {
                 let info =
                     Button::icon_only(&icons::INFO, "More information").size(Size::Xs).ghost().icon_size(14.0).build(k);
-                let tip_key = format!("{key}-label-tooltip");
-                let trigger = Tooltip::new(self.ui, tip_key, tip.clone()).build(info, k, layer);
-                label = label.trailing(trigger);
+                if let Some(ui) = ui_handle {
+                    let tip_key = format!("{key}-label-tooltip");
+                    let trigger = Tooltip::new(ui, tip_key, tip.clone()).build(info, k, layer);
+                    label = label.trailing(trigger);
+                }
             }
             body = body.child(label.build(k));
         }
@@ -868,7 +956,11 @@ impl<'a> Select<'a> {
             .transition(Transition::none())
             .on_hover_change_any(|_, _| {})
             .child(list);
-        if let Some(width) = anchor_width {
+        let min_width = match self.menu_min {
+            Some(points) => Some(points),
+            None => anchor_width.or_else(|| Some(self.width.unwrap_or(0.0).max(144.0))),
+        };
+        if let Some(width) = min_width {
             surface = surface.min_w(width);
         }
         if highlight.is_none() {

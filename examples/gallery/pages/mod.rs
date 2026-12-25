@@ -1,7 +1,23 @@
 //! One page for each component, with the demos of Kumo's documentation in the same order.
 
+use std::cell::Cell;
+
 use kumo_rune::Theme;
 use rune::{El, Tx};
+
+thread_local! {
+    static WIDTH: Cell<f32> = const { Cell::new(689.0) };
+}
+
+/// The window width for responsive demos, set by the gallery before it builds them.
+pub fn set_width(width: f32) {
+    WIDTH.with(|w| w.set(width));
+}
+
+/// The width the demo is laid out at.
+pub fn width() -> f32 {
+    WIDTH.with(Cell::get)
+}
 
 /// A title and the demo.
 pub type Demos = Vec<(&'static str, El)>;

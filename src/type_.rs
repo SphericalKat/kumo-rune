@@ -14,7 +14,7 @@ pub const FAMILIES: (&str, &str) = ("Inter", "Menlo, Monaco, Consolas, Liberatio
 const FEATURES: &str = "'cv02' 1, 'cv03' 1, 'cv04' 1, 'calt' 1";
 const TABULAR: &str = "'cv02' 1, 'cv03' 1, 'cv04' 1, 'calt' 1, 'tnum' 1";
 
-const fn sans(size: f32, line_height: f32) -> TextStyle {
+pub(crate) const fn sans(size: f32, line_height: f32) -> TextStyle {
     TextStyle::new(size, 400.0).lh(line_height).features(FEATURES)
 }
 
@@ -34,6 +34,8 @@ pub const XL: TextStyle = sans(24.0, 32.0);
 pub const XXL: TextStyle = sans(30.0, 36.0);
 /// Monospaced 13 on 18.57.
 pub const MONO: TextStyle = TextStyle::new(13.0, 400.0).lh(13.0 * 1.25 / 0.875).mono();
+/// Monospaced 14 on 21.
+pub(crate) const MONO_LG: TextStyle = TextStyle::new(14.0, 400.0).lh(21.0).mono();
 
 pub(crate) const fn weight(style: TextStyle, weight: f32) -> TextStyle {
     TextStyle { weight, ..style }
