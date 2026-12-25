@@ -373,17 +373,19 @@ impl<'a> SidebarLoading<'a> {
             .gap(16.0)
             .px(8.0)
             .py(12.0);
+        let mut seeds = 0..;
+        let mut bar = |w, h, radius| shimmer_line(w, h, radius, seeds.next().unwrap_or_default(), k);
         for widths in groups {
             let mut group = col().gap(2.0);
             if !collapsed {
-                group = group.child(shimmer_line(64.0, 8.0, 4.0, k).mb(4.0).ml(8.0));
+                group = group.child(bar(64.0, 8.0, 4.0).mb(4.0).ml(8.0));
             }
             for width in widths {
                 let mut item = row().w_full().min_h(34.0).items_center().gap(12.0);
                 item = if collapsed { item.justify_center().px(0.0) } else { item.px(12.0) };
-                item = item.child(shimmer_line(18.0, 18.0, 6.0, k).shrink_by(0.0));
+                item = item.child(bar(18.0, 18.0, 6.0).shrink_by(0.0));
                 if !collapsed {
-                    item = item.child(shimmer_line(width, 10.0, 5.0, k));
+                    item = item.child(bar(width, 10.0, 5.0));
                 }
                 group = group.child(item);
             }
