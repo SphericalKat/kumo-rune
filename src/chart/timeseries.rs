@@ -1515,11 +1515,6 @@ fn draw_chart(
         } else {
             let ts = l.nearest_timestamp(data, visible, h.x);
             let x = l.map_x(ts);
-            s.ops.push(rune::shape::Op::Rect {
-                rect: [x - 0.5, grid.y, 1.0, grid.h],
-                radius: 0.0,
-                color: Color::srgb(0x818288).alpha(0.2),
-            });
             for (strand, look) in o.strands.iter().zip(o.looks) {
                 if !visible.get(strand.series).copied().unwrap_or(true) || o.undotted == Some(ts) {
                     continue;
@@ -1536,6 +1531,12 @@ fn draw_chart(
                     );
                 }
             }
+            // ECharts draws this line above the dots.
+            s.ops.push(rune::shape::Op::Rect {
+                rect: [x - 0.5, grid.y, 1.0, grid.h],
+                radius: 0.0,
+                color: Color::srgb(0x818288).alpha(0.2),
+            });
         }
     }
 

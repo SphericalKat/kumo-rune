@@ -1,4 +1,4 @@
-use rune::{Color, Cursor, El, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
+use rune::{CaretStyle, Color, Cursor, El, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
 
 use crate::Theme;
 use crate::base::{Size, Wire, field_width, focus_ring, ringed, selection_color, still, wired};
@@ -15,6 +15,16 @@ pub(crate) fn metrics(size: Size) -> (f32, f32, f32, f32, TextStyle) {
     }
 }
 
+/// Chrome draws a caret and a selection at the font's height, while Rune trims its caret by a fifth of the
+/// line box and fills the selection with the whole line box. Use the font's line height for the caret, and
+/// its rounded ascent plus descent for the selection.
+pub(crate) fn field_line(edit: &TextEdit, font: TextStyle) -> f32 {
+    if edit.anchor == edit.focus {
+        return font.line_px();
+    }
+    if font.size > 12.0 { (0.96875 * font.size).round() + (0.2412 * font.size).round() } else { font.line_px() }
+}
+
 /// The surface and ring of a field. The ring thickens while focus is inside.
 pub(crate) fn field_box(e: El, k: &Theme, radius: f32, invalid: bool) -> El {
     let (rest, focused) = if invalid { (k.danger, k.danger) } else { (k.line, k.focus_soft()) };
@@ -28,6 +38,7 @@ pub(crate) fn bare(edit: &TextEdit, style: TextStyle, k: &Theme, placeholder: &s
     text_input(edit, style)
         .color(k.text_default)
         .caret_color(k.text_default)
+        .caret_style(CaretStyle::new().width(1.0))
         .placeholder(placeholder, k.text_placeholder)
         .focus_ring(0.0, 0.0, Color::TRANSPARENT)
         .single_line()
@@ -133,7 +144,8 @@ impl<'a> Input<'a> {
         self
     }
 
-    /// Fills the parent's width unless you set one.
+    /// The field's width. Without it the field fills a column or a grid cell, and is as wide as a browser makes it
+    /// (about 20 characters) in a row or a plain [`el`](rune::el).
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
@@ -149,11 +161,7 @@ impl<'a> Input<'a> {
         let (h, pad, _, _, font) = metrics(self.size);
         let ink = if self.disabled { k.text_inactive } else { k.text_default };
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
-        let line = if font.size > 12.0 {
-            (0.96875 * font.size).round() + (0.2412 * font.size).round()
-        } else {
-            font.line_px()
-        };
+        let line = field_line(self.edit, font);
         let fitted = font.lh(line);
         let e = bare(self.edit, fitted, k, &self.placeholder)
             .color(ink)
