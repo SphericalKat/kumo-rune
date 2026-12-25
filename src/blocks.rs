@@ -322,13 +322,14 @@ impl<'a> DeleteResource<'a> {
         } else {
             self.state.typed.text == self.name
         };
+        // In Kumo the words share the baseline of the name, which is 1 higher than its middle.
         let ask = row()
             .flex_wrap()
             .items_center()
             .gap(4.0)
-            .child(say("Type", BASE, k.text_default))
+            .child(say("Type", BASE, k.text_default).offset(0.0, -1.0))
             .child(name_button(self.ui, copy_key, &self.name, k))
-            .child(say("to confirm:", BASE, k.text_default));
+            .child(say("to confirm:", BASE, k.text_default).offset(0.0, -1.0));
         let typed = Rc::clone(&self.lens);
         let field = Input::new(&self.state.typed)
             .key(format!("{}-field", self.key))

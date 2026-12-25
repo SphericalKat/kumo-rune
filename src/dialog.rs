@@ -217,15 +217,12 @@ impl<'a> Dialog<'a> {
             dialog = dialog.description(text);
         }
         let view = still(col()).w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
-        let mut panel = ringed(
+        let panel = ringed(
             col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view),
             1.0,
             k.line,
             SHADOW_DIALOG,
         );
-        let exact = (w - max_w) / 2.0;
-        let delta = exact.round() - exact;
-        panel = panel.offset(delta, 0.0);
         let curve = Curve::tween_proportional(0.15, EASE);
         mount_with(
             dialog,
@@ -668,9 +665,7 @@ impl<'a> LayerDialog<'a> {
         if let Some(actions) = card_actions {
             card = card.child(actions);
         }
-        let exact = (w - max_w) / 2.0;
-        let delta = if desktop { exact.round() - exact } else { 0.0 };
-        card = card.offset(delta, sheet.y);
+        card = card.offset(0.0, sheet.y);
         if !desktop
             && !self.alert
             && !self.dismiss_disabled
