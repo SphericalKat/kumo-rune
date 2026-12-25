@@ -25,10 +25,17 @@ fn intrinsic(size: Size) -> f32 {
     field_width(font).1 + 2.0 * pad
 }
 
-static GRIP: Icon = Icon::svg(
-    "kumo_resize_grip",
-    r#"<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1"><path d="M8 1.5L1.5 8M8 5.75L5.5 8.25"/></svg>"#,
-);
+/// The pixels of Chrome's resize grip on a 2x screen: a dark line, and a light one beside it.
+static GRIP: [Icon; 2] = [
+    Icon::svg(
+        "kumo_resize_grip_dark",
+        r#"<svg viewBox="0 0 20 20" fill="currentColor"><path d="M15 1h1v1h-1zM14 2h3v1h-3zM13 3h3v1h-3zM12 4h3v1h-3zM11 5h3v1h-3zM10 6h3v1h-3zM9 7h3v1h-3zM8 8h3v1h-3zM7 9h3v1h-3zM6 10h3v1h-3zM5 11h3v1h-3zM4 12h3v1h-3zM3 13h3v1h-3zM2 14h3v1h-3zM2 15h2v1h-2zM15 8h1v1h-1zM14 9h3v1h-3zM13 10h3v1h-3zM12 11h3v1h-3zM11 12h3v1h-3zM10 13h3v1h-3zM9 14h3v1h-3zM9 15h2v1h-2z"/></svg>"#,
+    ),
+    Icon::svg(
+        "kumo_resize_grip_light",
+        r#"<svg viewBox="0 0 20 20" fill="currentColor"><path d="M15 3h1v1h-1zM14 4h3v1h-3zM13 5h3v1h-3zM12 6h3v1h-3zM11 7h3v1h-3zM10 8h3v1h-3zM9 9h3v1h-3zM8 10h3v1h-3zM7 11h3v1h-3zM6 12h3v1h-3zM5 13h3v1h-3zM4 14h3v1h-3zM4 15h2v1h-2zM15 10h1v1h-1zM14 11h3v1h-3zM13 12h3v1h-3zM12 13h3v1h-3zM11 14h3v1h-3zM11 15h2v1h-2z"/></svg>"#,
+    ),
+];
 
 /// A text field with several lines.
 ///
@@ -89,7 +96,8 @@ impl<'a> InputArea<'a> {
         self
     }
 
-    /// The field's width.
+    /// The field's width. Without it the field fills a column or a grid cell, and is as wide as a browser makes it
+    /// (about 20 characters) in a row or a plain [`el`](rune::el).
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
@@ -130,6 +138,7 @@ impl<'a> InputArea<'a> {
         let field = text_input(self.edit, font)
             .color(ink)
             .caret_color(ink)
+            .caret_style(rune::CaretStyle::new().width(1.0))
             .placeholder(self.placeholder, k.text_placeholder)
             .focus_ring(0.0, 0.0, Color::TRANSPARENT)
             .return_inserts_newline(true)
@@ -163,9 +172,10 @@ impl<'a> InputArea<'a> {
                 let lens = Rc::clone(&ui.lens);
                 let key = key.clone();
                 let start = height;
-                let grip = icon(&GRIP, 10.0)
-                    .color(if k.dark { Color::srgb(0xa2a2a2) } else { Color::srgb(0x666666) })
-                    .a11y_hidden();
+                let line = |i: usize, color: u32| {
+                    icon(&GRIP[i], 10.0).color(Color::srgb(color).alpha(0.6)).pin(None, None, Some(0.0), Some(0.0))
+                };
+                let grip = [line(0, 0x000000), line(1, 0xffffff)].map(|e| e.a11y_hidden());
                 let drag = DragHandler::from_erased(move |s, d: &mut Drag, _| {
                     if d.phase == Phase::Down {
                         d.data = start;
@@ -176,12 +186,10 @@ impl<'a> InputArea<'a> {
                 row()
                     .pin(None, None, Some(0.0), Some(0.0))
                     .size(14.0, 14.0)
-                    .items_end()
-                    .justify_end()
                     .cursor(Cursor::ResizeNs)
                     .hit()
                     .on_drag_handler(drag)
-                    .child(grip)
+                    .children(grip)
             });
             (body, handle)
         };
