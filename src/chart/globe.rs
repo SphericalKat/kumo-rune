@@ -53,7 +53,7 @@ pub struct GlobeMarker {
     pub description: Option<String>,
     /// Marker fill, overriding the globe's marker colour.
     pub color: Option<Color>,
-    /// Marker radius in view-box pixels, overriding the globe's marker radius.
+    /// Marker radius in view-box units, overriding the globe's marker radius.
     pub radius: Option<f32>,
 }
 
@@ -75,7 +75,7 @@ impl GlobeMarker {
         self
     }
 
-    /// The marker radius in view-box pixels, overriding the globe's marker radius.
+    /// The marker radius in view-box units, overriding the globe's marker radius.
     pub fn radius(mut self, radius: f32) -> Self {
         self.radius = Some(radius);
         self
@@ -259,7 +259,7 @@ impl<'a> GlobeMap<'a> {
         self
     }
 
-    /// Spacing between land hatch lines in view-box pixels.
+    /// Spacing between land hatch lines in view-box units.
     pub fn land_hatch_spacing(mut self, spacing: f32) -> Self {
         self.land_hatch_spacing = spacing;
         self
@@ -277,7 +277,7 @@ impl<'a> GlobeMap<'a> {
         self
     }
 
-    /// Default marker radius in view-box pixels.
+    /// Default marker radius in view-box units.
     pub fn marker_radius(mut self, radius: f32) -> Self {
         self.marker_radius = radius;
         self
