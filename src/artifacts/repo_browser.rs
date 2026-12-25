@@ -2514,8 +2514,14 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         .h_full()
                         .scroll(ScrollSpec::default())
                     };
-                    let hidden = el().hidden(finder_open).h_full().min_h(0.0).child(pane);
-                    column.child(hidden)
+                    // `El::hidden` would lose the scroll position, which a browser keeps.
+                    let mut under = el().key(format!("{prefix}-under-finder")).opacity_motion(Anim::INSTANT).child(pane);
+                    under = if finder_open {
+                        under.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).opacity(0.0).inert().a11y_hidden()
+                    } else {
+                        under.h_full().min_h(0.0)
+                    };
+                    column.child(under)
                 };
 
                 if compact {
