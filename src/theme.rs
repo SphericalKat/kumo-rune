@@ -146,12 +146,12 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// Configures the light of the Theme.
+    /// The static light theme.
     pub fn light() -> &'static Theme {
         &LIGHT
     }
 
-    /// Configures the dark of the Theme.
+    /// The static dark theme.
     pub fn dark() -> &'static Theme {
         &DARK
     }

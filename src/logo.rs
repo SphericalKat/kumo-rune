@@ -42,9 +42,7 @@ pub enum CloudflareLogoColor {
     /// Brand orange and yellow, with the default text colour for the wordmark.
     #[default]
     Color,
-    /// Chooses the black option.
     Black,
-    /// Chooses the white option.
     White,
 }
 
@@ -62,24 +60,23 @@ pub struct CloudflareLogo {
 }
 
 impl CloudflareLogo {
-    /// Creates a new CloudflareLogo.
+    /// A logo `width` points wide. The height follows the logo's shape.
     pub fn new(width: f32) -> CloudflareLogo {
         CloudflareLogo { width, variant: CloudflareLogoVariant::Full, color: CloudflareLogoColor::Color }
     }
 
-    /// Sets the variant of the CloudflareLogo.
+    /// The full logo with its wordmark, or the glyph alone.
     pub fn variant(mut self, variant: CloudflareLogoVariant) -> Self {
         self.variant = variant;
         self
     }
 
-    /// Sets the color of the CloudflareLogo.
+    /// The logo colours: brand, black, or white.
     pub fn color(mut self, color: CloudflareLogoColor) -> Self {
         self.color = color;
         self
     }
 
-    /// Builds the CloudflareLogo element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let glyph_only = self.variant == CloudflareLogoVariant::Glyph;
         let (w, h) = if glyph_only { (49.0, 22.0) } else { (425.6, 143.63) };
@@ -147,24 +144,22 @@ pub struct PoweredByCloudflare {
 }
 
 impl PoweredByCloudflare {
-    /// Creates a new PoweredByCloudflare.
     pub fn new() -> PoweredByCloudflare {
         PoweredByCloudflare { color: CloudflareLogoColor::Color, href: "https://www.cloudflare.com".into() }
     }
 
-    /// Sets the color of the PoweredByCloudflare.
+    /// The badge colours: brand, black, or white.
     pub fn color(mut self, color: CloudflareLogoColor) -> Self {
         self.color = color;
         self
     }
 
-    /// Sets the href of the PoweredByCloudflare.
+    /// The address that opens when someone presses the badge. Cloudflare's home page by default.
     pub fn href(mut self, href: impl Into<String>) -> Self {
         self.href = href.into();
         self
     }
 
-    /// Builds the PoweredByCloudflare element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let (bg, fg, ring) = match self.color {
             CloudflareLogoColor::Color => (k.base, k.text_default, k.hairline),

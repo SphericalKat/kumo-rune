@@ -4,43 +4,25 @@ use crate::Theme;
 use crate::base::{glyph, ringed, say};
 use crate::type_::{XS, weight};
 
-/// The badge variant choices for the app.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BadgeVariant {
-    /// Uses the primary style.
     #[default]
     Primary,
-    /// Uses the secondary style.
     Secondary,
-    /// Uses the inverted style.
     Inverted,
-    /// Uses the outline style.
     Outline,
-    /// Uses the beta style.
     Beta,
-    /// Uses the info style.
     Info,
-    /// Uses the success style.
     Success,
-    /// Uses the warning style.
     Warning,
-    /// Uses the error style.
     Error,
-    /// Uses the neutral style.
     Neutral,
-    /// Uses the red style.
     Red,
-    /// Uses the orange style.
     Orange,
-    /// Uses the green style.
     Green,
-    /// Uses the teal style.
     Teal,
-    /// Uses the teal subtle style.
     TealSubtle,
-    /// Uses the blue style.
     Blue,
-    /// Uses the purple style.
     Purple,
 }
 
@@ -87,7 +69,6 @@ impl Badge {
         self
     }
 
-    /// Builds the Badge element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let is_dot = self.dot.is_some();
         let outlined = !is_dot && matches!(self.variant, BadgeVariant::Outline | BadgeVariant::Beta);
@@ -157,7 +138,7 @@ impl Badge {
 
 /// A 7-point dot that shows a state. Kumo's `info` dot is empty.
 ///
-/// The dot keeps nothing between frames.
+/// Your app keeps nothing for the dot between frames.
 ///
 /// ```
 /// # use kumo_rune::{Badge, StatusDot, Theme};
@@ -166,21 +147,16 @@ impl Badge {
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StatusDot {
-    /// Chooses the neutral option.
     #[default]
     Neutral,
-    /// Chooses the info option.
     Info,
-    /// Chooses the success option.
     Success,
-    /// Chooses the warning option.
     Warning,
-    /// Chooses the error option.
     Error,
 }
 
 impl StatusDot {
-    /// Builds the StatusDot element for the theme.
+    /// Draws the 7-point dot in its state colour. `Info` draws nothing and takes no space.
     pub fn build(self, k: &Theme) -> El {
         let fill = match self {
             StatusDot::Neutral => k.badge_neutral,

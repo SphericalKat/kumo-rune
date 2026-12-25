@@ -34,7 +34,6 @@ const BOUNCE: &[Beat] = &[
 ];
 
 impl<'a> Empty<'a> {
-    /// Creates a new Empty.
     pub fn new(title: impl Into<String>) -> Empty<'a> {
         Empty {
             title: title.into(),
@@ -50,25 +49,25 @@ impl<'a> Empty<'a> {
         }
     }
 
-    /// Sets the description of the Empty.
+    /// A smaller second line under the title.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
-    /// Sets the icon of the Empty.
+    /// An icon above the title.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
     }
 
-    /// Sets the icon size of the Empty.
+    /// The icon's width in points. 48 by default.
     pub fn icon_size(mut self, points: f32) -> Self {
         self.icon_size = points;
         self
     }
 
-    /// Sets the icon color of the Empty.
+    /// The icon's colour. The main text colour by default.
     pub fn icon_color(mut self, color: Color) -> Self {
         self.icon_color = Some(color);
         self
@@ -93,13 +92,12 @@ impl<'a> Empty<'a> {
         self
     }
 
-    /// Sets the size of the Empty.
+    /// The button height and spacing. Base by default.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
     }
 
-    /// Builds the Empty element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let (gap, px, py) = match self.size {
             Size::Xs | Size::Sm => (16.0, 24.0, 32.0),

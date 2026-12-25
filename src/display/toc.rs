@@ -64,7 +64,7 @@ pub struct TocGroup {
 }
 
 impl TocGroup {
-    /// Sets the item of the TocGroup.
+    /// Adds a link in this group. `current` marks the active section; pressing runs `press`.
     pub fn item<M>(mut self, label: impl Into<String>, current: bool, press: impl IntoPressHandler<M>) -> Self {
         self.items.push(TocItem {
             content: ItemContent::Text(label.into()),
@@ -98,7 +98,7 @@ impl TocGroup {
 }
 
 impl TableOfContents {
-    /// Creates a new TableOfContents.
+    /// A table of contents with `title` above the links.
     pub fn new(title: impl Into<String>) -> TableOfContents {
         TableOfContents { title: Some(title.into()), entries: Vec::new() }
     }
@@ -108,7 +108,7 @@ impl TableOfContents {
         TableOfContents { title: None, entries: Vec::new() }
     }
 
-    /// Sets the item of the TableOfContents.
+    /// Adds a heading link. `current` marks the active section; pressing runs `press`.
     pub fn item<M>(mut self, label: impl Into<String>, current: bool, press: impl IntoPressHandler<M>) -> Self {
         self.entries.push(TocEntry::Item(TocItem {
             content: ItemContent::Text(label.into()),
@@ -163,7 +163,6 @@ impl TableOfContents {
         self
     }
 
-    /// Builds the TableOfContents element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let title = weight(XS, 600.0).tracking(0.3);
         let last = self.entries.len().saturating_sub(1);

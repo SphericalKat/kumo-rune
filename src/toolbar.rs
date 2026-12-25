@@ -39,7 +39,7 @@ impl<'a> Toolbar<'a> {
         self
     }
 
-    /// Sets the button of the Toolbar.
+    /// Adds a button to the end of the bar.
     pub fn button(mut self, button: Button) -> Self {
         self.tools.push(Tool::Button(button));
         self
@@ -51,13 +51,13 @@ impl<'a> Toolbar<'a> {
         self
     }
 
-    /// Sets the input of the Toolbar.
+    /// Adds a single-line field to the bar.
     pub fn input(mut self, input: Input<'a>) -> Self {
         self.tools.push(Tool::Input(input));
         self
     }
 
-    /// Sets the input group of the Toolbar.
+    /// Adds an input group to the bar.
     pub fn input_group(mut self, group: InputGroup<'a>) -> Self {
         self.tools.push(Tool::InputGroup(group));
         self
@@ -87,7 +87,6 @@ impl<'a> Toolbar<'a> {
         self
     }
 
-    /// Builds the Toolbar element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let last = self.tools.len().saturating_sub(1);
         let focused = self.focus.as_ref().and_then(FocusTrack::at);

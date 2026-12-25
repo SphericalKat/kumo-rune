@@ -11,29 +11,21 @@ use crate::ui::Ui;
 
 use super::{Link, underline};
 
-/// The banner variant choices for the app.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BannerVariant {
-    /// Uses the default style.
     #[default]
     Default,
-    /// Uses the secondary style.
     Secondary,
-    /// Uses the alert style.
     Alert,
-    /// Uses the error style.
     Error,
 }
 
 /// The visual style of a [`BannerAction`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BannerActionVariant {
-    /// Uses the primary style.
     #[default]
     Primary,
-    /// Uses the secondary style.
     Secondary,
-    /// Uses the ghost style.
     Ghost,
 }
 

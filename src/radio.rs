@@ -11,7 +11,6 @@ use crate::type_::{BASE, SM, weight};
 /// How a [`RadioGroup`] draws its options.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RadioAppearance {
-    /// Chooses the list option.
     #[default]
     List,
     /// One bordered row for each option.
@@ -64,7 +63,7 @@ pub struct RadioGroup {
 }
 
 impl RadioGroup {
-    /// Creates a new RadioGroup.
+    /// An empty group labelled `label`. `selected` is the chosen index, or `None` for no choice.
     pub fn new(key: impl Into<String>, label: impl Into<String>, selected: Option<usize>) -> RadioGroup {
         RadioGroup {
             key: key.into(),
@@ -84,7 +83,7 @@ impl RadioGroup {
         }
     }
 
-    /// Sets the option of the RadioGroup.
+    /// Adds a choice at the end of the group.
     pub fn option(mut self, label: impl Into<String>) -> Self {
         self.options.push(RadioOption {
             label: label.into(),
@@ -149,7 +148,7 @@ impl RadioGroup {
         self
     }
 
-    /// Sets the appearance of the RadioGroup.
+    /// The list, cards, or segmented buttons. List by default.
     pub fn appearance(mut self, appearance: RadioAppearance) -> Self {
         self.appearance = appearance;
         self
@@ -180,13 +179,13 @@ impl RadioGroup {
         self
     }
 
-    /// Sets the description of the RadioGroup.
+    /// A line of help below the choices.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
-    /// Sets the error of the RadioGroup.
+    /// The error text below the choices. Pass `None` to clear it.
     pub fn error(mut self, text: Option<impl Into<String>>) -> Self {
         self.error = text.map(Into::into);
         self
@@ -204,13 +203,12 @@ impl RadioGroup {
         self
     }
 
-    /// Sets the callback that runs for the change event.
+    /// Runs with the chosen option's index when someone changes the selection.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.change = Some(on(f));
         self
     }
 
-    /// Builds the RadioGroup element for the theme.
     pub fn build(mut self, k: &Theme) -> El {
         let options = std::mem::take(&mut self.options);
         let count = options.len();

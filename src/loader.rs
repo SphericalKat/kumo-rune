@@ -28,7 +28,6 @@ pub struct Loader {
 }
 
 impl Loader {
-    /// Creates a new Loader.
     pub fn new() -> Loader {
         Loader { size: 24.0, color: None, label: None }
     }
@@ -49,7 +48,7 @@ impl Loader {
         self
     }
 
-    /// Sets the color of the Loader.
+    /// The ring colour. The main text colour by default.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
@@ -61,7 +60,6 @@ impl Loader {
         self
     }
 
-    /// Builds the Loader element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let label = self.label.unwrap_or_else(|| "Loading".into());
         spinner(self.size, self.color.unwrap_or(k.text_default)).role("status").label(label).busy(true)
@@ -124,7 +122,6 @@ impl Default for SkeletonLine {
 }
 
 impl SkeletonLine {
-    /// Creates a new SkeletonLine.
     pub fn new() -> SkeletonLine {
         SkeletonLine::default()
     }
@@ -141,7 +138,7 @@ impl SkeletonLine {
         self
     }
 
-    /// Sets the variant of the SkeletonLine.
+    /// The flat shimmer or the sketch outline.
     pub fn variant(mut self, variant: SkeletonVariant) -> Self {
         self.variant = variant;
         self
@@ -206,7 +203,6 @@ impl SkeletonLine {
         col().w_full().gap(8.0).children((0..count).map(|i| SkeletonLine::new().seed(i as u64).build(k)))
     }
 
-    /// Builds the SkeletonLine element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let width_percent =
             self.min_width + (sample(self.seed, 1) * f64::from(self.max_width - self.min_width + 1.0)).floor() as f32;

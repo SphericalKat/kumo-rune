@@ -20,12 +20,11 @@ pub struct LayerCard {
 }
 
 impl LayerCard {
-    /// Creates a new LayerCard.
     pub fn new(title: impl Into<String>, body: El, k: &Theme) -> LayerCard {
         LayerCard::with_header(say(title, weight(BASE, 500.0), k.text_subtle), body)
     }
 
-    /// Sets the header and returns the updated LayerCard.
+    /// A raised card with your own header element instead of title text.
     pub fn with_header(header: El, body: El) -> LayerCard {
         LayerCard { secondary: header, primary: body, width: None, max_width: None }
     }
@@ -35,19 +34,18 @@ impl LayerCard {
         surface(content, k)
     }
 
-    /// Sets the width of the LayerCard.
+    /// The card's fixed width in points.
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
     }
 
-    /// Sets the maximum width of the LayerCard.
+    /// The widest the card may grow, in points. Ignored when `width` is set.
     pub fn max_width(mut self, points: f32) -> Self {
         self.max_width = Some(points);
         self
     }
 
-    /// Builds the LayerCard element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let head = row().w_full().items_center().gap(8.0).px(16.0).py(8.0).child(self.secondary);
         let body =

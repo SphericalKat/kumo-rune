@@ -8,10 +8,8 @@ use crate::type_::BASE;
 
 use super::fading_outline;
 
-/// The link variant choices for the app.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkVariant {
-    /// Uses the default style.
     #[default]
     Default,
     /// The colour of the text around it: pass it to [`Link::color`].
@@ -75,19 +73,19 @@ impl Link {
         }
     }
 
-    /// Sets the variant of the Link.
+    /// The underline and hover treatment.
     pub fn variant(mut self, variant: LinkVariant) -> Self {
         self.variant = variant;
         self
     }
 
-    /// Sets the color of the Link.
+    /// The resting text colour. The theme's link colour by default.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
-    /// Sets the font of the Link.
+    /// The text style of the label. 14 points on 21 by default.
     pub fn font(mut self, style: TextStyle) -> Self {
         self.style = style;
         self
@@ -118,7 +116,6 @@ impl Link {
         self
     }
 
-    /// Builds the Link element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ink = match (self.color, self.variant) {
             (Some(color), _) => color,

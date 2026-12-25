@@ -5,7 +5,6 @@ use crate::Theme;
 /// The column layouts of Kumo's grid. They follow the grid's own width, passed to [`Grid::build`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GridVariant {
-    /// Uses the two up style.
     TwoUp,
     /// Two columns at every width.
     SideBySide,
@@ -13,13 +12,9 @@ pub enum GridVariant {
     TwoOne,
     /// One third and two thirds.
     OneTwo,
-    /// Uses the one three up style.
     OneThreeUp,
-    /// Uses the three up style.
     ThreeUp,
-    /// Uses the four up style.
     FourUp,
-    /// Uses the six up style.
     SixUp,
     /// One column on mobile, two on medium, four on large.
     OneTwoFourUp,
@@ -43,7 +38,6 @@ pub struct Grid {
 }
 
 impl Grid {
-    /// Creates a new Grid.
     pub fn new(variant: GridVariant) -> Grid {
         Grid { variant, gap: None, mobile_divider: false, items: Vec::new() }
     }
@@ -60,13 +54,13 @@ impl Grid {
         self
     }
 
-    /// Sets the child of the Grid.
+    /// Adds one item to the grid.
     pub fn child(mut self, e: El) -> Self {
         self.items.push(e);
         self
     }
 
-    /// Sets the children of the Grid.
+    /// Adds items from an iterator to the grid.
     pub fn children(mut self, items: impl IntoIterator<Item = El>) -> Self {
         self.items.extend(items);
         self
