@@ -3,6 +3,7 @@
 mod buttons;
 mod clipboard_text;
 mod date;
+mod delete_resource;
 mod driver;
 mod dropdown;
 mod fields;
@@ -45,6 +46,7 @@ fn main() -> std::io::Result<()> {
         Box::new(select::model()),
         Box::new(layers::model()),
         Box::new(tooltip::model()),
+        Box::new(delete_resource::model()),
         Box::new(folds::model()),
         Box::new(toolbar::model()),
         Box::new(clipboard_text::model()),

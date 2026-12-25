@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 
 use kumo_rune::{Select, SelectState, Theme, Ui};
-use rune::{Cx, El, Tx, col};
+use rune::{Cx, El, Key, KeyEvent, KeyHandler, Tx, col};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
@@ -28,6 +28,7 @@ pub struct State {
     last_toggle: Option<(&'static str, bool, bool)>,
     seen_toggles: Cell<u32>,
     typed: RefCell<Option<(String, f64)>>,
+    clock: Cell<f64>,
 }
 
 fn init() -> State {
@@ -45,11 +46,37 @@ fn init() -> State {
         last_toggle: None,
         seen_toggles: Cell::new(0),
         typed: RefCell::new(None),
+        clock: Cell::new(0.0),
     }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    s.clock.set(clock);
     s.ui.poll(clock, tx)
+}
+
+fn typing_on(s: &State, single: bool) -> KeyHandler {
+    let _ = s;
+    KeyHandler::from_erased(move |s, ev: &KeyEvent, _| {
+        let s = s.downcast::<State>();
+        if let Key::Text(text) = &ev.key {
+            let open = if single { s.single_open.is_open() } else { s.many_open.is_open() };
+            if !open {
+                let now = s.clock.get();
+                let mut typed = s.typed.borrow_mut();
+                match typed.as_mut() {
+                    Some((prefix, at)) if now - *at <= 0.75 => {
+                        prefix.push_str(text);
+                    }
+                    _ => *typed = Some((text.clone(), now)),
+                }
+                if let Some((_, at)) = typed.as_mut() {
+                    *at = now;
+                }
+            }
+        }
+        false
+    })
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
@@ -68,7 +95,8 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .options(
             FRUIT.iter().map(|(id, label, disabled)| kumo_rune::SelectOption::new(*id, *label).disabled(*disabled)),
         )
-        .build(k, &mut layer);
+        .build(k, &mut layer)
+        .chain_on_key_handler(typing_on(s, true));
     let many = Select::new(&s.ui, "toppings", &s.many_open, |s: &mut State| &mut s.many_open)
         .label("Toppings")
         .placeholder("Pick toppings")
@@ -95,7 +123,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .option("r", "Red")
         .option("g", "Green")
         .options([kumo_rune::SelectOption::new("b", "Blue").disabled(true)]);
-    let many = many.build(k, &mut layer);
+    let many = many.build(k, &mut layer).chain_on_key_handler(typing_on(s, false));
     let page = col().w_full().h_full().padding(40.0).gap(40.0).items_start().child(single).child(many);
     kumo_rune::root(page, layer)
 }
@@ -104,6 +132,9 @@ fn note(s: &State) {
     s.seen_changes.set(s.changes);
     s.seen_single.set(s.single);
     s.seen_toggles.set(s.toggles);
+    if s.single_open.is_open() || s.many_open.is_open() {
+        *s.typed.borrow_mut() = None;
+    }
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -182,28 +213,11 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             )?;
         }
     }
-    if let Act::Type(text) = act {
+    if let Act::Type(_) = act {
         let focused = app.had_focus("Fruit");
         let closed = !app.had("fruit-list");
         if focused && closed {
-            let now = app.clock();
-            let prefix = {
-                let mut typed = s.typed.borrow_mut();
-                let fresh = match typed.as_mut() {
-                    Some((prefix, at)) if now - *at <= 0.75 => {
-                        prefix.push_str(text);
-                        prefix.clone()
-                    }
-                    _ => {
-                        *typed = Some((text.clone(), now));
-                        text.clone()
-                    }
-                };
-                if let Some((_, at)) = typed.as_mut() {
-                    *at = now;
-                }
-                fresh
-            };
+            let prefix = s.typed.borrow().as_ref().map(|(p, _)| p.clone()).unwrap_or_default();
             if prefix == "g" {
                 rule("closed-typeahead-picks-a-fruit", s.single == Some("g"), || {
                     format!("typed g from closed, single is {:?}", s.single)
@@ -219,11 +233,14 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 })?;
             }
         }
-        if app.had_focus("Toppings") && !app.had("toppings-list") && text == "r" {
-            rule("multiple-typeahead-closed-adds-nothing", app.had("Red") || !s.many.contains(&"r"), || {
-                format!("{:?}", s.many)
-            })?;
-            rule("multiple-typeahead-stays-closed", !s.many_open.is_open(), || "the list opened".into())?;
+        if app.had_focus("Toppings") && !app.had("toppings-list") {
+            let prefix = s.typed.borrow().as_ref().map(|(p, _)| p.clone()).unwrap_or_default();
+            if prefix == "r" {
+                rule("multiple-typeahead-closed-adds-nothing", app.had("Red") || !s.many.contains(&"r"), || {
+                    format!("{:?}", s.many)
+                })?;
+                rule("multiple-typeahead-stays-closed", !s.many_open.is_open(), || "the list opened".into())?;
+            }
         }
     }
     Ok(())
