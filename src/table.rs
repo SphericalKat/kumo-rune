@@ -279,6 +279,23 @@ struct Row {
 }
 
 /// Rows and columns of data.
+///
+/// Keep the selected row in your app state and mark it with [`Table::selected`] on each frame.
+///
+/// ```
+/// # use kumo_rune::{Column, Table, Text, Theme};
+/// struct App { selected: usize }
+/// # let app = App { selected: 1 };
+/// let k = Theme::light();
+/// let text = |words: &str| Text::new(words).build(k);
+/// let _ = Table::new("Workers", [Column::new("Name"), Column::new("Requests").end()])
+///     .row([text("api"), text("120")])
+///     .on_press(|s: &mut App| s.selected = 0)
+///     .row([text("web"), text("80")])
+///     .selected(app.selected == 1)
+///     .on_press(|s: &mut App| s.selected = 1)
+///     .build(k);
+/// ```
 pub struct Table {
     label: String,
     columns: Vec<Column>,
