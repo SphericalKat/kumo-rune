@@ -8,6 +8,8 @@ pub struct State {
     default: bool,
     checked: bool,
     indeterminate: bool,
+    select_all: bool,
+    error: bool,
     label_first: bool,
     group: [bool; 3],
     sr_only: [bool; 3],
@@ -23,6 +25,8 @@ impl Default for State {
             default: false,
             checked: true,
             indeterminate: true,
+            select_all: false,
+            error: false,
             label_first: false,
             group: [true, false, false],
             sr_only: [true, false, false],
@@ -67,16 +71,23 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let checked = Checkbox::new("I agree", page.checked)
         .on_change(|s: &mut crate::State, on| state(s).checked = on)
         .build(k);
-    let indeterminate = Checkbox::new("Select all", page.indeterminate)
+    let indeterminate = Checkbox::new("Select all", page.select_all)
         .indeterminate(page.indeterminate)
-        .on_change(|s: &mut crate::State, on| state(s).indeterminate = on)
+        .on_change(|s: &mut crate::State, on| {
+            let page = state(s);
+            page.select_all = on;
+            page.indeterminate = on;
+        })
         .build(k);
     let label_first = Checkbox::new("Remember me", page.label_first)
         .control_first(false)
         .on_change(|s: &mut crate::State, on| state(s).label_first = on)
         .build(k);
     let disabled = Checkbox::new("Disabled option", false).disabled(true).build(k);
-    let error = Checkbox::new("Invalid option", false).invalid(true).build(k);
+    let error = Checkbox::new("Invalid option", page.error)
+        .invalid(true)
+        .on_change(|s: &mut crate::State, on| state(s).error = on)
+        .build(k);
 
     let group = group3("Email preferences", page.group, |s| &mut state(s).group)
         .description("Choose how you'd like to receive updates")
