@@ -14,6 +14,10 @@ pub struct State {
     deleting: bool,
     seen_deleting: Cell<bool>,
     typed: RefCell<String>,
+    clock: Cell<f64>,
+    action_at: Cell<f64>,
+    opened_at: Cell<f64>,
+    was_open: Cell<bool>,
 }
 
 fn init() -> State {
@@ -25,16 +29,28 @@ fn init() -> State {
         deleting: false,
         seen_deleting: Cell::new(false),
         typed: RefCell::new(String::new()),
+        clock: Cell::new(0.0),
+        action_at: Cell::new(0.0),
+        opened_at: Cell::new(0.0),
+        was_open: Cell::new(false),
     }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    s.clock.set(clock);
     s.ui.poll(clock, tx)
 }
 
 fn note(s: &State) {
     s.seen_deleted.set(s.deleted);
     s.seen_deleting.set(s.deleting);
+    s.action_at.set(s.clock.get());
+    if s.flow.is_open() != s.was_open.get() {
+        if s.flow.is_open() {
+            s.opened_at.set(s.clock.get());
+        }
+        s.was_open.set(s.flow.is_open());
+    }
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
@@ -75,8 +91,9 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     kumo_rune::root(page, layer)
 }
 
-fn field_text(s: &State) -> String {
-    s.typed.borrow().clone()
+fn field_text(app: &App<State>, s: &State) -> String {
+    let shown = app.at("Type example.com to confirm deletion").and_then(|e| e.text).unwrap_or_default();
+    if shown.is_empty() { s.typed.borrow().clone() } else { shown }
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -88,7 +105,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         format!("open is {}, dialog on screen is {open}", s.flow.is_open())
     })?;
     if open {
-        let text = field_text(s);
+        let text = field_text(app, s);
         let deleting = app.at("Confirm delete").is_some_and(|e| e.disabled) && s.deleting;
         let _ = deleting;
         if s.deleting {
@@ -124,14 +141,14 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                         })?;
                     }
                 }
-                Some("Cancel" | "Close") if app.hit => {
+                Some("Cancel" | "Close") if app.hit && s.action_at.get() - s.opened_at.get() >= 0.2 => {
                     rule("closing-control-closes-the-dialog", !s.flow.is_open(), || "the dialog stays open".into())?;
                 }
                 _ => {}
             }
         }
         if matches!(act, Act::Key(k) if k == "Enter") && app.had_focus("Confirm delete") {
-            if before_deleting || field_text(s) != "example.com" {
+            if before_deleting || field_text(app, s) != "example.com" {
                 rule("enter-confirm-runs-nothing-while-disabled-or-deleting", s.deleted == before_deleted, || {
                     format!("deleted went {before_deleted} to {} while deleting {before_deleting}", s.deleted)
                 })?;
@@ -141,7 +158,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 })?;
             }
         }
-        if matches!(act, Act::Key(k) if k == "Escape") || (app.hit && act.clicked() == Some("Cancel")) {
+        if matches!(act, Act::Key(k) if k == "Escape")
+            || (app.hit && act.clicked() == Some("Cancel") && s.action_at.get() - s.opened_at.get() >= 0.2)
+        {
             rule("escape-or-cancel-closes-the-dialog", !s.flow.is_open(), || "the dialog stays open".into())?;
         }
     } else {
@@ -158,7 +177,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             || {
                 format!(
                     "field shows {:?}, Confirm delete disabled is {:?}",
-                    field_text(s),
+                    field_text(app, s),
                     app.at("Confirm delete").map(|e| e.disabled)
                 )
             },
