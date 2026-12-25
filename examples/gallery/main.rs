@@ -4,6 +4,7 @@
 mod cells;
 mod menu_icon;
 mod pages;
+mod search;
 mod shell;
 
 use std::cell::Cell;
@@ -33,6 +34,11 @@ pub struct State {
     groups: [bool; shell::GROUPS],
     /// Whether the page header has scrolled above the header.
     scrolled: bool,
+    search: SuggestState,
+    /// The frames until the search closes.
+    search_closing: u8,
+    /// The page to open in a tab.
+    search_tab: Option<&'static str>,
     /// Whether the theme menu is open.
     theme_open: bool,
     pages: pages::States,
@@ -88,6 +94,9 @@ fn init() -> State {
         menu_icon: menu_icon::MenuIcon::new(),
         groups: [true; shell::GROUPS],
         scrolled: false,
+        search: SuggestState::default(),
+        search_closing: 0,
+        search_tab: None,
         theme_open: false,
         pages: pages::States::default(),
         dark: None,
@@ -141,7 +150,7 @@ fn route(url: &str) -> (Option<String>, Option<usize>) {
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = pages::poll(s, clock, tx);
+    let mut changed = pages::poll(s, clock, tx) | search::poll(s, tx);
     if s.address != s.page {
         s.address.clone_from(&s.page);
         let _ = tx.push_url(&format!("#{}", s.page.as_deref().unwrap_or_default()));
@@ -170,12 +179,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             None if s.bare => page(demos, k),
             None => shell::page(s, slug, demos, k, &mut layer),
         };
+        if !s.bare {
+            search::dialog(s, k, &mut layer);
+        }
         toasts(&s.ui, k, &mut layer);
         let layer = if s.bare { layer } else { layer.into_iter().map(shell::site_spacing).collect() };
         return kumo_rune::root(page.fill(k.canvas), layer);
     }
     if !s.bare {
         let home = shell::home(s, k, &mut layer);
+        search::dialog(s, k, &mut layer);
         toasts(&s.ui, k, &mut layer);
         return kumo_rune::root(home.fill(k.canvas), layer.into_iter().map(shell::site_spacing).collect());
     }
@@ -209,6 +222,17 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let page = col().w_full().h_full().fill(k.canvas).scroll(ScrollSpec::default()).child(grid);
     toasts(&s.ui, k, &mut layer);
     kumo_rune::root(page, layer)
+}
+
+/// The keys that work everywhere: Cmd+K or Ctrl+K opens the search, D changes the theme.
+fn app_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let command = event.mods.cmd || event.mods.ctrl;
+    let k = matches!(&event.key, Key::Command('k')) || matches!(&event.key, Key::Text(t) if t == "k");
+    if command && k && !s.bare {
+        search::open(s);
+        return true;
+    }
+    theme_key(s, event, tx)
 }
 
 /// D goes from the light theme to the dark one, to the system's, as on Kumo's site.
@@ -347,7 +371,7 @@ fn main() {
         families: type_::FAMILIES,
         scenes: SCENES,
         poll: Some(poll),
-        on_key: Some(theme_key),
+        on_key: Some(app_key),
         ..AppSpec::new("Kumo for Rune", (1088.0, 800.0), init, view)
     })
     .on_url_change(|s: &mut State, url, _| {
