@@ -1,6 +1,6 @@
 use kumo_rune::{
     Badge, BadgeVariant, Button, CheckCell, CheckHead, Column, Dropdown, DropdownItem, Size, StickySide, Table,
-    TableLayout, Text, Theme, icons, surface,
+    TableLayout, Text, Theme, Ui, icons, surface,
 };
 use rune::{Color, El, Shadow, col, row};
 
@@ -68,13 +68,13 @@ fn scroll_card(body: El, k: &Theme) -> El {
     col().w_full().max_w(448.0).radius(8.0).box_shadow(ring).box_shadow(drop).child(view)
 }
 
-fn action_menu(k: &Theme, layer: &mut Vec<El>, prefix: &str, i: usize, current: Option<&str>) -> El {
+fn action_menu(ui: &Ui, k: &Theme, layer: &mut Vec<El>, prefix: &str, i: usize, current: Option<&str>) -> El {
     let key = format!("{prefix}-menu-{i}");
     let open = current == Some(key.as_str());
     let next = key.clone();
     let trigger =
         Button::icon_only(&icons::DOTS_THREE_BOLD, "More options").ghost().size(Size::Sm).icon_size(16.0);
-    Dropdown::new(key, "More options", open)
+    Dropdown::new(ui, key, "More options", open)
         .item(DropdownItem::new("View").icon(&icons::EYE))
         .item(DropdownItem::new("Edit").icon(&icons::PENCIL_SIMPLE))
         .separator()
@@ -212,7 +212,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 txt(from, k),
                 txt(date, k),
                 tags(*tag_text, k),
-                action_menu(k, layer, "sticky", i, page.menu.as_deref()),
+                action_menu(&s.ui, k, layer, "sticky", i, page.menu.as_deref()),
             ]);
         }
         scroll_card(table.build(k), k)
@@ -235,7 +235,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 txt(from, k),
                 txt(date, k),
                 tags(*tag_text, k),
-                action_menu(k, layer, "compact", i, page.menu.as_deref()),
+                action_menu(&s.ui, k, layer, "compact", i, page.menu.as_deref()),
             ]);
         }
         scroll_card(table.build(k), k)
@@ -280,7 +280,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     subject_cell,
                     Text::new(*from).build(k),
                     Text::new(*date).build(k),
-                    action_menu(k, layer, "full", i, page.menu.as_deref()),
+                    action_menu(&s.ui, k, layer, "full", i, page.menu.as_deref()),
                 ])
                 .selected(selected[i]);
         }
