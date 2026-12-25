@@ -553,7 +553,7 @@ fn drag_handler(ctx: &SidebarContext) -> DragHandler {
                 let st = access(s.reborrow());
                 st.resizing = true;
                 let width = if st.open {
-                    if resizable { st.width } else { super::SIDEBAR_WIDTH }
+                    if resizable { st.width.max(min_w).min(max_w) } else { super::SIDEBAR_WIDTH }
                 } else {
                     match collapsible {
                         SidebarCollapsible::Icon => super::SIDEBAR_ICON_WIDTH,
@@ -583,7 +583,7 @@ fn drag_handler(ctx: &SidebarContext) -> DragHandler {
                         st.open = true;
                         st.armed_open = Some(true);
                         opened = Some(true);
-                        let clamped = raw.clamp(min_w, max_w);
+                        let clamped = raw.max(min_w).min(max_w);
                         st.width = clamped;
                         new_width = Some(clamped);
                     }
@@ -593,7 +593,7 @@ fn drag_handler(ctx: &SidebarContext) -> DragHandler {
                     drag.data_xy[1] = 1.0;
                     opened = Some(false);
                 } else {
-                    let clamped = raw.clamp(min_w, max_w);
+                    let clamped = raw.max(min_w).min(max_w);
                     st.width = clamped;
                     new_width = Some(clamped);
                 }
@@ -642,13 +642,13 @@ fn key_handler(ctx: &SidebarContext) -> KeyHandler {
                 open_change = Some(true);
                 width_change = Some(min_w);
             } else {
-                let next = (st.width + 10.0).min(max_w);
+                let next = (st.width.max(min_w).min(max_w) + 10.0).max(min_w).min(max_w);
                 st.width = next;
                 width_change = Some(next);
             }
         } else if ev.key == shrink {
             let st = access(s.reborrow());
-            let next = st.width - 10.0;
+            let next = st.width.max(min_w).min(max_w) - 10.0;
             if next < min_w {
                 st.open = false;
                 st.armed_open = Some(false);

@@ -81,7 +81,6 @@ pub struct SidebarConfig {
     pub min_width: f32,
     pub max_width: f32,
     pub peekable: bool,
-    pub contained: bool,
     pub animation_ms: f32,
     pub mobile_breakpoint: f32,
     pub full_screen_on_mobile: bool,
@@ -101,7 +100,6 @@ impl Default for SidebarConfig {
             min_width: 200.0,
             max_width: 480.0,
             peekable: false,
-            contained: false,
             animation_ms: 250.0,
             mobile_breakpoint: 768.0,
             full_screen_on_mobile: false,
@@ -148,11 +146,6 @@ impl SidebarConfig {
 
     pub fn peekable(mut self, peekable: bool) -> Self {
         self.peekable = peekable;
-        self
-    }
-
-    pub fn contained(mut self, contained: bool) -> Self {
-        self.contained = contained;
         self
     }
 
@@ -369,7 +362,11 @@ impl SidebarContext {
     }
 
     pub fn expanded_width(&self) -> f32 {
-        if self.config.resizable { self.state.width } else { SIDEBAR_WIDTH }
+        if self.config.resizable {
+            self.state.width.max(self.config.min_width).min(self.config.max_width)
+        } else {
+            SIDEBAR_WIDTH
+        }
     }
 
     pub fn collapsed_width(&self) -> f32 {
