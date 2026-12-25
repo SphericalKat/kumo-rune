@@ -415,6 +415,20 @@ fn result_row(item: &ResultItem, highlighted: bool, fade_on_mount: bool, k: &The
 }
 
 /// A command palette panel without the dialog around it, for swapping views in one dialog.
+///
+/// The app keeps `SuggestState` between frames: it holds the query, the open flag and the highlighted row.
+/// Put the panel inside [`CommandPaletteDialog`] when you need the modal shell.
+///
+/// ```
+/// # use kumo_rune::{CommandPalettePanel, SuggestState, Theme, icons};
+/// struct App { palette: SuggestState, picked: Option<String> }
+/// let app = App { palette: SuggestState::new(""), picked: None };
+/// let k = Theme::light();
+/// let panel = CommandPalettePanel::new("search", &app.palette, |s: &mut App| &mut s.palette)
+///     .group("Pages")
+///     .item(Some((&icons::HOUSE).into()), "Home", |s: &mut App| s.picked = Some("Home".to_owned()));
+/// # let _ = (panel.build(k), app.picked);
+/// ```
 pub struct CommandPalettePanel<'a> {
     key: String,
     state: &'a SuggestState,
@@ -971,6 +985,22 @@ impl CommandPaletteDialog {
 }
 
 /// A window-wide search for commands and pages. Open it with [`SuggestState::open`].
+///
+/// The app keeps `SuggestState` between frames: it holds the query, the open flag and the highlighted row.
+///
+/// ```
+/// # use kumo_rune::{CommandPalette, SuggestState, Theme, icons};
+/// struct App { palette: SuggestState, picked: Option<String> }
+/// let app = App { palette: SuggestState::new(""), picked: None };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let palette = CommandPalette::new("search", &app.palette, |s: &mut App| &mut s.palette)
+///     .placeholder("Type a command or search...")
+///     .group("Pages")
+///     .item(Some((&icons::HOUSE).into()), "Home", |s: &mut App| s.picked = Some("Home".to_owned()));
+/// palette.build(k, &mut layer);
+/// # let _ = app.picked;
+/// ```
 pub struct CommandPalette<'a> {
     panel: CommandPalettePanel<'a>,
     close: Option<TxHandler>,
