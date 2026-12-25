@@ -23,6 +23,7 @@ mod slider;
 mod suggest;
 mod theme;
 mod toast;
+mod toolbar;
 pub mod type_;
 mod ui;
 
@@ -38,9 +39,7 @@ pub use display::{
     GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text, Token, kbd, surface,
 };
 pub use field::{Field, Label};
-pub use input::{
-    Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, Toolbar, pressable, search_input,
-};
+pub use input::{Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, pressable, search_input};
 pub use loader::{Loader, SkeletonLine};
 pub use nav::{Collapsible, PageState, Pagination, Tabs};
 pub use popup::{Dropdown, DropdownItem, Popover, Select, Tooltip};
@@ -49,6 +48,7 @@ pub use slider::Slider;
 pub use suggest::{Autocomplete, Combobox, CommandPalette, SuggestState};
 pub use theme::Theme;
 pub use toast::{Toast, ToastVariant, toasts};
+pub use toolbar::Toolbar;
 pub use ui::Ui;
 
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.

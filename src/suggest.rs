@@ -160,6 +160,8 @@ struct Suggest<'a> {
     browse: bool,
     /// Runs when someone empties the field.
     clear: Option<TxHandler>,
+    /// No surface around the field: the toolbar draws it.
+    bare: bool,
 }
 
 impl Suggest<'_> {
@@ -245,12 +247,19 @@ impl Suggest<'_> {
         } else {
             field
         };
-        let e = field_box(row(), k, radius, self.invalid)
+        let boxed = if self.bare {
+            still(row()).focus_within_ring(1.5, 0.0, k.focus_soft())
+        } else {
+            field_box(row(), k, radius, self.invalid)
+        };
+        let mut e = boxed
             .key(anchor)
-            .w_full()
             .on_layout_handler(LayoutHandler::from_erased(move |s, [_, _, w, _], _| (measure.state)(s).width = w))
             .child(field.shrink())
             .children(trailing);
+        if !self.bare {
+            e = e.w_full();
+        }
         if self.disabled { e.layer_opacity(0.5) } else { e }
     }
 }
@@ -282,6 +291,7 @@ impl<'a> Autocomplete<'a> {
             current: None,
             browse: false,
             clear: None,
+            bare: false,
         };
         Autocomplete { key: key.into(), access: lens(access), options: Vec::new(), choose: None, body }
     }
@@ -391,6 +401,12 @@ impl<'a> Combobox<'a> {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.body.disabled = disabled;
+        self
+    }
+
+    /// Renders the field as a quiet toolbar control: no surface, ring or shadow.
+    pub fn in_toolbar(mut self) -> Self {
+        self.body.bare = true;
         self
     }
 
