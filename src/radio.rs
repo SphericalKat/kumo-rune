@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, GridTrack, StateAccess, TextStyle, Tx, col, el, ro
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{On, SHADOW_XS, on, ringed, say, say_pretty, still};
+use crate::base::{On, SHADOW_XS, keyboard_rings, on, ringed, say, say_pretty, still};
 use crate::choice::{Focus, Hover, control_box};
 use crate::type_::{BASE, SM, weight};
 
@@ -390,11 +390,14 @@ fn segment(option: &RadioOption, checked: bool, index: usize, count: usize, grou
         .corners(corners)
         .pl(if first { 11.0 } else { 12.0 })
         .pr(if last { 11.0 } else { 12.0 })
-        .focus_ring(2.0, 2.0, k.brand)
+        .no_focus_ring()
         .unselectable()
         .cursor(if blocked { Cursor::NotAllowed } else { Cursor::Pointer })
         .child(back)
-        .child(say(option.label.clone(), weight(SM, 500.0), ink).a11y_hidden());
+        .child(say(option.label.clone(), weight(SM, 500.0), ink).a11y_hidden())
+        .children(keyboard_rings(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring(2.0, 2.0, k.brand).inert(),
+        ));
     if option.invalid {
         e = ringed(e, 1.0, k.danger, &[]);
     }

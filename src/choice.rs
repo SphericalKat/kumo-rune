@@ -1,5 +1,7 @@
 use rune::{Color, El, el, row};
 
+use crate::base::keyboard_rings;
+
 /// Ring colours while the pointer is over a choice control.
 pub(crate) struct Hover {
     /// While the pointer is over the control itself.
@@ -62,11 +64,8 @@ pub(crate) fn control_box(
         if continuous {
             f = f.continuous_corners();
         }
-        f = f.focus_ring(width, 0.0, color);
-        if always {
-            f = f.focus_ring_always();
-        }
-        e = e.child(f.inert());
+        f = f.focus_ring(width, 0.0, color).inert();
+        e = if always { e.child(f.focus_ring_always()) } else { e.children(keyboard_rings(f)) };
     }
     e
 }
