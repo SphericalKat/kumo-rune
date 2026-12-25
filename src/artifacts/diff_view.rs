@@ -714,12 +714,9 @@ fn split_body(
     let new = build_side("new", k);
     // Narrow blocks keep both sides readable and scroll them together.
     let narrow = width <= 640.0;
-    let grid = el()
-        .w_full()
-        .min_w(if narrow { 544.0 } else { 0.0 })
-        .grid_columns(&[rune::GridTrack::new(0.0, 1.0), rune::GridTrack::new(0.0, 1.0)])
-        .child(old)
-        .child(new);
+    let grid = if narrow { el().w(544.0).min_w_frac(1.0) } else { el().w_full() };
+    let grid =
+        grid.grid_columns(&[rune::GridTrack::new(0.0, 1.0), rune::GridTrack::new(0.0, 1.0)]).child(old).child(new);
     let body = el()
         .role("group")
         .label(ctx.borrow().labels.changes_to(&name))
@@ -885,8 +882,8 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
         }
     };
     let mark = match line.kind {
-        DiffLineType::Add => Some((fade(k.success, 0.2), k.success)),
-        DiffLineType::Del => Some((fade(k.danger, 0.2), k.danger)),
+        DiffLineType::Add => Some((fade(k.success, 0.2), k.text_success)),
+        DiffLineType::Del => Some((fade(k.danger, 0.2), k.text_danger)),
         DiffLineType::Context => None,
     };
     let mut text = diff_say(line.text.clone(), DIFF_MONO, k.text_default).nowrap();
