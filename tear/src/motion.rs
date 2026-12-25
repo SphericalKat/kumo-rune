@@ -654,7 +654,11 @@ fn oklab([r, g, b, a]: Color) -> Color {
 pub fn same_as_fresh(now: &Frame, fresh: &Frame) -> Result<(), Failure> {
     let there: HashMap<&str, usize> = fresh.parts.iter().enumerate().map(|(i, p)| (p.path.as_str(), i)).collect();
     // A listed opacity can follow the pointer or the focus, which the fresh window does not have.
-    let hovers = |path: &str| KUMO.iter().any(|m| m.what == What::Opacity && fits(m.at, path));
+    // The words of a masked field change places at once, sensitive-input.tsx:395 and :401.
+    let words = ["mask/#0/#0/#0", "mask/#0/#0/#1"];
+    let hovers = |path: &str| {
+        KUMO.iter().any(|m| m.what == What::Opacity && fits(m.at, path)) || words.iter().any(|at| fits(at, path))
+    };
     let mut skip = vec![false; now.parts.len()];
     for (i, part) in now.parts.iter().enumerate() {
         skip[i] = part.parent.is_some_and(|p| skip[p]) || hovers(&part.path);

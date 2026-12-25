@@ -244,6 +244,13 @@ impl<S> App<S> {
             Some(frames) => self.run(f64::from(frames) * FRAME),
             None => {
                 self.run(0.4);
+                // A timer can start a motion just before. Rest begins when it has ended.
+                for _ in 0..60 {
+                    if !self.moving {
+                        break;
+                    }
+                    self.frame(FRAME);
+                }
                 self.watch.rest();
             }
         }
@@ -336,12 +343,13 @@ impl<S: 'static> Model<S> {
         for _ in 0..4 {
             fresh.frame(1.0);
         }
-        let texts = |elements: &[ElementInfo]| -> Vec<String> {
-            let shown = |e: &&ElementInfo| !e.exiting && e.opacity > 0.01;
+        // Text that this screen holds but hides can follow the pointer, which the fresh window does not have.
+        let texts = |elements: &[ElementInfo], least: f32| -> Vec<String> {
+            let shown = |e: &&ElementInfo| !e.exiting && e.opacity >= least;
             elements.iter().filter(shown).filter_map(|e| e.text.as_deref().map(str::to_owned)).collect()
         };
-        let mut drawn = texts(&app.rt.elements());
-        let missing: Vec<String> = texts(&fresh.elements())
+        let mut drawn = texts(&app.rt.elements(), 0.0);
+        let missing: Vec<String> = texts(&fresh.elements(), 0.01)
             .into_iter()
             .filter(|text| match drawn.iter().position(|t| t == text) {
                 Some(at) => {
