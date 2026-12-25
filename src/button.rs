@@ -474,21 +474,21 @@ fn hover_edge(rest: Color, hovered: Color, corners: [f32; 4]) -> El {
         .inert()
 }
 
-enum GroupItem {
+enum GroupItem<'a> {
     Button(Button),
-    Dropdown(crate::Dropdown, Button),
+    Dropdown(crate::Dropdown<'a>, Button),
 }
 
 /// Buttons joined into one control.
-pub struct ButtonGroup {
+pub struct ButtonGroup<'a> {
     label: String,
-    items: Vec<GroupItem>,
+    items: Vec<GroupItem<'a>>,
     focus: Option<crate::ui::FocusTrack>,
 }
 
-impl ButtonGroup {
+impl<'a> ButtonGroup<'a> {
     /// Screen readers read `label` as the group's name.
-    pub fn new(label: impl Into<String>) -> ButtonGroup {
+    pub fn new(label: impl Into<String>) -> ButtonGroup<'a> {
         ButtonGroup { label: label.into(), items: Vec::new(), focus: None }
     }
 
@@ -498,7 +498,7 @@ impl ButtonGroup {
     }
 
     /// A dropdown menu with its trigger button joined into the group.
-    pub fn dropdown(mut self, menu: crate::Dropdown, trigger: Button) -> Self {
+    pub fn dropdown(mut self, menu: crate::Dropdown<'a>, trigger: Button) -> Self {
         self.items.push(GroupItem::Dropdown(menu, trigger));
         self
     }

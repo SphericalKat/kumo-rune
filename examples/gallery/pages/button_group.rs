@@ -32,7 +32,7 @@ impl Split<'_> {
             .disabled(self.caret_disabled);
         let open = state_from(s).open[self.index];
         let index = self.index;
-        let mut menu = Dropdown::new(format!("bg-menu-{index}"), "Deploy options", open)
+        let mut menu = Dropdown::new(&s.ui, format!("bg-menu-{index}"), "Deploy options", open)
             .on_open_change(move |s: &mut crate::State, open| state(s).open[index] = open);
         for item in self.items {
             menu = menu.item(DropdownItem::new(*item));
