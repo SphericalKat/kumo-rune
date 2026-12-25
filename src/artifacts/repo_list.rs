@@ -259,7 +259,23 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 CreateMode::Empty => self.create_repo.clone(),
                 CreateMode::Import => self.import_repo.clone(),
             };
-            create_dialog(self.ui, k, layer, &prefix, labels, state, &access, mode, namespace, keep_namespace, submit);
+            // The menu gives its trigger a key of its own.
+            let trigger =
+                if can_create && can_import { format!("{prefix}-new-menu-trigger") } else { format!("{prefix}-new") };
+            create_dialog(
+                self.ui,
+                k,
+                layer,
+                &prefix,
+                labels,
+                state,
+                &access,
+                mode,
+                namespace,
+                keep_namespace,
+                submit,
+                trigger,
+            );
         } else {
             let window = rune::memo::window_size().unwrap_or((1024.0, 768.0));
             closed_dialog(self.ui, format!("{prefix}-create-dialog"), window, k, layer);
@@ -487,6 +503,7 @@ fn create_dialog<S: 'static>(
     namespace: String,
     keep_namespace: bool,
     submit: Option<CreateRepoFn<S>>,
+    trigger: String,
 ) {
     let form = &state.create_form;
     let name = form.name.text.trim().to_owned();
@@ -507,6 +524,8 @@ fn create_dialog<S: 'static>(
             let state = access(s);
             if !state.create_form.pending {
                 state.navigate(None);
+                // The dialog gives the focus back to its button, not to the first row.
+                state.arrival = false;
             }
         })
     };
@@ -637,7 +656,7 @@ fn create_dialog<S: 'static>(
         .dismiss_label(labels.cancel.clone())
         .dismiss_disabled(pending)
         .on_close(close)
-        .trigger_key(format!("{prefix}-new"))
+        .trigger_key(trigger)
         .still()
         .action(LayerDialogAction::new(title).loading(pending).disabled(!can_submit).on_press(submit_handler));
     dialog.build(k, layer);
