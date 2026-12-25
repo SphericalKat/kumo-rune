@@ -407,6 +407,16 @@ impl ToastItem {
         self.drag = None;
     }
 
+    /// The move of a toast that leaves takes its full time, even when it goes back to where it came in: Kumo writes that
+    /// place in another way, so CSS sees no way back.
+    fn moved(&self, now: &Trans, to: f32, start: f64) -> Trans {
+        if self.ending {
+            Trans::new(now.sample(start), to, start, MOVE_SECS, Ease::Move)
+        } else {
+            now.retarget(to, start, MOVE_SECS, Ease::Move)
+        }
+    }
+
     fn retarget(&mut self, target: [f32; 6], start: f64) {
         let [tx, ty, ts, to, th, tc] = target;
         if self.force_retarget || !self.initialized {
@@ -421,13 +431,13 @@ impl ToastItem {
             return;
         }
         if (self.tgt[0] - tx).abs() > 0.01 {
-            self.x = self.x.retarget(tx, start, MOVE_SECS, Ease::Move);
+            self.x = self.moved(&self.x, tx, start);
         }
         if (self.tgt[1] - ty).abs() > 0.01 {
-            self.y = self.y.retarget(ty, start, MOVE_SECS, Ease::Move);
+            self.y = self.moved(&self.y, ty, start);
         }
         if (self.tgt[2] - ts).abs() > 0.0005 {
-            self.scale = self.scale.retarget(ts, start, MOVE_SECS, Ease::Move);
+            self.scale = self.moved(&self.scale, ts, start);
         }
         if (self.tgt[3] - to).abs() > 0.001 {
             self.opacity = self.opacity.retarget(to, start, FADE_SECS, Ease::Soft);
