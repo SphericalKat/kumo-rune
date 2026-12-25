@@ -103,11 +103,11 @@ pub fn format_unified_patch(diff: &ParsedFileDiff) -> String {
         out.push(format!("new file mode {}", diff.new_mode.as_deref().unwrap_or("100644")));
     } else if diff.status == ChangeStatus::Deleted {
         out.push(format!("deleted file mode {}", diff.old_mode.as_deref().unwrap_or("100644")));
-    } else if let (Some(old), Some(new)) = (diff.old_mode.as_deref(), diff.new_mode.as_deref()) {
-        if old != new {
-            out.push(format!("old mode {old}"));
-            out.push(format!("new mode {new}"));
-        }
+    } else if let (Some(old), Some(new)) = (diff.old_mode.as_deref(), diff.new_mode.as_deref())
+        && old != new
+    {
+        out.push(format!("old mode {old}"));
+        out.push(format!("new mode {new}"));
     }
     if diff.status == ChangeStatus::Renamed {
         out.push(format!("rename from {before}"));
@@ -303,8 +303,8 @@ pub fn align_change_block<R: AsRef<str>, A: AsRef<str>>(
     let single = |index: usize| if removed_shorter { (None, Some(index)) } else { (Some(index), None) };
     let mut rows = Vec::new();
     let mut next = 0usize;
-    for i in 0..fewer {
-        let target = i + shifts[i];
+    for (i, shift) in shifts.iter().enumerate() {
+        let target = i + shift;
         while next < target {
             rows.push(single(next));
             next += 1;
@@ -349,6 +349,7 @@ pub(crate) fn split_text(text: &str) -> (Vec<String>, bool) {
     (lines, missing_newline)
 }
 
+#[derive(Default)]
 struct Parser {
     files: Vec<ParsedFileDiff>,
     file: Option<FileDraft>,
@@ -358,21 +359,6 @@ struct Parser {
     new_left: usize,
     old_number: usize,
     new_number: usize,
-}
-
-impl Default for Parser {
-    fn default() -> Parser {
-        Parser {
-            files: Vec::new(),
-            file: None,
-            hunk: None,
-            last: None,
-            old_left: 0,
-            new_left: 0,
-            old_number: 0,
-            new_number: 0,
-        }
-    }
 }
 
 struct FileDraft {
@@ -558,13 +544,13 @@ impl Parser {
         } else if let Some(rest) = line.strip_prefix("copy to ") {
             file.copied = true;
             file.new_path = Some(unquote_git_path(rest));
-        } else if let Some(rest) = line.strip_prefix("index ") {
-            if let Some(mode) = index_mode(rest) {
-                if file.old_mode.is_none() && file.new_mode.is_none() {
-                    file.old_mode = Some(mode.clone());
-                    file.new_mode = Some(mode);
-                }
-            }
+        } else if let Some(rest) = line.strip_prefix("index ")
+            && let Some(mode) = index_mode(rest)
+            && file.old_mode.is_none()
+            && file.new_mode.is_none()
+        {
+            file.old_mode = Some(mode.clone());
+            file.new_mode = Some(mode);
         } else if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
             file.binary = true;
         }
@@ -771,10 +757,10 @@ fn git_header_paths(rest: &str) -> (String, String) {
             }
         }
     }
-    if let Some(split) = find_units(&units, &[b' ', b'b', b'/']) {
+    if let Some(split) = find_units(&units, b" b/") {
         return (from_units(&units[..split]), from_units(&units[split + 1..]));
     }
-    match find_units(&units, &[b' ']) {
+    match find_units(&units, b" ") {
         Some(space) => (from_units(&units[..space]), from_units(&units[space + 1..])),
         None => (from_units(&units), from_units(&units)),
     }
@@ -974,10 +960,12 @@ impl Myers<'_> {
                     k1start += 2;
                 } else if front {
                     let i2 = offset + delta - k1;
-                    if i2 >= 0 && i2 < length as isize && reverse[i2 as usize] != -1 {
-                        if x1 >= n - reverse[i2 as usize] as isize {
-                            return Bisect::Point((a_lo as isize + x1) as usize, (b_lo as isize + y1) as usize);
-                        }
+                    if i2 >= 0
+                        && i2 < length as isize
+                        && reverse[i2 as usize] != -1
+                        && x1 >= n - reverse[i2 as usize] as isize
+                    {
+                        return Bisect::Point((a_lo as isize + x1) as usize, (b_lo as isize + y1) as usize);
                     }
                 }
                 k1 += 2;
@@ -1180,7 +1168,11 @@ fn utf16_slice(text: &str, start: usize, end: usize) -> &str {
 
 /// The characters of tokens `from` to `to`, as one range.
 fn token_span(offsets: &[usize], from: usize, to: usize) -> Vec<DiffRange> {
-    if to > from { vec![offsets[from]..offsets[to]] } else { Vec::new() }
+    let mut ranges = Vec::new();
+    if to > from {
+        ranges.push(offsets[from]..offsets[to]);
+    }
+    ranges
 }
 
 /// Shared leading and trailing characters, ignoring indentation.
