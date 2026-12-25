@@ -115,7 +115,10 @@ pub fn row_last_classes(e: El, k: &Theme) -> El {
 
 /// Drops the bottom divider of a built row when it is the last of its list.
 pub(super) fn drop_last_divider(mut row: El, index: usize, count: usize) -> El {
-    if index + 1 == count {
+    if index + 1 != count {
+        return row;
+    }
+    if row.children.iter().any(|child| child.key_ref() == Some(ROW_DIVIDER_KEY)) {
         row.children.retain(|child| child.key_ref() != Some(ROW_DIVIDER_KEY));
         for child in &mut row.children {
             if child.key_ref() == Some(ROW_RING_KEY) {
@@ -124,21 +127,33 @@ pub(super) fn drop_last_divider(mut row: El, index: usize, count: usize) -> El {
         }
         row.pb(10.0)
     } else {
-        row
+        row.border_sides([0.0; 4], Color::TRANSPARENT)
     }
 }
 
 /// Adds hover tint, pointer cursor and the inset brand focus ring to a row.
 pub fn interactive_row_classes(e: El, k: &Theme) -> El {
-    let has_divider = e.children.iter().any(|child| child.key_ref() == Some(ROW_DIVIDER_KEY));
-    let mut e = still(e).cursor(Cursor::Pointer).hover_fill(k.tint).no_focus_ring();
+    let mut e = still(e)
+        .cursor(Cursor::Pointer)
+        .hover_fill(k.tint)
+        .no_focus_ring()
+        .border_sides([0.0; 4], Color::TRANSPARENT)
+        .pb(11.0);
     let ring = el()
         .key(ROW_RING_KEY)
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(if has_divider { 1.0 } else { 0.0 }))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(1.0))
         .focus_ring(2.0, -2.0, k.brand)
         .inert()
         .a11y_hidden();
+    let divider = el()
+        .key(ROW_DIVIDER_KEY)
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .h(1.0)
+        .fill(k.hairline)
+        .inert()
+        .a11y_hidden();
     e.children.insert(0, ring);
+    e.children.insert(1, divider);
     e
 }
 
@@ -1827,20 +1842,8 @@ const ROW_DIVIDER_KEY: &str = "row-divider";
 const ROW_RING_KEY: &str = "row-ring";
 
 fn row_frame(e: El, k: &Theme, divider: bool) -> El {
-    let mut e = still(e).w_full().min_w(0.0).items_center().gap(10.0).px(16.0).pt(10.0);
-    if divider {
-        e = e.pb(11.0).child(
-            el().key(ROW_DIVIDER_KEY)
-                .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                .h(1.0)
-                .fill(k.hairline)
-                .inert()
-                .a11y_hidden(),
-        );
-    } else {
-        e = e.pb(10.0);
-    }
-    e
+    let e = still(e).w_full().min_w(0.0).items_center().gap(10.0).px(16.0).py(10.0);
+    if divider { e.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout() } else { e }
 }
 
 fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Theme) -> El {
