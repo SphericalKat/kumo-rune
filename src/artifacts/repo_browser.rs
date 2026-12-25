@@ -4,13 +4,15 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Blend, Current, Cursor, Curve, Easing, EditLens, El, Icon, IconSource, Key, KeyEvent, KeyHandler,
-    LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx,
-    TxHandler, Velocity, col, el, row,
+    Anim, AnimExt, Autocapitalize, Blend, Current, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, Icon, Key,
+    KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle,
+    Transition, Tx, TxHandler, Velocity, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use super::actions::{ArtifactsCloneButton, ArtifactsForkButton, ArtifactsRepoMenu, StateLens, state_lens};
+use super::actions::{
+    ArtifactsCloneButton, ArtifactsDeleteButton, ArtifactsForkButton, ArtifactsRepoMenu, StateLens, state_lens,
+};
 use super::commits::{ArtifactsCommitView, ArtifactsCommits};
 use super::compare::ArtifactsCompare;
 use super::file_tree::{ArtifactsFileSheet, ArtifactsFileTree, FileSearch};
@@ -18,9 +20,8 @@ use super::files::{
     ArtifactsFileControls, ArtifactsFileView, ArtifactsFiles, ArtifactsFinder, displayed_file_path, finder_cell_key,
     finder_input_key_handler,
 };
-use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
-use super::previews::find_preview_icon;
+use super::previews::options_file_icon;
 use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_location};
 use super::root::{Access, ArtifactsRepoParts, FileActionFn};
 use super::shared::{
@@ -29,10 +30,7 @@ use super::shared::{
 };
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
-use super::types::{
-    ArtifactsData, ArtifactsError, ArtifactsOptions, Location, NewToken, Repo, RepoLocation, RepoTarget, Tab,
-    TokenScope,
-};
+use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
 use crate::base::smooth_scroll;
 use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
@@ -87,10 +85,6 @@ const LABEL_IN: [[f32; 2]; 26] = [
 ];
 const DEFAULT_VIEWPORT_HEIGHT: f32 = 768.0;
 
-type ForkFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError>>;
-type DeleteFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
-type TokenFn<S> = Rc<dyn Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError>>;
-
 pub(super) fn lens_of<S: 'static>(access: &Access<S>) -> StateLens {
     let access = Rc::clone(access);
     state_lens(move |s: &mut S| access(s))
@@ -121,7 +115,7 @@ fn toolbar_mode(width: f32) -> ToolbarMode {
 impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
     /// The breadcrumbs, name, description and actions. `actions` replaces the menu and Clone.
     pub fn header(&self, actions: Option<El>, k: &Theme, layer: &mut Vec<El>) -> El {
-        ArtifactsRepoHeader::new(self.ui, self.state, self.data, self.options, self.labels, Rc::clone(&self.access))
+        ArtifactsRepoHeader::new(self.ui, self.state, self.data, self.labels, Rc::clone(&self.access))
             .key(format!("{}-header", self.key))
             .width(self.width)
             .back(self.options.back)
@@ -209,12 +203,29 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
         k: &Theme,
         layer: &mut Vec<El>,
     ) -> El {
-        let mut button = ArtifactsForkButton::new(self.ui, self.state, self.data, self.options, self.labels)
+        let mut button = ArtifactsForkButton::new(self.ui, self.state, self.options, self.labels)
             .key(self.key.clone())
             .viewport(self.viewport_width, self.viewport_height)
             .state_lens(lens_of(&self.access));
         if let Some(fork) = self.fork_repo.clone() {
             button = button.on_fork(move |s, name, target| fork(s, name, target));
+        }
+        style(button).build(k, layer)
+    }
+
+    /// Delete, outside the menu. `style` sets its variant, size and label.
+    pub fn delete_button(
+        &self,
+        style: impl FnOnce(ArtifactsDeleteButton<'a>) -> ArtifactsDeleteButton<'a>,
+        k: &Theme,
+        layer: &mut Vec<El>,
+    ) -> El {
+        let mut button = ArtifactsDeleteButton::new(self.ui, self.state, self.options, self.labels)
+            .key(self.key.clone())
+            .viewport(self.viewport_width, self.viewport_height)
+            .state_lens(lens_of(&self.access));
+        if let Some(delete) = self.delete_repo.clone() {
+            button = button.on_delete(move |s, name, target| delete(s, name, target));
         }
         style(button).build(k, layer)
     }
@@ -224,16 +235,14 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
 pub(crate) struct ArtifactsRepoBrowser<'a, S: 'static> {
     view: ArtifactsRepoParts<'a, S>,
     back: bool,
-    viewport_width: f32,
     viewport_height: f32,
 }
 
 impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
     pub(crate) fn new(view: ArtifactsRepoParts<'a, S>) -> ArtifactsRepoBrowser<'a, S> {
         let back = view.options.back;
-        let viewport_width = view.viewport_width;
         let viewport_height = view.viewport_height;
-        ArtifactsRepoBrowser { view, back, viewport_width, viewport_height }
+        ArtifactsRepoBrowser { view, back, viewport_height }
     }
 
     pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -360,7 +369,6 @@ pub(crate) struct ArtifactsRepoHeader<'a, S: 'static> {
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
-    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
     key: String,
@@ -374,7 +382,6 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
         ui: &'a Ui,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
-        options: &'a ArtifactsOptions,
         labels: &'a Labels,
         access: Access<S>,
     ) -> ArtifactsRepoHeader<'a, S> {
@@ -382,7 +389,6 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             ui,
             state,
             data,
-            options,
             labels,
             access,
             key: "artifacts".into(),
@@ -533,7 +539,6 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                     ui: self.ui,
                     state: self.state,
                     data: self.data,
-                    options: self.options,
                     labels,
                     access: Rc::clone(&self.access),
                     key: format!("{}-switcher", self.key),
@@ -566,7 +571,6 @@ struct RepoSwitcher<'a, S: 'static> {
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
-    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
     key: String,
@@ -1735,11 +1739,16 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     .placeholder(labels.find_ref.clone())
                     .with(move |mut e| {
                         e = e.on_edit_handler(edit_lens);
-                        e = e.role("searchbox").spellcheck(false);
+                        e = e
+                            .role("searchbox")
+                            .spellcheck(false)
+                            .autocapitalize(Autocapitalize::None)
+                            .autocorrect(false)
+                            .enter_key_hint(EnterKeyHint::Go);
                         e.on_input_key_handler(key_handler)
                     })
                     .build(k);
-                col().w(content_width).shrink_by(0.0).pb(8.0).fill(k.base).child(group)
+                col().w(content_width).shrink_by(0.0).sticky_top(0.0).paint_order(10).pb(8.0).fill(k.base).child(group)
             };
             let mut content = col().w(content_width).shrink_by(0.0).child(search);
             let error = self.data.refs.error.as_ref();
@@ -2077,7 +2086,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                         .shrink()
                         .items_center()
                         .gap(6.0)
-                        .child(ArtifactsFileIcon::new(path.clone()).size(14.0).build(k))
+                        .child(options_file_icon(&path, self.options, 14.0, k))
                         .child(ArtifactsFileLabel::new(base_name(&path)).style(weight(SM, 500.0)).build(k)),
                 );
             }
@@ -2106,6 +2115,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     self.state,
                     &self.state.tree,
                     self.data,
+                    self.options,
                     labels,
                     move |s: &mut S| sheet_access(s),
                     move |s: &mut S| &mut tree_access(s).tree,
@@ -2114,7 +2124,6 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 .key(self.key.clone())
                 .on_retry(refresh_handler(&self.access))
                 .on_keep_searching(self.keep_searching.clone())
-                .preview_icon(preview_icon_of(self.options))
                 .build(k, layer)
                 .w_full();
                 sheet_slot = sheet_slot.child(sheet.instant_changes());
@@ -2437,8 +2446,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         move |s: &mut S| &mut tree_access(s).tree,
                     )
                     .key(view.key.clone())
-                    .on_retry(refresh_handler(&access))
-                    .preview_icon(preview_icon_of(view.options));
+                    .on_retry(refresh_handler(&access));
                     if let Some(current) = readme_current {
                         tree = tree.current(current);
                     }
@@ -2461,11 +2469,6 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
 fn refresh_handler<S: 'static>(access: &Access<S>) -> TxHandler {
     let access = Rc::clone(access);
     TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).refresh())
-}
-
-fn preview_icon_of(options: &ArtifactsOptions) -> impl Fn(&str) -> Option<IconSource> + 'static {
-    let previews = options.previews.clone();
-    move |path| find_preview_icon(&previews, path)
 }
 
 /// Kumo's `focus:ring-kumo-focus/50` on a button border, mixed in sRGB over the toolbar surface.

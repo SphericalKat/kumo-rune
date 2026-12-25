@@ -385,7 +385,7 @@ pub(crate) fn recolor(mut e: El, part: Property, color: Color, motion: Anim) -> 
 }
 
 /// A callback that takes one value, with the app's state type erased.
-pub(crate) type On<T> = Rc<dyn Fn(T) -> TxHandler>;
+pub type On<T> = Rc<dyn Fn(T) -> TxHandler>;
 
 pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static) -> On<T> {
     let f = Rc::new(f);
