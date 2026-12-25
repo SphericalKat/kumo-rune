@@ -547,7 +547,6 @@ fn demo_click(s: &crate::State, k: &Theme) -> El {
     let chart = TimeseriesChart::new(&s.ui, "ts-legend-click", legend_data(page, 13, page.now, k)).viewport(vp(s))
         .x_name("Time (UTC)")
         .height(300.0)
-        .enable_legend_selection(true)
         .hidden(page.hidden.get())
         .build(k);
     LayerCard::new("Read latency", col().w_full().gap(8.0).child(legend_row).child(chart), k).build(k)
