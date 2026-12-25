@@ -36,7 +36,7 @@ mod ui;
 pub use base::{Size, say};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
-pub use chart::{BubbleMap, ChartPalette, ChoroplethMap, GeoView, GlobeMap, GlobeMarker, GlobeState, MapFeature, MapGeoJson, MapProjection, MapTooltip, format_number};
+pub use chart::{BubbleMap, ChartPalette, ChartTooltip, ChoroplethMap, GeoView, GlobeMap, GlobeMarker, GlobeState, LinkColor, MapColors, MapFeature, MapGeoJson, MapProjection, MapTooltip, NodeLabelLayout, PieChart, PieSlice, PieTooltipParams, SankeyChart, SankeyLink, SankeyNode, SankeyTooltipParams, Semantic, Sequential, TextColor, TooltipValue, format_number};
 pub use checkbox::{Checkbox, CheckboxAppearance, CheckboxGroup};
 pub use clipboard::{ClipboardText, InlineCopyText};
 pub use date::{DatePicker};

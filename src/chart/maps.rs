@@ -11,7 +11,7 @@ use rune::{
 use crate::base::{On, on};
 use crate::chart::color::ChartPalette;
 use crate::chart::geo::{GeoView, MapGeoJson, MapProjection, circle_points, contains, projected_aspect};
-use crate::ui::{ChartHover, ChartMemory};
+use crate::ui::{ChartHover, ChartMemory, ChartTarget};
 use crate::{Theme, Ui};
 
 const ENTER_SECONDS: f64 = 0.5;
@@ -281,7 +281,7 @@ impl<'a, T> BubbleMap<'a, T> {
         let height = mem.map_or(0.0, |m| m.height);
         let now = ui.now;
         let hover = mem.and_then(|m| m.hover);
-        let hover_index = hover.map(|h| h.index);
+        let hover_index = hover.and_then(|h| h.bubble());
         let hover_since = mem.map_or(0.0, |m| m.hover_since);
         let hover_prev = mem.and_then(|m| m.hover_prev);
         let started = mem.and_then(|m| m.started);
@@ -443,7 +443,7 @@ impl<'a, T> BubbleMap<'a, T> {
             {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
-                old = memory.hover.map(|h| h.index);
+                old = memory.hover.and_then(|h| h.bubble());
                 if old != target {
                     if let Some(index) = old {
                         memory.hover_prev = Some((index, clock));
@@ -451,7 +451,7 @@ impl<'a, T> BubbleMap<'a, T> {
                     memory.hover_since = clock;
                     memory.until = memory.until.max(clock + HOVER_SECONDS);
                 }
-                memory.hover = target.map(|index| ChartHover { index, x: p.x, y: p.y });
+                memory.hover = target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y });
             }
             if old != target
                 && let Some(cb) = &hover_cb
@@ -472,7 +472,7 @@ impl<'a, T> BubbleMap<'a, T> {
                 let ui = lens(s.reborrow());
                 if let Some(memory) = ui.charts.get_mut(&leave_key) {
                     memory.last_pointer = None;
-                    old = memory.hover.map(|h| h.index);
+                    old = memory.hover.and_then(|h| h.bubble());
                     if old.is_some() {
                         memory.hover_prev = old.map(|index| (index, clock));
                         memory.hover_since = clock;
@@ -742,7 +742,7 @@ impl<'a, T> ChoroplethMap<'a, T> {
         let height = mem.map_or(0.0, |m| m.height);
         let now = ui.now;
         let hover = mem.and_then(|m| m.hover);
-        let hover_index = hover.map(|h| h.index);
+        let hover_index = hover.and_then(|h| h.bubble());
         let hover_since = mem.map_or(0.0, |m| m.hover_since);
         let hover_prev = mem.and_then(|m| m.hover_prev);
         let pan = mem.map_or([0.0, 0.0], |m| m.pan);
@@ -867,7 +867,7 @@ impl<'a, T> ChoroplethMap<'a, T> {
             let (target, old_target) = {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
-                let old = memory.hover.map(|h| h.index);
+                let old = memory.hover.and_then(|h| h.bubble());
                 let target = if roam && p.pressing {
                     if let Some(last) = memory.last_pointer {
                         memory.pan[0] += p.x - last[0];
@@ -896,7 +896,7 @@ impl<'a, T> ChoroplethMap<'a, T> {
                     memory.hover_since = clock;
                     memory.until = memory.until.max(clock + HOVER_SECONDS);
                 }
-                memory.hover = target.map(|index| ChartHover { index, x: p.x, y: p.y });
+                memory.hover = target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y });
                 (target, old)
             };
             if old_target != target {
@@ -923,7 +923,7 @@ impl<'a, T> ChoroplethMap<'a, T> {
                 let ui = lens(s.reborrow());
                 if let Some(memory) = ui.charts.get_mut(&leave_key) {
                     memory.last_pointer = None;
-                    let old = memory.hover.map(|h| h.index);
+                    let old = memory.hover.and_then(|h| h.bubble());
                     old_row = old.and_then(|index| leave_rows.get(index).copied().flatten());
                     if let Some(index) = old {
                         memory.hover_prev = Some((index, clock));

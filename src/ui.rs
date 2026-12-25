@@ -56,12 +56,31 @@ pub struct Ui {
     pub(crate) charts: HashMap<String, ChartMemory>,
 }
 
+/// What a chart points at under the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChartTarget {
+    Node(usize),
+    Link(usize),
+    Slice(usize),
+    Bubble(usize),
+}
+
 /// A chart's hovered item and the pointer's local position.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ChartHover {
-    pub index: usize,
+    pub target: ChartTarget,
     pub x: f32,
     pub y: f32,
+}
+
+impl ChartHover {
+    /// The hovered bubble of a map chart.
+    pub(crate) fn bubble(self) -> Option<usize> {
+        match self.target {
+            ChartTarget::Bubble(index) => Some(index),
+            _ => None,
+        }
+    }
 }
 
 /// The state a chart remembers between frames.
@@ -69,10 +88,14 @@ pub(crate) struct ChartHover {
 pub(crate) struct ChartMemory {
     pub width: f32,
     pub height: f32,
+    pub origin: [f32; 2],
     pub started: Option<f64>,
     pub duration: f64,
     pub until: f64,
     pub hover: Option<ChartHover>,
+    /// The tooltip's target and pointer position, and when it hides.
+    pub tip: Option<ChartHover>,
+    pub hide_at: f64,
     /// When the current map hover began, and the target that just left.
     pub hover_since: f64,
     pub hover_prev: Option<(usize, f64)>,
@@ -206,6 +229,7 @@ impl Ui {
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
         let mut active = false;
+        let mut wake_tip: Option<f64> = None;
         for chart in self.charts.values_mut() {
             if chart.until > clock {
                 active = true;
@@ -213,6 +237,18 @@ impl Ui {
                 chart.until = 0.0;
                 changed = true;
             }
+            if chart.hide_at > 0.0 {
+                if chart.hide_at <= clock {
+                    chart.hide_at = 0.0;
+                    chart.tip = None;
+                    changed = true;
+                } else {
+                    wake_tip = Some(wake_tip.map_or(chart.hide_at, |w: f64| w.min(chart.hide_at)));
+                }
+            }
+        }
+        if let Some(due) = wake_tip {
+            tx.wake_at(due);
         }
         if active {
             changed = true;
