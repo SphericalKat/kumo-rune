@@ -13,11 +13,12 @@ use crate::{Button, Theme, Ui, icons};
 
 /// Height, side padding, inner padding, radius and text for a field size.
 pub(crate) fn metrics(size: Size) -> (f32, f32, f32, f32, TextStyle) {
+    let h = size.points();
     match size {
-        Size::Xs => (20.0, 6.0, 4.0, 4.0, XS),
-        Size::Sm => (26.0, 8.0, 6.0, 6.0, XS),
-        Size::Base => (36.0, 12.0, 8.0, 8.0, BASE),
-        Size::Lg => (40.0, 16.0, 10.0, 8.0, BASE),
+        Size::Xs => (h, 6.0, 4.0, 4.0, XS),
+        Size::Sm => (h, 8.0, 6.0, 6.0, XS),
+        Size::Base => (h, 12.0, 8.0, 8.0, BASE),
+        Size::Lg => (h, 16.0, 10.0, 8.0, BASE),
     }
 }
 
@@ -41,6 +42,7 @@ pub(crate) fn bare(edit: &TextEdit, style: TextStyle, k: &Theme, placeholder: &s
 
 macro_rules! field_setters {
     () => {
+        /// Text shown while the field is empty.
         pub fn placeholder(mut self, text: impl Into<String>) -> Self {
             self.placeholder = text.into();
             self
@@ -52,11 +54,13 @@ macro_rules! field_setters {
             self
         }
 
+        /// Draws the error ring.
         pub fn invalid(mut self, invalid: bool) -> Self {
             self.invalid = invalid;
             self
         }
 
+        /// Stops edits and dims the text.
         pub fn disabled(mut self, disabled: bool) -> Self {
             self.disabled = disabled;
             self
@@ -77,11 +81,7 @@ macro_rules! field_setters {
             self.with(move |e| e.on_input_change(f))
         }
 
-        /// Runs on Return.
-        pub fn on_submit<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-            self.with(move |e| e.on_submit(f))
-        }
-
+        /// The element key, for handlers that reach the field by key.
         pub fn key(self, key: impl Into<String>) -> Self {
             let key = key.into();
             self.with(move |e| e.key(key))
@@ -118,6 +118,7 @@ pub struct Input<'a> {
 }
 
 impl<'a> Input<'a> {
+    /// A field bound to `edit`.
     pub fn new(edit: &'a TextEdit) -> Input<'a> {
         Input {
             edit,
@@ -133,6 +134,7 @@ impl<'a> Input<'a> {
 
     field_setters!();
 
+    /// The control height.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -144,6 +146,7 @@ impl<'a> Input<'a> {
         self
     }
 
+    /// The width this builder was given, if any.
     pub(crate) fn width_of(&self) -> Option<f32> {
         self.width
     }
@@ -178,6 +181,7 @@ impl<'a> Input<'a> {
         wired(e, self.wire)
     }
 
+    /// Draws the field.
     pub fn build(self, k: &Theme) -> El {
         let (_, _, _, radius, _) = metrics(self.size);
         let (invalid, width) = (self.invalid, self.width);
