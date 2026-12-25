@@ -149,7 +149,7 @@ pub(crate) struct ChartMemory {
     pub zoom: Cell<f32>,
     pub last_pointer: Option<[f32; 2]>,
     /// The start and end of a time-series range drag, in local points.
-    pub brush: Option<[f32; 2]>,
+    pub brush: Cell<Option<[f32; 2]>>,
     /// The time whose dots a finished range drag took away. They return at the next time.
     pub undotted: Option<f64>,
     /// Colour, opacity and size changes between hover states.
@@ -161,6 +161,7 @@ pub(crate) struct ChartMemory {
     /// The slices of a pie and the bubbles of a map, and their way to new data.
     pub slices: crate::chart::pie::Slices,
     pub bubbles: crate::chart::maps::Bubbles,
+    pub borders: crate::chart::maps::Borders,
     /// How the pointer makes the series of a time series look.
     pub glows: RefCell<crate::chart::motion::Glows>,
     /// What the tooltip of a time series says, and where it stays after a change of colour scheme.
@@ -329,6 +330,7 @@ impl ChartMemory {
             self.tip.set(None);
             self.tip_shown.set(false);
             self.glows.take();
+            self.brush.set(None);
             self.pan.set([0.0, 0.0]);
             self.zoom.set(0.0);
             self.motion.clear();

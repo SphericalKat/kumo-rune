@@ -40,6 +40,7 @@ enum Edge {
 
 enum Head {
     Text(String),
+    Own(El),
     Check(CheckHead),
 }
 
@@ -56,6 +57,11 @@ impl Column {
     /// A column sized by its content.
     pub fn new(title: impl Into<String>) -> Column {
         Column { head: Head::Text(title.into()), width: ColWidth::Auto, align: Edge::Start, sticky: None, resize: None }
+    }
+
+    /// A column sized by its content, with your own element as the header, such as a label with a sort button.
+    pub fn el(content: El) -> Column {
+        Column { head: Head::Own(content), width: ColWidth::Auto, align: Edge::Start, sticky: None, resize: None }
     }
 
     /// A 40-point checkbox column. Rows put a [`CheckCell`] in this column.
@@ -390,6 +396,26 @@ impl Table {
                     }
                     cell
                 }
+                Head::Own(content) => {
+                    let mut cell = row()
+                        .items_center()
+                        .px(12.0)
+                        .py(head_py)
+                        .fill(head_bg)
+                        .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
+                        .border_layout()
+                        .role("columnheader")
+                        .child(content.clone());
+                    cell = match column.align {
+                        Edge::Start => cell,
+                        Edge::Center => cell.justify_center(),
+                        Edge::End => cell.justify_end(),
+                    };
+                    if column.resize.is_some() {
+                        cell = cell.hover_group_pointer();
+                    }
+                    cell
+                }
             };
             if let Some(side) = column.sticky {
                 cell = sticky_shell(cell, side, head_bg, if column.resize.is_some() { 3 } else { 2 });
@@ -419,7 +445,7 @@ impl Table {
                 let Some(content) = cells.next() else { break };
                 let cell = match &column.head {
                     Head::Check(_) => el().role("cell").fill(bg).items_center().child(content.w_full()),
-                    Head::Text(_) => {
+                    Head::Text(_) | Head::Own(_) => {
                         let mut cell = row().items_center().padding(12.0).fill(bg).role("cell").child(content);
                         cell = match column.align {
                             Edge::Start => cell,
