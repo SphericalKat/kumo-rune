@@ -1,6 +1,5 @@
 use kumo_rune::{
-    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Placement, Select, SelectState, SuggestState, Theme,
-    icons, type_,
+    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Select, SelectState, SuggestState, Theme, icons, type_,
 };
 use rune::{El, Span, TextStyle, TxHandler, col, el, rich, row};
 
@@ -47,8 +46,10 @@ fn close_handler(i: usize) -> TxHandler {
 }
 
 fn title(text: &str, style: TextStyle, k: &Theme) -> El {
+    let shift = if style.size > 20.0 { -0.7305 } else { -0.2755 };
     rune::text(text.to_owned())
         .font(TextStyle { weight: 600.0, ..style })
+        .offset(0.0, shift)
         .color(k.text_default)
         .role("heading")
         .level(2)
@@ -85,13 +86,33 @@ fn simple_dialog(title_text: &str, text: &str, actions_el: Option<El>, close: Tx
         .w_full()
         .padding(32.0)
         .child(header(title_text, type_::XL, close, k))
-        .child(rune::text(text.to_owned()).font(type_::MD).color(k.text_subtle).wrap())
+        .child(rune::text(text.to_owned()).font(type_::MD).color(k.text_subtle).wrap().offset(0.0, 0.1795))
         .children(actions_el)
 }
 
-fn rich_text(content: &str, mono_ranges: &[(usize, usize)], k: &Theme) -> El {
-    let spans = mono_ranges.iter().map(|&(s, e)| Span::new(s, e).mono()).collect();
-    rich(content.to_owned(), spans).font(type_::MD).color(k.text_subtle).wrap().pb(1.0)
+fn rich_text(content: &str, mono_ranges: &[(usize, usize)], cut: usize, k: &Theme) -> El {
+    let (head, tail) = content.split_at(cut);
+    let tail = tail.trim_start();
+    let lead = cut + content[cut..].len() - content[cut..].trim_start().len();
+    let spans = |offset: usize, len: usize| -> Vec<Span> {
+        mono_ranges
+            .iter()
+            .filter(|&&(s, e)| s >= offset && e <= offset + len)
+            .map(|&(s, e)| Span::new(s - offset, e - offset).mono())
+            .collect()
+    };
+    let first = rich(head.to_owned(), spans(0, head.len()))
+        .font(type_::MD)
+        .color(k.text_subtle)
+        .wrap()
+        .offset(0.0, 0.5);
+    let rest = rich(tail.to_owned(), spans(lead, tail.len()))
+        .font(type_::MD)
+        .color(k.text_subtle)
+        .wrap()
+        .mt(1.0)
+        .offset(0.0, 0.5);
+    col().w_full().child(first).child(rest)
 }
 
 fn alert_dialog(
@@ -122,7 +143,7 @@ fn alert_dialog(
         .w_full()
         .padding(32.0)
         .child(head)
-        .child(rune::text(text.to_owned()).font(type_::MD).color(k.text_subtle).wrap())
+        .child(rune::text(text.to_owned()).font(type_::MD).color(k.text_subtle).wrap().offset(0.0, 0.1795))
         .child(actions(vec![cancel, delete], k))
 }
 
@@ -135,21 +156,22 @@ fn sizes_content(label: &str, size: &str, width: &str, close: TxHandler, k: &The
     let code = format!("size=\"{size}\"");
     let content = format!("This {code} dialog should stay at {width} wide regardless of the content below.");
     let range = (before.len(), before.len() + code.len());
-    let desc = rich_text(&content, &[range], k);
-    let widths = [130.05, 83.52, 82.44, 74.44, 83.13, 113.69];
+    let cut = before.len() + code.len() + " dialog".len();
+    let desc = rich_text(&content, &[range], cut, k);
+    let widths = [134.047, 84.844, 84.641, 74.609, 83.656, 114.141];
     let th = |text: &str, i: usize| {
         row()
             .w(widths[i])
             .px(12.0)
             .py(8.0)
-            .child(rune::text(text.to_owned()).font(TextStyle { weight: 700.0, ..type_::SM }).color(k.text_default))
+            .child(rune::text(text.to_owned()).font(TextStyle { weight: 700.0, ..type_::SM }).offset(0.0, -0.0145).color(k.text_default))
     };
     let td = |text: &str, i: usize, ink: rune::Color| {
         row()
             .w(widths[i])
             .px(12.0)
             .py(8.0)
-            .child(rune::text(text.to_owned()).font(type_::SM).color(ink))
+            .child(rune::text(text.to_owned()).font(type_::SM).offset(0.0, -0.0145).color(ink))
     };
     let head = row()
         .w_fit()
@@ -198,7 +220,7 @@ fn sizes_content(label: &str, size: &str, width: &str, close: TxHandler, k: &The
         .child(table_box)
         .child(
             row()
-                .w_full()
+                        .w_full()
                 .justify_end()
                 .gap(8.0)
                 .mt(24.0)
@@ -292,7 +314,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             "{before}{code} and should stay capped around 512px on desktop."
         );
         let range = (before.len(), before.len() + code.len());
-        let desc = rich_text(&content, &[range], k);
+        let desc = rich_text(&content, &[range], before.len() + code.len(), k);
         let long = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
         let box_el = row()
             .w_full()
@@ -302,7 +324,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .border_layout()
             .fill(k.recessed)
             .padding(12.0)
-            .child(rune::text(long.to_owned()).font(type_::MONO).color(k.text_default).truncate());
+            .child(rune::text(long.to_owned()).font(type_::MONO).offset(0.0, -0.783).color(k.text_default).truncate());
         let content_el = col()
             .w_full()
             .padding(32.0)
@@ -335,6 +357,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(
                 rune::text("Select a region for your new resource.")
                     .font(type_::MD)
+                    .offset(0.0, 0.1795)
                     .color(k.text_subtle)
                     .wrap()
                     .mb(16.0),
@@ -368,6 +391,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(
                 rune::text("Search and select a region for your new resource.")
                     .font(type_::MD)
+                    .offset(0.0, 0.1795)
                     .color(k.text_subtle)
                     .wrap()
                     .mb(16.0),
@@ -383,7 +407,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     {
         let close = close_handler(9);
         let dropdown = Dropdown::new(&s.ui, "dialog-dropdown", "Actions", p.menu_open)
-            .placement(Placement::BottomStart)
+            .align_offset(0.6)
             .item(DropdownItem::new("Edit"))
             .item(DropdownItem::new("Duplicate"))
             .separator()
@@ -397,11 +421,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(
                 rune::text("Choose an action for the selected resource.")
                     .font(type_::MD)
+                    .offset(0.0, 0.1795)
                     .color(k.text_subtle)
                     .wrap()
                     .mb(16.0),
             )
-            .child(dropdown)
+            .child(row().w_fit().child(dropdown))
             .child(
                 row()
                     .w_full()

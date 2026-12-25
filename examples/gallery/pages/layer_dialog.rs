@@ -178,7 +178,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         } else {
             for (i, worker) in matches.iter().enumerate() {
                 let mut line = row().w_full().px(12.0).py(8.0).child(
-                    rune::text((*worker).to_owned()).font(type_::MD).color(k.text_default),
+                    rune::text((*worker).to_owned()).font(type_::MD).offset(0.0, 0.1795).color(k.text_default),
                 );
                 if i > 0 {
                     line = line.border_sides([1.0, 0.0, 0.0, 0.0], k.hairline).border_layout();
@@ -319,7 +319,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .font(type_::BASE)
         .color(k.text_subtle)
-        .wrap();
+        .wrap()
+        .offset(0.0, 0.4075);
         let label_before = "Type ";
         let label_text = format!("Type {name} to confirm");
         let label = rich(
@@ -327,7 +328,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             vec![Span::new(label_before.len(), label_before.len() + name.len()).weight(500.0).color(k.text_default)],
         )
         .font(type_::BASE)
-        .color(k.text_default);
+        .color(k.text_default)
+        .offset(0.0, 0.4075);
         let input_el = Input::new(&p.confirmation)
             .placeholder(name)
             .label(format!("Type {name} to confirm"))
@@ -543,7 +545,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     .border_layout()
                     .px(12.0)
                     .py(8.0)
-                    .child(rune::text(format!("Entry {i}")).font(type_::MD).color(k.text_subtle)),
+                    .child(rune::text(format!("Entry {i}")).font(type_::MD).offset(0.0, 0.1795).color(k.text_subtle)),
             );
         }
         LayerDialog::new(&s.ui, "layer-tall", "Audit log", list, p.open[14])

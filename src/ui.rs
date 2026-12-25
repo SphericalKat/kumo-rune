@@ -42,6 +42,8 @@ pub struct Ui {
     sheet_drag: HashMap<String, f32>,
     scroll: HashMap<String, [f32; 3]>,
     panel: HashMap<String, [f32; 4]>,
+    /// Dialogs playing their closing animation, and when each finishes.
+    closing: HashMap<String, f64>,
     /// What each open menu remembers between frames.
     pub(crate) menus: HashMap<String, MenuMemory>,
     /// Scroll position and tab widths of each tab strip.
@@ -233,6 +235,7 @@ impl Ui {
             sheet_drag: HashMap::new(),
             scroll: HashMap::new(),
             panel: HashMap::new(),
+            closing: HashMap::new(),
             tabs: HashMap::new(),
             scrolls: Vec::new(),
             flow: HashMap::new(),
@@ -258,6 +261,9 @@ impl Ui {
         let folds = self.folding.len();
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
+        let closing = self.closing.len();
+        self.closing.retain(|_, until| *until > clock);
+        changed |= self.closing.len() != closing;
         let mut active = false;
         let mut wake_tip: Option<f64> = None;
         for chart in self.charts.values_mut() {
@@ -669,6 +675,26 @@ impl Ui {
         }
     }
 
+    pub(crate) fn begin_close(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
+        self.closing.insert(key.to_owned(), tx.clock() + seconds);
+        self.wake(tx);
+    }
+
+    /// Swallows presses while a dialog plays its closing animation, as its fading scrim does on the web.
+    pub(crate) fn closing_shield(&self, key: &str, layer: &mut Vec<rune::El>) {
+        if self.closing.contains_key(key) {
+            layer.push(
+                rune::col()
+                    .key(format!("{key}-shield"))
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .w_full()
+                    .h_full()
+                    .role("none")
+                    .on_press(rune::TxHandler::any(|tx| tx.live_only())),
+            );
+        }
+    }
+
     pub(crate) fn clear_dialog(&mut self, key: &str) {
         self.condensed.remove(key);
         self.desc_h.remove(key);
@@ -682,7 +708,8 @@ impl Ui {
         let tip = self.tips.pending.iter().map(|t| t.1).chain(self.tips.closing.iter().map(|t| t.1));
         let pops = self.pop_hover.values().flat_map(|p| [p.due_open, p.due_close]).flatten();
         let scrolls = self.scrolls.iter().map(|s| s.due);
-        if let Some(due) = toasts.chain(rest).chain(tip).chain(pops).chain(scrolls).min_by(f64::total_cmp) {
+        let closings = self.closing.values().copied();
+        if let Some(due) = toasts.chain(rest).chain(tip).chain(pops).chain(scrolls).chain(closings).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }
     }

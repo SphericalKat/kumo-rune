@@ -146,10 +146,24 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
+    pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) {
         if !self.open {
+            if let Some(ui) = self.ui {
+                ui.closing_shield(&self.key, layer);
+            }
             return;
         }
+        let on_close = self.close.take().map(|close| {
+            if let Some(ui) = self.ui {
+                let (lens, key) = (Rc::clone(&ui.lens), self.key.clone());
+                TxHandler::from_erased(move |mut s, tx| {
+                    lens(s.reborrow()).begin_close(&key, 0.15, tx);
+                    close.call(s, tx);
+                })
+            } else {
+                close
+            }
+        });
         let (w, h) = self.viewport;
         let desktop = w >= 640.0;
         let top = if desktop { 64.0 } else { 32.0 };
@@ -161,7 +175,7 @@ impl<'a> Dialog<'a> {
             let title_style = if has_icon { weight(LG, 600.0) } else { weight(XL, 600.0) };
             let title = say(self.title.clone(), title_style, k.text_default).wrap().role("heading").level(2);
             let mut close = Button::icon_only(&icons::X, "Close");
-            if let Some(f) = &self.close {
+            if let Some(f) = &on_close {
                 close = close.on_press(f.clone());
             }
             let mut inner = col().w_full().padding(32.0);
@@ -212,6 +226,9 @@ impl<'a> Dialog<'a> {
             k.line,
             SHADOW_DIALOG,
         );
+        let exact = (w - max_w) / 2.0;
+        let delta = exact.round() - exact;
+        panel = panel.offset(delta, 0.0);
         if let Some(lens) = self.ui.map(|ui| Rc::clone(&ui.lens)) {
             let key = self.key.clone();
             panel = panel.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
@@ -230,7 +247,7 @@ impl<'a> Dialog<'a> {
             curve,
             curve,
             place,
-            self.close,
+            on_close,
             self.key.clone(),
             self.trigger_key,
             RootExit::Scale(anchor),
@@ -645,20 +662,25 @@ impl<'a> LayerDialog<'a> {
         if let Some(actions) = card_actions {
             card = card.child(actions);
         }
+        let exact = (w - max_w) / 2.0;
+        let delta = if desktop { exact.round() - exact } else { 0.0 };
+        card = card.offset(delta, drag_y);
         if !desktop
             && !self.alert
             && !self.dismiss_disabled
             && let Some(close_handler) = close.clone()
         {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            card = card.offset(0.0, drag_y).offset_motion(Anim::INSTANT).on_drag_handler(DragHandler::from_erased(
+            let sheet_h = self.ui.panel_rect(&self.key).map_or(0.0, |r| r[3]);
+            card = card.offset_motion(Anim::INSTANT).on_drag_handler(DragHandler::from_erased(
                 move |mut s, d: &mut Drag, tx: &mut Tx| {
                     let ui = lens(s.reborrow());
+                    let travel = (d.dy - 16.0).max(0.0);
                     match d.phase {
                         Phase::Down => ui.set_sheet_drag(&key, 0.0),
-                        Phase::Move => ui.set_sheet_drag(&key, d.dy.max(0.0)),
+                        Phase::Move => ui.set_sheet_drag(&key, travel),
                         Phase::Up => {
-                            let dismiss = d.dy.max(0.0) > 40.0;
+                            let dismiss = travel > sheet_h * 0.5;
                             ui.set_sheet_drag(&key, 0.0);
                             if dismiss {
                                 close_handler.call(s, tx);

@@ -271,6 +271,7 @@ impl<'a> DeleteResource<'a> {
 
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         if !self.state.open {
+            self.ui.closing_shield(&self.key, layer);
             return;
         }
         let copy_key = format!("{}-name", self.key);
@@ -279,9 +280,12 @@ impl<'a> DeleteResource<'a> {
             let lens = Rc::clone(&self.lens);
             let ui_lens = Rc::clone(&self.ui.lens);
             let copy_key = copy_key.clone();
+            let key = self.key.clone();
             TxHandler::from_erased(move |mut s, tx| {
                 lens(s.reborrow()).close();
-                ui_lens(s.reborrow()).clear_copied(&copy_key);
+                let ui = ui_lens(s.reborrow());
+                ui.clear_copied(&copy_key);
+                ui.begin_close(&key, 0.15, tx);
                 if let Some(extra) = &extra {
                     extra.call(s, tx);
                 }
@@ -310,7 +314,7 @@ impl<'a> DeleteResource<'a> {
             format!("{before}{} {}.", self.name, self.kind.to_lowercase()),
             vec![rune::Span::new(name.start, name.end).weight(500.0).color(k.text_default)],
         );
-        let warning = warning.font(BASE).color(k.text_subtle).max_w(PROSE);
+        let warning = warning.font(BASE).color(k.text_subtle).max_w(PROSE).offset(0.0, crate::base::browser_shift(BASE));
         let matches = if self.any_case {
             self.state.typed.text.to_lowercase() == self.name.to_lowercase()
         } else {
