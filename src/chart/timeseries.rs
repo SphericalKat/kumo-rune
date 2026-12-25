@@ -1399,7 +1399,7 @@ struct SeriesLook {
     area_lifted: bool,
     area_lift: f32,
     bar_lifts: Vec<f32>,
-    /// The bar under the pointer.
+    /// The bar that the pointer lifts.
     top_bar: Option<usize>,
 }
 
@@ -1475,7 +1475,7 @@ fn draw_chart(
         }
     }
     shapes.sort_by_key(|shape| shape.0);
-    let mut top_bar = None;
+    let mut top_bars = Vec::new();
     for (_, strand, area) in shapes {
         let (Some(series), Some(look)) = (data.get(strand.series), o.looks.get(strand.index)) else { continue };
         if area {
@@ -1486,7 +1486,7 @@ fn draw_chart(
             let lifted = look.bar_lifts.get(i).copied().unwrap_or(0.0);
             let color = lift(series.color, lifted).alpha(look.opacity);
             if look.top_bar == Some(i) {
-                top_bar = Some((*bar, color));
+                top_bars.push((*bar, color));
             } else {
                 draw_bar(s, *bar, color);
             }
@@ -1494,8 +1494,8 @@ fn draw_chart(
         let color = lift(series.color, look.lift).alpha(look.opacity);
         draw_line(s, strand, color, clip_right(strand));
     }
-    // Only the bar under the pointer lies over the others, not its whole series.
-    if let Some((bar, color)) = top_bar {
+    // Only the bars that the pointer lifts lie over the others, not their whole series.
+    for (bar, color) in top_bars {
         draw_bar(s, bar, color);
     }
     for (bar, color) in &o.scene.leaving {
