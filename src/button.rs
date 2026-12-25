@@ -46,6 +46,7 @@ pub struct Button {
     joined: Option<(bool, bool)>,
     ringless: bool,
     ink: Option<Color>,
+    icon_sequence: Option<rune::Sequence>,
 }
 
 impl Button {
@@ -64,6 +65,7 @@ impl Button {
             joined: None,
             ringless: false,
             ink: None,
+            icon_sequence: None,
         }
     }
 
@@ -180,6 +182,11 @@ impl Button {
         self
     }
 
+    pub(crate) fn icon_sequence(mut self, sequence: rune::Sequence) -> Self {
+        self.icon_sequence = Some(sequence);
+        self
+    }
+
     pub fn build(self, k: &Theme) -> El {
         let (h, pad, pad_icon, gap, radius, font) = match self.size {
             Size::Xs => (20.0, 6.0, 4.0, 4.0, 4.0, weight(XS, 500.0)),
@@ -249,7 +256,11 @@ impl Button {
         if self.loading {
             e = e.child(spinner(if self.size == Size::Base || self.size == Size::Lg { 14.0 } else { 12.0 }, ink));
         } else if let Some(i) = self.icon {
-            e = e.child(glyph(i, icon_size, ink));
+            let g = glyph(i, icon_size, ink);
+            e = e.child(match self.icon_sequence {
+                Some(sequence) => g.sequence(sequence),
+                None => g,
+            });
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();

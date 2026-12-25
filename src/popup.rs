@@ -364,7 +364,13 @@ impl Dropdown {
     }
 
     pub fn build(self, trigger: Button, k: &Theme, layer: &mut Vec<El>) -> El {
-        let mut trigger = trigger.build(k).press_on_return();
+        let trigger = trigger.build(k);
+        self.build_with(trigger, k, layer)
+    }
+
+    /// A menu under a trigger of your own.
+    pub fn build_with(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
+        let mut trigger = trigger.press_on_return();
         if let Some(toggle) = &self.toggle {
             trigger = trigger.on_press(toggle(!self.open));
         }
