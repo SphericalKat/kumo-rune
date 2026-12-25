@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rune::text::advance;
 use rune::{
     Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key, KeyEvent,
-    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Tx, TxHandler, col, el, row,
+    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -919,6 +919,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         let mut fading = row()
             .key(format!("{prefix}-content"))
             .min_w(0.0)
+            .transition(Transition::none())
             .animated_changes()
             .frame_motion(Anim::INSTANT)
             .opacity(if finder_open { 0.0 } else { 1.0 })
@@ -934,7 +935,14 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             fading = fading.inert().a11y_hidden();
         }
         // Only the row fades; the parts in it change at once.
-        let mut content = row().min_w(0.0).grow(1.0).shrink().items_center().gap(8.0).instant_changes();
+        let mut content = row()
+            .min_w(0.0)
+            .grow(1.0)
+            .shrink()
+            .items_center()
+            .gap(8.0)
+            .instant_changes()
+            .transition(Transition::none());
         content = content.children(self.children);
         if ctx.state.toolbar_mode == ToolbarMode::Wide {
             let preview = if let Some(pending) = &pending {
@@ -1603,6 +1611,7 @@ fn view_tabs<S: 'static>(
         .radius(6.0)
         .fill(k.base)
         .paint_order(1)
+        .transition(Transition::none())
         .animated_changes()
         .frame_motion(Anim::INSTANT)
         .inert()
@@ -1646,6 +1655,7 @@ fn view_tabs<S: 'static>(
         .child(track)
         .child(indicator)
         .child(tabs.build_tablist());
+    outer = outer.transition(Transition::none());
     if inert {
         outer = outer.inert().a11y_hidden();
     }
@@ -1855,6 +1865,7 @@ fn finder_row<S: 'static>(
             }
             if event.key == Key::Up && index == 0 {
                 tx.focus(input_key.clone(), true);
+                tx.scroll_into_view(input_key.clone());
                 return true;
             }
             on_row_key(event, nav_keys.as_slice(), index, tx)

@@ -784,6 +784,7 @@ impl<'a> FileTree<'a> {
             let item_kind = FileTreeItem::from(item);
             let mut content = row().items_center().gap(6.0).w_full().h(size).min_w(0.0).child(if item.directory {
                 glyph(&icons::CARET_RIGHT, 12.0, k.text_subtle)
+                    .transition(Transition::none())
                     .animated_changes()
                     .rotate(if item.expanded { FRAC_PI_2 } else { 0.0 })
                     .rotate_motion(Curve::tween_proportional(FAST, EASE))

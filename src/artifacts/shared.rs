@@ -5,9 +5,9 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use rune::{
-    Anim, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, GrowthSpec, IconSource, IntoPressHandler, Key,
-    KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, Span, Spring, StateAccess, StateRef, TextDecoration, TextEdit,
-    TextStyle, Transition, Tx, TxHandler, col, el, row,
+    Anim, AnyPressHandler, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, GrowthSpec, IconSource,
+    IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, PointerButton, Span, Spring,
+    StateAccess, StateRef, TextDecoration, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
@@ -1149,7 +1149,13 @@ pub fn on_row_key<K: AsRef<str>>(event: &KeyEvent, rows: &[K], current: usize, t
         Key::Up => current.saturating_sub(1),
         _ => return false,
     };
-    tx.focus(rows[next].as_ref().to_owned(), true);
+    let key = rows[next].as_ref().to_owned();
+    tx.focus(key.clone(), true);
+    if event.key == Key::End {
+        tx.scroll_to_bottom_instant(key);
+    } else {
+        tx.scroll_into_view(key);
+    }
     true
 }
 
@@ -1435,6 +1441,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .shrink()
             .motion(Spring::NONE)
             .frame_motion(Anim::INSTANT)
+            .transition(Transition::none())
             .cursor(if open { Cursor::Default } else { Cursor::Pointer })
             .no_focus_ring()
             .child(icon);
@@ -1522,6 +1529,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .fill(Color::TRANSPARENT)
             .hover_fill(k.tint)
             .hover_motion(curve, curve)
+            .transition(Transition::none())
             .animated_changes();
         container = match self.open_width {
             OpenWidth::Points(points) if open => {
@@ -1545,6 +1553,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .min_w(0.0)
             .h_full()
             .items_center()
+            .transition(Transition::none())
             .clip_rounded(6.0)
             .pl(if open { 8.0 } else { 0.0 })
             .pr(if open { 2.0 } else { 0.0 })
@@ -1789,7 +1798,13 @@ impl<'a> ArtifactsMatches<'a> {
                         Key::Up => index.saturating_sub(1),
                         _ => return false,
                     };
-                    tx.focus(match_row_key(&keys, next), true);
+                    let key = match_row_key(&keys, next);
+                    tx.focus(key.clone(), true);
+                    if event.key == Key::End {
+                        tx.scroll_to_bottom_instant(key);
+                    } else {
+                        tx.scroll_into_view(key);
+                    }
                     true
                 });
             }
@@ -2043,6 +2058,34 @@ pub(super) fn closes_popup(close: TxHandler) -> TxHandler {
         }
         close.call(s, tx);
     })
+}
+
+/// Closes a popup on a primary press outside its panel and its trigger, as `src/popup.rs` does.
+///
+/// Unlike a headless popover's outside-press scrim, it lets the press reach the control under it.
+pub(super) fn closes_on_outside_press(surface: El, popup_key: String, trigger_key: String, close: TxHandler) -> El {
+    surface.on_any_press_handler(AnyPressHandler::from_erased(move |_s, button, p, tx| {
+        if button != PointerButton::Primary {
+            return;
+        }
+        let at = [p.window_x, p.window_y];
+        let (popup_key, trigger_key, close) = (popup_key.clone(), trigger_key.clone(), close.clone());
+        let held = tx.focus_within(&headless::content_key(&popup_key));
+        tx.read_elements_erased(move |s, elements, tx| {
+            let in_popup = elements
+                .iter()
+                .any(|e| e.path.split('/').any(|seg| seg.starts_with(&popup_key)) && crate::popup::inside(at, e.rect));
+            let on_trigger = elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some(trigger_key.as_str()) && crate::popup::inside(at, e.rect));
+            if !in_popup && !on_trigger {
+                if held && crate::popup::press_takes_focus(elements, at) {
+                    tx.instant();
+                }
+                close.call(s, tx);
+            }
+        });
+    }))
 }
 
 /// The key of a file search result, shared by the list and the search field's arrow keys.
