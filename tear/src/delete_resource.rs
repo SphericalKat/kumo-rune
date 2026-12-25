@@ -64,6 +64,8 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .build(k);
     let begin = Button::new("Begin deleting").on_press(|s: &mut State| s.deleting = true).build(k);
     let stop = Button::new("Stop deleting").on_press(|s: &mut State| s.deleting = false).build(k);
+    let focus_confirm =
+        Button::new("Focus confirm").on_press(|_: &mut State, tx: &mut Tx| tx.focus("Confirm delete", true)).build(k);
     let typing = KeyHandler::from_erased(|s, ev: &KeyEvent, _| {
         let s = s.downcast::<State>();
         match &ev.key {
@@ -189,7 +191,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
 pub fn model() -> Model<State> {
     Model {
         id: "delete-resource",
-        steps: 24,
+        steps: 28,
         init,
         view,
         poll: Some(poll),
