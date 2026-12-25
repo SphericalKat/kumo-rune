@@ -256,7 +256,13 @@ impl DatePickerState {
         self.turn_to(target, months, start, end);
     }
 
-    fn turn_to(&mut self, target: CalendarMonth, months: usize, _start: Option<CalendarMonth>, _end: Option<CalendarMonth>) {
+    fn turn_to(
+        &mut self,
+        target: CalendarMonth,
+        months: usize,
+        _start: Option<CalendarMonth>,
+        _end: Option<CalendarMonth>,
+    ) {
         self.slide = Some(Slide {
             stamp: self.stamp,
             months: visible_months(self.view, months),
@@ -431,11 +437,7 @@ impl Ctx {
         };
         let next = clamp_month(raw, self.start_month, self.end_month);
         if next != st.view {
-            st.slide = Some(Slide {
-                stamp: st.stamp,
-                months: shown,
-                dir: if next > st.view { 1 } else { -1 },
-            });
+            st.slide = Some(Slide { stamp: st.stamp, months: shown, dir: if next > st.view { 1 } else { -1 } });
             st.stamp += 1;
             st.view = next;
         }
@@ -723,8 +725,7 @@ impl DatePicker {
             if let Some(slide) = &slide {
                 if let Some(old) = slide.months.get(i).copied() {
                     pane = pane.child(
-                        el()
-                            .key(format!("{}-cap-{}-{}", ctx.key, slide.stamp, i))
+                        el().key(format!("{}-cap-{}-{}", ctx.key, slide.stamp, i))
                             .absolute(0.0, 0.0)
                             .w(pane_w)
                             .h(CELL)
@@ -754,9 +755,7 @@ impl DatePicker {
                 .animated_changes()
                 .frame_motion(Anim::INSTANT);
             if slide.is_some() {
-                table = table
-                    .transition(Transition::offset(enter_dx, 0.0))
-                    .transition_motion(curve, curve);
+                table = table.transition(Transition::offset(enter_dx, 0.0)).transition_motion(curve, curve);
             } else {
                 table = table.transition(Transition::none());
             }
@@ -768,8 +767,7 @@ impl DatePicker {
                     let old_rows = rows_for(old, self.fixed_weeks);
                     let clip_h = grid_height(old_rows).min(table_h) + 2.0;
                     clip = clip.child(
-                        el()
-                            .key(format!("{}-tab-{}-{}", ctx.key, slide.stamp, i))
+                        el().key(format!("{}-tab-{}-{}", ctx.key, slide.stamp, i))
                             .absolute(0.0, 0.0)
                             .w(pane_w)
                             .h(clip_h)
@@ -820,13 +818,7 @@ impl DatePicker {
             }
         }
 
-        let mut root = col()
-            .key(ctx.key.clone())
-            .w_fit()
-            .radius(12.0)
-            .fill(k.base)
-            .unselectable()
-            .instant_changes();
+        let mut root = col().key(ctx.key.clone()).w_fit().radius(12.0).fill(k.base).unselectable().instant_changes();
         if self.pad > 0.0 {
             root = root.padding(self.pad);
         }
@@ -877,7 +869,8 @@ impl DatePicker {
         let grid = MonthGrid::build(month, Weekday::Sunday);
         let mut weekdays = row().w_full().h(20.0).role("row").row_index(1);
         if week_numbers {
-            weekdays = weekdays.child(el().w(CELL_W).h(20.0).role("columnheader").row_index(1).column_index(1).label("Week Number"));
+            weekdays = weekdays
+                .child(el().w(CELL_W).h(20.0).role("columnheader").row_index(1).column_index(1).label("Week Number"));
         }
         for (col, wd) in grid.weekdays.into_iter().enumerate() {
             let name = &wd.full_name()[..2];
@@ -905,20 +898,16 @@ impl DatePicker {
             if week_numbers {
                 let first = week.iter().flatten().next().map_or(month.first_day(), |d| d.date);
                 line = line.child(
-                    el().w(CELL_W)
-                        .h(CELL)
-                        .center()
-                        .role("rowheader")
-                        .row_index(w + 2)
-                        .column_index(1)
-                        .child(say(week_number(first).to_string(), XS, k.text_subtle)),
+                    el().w(CELL_W).h(CELL).center().role("rowheader").row_index(w + 2).column_index(1).child(say(
+                        week_number(first).to_string(),
+                        XS,
+                        k.text_subtle,
+                    )),
                 );
             }
             for (col, cell) in week.into_iter().enumerate() {
                 let cell = match cell {
-                    Some(day) if day.in_month || show_outside => {
-                        day_cell(ctx, st, day, col, w, week_numbers, k)
-                    }
+                    Some(day) if day.in_month || show_outside => day_cell(ctx, st, day, col, w, week_numbers, k),
                     _ => el().w(CELL_W).h(CELL).inert().a11y_hidden(),
                 };
                 line = line.child(cell);
@@ -1028,34 +1017,25 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
         .child(say(label.to_owned(), weight(BASE, 500.0), k.text_default))
         .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle));
     let root = ringed(root, 1.0, k.line, &[]);
-    if open {
-        root.box_shadow(rune::Shadow { spread: 2.0, color: k.brand, ..rune::Shadow::default() })
-    } else {
-        root
-    }
+    if open { root.box_shadow(rune::Shadow { spread: 2.0, color: k.brand, ..rune::Shadow::default() }) } else { root }
 }
 
 fn nav_button(ctx: &Ctx, view: CalendarMonth, next: bool, k: &Theme) -> El {
     let enabled = if next { ctx.can_next(view) } else { ctx.can_prev(view) };
     let delta = if next { 1 } else { -1 };
     let label = if next { "Go to the Next Month" } else { "Go to the Previous Month" };
-    let mut b = still(row())
-        .size(CELL, CELL)
-        .center()
-        .radius(6.0)
-        .role("button")
-        .label(label)
-        .child(glyph(if next { &icons::CARET_RIGHT } else { &icons::CARET_LEFT }, 16.0, k.text_default));
+    let mut b = still(row()).size(CELL, CELL).center().radius(6.0).role("button").label(label).child(glyph(
+        if next { &icons::CARET_RIGHT } else { &icons::CARET_LEFT },
+        16.0,
+        k.text_default,
+    ));
     if enabled {
         let ctx2 = ctx.clone();
-        b = focus_ring(b, k)
-            .focusable(true)
-            .press_on_return()
-            .cursor(Cursor::Pointer)
-            .hover_fill(k.tint)
-            .on_press(TxHandler::from_erased(move |mut s, _| {
+        b = focus_ring(b, k).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_fill(k.tint).on_press(
+            TxHandler::from_erased(move |mut s, _| {
                 ctx2.key_next(s.reborrow(), delta);
-            }));
+            }),
+        );
     } else {
         b = b.aria_disabled(true).cursor(Cursor::NotAllowed).layer_opacity(0.5);
     }
@@ -1150,15 +1130,10 @@ fn day_cell(
                     st.focused = date;
                 }
             }))
-            .on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| {
-                keys.key_move(s.reborrow(), tx, date, ev)
-            }));
+            .on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| keys.key_move(s.reborrow(), tx, date, ev)));
     }
 
-    let (left, right) = (
-        if selected && col == 0 { 6.0 } else { 0.0 },
-        if selected && col == 6 { 6.0 } else { 0.0 },
-    );
+    let (left, right) = (if selected && col == 0 { 6.0 } else { 0.0 }, if selected && col == 6 { 6.0 } else { 0.0 });
     let mut cell = still(row())
         .w(CELL_W)
         .h(CELL)
@@ -1172,14 +1147,10 @@ fn day_cell(
         cell = cell.fill(k.fill);
     }
     if selected && start && !end && col != 6 {
-        cell = cell.child(
-            el().pin(Some(18.0), Some(0.0), Some(0.0), Some(0.0)).fill(k.fill).inert(),
-        );
+        cell = cell.child(el().pin(Some(18.0), Some(0.0), Some(0.0), Some(0.0)).fill(k.fill).inert());
     }
     if selected && end && !start && col != 0 {
-        cell = cell.child(
-            el().pin(Some(0.0), Some(0.0), Some(18.0), Some(0.0)).fill(k.fill).inert(),
-        );
+        cell = cell.child(el().pin(Some(0.0), Some(0.0), Some(18.0), Some(0.0)).fill(k.fill).inert());
     }
     cell.child(button)
 }
