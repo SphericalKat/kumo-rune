@@ -986,6 +986,21 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
             text = text.spans(spans).span_radius(2.0);
         }
     }
+    let cue = match line.kind {
+        DiffLineType::Add => Some(ctx.labels.line_added.as_str()),
+        DiffLineType::Del => Some(ctx.labels.line_removed.as_str()),
+        DiffLineType::Context => None,
+    };
+    if let Some(cue) = cue {
+        match line.text.chars().next() {
+            Some(first) => {
+                text = text.a11y_replace(0..first.len_utf8(), format!("{cue} {first}"));
+            }
+            None => {
+                text = text.label(format!("{cue} "));
+            }
+        }
+    }
     row().pr(16.0).h_full().items_center().child(text)
 }
 
