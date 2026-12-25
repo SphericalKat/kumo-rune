@@ -522,11 +522,11 @@ impl<'a> TimeseriesChart<'a> {
             }
             looks.extend(strands.iter().enumerate().map(|(i, strand)| {
                 let line = self.kind == ChartKind::Line;
-                let [mut glow, dot] = glows.look(i);
+                let [mut glow, mut area, dot] = glows.look(i);
                 if hover.is_none() && highlight == Some(strand.series) {
-                    glow = Glow::Lifted;
+                    (glow, area) = (Glow::Lifted, Glow::Lifted);
                 } else if dimmed(strand.series) {
-                    glow = Glow::Faded;
+                    (glow, area) = (Glow::Faded, Glow::Faded);
                 }
                 let lifted = glow == Glow::Lifted;
                 let bars: &[[f64; 2]] = if line { &[] } else { &strand.data };
@@ -535,6 +535,13 @@ impl<'a> TimeseriesChart<'a> {
                     dot,
                     lifted,
                     lift: mem.motion.state(Channel::Lift, i, if line && lifted { 1.0 } else { 0.0 }, now),
+                    area_lifted: area == Glow::Lifted,
+                    area_lift: mem.motion.state(
+                        Channel::AreaLift,
+                        i,
+                        if area == Glow::Lifted { 1.0 } else { 0.0 },
+                        now,
+                    ),
                     bar_lifts: bars
                         .iter()
                         .enumerate()
@@ -793,15 +800,15 @@ fn part_at(
             .rev()
             .find_map(|(i, strand)| l.bars.get(strand.series)?.iter().rposition(hit).map(|bar| (i, Part::Bar(bar))));
     }
-    let mut order: Vec<usize> =
-        (0..strands.len()).filter(|&i| visible.get(strands[i].series).copied().unwrap_or(true)).collect();
+    let shown = |&i: &usize| visible.get(strands[i].series).copied().unwrap_or(true);
+    let mut order: Vec<usize> = (0..strands.len()).filter(shown).collect();
     order.sort_by_key(|&i| glows.look(i)[0] == Glow::Lifted);
     let at = |p: &[f64; 2]| [l.map_x(p[0]), l.map_y(p[1])];
     let dot = glows.time().filter(|_| dots);
     let on_dot = |i: usize| {
         let Some(point) = dot.and_then(|time| strands[i].at(time)) else { return false };
         let [cx, cy] = at(&point);
-        (x - cx).hypot(y - cy) <= dot_radius(glows.look(i)[1]) + if l.dark { 0.0 } else { 1.0 }
+        (x - cx).hypot(y - cy) <= dot_radius(glows.look(i)[2]) + if l.dark { 0.0 } else { 1.0 }
     };
     let on_line = |i: usize| strands[i].data.windows(2).any(|p| on_segment([x, y], at(&p[0]), at(&p[1]), 5.0));
     let in_area = |i: usize| {
@@ -812,11 +819,23 @@ fn part_at(
                 a[0] <= x && x < b[0] && y >= a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
             })
     };
-    let top =
-        |hit: &dyn Fn(usize) -> bool, part: Part| order.iter().rev().copied().find(|&i| hit(i)).map(|i| (i, part));
-    top(&on_dot, Part::Dot(dot.unwrap_or_default().to_bits()))
-        .or_else(|| top(&on_line, Part::Line))
-        .or_else(|| top(&in_area, Part::Area))
+    if let Some(&i) = order.iter().rev().find(|&&i| on_dot(i)) {
+        return Some((i, Part::Dot(dot.unwrap_or_default().to_bits())));
+    }
+    let mut shapes: Vec<(u8, usize, Part)> = Vec::new();
+    for i in (0..strands.len()).filter(shown) {
+        let [line, area, _] = glows.look(i);
+        shapes.push((layer(false, line == Glow::Lifted), i, Part::Line));
+        shapes.push((layer(true, area == Glow::Lifted), i, Part::Area));
+    }
+    shapes.sort_by_key(|shape| shape.0);
+    let hit = |i: usize, part: Part| if part == Part::Area { in_area(i) } else { on_line(i) };
+    shapes.iter().rev().find(|&&(_, i, part)| hit(i, part)).map(|&(_, i, part)| (i, part))
+}
+
+/// The layer of a line or an area. A lifted area lies over a line that is not lifted.
+fn layer(area: bool, lifted: bool) -> u8 {
+    u8::from(!area) + u8::from(lifted)
 }
 
 /// How large the dot of a series is under the pointer.
@@ -1378,6 +1397,8 @@ struct SeriesLook {
     lifted: bool,
     dot: Glow,
     lift: f32,
+    area_lifted: bool,
+    area_lift: f32,
     bar_lifts: Vec<f32>,
 }
 
@@ -1419,18 +1440,7 @@ fn draw_chart(
         })));
     }
 
-    // Areas first.
     let clip_right = |strand: &StrandView| grid.x - 1.0 + (grid.w + 2.0).ceil() * strand.reveal;
-    // A lifted series lies over the others.
-    let mut strands: Vec<&StrandView> = o.scene.strands.iter().collect();
-    strands.sort_by_key(|strand| o.looks.get(strand.index).is_some_and(|look| look.lifted));
-    for strand in &strands {
-        let (Some(series), Some(look)) = (data.get(strand.series), o.looks.get(strand.index)) else { continue };
-        if o.kind == ChartKind::Line && o.gradient && !strand.unfinished {
-            draw_area(s, strand, lift(series.color, look.lift), look.opacity, clip_right(strand));
-        }
-    }
-
     // Axis ticks.
     for &[_, y, left, _] in across {
         s.ops.push(rune::shape::Op::Segment {
@@ -1454,9 +1464,22 @@ fn draw_chart(
         });
     }
 
-    // Lines or bars.
-    for strand in &strands {
+    // Areas, and lines or bars.
+    let mut shapes: Vec<(u8, &StrandView, bool)> = Vec::new();
+    for strand in &o.scene.strands {
+        let Some(look) = o.looks.get(strand.index) else { continue };
+        shapes.push((layer(false, look.lifted), strand, false));
+        if o.kind == ChartKind::Line && o.gradient && !strand.unfinished {
+            shapes.push((layer(true, look.area_lifted), strand, true));
+        }
+    }
+    shapes.sort_by_key(|shape| shape.0);
+    for (_, strand, area) in shapes {
         let (Some(series), Some(look)) = (data.get(strand.series), o.looks.get(strand.index)) else { continue };
+        if area {
+            draw_area(s, strand, lift(series.color, look.area_lift), look.opacity, clip_right(strand));
+            continue;
+        }
         for (i, bar) in strand.bars.iter().enumerate() {
             let lifted = look.bar_lifts.get(i).copied().unwrap_or(0.0);
             draw_bar(s, *bar, lift(series.color, lifted).alpha(look.opacity));
@@ -1472,7 +1495,7 @@ fn draw_chart(
     for (t, y) in thresholds.iter().zip(&l.threshold_y) {
         let st = dash_style(LineCap::Butt, LineJoin::Round, Some([4.0, 2.0]));
         s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
-            points: vec![[grid.x, *y], [grid.right(), *y]],
+            points: vec![[grid.x, on_pixels(*y, 1.0)], [grid.right(), on_pixels(*y, 1.0)]],
             closed: false,
             width: 1.0,
             style: st,
@@ -1492,6 +1515,7 @@ fn draw_chart(
             MarkerLineStyle::Dotted => Some([width, width]),
         };
         let st = dash_style(LineCap::Butt, LineJoin::Round, dash);
+        let x = on_pixels(x, width);
         s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
             points: vec![[x, grid.bottom()], [x, grid.y]],
             closed: false,
@@ -1607,6 +1631,12 @@ fn clip_poly_x(poly: &[[f32; 2]], right: f32) -> Vec<[f32; 2]> {
         }
     }
     out
+}
+
+/// The place of a level or upright line whose edges lie on whole points: ECharts' `subPixelOptimize`.
+fn on_pixels(place: f32, width: f32) -> f32 {
+    let halves = (place * 2.0 + 0.5).floor();
+    if (halves + width.round()) % 2.0 == 0.0 { halves / 2.0 } else { (halves + 1.0) / 2.0 }
 }
 
 fn draw_area(s: &mut rune::Shape, strand: &StrandView, color: Color, dim: f32, clip_right: f32) {

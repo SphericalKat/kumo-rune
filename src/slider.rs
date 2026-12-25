@@ -312,7 +312,8 @@ impl Slider {
             Some(keys) => control.chain_on_key_preview_handler(keys),
             None => control,
         };
-        let track = ringed(row().w_full().h(h).padding(3.0).radius(outer).fill(k.recessed), 1.0, k.line, &[]);
+        let track =
+            ringed(row().w_full().h(h).padding(3.0).radius(outer).fill(k.recessed), 1.0, k.line, &[]).paint_order(1);
         let end = |v: f32| say((self.format)(v), tabular(font), k.text_subtle);
         let scale = row().w_full().justify_between().a11y_hidden().child(end(self.min)).child(end(self.max));
         let root = if self.disabled { root.opacity(0.5) } else { root };
