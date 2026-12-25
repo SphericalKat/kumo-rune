@@ -1,6 +1,9 @@
 use rune::live::Property;
-use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
+use rune::{
+    AnyPressHandler, Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, Tx, TxHandler, el, row,
+};
 use rune_headless as headless;
+use std::cell::Cell;
 
 use crate::base::{
     EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, pressable_text, recolor, ringed,
@@ -11,6 +14,34 @@ use crate::popup::Tooltip;
 use crate::type_::{BASE, XS, weight};
 use crate::ui::FocusTrack;
 use crate::{Theme, Ui, icons};
+
+thread_local! {
+    /// Where the primary press began, in window points, for a link press's drag check.
+    static LINK_DOWN: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
+}
+
+/// A link press that ignores a drag of 3 points or more, while keeping `El::href` for web anchors.
+pub(crate) fn link_press(e: El, url: String) -> El {
+    let handler = TxHandler::from_erased(move |_, tx: &mut Tx| {
+        let dragged = tx.press_point().is_some_and(|p| {
+            !p.touch()
+                && LINK_DOWN.with(|d| {
+                    d.get().is_some_and(|(x, y)| (p.window_x - x).abs() >= 3.0 || (p.window_y - y).abs() >= 3.0)
+                })
+        });
+        if dragged {
+            return;
+        }
+        if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") {
+            let _ = tx.open_url(&url);
+        } else {
+            let _ = tx.open_url_same_tab(&url);
+        }
+    });
+    e.on_press(handler).on_any_press_handler(AnyPressHandler::any(|_, ev, _| {
+        LINK_DOWN.set(Some((ev.window_x, ev.window_y)));
+    }))
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -432,7 +463,7 @@ impl Button {
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
-            let words = if is_link { pressable_text(words, k) } else { words };
+            let words = if is_link { pressable_text(words, k).click_slop(2.5) } else { words };
             let words = if hover_ink { words.group_color(k.text_strong).group_motion(colors, colors) } else { words };
             let words = if outline { recolor(words.key("label"), Property::TextColor, ink, colors) } else { words };
             content.push(words);
@@ -450,7 +481,7 @@ impl Button {
             e = e.hover_group_pointer();
         }
         if is_link {
-            e = e.selectable(true);
+            e = e.selectable(true).click_slop(2.5);
         } else {
             e = e.unselectable();
         }
@@ -502,8 +533,8 @@ impl Button {
         }
         let mut e = button.build().busy(loading);
         if let Some(url) = self.href.clone().filter(|_| link_like) {
-            e = e.href(url);
-            e = e.role("link");
+            e = e.href(url.clone()).role("link");
+            e = link_press(e, url);
             if let Some(press) = press {
                 e = e.chain_on_press(press);
             }

@@ -153,14 +153,15 @@ impl BannerAction {
         }
         if has_label {
             let words = say(self.label.clone(), font, action_ink).a11y_hidden();
-            e = e.child(if self.url.is_some() { crate::base::pressable_text(words, k) } else { words });
+            e = e.child(if self.url.is_some() { crate::base::pressable_text(words, k).click_slop(2.5) } else { words });
         }
         let e = still(e).focus_ring(2.0, 0.0, focus_ink);
         let mut e = e.label(self.label);
         if self.disabled {
             e = e.layer_opacity(0.5).cursor(Cursor::NotAllowed);
         } else if let Some(url) = self.url {
-            e = e.role("link").focusable(true).press_on_return().href(url);
+            e = e.click_slop(2.5).role("link").focusable(true).press_on_return().href(url.clone());
+            e = crate::button::link_press(e, url);
         } else {
             e = e.role("button").focusable(true).press_on_return();
             if let Some(press) = self.press {
