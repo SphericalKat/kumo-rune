@@ -10,7 +10,7 @@ use kumo_rune::artifacts::{
 };
 use kumo_rune::type_::BASE;
 use kumo_rune::{Badge, BadgeVariant, ButtonVariant, CodeLang, Select, SelectState, Size, Text, Theme, highlight, say};
-use rune::{El, FileDialogOptions, Icon, LayoutHandler, Link, LinkHandler, Span, SpanBox, StateAccess, TextStyle, Tx, col, el, rich, row};
+use rune::{Color, El, FileDialogOptions, Icon, LayoutHandler, Span, SpanBox, StateAccess, TextStyle, Tx, col, el, rich, row};
 
 use super::Demos;
 use super::artifacts_data::{DEMO_NAMESPACES, DemoApi, DemoMode};
@@ -895,233 +895,104 @@ fn demo_previews() -> Vec<ArtifactsPreview> {
     list
 }
 
-/// The app's own Markdown preview: plain text, as the demo shows it, for the README's shapes only.
+/// The app's own Markdown preview: plain text, for the README's shapes only.
 fn markdown_preview(input: &PreviewInput) -> Result<El, PreviewError> {
-    let k = input.theme;
-    let body = BASE.lh(24.0);
-    let ink = k.text_default;
-    let lines: Vec<&str> = input.text.lines().collect();
-    let available = (input.width - 48.0).max(0.0);
-    let mut blocks: Vec<El> = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i].trim_start();
-        if line.trim().is_empty() {
-            i += 1;
-        } else if line.starts_with("```") {
-            let mut code: Vec<&str> = Vec::new();
-            i += 1;
-            while i < lines.len() && !lines[i].trim_start().starts_with("```") {
-                code.push(lines[i]);
-                i += 1;
-            }
-            i += 1;
+    let (k, body, ink) = (input.theme, BASE.lh(24.0), input.theme.text_default);
+    let mut lines = input.text.lines().peekable();
+    let (mut blocks, mut rows) = (Vec::new(), Vec::new());
+    let starts = |line: &str| line.starts_with(['#', '>', '|', '`', '-']);
+    while let Some(raw) = lines.find(|l| !l.trim().is_empty()) {
+        let line = raw.trim_start();
+        if line.starts_with("```") {
             let mono = TextStyle { size: 14.0, ..body }.mono();
-            blocks.push(col().w_full().min_w(0.0).children(code.into_iter().map(|l| say(l, mono, ink))));
-        } else if let Some(heading) = line.strip_prefix("## ").or_else(|| line.strip_prefix("# ")) {
-            blocks.push(md_inline(heading, body, ink, k, input.link));
-            i += 1;
-        } else if let Some(quote) = line.strip_prefix("> ") {
-            blocks.push(md_inline(quote, body, ink, k, input.link));
-            i += 1;
+            let code = lines.by_ref().take_while(|l| !l.trim_start().starts_with("```")).map(|l| say(l, mono, ink));
+            blocks.push(col().w_full().min_w(0.0).children(code));
+        } else if let Some(text) = line.strip_prefix("## ").or_else(|| line.strip_prefix("# ")).or_else(|| line.strip_prefix("> ")) {
+            blocks.push(md_inline(text, body, ink, k));
         } else if line.starts_with("- [") {
-            let mut items: Vec<El> = Vec::new();
-            while i < lines.len() {
-                let item = lines[i].trim_start();
-                let (done, label) = if let Some(label) = item.strip_prefix("- [x] ").or_else(|| item.strip_prefix("- [X] ")) {
-                    (true, label)
-                } else if let Some(label) = item.strip_prefix("- [ ] ") {
-                    (false, label)
-                } else {
-                    break;
-                };
-                items.push(native_check(done, k).ml(0.0));
-                items.push(say(label, body, ink));
-                i += 1;
+            rows.clear();
+            let mut item = line;
+            loop {
+                let done = item.strip_prefix("- [x] ").or_else(|| item.strip_prefix("- [X] "));
+                let (done, label) = if let Some(l) = done { (true, l) } else if let Some(l) = item.strip_prefix("- [ ] ") { (false, l) } else { blocks.push(say(item, body, ink).wrap()); break };
+                let (fill, border, tick) = [(0xf8f8f8, 0xd2d2d2, 0), (0xd2d2d2, 0xd2d2d2, 0xededed), (0x2c2c2c, 0x626262, 0), (0x757575, 0x757575, 0x525252)][(k.dark as usize) * 2 + done as usize];
+                let mut check = el().size(13.0, 13.0).shrink().mt(4.0).radius(3.0).fill(Color::srgb(fill)).border(1.0, Color::srgb(border)).border_layout();
+                if tick != 0 { check = check.center().child(rune::icon(&NATIVE_CHECK, 13.0).color(Color::srgb(tick))); }
+                rows.push(row().h(24.0).gap(3.94).items_start().child(check).child(say(label, body, ink).wrap()));
+                let Some(next) = lines.next_if(|l| l.trim_start().starts_with("- [")) else { break };
+                item = next.trim_start();
             }
-            blocks.push(col().w_full().min_w(0.0).children(items.chunks(2).map(|pair| {
-                row().h(24.0).gap(3.94).items_start().child(pair[0].clone()).child(pair[1].clone())
-            })));
-        } else if line.starts_with('|') && i + 1 < lines.len() && lines[i + 1].contains("---") {
-            let mut rows: Vec<Vec<&str>> = Vec::new();
-            while i < lines.len() && lines[i].trim_start().starts_with('|') {
-                let trimmed = lines[i].trim().trim_matches('|');
-                rows.push(trimmed.split('|').map(str::trim).collect());
-                i += 1;
+            blocks.push(col().w_full().min_w(0.0).children(rows.clone()));
+        } else if line.starts_with('|') && lines.peek().is_some_and(|l| l.contains("---")) {
+            let mut table = vec![line.trim().trim_matches('|').split('|').map(str::trim).collect::<Vec<_>>()];
+            lines.next();
+            while let Some(next) = lines.next_if(|l| l.trim_start().starts_with('|')) {
+                table.push(next.trim().trim_matches('|').split('|').map(str::trim).collect::<Vec<_>>());
             }
-            rows.remove(1);
-            blocks.push(md_table(&rows, available, body, ink, k, input.link));
+            blocks.push(md_table(&table, (input.width - 48.0).max(0.0), body, ink, k));
         } else {
-            let mut words: Vec<&str> = vec![lines[i].trim()];
-            i += 1;
-            while i < lines.len() {
-                let next = lines[i].trim_start();
-                if next.trim().is_empty()
-                    || next.starts_with("```")
-                    || next.starts_with("# ")
-                    || next.starts_with("## ")
-                    || next.starts_with("> ")
-                    || next.starts_with("- [")
-                    || next.starts_with('|')
-                {
-                    break;
-                }
-                words.push(lines[i].trim());
-                i += 1;
-            }
-            blocks.push(md_inline(&words.join(" "), body, ink, k, input.link));
+            let mut words = vec![line.trim()];
+            while let Some(next) = lines.next_if(|l| !l.trim().is_empty() && !starts(l.trim_start())) { words.push(next.trim()); }
+            blocks.push(md_inline(&words.join(" "), body, ink, k));
         }
     }
     Ok(el().w_full().min_w(0.0).px(24.0).py(20.0).child(col().w_full().min_w(0.0).children(blocks)))
 }
-
-struct MdSeg {
-    text: String,
-    code: bool,
-    href: Option<String>,
-}
-
-fn md_segments(text: &str) -> Vec<MdSeg> {
-    let mut out: Vec<MdSeg> = Vec::new();
-    let mut at = 0;
-    while at < text.len() {
-        let rest = &text[at..];
-        if let Some(inner) = rest.strip_prefix('`')
-            && let Some(end) = inner.find('`')
-        {
-            out.push(MdSeg { text: inner[..end].to_owned(), code: true, href: None });
-            at += end + 2;
-        } else if let Some(inner) = rest.strip_prefix('[')
-            && let Some(mid) = inner.find("](")
-            && let Some(end) = inner[mid + 2..].find(')')
-        {
-            let href = inner[mid + 2..mid + 2 + end].to_owned();
-            for part in md_segments(&inner[..mid]) {
-                out.push(MdSeg { href: Some(href.clone()), ..part });
-            }
-            at += mid + 2 + end + 2;
+fn md_segments(text: &str) -> Vec<(String, bool)> {
+    let (mut out, mut rest) = (Vec::new(), text);
+    while let Some(c) = rest.chars().next() {
+        if c == '`' && let Some(end) = rest[1..].find('`') {
+            out.push((rest[1..1 + end].to_owned(), true));
+            rest = &rest[end + 2..];
+        } else if c == '[' && let Some(mid) = rest.find("](") && let Some(end) = rest[mid + 2..].find(')') {
+            out.extend(md_segments(&rest[1..mid]));
+            rest = &rest[mid + 3 + end..];
         } else {
-            let next = rest[1..].find(['`', '[']).map(|n| n + 1).unwrap_or(rest.len());
-            let plain = &rest[..next];
-            if let Some(last) = out.last_mut().filter(|seg| !seg.code && seg.href.is_none()) {
-                last.text.push_str(plain);
-            } else {
-                out.push(MdSeg { text: plain.to_owned(), code: false, href: None });
+            let next = rest[c.len_utf8()..].find(['`', '[']).map_or(rest.len(), |n| n + c.len_utf8());
+            match out.last_mut() {
+                Some((last, false)) => last.push_str(&rest[..next]),
+                _ => out.push((rest[..next].to_owned(), false)),
             }
-            at += next;
+            rest = &rest[next..];
         }
     }
     out
 }
-
-fn md_visible(text: &str) -> String {
-    md_segments(text).iter().map(|seg| seg.text.as_str()).collect()
+fn md_inline(text: &str, font: TextStyle, ink: Color, k: &Theme) -> El {
+    if !text.contains(['`', '[']) {
+        return say(text, font, ink).wrap();
+    }
+    let (mut content, mut spans, mut boxes) = (String::new(), Vec::new(), Vec::new());
+    for (part, code) in md_segments(text) {
+        let (start, end) = (content.len(), content.len() + part.len());
+        content.push_str(&part);
+        if code {
+            spans.push(Span::new(start, end).mono().size(font.size * 0.875).weight(500.0).color(ink));
+            boxes.push((start..end, SpanBox::new().bg(k.base).radius(4.0).pad_x(7.0, 7.0).pad_y(3.0, 3.25).border(k.hairline, 1.0)));
+        }
+    }
+    let out = rich(content, spans).font(font).color(ink).wrap();
+    if boxes.is_empty() { out } else { out.span_boxes(boxes) }
 }
-
-fn md_inline(text: &str, font: TextStyle, ink: rune::Color, k: &Theme, link: Option<&LinkHandler>) -> El {
-    let segments = md_segments(text);
-    let plain = segments.iter().all(|seg| !seg.code && seg.href.is_none());
-    if plain {
-        let content: String = segments.iter().map(|seg| seg.text.as_str()).collect();
-        return say(content, font, ink).wrap();
-    }
-    let mut content = String::new();
-    let mut spans: Vec<Span> = Vec::new();
-    let mut boxes: Vec<(std::ops::Range<usize>, SpanBox)> = Vec::new();
-    let mut links: Vec<Link> = Vec::new();
-    for seg in &segments {
-        let start = content.len();
-        content.push_str(&seg.text);
-        let end = content.len();
-        if seg.code {
-            spans.push(
-                Span::new(start, end)
-                    .mono()
-                    .size(font.size * 0.875)
-                    .weight(500.0)
-                    .color(ink),
-            );
-            boxes.push((
-                start..end,
-                SpanBox::new()
-                    .bg(k.base)
-                    .radius(4.0)
-                    .pad_x(7.0, 7.0)
-                    .pad_y(3.0, 3.25)
-                    .border(k.hairline, 1.0),
-            ));
-        }
-        if let Some(href) = &seg.href
-            && link.is_some()
-        {
-            links.push(Link::new(start..end, href.clone()));
-        }
-    }
-    let mut text = rich(content, spans).font(font).color(ink).wrap();
-    if !boxes.is_empty() {
-        text = text.span_boxes(boxes);
-    }
-    if !links.is_empty()
-        && let Some(handler) = link
-    {
-        text = text.on_link_handler(handler.clone());
-        for item in links {
-            text = text.link(item);
-        }
-    }
-    text
-}
-
-fn md_table(rows: &[Vec<&str>], available: f32, body: TextStyle, ink: rune::Color, k: &Theme, link: Option<&LinkHandler>) -> El {
+fn md_table(rows: &[Vec<&str>], available: f32, body: TextStyle, ink: Color, k: &Theme) -> El {
     let bold = TextStyle { weight: 700.0, ..body };
+    let measure = |text: &str, style: TextStyle| rune::text::measure(&md_segments(text).iter().map(|s| s.0.as_str()).collect::<String>(), &[], style, None).0;
     let mut widths = [0.0f32; 2];
-    for (index, row) in rows.iter().enumerate() {
-        for (column, cell) in row.iter().enumerate().take(2) {
-            let visible = md_visible(cell);
-            let style = if index == 0 { bold } else { body };
-            let width = rune::text::measure(&visible, &[], style, None).0;
-            widths[column] = widths[column].max(width);
-        }
+    for (row, cells) in rows.iter().enumerate() {
+        for (i, cell) in cells.iter().enumerate().take(2) { widths[i] = widths[i].max(measure(cell, if row == 0 { bold } else { body })); }
     }
     let total = (widths[0] + widths[1]).min(available);
-    let first = widths[0].min(total);
-    let second = (total - first).max(0.0);
-    let columns = [first, second];
-    let mut out = col().w(total).min_w(0.0);
-    for (index, line) in rows.iter().enumerate() {
+    let columns = [widths[0].min(total), (total - widths[0].min(total)).max(0.0)];
+    col().w(total).min_w(0.0).children(rows.iter().enumerate().map(|(index, cells)| {
         let style = if index == 0 { bold } else { body };
-        let mut cells = Vec::new();
-        for (column, cell) in line.iter().enumerate().take(2) {
-            let text = md_inline(cell, style, ink, k, link);
-            if index == 0 {
-                cells.push(col().w(columns[column]).items_center().child(text));
-            } else {
-                cells.push(col().w(columns[column]).min_w(0.0).child(text));
-            }
-        }
-        out = out.child(row().w(total).items_center().children(cells));
-    }
-    out
+        row().w(total).items_center().children(cells.iter().take(2).enumerate().map(|(i, cell)| {
+            let text = md_inline(cell, style, ink, k);
+            if index == 0 { col().w(columns[i]).items_center().child(text) } else { col().w(columns[i]).min_w(0.0).child(text) }
+        }))
+    }))
 }
-
-const NATIVE_CHECK: Icon = Icon::svg(
-    "native_check",
-    r##"<svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.9 6.6 5.4 9.1 10.2 3.5"/></svg>"##,
-);
-
-fn native_check(done: bool, k: &Theme) -> El {
-    let (fill, border, tick) = match (k.dark, done) {
-        (false, true) => (0xd2d2d2, 0xd2d2d2, Some(0xededed)),
-        (false, false) => (0xf8f8f8, 0xd2d2d2, None),
-        (true, true) => (0x757575, 0x757575, Some(0x525252)),
-        (true, false) => (0x2c2c2c, 0x626262, None),
-    };
-    let mut box_el = el().size(13.0, 13.0).shrink().mt(4.0).radius(3.0).fill(rune::Color::srgb(fill)).border(1.0, rune::Color::srgb(border)).border_layout();
-    if let Some(tick) = tick {
-        box_el = box_el.center().child(rune::icon(&NATIVE_CHECK, 13.0).color(rune::Color::srgb(tick)));
-    }
-    box_el
-}
+const NATIVE_CHECK: Icon = Icon::svg("native_check",
+    r##"<svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.9 6.6 5.4 9.1 10.2 3.5"/></svg>"##);
 
 const CHECK_SQUARE_FILL: Icon = Icon::svg(
     "check_square_fill",

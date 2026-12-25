@@ -11,11 +11,12 @@ use rune_headless as headless;
 
 use super::diff_view::{ArtifactsDiffBrowser, ArtifactsDiffToolbar, DiffViewState, initially_expanded};
 use super::labels::Labels;
+use super::repo_browser::lens_of;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsListFooter, ArtifactsSkeleton,
-    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, ResourceStateOptions,
-    SKELETON_WIDTHS, drop_last_divider, list_classes, on_row_key, resource_state, row_classes, stale_error,
-    stale_list_error, status_of, status_of_list,
+    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, FocusStop,
+    ResourceStateOptions, SKELETON_WIDTHS, drop_last_divider, list_classes, on_row_key, resource_state, row_classes,
+    stale_error, stale_list_error, status_of, status_of_list,
 };
 use super::state::ArtifactsState;
 use super::types::{
@@ -259,6 +260,7 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
                 .retry_label(labels.retry_commits.clone())
                 .retry_icon(&icons::ARROWS_CLOCKWISE)
                 .labels(labels)
+                .stop(FocusStop::new(self.state, lens_of(&self.access), format!("{list_key}-load-anchor")))
                 .on_retry(refresh);
             if let Some(load_more) = self.load_more.clone() {
                 footer = footer.on_load_more(load_more);

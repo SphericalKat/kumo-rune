@@ -10,7 +10,7 @@ use super::repo_browser::lens_of;
 use super::root::{Access, CreateRepoFn};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsListFooter, ArtifactsSearchMorph, ArtifactsSkeleton,
-    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, SKELETON_WIDTHS,
+    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, FocusStop, SKELETON_WIDTHS,
     closed_dialog, drop_last_divider, interactive_row_classes, list_classes, on_row_key, row_classes, stale_list_error,
     status_of_list, title_classes,
 };
@@ -157,7 +157,6 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         let has_more = page.is_some_and(|page| page.has_more);
         let total_count = page.and_then(|page| page.total_count);
         let total = if partial { 0 } else { total_count.unwrap_or(if has_more { 0 } else { visible.len() }) };
-        let can_page = has_more && !visible.is_empty() && total_count.is_none_or(|total| visible.len() < total);
         let pending = !query.is_empty() && repos.data.is_none() && (repos.error.is_none() || repos.fetching);
         let empty = !partial
             && query.is_empty()
@@ -427,9 +426,10 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         };
         card = card.child(body);
 
-        if can_page {
-            let mut footer =
-                ArtifactsListFooter::new(Some(repos), labels.load_more_repositories_failed.clone()).labels(labels);
+        if page.is_some() {
+            let mut footer = ArtifactsListFooter::new(Some(repos), labels.load_more_repositories_failed.clone())
+                .labels(labels)
+                .stop(FocusStop::new(self.state, lens_of(&access), format!("{prefix}-load-anchor")));
             footer = footer.on_retry(refresh.clone());
             if repos.fetching && !query.is_empty() {
                 footer = footer.disabled(true);
