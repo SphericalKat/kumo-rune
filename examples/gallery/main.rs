@@ -73,6 +73,8 @@ pub struct State {
     palette: pages::command_palette::Basic,
     popover_open: bool,
     window: Cell<(f32, f32)>,
+    /// Whether the system or the browser asks for less motion.
+    reduced_motion: Cell<bool>,
     /// The pixels per point of the screen.
     scale: f32,
 }
@@ -130,6 +132,7 @@ fn init() -> State {
         palette: Default::default(),
         popover_open: false,
         window: Cell::new((0.0, 0.0)),
+        reduced_motion: Cell::new(false),
         scale: 2.0,
     }
 }
@@ -170,6 +173,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.window.set(cx.window_size());
+    s.reduced_motion.set(cx.is_reduced_motion());
     let k = Theme::of(s.dark.unwrap_or(cx.system_dark()));
     let mut layer = Vec::new();
     if let Some(slug) = &s.page {

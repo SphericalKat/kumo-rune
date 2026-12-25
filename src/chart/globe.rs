@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use rune::{
-    Anim, Color, Cursor, Curve, Easing, El, FillRule, Key, KeyEvent, LayoutHandler, LineCap, LineJoin, Shape,
+    Anim, AnimExt, Color, Cursor, Curve, Easing, El, FillRule, Key, KeyEvent, LayoutHandler, LineCap, LineJoin, Shape,
     StateAccess, StrokeStyle, Transition, Tx, TxHandler, col, el,
 };
 use rune_headless::Lens;
@@ -441,7 +441,9 @@ impl<'a> GlobeMap<'a> {
                 .transition(Transition::none())
                 .animated_changes()
                 .frame_motion(Anim::INSTANT)
-                .opacity_motion(Curve::tween_proportional(0.1, Easing::cubic(0.4, 0.0, 0.2, 1.0)))
+                .opacity_motion(
+                    Curve::tween_proportional(0.1, Easing::cubic(0.4, 0.0, 0.2, 1.0)).preserve_reduced_easing(),
+                )
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()
@@ -678,11 +680,12 @@ impl<'a> GlobeMap<'a> {
             }
             content = content.child(panel);
         }
-        // Chrome's outline on an svg has a nearly square outer corner and a rounder inner corner.
+        // Chrome outlines a focused svg after a press too, with a nearly square outer corner and a rounder inner one.
         let ring = |radius: f32| {
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(radius)
                 .focus_ring(1.0, -1.0, crate::display::browser_focus(k))
+                .focus_ring_always()
                 .inert()
                 .a11y_hidden()
         };

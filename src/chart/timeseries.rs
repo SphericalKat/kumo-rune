@@ -229,7 +229,6 @@ pub struct TimeseriesChart<'a> {
     viewport: Option<[f32; 2]>,
     incomplete_before: Option<f64>,
     incomplete_after: Option<f64>,
-    enable_legend_selection: bool,
     height: f32,
     gradient: bool,
     loading: bool,
@@ -274,7 +273,6 @@ impl<'a> TimeseriesChart<'a> {
             viewport: None,
             incomplete_before: None,
             incomplete_after: None,
-            enable_legend_selection: false,
             height: 350.0,
             gradient: false,
             loading: false,
@@ -407,13 +405,6 @@ impl<'a> TimeseriesChart<'a> {
     /// Draws the part of each line at or after this timestamp dashed, as an unfinished end. Bar charts ignore it.
     pub fn incomplete_after(mut self, at: f64) -> Self {
         self.incomplete_after = Some(at);
-        self
-    }
-
-    /// Does nothing. The chart never reads this flag; hide series from your own legend with
-    /// [`TimeseriesChart::hidden`].
-    pub fn enable_legend_selection(mut self, on: bool) -> Self {
-        self.enable_legend_selection = on;
         self
     }
 
@@ -667,28 +658,23 @@ impl<'a> TimeseriesChart<'a> {
 
         let l = Rc::clone(&layout);
         let data = self.data.clone();
-        let markers = self.markers.clone();
         let thresholds = self.thresholds.clone();
         let vis = visible.clone();
         let drawn = Rc::clone(&strands);
         let lshape = Rc::clone(&layout);
-        let shape = move |[w, h]: [f32; 2], _scale: f32| -> rune::Shape {
+        let shape = move |_: [f32; 2], _: f32| -> rune::Shape {
             let mut s = rune::Shape::new();
             draw_chart(
                 &mut s,
                 &lshape,
-                w,
-                h,
                 &data,
                 &vis,
-                &markers,
                 &thresholds,
                 &DrawOpts {
                     kind: l.kind,
                     gradient: l.gradient,
                     axis_text: l.axis_text,
                     axis_line: l.axis_line,
-                    marker_label_bg: l.marker_label_bg,
                     dark: l.dark,
                     scene: &scene,
                     strands: &drawn,
@@ -1143,7 +1129,7 @@ impl Layout {
             .map(|t| {
                 let (label, bold) = match &chart.x_tick_format {
                     Some(f) => (f(t.value), false),
-                    None => (format_time_tick(t.value, t.unit, t.level), t.level >= 1),
+                    None => (format_time_tick(t.value, t.unit), t.level >= 1),
                 };
                 (label, bold, t.not_nice, t.value)
             })
@@ -1481,7 +1467,6 @@ struct DrawOpts<'a> {
     gradient: bool,
     axis_text: Color,
     axis_line: Color,
-    marker_label_bg: Color,
     dark: bool,
     scene: &'a SceneView,
     strands: &'a [Strand],
@@ -1503,23 +1488,18 @@ struct SeriesLook {
     area_lifted: bool,
     area_lift: f32,
     bar_lifts: Vec<f32>,
-    /// The bar under the pointer.
+    /// The bar that the pointer lifts.
     top_bar: Option<usize>,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_chart(
     s: &mut rune::Shape,
     l: &Layout,
-    w: f32,
-    h: f32,
     data: &[TimeseriesData],
     visible: &[bool],
-    markers: &[TimeseriesMarker],
     thresholds: &[TimeseriesThreshold],
     o: &DrawOpts,
 ) {
-    let _ = (w, h);
     let grid = l.grid;
     if grid.w <= 0.0 || grid.h <= 0.0 {
         return;
@@ -1579,7 +1559,7 @@ fn draw_chart(
         }
     }
     shapes.sort_by_key(|shape| shape.0);
-    let mut top_bar = None;
+    let mut top_bars = Vec::new();
     for (_, strand, area) in shapes {
         let (Some(series), Some(look)) = (data.get(strand.series), o.looks.get(strand.index)) else { continue };
         if area {
@@ -1590,7 +1570,7 @@ fn draw_chart(
             let lifted = look.bar_lifts.get(i).copied().unwrap_or(0.0);
             let color = lift(series.color, lifted).alpha(look.opacity);
             if look.top_bar == Some(i) {
-                top_bar = Some((*bar, color));
+                top_bars.push((*bar, color));
             } else {
                 draw_bar(s, *bar, color);
             }
@@ -1598,8 +1578,8 @@ fn draw_chart(
         let color = lift(series.color, look.lift).alpha(look.opacity);
         draw_line(s, strand, color, clip_right(strand));
     }
-    // Only the bar under the pointer lies over the others, not its whole series.
-    if let Some((bar, color)) = top_bar {
+    // Only the bars that the pointer lifts lie over the others, not their whole series.
+    for (bar, color) in top_bars {
         draw_bar(s, bar, color);
     }
     for (bar, color) in &o.scene.leaving {
@@ -1697,7 +1677,6 @@ fn draw_chart(
             });
         }
     }
-    let _ = (markers, o.marker_label_bg);
 }
 
 fn complete_points(data: &[[f64; 2]], before: &[[f64; 2]], after: &[[f64; 2]]) -> Vec<[f64; 2]> {
@@ -2616,11 +2595,10 @@ fn get_first_timestamp_of_unit(ts: f64, unit: &str) -> f64 {
     round_time(ts, upper)
 }
 
-fn format_time_tick(ts: f64, unit: &str, level: usize) -> String {
+fn format_time_tick(ts: f64, unit: &str) -> String {
     let local = to_local(ts);
     let (y, m, d, hh, mm, ss, ms) = civil_of_local(local);
     let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let _ = level;
     match unit {
         "year" => format!("{y:04}"),
         "month" => months[(m as usize).clamp(1, 12) - 1].to_owned(),

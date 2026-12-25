@@ -336,6 +336,12 @@ impl ChartMemory {
         tip.offset_motion(if self.tip_glide { curve(0.4) } else { Anim::INSTANT })
     }
 
+    /// A tooltip with nothing to say. As in ECharts it goes at once but follows the pointer, so the next one glides
+    /// from there.
+    pub(crate) fn float_empty(&self, x: f32, y: f32) -> El {
+        self.float(el(), x, y).opacity(1.0).opacity_motion(Anim::INSTANT).offset_motion(Anim::INSTANT)
+    }
+
     pub(crate) fn restart(&self, clock: f64) {
         self.started.set(Some(clock));
         self.until.set(clock + self.duration.get());
