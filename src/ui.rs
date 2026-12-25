@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::{ScrollGlide, Spring, StateAccess, Tx};
@@ -40,6 +40,8 @@ pub struct Ui {
     scrolls: Vec<PendingScroll>,
     /// Measured node sizes and canvas state for each [`crate::Flow`].
     pub(crate) flow: HashMap<String, crate::flow::FlowMemory>,
+    /// Triggers that have scrolled out of view while their popup was open.
+    invisible: HashSet<String>,
     /// The window's logical clock at the last poll.
     pub(crate) now: f64,
     /// Per-chart layout size, hover target and running animation.
@@ -142,6 +144,7 @@ impl Ui {
             flow: HashMap::new(),
             now: 0.0,
             charts: HashMap::new(),
+            invisible: HashSet::new(),
             menus: HashMap::new(),
         }
     }
@@ -237,6 +240,16 @@ impl Ui {
 
     pub(crate) fn is_copied(&self, key: &str) -> bool {
         self.copied.as_ref().is_some_and(|(k, _)| k == key)
+    }
+
+    /// Whether the trigger keyed `key` was in view the last time it was checked.
+    pub(crate) fn is_visible(&self, key: &str) -> bool {
+        !self.invisible.contains(key)
+    }
+
+    /// Remembers whether the trigger keyed `key` is in view. Returns whether it changed.
+    pub(crate) fn set_visible(&mut self, key: &str, on: bool) -> bool {
+        if on { self.invisible.remove(key) } else { self.invisible.insert(key.to_owned()) }
     }
 
     pub(crate) fn focus_child(&mut self, key: &str, child: usize, keyboard: bool) {

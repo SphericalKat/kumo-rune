@@ -309,6 +309,7 @@ impl<'a> Dropdown<'a> {
         let anchor_key = headless::trigger_key(&key);
         let lens = Rc::clone(&self.ui.lens);
         let memory = self.ui.menus.get(&key).cloned().unwrap_or_default();
+        let visible = self.ui.is_visible(&key);
 
         // Measures the window so the popup's landing point and origin are known before it opens.
         let bounds_key = format!("{key}-bounds");
@@ -325,6 +326,14 @@ impl<'a> Dropdown<'a> {
         ));
 
         let mut trig = trigger.into_trigger(k).focusable(true).press_on_down().press_on_return();
+        let visibility = {
+            let (lens, key) = (Rc::clone(&lens), key.clone());
+            BoolHandler::from_erased(move |s, on, tx| {
+                lens(s).set_visible(&key, on);
+                tx.instant();
+            })
+        };
+        trig = trig.on_visible_handler(visibility);
         let (tl, tk, ta) = (Rc::clone(&lens), key.clone(), anchor_key.clone());
         trig = trig.on_layout_any(move |_, tx| {
             let (lens, key, anchor) = (Rc::clone(&tl), tk.clone(), ta.clone());
@@ -338,7 +347,7 @@ impl<'a> Dropdown<'a> {
         let ids = enabled_ids(&self.entries);
         let first_id = ids.first().cloned();
         let last_id = ids.last().cloned();
-        let open = self.open;
+        let open = self.open && visible;
         let toggle = self.toggle.clone();
         if let Some(toggle) = toggle.clone() {
             let (lens_p, key_p, toggle_p) = (Rc::clone(&lens), key.clone(), toggle.clone());
@@ -381,8 +390,8 @@ impl<'a> Dropdown<'a> {
             }));
         }
 
-        let close = closer(toggle.as_ref(), &lens, &key, false);
-        let escape_close = closer(toggle.as_ref(), &lens, &key, true);
+        let close = closer(toggle.as_ref(), &lens, &key, &anchor_key, false);
+        let escape_close = closer(toggle.as_ref(), &lens, &key, &anchor_key, true);
         let mut pop = headless::Popover::new(key.clone())
             .open(open)
             .role("menu")
@@ -595,7 +604,7 @@ fn build_rows(
                     rows.push(e);
                     continue;
                 }
-                e = bind_hover(e, ctx.lens, ctx.top_key, &id, false);
+                e = bind_hover(e, ctx.lens, ctx.top_key, &id, ctx.in_sub);
                 let keep_open = item.check.is_some() || item.radio;
                 let close = if keep_open { None } else { ctx.close.cloned() };
                 let toggle = item.toggle.clone();
@@ -630,7 +639,7 @@ fn build_rows(
                         .position_in_set(at, count)
                         .press_on_return();
                     if !item.disabled {
-                        e = bind_hover(e, ctx.lens, ctx.top_key, &id, false);
+                        e = bind_hover(e, ctx.lens, ctx.top_key, &id, ctx.in_sub);
                         let press = item.press.clone();
                         e = e.on_press(TxHandler::from_erased(move |mut s, tx| {
                             if let Some(p) = &press {
@@ -708,8 +717,8 @@ fn build_rows(
                 }));
                 if is_open {
                     submenu_popup(ctx, &sub_key, &key_el, &id, entries, sub_layers, sub_triggers);
-                    sub_triggers.push((key_el, id, first_key));
                 }
+                sub_triggers.push((key_el, id, first_key));
                 rows.push(e);
             }
         }
@@ -807,24 +816,22 @@ fn submenu_popup(
 
 fn is_active(ctx: &Ctx<'_>, id: &str, at: usize) -> bool {
     if ctx.in_sub {
-        return at == 0;
+        return ctx.memory.active.as_deref() == Some(id);
     }
     ctx.memory.active.as_deref() == Some(id)
         || ctx.default_target == Some(id)
         || (ctx.memory.active.is_none() && ctx.default_target.is_none() && at == 0)
 }
 
-fn bind_hover(e: El, lens: &Lens<Ui>, top_key: &str, id: &str, is_sub: bool) -> El {
+fn bind_hover(e: El, lens: &Lens<Ui>, top_key: &str, id: &str, in_sub: bool) -> El {
     let (lens, key, id) = (Rc::clone(lens), top_key.to_owned(), id.to_owned());
     e.on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, _| {
         if !inside {
             return;
         }
         let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
-        if !is_sub || m.sub.as_deref() != Some(id.as_str()) {
-            m.active = Some(id.clone());
-        }
-        if m.sub.as_deref().is_some_and(|sub| sub != id) {
+        m.active = Some(id.clone());
+        if !in_sub && m.sub.as_deref().is_some_and(|sub| sub != id) {
             m.sub = None;
         }
     }))
@@ -914,9 +921,9 @@ fn subtrigger_visual(item: &DropdownItem, iconed: bool, open: bool, k: &Theme) -
     if item.disabled { visual.layer_opacity(0.5) } else { visual }
 }
 
-fn closer(toggle: Option<&On<bool>>, lens: &Lens<Ui>, key: &str, instant: bool) -> Option<Close> {
+fn closer(toggle: Option<&On<bool>>, lens: &Lens<Ui>, key: &str, trigger: &str, instant: bool) -> Option<Close> {
     let toggle = toggle?.clone();
-    let (lens, key) = (Rc::clone(lens), key.to_owned());
+    let (lens, key, trigger) = (Rc::clone(lens), key.to_owned(), trigger.to_owned());
     Some(Rc::new(move |mut s, tx| {
         {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
@@ -927,6 +934,7 @@ fn closer(toggle: Option<&On<bool>>, lens: &Lens<Ui>, key: &str, instant: bool) 
         }
         if instant {
             tx.instant();
+            tx.return_focus(trigger.clone(), true);
         }
         toggle(false).call(s, tx);
     }))
