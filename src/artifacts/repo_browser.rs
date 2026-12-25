@@ -783,7 +783,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             state.arrival = false;
         }));
         let tablist = tabs.build_tablist();
-        let slide = Curve::tween(0.2, EASE);
+        let slide = Curve::tween_proportional(0.2, EASE);
         let mark = el()
             .key(format!("{}-mark", self.key))
             .absolute(12.0, 35.0)
@@ -1518,8 +1518,11 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
 
         let icon_box =
             row().w(40.0).shrink_by(0.0).justify_center().child(glyph(&icons::GIT_BRANCH, 14.0, k.text_default));
-        let label_curve: Anim =
-            if expanded { Curve::tween(0.075, EASE_OUT).delay(0.125) } else { Curve::tween(0.075, EASE_OUT).into() };
+        let label_curve: Anim = if expanded {
+            Curve::tween_proportional(0.075, EASE_OUT).delay(0.125)
+        } else {
+            Curve::tween_proportional(0.075, EASE_OUT)
+        };
         let label_row = row()
             .min_w(0.0)
             .grow(1.0)
@@ -1547,7 +1550,7 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                 .fill(k.base)
                 .hover_fill(k.tint)
                 .animated_changes()
-                .animated_width(target_width, Curve::tween(0.2, DRAWER_EASE)),
+                .animated_width(target_width, Curve::tween_proportional(0.2, DRAWER_EASE)),
             1.0,
             k.line,
             &[crate::base::SHADOW_XS[0]],
@@ -1904,7 +1907,8 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 .max_width(176.0)
                 .build(k, layer);
             let inset = if has_sidebar { 34.0 } else { 0.0 };
-            let slide = if mode == ToolbarMode::Narrow { Anim::INSTANT } else { Curve::tween(0.2, DRAWER_EASE).into() };
+            let slide =
+                if mode == ToolbarMode::Narrow { Anim::INSTANT } else { Curve::tween_proportional(0.2, DRAWER_EASE) };
             left = left
                 .child(
                     el().key(format!("{}-ref-inset", self.key))
@@ -2047,14 +2051,14 @@ fn sidebar_icon(key: String, open: bool, hovered: bool, k: &Theme) -> El {
             .size(0.75, 7.5)
             .fill(ink)
             .offset(lean, 0.0)
-            .offset_motion(Curve::tween(0.2, EASE))
+            .offset_motion(Curve::tween_proportional(0.2, EASE))
             .animated_changes(),
     )
 }
 
 /// Controls the Commits tab hides at once, and the Files tab brings back after the branch picker has moved.
 fn returning(e: El, files: bool) -> El {
-    let back = Curve::tween(0.075, EASE).delay(0.15);
+    let back = Curve::tween_proportional(0.075, EASE).delay(0.15);
     e.animated_changes().frame_motion(Anim::INSTANT).opacity(if files { 1.0 } else { 0.0 }).opacity_motion(if files {
         back
     } else {

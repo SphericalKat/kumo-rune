@@ -373,10 +373,7 @@ impl Button {
             ButtonVariant::Outline if off => ring(e, k.line),
             ButtonVariant::Outline => {
                 if let Some((accent, _)) = self.accent {
-                    let line = fade(accent, 0.5);
-                    let edge = hover_edge(line, line, corners);
-                    hover_ring_edge = Some(edge);
-                    ring(e, line).hover_fill(fade(accent, 0.1))
+                    ring(e, fade(accent, 0.5)).hover_fill(fade(accent, 0.1))
                 } else {
                     let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
                     hover_ring_edge = Some(edge);

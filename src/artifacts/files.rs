@@ -925,7 +925,11 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             .animated_changes()
             .frame_motion(Anim::INSTANT)
             .opacity(if finder_open { 0.0 } else { 1.0 })
-            .opacity_motion(if finder_open { Anim::INSTANT } else { Curve::tween(0.075, EASE).delay(0.15) });
+            .opacity_motion(if finder_open {
+                Anim::INSTANT
+            } else {
+                Curve::tween_proportional(0.075, EASE).delay(0.15)
+            });
         if finder_present {
             fading = fading.mr(34.0);
         }
@@ -1581,9 +1585,9 @@ fn view_tabs<S: 'static>(
         .key(format!("{prefix}-view-indicator"))
         .absolute(0.0, 0.0)
         .offset(indicator_x, 0.0)
-        .offset_motion(Curve::tween(0.2, EASE))
+        .offset_motion(Curve::tween_proportional(0.2, EASE))
         .w(indicator_w)
-        .animated_width(indicator_w, Curve::tween(0.2, EASE))
+        .animated_width(indicator_w, Curve::tween_proportional(0.2, EASE))
         .h(26.0)
         .radius(6.0)
         .fill(k.base)

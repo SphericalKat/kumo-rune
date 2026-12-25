@@ -757,7 +757,7 @@ impl<'a> FileTree<'a> {
                 glyph(&icons::CARET_RIGHT, 12.0, k.text_subtle)
                     .animated_changes()
                     .rotate(if item.expanded { FRAC_PI_2 } else { 0.0 })
-                    .rotate_motion(Curve::tween(FAST, EASE))
+                    .rotate_motion(Curve::tween_proportional(FAST, EASE))
                     .shrink()
             } else {
                 el().size(12.0, 12.0).shrink()
@@ -1482,8 +1482,8 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
         }
         let drag = self.tree_state.toast_drag;
         let drag_access = Rc::clone(&self.tree_access);
-        let slide = Curve::tween(0.23, Easing::cubic(0.22, 1.0, 0.36, 1.0));
-        let fade_curve = Curve::tween(0.17, EASE_OUT);
+        let slide = Curve::tween_proportional(0.23, Easing::cubic(0.22, 1.0, 0.36, 1.0));
+        let fade_curve = Curve::tween_proportional(0.17, EASE_OUT);
         let mut presence = Transition::offset(0.0, 12.0).combined(Transition::opacity());
         if self.tree_state.toast_exit != 0.0 {
             presence.removal.offset = Vec2::ZERO;

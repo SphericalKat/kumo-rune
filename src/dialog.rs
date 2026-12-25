@@ -384,6 +384,7 @@ pub struct LayerDialog<'a> {
     action: Option<LayerDialogAction>,
     viewport: (f32, f32),
     trigger_key: Option<String>,
+    still: bool,
 }
 
 impl<'a> LayerDialog<'a> {
@@ -406,6 +407,7 @@ impl<'a> LayerDialog<'a> {
             action: None,
             viewport: (1024.0, 768.0),
             trigger_key: None,
+            still: false,
         }
     }
 
@@ -473,6 +475,12 @@ impl<'a> LayerDialog<'a> {
     /// The key of the control that opened this dialog.
     pub fn trigger_key(mut self, key: impl Into<String>) -> Self {
         self.trigger_key = Some(key.into());
+        self
+    }
+
+    /// Opens and closes without motion.
+    pub(crate) fn still(mut self) -> Self {
+        self.still = true;
         self
     }
 
@@ -715,6 +723,8 @@ impl<'a> LayerDialog<'a> {
         };
         let enter = if desktop { Curve::tween(0.2, DRAWER) } else { Curve::tween(0.45, DRAWER) };
         let exit = if desktop { Curve::tween(0.2, DRAWER) } else { Curve::tween(0.4, DRAWER) };
+        let (enter, exit) =
+            if self.still { (Curve::tween(0.0, DRAWER), Curve::tween(0.0, DRAWER)) } else { (enter, exit) };
         let from = if desktop {
             Transition::offset(0.0, 8.0).combined(Transition::opacity())
         } else {

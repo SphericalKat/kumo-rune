@@ -635,6 +635,7 @@ fn create_dialog<S: 'static>(
         .dismiss_disabled(pending)
         .on_close(close)
         .trigger_key(format!("{prefix}-new"))
+        .still()
         .action(LayerDialogAction::new(title).loading(pending).disabled(!can_submit).on_press(submit_handler));
     dialog.build(k, layer);
 }

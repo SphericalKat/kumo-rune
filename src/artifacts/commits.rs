@@ -784,7 +784,7 @@ fn avatar_view(
                 .clip_rounded(4.0)
                 .pixels_fit(&pixels, SurfaceFit::Fill)
                 .transition(Transition::opacity())
-                .transition_motion(Curve::tween(0.15, EASE), Curve::tween(0.15, EASE)),
+                .transition_motion(Curve::tween_proportional(0.15, EASE), Curve::tween_proportional(0.15, EASE)),
         );
     }
     let e = ringed(e, 1.0, k.line, &[]);

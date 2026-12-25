@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use rune::{
     Anim, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, GrowthSpec, IconSource,
     IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, Span, Spring, StateAccess, StateRef,
-    TextDecoration, TextEdit, TextStyle, Tx, TxHandler, col, el, row,
+    TextDecoration, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
@@ -16,7 +16,7 @@ use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, R
 use super::util::{find_paths, match_positions};
 use crate::InputGroup;
 use crate::base::{
-    EASE, EASE_OUT, SHADOW_XS, Size, fade, focus_ring, glyph, on, popup_motion, ringed, say, say_pretty, still,
+    EASE, EASE_OUT, POPUP, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still,
 };
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
@@ -1347,8 +1347,8 @@ impl<'a> ArtifactsSearchMorph<'a> {
         let face_key = key.clone();
         let ring_field = input_key.clone();
         let curve = morph_curve();
-        let quick = Curve::tween(0.15, EASE_OUT);
-        let input_curve = Curve::tween(0.15, EASE);
+        let quick = Curve::tween_proportional(0.15, EASE_OUT);
+        let input_curve = Curve::tween_proportional(0.15, EASE);
         let open = self.open;
         let disabled = self.disabled;
         let open_change_trigger = self.open_change.clone();
@@ -1800,8 +1800,8 @@ fn labels_or(labels: Option<&Labels>) -> &Labels {
     labels.unwrap_or(&DEFAULT_LABELS)
 }
 
-fn morph_curve() -> Curve {
-    Curve::tween(0.2, Easing::cubic(0.2, 0.0, 0.0, 1.0))
+fn morph_curve() -> Anim {
+    Curve::tween_proportional(0.2, Easing::cubic(0.2, 0.0, 0.0, 1.0))
 }
 
 fn row_frame(e: El, k: &Theme, divider: bool) -> El {
@@ -1959,7 +1959,11 @@ fn directory_key(
 ///
 /// `height` is the popup's own height. It only sets how far the corner lies above the popup, so a close guess does.
 pub(super) fn popup_below(surface: El, at_end: bool, gap: f32, height: f32, scale: f32) -> El {
-    popup_motion(surface.origin(if at_end { 1.0 } else { 0.0 }, -gap / height.max(1.0)), scale)
+    let curve = Curve::tween_proportional(POPUP, EASE);
+    surface
+        .origin(if at_end { 1.0 } else { 0.0 }, -gap / height.max(1.0))
+        .transition(Transition::scale(scale))
+        .transition_motion(curve, curve)
 }
 
 /// Closes a popup at once after a key, as Kumo does. A click outside lets it fade.

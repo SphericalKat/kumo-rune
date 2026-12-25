@@ -1483,7 +1483,7 @@ fn clone_body(
     let label = if token_error.is_some() { labels.try_again.clone() } else { labels.copy_clone_command.clone() };
     let icon: &Icon = if token_error.is_some() { &icons::ARROWS_CLOCKWISE } else { &icons::COPY };
     let opacity = if copied_time.is_some() { 0.0 } else { 1.0 };
-    let curve = Curve::tween(0.15, EASE);
+    let curve = Curve::tween_proportional(0.15, EASE);
     let button = Button::new(label)
         .primary()
         .size(size)
@@ -1771,7 +1771,7 @@ fn clone_url_row(ui: &Ui, key: String, remote: String, size: Size, copy_label: S
     };
     let icon_size = if h < 30.0 { 12.0 } else { 14.0 };
     let done = is_copied(ui, &key);
-    let slide = Curve::tween(0.2, EASE);
+    let slide = Curve::tween_proportional(0.2, EASE);
     let face = |icon, shown: bool, away: f32| {
         row()
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
