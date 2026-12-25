@@ -206,7 +206,13 @@ impl<'a> Dialog<'a> {
         if let Some(text) = self.text {
             dialog = dialog.description(text);
         }
-        let view = still(col()).w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
+        let view = still(col())
+            .selection_group(true)
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(content);
         let panel = ringed(
             col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view),
             1.0,
