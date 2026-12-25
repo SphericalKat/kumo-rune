@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -55,6 +55,8 @@ pub struct Ui {
     sheet_drag: HashMap<String, f32>,
     scroll: HashMap<String, [f32; 3]>,
     panel: HashMap<String, [f32; 4]>,
+    /// Dialogs playing their closing animation, and when each finishes.
+    closing: HashMap<String, f64>,
     /// Fields the person resized, by key.
     resized: HashMap<String, (f32, f32)>,
     /// Groups that contain focus, by key.
@@ -87,6 +89,10 @@ pub(crate) enum ChartTarget {
     Link(usize),
     Slice(usize),
     Bubble(usize),
+    /// The pointer is over the time-series plot; the tooltip follows its x position.
+    Axis,
+    /// The pointer is over one of the vertical markers.
+    Marker(usize),
 }
 
 /// A select's highlight, typeahead prefix, anchor rect and focus modality.
@@ -141,6 +147,18 @@ pub(crate) struct ChartMemory {
     pub pan: [f32; 2],
     pub zoom: f32,
     pub last_pointer: Option<[f32; 2]>,
+    /// The start and end of a time-series range drag, in local points.
+    pub brush: Option<[f32; 2]>,
+    /// The time-series drawing pose, the previous pose it moves from, and when the move began.
+    pub pose_ok: Cell<bool>,
+    pub pose_from: Cell<[f32; 8]>,
+    pub pose_to: Cell<[f32; 8]>,
+    pub pose_at: Cell<f64>,
+    pub pose_until: Cell<f64>,
+    /// The time-series series under the pointer, when emphasis began, and the one fading out.
+    pub emph: Option<usize>,
+    pub emph_at: f64,
+    pub emph_left: Option<(usize, f64)>,
 }
 
 /// The focused child of a button group or toolbar, remembered in [`Ui`] by key.
@@ -293,6 +311,7 @@ impl Ui {
             sheet_drag: HashMap::new(),
             scroll: HashMap::new(),
             panel: HashMap::new(),
+            closing: HashMap::new(),
             resized: HashMap::new(),
             focused: HashSet::new(),
             flags: HashMap::new(),
@@ -328,6 +347,9 @@ impl Ui {
         let folds = self.folding.len();
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
+        let closing = self.closing.len();
+        self.closing.retain(|_, until| *until > clock);
+        changed |= self.closing.len() != closing;
         let before_timers = self.timers.len();
         let mut due = Vec::new();
         self.timers.retain(|timer| {
@@ -345,7 +367,7 @@ impl Ui {
         let mut active = false;
         let mut wake_tip: Option<f64> = None;
         for chart in self.charts.values_mut() {
-            if chart.until > clock {
+            if chart.until > clock || chart.pose_until.get() > clock {
                 active = true;
             } else if chart.until > 0.0 {
                 chart.until = 0.0;
@@ -822,6 +844,26 @@ impl Ui {
         }
     }
 
+    pub(crate) fn begin_close(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
+        self.closing.insert(key.to_owned(), tx.clock() + seconds);
+        self.wake(tx);
+    }
+
+    /// Swallows presses while a dialog plays its closing animation, as its fading scrim does on the web.
+    pub(crate) fn closing_shield(&self, key: &str, layer: &mut Vec<rune::El>) {
+        if self.closing.contains_key(key) {
+            layer.push(
+                rune::col()
+                    .key(format!("{key}-shield"))
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .w_full()
+                    .h_full()
+                    .role("none")
+                    .on_press(rune::TxHandler::any(|tx| tx.live_only())),
+            );
+        }
+    }
+
     pub(crate) fn clear_dialog(&mut self, key: &str) {
         self.condensed.remove(key);
         self.desc_h.remove(key);
@@ -877,7 +919,8 @@ impl Ui {
         let tip = self.tips.pending.iter().map(|t| t.1).chain(self.tips.closing.iter().map(|t| t.1));
         let pops = self.pop_hover.values().flat_map(|p| [p.due_open, p.due_close]).flatten();
         let scrolls = self.scrolls.iter().map(|s| s.due);
-        if let Some(due) = rest.chain(tip).chain(pops).chain(scrolls).min_by(f64::total_cmp) {
+        let closings = self.closing.values().copied();
+        if let Some(due) = rest.chain(tip).chain(pops).chain(scrolls).chain(closings).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }
     }

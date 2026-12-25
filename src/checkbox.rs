@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use rune::{Color, Cursor, El, GridTrack, TextStyle, col, el, row, row_reverse};
+use rune::{Color, Cursor, El, GridTrack, Spring, TextStyle, col, el, row, row_reverse};
 use rune_headless as headless;
 
 use crate::Theme;
@@ -160,10 +160,10 @@ fn checkbox_control(lit: bool, mixed: bool, invalid: bool, hover: Hover, focus: 
         k.hairline
     };
     let children = lit
-        .then(|| glyph(if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD }, 12.0, k.text_inverse))
+        .then(|| glyph(if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD }, 12.0, k.text_inverse).key("mark"))
         .into_iter()
         .collect();
-    control_box(16.0, 4.0, false, fill, ring, hover, focus, children)
+    control_box(16.0, 4.0, false, fill, ring, hover, focus, children).key("box").motion(Spring::NONE)
 }
 
 struct CheckboxItem {
@@ -413,7 +413,10 @@ fn checkbox_item(
             keyboard: Some((2.0, if lit { k.contrast } else { k.brand })),
         }
     };
-    let control = checkbox_control(lit, item.mixed, item.invalid, hover, focus, k);
+    let mut control = checkbox_control(lit, item.mixed, item.invalid, hover, focus, k);
+    if !is_card && !blocked {
+        control = browser_outline(control, k);
+    }
     let visual = if is_card {
         card_item(&item, control, lit, is_joined, horizontal, control_first, blocked, index, count, k)
     } else {
@@ -429,6 +432,23 @@ fn checkbox_item(
         e = e.on_toggle_handler(change((item.value.clone(), !item.checked)));
     }
     e.build().invalid(item.invalid)
+}
+
+/// The browser's own focus outline, which Kumo's list items show alongside their ring.
+fn browser_outline(control: El, k: &Theme) -> El {
+    let (accent, halo) = if k.dark {
+        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
+    } else {
+        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
+    };
+    let layer = |width: f32, offset: f32, color: Color| {
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(4.0)
+            .focus_ring(width, offset, color)
+            .motion(Spring::NONE)
+            .inert()
+    };
+    control.child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
 fn list_item(item: &CheckboxItem, control: El, control_first: bool, item_disabled: bool, k: &Theme) -> El {
@@ -479,8 +499,9 @@ fn card_item(
         e = e.hover_fill(k.elevated);
     }
     if is_joined {
-        let bottom = index != count - 1 && !(horizontal && count % 2 == 1 && index == count - 2 && index % 2 == 0);
-        let right = horizontal && index % 2 == 0 && !(index == count - 1 && count % 2 == 1);
+        let bottom = index != count - 1
+            && !(horizontal && !count.is_multiple_of(2) && index == count - 2 && index.is_multiple_of(2));
+        let right = horizontal && index.is_multiple_of(2) && !(index == count - 1 && !count.is_multiple_of(2));
         if bottom || right {
             let widths = [0.0, if right { 1.0 } else { 0.0 }, if bottom { 1.0 } else { 0.0 }, 0.0];
             e = e.border_sides(widths, k.line).border_layout();

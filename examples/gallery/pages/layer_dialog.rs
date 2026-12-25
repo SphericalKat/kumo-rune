@@ -124,7 +124,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     .border(1.0, k.line)
                     .border_layout()
                     .padding(16.0)
-                    .child(secondary("Navigation and command shortcuts", k)),
+                    .child(kumo_rune::say("Navigation and command shortcuts", type_::MD, k.text_subtle)),
             )
             .child(secondary(
                 "The title frame stays visible and receives a divider once content scrolls.",
@@ -178,7 +178,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         } else {
             for (i, worker) in matches.iter().enumerate() {
                 let mut line = row().w_full().px(12.0).py(8.0).child(
-                    rune::text((*worker).to_owned()).font(type_::MD).color(k.text_default),
+                    kumo_rune::say((*worker).to_owned(), type_::MD, k.text_default),
                 );
                 if i > 0 {
                     line = line.border_sides([1.0, 0.0, 0.0, 0.0], k.hairline).border_layout();
@@ -319,7 +319,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .font(type_::BASE)
         .color(k.text_subtle)
-        .wrap();
+        .wrap()
+        .offset(0.0, 0.4075);
         let label_before = "Type ";
         let label_text = format!("Type {name} to confirm");
         let label = rich(
@@ -327,7 +328,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             vec![Span::new(label_before.len(), label_before.len() + name.len()).weight(500.0).color(k.text_default)],
         )
         .font(type_::BASE)
-        .color(k.text_default);
+        .color(k.text_default)
+        .offset(0.0, 0.4075);
         let input_el = Input::new(&p.confirmation)
             .placeholder(name)
             .label(format!("Type {name} to confirm"))
@@ -380,6 +382,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(
                 Button::new("Discard changes")
                     .variant(ButtonVariant::SecondaryDestructive)
+                    .with(El::w_fit)
                     .key("discard-trigger")
                     .on_press(|s: &mut crate::State| page(s).nested = true)
                     .build(k),
@@ -543,7 +546,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     .border_layout()
                     .px(12.0)
                     .py(8.0)
-                    .child(rune::text(format!("Entry {i}")).font(type_::MD).color(k.text_subtle)),
+                    .child(kumo_rune::say(format!("Entry {i}"), type_::MD, k.text_subtle)),
             );
         }
         LayerDialog::new(&s.ui, "layer-tall", "Audit log", list, p.open[14])
