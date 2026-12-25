@@ -11,7 +11,7 @@ use crate::base::{On, fade, glyph, on, popup_motion, say};
 use crate::popup::menu_surface;
 use crate::type_::{BASE, XS, weight};
 
-const ITEM: TextStyle = BASE.tracking(-0.16);
+const ITEM: TextStyle = BASE;
 use crate::ui::{MenuMemory, Ui};
 use crate::{Button, Theme, icons};
 
