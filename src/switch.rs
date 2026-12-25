@@ -341,33 +341,61 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
     let face = recolor(face.fill(face_color), Property::Fill, face_color, slide);
     let knob = round(el().key("thumb").size(h, h).absolute(if on { h } else { 0.0 }, 0.0).frame_motion(slide), drop)
         .child(face);
-    let ring_el = el()
-        .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-        .radius(radius + 1.0)
-        .continuous_corners()
-        .border(1.0, ring)
-        .motion(Spring::NONE)
-        .inert();
-    let mut track_el =
+    let track = if on { track_on } else { track_off };
+    let track_base =
         el().key("track").size(h * 2.0, h).radius(radius).continuous_corners().animated_changes().cursor(if disabled {
             Cursor::NotAllowed
         } else {
             Cursor::Pointer
         });
-    let track = if on { track_on } else { track_off };
-    track_el = recolor(track_el.fill(track), Property::Fill, track, slide).child(ring_el);
+    if neutral {
+        let ring_el = recolor(
+            el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+                .radius(radius + 1.0)
+                .continuous_corners()
+                .border(1.0, ring)
+                .motion(Spring::NONE)
+                .inert(),
+            Property::Border,
+            ring,
+            slide,
+        );
+        let mut track_el = recolor(track_base.fill(track), Property::Fill, track, slide).child(ring_el);
+        if in_group {
+            let focus = instead_of(ring, k.focus_soft(), k.canvas);
+            track_el = track_el.child(focus_ring(1.0, focus, radius, false).focus_ring_always());
+        }
+        return track_el.children(keyboard_rings(focus_ring(2.0, k.brand, radius, false))).child(knob);
+    }
+    let ring_back = recolor(
+        el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+            .radius(radius + 1.0)
+            .continuous_corners()
+            .fill(ring)
+            .inert(),
+        Property::Fill,
+        ring,
+        slide,
+    );
+    let face_track = recolor(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).continuous_corners().fill(track).inert(),
+        Property::Fill,
+        track,
+        slide,
+    );
+    let mut track_el = track_base.child(ring_back);
     // Kumo's rings are shadows under the thumb, so the thumb's shadows darken them.
     if in_group {
         let focus = instead_of(ring, k.focus_soft(), k.canvas);
-        track_el = track_el.child(focus_ring(1.0, focus, radius).focus_ring_always());
+        track_el = track_el.child(focus_ring(1.0, focus, radius, true).focus_ring_always());
     }
-    track_el.children(keyboard_rings(focus_ring(2.0, k.brand, radius))).child(knob)
+    track_el.children(keyboard_rings(focus_ring(2.0, k.brand, radius, true))).child(face_track).child(knob)
 }
 
-fn focus_ring(width: f32, color: Color, radius: f32) -> El {
+fn focus_ring(width: f32, color: Color, radius: f32, solid: bool) -> El {
+    let radius = if solid { radius - 0.4 * (width - 1.0) } else { radius - 0.3 * width };
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        // Rune rounds the outer edge of a ring on these corners more than Chrome does.
-        .radius(radius - 0.3 * width)
+        .radius(radius)
         .continuous_corners()
         .focus_ring(width, 0.0, color)
         .motion(Spring::NONE)
