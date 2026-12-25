@@ -190,7 +190,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(Button::new("User Profile").build(k), k, layer),
     ));
     let hover_pop = Popover::new(&s.ui, "pop-hover", page.hover)
-        .width(s.window.get().0)
         .open_on_hover(0.2)
         .title("Hover Triggered")
         .description("This popover opens on hover with a 200ms delay. It can still contain interactive content like buttons and links.")
