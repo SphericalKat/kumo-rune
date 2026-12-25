@@ -63,8 +63,6 @@ pub(crate) struct FlowMemory {
 pub(crate) struct FlowMeasure {
     pub(crate) width: f32,
     pub(crate) height: f32,
-    pub(crate) start_anchor: Option<f32>,
-    pub(crate) end_anchor: Option<f32>,
 }
 
 /// A node in a [`Flow`].
@@ -328,7 +326,7 @@ impl<'a> Flow<'a> {
         let mut nodes = Vec::new();
         let tree =
             TreeNode::List { children: build_children(std::mem::take(&mut self.items), &mut next_id, &mut nodes) };
-        let measured = measure_nodes(&nodes, &mem);
+        let mut measured = measure_nodes(&nodes, &mem);
         let mut positions = HashMap::new();
         Layout { measured: &measured, orientation: self.orientation, align: self.align }.layout(
             &tree,
@@ -358,6 +356,29 @@ impl<'a> Flow<'a> {
         let pan_y = mem.pan.1.clamp(bounds_y.min(0.0), 0.0);
         let can_pan = self.canvas && (bounds_x < 0.0 || bounds_y < 0.0);
 
+        if let Some(wrapper) = mem.wrapper {
+            let border = self.border.map_or(0.0, |(width, _)| width);
+            let content_y = wrapper[1] + border + self.pad_y;
+            for (id, node) in &nodes {
+                let py = positions.get(id).map_or(0.0, |p| p.1);
+                let has_start = node.anchors.iter().any(|a| matches!(a.kind, AnchorType::Both | AnchorType::Start));
+                let has_end = node.anchors.iter().any(|a| matches!(a.kind, AnchorType::Both | AnchorType::End));
+                let start = if has_start {
+                    mem.anchors.get(&(id.clone(), 0)).map(|r| r[1] + r[3] / 2.0 - content_y - py)
+                } else {
+                    None
+                };
+                let end = if has_end {
+                    mem.anchors.get(&(id.clone(), 1)).map(|r| r[1] + r[3] / 2.0 - content_y - py)
+                } else {
+                    None
+                };
+                if let Some(m) = measured.get_mut(id) {
+                    m.start = start;
+                    m.end = end;
+                }
+            }
+        }
         let current_ids: Vec<String> = nodes.iter().map(|(id, _)| id.clone()).collect();
         let mut node_els = Vec::with_capacity(nodes.len());
         for (id, node) in nodes {
@@ -415,11 +436,18 @@ impl<'a> Flow<'a> {
         }
         let overlay =
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden().children(connector_els);
-        let content =
-            el().w(content_w).h(content_h).ml(center_ml).offset(pan_x, pan_y).children(node_els).child(overlay);
+        let content = el()
+            .key(format!("{}-content", self.key))
+            .w(content_w)
+            .h(content_h)
+            .ml(center_ml)
+            .offset(pan_x, pan_y)
+            .children(node_els)
+            .child(overlay);
         let mut wrapper = el()
             .grow(1.0)
             .shrink()
+            .min_h(0.0)
             .px(self.pad_x)
             .py(self.pad_y)
             .radius(self.radius)
@@ -443,6 +471,7 @@ impl<'a> Flow<'a> {
 
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
         let (pad_x, pad_y) = (self.pad_x, self.pad_y);
+        let canvas = self.canvas;
         let overflow_change = self.overflow_change;
         wrapper = wrapper.chain_on_layout_handler(LayoutHandler::any(move |rect, tx: &mut Tx| {
             let (lens, key) = (Rc::clone(&lens), key.clone());
@@ -450,24 +479,28 @@ impl<'a> Flow<'a> {
             tx.read_layout_erased("", move |mut s, _, tx| {
                 let mut rebuild = false;
                 let mut callback = None;
-                let (ox, oy) = {
+                let overflow = {
                     let ui = lens(s.reborrow());
                     let mem = ui.flow.entry(key).or_default();
                     if mem.wrapper != Some(rect) {
                         mem.wrapper = Some(rect);
                         rebuild = true;
                     }
-                    let ox = content_w > rect[2] - pad_x * 2.0;
-                    let oy = content_h > rect[3] - pad_y * 2.0;
-                    if !mem.overflow_set || mem.overflow != (ox, oy) {
-                        mem.overflow = (ox, oy);
-                        mem.overflow_set = true;
-                        callback = overflow_change;
+                    if canvas {
+                        let ox = content_w > rect[2] - pad_x * 2.0;
+                        let oy = content_h > rect[3] - pad_y * 2.0;
+                        if !mem.overflow_set || mem.overflow != (ox, oy) {
+                            mem.overflow = (ox, oy);
+                            mem.overflow_set = true;
+                            callback = overflow_change;
+                        }
+                        Some((ox, oy))
+                    } else {
+                        None
                     }
-                    (ox, oy)
                 };
-                if let Some(callback) = callback {
-                    callback((ox, oy)).call(s, tx);
+                if let (Some(callback), Some(overflow)) = (callback, overflow) {
+                    callback(overflow).call(s, tx);
                 } else if !rebuild {
                     tx.live_only();
                 }
@@ -604,9 +637,15 @@ impl<'a> Flow<'a> {
             let opacity = if mem.hover { 1.0 } else { 0.0 };
             if bounds_y < 0.0 {
                 let pct = (pan_y / bounds_y) * (100.0 - thumb_h);
-                let thumb =
-                    el().absolute_frac(0.0, pct / 100.0).w_full().h_frac(thumb_h / 100.0).radius(3.0).fill(k.fill);
+                let thumb = el()
+                    .key(format!("{}-vthumb", self.key))
+                    .absolute_frac(0.0, pct / 100.0)
+                    .w_full()
+                    .h_frac(thumb_h / 100.0)
+                    .radius(3.0)
+                    .fill(k.fill);
                 let track = el()
+                    .key(format!("{}-vtrack", self.key))
                     .pin(None, Some(4.0), Some(4.0), Some(4.0))
                     .w(6.0)
                     .radius(3.0)
@@ -617,9 +656,15 @@ impl<'a> Flow<'a> {
             }
             if bounds_x < 0.0 {
                 let pct = (pan_x / bounds_x) * (100.0 - thumb_w);
-                let thumb =
-                    el().absolute_frac(pct / 100.0, 0.0).h_full().w_frac(thumb_w / 100.0).radius(3.0).fill(k.fill);
+                let thumb = el()
+                    .key(format!("{}-hthumb", self.key))
+                    .absolute_frac(pct / 100.0, 0.0)
+                    .h_full()
+                    .w_frac(thumb_w / 100.0)
+                    .radius(3.0)
+                    .fill(k.fill);
                 let track = el()
+                    .key(format!("{}-htrack", self.key))
                     .pin(Some(4.0), None, Some(4.0), Some(4.0))
                     .h(6.0)
                     .radius(3.0)
@@ -628,7 +673,9 @@ impl<'a> Flow<'a> {
                     .child(thumb);
                 tracks.push(track);
             }
-            layer.push(el().absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden().children(tracks));
+            layer.push(
+                el().absolute(0.0, 0.0).w_full().h_full().instant_changes().inert().a11y_hidden().children(tracks),
+            );
         }
 
         wrapper
@@ -671,16 +718,14 @@ struct Measured {
 fn measure_nodes(nodes: &[(String, FlowNode)], mem: &FlowMemory) -> HashMap<String, Measured> {
     let mut measured = HashMap::new();
     for (id, node) in nodes {
-        let has_start = node.anchors.iter().any(|a| matches!(a.kind, AnchorType::Both | AnchorType::Start));
-        let has_end = node.anchors.iter().any(|a| matches!(a.kind, AnchorType::Both | AnchorType::End));
         let m = mem.nodes.get(id).copied().unwrap_or_default();
         measured.insert(
             id.clone(),
             Measured {
                 width: m.width,
                 height: m.height,
-                start: if has_start { m.start_anchor } else { None },
-                end: if has_end { m.end_anchor } else { None },
+                start: None,
+                end: None,
                 disabled: node.disabled,
                 reported: mem.nodes.contains_key(id),
             },
@@ -732,7 +777,7 @@ fn attach_node_measure(el: El, ui: &Ui, key: &str, node_id: &str) -> El {
             }
             if mem.node_rects.get(&node_id) != Some(&rect) {
                 mem.node_rects.insert(node_id.clone(), rect);
-                changed |= refresh_offsets(mem, &node_id);
+                changed = true;
             }
             if !changed {
                 tx.live_only();
@@ -748,33 +793,19 @@ fn attach_anchor_measure(el: El, ui: &Ui, key: &str, node_id: &str, slots: Vec<u
         tx.read_layout_erased("", move |s, _, tx| {
             let ui = lens(s);
             let mem = ui.flow.entry(key).or_default();
+            let mut changed = false;
             for slot in &slots {
-                mem.anchors.insert((node_id.clone(), *slot), rect);
+                let slot_key = (node_id.clone(), *slot);
+                if mem.anchors.get(&slot_key) != Some(&rect) {
+                    mem.anchors.insert(slot_key, rect);
+                    changed = true;
+                }
             }
-            if !refresh_offsets(mem, &node_id) {
+            if !changed {
                 tx.live_only();
             }
         });
     }))
-}
-
-fn refresh_offsets(mem: &mut FlowMemory, node_id: &str) -> bool {
-    let Some(node_rect) = mem.node_rects.get(node_id).copied() else { return false };
-    let mut changed = false;
-    for (slot, is_start) in [(0u8, true), (1u8, false)] {
-        let Some(rect) = mem.anchors.get(&(node_id.to_owned(), slot)).copied() else { continue };
-        let offset = rect[1] + rect[3] / 2.0 - node_rect[1];
-        let entry = mem.nodes.entry(node_id.to_owned()).or_default();
-        let target = if is_start { &mut entry.start_anchor } else { &mut entry.end_anchor };
-        match target {
-            Some(old) if (*old - offset).abs() <= 0.001 => {}
-            _ => {
-                *target = Some(offset);
-                changed = true;
-            }
-        }
-    }
-    changed
 }
 
 enum TreeNode {
