@@ -157,12 +157,13 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .on_open_change(|s: &mut crate::State, open| state(s).custom = open);
     let sign_out = custom_pop
         .close_button(Button::new("Sign Out").ghost().size(Size::Sm))
-        .with(|e| e.grow(1.0).shrink().flex_basis(0.0).justify_start())
+        .justify_start()
+        .with(|e| e.grow(1.0).shrink().flex_basis(0.0))
         .build(k);
     let profile = Button::new("Profile")
         .size(Size::Sm)
-        
-        .with(|e| e.grow(1.0).shrink().flex_basis(0.0).justify_start())
+        .justify_start()
+        .with(|e| e.grow(1.0).shrink().flex_basis(0.0))
         .build(k);
     let top = row()
         .items_center()
@@ -228,7 +229,6 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
             .size(Size::Xs)
             .on_press(move |s: &mut crate::State| state(s).selected = Some(i))
             .build(k);
-        let pb = if i == 0 { 7.5 } else if i == data.len() - 1 { 8.5 } else { 8.0 };
         let mut line = row()
             .w_full()
             .fill(if selected { k.recessed } else { k.base })
@@ -238,8 +238,7 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
                     .shrink()
                     .flex_basis(0.0)
                     .px(16.0)
-                    .pt(8.0)
-                    .pb(pb)
+                    .py(8.0)
                     .child(Text::new(name).mono().build(k)),
             )
             .child(
@@ -248,11 +247,10 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
                     .shrink()
                     .flex_basis(0.0)
                     .px(16.0)
-                    .pt(8.0)
-                    .pb(pb)
+                    .py(8.0)
                     .child(Text::new(status).size(Size::Sm).secondary().build(k)),
             )
-            .child(row().w(48.0).px(16.0).pt(8.0).pb(pb).child(actions));
+            .child(row().w(48.0).px(16.0).py(8.0).child(actions));
         if i < data.len() - 1 {
             line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
         }

@@ -155,7 +155,7 @@ fn resolve_side(
     };
     let same_axis = |side: Side| {
         let ov = side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad);
-        ov.iter().all(|v| *v <= 0.0)
+        ov[0] <= 0.0
     };
     if same_axis(preferred) {
         return preferred;
@@ -173,7 +173,7 @@ fn resolve_side(
     let mut best_cost = f32::INFINITY;
     for side in [preferred, opposite, fallback[0], fallback[1]] {
         let ov = side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad);
-        let cost: f32 = ov.iter().map(|v| v.max(0.0)).sum();
+        let cost: f32 = ov[0].max(0.0);
         if cost < best_cost {
             best_cost = cost;
             best = side;
