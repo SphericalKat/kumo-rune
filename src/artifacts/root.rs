@@ -1,0 +1,345 @@
+//! The root Artifacts block and its layout.
+
+use std::rc::Rc;
+use std::sync::LazyLock;
+
+use rune::{El, IntoPressHandler, LayoutHandler, Tx, TxHandler, col, el};
+
+use super::actions::state_lens;
+use super::labels::Labels;
+use super::repo_list::ArtifactsRepoList;
+use super::shared::ARTIFACTS_ROOT_KEY;
+use super::state::{ArtifactsState, settle_finished};
+use super::types::{
+    ArtifactsData, ArtifactsError, ArtifactsOptions, CreateRepoInput, FileData, Location, NewToken, Repo, RepoTarget,
+    Tab, TokenScope,
+};
+use super::util::{derive_repo_state, find_readme, resolve_location};
+use crate::{Theme, Ui};
+
+static DEFAULT_LABELS: LazyLock<Labels> = LazyLock::new(Labels::default);
+
+/// Reaches the block's state in the app's state.
+pub(crate) type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
+
+/// A create or import action.
+pub(crate) type CreateRepoFn<S> = Rc<dyn Fn(&mut S, &CreateRepoInput) -> Result<Option<Repo>, ArtifactsError>>;
+
+/// A fork action.
+pub(crate) type ForkRepoFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError>>;
+
+/// A delete action.
+pub(crate) type DeleteRepoFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
+
+/// A token mint action.
+pub(crate) type CreateTokenFn<S> =
+    Rc<dyn Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError>>;
+
+/// A token revoke action.
+pub(crate) type RevokeTokenFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
+
+/// Saves or opens a file.
+pub(crate) type FileActionFn<S> = Rc<dyn Fn(&mut S, &FileData, &mut Tx)>;
+
+/// Draws a repository in place of the default layout.
+type RepositoryLayout<'a, S> = Box<dyn FnOnce(&ArtifactsRepoParts<'a, S>, &Theme, &mut Vec<El>) -> El + 'a>;
+
+/// The parts of one repository, for a layout of your own with [`Artifacts::repository`].
+///
+/// Every part reads the same place, data and actions as the block.
+#[derive(Clone)]
+pub struct ArtifactsRepoParts<'a, S: 'static> {
+    pub(crate) ui: &'a Ui,
+    pub(crate) state: &'a ArtifactsState,
+    pub(crate) data: &'a ArtifactsData,
+    pub(crate) options: &'a ArtifactsOptions,
+    pub(crate) labels: &'a Labels,
+    pub(crate) access: Access<S>,
+    pub(crate) key: String,
+    pub(crate) width: f32,
+    pub(crate) viewport_width: f32,
+    pub(crate) viewport_height: f32,
+    pub(crate) arrived: bool,
+    pub(crate) create_repo: Option<CreateRepoFn<S>>,
+    pub(crate) fork_repo: Option<ForkRepoFn<S>>,
+    pub(crate) delete_repo: Option<DeleteRepoFn<S>>,
+    pub(crate) create_token: Option<CreateTokenFn<S>>,
+    pub(crate) revoke_token: Option<RevokeTokenFn<S>>,
+    pub(crate) load_more: Option<TxHandler>,
+    pub(crate) keep_searching: Option<TxHandler>,
+    pub(crate) download: Option<FileActionFn<S>>,
+    pub(crate) view_raw: Option<FileActionFn<S>>,
+}
+
+/// The Artifacts block: a repository list, or one repository when the state has a repo location.
+///
+/// ```
+/// # use kumo_rune::{ArtifactsData, ArtifactsOptions, ArtifactsState, Theme, Ui};
+/// # use kumo_rune::artifacts::Artifacts;
+/// # struct App { artifacts: ArtifactsState, ui: Ui }
+/// # fn demo(s: &App, k: &Theme, layer: &mut Vec<rune::El>) -> rune::El {
+/// let data = ArtifactsData::default();
+/// let options = ArtifactsOptions::default();
+/// Artifacts::new(&s.ui, &s.artifacts, &data, &options, |s: &mut App| &mut s.artifacts)
+///     .build(k, layer)
+/// # }
+/// ```
+pub struct Artifacts<'a, S: 'static> {
+    ui: &'a Ui,
+    state: &'a ArtifactsState,
+    data: &'a ArtifactsData,
+    options: &'a ArtifactsOptions,
+    labels: Option<&'a Labels>,
+    access: Access<S>,
+    key: String,
+    width: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+    repository: Option<RepositoryLayout<'a, S>>,
+    create_repo: Option<CreateRepoFn<S>>,
+    import_repo: Option<CreateRepoFn<S>>,
+    fork_repo: Option<ForkRepoFn<S>>,
+    delete_repo: Option<DeleteRepoFn<S>>,
+    create_token: Option<CreateTokenFn<S>>,
+    revoke_token: Option<RevokeTokenFn<S>>,
+    load_more: Option<TxHandler>,
+    keep_searching: Option<TxHandler>,
+    download: Option<FileActionFn<S>>,
+    view_raw: Option<FileActionFn<S>>,
+}
+
+impl<'a, S: 'static> Artifacts<'a, S> {
+    /// `access` reaches the block's state in the app's state.
+    pub fn new(
+        ui: &'a Ui,
+        state: &'a ArtifactsState,
+        data: &'a ArtifactsData,
+        options: &'a ArtifactsOptions,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
+    ) -> Artifacts<'a, S> {
+        Artifacts {
+            ui,
+            state,
+            data,
+            options,
+            labels: None,
+            access: Rc::new(access),
+            key: "artifacts".into(),
+            width: 1024.0,
+            viewport_width: 1024.0,
+            viewport_height: 768.0,
+            repository: None,
+            create_repo: None,
+            import_repo: None,
+            fork_repo: None,
+            delete_repo: None,
+            create_token: None,
+            revoke_token: None,
+            load_more: None,
+            keep_searching: None,
+            download: None,
+            view_raw: None,
+        }
+    }
+
+    /// Uses `labels` for the copy.
+    pub fn labels(mut self, labels: &'a Labels) -> Self {
+        self.labels = Some(labels);
+        self
+    }
+
+    /// Gives this block its own key prefix, so several blocks can share a window.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
+    }
+
+    /// The width the block lays itself out in, for its narrow layouts.
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
+    }
+
+    /// The window width in points, for sheets and dialogs. Default 1024.
+    pub fn viewport_width(mut self, points: f32) -> Self {
+        self.viewport_width = points;
+        self
+    }
+
+    /// The window height in points, for sheets and dialogs. Default 768.
+    pub fn viewport_height(mut self, points: f32) -> Self {
+        self.viewport_height = points;
+        self
+    }
+
+    /// Draws a repository your way, from the block's own parts. The list and create routes stay.
+    pub fn repository(
+        mut self,
+        layout: impl FnOnce(&ArtifactsRepoParts<'a, S>, &Theme, &mut Vec<El>) -> El + 'a,
+    ) -> Self {
+        self.repository = Some(Box::new(layout));
+        self
+    }
+
+    /// Creates a repository and returns the new one.
+    ///
+    /// To answer later, return `Ok(None)`. The button stays busy until you call [`ArtifactsState::finish`].
+    /// The other actions work the same way.
+    pub fn on_create_repo(
+        mut self,
+        action: impl Fn(&mut S, &CreateRepoInput) -> Result<Option<Repo>, ArtifactsError> + 'static,
+    ) -> Self {
+        self.create_repo = Some(Rc::new(action));
+        self
+    }
+
+    /// Imports a repository and returns the new one.
+    pub fn on_import_repo(
+        mut self,
+        action: impl Fn(&mut S, &CreateRepoInput) -> Result<Option<Repo>, ArtifactsError> + 'static,
+    ) -> Self {
+        self.import_repo = Some(Rc::new(action));
+        self
+    }
+
+    /// Forks `repo` into `name`.
+    pub fn on_fork_repo(
+        mut self,
+        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError> + 'static,
+    ) -> Self {
+        self.fork_repo = Some(Rc::new(action));
+        self
+    }
+
+    /// Deletes `repo`.
+    pub fn on_delete_repo(
+        mut self,
+        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError> + 'static,
+    ) -> Self {
+        self.delete_repo = Some(Rc::new(action));
+        self
+    }
+
+    /// Mints a clone token.
+    pub fn on_create_token(
+        mut self,
+        action: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError> + 'static,
+    ) -> Self {
+        self.create_token = Some(Rc::new(action));
+        self
+    }
+
+    /// Revokes a token.
+    pub fn on_revoke_token(
+        mut self,
+        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError> + 'static,
+    ) -> Self {
+        self.revoke_token = Some(Rc::new(action));
+        self
+    }
+
+    /// Saves the open file. Download shows only with this action.
+    pub fn on_download(mut self, action: impl Fn(&mut S, &FileData, &mut Tx) + 'static) -> Self {
+        self.download = Some(Rc::new(action));
+        self
+    }
+
+    /// Opens the raw file outside the block. View raw shows only with this action.
+    pub fn on_view_raw(mut self, action: impl Fn(&mut S, &FileData, &mut Tx) + 'static) -> Self {
+        self.view_raw = Some(Rc::new(action));
+        self
+    }
+
+    /// Requests the next page of a list.
+    pub fn on_load_more<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.load_more = Some(handler.into_tx_handler());
+        self
+    }
+
+    /// Reads more folders when a file search has not seen every folder. See [`FolderWalk`](super::FolderWalk).
+    pub fn on_keep_searching<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.keep_searching = Some(handler.into_tx_handler());
+        self
+    }
+
+    /// Builds the block; dialogs go into `layer`.
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let labels = self.labels.unwrap_or(&DEFAULT_LABELS);
+        let arrived = self.state.arrival;
+        let finish_access = Rc::clone(&self.access);
+        let has_file_sidebar = has_file_sidebar(self.state, self.data);
+        let mut root = col().key(ARTIFACTS_ROOT_KEY).w_full().min_w(0.0);
+        if self.repository.is_none() && has_file_sidebar {
+            root = root.h_full();
+        }
+        let content = match &self.state.location {
+            Some(Location::Repo(_)) => {
+                let parts = ArtifactsRepoParts {
+                    ui: self.ui,
+                    state: self.state,
+                    data: self.data,
+                    options: self.options,
+                    labels,
+                    access: self.access,
+                    key: self.key,
+                    width: self.width,
+                    viewport_width: self.viewport_width,
+                    viewport_height: self.viewport_height,
+                    arrived,
+                    create_repo: self.create_repo,
+                    fork_repo: self.fork_repo,
+                    delete_repo: self.delete_repo,
+                    create_token: self.create_token,
+                    revoke_token: self.revoke_token,
+                    load_more: self.load_more,
+                    keep_searching: self.keep_searching,
+                    download: self.download,
+                    view_raw: self.view_raw,
+                };
+                match self.repository {
+                    Some(layout) => layout(&parts, k, layer),
+                    None => super::repo_browser::ArtifactsRepoBrowser::new(parts).build(k, layer),
+                }
+            }
+            _ => ArtifactsRepoList::new(self.ui, self.state, self.data, self.options, labels, self.access)
+                .key(self.key)
+                .width(self.width)
+                .children(self.create_repo, self.import_repo)
+                .load_more(self.load_more)
+                .build(k, layer),
+        };
+        if self.state.finished() {
+            let access = finish_access;
+            let lens = state_lens(move |s: &mut S| access(s));
+            root = root.child(
+                el().key("artifacts-finish").absolute(0.0, 0.0).size(1.0, 1.0).inert().a11y_hidden().on_layout_handler(
+                    LayoutHandler::from_erased(move |s, _, tx| {
+                        settle_finished(s, &lens, tx);
+                        tx.animated();
+                    }),
+                ),
+            );
+        }
+        root.child(content)
+    }
+}
+
+/// True when the files view has a sidebar, so the root fills its parent's height.
+fn has_file_sidebar(state: &ArtifactsState, data: &ArtifactsData) -> bool {
+    let Some(location) = state.repo_location() else {
+        return false;
+    };
+    if location.tab != Tab::Files {
+        return false;
+    }
+    let resolved = resolve_location(location);
+    let readme = data.tree.data.as_ref().and_then(|entries| find_readme(entries));
+    let repo_state = derive_repo_state(
+        Some(&resolved),
+        data.refs.data.as_ref(),
+        data.repo.data.as_ref(),
+        readme,
+        data.file.data.as_ref(),
+    );
+    location.file.as_deref().is_some_and(|file| !file.is_empty()) || !repo_state.is_empty_repo
+}

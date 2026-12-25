@@ -85,15 +85,6 @@ impl SuggestState {
         if self.open { self.close() } else { self.open() }
     }
 
-    fn show_all(&mut self) {
-        (self.open, self.all, self.active) = (true, true, None);
-    }
-
-    fn matches(&self, labels: &[String]) -> Vec<usize> {
-        let query = if self.all { String::new() } else { folded(self.edit.text.trim()) };
-        (0..labels.len()).filter(|&i| folded(&labels[i]).contains(&query)).collect()
-    }
-
     fn query(&self, popup_search: bool) -> String {
         if self.all {
             return String::new();
@@ -167,91 +158,6 @@ type Change = Rc<dyn Fn(StateAccess<'_>, Option<&str>)>;
 type ManyChange = Rc<dyn Fn(StateAccess<'_>, &[String])>;
 type TextChange = Rc<dyn Fn(StateAccess<'_>, &str)>;
 
-/// What the field, the rows and the keyboard share.
-#[derive(Clone)]
-struct Wiring {
-    key: String,
-    state: Lens<SuggestState>,
-    labels: Rc<[String]>,
-    choose: Choose,
-    /// The label of a combobox's choice, which its field shows again when the list closes.
-    chosen: Option<Rc<str>>,
-}
-
-impl Wiring {
-    fn row_key(&self, option: usize) -> String {
-        format!("{}-option-{option}", self.key)
-    }
-
-    fn list_key(&self) -> String {
-        format!("{}-list", self.key)
-    }
-
-    fn close(&self, s: StateAccess<'_>) {
-        let state = (self.state)(s);
-        state.close();
-        if let Some(label) = self.chosen.as_deref().filter(|label| *label != state.edit.text) {
-            state.edit.replace_text(label);
-        }
-    }
-
-    /// Moves the highlight for an arrow, Home or End.
-    fn step(&self, s: StateAccess<'_>, key: &Key, tx: &mut Tx) -> bool {
-        let state = (self.state)(s);
-        let shown = state.matches(&self.labels);
-        if shown.is_empty() {
-            return false;
-        }
-        let last = shown.len() - 1;
-        let next = match (key, state.active) {
-            (Key::Down, Some(at)) if at < last => at + 1,
-            (Key::Down, _) | (Key::Home, _) => 0,
-            (Key::Up, Some(at)) if at > 0 => at - 1,
-            (Key::Up, _) | (Key::End, _) => last,
-            _ => return false,
-        };
-        state.active = Some(next);
-        tx.scroll_into_view_in(self.list_key(), self.row_key(shown[next]));
-        true
-    }
-
-    fn pick_active(&self, mut s: StateAccess<'_>, tx: &mut Tx) {
-        let state = (self.state)(s.reborrow());
-        let picked = state.active.and_then(|at| state.matches(&self.labels).get(at).copied());
-        if let Some(option) = picked {
-            (self.choose)(s, option, tx);
-        }
-    }
-
-    /// Selects with the pointer: the highlight follows it, and the field keeps the keyboard.
-    fn bind_row(&self, e: El, option: usize, at: usize, count: usize) -> El {
-        let (hover, press) = (self.clone(), self.clone());
-        e.key(self.row_key(option))
-            .role("option")
-            .label(self.labels[option].clone())
-            .position_in_set(at + 1, count)
-            .preserve_focus_on_press(true)
-            .on_hover_handler(TxHandler::from_erased(move |s, _| (hover.state)(s).active = Some(at)))
-            .on_press(TxHandler::from_erased(move |s, tx| (press.choose)(s, option, tx)))
-    }
-
-    fn bind_field(&self, e: El, state: &SuggestState, name: String) -> El {
-        let edit = Rc::clone(&self.state);
-        let e = e
-            .role("combobox")
-            .label(name)
-            .has_popup(HasPopup::Listbox)
-            .expanded(state.open)
-            .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit));
-        let active = state.active.and_then(|at| state.matches(&self.labels).get(at).copied());
-        let e = if state.open { e.controls(self.list_key()) } else { e };
-        match active {
-            Some(option) if state.open => e.active_descendant(self.row_key(option)),
-            _ => e,
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Combobox,
@@ -286,7 +192,6 @@ struct Common<'a> {
     size: Size,
     invalid: bool,
     disabled: bool,
-    browse: bool,
     width: Option<f32>,
     field_label: Option<String>,
     description: Option<String>,
@@ -736,7 +641,6 @@ impl<'a> Autocomplete<'a> {
             size: Size::Base,
             invalid: false,
             disabled: false,
-            browse: false,
             width: None,
             field_label: None,
             description: None,
@@ -994,7 +898,6 @@ impl<'a> Combobox<'a> {
             size: Size::Base,
             invalid: false,
             disabled: false,
-            browse: true,
             width: None,
             field_label: None,
             description: None,

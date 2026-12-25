@@ -65,6 +65,8 @@ impl Default for Loader {
     }
 }
 
+const HIDDEN: &[Beat] = &[Beat::new(0.0).opacity(0.0), Beat::new(1.0e9).opacity(0.0)];
+
 /// How a [`SkeletonLine`] looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SkeletonVariant {

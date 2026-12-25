@@ -329,7 +329,14 @@ fn tabs_scroll_size(viewport: f32, widths: &[f32]) -> f32 {
     (container * 0.8).floor().max(80.0)
 }
 
-fn tab_scroll_target(viewport: f32, widths: &[f32], offset: f32, i: usize, pad: f32, gap: f32) -> Option<f32> {
+pub(crate) fn tab_scroll_target(
+    viewport: f32,
+    widths: &[f32],
+    offset: f32,
+    i: usize,
+    pad: f32,
+    gap: f32,
+) -> Option<f32> {
     let tab_width = *widths.get(i)?;
     let before: f32 = widths[..i].iter().sum();
     let left = pad + before + gap * i as f32 - offset;
