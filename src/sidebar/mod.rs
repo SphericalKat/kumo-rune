@@ -2,6 +2,7 @@
 
 mod chrome;
 mod menu;
+mod scroll;
 
 pub use chrome::*;
 #[allow(unused_imports)]
@@ -10,7 +11,7 @@ pub use menu::*;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Spring, Tx, TxHandler, Velocity, col, el, row};
+use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Tx, TxHandler, Velocity, col, el, row};
 use rune_headless::Lens;
 
 use crate::Theme;
@@ -192,10 +193,14 @@ pub struct SidebarState {
     armed_mobile: Option<bool>,
     keyboard_expanded: HashSet<String>,
     auto_scroll_pending: HashSet<String>,
-    pending_scroll: Option<(String, SidebarScrollAlign, bool)>,
+    pending_scroll: Option<(String, SidebarScrollAlign)>,
     measured_width: f32,
+    scroll_offset: f32,
+    scroll_max: f32,
+    scroll_view_h: f32,
     fade_top: Live<f32>,
     fade_bottom: Live<f32>,
+    scrollbar_thumb: Live<[f32; 4]>,
 }
 
 impl Default for SidebarState {
@@ -213,8 +218,12 @@ impl Default for SidebarState {
             auto_scroll_pending: HashSet::new(),
             pending_scroll: None,
             measured_width: 0.0,
+            scroll_offset: 0.0,
+            scroll_max: 0.0,
+            scroll_view_h: 0.0,
             fade_top: Live::new(0.0),
             fade_bottom: Live::new(0.0),
+            scrollbar_thumb: Live::new([1.0, 1.0, 4.0, 0.0]),
         }
     }
 }
@@ -278,17 +287,17 @@ impl SidebarState {
 
     /// Scrolls the item tagged `id` to the middle of the sidebar.
     pub fn scroll_to_item(&mut self, id: impl Into<String>) {
-        self.pending_scroll = Some((id.into(), SidebarScrollAlign::Center, false));
+        self.pending_scroll = Some((id.into(), SidebarScrollAlign::Center));
     }
 
     /// Scrolls the item tagged `id` into view with `align`.
     pub fn scroll_to_item_align(&mut self, id: impl Into<String>, align: SidebarScrollAlign) {
-        self.pending_scroll = Some((id.into(), align, false));
+        self.pending_scroll = Some((id.into(), align));
     }
 
     /// Scrolls the item tagged `id` into view only when it is outside the viewport.
     pub fn scroll_item_into_view(&mut self, id: impl Into<String>) {
-        self.pending_scroll = Some((id.into(), SidebarScrollAlign::Auto, true));
+        self.pending_scroll = Some((id.into(), SidebarScrollAlign::Auto));
     }
 }
 
@@ -342,10 +351,6 @@ impl SidebarContext {
 
     pub fn side(&self) -> SidebarSide {
         self.config.side
-    }
-
-    pub fn collapsible(&self) -> SidebarCollapsible {
-        self.config.collapsible
     }
 
     pub fn peekable(&self) -> bool {
@@ -416,20 +421,6 @@ impl SidebarContext {
         format!("{}-item-{}", self.key, id)
     }
 
-    pub(crate) fn set_open_handler(&self, open: bool) -> TxHandler {
-        let (access, cb) = (self.access.clone(), self.on_open_change.clone());
-        TxHandler::from_erased(move |mut s, tx| {
-            {
-                let st = access(s.reborrow());
-                st.open = open;
-                st.armed_open = Some(open);
-            }
-            if let Some(cb) = &cb {
-                cb(open).call(s, tx);
-            }
-        })
-    }
-
     pub(crate) fn set_open_mobile_handler(&self, open: bool) -> TxHandler {
         let (access, cb) = (self.access.clone(), self.on_open_change.clone());
         TxHandler::from_erased(move |mut s, tx| {
@@ -477,7 +468,6 @@ pub struct Sidebar<'a> {
     body: Vec<El>,
     footer: Option<El>,
     main: Vec<El>,
-    rail: bool,
     resize_handle: bool,
     on_open_change: Option<On<bool>>,
     on_open_complete: Option<On<bool>>,
@@ -501,7 +491,6 @@ impl<'a> Sidebar<'a> {
             body: Vec::new(),
             footer: None,
             main: Vec::new(),
-            rail: false,
             resize_handle: false,
             on_open_change: None,
             on_open_complete: None,
@@ -528,12 +517,6 @@ impl<'a> Sidebar<'a> {
     /// A sibling beside the sidebar: the page's main content.
     pub fn main(mut self, main: El) -> Self {
         self.main.push(main);
-        self
-    }
-
-    /// Adds the click-to-toggle strip at the sidebar's edge.
-    pub fn rail(mut self) -> Self {
-        self.rail = true;
         self
     }
 
@@ -597,54 +580,15 @@ impl<'a> Sidebar<'a> {
         }
         let mut mut_wrapper = wrapper;
         // The scroll request is performed after layout, when the target item has a rectangle.
-        if let Some((id, align, only_hidden)) = &self.state.pending_scroll {
-            let (access, item, align, _only_hidden) = (self.access.clone(), ctx.item_key(id), *align, *only_hidden);
+        if let Some((id, align)) = &self.state.pending_scroll {
+            let (access, item, align) = (self.access.clone(), ctx.item_key(id), *align);
             let viewport = ctx.viewport_key();
             mut_wrapper = mut_wrapper.on_layout_handler(rune::LayoutHandler::from_erased(
                 move |mut s, _rect: [f32; 4], tx: &mut Tx| {
-                    let pending = access(s.reborrow()).pending_scroll.take();
-                    if pending.is_none() {
+                    if access(s.reborrow()).pending_scroll.take().is_none() {
                         return;
                     }
-                    tx.animated();
-                    let (vp, it) = (viewport.clone(), item.clone());
-                    tx.read_scroll_offset_erased(vp.clone(), move |_s, pos, tx| {
-                        let Some(pos) = pos else { return };
-                        let (offset, max) = (pos.offset[1], pos.max[1]);
-                        let (vp2, it2) = (vp.clone(), it.clone());
-                        tx.read_layout_erased(vp2.clone(), move |_s, vr, tx| {
-                            let Some(vr) = vr else { return };
-                            let vp3 = vp2.clone();
-                            tx.read_layout_erased(it2, move |_s, ir, tx| {
-                                let Some(ir) = ir else { return };
-                                let item_top = offset + (ir[1] - vr[1]);
-                                let item_h = ir[3];
-                                let vp_h = vr[3];
-                                let desired = match align {
-                                    SidebarScrollAlign::Center => item_top - ((vp_h - item_h) / 2.0).max(0.0),
-                                    SidebarScrollAlign::Start => item_top,
-                                    SidebarScrollAlign::End => item_top + item_h - vp_h,
-                                    SidebarScrollAlign::Auto => {
-                                        if item_top >= offset && item_top + item_h <= offset + vp_h {
-                                            return;
-                                        }
-                                        if item_top < offset { item_top } else { item_top + item_h - vp_h }
-                                    }
-                                };
-                                let target = desired.clamp(0.0, max);
-                                if (target - offset).abs() < 0.01 {
-                                    return;
-                                }
-                                let distance = (target - offset).abs();
-                                // Chrome's smooth scroll eases out over about 0.3 s for 500 pt. Rune glides scroll
-                                // views on a spring only, so an overdamped spring approximates it: 0.05 bounce under
-                                // critical, checked against Chrome's frame trace for 23, 373 and 501 pt.
-                                let duration = (0.00055 * distance + 0.005).clamp(0.015, 0.45);
-                                tx.animated();
-                                tx.scroll_to_with(vp3, 0.0, target, Spring::new(duration, -0.05));
-                            });
-                        });
-                    });
+                    scroll::glide_to(tx, viewport.clone(), item.clone(), align);
                 },
             ));
         }
@@ -666,10 +610,10 @@ impl<'a> Sidebar<'a> {
                 SidebarSide::Right => mut_wrapper.children(main).child(aside),
             }
         } else if ctx.is_mobile {
-            let sheets = build_mobile(&ctx, self.header, self.body, self.footer, self.rail, self.resize_handle, k);
+            let sheets = build_mobile(&ctx, self.header, self.body, self.footer, self.resize_handle, k);
             mut_wrapper.children(sheets).children(main)
         } else {
-            let aside = build_desktop(&ctx, self.header, self.body, self.footer, self.rail, self.resize_handle, k);
+            let aside = build_desktop(&ctx, self.header, self.body, self.footer, self.resize_handle, k);
             match self.config.side {
                 SidebarSide::Left => mut_wrapper.child(aside).children(main),
                 SidebarSide::Right => mut_wrapper.children(main).child(aside),
@@ -711,7 +655,6 @@ fn build_desktop(
     header: Option<El>,
     body: Vec<El>,
     footer: Option<El>,
-    rail: bool,
     resize_handle: bool,
     k: &Theme,
 ) -> El {
@@ -778,7 +721,7 @@ fn build_desktop(
     let mut peek_zone = col().key(ctx.keyed("peek")).w_full().min_h(0.0).grow(1.0);
     if ctx.config.peekable && !ctx.is_mobile {
         let (hover_access, focus_access) = (ctx.access.clone(), ctx.access.clone());
-        let (peekable, open) = (ctx.config.peekable, ctx.state.open);
+        let peekable = ctx.config.peekable;
         peek_zone = peek_zone
             .on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, _tx| {
                 let st = hover_access(s.reborrow());
@@ -801,12 +744,8 @@ fn build_desktop(
                     st.peeking = false;
                 }
             }));
-        let _ = open;
     }
     peek_zone = peek_zone.children(header).children(body);
-    if rail {
-        peek_zone = peek_zone.child(SidebarRail::new(ctx).build(k));
-    }
     if resize_handle {
         peek_zone = peek_zone.child(SidebarResizeHandle::new(ctx).build(k));
     }
@@ -823,7 +762,6 @@ fn build_mobile(
     header: Option<El>,
     body: Vec<El>,
     footer: Option<El>,
-    rail: bool,
     resize_handle: bool,
     k: &Theme,
 ) -> Vec<El> {
@@ -837,7 +775,6 @@ fn build_mobile(
     };
     let nav_width = if full { wrapper_width } else { ctx.expanded_width() };
 
-    // Backdrop.
     let backdrop = el()
         .key(ctx.keyed("backdrop"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -851,7 +788,6 @@ fn build_mobile(
     let backdrop = if open { backdrop } else { backdrop.inert() };
     let backdrop = backdrop.paint_order(40);
 
-    // Navigation sheet.
     let mut nav_anim = curve;
     let mut completion = None;
     if let (Some(armed), Some(cb)) = (ctx.state.armed_mobile, ctx.on_open_complete.clone()) {
@@ -912,12 +848,8 @@ fn build_mobile(
     if let Some(footer) = footer {
         nav = nav.child(footer);
     }
-    if rail {
-        nav = nav.child(SidebarRail::new(ctx).build(k));
-    }
     if resize_handle {
         nav = nav.child(SidebarResizeHandle::new(ctx).build(k));
     }
-    let _ = curve;
     vec![backdrop, nav]
 }

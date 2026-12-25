@@ -33,14 +33,13 @@ fn item_wrap(ctx: &SidebarContext, item_id: Option<String>, collapsed: bool, but
 }
 
 /// A group of menu items with an optional label.
-pub struct SidebarGroup<'a> {
-    ctx: &'a SidebarContext,
+pub struct SidebarGroup {
     children: Vec<El>,
 }
 
-impl<'a> SidebarGroup<'a> {
-    pub fn new(ctx: &'a SidebarContext) -> SidebarGroup<'a> {
-        SidebarGroup { ctx, children: Vec::new() }
+impl SidebarGroup {
+    pub fn new(_ctx: &SidebarContext) -> SidebarGroup {
+        SidebarGroup { children: Vec::new() }
     }
 
     pub fn child(mut self, child: El) -> Self {
@@ -54,7 +53,6 @@ impl<'a> SidebarGroup<'a> {
     }
 
     pub fn build(self, _k: &Theme) -> El {
-        let _ = self.ctx;
         col().w_full().min_w(0.0).gap(1.0).children(self.children)
     }
 }
@@ -139,14 +137,13 @@ impl<'a> SidebarGroupLabel<'a> {
 }
 
 /// A list of menu items.
-pub struct SidebarMenu<'a> {
-    ctx: &'a SidebarContext,
+pub struct SidebarMenu {
     children: Vec<El>,
 }
 
-impl<'a> SidebarMenu<'a> {
-    pub fn new(ctx: &'a SidebarContext) -> SidebarMenu<'a> {
-        SidebarMenu { ctx, children: Vec::new() }
+impl SidebarMenu {
+    pub fn new(_ctx: &SidebarContext) -> SidebarMenu {
+        SidebarMenu { children: Vec::new() }
     }
 
     pub fn child(mut self, child: El) -> Self {
@@ -160,7 +157,6 @@ impl<'a> SidebarMenu<'a> {
     }
 
     pub fn build(self, _k: &Theme) -> El {
-        let _ = self.ctx;
         col().w_full().min_w(0.0).gap(1.0).role("list").children(self.children)
     }
 }
@@ -219,7 +215,6 @@ pub struct SidebarMenuButton<'a> {
     press: Option<TxHandler>,
     children: Vec<El>,
     chevron: Option<bool>,
-    has_active_child: bool,
     wire: Vec<Wire>,
 }
 
@@ -237,7 +232,6 @@ impl<'a> SidebarMenuButton<'a> {
             press: None,
             children: Vec::new(),
             chevron: None,
-            has_active_child: false,
             wire: Vec::new(),
         }
     }
@@ -293,12 +287,6 @@ impl<'a> SidebarMenuButton<'a> {
         self
     }
 
-    /// Marks that a sub-button inside this item is active, so this row does not paint active.
-    pub fn has_active_child(mut self, active: bool) -> Self {
-        self.has_active_child = active;
-        self
-    }
-
     /// Changes the finished button: a margin, a ring, a handler the builder doesn't offer.
     pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
         self.wire.push(Box::new(f));
@@ -349,7 +337,7 @@ impl<'a> SidebarMenuButton<'a> {
         let ink = k.text_default;
         let font = if small { SM } else { weight(SM, 500.0) };
         let icon_size = if small { 14.0 } else { 16.0 };
-        let rest = if self.active && !self.has_active_child { k.tint } else { Color::TRANSPARENT };
+        let rest = if self.active { k.tint } else { Color::TRANSPARENT };
         let shift = if collapsed { -3.0 } else { 0.0 };
         let shift_motion: Anim = Curve::tween_proportional(ctx.animation(), EASE);
         let label = self.label.clone();
@@ -490,14 +478,13 @@ impl<'a> SidebarMenuBadge<'a> {
 }
 
 /// An indented list of sub-items, with a vertical guide line.
-pub struct SidebarMenuSub<'a> {
-    ctx: &'a SidebarContext,
+pub struct SidebarMenuSub {
     children: Vec<El>,
 }
 
-impl<'a> SidebarMenuSub<'a> {
-    pub fn new(ctx: &'a SidebarContext) -> SidebarMenuSub<'a> {
-        SidebarMenuSub { ctx, children: Vec::new() }
+impl SidebarMenuSub {
+    pub fn new(_ctx: &SidebarContext) -> SidebarMenuSub {
+        SidebarMenuSub { children: Vec::new() }
     }
 
     pub fn child(mut self, child: El) -> Self {
@@ -511,7 +498,6 @@ impl<'a> SidebarMenuSub<'a> {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let _ = self.ctx;
         col()
             .w_full()
             .min_w(0.0)
@@ -532,14 +518,13 @@ impl<'a> SidebarMenuSub<'a> {
 }
 
 /// An explicit item inside a sub-menu.
-pub struct SidebarMenuSubItem<'a> {
-    ctx: &'a SidebarContext,
+pub struct SidebarMenuSubItem {
     children: Vec<El>,
 }
 
-impl<'a> SidebarMenuSubItem<'a> {
-    pub fn new(ctx: &'a SidebarContext) -> SidebarMenuSubItem<'a> {
-        SidebarMenuSubItem { ctx, children: Vec::new() }
+impl SidebarMenuSubItem {
+    pub fn new(_ctx: &SidebarContext) -> SidebarMenuSubItem {
+        SidebarMenuSubItem { children: Vec::new() }
     }
 
     pub fn child(mut self, child: El) -> Self {
@@ -553,7 +538,6 @@ impl<'a> SidebarMenuSubItem<'a> {
     }
 
     pub fn build(self, _k: &Theme) -> El {
-        let _ = self.ctx;
         col().w_full().min_w(0.0).role("listitem").children(self.children)
     }
 }
@@ -782,7 +766,6 @@ pub struct SidebarMenuCollapsible<'a> {
     toggle: Option<On<bool>>,
     complete: Option<On<bool>>,
     auto_scroll: bool,
-    has_active: bool,
 }
 
 impl<'a> SidebarMenuCollapsible<'a> {
@@ -799,7 +782,6 @@ impl<'a> SidebarMenuCollapsible<'a> {
             toggle: None,
             complete: None,
             auto_scroll: false,
-            has_active: false,
         }
     }
 
@@ -840,19 +822,12 @@ impl<'a> SidebarMenuCollapsible<'a> {
         self
     }
 
-    /// Marks that a sub-button inside this section is active, so keyboard blur keeps it open.
-    pub fn has_active(mut self, active: bool) -> Self {
-        self.has_active = active;
-        self
-    }
-
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let ui = self.ui;
         let key = self.key;
         let is_open = self.open;
         let auto_scroll = self.auto_scroll;
-        let has_active = self.has_active;
         let duration = ctx.animation();
         let mobile = ctx.is_mobile();
         let shown = is_open && if mobile { ctx.is_open() } else { !ctx.is_collapsed() };
@@ -909,14 +884,11 @@ impl<'a> SidebarMenuCollapsible<'a> {
                 if !finished || token != want {
                     return;
                 }
-                if auto_scroll {
-                    let pending = {
-                        let st = access(s.reborrow());
-                        st.auto_scroll_pending.remove(&key)
-                    };
-                    if pending {
-                        tx.scroll_into_view_in(viewport.clone(), content_key.clone());
-                    }
+                if auto_scroll && {
+                    let st = access(s.reborrow());
+                    st.auto_scroll_pending.remove(&key)
+                } {
+                    super::scroll::glide_to(tx, viewport.clone(), content_key.clone(), super::SidebarScrollAlign::Auto);
                 }
                 if let Some(cb) = &complete {
                     cb(shown).call(s, tx);
@@ -942,7 +914,7 @@ impl<'a> SidebarMenuCollapsible<'a> {
                         } else {
                             (false, false)
                         }
-                    } else if st.keyboard_expanded.remove(&key) && !has_active {
+                    } else if st.keyboard_expanded.remove(&key) {
                         (false, true)
                     } else {
                         (false, false)
