@@ -1,4 +1,4 @@
-use rune::{Color, El, el, row};
+use rune::{Color, El, Spring, el, row};
 
 /// Ring colours while the pointer is over a choice control.
 pub(crate) struct Hover {
@@ -38,7 +38,7 @@ pub(crate) fn control_box(
     if continuous {
         e = e.continuous_corners();
     }
-    e = e.fill(fill);
+    e = e.fill(fill).motion(Spring::NONE);
     if hover.direct.is_some() {
         e = e.hover_group_pointer();
     }
@@ -46,7 +46,8 @@ pub(crate) fn control_box(
     let mut ring_el = el()
         .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
         .radius(radius + 1.0)
-        .border(1.0, ring);
+        .border(1.0, ring)
+        .motion(Spring::NONE);
     if continuous {
         ring_el = ring_el.continuous_corners();
     }
@@ -64,14 +65,14 @@ pub(crate) fn control_box(
         if continuous {
             f = f.continuous_corners();
         }
-        e = e.child(f.focus_ring(width, 0.0, color).focus_ring_always().inert());
+        e = e.child(f.focus_ring(width, 0.0, color).focus_ring_always().motion(Spring::NONE).inert());
     }
     if let Some((width, color)) = focus.keyboard {
         let mut f = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius);
         if continuous {
             f = f.continuous_corners();
         }
-        e = e.child(f.focus_ring(width, 0.0, color).inert());
+        e = e.child(f.focus_ring(width, 0.0, color).motion(Spring::NONE).inert());
     }
     e
 }

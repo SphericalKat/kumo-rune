@@ -160,10 +160,10 @@ fn checkbox_control(lit: bool, mixed: bool, invalid: bool, hover: Hover, focus: 
         k.hairline
     };
     let children = lit
-        .then(|| glyph(if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD }, 12.0, k.text_inverse))
+        .then(|| glyph(if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD }, 12.0, k.text_inverse).key("mark"))
         .into_iter()
         .collect();
-    control_box(16.0, 4.0, false, fill, ring, hover, focus, children)
+    control_box(16.0, 4.0, false, fill, ring, hover, focus, children).key("box")
 }
 
 struct CheckboxItem {
