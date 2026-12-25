@@ -123,6 +123,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
+        note: |_| {},
+        drags: &[],
         spots: &["Open layers", "Open inner", "Outer done", "Close outer", "Inner done", "Close"],
         keys: &["Tab", "BackTab", "Enter", "Escape"],
         texts: &[],

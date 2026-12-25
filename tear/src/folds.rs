@@ -146,6 +146,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
+        note: |_| {},
+        drags: &[],
         spots: &["First", "Second", "Wifi", "Popover", "Inside"],
         keys: &["Tab", "Enter", "Space", "Escape"],
         texts: &[],

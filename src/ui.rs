@@ -2,9 +2,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{BoolHandler, Side, StateAccess, Tx};
+use rune::{Anim, BoolHandler, Curve, Easing, El, Side, StateAccess, Transition, Tx, el};
 use rune_headless::Lens;
 
+use crate::chart::motion::Motion;
 use crate::dropdown;
 use crate::popup::{Bridge, PopupState};
 use crate::toast::{self, ClipboardToast, Toast};
@@ -104,38 +105,249 @@ impl ChartHover {
     }
 }
 
+/// ECharts' shortest time between two moves of a tooltip that glides.
+const TIP_MOVE_SECONDS: f64 = 0.05;
+
 /// The state a chart remembers between frames.
 #[derive(Default)]
 pub(crate) struct ChartMemory {
     pub width: f32,
     pub height: f32,
     pub origin: [f32; 2],
-    pub started: Option<f64>,
-    pub duration: f64,
-    pub until: f64,
-    pub hover: Option<ChartHover>,
+    /// When the entrance began, how long it takes, and when the chart stops redrawing for it.
+    pub started: Cell<Option<f64>>,
+    pub duration: Cell<f64>,
+    pub until: Cell<f64>,
+    /// Whether the last build showed the loading placeholder.
+    pub loading: Cell<bool>,
+    /// The colour scheme of the last build. ECharts plays the entrance again when it changes.
+    pub dark: Cell<Option<bool>>,
+    /// The hidden and the highlighted series of a time series that a change of colour scheme undid.
+    pub hidden: Undone<Vec<bool>>,
+    pub highlighted: Undone<Option<String>>,
+    pub hover: Cell<Option<ChartHover>>,
+    /// What the pointer was on last, whether it left the chart since, and whether that part stays without a highlight.
+    pub last: Cell<Option<ChartTarget>>,
+    pub outside: Cell<bool>,
+    pub muted: Cell<bool>,
     /// The tooltip's target and pointer position, and when it hides.
-    pub tip: Option<ChartHover>,
+    pub tip: Cell<Option<ChartHover>>,
     pub hide_at: f64,
-    /// When the current map hover began, and the target that just left.
-    pub hover_since: f64,
-    pub hover_prev: Option<(usize, f64)>,
+    pub tip_shown: Cell<bool>,
+    /// Whether the tooltip glides to its next place, as ECharts' does unless it was hidden for half a second.
+    pub tip_glide: bool,
+    /// Whether the tooltip fades. As in ECharts, it does not until the pointer moved while it was open.
+    pub tip_fades: bool,
+    pub tip_hidden_at: f64,
+    /// Where the tooltip went last and when, where it goes next, and when it may.
+    pub tip_place: Cell<[f32; 2]>,
+    pub tip_next: Cell<[f32; 2]>,
+    pub tip_moved_at: f64,
+    pub tip_moves_at: f64,
     /// Map roam offset and zoom factor.
-    pub pan: [f32; 2],
-    pub zoom: f32,
+    pub pan: Cell<[f32; 2]>,
+    pub zoom: Cell<f32>,
     pub last_pointer: Option<[f32; 2]>,
     /// The start and end of a time-series range drag, in local points.
     pub brush: Option<[f32; 2]>,
-    /// The time-series drawing pose, the previous pose it moves from, and when the move began.
-    pub pose_ok: Cell<bool>,
-    pub pose_from: Cell<[f32; 8]>,
-    pub pose_to: Cell<[f32; 8]>,
-    pub pose_at: Cell<f64>,
-    pub pose_until: Cell<f64>,
-    /// The time-series series under the pointer, when emphasis began, and the one fading out.
-    pub emph: Option<usize>,
-    pub emph_at: f64,
-    pub emph_left: Option<(usize, f64)>,
+    /// The time whose dots a finished range drag took away. They return at the next time.
+    pub undotted: Option<f64>,
+    /// Colour, opacity and size changes between hover states.
+    pub motion: Motion,
+    /// What a time series shows, and its move to new data or a new scale.
+    pub scene: crate::chart::scene::Scene,
+    /// The series of a time series as ECharts holds them: those that new data dropped are still there.
+    pub held: RefCell<Vec<crate::chart::scene::Strand>>,
+    /// The slices of a pie and the bubbles of a map, and their way to new data.
+    pub slices: crate::chart::pie::Slices,
+    pub bubbles: crate::chart::maps::Bubbles,
+    /// How the pointer makes the series of a time series look.
+    pub glows: RefCell<crate::chart::motion::Glows>,
+    /// What the tooltip of a time series says, and where it stays after a change of colour scheme.
+    pub rows: RefCell<crate::chart::timeseries::TooltipRows>,
+    pub stale: Cell<Option<ChartHover>>,
+}
+
+/// Something the caller asked a chart to show, which a change of colour scheme undoes until it asks for something else.
+#[derive(Default)]
+pub(crate) struct Undone<T>(RefCell<Option<T>>);
+
+impl<T: Clone + Default + PartialEq> Undone<T> {
+    pub(crate) fn pass(&self, asked: T, switched: bool) -> T {
+        let mut undone = self.0.borrow_mut();
+        if switched {
+            *undone = Some(asked.clone());
+        }
+        if undone.as_ref() == Some(&asked) {
+            return T::default();
+        }
+        *undone = None;
+        asked
+    }
+}
+
+impl ChartMemory {
+    /// Starts the entrance unless it already began.
+    pub(crate) fn enter(&self, clock: f64, seconds: f64) {
+        if self.started.get().is_none() {
+            self.duration.set(seconds);
+            self.restart(clock);
+        }
+    }
+
+    /// Starts the shimmer when the chart begins to load. It has no end, unless it stands `still`.
+    pub(crate) fn load(&self, clock: f64, still: bool) {
+        if !self.loading.replace(true) {
+            self.duration.set(if still { 0.0 } else { f64::INFINITY });
+            self.restart(clock);
+        }
+    }
+
+    /// Points the tooltip at `next`, or hides it 100 ms later as ECharts does.
+    pub(crate) fn point_tip(&mut self, next: Option<ChartHover>, tx: &mut Tx) {
+        let clock = tx.clock();
+        self.move_tip(clock);
+        if next.is_some() {
+            self.tip_glide = self.tip_shown.get() || (self.tip.get().is_some() && clock - self.tip_hidden_at < 0.5);
+            self.tip_fades = self.tip.get().is_some();
+            self.tip.set(next);
+            self.tip_shown.set(true);
+            self.hide_at = 0.0;
+            // ECharts shows the new content at once, but moves the tooltip at most every 50 ms.
+            if clock - self.tip_moved_at >= TIP_MOVE_SECONDS {
+                self.tip_moved_at = clock;
+                self.tip_moves_at = 0.0;
+            } else {
+                self.tip_moves_at = self.tip_moved_at + TIP_MOVE_SECONDS;
+                tx.wake_at(self.tip_moves_at);
+            }
+        } else if self.tip_shown.get() && self.hide_at == 0.0 {
+            self.hide_at = clock + 0.1;
+            tx.wake_at(self.hide_at);
+        }
+    }
+
+    /// Sends the tooltip to its next place when its wait is over.
+    fn move_tip(&mut self, clock: f64) -> bool {
+        let due = self.tip_moves_at > 0.0 && self.tip_moves_at <= clock;
+        if due {
+            self.tip_moved_at = self.tip_moves_at;
+            self.tip_moves_at = 0.0;
+            self.tip_place.set(self.tip_next.get());
+        }
+        due
+    }
+
+    /// Gives a tooltip ECharts' motion: it glides to `x`, `y` in 400 ms and fades in 200 ms.
+    pub(crate) fn float(&self, tip: El, x: f32, y: f32) -> El {
+        self.tip_next.set([x.round(), y.round()]);
+        if self.tip_moves_at == 0.0 {
+            self.tip_place.set(self.tip_next.get());
+        }
+        let [x, y] = self.tip_place.get();
+        let curve = |seconds| Curve::tween_proportional(seconds, Easing::cubic(0.23, 1.0, 0.32, 1.0));
+        // The content of the next target replaces the old at once: it is an element of its own.
+        let content = tip
+            .key(format!("{:?}", self.tip.get().map(|tip| tip.target)))
+            .transition(Transition::none())
+            .instant_changes()
+            .instant_entrances();
+        let tip = el()
+            .key("tooltip")
+            .inert()
+            .a11y_hidden()
+            .child(content)
+            .absolute(0.0, 0.0)
+            .offset(x, y)
+            .opacity(if self.tip_shown.get() { 1.0 } else { 0.0 })
+            .animated_changes()
+            .transition(Transition::none())
+            .frame_motion(Anim::INSTANT)
+            .opacity_motion(if self.tip_fades { curve(0.2) } else { Anim::INSTANT });
+        tip.offset_motion(if self.tip_glide { curve(0.4) } else { Anim::INSTANT })
+    }
+
+    pub(crate) fn restart(&self, clock: f64) {
+        self.started.set(Some(clock));
+        self.until.set(clock + self.duration.get());
+    }
+
+    /// Remembers where the chart lies. As ECharts does, it counts its size in whole points.
+    pub(crate) fn place(&mut self, [x, y, w, h]: [f32; 4]) {
+        self.origin = [x, y];
+        self.width = w.round();
+        self.height = h.round();
+    }
+
+    /// The box that holds what the chart draws. A browser puts a canvas on whole pixels of the screen.
+    pub(crate) fn canvas(&self) -> El {
+        let [x, y] = self.origin.map(crate::base::to_pixel_edge);
+        el().key("canvas").absolute(x, y).w(self.width).h(self.height)
+    }
+
+    /// Remembers the part of the chart under the pointer.
+    ///
+    /// In ECharts, a pointer that leaves a chart and comes straight back to the same part does not highlight it.
+    pub(crate) fn hover_on(&self, next: Option<ChartHover>) {
+        self.hover.set(next);
+        let (target, left) = (next.map(|hover| hover.target), self.outside.replace(false));
+        if self.last.replace(target) != target {
+            self.muted.set(false);
+        } else if left {
+            self.muted.set(target.is_some());
+        }
+    }
+
+    /// Remembers that the pointer left the chart.
+    pub(crate) fn hover_out(&self) {
+        self.hover.set(None);
+        self.outside.set(true);
+    }
+
+    /// What to highlight.
+    pub(crate) fn lit(&self) -> Option<ChartHover> {
+        self.hover.get().filter(|_| !self.muted.get())
+    }
+
+    /// Remembers what the pointer is on, and lets a tooltip go that stayed after a change of colour scheme.
+    pub(crate) fn point_at(&self, next: Option<ChartHover>) {
+        self.hover.set(next);
+        self.stale.set(None);
+    }
+
+    /// Takes note of the colour scheme, and says whether it changed.
+    ///
+    /// Kumo makes a new ECharts chart then: the entrance plays again, and the pointer, the zoom and the selection of
+    /// the old chart are gone.
+    pub(crate) fn scheme(&self, dark: bool, now: f64) -> bool {
+        let switched = self.dark.replace(Some(dark)).is_some_and(|old| old != dark);
+        if switched {
+            self.hover.set(None);
+            self.last.set(None);
+            self.held.take();
+            self.muted.set(false);
+            self.tip.set(None);
+            self.tip_shown.set(false);
+            self.glows.take();
+            self.pan.set([0.0, 0.0]);
+            self.zoom.set(0.0);
+            self.motion.clear();
+            // The new chart draws one frame later.
+            if self.started.get().is_some() {
+                self.restart(now + crate::chart::motion::START_DELAY);
+            }
+        }
+        switched
+    }
+
+    /// How far the entrance is, from 0 to 1.
+    pub(crate) fn entrance(&self, now: f64) -> f32 {
+        match self.started.get() {
+            Some(start) if self.duration.get() > 0.0 => ((now - start) / self.duration.get()).clamp(0.0, 1.0) as f32,
+            Some(_) => 1.0,
+            None => 0.0,
+        }
+    }
 }
 
 /// The focused child of a button group or toolbar, remembered in [`Ui`] by key.
@@ -390,29 +602,43 @@ impl Ui {
         let mut active = false;
         let mut wake_tip: Option<f64> = None;
         for chart in self.charts.values_mut() {
-            if chart.until > clock || chart.pose_until.get() > clock {
+            if chart.motion.step(clock)
+                | chart.scene.step(clock)
+                | chart.slices.step(clock)
+                | chart.bubbles.step(clock)
+                | (chart.until.get() > clock)
+            {
                 active = true;
-            } else if chart.until > 0.0 {
-                chart.until = 0.0;
+            } else if chart.until.get() > 0.0 {
+                chart.until.set(0.0);
                 changed = true;
             }
             if chart.hide_at > 0.0 {
                 if chart.hide_at <= clock {
                     chart.hide_at = 0.0;
-                    chart.tip = None;
+                    chart.tip_shown.set(false);
+                    chart.tip_hidden_at = clock;
+                    tx.animated();
                     changed = true;
                 } else {
                     wake_tip = Some(wake_tip.map_or(chart.hide_at, |w: f64| w.min(chart.hide_at)));
                 }
             }
+            if chart.move_tip(clock) {
+                tx.animated();
+                changed = true;
+            } else if chart.tip_moves_at > 0.0 {
+                wake_tip = Some(wake_tip.map_or(chart.tip_moves_at, |w: f64| w.min(chart.tip_moves_at)));
+            }
         }
         if let Some(due) = wake_tip {
             tx.wake_at(due);
         }
-        if active {
-            changed = true;
+        // The view builds after this poll and may start chart motion, so look again on the next frame.
+        if active || (!self.charts.is_empty() && tx.input_waiting()) {
             tx.wake_after(std::time::Duration::ZERO);
         }
+        changed |= active;
         self.wake(tx);
         changed
     }

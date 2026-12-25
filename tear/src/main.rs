@@ -1,5 +1,7 @@
 //! Tear models for kumo-rune. Run them with `tear test tear/Cargo.toml`.
 
+mod buttons;
+mod clipboard_text;
 mod date;
 mod driver;
 mod dropdown;
@@ -19,6 +21,7 @@ mod table;
 mod tabs;
 mod tags;
 mod toast;
+mod toolbar;
 mod tooltip;
 
 fn main() -> std::io::Result<()> {
@@ -43,5 +46,8 @@ fn main() -> std::io::Result<()> {
         Box::new(layers::model()),
         Box::new(tooltip::model()),
         Box::new(folds::model()),
+        Box::new(toolbar::model()),
+        Box::new(clipboard_text::model()),
+        Box::new(buttons::model()),
     ])
 }

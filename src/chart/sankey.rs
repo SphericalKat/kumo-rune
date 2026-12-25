@@ -4,13 +4,16 @@ use std::rc::Rc;
 
 use rune::el::handlers::{BoolHandler, LayoutHandler};
 use rune::{
-    Color, Curve, Easing, El, Family, PointerHandler, Shadow, Shape, StateAccess, TextStyle, TxHandler, col, el, row,
-    text,
+    Color, Cursor, El, Family, PointerHandler, Shadow, Shape, StateAccess, TextStyle, TxHandler, col, el, row, text,
 };
 
 use crate::chart::color::{ChartPalette, TextColor};
+use crate::chart::motion::{Channel, lift};
 use crate::ui::{ChartHover, ChartTarget};
 use crate::{Theme, Ui};
+
+/// How long the chart takes to draw itself from the left, in seconds.
+const ENTER_SECONDS: f64 = 1.0;
 
 /// A value shown in a tooltip.
 #[derive(Clone, Debug)]
@@ -267,16 +270,14 @@ impl<'a> SankeyChart<'a> {
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);
+        if let Some(memory) = mem {
+            memory.scheme(dark, ui.now);
+        }
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
-        let raw_hover = mem.and_then(|m| m.hover);
-        let raw_tip = mem.and_then(|m| m.tip);
-        let progress = mem.map_or(1.0, |m| match m.started {
-            Some(start) if m.duration > 0.0 => ((now - start) / m.duration).clamp(0.0, 1.0),
-            Some(_) => 1.0,
-            None => 0.0,
-        });
-        let duration = 0.5;
+        let raw_hover = mem.and_then(|m| m.lit());
+        let raw_tip = mem.and_then(|m| m.tip.get());
+        let progress = mem.map_or(0.0, |m| m.entrance(now)) as f64;
 
         let lens = Rc::clone(&ui.lens);
         let layout_key = key.clone();
@@ -285,19 +286,11 @@ impl<'a> SankeyChart<'a> {
             let clock = tx.clock();
             ui.now = clock;
             let memory = ui.charts.entry(layout_key.clone()).or_default();
-            memory.origin = [rect[0], rect[1]];
-            let width = rect[2];
-            if (memory.width - width).abs() > 0.01 {
-                memory.width = width;
-            }
-            if memory.started.is_none() {
-                memory.started = Some(clock);
-                memory.duration = duration;
-                memory.until = clock + duration;
-            }
+            memory.place(rect);
+            memory.enter(clock, ENTER_SECONDS);
         });
 
-        let mut root = el().key(key.clone()).w_full().h(self.height).pixel_snap(false).on_layout_handler(layout);
+        let mut root = el().key(key.clone()).w_full().h(self.height).on_layout_handler(layout);
 
         if width <= 0.0 {
             return root;
@@ -310,23 +303,33 @@ impl<'a> SankeyChart<'a> {
         }
         let tip_hover =
             raw_tip.and_then(|h| chart.hit.hit(h.x, h.y).map(|target| ChartHover { target, x: h.x, y: h.y }));
-        let curve = Curve::tween(0.3, Easing::cubic(1.0 / 3.0, 1.0, 2.0 / 3.0, 1.0));
-        let mut inner = el().absolute(-chart.clip_x as f32, 0.0).w(width).h(self.height);
+        // Links count after the nodes.
+        let first_link = chart.nodes.len();
+        let state = |channel: Channel, part: usize, to: f32| {
+            mem.map_or(to, |m| {
+                m.motion.fit(first_link + chart.edges.len());
+                m.motion.state(channel, part, to, now)
+            })
+        };
+        let lifted = |target: ChartTarget| if hover.is_some_and(|h| h.target == target) { 1.0 } else { 0.0 };
+        let revealed = progress >= 1.0;
+        let reveal_x = if revealed { 0.0 } else { chart.clip_x as f32 };
+        let mut inner = el().absolute(-reveal_x, 0.0).w(width).h(self.height);
 
-        for edge in &chart.edges {
-            let shape = link_shape(edge);
-            inner = inner.child(
-                el().absolute(0.0, 0.0)
-                    .w(width)
-                    .h(self.height)
-                    .shape(shape)
-                    .opacity(edge.opacity)
-                    .animated_changes()
-                    .opacity_motion(curve),
-            );
+        for (index, edge) in chart.edges.iter().enumerate() {
+            let part = first_link + index;
+            let amount = state(Channel::Lift, part, lifted(ChartTarget::Link(index)));
+            let shape = link_shape(edge, lift(edge.color, amount));
+            inner = inner.child(el().absolute(0.0, 0.0).w(width).h(self.height).shape(shape).opacity(state(
+                Channel::Opacity,
+                part,
+                edge.opacity,
+            )));
         }
 
         for (index, node) in chart.nodes.iter().enumerate() {
+            let opacity = state(Channel::Opacity, index, node.opacity);
+            let amount = state(Channel::Lift, index, lifted(ChartTarget::Node(index)));
             let shape = Shape::new().fill(
                 vec![
                     [node.x as f32, node.y as f32],
@@ -334,47 +337,41 @@ impl<'a> SankeyChart<'a> {
                     [(node.x + node.w) as f32, (node.y + node.h) as f32],
                     [node.x as f32, (node.y + node.h) as f32],
                 ],
-                node.color,
+                lift(node.color, amount),
             );
-            inner = inner.child(
-                el().absolute(0.0, 0.0)
-                    .w(width)
-                    .h(self.height)
-                    .shape(shape)
-                    .opacity(node.opacity)
-                    .animated_changes()
-                    .opacity_motion(curve),
-            );
+            inner = inner.child(el().absolute(0.0, 0.0).w(width).h(self.height).shape(shape).opacity(opacity));
             for label in &chart.labels[index] {
                 inner = inner.child(
                     text(label.words.clone())
                         .font(label.style)
                         .color(label.color)
                         .absolute(label.x, label.y)
-                        .opacity(node.opacity)
-                        .animated_changes()
-                        .opacity_motion(curve)
+                        .opacity(opacity)
                         .a11y_hidden(),
                 );
             }
         }
 
-        let reveal_width = (chart.clip_w * progress).max(0.0) as f32;
+        // The reveal stops 10 points after the last node; the rest of the labels appear when it ends.
+        let reveal_width = if revealed { width } else { (chart.clip_w * progress) as f32 };
         let clipped = el()
+            .pixel_snap(false)
             .absolute(0.0, 0.0)
             .w(width)
             .h(self.height)
             .clip_rounded(0.0)
-            .child(el().absolute(chart.clip_x as f32, 0.0).w(reveal_width).h(self.height).clip_x().child(inner));
-        root = root.child(clipped);
+            .child(el().absolute(reveal_x, 0.0).w(reveal_width).h(self.height).clip_x().child(inner));
+        let mut canvas = mem.map_or_else(el, |m| m.canvas()).child(clipped);
 
         if self.show_tooltip
+            && let Some(memory) = mem
             && let Some(hover) = tip_hover
             && let Some(tip) =
                 chart.tooltip(hover, k, self.tooltip_formatter.as_deref(), &self.format_value, &self.nodes)
         {
-            root = root.child(tooltip_shell(tip.x, tip.y, tip.border, tip.content, k));
+            canvas = canvas.child(memory.float(tooltip_shell(tip.border, tip.content, k), tip.x, tip.y));
         }
+        root = root.child(canvas);
 
         let geometry = Rc::new(chart.hit);
         let press_geometry = Rc::clone(&geometry);
@@ -386,19 +383,11 @@ impl<'a> SankeyChart<'a> {
             let ui = lens(s.reborrow());
             let memory = ui.charts.entry(move_key.clone()).or_default();
             let next = target.map(|target| ChartHover { target, x: p.x, y: p.y });
-            if memory.hover != next {
-                memory.hover = next;
-            }
+            memory.hover_on(next);
             if !show_tooltip {
                 return;
             }
-            if let Some(next) = next {
-                memory.tip = Some(next);
-                memory.hide_at = 0.0;
-            } else if memory.tip.is_some() && memory.hide_at == 0.0 {
-                memory.hide_at = tx.clock() + 0.1;
-                tx.wake_at(memory.hide_at);
-            }
+            memory.point_tip(next, tx);
         });
         let leave_key = key.clone();
         let lens = Rc::clone(&ui.lens);
@@ -408,10 +397,9 @@ impl<'a> SankeyChart<'a> {
             }
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
-                memory.hover = None;
-                if show_tooltip && memory.tip.is_some() && memory.hide_at == 0.0 {
-                    memory.hide_at = tx.clock() + 0.1;
-                    tx.wake_at(memory.hide_at);
+                memory.hover_out();
+                if show_tooltip {
+                    memory.point_tip(None, tx);
                 }
             }
         });
@@ -426,15 +414,15 @@ impl<'a> SankeyChart<'a> {
                 let memory = ui.charts.entry(press_key.clone()).or_default();
                 let point = memory
                     .hover
+                    .get()
                     .map(|h| (h.x, h.y))
                     .or_else(|| press_point.map(|p| (p.x - memory.origin[0], p.y - memory.origin[1])));
                 let target = point.and_then(|(x, y)| press_geometry.hit(x, y));
                 if let (Some(target), Some((x, y))) = (target, point) {
                     let hover = ChartHover { target, x, y };
-                    memory.hover = Some(hover);
+                    memory.hover_on(Some(hover));
                     if show_tooltip {
-                        memory.tip = Some(hover);
-                        memory.hide_at = 0.0;
+                        memory.point_tip(Some(hover), tx);
                     }
                 }
                 target
@@ -453,7 +441,10 @@ impl<'a> SankeyChart<'a> {
                 _ => {}
             }
         });
-        root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press)
+        // ECharts shows a hand over its links, and the arrow over its nodes.
+        let on_link = mem.and_then(|m| m.hover.get()).is_some_and(|hover| matches!(hover.target, ChartTarget::Link(_)));
+        let cursor = if on_link { Cursor::Pointer } else { Cursor::Default };
+        root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press).cursor(cursor)
     }
 
     fn compute(&self, width: f32, k: &Theme, hover: &Option<ChartHover>) -> Chart {
@@ -546,9 +537,6 @@ impl<'a> SankeyChart<'a> {
                 let value = (self.format_value)(raw_value);
                 match self.node_label_layout {
                     NodeLabelLayout::Stacked => {
-                        let value_w = measure_text(&value, arial(11.0, 400.0, 11.0)) as f64;
-                        let name_w = measure_text(&original.name, name_style) as f64;
-                        max_x = max_x.max(label_x + value_w.max(name_w));
                         let top = center - 14.0;
                         node_labels.push(AbsLabel {
                             words: value,
@@ -567,8 +555,6 @@ impl<'a> SankeyChart<'a> {
                     }
                     NodeLabelLayout::Inline => {
                         let name_w = measure_text(&original.name, name_style) as f64;
-                        let value_w = measure_text(&value, arial(11.0, 400.0, 11.0)) as f64;
-                        max_x = max_x.max(label_x + name_w + space_width as f64 + value_w);
                         let top = center - 6.0;
                         node_labels.push(AbsLabel {
                             words: original.name.clone(),
@@ -587,8 +573,6 @@ impl<'a> SankeyChart<'a> {
                     }
                 }
             } else {
-                let name_w = measure_text(&original.name, label_style) as f64;
-                max_x = max_x.max(label_x + name_w);
                 node_labels.push(AbsLabel {
                     words: original.name.clone(),
                     style: label_style,
@@ -789,18 +773,10 @@ pub(crate) fn tooltip_colors(k: &Theme) -> (Color, Color) {
 }
 
 /// The ECharts tooltip box around `content`.
-pub(crate) fn tooltip_shell(x: f32, y: f32, border: Color, content: El, k: &Theme) -> El {
+pub(crate) fn tooltip_shell(border: Color, content: El, k: &Theme) -> El {
     let (_, bg) = tooltip_colors(k);
     let shadow = Shadow { x: 1.0, y: 2.0, blur: 10.0, spread: 0.0, color: Color::BLACK.alpha(0.2), inset: false };
-    el().absolute(x, y)
-        .padding(11.0)
-        .border(1.0, border)
-        .radius(4.0)
-        .fill(bg)
-        .box_shadow(shadow)
-        .inert()
-        .a11y_hidden()
-        .child(content)
+    el().padding(11.0).border(1.0, border).radius(4.0).fill(bg).box_shadow(shadow).inert().a11y_hidden().child(content)
 }
 
 /// ECharts flips a tooltip that would overflow the chart.
@@ -1167,9 +1143,9 @@ fn link_polygon(
     points
 }
 
-fn link_shape(edge: &AbsEdge) -> Shape {
+fn link_shape(edge: &AbsEdge, color: Color) -> Shape {
     let points: Vec<[f32; 2]> = edge.points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
-    Shape::new().fill(points, edge.color)
+    Shape::new().fill(points, color)
 }
 
 fn point_in_polygon(point: [f32; 2], polygon: &[[f32; 2]]) -> bool {
