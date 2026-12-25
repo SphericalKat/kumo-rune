@@ -37,11 +37,13 @@ fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.timeseries
 }
 
-fn load_data() -> (Option<f64>, Vec<Vec<Vec<[f64; 2]>>>) {
+type SeriesData = Vec<Vec<Vec<[f64; 2]>>>;
+
+fn load_data() -> (Option<f64>, SeriesData) {
     let Ok(path) = std::env::var("GALLERY_TS_DATA") else { return (None, Vec::new()) };
     let Ok(text) = std::fs::read_to_string(path) else { return (None, Vec::new()) };
     let mut now = None;
-    let mut demos: Vec<Vec<Vec<[f64; 2]>>> = Vec::new();
+    let mut demos: SeriesData = Vec::new();
     for line in text.lines() {
         let mut it = line.split_whitespace();
         match it.next() {
@@ -84,10 +86,10 @@ fn data_for(
     step_ms: f64,
     scale: f64,
 ) -> Vec<[f64; 2]> {
-    if let Some(d) = page.data.get(demo).and_then(|d| d.get(series)) {
-        if !d.is_empty() {
-            return d.clone();
-        }
+    if let Some(d) = page.data.get(demo).and_then(|d| d.get(series))
+        && !d.is_empty()
+    {
+        return d.clone();
     }
     series_data(now, seed, points, step_ms, scale)
 }
@@ -507,7 +509,7 @@ fn legend_data(page: &State, demo: usize, now: f64, k: &Theme) -> Vec<Timeseries
         .enumerate()
         .map(|(i, (name, _))| {
             line(
-                *name,
+                name,
                 perf_color(i, k),
                 data_for(page, demo, i, now, 3.0 - i as f64, 30, 60_000.0, 1.0 - i as f64 * 0.2),
             )

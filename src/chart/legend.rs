@@ -21,14 +21,7 @@ pub(crate) fn skeleton(width: f32, height: f32, k: &Theme) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .linear_gradient(std::f32::consts::FRAC_PI_2, SHINE.map(|(at, a)| (at, ink.alpha(a * peak))))
         .looping(sweep);
-    el()
-        .w(width)
-        .h(height)
-        .radius(2.0)
-        .clip_rounded(2.0)
-        .fill(k.skeleton)
-        .a11y_hidden()
-        .child(shine)
+    el().w(width).h(height).radius(2.0).clip_rounded(2.0).fill(k.skeleton).a11y_hidden().child(shine)
 }
 
 /// Kumo's chart legend: large stacked items and small inline items.
@@ -100,7 +93,8 @@ impl LegendItem {
 
     /// Runs with whether the pointer is over the item.
     pub fn on_hover_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.hover = Some(BoolHandler::from_erased(move |mut s: StateAccess<'_>, on, _| f(s.reborrow().downcast::<S>(), on)));
+        self.hover =
+            Some(BoolHandler::from_erased(move |mut s: StateAccess<'_>, on, _| f(s.reborrow().downcast::<S>(), on)));
         self
     }
 

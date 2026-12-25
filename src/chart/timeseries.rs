@@ -4,8 +4,8 @@ use std::f32::consts::PI;
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Cursor, Drag, El, LineCap, LineJoin, LocalTime, PointerEvent, ShapeGradient,
-    PointerHandler, Shadow, StateAccess, StrokeStyle, TextStyle, Tx, TxHandler, col, el, row,
+    BoolHandler, Color, Cursor, Drag, El, LineCap, LineJoin, LocalTime, PointerEvent, PointerHandler, Shadow,
+    ShapeGradient, StateAccess, StrokeStyle, TextStyle, Tx, TxHandler, col, el, row,
 };
 
 use crate::base::{On, SHADOW_MD, on, say};
@@ -156,7 +156,11 @@ pub struct TimeseriesChart<'a> {
 
 impl<'a> TimeseriesChart<'a> {
     /// `key` must be unique in the window. `ui` keeps the chart's hover and drag state.
-    pub fn new(ui: &'a Ui, key: impl Into<String>, data: impl IntoIterator<Item = TimeseriesData>) -> TimeseriesChart<'a> {
+    pub fn new(
+        ui: &'a Ui,
+        key: impl Into<String>,
+        data: impl IntoIterator<Item = TimeseriesData>,
+    ) -> TimeseriesChart<'a> {
         TimeseriesChart {
             ui,
             key: key.into(),
@@ -352,28 +356,15 @@ impl<'a> TimeseriesChart<'a> {
         let axis_text = ChartPalette::text(TextColor::Primary, k);
         let axis_line = if k.dark { Color::srgb(0xCBCBCE) } else { Color::srgb(0x54555A) };
         let grid_line = axis_text.alpha(0.2);
-        let marker_label_bg = if k.dark {
-            Color::srgb(0x000000).alpha(0.5)
-        } else {
-            Color::srgb(0xFFFFFF).alpha(0.5)
-        };
+        let marker_label_bg = if k.dark { Color::srgb(0x000000).alpha(0.5) } else { Color::srgb(0xFFFFFF).alpha(0.5) };
         let viewport = self.ui.viewport.get();
 
         if self.loading {
             return self.build_loading(k, &key, &lens, now, born);
         }
 
-        let layout = Layout::new(
-            &self,
-            &visible,
-            width,
-            height,
-            axis_text,
-            axis_line,
-            grid_line,
-            marker_label_bg,
-            k.dark,
-        );
+        let layout =
+            Layout::new(&self, &visible, width, height, axis_text, axis_line, grid_line, marker_label_bg, k.dark);
         let layout = Rc::new(layout);
         let brush_active = self.on_time_range_change.is_some();
         let hover = cs.hover;
@@ -406,7 +397,6 @@ impl<'a> TimeseriesChart<'a> {
                     gradient: l.gradient,
                     axis_text: l.axis_text,
                     axis_line: l.axis_line,
-                    grid_line: l.grid_line,
                     marker_label_bg: l.marker_label_bg,
                     dark: l.dark,
                     progress,
@@ -450,6 +440,12 @@ impl<'a> TimeseriesChart<'a> {
                     let ui = lens_hover(s.reborrow());
                     let c = ui.chart(&key_hover);
                     let m = nearest_marker(&lh, &markers_hover, ev.x, ev.y);
+                    let g = lh.grid;
+                    let inside = ev.x >= g.x && ev.x <= g.right() && ev.y >= g.y && ev.y <= g.bottom();
+                    if m.is_none() && !inside {
+                        c.hover = None;
+                        return;
+                    }
                     let (ts, marker) = match m {
                         Some((i, ts)) => (ts, Some(i)),
                         None => (lh.nearest_timestamp(&data_hover, &vis_hover, ev.x), None),
@@ -474,7 +470,9 @@ impl<'a> TimeseriesChart<'a> {
                 move |mut s: StateAccess<'_>, [x, y, w, _h]: [f32; 4], tx: &mut Tx| {
                     let ui = lens_layout(s.reborrow());
                     let c = ui.chart(&key_layout);
-                    let changed = c.width.is_none_or(|old| (old - w).abs() > 0.25) || (c.origin[0] - x).abs() > 0.25 || (c.origin[1] - y).abs() > 0.25;
+                    let changed = c.width.is_none_or(|old| (old - w).abs() > 0.25)
+                        || (c.origin[0] - x).abs() > 0.25
+                        || (c.origin[1] - y).abs() > 0.25;
                     if changed {
                         c.width = Some(w);
                         c.origin = [x, y];
@@ -548,13 +546,11 @@ impl<'a> TimeseriesChart<'a> {
         let bar = self.kind == ChartKind::Bar;
         let height = self.height;
         let phase = (((now - born) % 1.8 + 1.8) % 1.8) as f32 / 1.8;
-        let shape = move |[w, h]: [f32; 2], _scale: f32| -> rune::Shape {
-            loading_shape(w, h, bar, color, dark, phase)
-        };
+        let shape =
+            move |[w, h]: [f32; 2], _scale: f32| -> rune::Shape { loading_shape(w, h, bar, color, dark, phase) };
         let lens_mount = Rc::clone(lens);
         let key_mount = key.to_owned();
-        el()
-            .key(key.to_owned())
+        el().key(key.to_owned())
             .w_full()
             .h(height)
             .role("status")
@@ -596,9 +592,7 @@ impl Rect {
 
 #[derive(Clone, Debug)]
 struct XTick {
-    value: f64,
     level: usize,
-    unit: &'static str,
     not_nice: bool,
     x: f32,
     label: String,
@@ -608,7 +602,6 @@ struct XTick {
 
 #[derive(Clone, Debug)]
 struct YTick {
-    value: f64,
     y: f32,
     label: String,
 }
@@ -630,7 +623,6 @@ struct Layout {
     axis_line: Color,
     grid_line: Color,
     marker_label_bg: Color,
-    w: f32,
     h: f32,
     grid: Rect,
     x_extent: [f64; 2],
@@ -757,7 +749,8 @@ impl Layout {
             std::mem::swap(&mut y_min, &mut y_max);
         }
 
-        let (y_values, y_min, y_max) = value_ticks(y_min, y_max, chart.y_tick_count, chart.y_min_interval, has_thresholds);
+        let (y_values, y_min, y_max) =
+            value_ticks(y_min, y_max, chart.y_tick_count, chart.y_min_interval, has_thresholds);
         let y_labels: Vec<String> = y_values
             .iter()
             .map(|v| match &chart.y_tick_format {
@@ -767,11 +760,8 @@ impl Layout {
             .collect();
         let max_y_w = y_labels.iter().map(|s| sans_width(s)).fold(0.0f32, f32::max);
 
-        let grid_x = if chart.y_name.is_some() {
-            (40.0 + 20.0f32).max(max_y_w + 45.9)
-        } else {
-            24.0f32.max(max_y_w + 18.0)
-        };
+        let grid_x =
+            if chart.y_name.is_some() { (40.0 + 20.0f32).max(max_y_w + 45.9) } else { 24.0f32.max(max_y_w + 18.0) };
         let grid_bottom = if chart.x_name.is_some() { h - 47.0 } else { h - 24.0 };
         let raw_w = (w - 24.0 - grid_x).max(0.0);
 
@@ -811,7 +801,12 @@ impl Layout {
         }
         over_l = over_l.clamp(0.0, raw_w * 0.25);
         over_r = over_r.clamp(0.0, raw_w * 0.25);
-        let grid = Rect { x: grid_x + over_l, y: 24.0, w: (raw_w - over_l - over_r).max(0.0), h: (grid_bottom - 24.0).max(0.0) };
+        let grid = Rect {
+            x: grid_x + over_l,
+            y: 24.0,
+            w: (raw_w - over_l - over_r).max(0.0),
+            h: (grid_bottom - 24.0).max(0.0),
+        };
         let band = (kind == ChartKind::Bar && n_points > 0).then(|| grid.w / n_points as f32);
 
         let mut x_ticks: Vec<XTick> = x_ticks_raw
@@ -819,7 +814,7 @@ impl Layout {
             .zip(labels.drain(..))
             .map(|(t, (label, bold, not_nice, _))| {
                 let x = map_x(&grid, band, [xmin, xmax], t.value);
-                XTick { value: t.value, level: t.level, unit: t.unit, not_nice, x, label, bold, show: !t.not_nice }
+                XTick { level: t.level, not_nice, x, label, bold, show: !t.not_nice }
             })
             .collect();
         // Hide overlapping x labels.
@@ -832,7 +827,7 @@ impl Layout {
         let y_ticks: Vec<YTick> = y_values
             .iter()
             .zip(y_labels)
-            .map(|(v, label)| YTick { value: *v, y: map_y(&grid, y_min, y_max, *v), label })
+            .map(|(v, label)| YTick { y: map_y(&grid, y_min, y_max, *v), label })
             .collect();
 
         // Marker clusters.
@@ -872,7 +867,6 @@ impl Layout {
             axis_line,
             grid_line,
             marker_label_bg,
-            w,
             h,
             grid,
             x_extent: [xmin, xmax],
@@ -993,7 +987,14 @@ impl Layout {
             let cx = x - 13.0;
             let cy = self.grid.y + 9.0 + w / 2.0;
             out.push(
-                col().absolute(cx - 100.0, cy - 100.0).size(200.0, 200.0).justify_center().items_center().inert().a11y_hidden().child(card),
+                col()
+                    .absolute(cx - 100.0, cy - 100.0)
+                    .size(200.0, 200.0)
+                    .justify_center()
+                    .items_center()
+                    .inert()
+                    .a11y_hidden()
+                    .child(card),
             );
         }
         let _ = k;
@@ -1002,23 +1003,11 @@ impl Layout {
 }
 
 fn centered(text: El, cx: f32, center_y: f32, width: f32) -> El {
-    row()
-        .absolute(cx - width / 2.0, center_y - 6.0)
-        .w(width)
-        .justify_center()
-        .inert()
-        .a11y_hidden()
-        .child(text)
+    row().absolute(cx - width / 2.0, center_y - 6.0).w(width).justify_center().inert().a11y_hidden().child(text)
 }
 
 fn right_aligned(text: El, right: f32, center_y: f32, width: f32) -> El {
-    row()
-        .absolute(right - width, center_y - 6.0)
-        .w(width)
-        .justify_end()
-        .inert()
-        .a11y_hidden()
-        .child(text)
+    row().absolute(right - width, center_y - 6.0).w(width).justify_end().inert().a11y_hidden().child(text)
 }
 
 fn rotated_center(text: El, cx: f32, cy: f32) -> El {
@@ -1035,11 +1024,7 @@ fn rotated_center(text: El, cx: f32, cy: f32) -> El {
 fn map_x(grid: &Rect, band: Option<f32>, extent: [f64; 2], ts: f64) -> f32 {
     let span = (extent[1] - extent[0]).max(f64::EPSILON);
     let f = ((ts - extent[0]) / span).clamp(0.0, 1.0) as f32;
-    if let Some(b) = band {
-        grid.x + b / 2.0 + f * (grid.w - b).max(0.0)
-    } else {
-        grid.x + f * grid.w
-    }
+    if let Some(b) = band { grid.x + b / 2.0 + f * (grid.w - b).max(0.0) } else { grid.x + f * grid.w }
 }
 
 fn map_y(grid: &Rect, min: f64, max: f64, v: f64) -> f32 {
@@ -1054,7 +1039,6 @@ struct DrawOpts<'a> {
     gradient: bool,
     axis_text: Color,
     axis_line: Color,
-    grid_line: Color,
     marker_label_bg: Color,
     dark: bool,
     progress: f32,
@@ -1348,7 +1332,14 @@ fn draw_area(s: &mut rune::Shape, l: &Layout, pts: &[[f32; 2]], color: Color, di
     s.ops.push(rune::shape::Op::FillGradient { points: clipped, gradient: idx });
 }
 
-fn draw_line(s: &mut rune::Shape, l: &Layout, data: &[[f64; 2]], color: Color, clip_right: f32, dash: Option<[f32; 2]>) {
+fn draw_line(
+    s: &mut rune::Shape,
+    l: &Layout,
+    data: &[[f64; 2]],
+    color: Color,
+    clip_right: f32,
+    dash: Option<[f32; 2]>,
+) {
     let _ = l;
     let pts = screen_points(l, data);
     let pts = clip_line_x(&pts, clip_right);
@@ -1383,11 +1374,7 @@ fn hovered_line(o: &DrawOpts, l: &Layout, data: &[TimeseriesData], visible: &[bo
             let (a, b) = (pair[0], pair[1]);
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
             let len2 = dx * dx + dy * dy;
-            let t = if len2 > 1e-9 {
-                (((h.x - a[0]) * dx + (h.y - a[1]) * dy) / len2).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
+            let t = if len2 > 1e-9 { (((h.x - a[0]) * dx + (h.y - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
             let (px, py) = (a[0] + dx * t, a[1] + dy * t);
             let d = ((h.x - px).powi(2) + (h.y - py).powi(2)).sqrt();
             if d <= 6.0 && best.is_none_or(|(bd, _)| d < bd) {
@@ -1414,7 +1401,8 @@ fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: 
         let left = grid.x + idx as f32 * band + gap;
         let inside_x = h.x >= left && h.x <= left + bar_w;
         if inside_x && h.y >= grid.y && h.y <= grid.bottom() {
-            let v = l.y_min + (1.0 - ((h.y - grid.y) / grid.h.max(f32::EPSILON)).clamp(0.0, 1.0)) as f64 * (l.y_max - l.y_min);
+            let v = l.y_min
+                + (1.0 - ((h.y - grid.y) / grid.h.max(f32::EPSILON)).clamp(0.0, 1.0)) as f64 * (l.y_max - l.y_min);
             let mut stack = 0.0f64;
             for (i, series) in data.iter().enumerate() {
                 if !visible.get(i).copied().unwrap_or(true) {
@@ -1438,20 +1426,19 @@ fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: 
             }
             let Some(p) = series.data.get(idx) else { continue };
             let value = p[1];
-            let y0 = l.map_y(stack);
+            let base_y = l.map_y(stack);
             stack += value;
-            let y1 = l.map_y(stack);
-            let top = y0.min(y1);
-            let height = (y0 - y1).abs();
+            let end_y = l.map_y(stack);
+            let full = (base_y - end_y).abs();
+            let height = full * ease;
             if height <= 0.0 {
                 continue;
             }
-            let dim = o.highlighted.is_some_and(|name| name != series.name)
-                || hovered_series.is_some_and(|hi| hi != i);
+            let top = if value >= 0.0 { base_y - height } else { base_y };
+            let dim = o.highlighted.is_some_and(|name| name != series.name) || hovered_series.is_some_and(|hi| hi != i);
             let color = if dim { series.color.alpha(0.1) } else { series.color };
             let x = grid.x + idx as f32 * band + gap;
-            let w = bar_w * ease;
-            s.ops.push(rune::shape::Op::Rect { rect: [x, top, w, height], radius: 0.0, color });
+            s.ops.push(rune::shape::Op::Rect { rect: [x, top, bar_w, height], radius: 0.0, color });
         }
     }
 }
@@ -1483,10 +1470,13 @@ fn nearest_marker(l: &Layout, markers: &[TimeseriesMarker], px: f32, py: f32) ->
         if (px - x).abs() <= 4.0 && py >= l.grid.y - 10.0 && py <= l.grid.bottom() + 10.0 {
             return Some((idx, c.timestamp));
         }
-        if let Some(rect) = l.marker_label_rect(idx) {
-            if px >= rect[0] && px <= rect[0] + rect[2] && py >= rect[1] && py <= rect[1] + rect[3] {
-                return Some((idx, c.timestamp));
-            }
+        if let Some(rect) = l.marker_label_rect(idx)
+            && px >= rect[0]
+            && px <= rect[0] + rect[2]
+            && py >= rect[1]
+            && py <= rect[1] + rect[3]
+        {
+            return Some((idx, c.timestamp));
         }
     }
     None
@@ -1545,6 +1535,7 @@ fn limit_rows(rows: Vec<TooltipRow>, max: usize) -> (Vec<TooltipRow>, usize) {
     (rows, hidden)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_tooltip(
     chart: &TimeseriesChart,
     l: &Layout,
@@ -1588,7 +1579,11 @@ fn build_tooltip(
                 let color = m.color.unwrap_or(state_color);
                 let dot = el().size(12.0, 12.0).radius(6.0).fill(color);
                 let label = m.label.clone().unwrap_or_else(|| "Reference marker".to_owned());
-                let mut line = row().items_center().gap(8.0).child(dot).child(say(label.clone(), weight(XS, 500.0), k.text_default));
+                let mut line = row().items_center().gap(8.0).child(dot).child(say(
+                    label.clone(),
+                    weight(XS, 500.0),
+                    k.text_default,
+                ));
                 let mut row_w = 12.0 + 8.0 + inter_width(&label, 500);
                 if multi {
                     let ts_text = format_ts(m.timestamp);
@@ -1613,7 +1608,9 @@ fn build_tooltip(
                 est_h += 17.0; // mt8 + border 1 + pt8
                 let section = series_rows(&rows, hidden, &format_val, k, &mut est_w, &mut est_h);
                 content = content.child(
-                    col().w_full().mt(8.0)
+                    col()
+                        .w_full()
+                        .mt(8.0)
                         .child(el().w_full().h(1.0).fill(k.line))
                         .child(col().w_full().pt(8.0).child(section.w_full())),
                 );
@@ -1626,7 +1623,8 @@ fn build_tooltip(
         est_h += 20.0;
         let all = tooltip_rows(&chart.data, &visible, h.ts);
         let (rows, hidden) = if chart.tooltip_mode == TooltipMode::Single {
-            let cursor_value = l.y_min + (1.0 - ((h.y - l.grid.y) / l.grid.h.max(f32::EPSILON)) as f64) * (l.y_max - l.y_min);
+            let cursor_value =
+                l.y_min + (1.0 - ((h.y - l.grid.y) / l.grid.h.max(f32::EPSILON)) as f64) * (l.y_max - l.y_min);
             if !all.is_empty() {
                 let mut best = 0usize;
                 let mut best_d = f64::INFINITY;
@@ -1786,14 +1784,20 @@ fn round_to(x: f64, precision: i32) -> f64 {
     format!("{:.*}", p, x).parse::<f64>().unwrap_or(x)
 }
 
-fn value_ticks(min: f64, max: f64, split_number: Option<usize>, min_interval: Option<f64>, fixed: bool) -> (Vec<f64>, f64, f64) {
+fn value_ticks(
+    min: f64,
+    max: f64,
+    split_number: Option<usize>,
+    min_interval: Option<f64>,
+    fixed: bool,
+) -> (Vec<f64>, f64, f64) {
     let split = split_number.unwrap_or(5).max(1) as f64;
     let span = max - min;
     let mut interval = nice_round(span / split);
-    if let Some(mi) = min_interval {
-        if interval < mi {
-            interval = mi;
-        }
+    if let Some(mi) = min_interval
+        && interval < mi
+    {
+        interval = mi;
     }
     let precision = precision_of(interval) + 2;
     let nice_min = round_to((min / interval).ceil() * interval, precision);
@@ -2112,7 +2116,7 @@ fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: 
     let mut levels_ticks: Vec<Vec<f64>> = Vec::new();
     let mut current: Vec<LTick> = Vec::new();
     let mut tick_count = 0usize;
-    let mut last_level_tick_count = 0usize;
+    let mut last_level_tick_count: usize;
 
     let primary_units = UNITS;
     for (ui, unit) in primary_units.iter().enumerate() {
@@ -2167,10 +2171,7 @@ fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: 
     let first = ticks.first().map(|t| t.value);
     let last = ticks.last().map(|t| t.value);
     if first.is_none_or(|v| v > extent0 + 1e-6) {
-        ticks.insert(
-            0,
-            RawTimeTick { value: extent0, level: 0, unit: unit_of_value(extent0), not_nice: true },
-        );
+        ticks.insert(0, RawTimeTick { value: extent0, level: 0, unit: unit_of_value(extent0), not_nice: true });
     }
     if last.is_none_or(|v| v < extent1 - 1e-6) {
         ticks.push(RawTimeTick { value: extent1, level: 0, unit: unit_of_value(extent1), not_nice: true });
@@ -2307,28 +2308,25 @@ fn sans_char(c: char) -> f32 {
 }
 
 const INTER_400: [f32; 95] = [
-    3.22, 3.30, 5.44, 7.45, 7.55, 11.63, 7.58, 3.45, 4.22, 4.22, 5.86, 7.78, 3.31, 5.38, 3.31, 4.17,
-    7.42, 4.73, 7.17, 7.27, 7.59, 6.97, 7.30, 6.64, 7.27, 7.30, 3.31, 3.47, 7.78, 7.78, 7.78, 5.98,
-    11.44, 8.13, 7.70, 8.61, 8.52, 7.06, 6.94, 8.80, 8.77, 3.08, 6.70, 7.91, 6.64, 10.69, 8.89, 9.03,
-    7.52, 9.03, 7.58, 7.55, 7.59, 8.78, 8.13, 11.67, 8.03, 8.00, 7.39, 4.22, 4.17, 4.22, 5.50, 5.33,
-    3.72, 6.59, 7.20, 6.70, 7.20, 6.84, 4.30, 7.20, 6.94, 2.75, 2.75, 6.44, 2.75, 10.36, 6.94, 7.05,
-    7.20, 7.20, 4.36, 6.19, 3.78, 6.94, 6.59, 9.67, 6.41, 6.59, 6.47, 4.97, 3.84, 4.97, 7.78,
+    3.22, 3.30, 5.44, 7.45, 7.55, 11.63, 7.58, 3.45, 4.22, 4.22, 5.86, 7.78, 3.31, 5.38, 3.31, 4.17, 7.42, 4.73, 7.17,
+    7.27, 7.59, 6.97, 7.30, 6.64, 7.27, 7.30, 3.31, 3.47, 7.78, 7.78, 7.78, 5.98, 11.44, 8.13, 7.70, 8.61, 8.52, 7.06,
+    6.94, 8.80, 8.77, 3.08, 6.70, 7.91, 6.64, 10.69, 8.89, 9.03, 7.52, 9.03, 7.58, 7.55, 7.59, 8.78, 8.13, 11.67, 8.03,
+    8.00, 7.39, 4.22, 4.17, 4.22, 5.50, 5.33, 3.72, 6.59, 7.20, 6.70, 7.20, 6.84, 4.30, 7.20, 6.94, 2.75, 2.75, 6.44,
+    2.75, 10.36, 6.94, 7.05, 7.20, 7.20, 4.36, 6.19, 3.78, 6.94, 6.59, 9.67, 6.41, 6.59, 6.47, 4.97, 3.84, 4.97, 7.78,
 ];
 const INTER_500: [f32; 95] = [
-    3.05, 3.50, 5.78, 7.52, 7.59, 11.77, 7.69, 3.59, 4.28, 4.28, 6.09, 7.86, 3.48, 5.41, 3.48, 4.28,
-    7.59, 4.83, 7.25, 7.38, 7.72, 7.08, 7.41, 6.70, 7.41, 7.41, 3.48, 3.64, 7.86, 7.86, 7.86, 6.17,
-    11.64, 8.36, 7.73, 8.66, 8.52, 7.09, 6.92, 8.81, 8.78, 3.13, 6.75, 8.09, 6.64, 10.80, 8.92, 9.05,
-    7.55, 9.08, 7.63, 7.59, 7.69, 8.73, 8.36, 11.88, 8.27, 8.20, 7.53, 4.28, 4.28, 4.28, 5.56, 5.41,
-    3.89, 6.66, 7.27, 6.77, 7.27, 6.89, 4.41, 7.28, 7.06, 2.88, 2.88, 6.56, 2.88, 10.50, 7.06, 7.09,
-    7.27, 7.27, 4.48, 6.31, 3.92, 7.06, 6.75, 9.80, 6.53, 6.75, 6.56, 5.14, 4.00, 5.14, 7.86,
+    3.05, 3.50, 5.78, 7.52, 7.59, 11.77, 7.69, 3.59, 4.28, 4.28, 6.09, 7.86, 3.48, 5.41, 3.48, 4.28, 7.59, 4.83, 7.25,
+    7.38, 7.72, 7.08, 7.41, 6.70, 7.41, 7.41, 3.48, 3.64, 7.86, 7.86, 7.86, 6.17, 11.64, 8.36, 7.73, 8.66, 8.52, 7.09,
+    6.92, 8.81, 8.78, 3.13, 6.75, 8.09, 6.64, 10.80, 8.92, 9.05, 7.55, 9.08, 7.63, 7.59, 7.69, 8.73, 8.36, 11.88, 8.27,
+    8.20, 7.53, 4.28, 4.28, 4.28, 5.56, 5.41, 3.89, 6.66, 7.27, 6.77, 7.27, 6.89, 4.41, 7.28, 7.06, 2.88, 2.88, 6.56,
+    2.88, 10.50, 7.06, 7.09, 7.27, 7.27, 4.48, 6.31, 3.92, 7.06, 6.75, 9.80, 6.53, 6.75, 6.56, 5.14, 4.00, 5.14, 7.86,
 ];
 const INTER_600: [f32; 95] = [
-    2.88, 3.70, 6.13, 7.58, 7.66, 11.91, 7.80, 3.75, 4.33, 4.33, 6.33, 7.92, 3.67, 5.44, 3.67, 4.39,
-    7.77, 4.92, 7.33, 7.48, 7.84, 7.20, 7.53, 6.77, 7.53, 7.53, 3.67, 3.80, 7.92, 7.92, 7.92, 6.38,
-    11.84, 8.58, 7.77, 8.69, 8.52, 7.11, 6.91, 8.84, 8.80, 3.17, 6.81, 8.28, 6.64, 10.92, 8.95, 9.06,
-    7.59, 9.13, 7.67, 7.66, 7.77, 8.69, 8.58, 12.09, 8.48, 8.41, 7.67, 4.33, 4.39, 4.33, 5.63, 5.48,
-    4.06, 6.73, 7.34, 6.84, 7.34, 6.94, 4.52, 7.36, 7.19, 2.98, 2.98, 6.69, 2.98, 10.66, 7.19, 7.16,
-    7.34, 7.34, 4.61, 6.44, 4.08, 7.19, 6.89, 9.92, 6.67, 6.91, 6.64, 5.31, 4.16, 5.31, 7.92,
+    2.88, 3.70, 6.13, 7.58, 7.66, 11.91, 7.80, 3.75, 4.33, 4.33, 6.33, 7.92, 3.67, 5.44, 3.67, 4.39, 7.77, 4.92, 7.33,
+    7.48, 7.84, 7.20, 7.53, 6.77, 7.53, 7.53, 3.67, 3.80, 7.92, 7.92, 7.92, 6.38, 11.84, 8.58, 7.77, 8.69, 8.52, 7.11,
+    6.91, 8.84, 8.80, 3.17, 6.81, 8.28, 6.64, 10.92, 8.95, 9.06, 7.59, 9.13, 7.67, 7.66, 7.77, 8.69, 8.58, 12.09, 8.48,
+    8.41, 7.67, 4.33, 4.39, 4.33, 5.63, 5.48, 4.06, 6.73, 7.34, 6.84, 7.34, 6.94, 4.52, 7.36, 7.19, 2.98, 2.98, 6.69,
+    2.98, 10.66, 7.19, 7.16, 7.34, 7.34, 4.61, 6.44, 4.08, 7.19, 6.89, 9.92, 6.67, 6.91, 6.64, 5.31, 4.16, 5.31, 7.92,
 ];
 
 fn inter_width(s: &str, weight: u32) -> f32 {
@@ -2340,11 +2338,7 @@ fn inter_width(s: &str, weight: u32) -> f32 {
     s.chars()
         .map(|c| {
             let i = c as u32;
-            if (32..127).contains(&i) {
-                table[(i - 32) as usize]
-            } else {
-                7.0
-            }
+            if (32..127).contains(&i) { table[(i - 32) as usize] } else { 7.0 }
         })
         .sum()
 }
@@ -2419,11 +2413,7 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
             let x = (i as f32 * slot + (slot - bar_w) / 2.0) * sx;
             let bw = bar_w * sx;
             let y = h - bar_h;
-            s.ops.push(rune::shape::Op::Rect {
-                rect: [x, y, bw, bar_h],
-                radius: 0.0,
-                color: color.alpha(bar_fill_op),
-            });
+            s.ops.push(rune::shape::Op::Rect { rect: [x, y, bw, bar_h], radius: 0.0, color: color.alpha(bar_fill_op) });
             // Shimmer strips clipped to this bar.
             let steps = 8;
             for k in 0..steps {
@@ -2505,11 +2495,7 @@ fn cluster_markers(markers: &[TimeseriesMarker], interval: f64) -> Vec<MarkerClu
             let first = &c[0];
             MarkerCluster {
                 timestamp: first.timestamp,
-                label: if c.len() == 1 {
-                    first.label.clone()
-                } else {
-                    Some(format!("{} changes", c.len()))
-                },
+                label: if c.len() == 1 { first.label.clone() } else { Some(format!("{} changes", c.len())) },
                 color: first.color,
                 line_style: first.line_style,
                 markers: c,

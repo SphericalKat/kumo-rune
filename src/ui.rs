@@ -122,14 +122,14 @@ impl Ui {
             if chart.looping {
                 tx.wake_at(clock + 1.0 / 60.0);
                 changed = true;
-            } else if let Some(born) = chart.born {
-                if !chart.done {
-                    changed = true;
-                    if clock >= born + 1.0 {
-                        chart.done = true;
-                    } else {
-                        tx.wake_at((clock + 1.0 / 60.0).min(born + 1.0));
-                    }
+            } else if let Some(born) = chart.born
+                && !chart.done
+            {
+                changed = true;
+                if clock >= born + 1.0 {
+                    chart.done = true;
+                } else {
+                    tx.wake_at((clock + 1.0 / 60.0).min(born + 1.0));
                 }
             }
         }
