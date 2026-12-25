@@ -760,14 +760,15 @@ fn gap_row(diff_row: &DiffRow, width: f32, controls: bool, ctx: &RowCtx, on_expa
         .items_center()
         .border_sides([1.0, 0.0, 1.0, 0.0], k.hairline)
         .border_layout()
-        .fill(k.elevated);
+        .fill(k.elevated)
+        .offset(0.0, 0.5);
     if !controls {
         return bar.a11y_hidden();
     }
     let mut buttons = row().h_full().shrink().items_center().gap(2.0).px(4.0).w(width);
     let button = |icon: &'static rune::Icon, label: &str, direction: ExpandDirection, ctx_gap: usize| {
         let handler = on_expand.as_ref().map(|f| f((ctx_gap, direction)));
-        let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs);
+        let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs).with(|e| e.offset(0.0, 0.5));
         if let Some(handler) = handler {
             b = b.on_press(handler);
         }
@@ -794,10 +795,10 @@ fn gap_row(diff_row: &DiffRow, width: f32, controls: bool, ctx: &RowCtx, on_expa
         .fill(k.elevated)
         .sticky_left(0.0)
         .paint_order(1)
+        .offset(0.0, -0.5)
         .child(buttons)
         .child(el().px(8.0).min_w(0.0).shrink().child(diff_say(text, DIFF_MONO, k.text_subtle).nowrap().truncate()));
-    bar = bar.child(content);
-    bar
+    bar.child(content)
 }
 
 fn line_number(value: Option<usize>, digits: usize, k: &Theme) -> El {
@@ -891,7 +892,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
             if let Some((bg, ink)) = mark {
                 if marked {
                     color = Some(ink);
-                    spans.push(rune::Span::new(a, b).color(ink).bg(bg, 0.0));
+                    spans.push(rune::Span::new(a, b).mono().color(ink).bg(bg, 0.0));
                     continue;
                 }
             }
@@ -905,7 +906,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
                 color = Some(ink);
             }
             if let Some(ink) = color {
-                spans.push(rune::Span::new(a, b).color(ink));
+                spans.push(rune::Span::new(a, b).mono().color(ink));
             }
         }
         if !spans.is_empty() {
@@ -991,8 +992,8 @@ fn hatch_pixels(color: Color) -> Pixels {
     let mut rgba = Vec::with_capacity((size * size * 4) as usize);
     for py in 0..size {
         for px in 0..size {
-            let x = (px as f32 + 0.5) * 0.5 + 0.25;
-            let y = (py as f32 + 0.5) * 0.5 + 0.25;
+            let x = (px as f32 + 0.5) * 0.5 - 0.25;
+            let y = (py as f32 + 0.5) * 0.5 - 0.25;
             let sum = x + y;
             let rem = sum.rem_euclid(10.0);
             let distance = rem.min(10.0 - rem);
