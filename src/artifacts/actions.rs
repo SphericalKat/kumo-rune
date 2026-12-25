@@ -8,8 +8,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Cursor, Curve, Easing, Edge, El, Icon, IconSource, IntoPressHandler, LiveRegion, ScrollSpec, StateAccess,
-    TextEdit, Transition, TxHandler, col, el, row,
+    Cursor, Curve, Easing, Edge, El, Icon, IconSource, IntoPressHandler, LiveRegion, ScrollSpec, StateAccess, TextEdit,
+    Transition, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
@@ -23,8 +23,8 @@ use super::types::{
     RepoTarget, Tab, TokenScope,
 };
 use super::util::{
-    base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote, join_path, now_millis,
-    repo_path, resolve_location, valid_name, NAME_MAX_LENGTH,
+    NAME_MAX_LENGTH, base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote,
+    join_path, now_millis, repo_path, resolve_location, valid_name,
 };
 use crate::base::{
     EASE, SHADOW_DIALOG, SHADOW_LG, SHADOW_MD, SHADOW_XS, Size, fade, focus_ring, glyph, popup_motion, ringed, say,
@@ -48,9 +48,7 @@ pub type CreateTokenHandler =
     Rc<dyn for<'a> Fn(StateAccess<'a>, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError>>;
 
 /// Wraps a closure that reaches [`ArtifactsState`] in your state.
-pub fn state_lens<S: 'static>(
-    access: impl for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState + 'static,
-) -> StateLens {
+pub fn state_lens<S: 'static>(access: impl for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState + 'static) -> StateLens {
     Rc::new(pin(move |s| access(s.downcast::<S>())))
 }
 
@@ -155,11 +153,7 @@ impl SheetAction {
     pub fn build(self, k: &Theme) -> El {
         let ink = if self.danger { k.text_danger } else { k.text_default };
         let icon_ink = if self.danger { k.text_danger } else { k.text_subtle };
-        let mut words = col()
-            .min_w(0.0)
-            .grow(1.0)
-            .shrink()
-            .child(say(self.label.clone(), BASE, ink).truncate());
+        let mut words = col().min_w(0.0).grow(1.0).shrink().child(say(self.label.clone(), BASE, ink).truncate());
         if let Some(hint) = self.hint {
             words = words.child(ArtifactsFileLabel::new(hint).style(SM).color(k.text_subtle).build(k));
         }
@@ -295,22 +289,20 @@ impl<'a> ArtifactsForkButton<'a> {
             }));
         }
         let trigger = button.build(k);
-        if open {
-            if let Some(lens) = lens {
-                fork_dialog(
-                    self.ui,
-                    self.state,
-                    self.options,
-                    self.labels,
-                    &lens,
-                    self.fork.clone(),
-                    &source,
-                    Some(FORK_TRIGGER_KEY),
-                    self.viewport,
-                    k,
-                    layer,
-                );
-            }
+        if open && let Some(lens) = lens {
+            fork_dialog(
+                self.ui,
+                self.state,
+                self.options,
+                self.labels,
+                &lens,
+                self.fork.clone(),
+                &source,
+                Some(FORK_TRIGGER_KEY),
+                self.viewport,
+                k,
+                layer,
+            );
         }
         trigger
     }
@@ -422,9 +414,7 @@ impl<'a> ArtifactsDeleteButton<'a> {
                 }
                 button
             }
-            None => Button::icon_only(&icons::TRASH, self.labels.delete_label(&name))
-                .variant(variant)
-                .size(self.size),
+            None => Button::icon_only(&icons::TRASH, self.labels.delete_label(&name)).variant(variant).size(self.size),
         };
         button = button.key(DELETE_TRIGGER_KEY);
         if let Some(lens) = lens.clone() {
@@ -434,22 +424,20 @@ impl<'a> ArtifactsDeleteButton<'a> {
             }));
         }
         let trigger = button.build(k);
-        if open {
-            if let Some(lens) = lens {
-                delete_dialog(
-                    self.ui,
-                    self.state,
-                    self.options,
-                    self.labels,
-                    &lens,
-                    self.delete.clone(),
-                    &name,
-                    Some(DELETE_TRIGGER_KEY),
-                    self.viewport,
-                    k,
-                    layer,
-                );
-            }
+        if open && let Some(lens) = lens {
+            delete_dialog(
+                self.ui,
+                self.state,
+                self.options,
+                self.labels,
+                &lens,
+                self.delete.clone(),
+                &name,
+                Some(DELETE_TRIGGER_KEY),
+                self.viewport,
+                k,
+                layer,
+            );
         }
         trigger
     }
@@ -564,8 +552,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
             self.options.can_fork || self.options.can_delete || (empty_repo && self.options.has_tokens);
         let displayed = displayed_file(self.state, self.data);
         let has_open_file = displayed.is_some();
-        let has_phone_actions =
-            has_desktop_actions || has_clone || self.options.has_tokens || has_open_file;
+        let has_phone_actions = has_desktop_actions || has_clone || self.options.has_tokens || has_open_file;
         if !has_phone_actions || (!has_desktop_actions && !compact) {
             return el();
         }
@@ -683,11 +670,8 @@ impl<'a> ArtifactsRepoMenu<'a> {
                     let state = lens(s.reborrow());
                     state.create_form.error = None;
                     state.create_form.pending = false;
-                    state.repo_dialog = if state.repo_dialog == Some(RepoDialog::Actions) {
-                        None
-                    } else {
-                        Some(RepoDialog::Actions)
-                    };
+                    state.repo_dialog =
+                        if state.repo_dialog == Some(RepoDialog::Actions) { None } else { Some(RepoDialog::Actions) };
                 }));
             }
             let trigger = trigger_button.build(k).press_on_return();
@@ -864,10 +848,10 @@ impl<'a> ArtifactsCloneButton<'a> {
         if !self.options.can_clone {
             return el();
         }
-        if let Some(repo) = &self.data.repo.data {
-            if https_remote(repo.remote.as_deref()).is_none() {
-                return el();
-            }
+        if let Some(repo) = &self.data.repo.data
+            && https_remote(repo.remote.as_deref()).is_none()
+        {
+            return el();
         }
         let Some(lens) = self.lens.clone() else {
             return el();
@@ -878,11 +862,7 @@ impl<'a> ArtifactsCloneButton<'a> {
         let empty_repo = is_empty_repo(self.state, self.data);
 
         if empty_repo {
-            let mut button = Button::new(text)
-                .primary()
-                .size(self.size)
-                .icon(&icons::TERMINAL)
-                .key(CLONE_TRIGGER_KEY);
+            let mut button = Button::new(text).primary().size(self.size).icon(&icons::TERMINAL).key(CLONE_TRIGGER_KEY);
             {
                 let lens = Rc::clone(&lens);
                 button = button.on_press(TxHandler::from_erased(move |mut s, _tx| {
@@ -918,10 +898,7 @@ impl<'a> ArtifactsCloneButton<'a> {
                 .icon_size(20.0)
                 .with(|e| e.radius(6.0))
         } else {
-            let mut button = Button::new(text.clone())
-                .variant(self.variant)
-                .size(self.size)
-                .icon(&icons::TERMINAL);
+            let mut button = Button::new(text.clone()).variant(self.variant).size(self.size).icon(&icons::TERMINAL);
             if self.size == Size::Sm || self.size == Size::Xs {
                 button = button.with(|e| e.gap(6.0));
             }
@@ -981,17 +958,9 @@ impl<'a> ArtifactsCloneButton<'a> {
         if popover_open {
             let panel_width = 352.0_f32.min((self.viewport.0 - 32.0).max(0.0));
             let title = self.labels.clone_title(&repo_name);
-            let description = self
-                .labels
-                .clone_description(clone_scope(self.options.allow_write_tokens));
-            let mut panel = col()
-                .key("clone-popover")
-                .w(panel_width)
-                .gap(12.0)
-                .padding(16.0)
-                .radius(8.0)
-                .fill(k.base)
-                .child(
+            let description = self.labels.clone_description(clone_scope(self.options.allow_write_tokens));
+            let mut panel =
+                col().key("clone-popover").w(panel_width).gap(12.0).padding(16.0).radius(8.0).fill(k.base).child(
                     col()
                         .key("clone-head")
                         .gap(2.0)
@@ -1048,11 +1017,7 @@ pub(super) struct DialogSpec<'a> {
 
 /// A full-width divider between sections of a dialog body.
 pub(super) fn dialog_separator(k: &Theme, desktop: bool) -> El {
-    el().h(1.0)
-        .my(16.0)
-        .mx(if desktop { -18.0 } else { -16.0 })
-        .fill(k.hairline)
-        .role("separator")
+    el().h(1.0).my(16.0).mx(if desktop { -18.0 } else { -16.0 }).fill(k.hairline).role("separator")
 }
 
 /// A raised page in a tinted frame, centred on desktop and a bottom sheet on phones.
@@ -1062,11 +1027,7 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
     let px = if desktop { 18.0 } else { 16.0 };
     let close = spec.on_close;
     let mut words = col().key(format!("{}-title", spec.key)).grow(1.0).shrink().child(
-        say(spec.title.clone(), weight(MD, 500.0), k.text_default)
-            .wrap()
-            .wrap_anywhere()
-            .role("heading")
-            .level(2),
+        say(spec.title.clone(), weight(MD, 500.0), k.text_default).wrap().wrap_anywhere().role("heading").level(2),
     );
     if let Some(desc) = &spec.description {
         words = words.child(col().w_full().pt(4.0).child(say(desc.clone(), BASE, k.text_subtle).wrap()));
@@ -1104,54 +1065,29 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
         .px(px)
         .pb(if desktop { 18.0 } else { 16.0 })
         .child(spec.body);
-    let scroller = col()
-        .w_full()
-        .shrink()
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .child(content);
+    let scroller = col().w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
     let mut page = ringed(
-        col()
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .radius(8.0)
-            .clip_rounded(8.0)
-            .fill(k.base)
-            .child(head)
-            .child(scroller),
+        col().w_full().shrink().min_h(0.0).radius(8.0).clip_rounded(8.0).fill(k.base).child(head).child(scroller),
         1.0,
         k.fill,
         &[],
     );
     let mut card_actions = None;
     if let Some(primary) = spec.primary {
-        let dismiss_label = spec
-            .dismiss
-            .clone()
-            .unwrap_or_else(|| if spec.alert { "Cancel".into() } else { "Close".into() });
+        let dismiss_label =
+            spec.dismiss.clone().unwrap_or_else(|| if spec.alert { "Cancel".into() } else { "Close".into() });
         let mut dismiss = Button::new(dismiss_label).disabled(spec.dismiss_disabled);
         if let Some(close) = &close {
             dismiss = dismiss.on_press(close.clone());
         }
         let hover = fade(k.fill, 0.5);
         dismiss = if desktop { dismiss.ghost().with(move |e| e.hover_fill(hover)) } else { dismiss };
-        let actions = row()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap(8.0)
-            .child(dismiss.build(k))
-            .child(primary);
+        let actions = row().w_full().items_center().justify_between().gap(8.0).child(dismiss.build(k)).child(primary);
         if desktop {
             card_actions = Some(actions.shrink().pt(7.0));
         } else {
-            let footer = actions
-                .shrink()
-                .px(16.0)
-                .py(16.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], k.hairline)
-                .border_layout();
+            let footer =
+                actions.shrink().px(16.0).py(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.hairline).border_layout();
             page = page.child(footer);
         }
     }
@@ -1172,11 +1108,7 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
     if desktop {
         card = ringed(card.radius(12.0), 1.0, k.line, SHADOW_DIALOG);
     } else {
-        card = card
-            .radius(0.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], k.hairline)
-            .border_layout()
-            .box_shadow(SHADOW_XS[0]);
+        card = card.radius(0.0).border_sides([1.0, 0.0, 0.0, 0.0], k.hairline).border_layout().box_shadow(SHADOW_XS[0]);
     }
     if !desktop && !spec.alert {
         let handle = row()
@@ -1192,9 +1124,7 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
     if let Some(actions) = card_actions {
         card = card.child(actions);
     }
-    let mut dialog = headless::Dialog::new(spec.key.to_owned())
-        .label(spec.title.clone())
-        .open(true);
+    let mut dialog = headless::Dialog::new(spec.key.to_owned()).label(spec.title.clone()).open(true);
     if spec.alert {
         dialog = dialog.role("alertdialog").click_outside(false);
     }
@@ -1230,12 +1160,7 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
         .transition_motion(enter, exit)
         .enter_in_instant();
     dialog
-        .content(
-            card.animated_changes()
-                .transition(from)
-                .transition_motion(enter, exit)
-                .enter_in_instant(),
-        )
+        .content(card.animated_changes().transition(from).transition_motion(enter, exit).enter_in_instant())
         .scrim(scrim)
         .layer_box(place)
         .build(layer);
@@ -1332,11 +1257,8 @@ fn fork_dialog(
                 }
                 Err(error) => {
                     let state = lens(s.reborrow());
-                    state.create_form.error = Some(
-                        error
-                            .quota_message()
-                            .unwrap_or_else(|| labels.something_went_wrong.clone()),
-                    );
+                    state.create_form.error =
+                        Some(error.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
                     state.create_form.pending = false;
                 }
             }
@@ -1353,12 +1275,8 @@ fn fork_dialog(
     let field = Field::new(labels.fork_name.clone(), input).error(name_error).build(k);
     let mut body = col().w_full().gap(16.0).child(field);
     if let Some(error) = error {
-        body = body.child(
-            Banner::new(labels.fork_failed.clone())
-                .description(error)
-                .variant(BannerVariant::Error)
-                .build(k),
-        );
+        body = body
+            .child(Banner::new(labels.fork_failed.clone()).description(error).variant(BannerVariant::Error).build(k));
     }
     let primary = Button::new(labels.fork_repository.clone())
         .primary()
@@ -1478,11 +1396,8 @@ fn delete_dialog(
                 }
                 Err(error) => {
                     let state = lens(s.reborrow());
-                    state.create_form.error = Some(
-                        error
-                            .quota_message()
-                            .unwrap_or_else(|| labels.something_went_wrong.clone()),
-                    );
+                    state.create_form.error =
+                        Some(error.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
                     state.create_form.pending = false;
                 }
             }
@@ -1505,9 +1420,8 @@ fn delete_dialog(
         copy_row = copy_row.child(glyph(&icons::COPY, 16.0, k.text_subtle).mt(2.0).shrink());
     }
     let copy_button = {
-        let button = headless::Button::new(focus_ring(copy_row, k))
-            .label(labels.copy_to_clipboard(name))
-            .disabled(pending);
+        let button =
+            headless::Button::new(focus_ring(copy_row, k)).label(labels.copy_to_clipboard(name)).disabled(pending);
         if pending { button.build() } else { button.on_press(copy).build() }
     };
     let edit_for_input = edit.clone();
@@ -1577,21 +1491,18 @@ fn clone_sheet_if_open(
         return;
     }
     let close = close_dialog_handler(lens, &ui.lens, RepoDialog::Clone, None, None);
-    let body = col()
-        .w_full()
-        .gap(14.0)
-        .children(clone_body(
-            ui,
-            state,
-            data,
-            options,
-            labels,
-            lens,
-            create_token,
-            repo_name,
-            Size::Lg,
-            k,
-        ));
+    let body = col().w_full().gap(14.0).children(clone_body(
+        ui,
+        state,
+        data,
+        options,
+        labels,
+        lens,
+        create_token,
+        repo_name,
+        Size::Lg,
+        k,
+    ));
     layer_dialog(
         DialogSpec {
             key: CLONE_SHEET_KEY,
@@ -1634,27 +1545,28 @@ fn clone_body(
                     lens(s.reborrow()).refresh();
                 })
             };
-            return vec![ArtifactsErrorState::new()
-                .title(labels.load_repositories_failed.clone())
-                .error(error)
-                .on_retry(retry)
-                .labels(labels)
-                .build(k)];
+            return vec![
+                ArtifactsErrorState::new()
+                    .title(labels.load_repositories_failed.clone())
+                    .error(error)
+                    .on_retry(retry)
+                    .labels(labels)
+                    .build(k),
+            ];
         }
         return vec![Loader::new().build(k)];
     };
     let Some(remote) = https_remote(repo.remote.as_deref()) else {
-        return vec![ArtifactsEmpty::new(labels.no_remote.clone())
-            .icon(glyph(&icons::WARNING, 32.0, k.text_default))
-            .description(labels.no_remote_description.clone())
-            .build(k)];
+        return vec![
+            ArtifactsEmpty::new(labels.no_remote.clone())
+                .icon(glyph(&icons::WARNING, 32.0, k.text_default))
+                .description(labels.no_remote_description.clone())
+                .build(k),
+        ];
     };
     let token_error = state.create_form.error.clone();
     let pending = state.create_form.pending;
-    let copied_time = ui
-        .copied
-        .as_ref()
-        .and_then(|(key, _)| key.strip_prefix(CLONE_COPIED_PREFIX).map(str::to_owned));
+    let copied_time = ui.copied.as_ref().and_then(|(key, _)| key.strip_prefix(CLONE_COPIED_PREFIX).map(str::to_owned));
     let scope = clone_scope(options.allow_write_tokens);
     let target = target_for(state, repo_name, Some(options));
 
@@ -1677,11 +1589,8 @@ fn clone_body(
             let created = match handler(s.reborrow(), scope, &target) {
                 Ok(token) => token,
                 Err(error) => {
-                    lens(s.reborrow()).create_form.error = Some(
-                        error
-                            .quota_message()
-                            .unwrap_or_else(|| labels.token_failed.clone()),
-                    );
+                    lens(s.reborrow()).create_form.error =
+                        Some(error.quota_message().unwrap_or_else(|| labels.token_failed.clone()));
                     clear_clone_copied(ui_lens(s.reborrow()));
                     return;
                 }
@@ -1714,16 +1623,8 @@ fn clone_body(
             tx.wake_at(due);
         })
     };
-    let label = if token_error.is_some() {
-        labels.try_again.clone()
-    } else {
-        labels.copy_clone_command.clone()
-    };
-    let icon: &Icon = if token_error.is_some() {
-        &icons::ARROWS_CLOCKWISE
-    } else {
-        &icons::COPY
-    };
+    let label = if token_error.is_some() { labels.try_again.clone() } else { labels.copy_clone_command.clone() };
+    let icon: &Icon = if token_error.is_some() { &icons::ARROWS_CLOCKWISE } else { &icons::COPY };
     let opacity = if copied_time.is_some() { 0.0 } else { 1.0 };
     let curve = Curve::tween(0.15, EASE);
     let button = Button::new(label)
@@ -1767,14 +1668,7 @@ fn clone_body(
             .w_full()
             .gap(6.0)
             .child(say(labels.git_url.clone(), weight(XS, 500.0), k.text_subtle).key("clone-url-label"))
-            .child(clone_url_row(
-                ui,
-                url_key,
-                remote,
-                size,
-                labels.copy_row(&labels.git_url),
-                k,
-            )),
+            .child(clone_url_row(ui, url_key, remote, size, labels.copy_row(&labels.git_url), k)),
     );
     out
 }
@@ -1861,10 +1755,7 @@ fn repo_action_rows(
             .gap(2.0)
             .py(4.0)
             .child(
-                ArtifactsFileLabel::new(base_name(&file.path))
-                    .style(weight(XS, 500.0))
-                    .color(k.text_subtle)
-                    .build(k),
+                ArtifactsFileLabel::new(base_name(&file.path)).style(weight(XS, 500.0)).color(k.text_subtle).build(k),
             )
             .child(say(file_details(file, labels), XS, k.text_subtle));
         list = list.child(el().role("listitem").child(info));
@@ -1902,17 +1793,14 @@ fn repo_action_rows(
         }
         let copy_key = format!("artifacts-copy-path-{}/{}", namespace.unwrap_or_default(), repo);
         let copied = is_copied(ui, &copy_key);
-        let (label, icon) = if copied {
-            (labels.copied.clone(), &icons::CHECK)
-        } else {
-            (labels.copy_path.clone(), &icons::COPY)
-        };
+        let (label, icon) =
+            if copied { (labels.copied.clone(), &icons::CHECK) } else { (labels.copy_path.clone(), &icons::COPY) };
         let ui_lens = Rc::clone(&ui.lens);
         let path = file.path.clone();
         let key = copy_key.clone();
         list = list.child(
             SheetAction::new(icon, label)
-                    .width(row_width)
+                .width(row_width)
                 .hint(file.path.clone())
                 .press(TxHandler::from_erased(move |mut s, tx| {
                     let ui = ui_lens(s.reborrow());
@@ -2003,22 +1891,14 @@ fn repo_menu(
             rows = rows.child(item);
         }
         let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
-        let surface = ringed(col().min_w(144.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
-            .focus_group()
-            .child(view);
+        let surface =
+            ringed(col().min_w(144.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG).focus_group().child(view);
         pop = pop.content(popup_motion(surface, 0.95));
     }
     pop.build(layer)
 }
 
-fn clone_url_row(
-    ui: &Ui,
-    key: String,
-    remote: String,
-    size: Size,
-    copy_label: String,
-    k: &Theme,
-) -> El {
+fn clone_url_row(ui: &Ui, key: String, remote: String, size: Size, copy_label: String, k: &Theme) -> El {
     let (h, radius, font) = match size {
         Size::Xs | Size::Sm => (26.0, 6.0, XS.mono()),
         Size::Base => (36.0, 8.0, MONO),
@@ -2061,12 +1941,7 @@ fn clone_url_row(
         }))
         .child(face(&icons::CHECK, done, h))
         .child(face(&icons::COPY, !done, -h));
-    let words = say(remote, font, k.text_default)
-        .key("clone-url-text")
-        .truncate()
-        .selectable(true)
-        .grow(1.0)
-        .shrink();
+    let words = say(remote, font, k.text_default).key("clone-url-text").truncate().selectable(true).grow(1.0).shrink();
     let e = row().key("clone-url-row").h(h).items_center().radius(radius).fill(k.base);
     ringed(e, 1.0, k.line, &[]).child(words.pl(16.0).pr(8.0)).child(copy).w_full()
 }
@@ -2099,11 +1974,7 @@ pub(super) fn sheet_action_width(viewport: f32) -> f32 {
 }
 
 fn clear_clone_copied(ui: &mut Ui) {
-    if ui
-        .copied
-        .as_ref()
-        .is_some_and(|(key, _)| key.starts_with(CLONE_COPIED_PREFIX))
-    {
+    if ui.copied.as_ref().is_some_and(|(key, _)| key.starts_with(CLONE_COPIED_PREFIX)) {
         ui.copied = None;
     }
 }
@@ -2120,7 +1991,7 @@ fn close_dialog_handler(
     TxHandler::from_erased(move |mut s, _tx| {
         {
             let state = lens(s.reborrow());
-            state.create_form.name = name.clone().map(|text| TextEdit::new(text)).unwrap_or_default();
+            state.create_form.name = name.clone().map(TextEdit::new).unwrap_or_default();
             state.create_form.error = None;
             state.create_form.pending = false;
             state.create_form.description = TextEdit::default();
@@ -2171,16 +2042,11 @@ fn is_empty_repo(state: &ArtifactsState, data: &ArtifactsData) -> bool {
     resolved.git_ref.is_empty()
         && resolved.path.is_empty()
         && resolved.file.as_deref().is_none_or(str::is_empty)
-        && data
-            .refs
-            .data
-            .as_ref()
-            .is_some_and(|refs| refs.default_branch.is_none())
+        && data.refs.data.as_ref().is_some_and(|refs| refs.default_branch.is_none())
 }
 
 fn can_clone(options: &ArtifactsOptions, data: &ArtifactsData) -> bool {
-    options.can_clone
-        && https_remote(data.repo.data.as_ref().and_then(|repo| repo.remote.as_deref())).is_some()
+    options.can_clone && https_remote(data.repo.data.as_ref().and_then(|repo| repo.remote.as_deref())).is_some()
 }
 
 fn clone_scope(allow_write_tokens: bool) -> TokenScope {

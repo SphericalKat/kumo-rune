@@ -8,9 +8,7 @@ use std::rc::Rc;
 
 use rune::{El, LiveRegion, StateAccess, TxHandler, col, el, row};
 
-use super::actions::{
-    DialogSpec, DialogWidth, SheetAction, StateLens, dialog_separator, layer_dialog, state_lens,
-};
+use super::actions::{DialogSpec, DialogWidth, SheetAction, StateLens, dialog_separator, layer_dialog, state_lens};
 use super::labels::Labels;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorBanner, ArtifactsErrorState, ArtifactsSkeleton, ArtifactsSkeletonRows,
@@ -118,12 +116,7 @@ impl<'a> ArtifactsTokens<'a> {
             .map(str::to_owned);
         let selected = self.revoke.as_ref().and_then(|_| {
             let sheet_id = self.state.token_sheet.as_deref()?;
-            tokens
-                .data
-                .as_ref()?
-                .items
-                .iter()
-                .find(|token| token.id == sheet_id && token.state == TokenState::Active)
+            tokens.data.as_ref()?.items.iter().find(|token| token.id == sheet_id && token.state == TokenState::Active)
         });
         let confirmation = self.state.token_confirm.clone();
 
@@ -153,10 +146,10 @@ impl<'a> ArtifactsTokens<'a> {
             ) {
                 body.push(stale);
             }
-            if let Some(quota) = &failure {
-                if selected.is_none() {
-                    body.push(revoke_banner(quota, self.labels, k));
-                }
+            if let Some(quota) = &failure
+                && selected.is_none()
+            {
+                body.push(revoke_banner(quota, self.labels, k));
             }
             let mut sorted: Vec<&Token> = tokens.items().iter().collect();
             sorted.sort_by(|a, b| {
@@ -197,22 +190,14 @@ impl<'a> ArtifactsTokens<'a> {
                         failure.as_deref(),
                         k,
                     );
-                    list = list.child(
-                        el().role("listitem")
-                            .position_in_set(index + 1, total)
-                            .child(row),
-                    );
+                    list = list.child(el().role("listitem").position_in_set(index + 1, total).child(row));
                 }
                 body.push(list);
             }
         }
 
         if let Some(selected) = selected {
-            let repo_name = self
-                .state
-                .repo_location()
-                .map(|location| location.repo.clone())
-                .unwrap_or_default();
+            let repo_name = self.state.repo_location().map(|location| location.repo.clone()).unwrap_or_default();
             let confirming = confirmation.as_deref() == Some(selected.id.as_str());
             let close = close_sheet_handler(&lens);
             let mut sheet_body = col().w_full().min_w(0.0);
@@ -230,22 +215,10 @@ impl<'a> ArtifactsTokens<'a> {
                 )
                 .wrap(),
             );
-            details = details.child(
-                say(
-                    self.labels.created(&token_time_value(&selected.created_at)),
-                    SM,
-                    k.text_subtle,
-                )
-                .wrap(),
-            );
-            details = details.child(
-                say(
-                    self.labels.expires(&token_time_value(&selected.expires_at)),
-                    SM,
-                    k.text_subtle,
-                )
-                .wrap(),
-            );
+            details = details
+                .child(say(self.labels.created(&token_time_value(&selected.created_at)), SM, k.text_subtle).wrap());
+            details = details
+                .child(say(self.labels.expires(&token_time_value(&selected.expires_at)), SM, k.text_subtle).wrap());
             sheet_body = sheet_body.child(details);
             if confirming {
                 sheet_body = sheet_body.child(
@@ -352,9 +325,9 @@ fn token_row(
     let created = labels.created(&labels.time_ago(token.created_at.millis().unwrap_or_else(now_millis)));
     let expiry = match token.state {
         TokenState::Revoked => None,
-        TokenState::Expired => Some(labels.expired(
-            &labels.time_ago(token.expires_at.millis().unwrap_or_else(now_millis)),
-        )),
+        TokenState::Expired => {
+            Some(labels.expired(&labels.time_ago(token.expires_at.millis().unwrap_or_else(now_millis))))
+        }
         TokenState::Active => Some(labels.expires(&token_time_value(&token.expires_at))),
     };
     let (badge_variant, badge_label) = match token.state {
@@ -364,10 +337,7 @@ fn token_row(
     };
     let badge = Badge::new(badge_label, badge_variant).build(k);
     let summary = if desktop {
-        let metadata = format!(
-            "{created} · {}",
-            expiry.unwrap_or_else(|| labels.token_state.revoked.clone())
-        );
+        let metadata = format!("{created} · {}", expiry.unwrap_or_else(|| labels.token_state.revoked.clone()));
         row()
             .grow(1.0)
             .shrink()
@@ -384,7 +354,9 @@ fn token_row(
                         row()
                             .items_center()
                             .gap(8.0)
-                            .child(say(scope, weight(SM, 500.0), k.text_default).key(format!("token-scope-{}", token.id)))
+                            .child(
+                                say(scope, weight(SM, 500.0), k.text_default).key(format!("token-scope-{}", token.id)),
+                            )
                             .child(badge.key(format!("token-badge-{}", token.id))),
                     )
                     .child(say(metadata, XS, k.text_subtle).truncate().key(format!("token-meta-{}", token.id))),
@@ -408,89 +380,72 @@ fn token_row(
                     .items_center()
                     .gap(8.0)
                     .child(
-                        say(token.id.clone(), weight(MONO, 500.0), k.text_default)
-                            .min_w(0.0)
-                            .shrink()
-                            .wrap_anywhere(),
+                        say(token.id.clone(), weight(MONO, 500.0), k.text_default).min_w(0.0).shrink().wrap_anywhere(),
                     )
                     .child(row().shrink().items_center().gap(8.0).child(badge)),
             )
             .child(say(metadata, XS, k.text_subtle).wrap())
     };
     let mut out = frame.child(summary);
-    if token.state == TokenState::Active {
-        if let Some(handler) = revoke {
-            let confirming = confirmation == Some(token.id.as_str());
-            if desktop {
-                let id = token.id.clone();
-                let lens_toggle = Rc::clone(lens);
-                let toggle = TxHandler::from_erased(move |mut s, _tx| {
-                    let state = lens_toggle(s.reborrow());
-                    clear_token_failure(state);
-                    let next = if state.token_confirm.as_deref() == Some(id.as_str()) {
-                        None
-                    } else {
-                        Some(id.clone())
-                    };
-                    state.token_confirm = next;
-                });
-                let aria = if confirming {
-                    labels.keep.clone()
-                } else {
-                    labels.revoke_token_for(&token.id)
-                };
-                let text = if confirming { labels.keep.clone() } else { labels.revoke.clone() };
-                let mut button = Button::new(text)
-                    .size(Size::Sm)
-                    .disabled(pending)
-                    .on_press(toggle)
-                    .with(move |e| e.label(aria.clone()));
-                let mut actions = row()
-                    .shrink()
-                    .items_center()
-                    .gap(6.0)
-                    .key(format!("token-actions-{}", token.id))
-                    .child(button.key(format!("token-revoke-{}", token.id)).build(k));
-                if confirming {
-                    let aria = labels.revoke_token_for(&token.id);
-                    let press = revoke_handler(
-                        lens,
-                        Some(handler),
-                        target.clone(),
-                        token.id.clone(),
-                        labels.clone(),
-                    );
-                    actions = actions.child(
-                        Button::new(labels.revoke_token.clone())
-                            .destructive()
-                            .size(Size::Sm)
-                            .loading(pending)
-                            .on_press(press)
-                            .with(move |e| e.label(aria.clone()))
-                            .build(k),
-                    );
-                }
-                out = out.child(actions);
-            } else {
-                let id = token.id.clone();
-                let lens_dots = Rc::clone(lens);
-                let press = TxHandler::from_erased(move |mut s, _tx| {
-                    let state = lens_dots(s.reborrow());
-                    clear_token_failure(state);
-                    state.token_confirm = None;
-                    state.token_sheet = Some(id.clone());
-                });
-                out = out.child(
-                    Button::icon_only(&icons::DOTS_THREE_VERTICAL_BOLD, labels.token_actions_for(&token.id))
-                        .ghost()
-                        .size(Size::Lg)
-                        .icon_size(20.0)
-                        .disabled(pending)
-                        .key(format!("token-dots-{}", token.id))
+    if token.state == TokenState::Active
+        && let Some(handler) = revoke
+    {
+        let confirming = confirmation == Some(token.id.as_str());
+        if desktop {
+            let id = token.id.clone();
+            let lens_toggle = Rc::clone(lens);
+            let toggle = TxHandler::from_erased(move |mut s, _tx| {
+                let state = lens_toggle(s.reborrow());
+                clear_token_failure(state);
+                let next = if state.token_confirm.as_deref() == Some(id.as_str()) { None } else { Some(id.clone()) };
+                state.token_confirm = next;
+            });
+            let aria = if confirming { labels.keep.clone() } else { labels.revoke_token_for(&token.id) };
+            let text = if confirming { labels.keep.clone() } else { labels.revoke.clone() };
+            let button = Button::new(text)
+                .size(Size::Sm)
+                .disabled(pending)
+                .on_press(toggle)
+                .with(move |e| e.label(aria.clone()));
+            let mut actions = row()
+                .shrink()
+                .items_center()
+                .gap(6.0)
+                .key(format!("token-actions-{}", token.id))
+                .child(button.key(format!("token-revoke-{}", token.id)).build(k));
+            if confirming {
+                let aria = labels.revoke_token_for(&token.id);
+                let press = revoke_handler(lens, Some(handler), target.clone(), token.id.clone(), labels.clone());
+                actions = actions.child(
+                    Button::new(labels.revoke_token.clone())
+                        .destructive()
+                        .size(Size::Sm)
+                        .loading(pending)
                         .on_press(press)
+                        .with(move |e| e.label(aria.clone()))
                         .build(k),
                 );
             }
+            out = out.child(actions);
+        } else {
+            let id = token.id.clone();
+            let lens_dots = Rc::clone(lens);
+            let press = TxHandler::from_erased(move |mut s, _tx| {
+                let state = lens_dots(s.reborrow());
+                clear_token_failure(state);
+                state.token_confirm = None;
+                state.token_sheet = Some(id.clone());
+            });
+            out = out.child(
+                Button::icon_only(&icons::DOTS_THREE_VERTICAL_BOLD, labels.token_actions_for(&token.id))
+                    .ghost()
+                    .size(Size::Lg)
+                    .icon_size(20.0)
+                    .disabled(pending)
+                    .key(format!("token-dots-{}", token.id))
+                    .on_press(press)
+                    .build(k),
+            );
         }
     }
     out
@@ -523,10 +478,8 @@ fn revoke_handler(
             }
             Err(error) => {
                 let state = lens(s.reborrow());
-                state.create_form.error = Some(format!(
-                    "{TOKEN_FAIL_PREFIX}{}",
-                    error.quota_message().unwrap_or_default()
-                ));
+                state.create_form.error =
+                    Some(format!("{TOKEN_FAIL_PREFIX}{}", error.quota_message().unwrap_or_default()));
                 state.create_form.pending = false;
             }
         }
@@ -546,12 +499,7 @@ fn close_sheet_handler(lens: &StateLens) -> TxHandler {
 }
 
 fn clear_token_failure(state: &mut ArtifactsState) {
-    if state
-        .create_form
-        .error
-        .as_ref()
-        .is_some_and(|error| error.starts_with(TOKEN_FAIL_PREFIX))
-    {
+    if state.create_form.error.as_ref().is_some_and(|error| error.starts_with(TOKEN_FAIL_PREFIX)) {
         state.create_form.error = None;
     }
 }
@@ -569,11 +517,7 @@ fn revoke_banner(quota: &str, labels: &Labels, k: &Theme) -> El {
     } else {
         ArtifactsError::new(quota).code(ErrorCode::Quota(10307))
     };
-    ArtifactsErrorBanner::new()
-        .title(labels.revoke_failed.clone())
-        .error(&error)
-        .labels(labels)
-        .build(k)
+    ArtifactsErrorBanner::new().title(labels.revoke_failed.clone()).error(&error).labels(labels).build(k)
 }
 
 fn token_row_skeleton(index: usize, desktop: bool, k: &Theme) -> El {
@@ -604,25 +548,12 @@ fn token_row_skeleton(index: usize, desktop: bool, k: &Theme) -> El {
                         .w(if desktop { 96.0 } else { 128.0 })
                         .shrink(),
                 )
-                .child(
-                    ArtifactsSkeletonShape::new()
-                        .size(48.0, 20.0)
-                        .radius(10.0)
-                        .delay(delay)
-                        .build(k),
-                ),
+                .child(ArtifactsSkeletonShape::new().size(48.0, 20.0).radius(10.0).delay(delay).build(k)),
         )
         .child(ArtifactsSkeletonText::new(width).size(Size::Xs).delay(delay).build(k));
     let mut out = frame.child(summary);
     if desktop {
-        out = out.child(
-            ArtifactsSkeletonText::new(100.0)
-                .size(Size::Xs)
-                .delay(delay)
-                .build(k)
-                .w(112.0)
-                .shrink(),
-        );
+        out = out.child(ArtifactsSkeletonText::new(100.0).size(Size::Xs).delay(delay).build(k).w(112.0).shrink());
     }
     out.child(
         ArtifactsSkeletonShape::new()
@@ -663,12 +594,10 @@ fn token_time_value(time: &Timestamp) -> String {
 pub(super) fn token_time(ms: i64) -> String {
     let (year, month, day, hour, minute) = utc_parts(ms);
     let (h12, suffix) = twelve_hour(hour);
-    let name = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ]
-    .get((month - 1).max(0) as usize)
-    .copied()
-    .unwrap_or("Jan");
+    let name = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        .get((month - 1).max(0) as usize)
+        .copied()
+        .unwrap_or("Jan");
     format!("{name} {day}, {year}, {h12}:{minute:02} {suffix}")
 }
 

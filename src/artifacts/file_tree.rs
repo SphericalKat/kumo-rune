@@ -185,6 +185,7 @@ pub fn visible_rows(
     out
 }
 
+#[expect(clippy::too_many_arguments, reason = "a tree walk carries the row builder and layout inputs")]
 fn visit(
     out: &mut VisibleRows,
     index: &SortedIndex,
@@ -207,11 +208,10 @@ fn visit(
         // Only compact known single-directory chains. A width break gives the next segment its own row.
         if compact && entry.directory {
             let available = width - 68.0 - (depth as f32 * 12.0).min(84.0);
-            loop {
-                let Some(next) = index.entries(&path) else { break };
-                if next.len() != 1 || !next[0].directory {
-                    break;
-                }
+            while let Some(next) = index.entries(&path)
+                && next.len() == 1
+                && next[0].directory
+            {
                 let combined = format!("{label}/{}", next[0].name);
                 if measure(&combined) > available {
                     break;
@@ -706,10 +706,10 @@ impl<'a> FileTree<'a> {
                 }
             }
         }
-        if let Some(reveal) = &request {
-            if let Some(&index) = positions.get(&reveal.path) {
-                shown.insert(index);
-            }
+        if let Some(reveal) = &request
+            && let Some(&index) = positions.get(&reveal.path)
+        {
+            shown.insert(index);
         }
 
         let wire = Rc::new(Wiring {
@@ -1118,13 +1118,17 @@ fn measure_label(label: &str, density: FileTreeDensity) -> f32 {
     rune::text::measure(label, &[], density.style(), None).0
 }
 
+type PreviewIcon = Option<Rc<dyn Fn(&str) -> Option<IconSource>>>;
+type PickPath<S> = Rc<dyn Fn(&mut S, &str)>;
+type GoPath<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
+
 const FOLDER_FILL: Icon = Icon::svg(
     "folder-fill",
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M216,72H131.31L104,44.69A15.88,15.88,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.41,15.41,0,0,0,39.39,216h177.5A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40Z"/></svg>"##,
 );
 
 /// The open state of the phone file sheet.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 struct SheetState {
     open: bool,
     rows_ready: bool,
@@ -1132,19 +1136,6 @@ struct SheetState {
     place: String,
     query: TextEdit,
     base: String,
-}
-
-impl Default for SheetState {
-    fn default() -> SheetState {
-        SheetState {
-            open: false,
-            rows_ready: false,
-            picked: false,
-            place: String::new(),
-            query: TextEdit::default(),
-            base: String::new(),
-        }
-    }
 }
 
 impl SheetState {
@@ -1222,7 +1213,7 @@ pub struct ArtifactsFileTree<'a, S: 'static> {
     current: Option<String>,
     folder_error: Option<(String, ArtifactsError)>,
     retry: Option<TxHandler>,
-    preview_icon: Option<Rc<dyn Fn(&str) -> Option<IconSource>>>,
+    preview_icon: PreviewIcon,
     access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
     tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
     tree_lens: Lens<ArtifactsTreeState>,
@@ -1230,6 +1221,7 @@ pub struct ArtifactsFileTree<'a, S: 'static> {
 
 impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
     /// `access` and `tree_access` reach the block state and [`ArtifactsTreeState`] in your state.
+    #[expect(clippy::too_many_arguments, reason = "the tree reads every resource and writes through two accessors")]
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -1310,10 +1302,11 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
         let full_index = self.data.paths.data.as_deref().map(index_file_tree);
         let fallback = full_index.is_none() && self.data.paths.error.is_some();
         let mut lazy = self.folders.cloned().unwrap_or_default();
-        if fallback && !lazy.contains("") {
-            if let Some(entries) = &self.data.tree.data {
-                lazy.set("", entries.clone());
-            }
+        if fallback
+            && !lazy.contains("")
+            && let Some(entries) = &self.data.tree.data
+        {
+            lazy.set("", entries.clone());
         }
         let ready = full_index.is_some() || (fallback && lazy.contains(""));
         let busy = self.data.paths.data.is_none() && self.data.paths.error.is_none();
@@ -1500,7 +1493,7 @@ fn build_artifacts_tree<'a, S: 'static>(
     directory: String,
     labels: &'a Labels,
     block: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
-    preview_icon: Option<Rc<dyn Fn(&str) -> Option<IconSource>>>,
+    preview_icon: PreviewIcon,
     k: &Theme,
 ) -> El {
     let theme = *k;
@@ -1561,7 +1554,7 @@ pub struct ArtifactsFileSheet<'a, S: 'static> {
     walking: bool,
     complete: Option<bool>,
     folders_read: Option<usize>,
-    preview_icon: Option<Rc<dyn Fn(&str) -> Option<IconSource>>>,
+    preview_icon: PreviewIcon,
     access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
     tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
 }
@@ -1698,7 +1691,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             Some(file) => ArtifactsFileIcon::new(file.clone()).preview(preview(file)).size(20.0).build(k),
             None => glyph(&icons::FOLDER, 20.0, k.text_default),
         };
-        let label_el = ArtifactsLabel_build(&name, k);
+        let label_el = artifacts_label_build(&name, k);
         let trigger_content = still(row())
             .h(40.0)
             .min_w(0.0)
@@ -1761,7 +1754,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
 
         let pick_access = Rc::clone(&self.access);
         let pick_tree = Rc::clone(&self.tree_access);
-        let pick: Rc<dyn Fn(&mut S, &str)> = Rc::new(move |s: &mut S, path: &str| {
+        let pick: PickPath<S> = Rc::new(move |s: &mut S, path: &str| {
             {
                 let st = (pick_tree)(s);
                 st.sheet.picked = true;
@@ -1771,7 +1764,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             (pick_access)(s).open_file(path);
         });
         let go_access = Rc::clone(&self.tree_access);
-        let go: Rc<dyn Fn(&mut S, &str, &mut Tx)> = Rc::new(move |s: &mut S, next: &str, tx: &mut Tx| {
+        let go: GoPath<S> = Rc::new(move |s: &mut S, next: &str, tx: &mut Tx| {
             {
                 let st = (go_access)(s);
                 st.sheet.base = next.to_owned();
@@ -2106,7 +2099,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
     }
 }
 
-fn ArtifactsLabel_build(name: &str, k: &Theme) -> El {
+fn artifacts_label_build(name: &str, k: &Theme) -> El {
     ArtifactsFileLabel::new(name).style(weight(BASE, 500.0)).build(k).grow(1.0).min_w(0.0).shrink()
 }
 
@@ -2180,13 +2173,7 @@ fn sheet_row(k: &Theme) -> El {
         .focus_ring(2.0, -2.0, k.brand)
 }
 
-fn sheet_path<S: 'static>(
-    base: &str,
-    repo: &str,
-    labels: &Labels,
-    k: &Theme,
-    go: Rc<dyn Fn(&mut S, &str, &mut Tx)>,
-) -> El {
+fn sheet_path<S: 'static>(base: &str, repo: &str, labels: &Labels, k: &Theme, go: GoPath<S>) -> El {
     let crumbs: Vec<&str> = if base.is_empty() { Vec::new() } else { base.split('/').collect() };
     let mut nav = row()
         .w_full()
