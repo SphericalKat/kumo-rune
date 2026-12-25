@@ -1,6 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::{Rc, Weak};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use rune::{Image, ImageCache, StateAccess, Tx};
@@ -32,22 +31,11 @@ pub struct Ui {
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
     /// Decoded pictures for the Artifacts previews.
-    preview_images: Rc<PreviewImages>,
-}
-
-static SVG_FONTS: std::sync::Once = std::sync::Once::new();
-
-/// Gives the SVG rasterizer the app's bundled fonts as OpenType bytes, since it cannot read WOFF2.
-fn seed_svg_fonts() {
-    SVG_FONTS.call_once(|| {
-        let mut options = rune::SvgRasterOptions::new(4096).fallback_family(crate::type_::FAMILIES.0);
-        for blob in crate::type_::FONTS {
-            if let Ok(sfnt) = rune::text::decode_woff2(blob) {
-                options = options.font_bytes(sfnt);
-            }
-        }
-        let _ = rune::ImageCache::set_default_svg_fonts(&options);
-    });
+    preview_images: PreviewImages,
+    /// Files whose size consent gate has been accepted.
+    preview_shown: HashSet<String>,
+    /// Open or closed JSON preview nodes, keyed by file path and node path.
+    preview_json: HashMap<String, bool>,
 }
 
 /// Pictures decoded for previews, owned by the window's [`Ui`].
@@ -63,7 +51,13 @@ struct Picture {
 
 impl PreviewImages {
     fn new() -> PreviewImages {
-        seed_svg_fonts();
+        let mut options = rune::SvgRasterOptions::new(4096).fallback_family(crate::type_::FAMILIES.0);
+        for blob in crate::type_::FONTS {
+            if let Ok(sfnt) = rune::text::decode_woff2(blob) {
+                options = options.font_bytes(sfnt);
+            }
+        }
+        let _ = ImageCache::set_default_svg_fonts_if_unset(&options);
         PreviewImages { cache: ImageCache::new(Arc::new(|| {})), pictures: RefCell::new(HashMap::new()) }
     }
 
@@ -104,15 +98,6 @@ impl PreviewImages {
     }
 }
 
-std::thread_local! {
-    static PREVIEW_IMAGES: RefCell<Weak<PreviewImages>> = const { RefCell::new(Weak::new()) };
-}
-
-/// The current window's preview picture memory, when a [`Ui`] exists.
-pub(crate) fn preview_images() -> Option<Rc<PreviewImages>> {
-    PREVIEW_IMAGES.with(|cell| cell.borrow().upgrade())
-}
-
 /// Where a popup landed beside its trigger.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Arrow {
@@ -126,8 +111,6 @@ const COPIED_SECS: f64 = 1.5;
 impl Ui {
     /// `access` reaches this value in your state.
     pub fn new<S: 'static>(access: impl for<'a> Fn(&'a mut S) -> &'a mut Ui + 'static) -> Ui {
-        let preview_images = Rc::new(PreviewImages::new());
-        PREVIEW_IMAGES.with(|cell| *cell.borrow_mut() = Rc::downgrade(&preview_images));
         Ui {
             lens: std::rc::Rc::new(pin(move |s| access(s.downcast::<S>()))),
             tip: None,
@@ -137,7 +120,9 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
-            preview_images,
+            preview_images: PreviewImages::new(),
+            preview_shown: HashSet::new(),
+            preview_json: HashMap::new(),
         }
     }
 
@@ -212,6 +197,26 @@ impl Ui {
 
     pub(crate) fn is_folding(&self, key: &str) -> bool {
         self.folding.contains_key(key)
+    }
+
+    pub(crate) fn preview_images(&self) -> &PreviewImages {
+        &self.preview_images
+    }
+
+    pub(crate) fn preview_shown(&self, key: &str) -> bool {
+        self.preview_shown.contains(key)
+    }
+
+    pub(crate) fn show_preview(&mut self, key: &str) {
+        self.preview_shown.insert(key.to_owned());
+    }
+
+    pub(crate) fn json_open(&self, key: &str, default: bool) -> bool {
+        self.preview_json.get(key).copied().unwrap_or(default)
+    }
+
+    pub(crate) fn set_json_open(&mut self, key: &str, open: bool) {
+        self.preview_json.insert(key.to_owned(), open);
     }
 
     fn wake(&self, tx: &mut Tx) {

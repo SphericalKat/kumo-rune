@@ -1,8 +1,8 @@
 //! Preview matching, size limits and the built-in previews.
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
@@ -21,7 +21,7 @@ use super::types::{DiffFile, DiffFileKind, DiffMode, FileData};
 use super::util::{base_name, format_bytes};
 
 use crate::type_::{BASE, XS, weight};
-use crate::{Button, Size, Theme};
+use crate::{Button, Size, Theme, Ui};
 
 /// The inline source limit and the default limit for text previews.
 pub const MAX_PREVIEW_BYTES: u64 = 1024 * 1024;
@@ -98,6 +98,8 @@ pub struct PreviewInput<'a> {
     pub link: Option<&'a LinkHandler>,
     pub theme: &'a Theme,
     pub highlighter: Option<&'a Highlighter>,
+    pub ui: Option<&'a Ui>,
+    pub open: Option<&'a TxHandler>,
 }
 
 /// Renders one preview, or returns an error the slot shows with a code button.
@@ -307,21 +309,21 @@ pub fn builtins() -> Builtins {
             ArtifactsPreviewMatch::new().extensions(["diff", "patch"]).test(looks_like_unified_patch),
             render_diff,
         ),
-        pdf: ArtifactsPreview::new("pdf", ArtifactsPreviewMatch::new().extensions(["pdf"]), render_neutral)
+        pdf: ArtifactsPreview::new("pdf", ArtifactsPreviewMatch::new().extensions(["pdf"]), render_file_card)
             .needs(PreviewNeeds::Url),
         audio: ArtifactsPreview::new(
             "audio",
             ArtifactsPreviewMatch::new().extensions(["mp3", "wav", "ogg", "oga", "m4a", "flac", "aac", "opus"]),
-            render_neutral,
+            render_file_card,
         )
         .needs(PreviewNeeds::Url),
         video: ArtifactsPreview::new(
             "video",
             ArtifactsPreviewMatch::new().extensions(["mp4", "webm", "mov", "m4v", "ogv"]),
-            render_neutral,
+            render_file_card,
         )
         .needs(PreviewNeeds::Url),
-        html: ArtifactsPreview::new("html", ArtifactsPreviewMatch::new().extensions(["html", "htm"]), render_neutral),
+        html: ArtifactsPreview::new("html", ArtifactsPreviewMatch::new().extensions(["html", "htm"]), render_file_card),
     }
 }
 
@@ -340,24 +342,22 @@ fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
 }
 
 fn render_svg(input: &PreviewInput) -> Result<El, PreviewError> {
-    let Some(images) = crate::ui::preview_images() else {
-        return Err(PreviewError::new("Image cache unavailable"));
-    };
+    let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
+    let images = ui.preview_images();
     let key = format!("svg:{}:{}", input.path, input.text.len());
     let bytes: std::sync::Arc<[u8]> = std::sync::Arc::from(input.text.as_bytes());
     let image = images.svg(&key, bytes, 480.0, 2.0);
-    picture(images.as_ref(), &key, &image, base_name(input.path).as_str(), input)
+    picture(images, &key, &image, base_name(input.path).as_str(), input)
 }
 
 fn render_image(input: &PreviewInput) -> Result<El, PreviewError> {
-    let Some(images) = crate::ui::preview_images() else {
-        return Err(PreviewError::new("Image cache unavailable"));
-    };
+    let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
+    let images = ui.preview_images();
     let url = input.url.ok_or_else(|| PreviewError::new("Image URL unavailable"))?;
     let bytes = data_url_bytes(url).ok_or_else(|| PreviewError::new("Only data URLs can be drawn"))?;
     let key = format!("raster:{}:{}", input.path, bytes.len());
     let image = images.raster(&key, bytes.into());
-    picture(images.as_ref(), &key, &image, base_name(input.path).as_str(), input)
+    picture(images, &key, &image, base_name(input.path).as_str(), input)
 }
 
 fn picture(
@@ -383,7 +383,14 @@ fn picture(
     let scale = (480.0 / height).min(1.0);
     let (shown_w, shown_h) = (width * scale, height * scale);
     let frame = row().w_full().justify_center().items_center().fill(k.recessed).padding(24.0).child(
-        el().w(shown_w).h(shown_h).pixels_fit(image.pixels(), SurfaceFit::Fit).role("img").label(name.to_owned()),
+        el()
+            .w(shown_w)
+            .h(shown_h)
+            .max_h(480.0)
+            .max_w_full()
+            .pixels_fit(image.pixels(), SurfaceFit::Fit)
+            .role("img")
+            .label(name.to_owned()),
     );
     Ok(frame)
 }
@@ -447,11 +454,15 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
-fn render_neutral(input: &PreviewInput) -> Result<El, PreviewError> {
-    Ok(ArtifactsEmpty::new(base_name(input.path))
-        .icon(ArtifactsFileIcon::new(input.path).size(32.0).build(input.theme))
-        .description(format_bytes(input.size))
-        .build(input.theme))
+fn render_file_card(input: &PreviewInput) -> Result<El, PreviewError> {
+    let k = input.theme;
+    let mut card = ArtifactsEmpty::new(base_name(input.path))
+        .icon(ArtifactsFileIcon::new(input.path).size(32.0).build(k))
+        .description(format_bytes(input.size));
+    if let Some(open) = input.open {
+        card = card.contents(Button::new("Open".to_owned()).size(Size::Sm).on_press(open.clone()).build(k));
+    }
+    Ok(card.build(k))
 }
 
 fn render_csv(input: &PreviewInput) -> Result<El, PreviewError> {
@@ -1025,7 +1036,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
     let entries = value.entries();
     let shown = &entries[..entries.len().min(MAX_JSON_ENTRIES)];
     let memory_key = format!("{}:{}", input.path, key_path);
-    let open = PREVIEW_MEMORY.with(|memory| memory.borrow().json_open.get(&memory_key).copied()).unwrap_or(depth < 2);
+    let open = input.ui.map_or(depth < 2, |ui| ui.json_open(&memory_key, depth < 2));
     let mut content = String::new();
     let mut spans = Vec::new();
     if let Some(label) = &label {
@@ -1042,8 +1053,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
     let triangle = if open { [[0.0, 7.0], [7.5, 7.0], [3.75, 13.5]] } else { [[0.0, 6.5], [6.5, 10.25], [0.0, 14.0]] };
     let color = k.text_subtle;
     let marker = el().w(12.7).h(20.0).shrink().shape_with(move |_, _| Shape::new().fill(triangle, color));
-    let toggle_key = memory_key.clone();
-    let summary = row()
+    let mut summary = row()
         .w_full()
         .min_h(20.0)
         .items_start()
@@ -1051,12 +1061,15 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
         .focusable(true)
         .press_on_return()
         .role("button")
-        .expanded(open)
-        .on_press(TxHandler::any(move |_| {
-            PREVIEW_MEMORY.with(|memory| {
-                memory.borrow_mut().json_open.insert(toggle_key.clone(), !open);
-            });
-        }))
+        .expanded(open);
+    if let Some(ui) = input.ui {
+        let lens = Rc::clone(&ui.lens);
+        let key = memory_key.clone();
+        summary = summary.on_press(TxHandler::from_erased(move |s, _tx| {
+            lens(s).set_json_open(&key, !open);
+        }));
+    }
+    let summary = summary
         .child(marker)
         .child(el().min_w(0.0).grow(1.0).shrink().child(summary_text));
     let mut node = col().w_full().child(summary);
@@ -1116,16 +1129,6 @@ fn json_limit(value: &Json) -> JsonLimit {
         }
     }
     JsonLimit { hidden, total, list, groups }
-}
-
-#[derive(Default)]
-struct PreviewMemory {
-    shown: HashSet<String>,
-    json_open: HashMap<String, bool>,
-}
-
-std::thread_local! {
-    static PREVIEW_MEMORY: RefCell<PreviewMemory> = RefCell::new(PreviewMemory::default());
 }
 
 // =============================================================================
@@ -1253,6 +1256,8 @@ pub struct PreviewSlot<'a> {
     highlighter: Option<Highlighter>,
     consent_key: Option<String>,
     loading: bool,
+    ui: Option<&'a Ui>,
+    open: Option<TxHandler>,
 }
 
 impl<'a> PreviewSlot<'a> {
@@ -1268,6 +1273,8 @@ impl<'a> PreviewSlot<'a> {
             highlighter: None,
             consent_key: None,
             loading: false,
+            ui: None,
+            open: None,
         }
     }
 
@@ -1317,6 +1324,18 @@ impl<'a> PreviewSlot<'a> {
         self
     }
 
+    /// Gives the preview the window's picture cache and remembered folds.
+    pub fn ui(mut self, ui: &'a Ui) -> Self {
+        self.ui = Some(ui);
+        self
+    }
+
+    /// Calls the app's opener from the Open button on PDF, audio, video and HTML cards.
+    pub fn on_open<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
+        self.open = Some(handler.into_tx_handler());
+        self
+    }
+
     pub fn build(self, k: &Theme) -> El {
         let PreviewSlot {
             preview,
@@ -1329,24 +1348,25 @@ impl<'a> PreviewSlot<'a> {
             highlighter,
             consent_key,
             loading,
+            ui,
+            open,
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
         let consent_key =
             consent_key.unwrap_or_else(|| format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path));
-        let shown = PREVIEW_MEMORY.with(|memory| memory.borrow().shown.contains(&consent_key));
+        let shown = ui.is_some_and(|ui| ui.preview_shown(&consent_key));
         if size > preview_byte_limit(preview) && !shown {
-            let key = consent_key.clone();
-            let button = Button::new(labels.show_anyway.clone())
-                .size(Size::Sm)
-                .on_press(TxHandler::any(move |_| {
-                    PREVIEW_MEMORY.with(|memory| {
-                        memory.borrow_mut().shown.insert(key.clone());
-                    });
-                }))
-                .build(k);
+            let mut button = Button::new(labels.show_anyway.clone()).size(Size::Sm);
+            if let Some(ui) = ui {
+                let lens = Rc::clone(&ui.lens);
+                let key = consent_key.clone();
+                button = button.on_press(TxHandler::from_erased(move |s, _tx| {
+                    lens(s).show_preview(&key);
+                }));
+            }
             return ArtifactsEmpty::new(labels.too_large_to_preview(&format_bytes(size)))
                 .icon(ArtifactsFileIcon::new(file.path.clone()).size(32.0).build(k))
-                .contents(button)
+                .contents(button.build(k))
                 .build(k);
         }
         if loading {
@@ -1365,6 +1385,8 @@ impl<'a> PreviewSlot<'a> {
             link: link.as_ref(),
             theme: k,
             highlighter: highlighter.as_ref(),
+            ui,
+            open: open.as_ref(),
         };
         match (preview.render)(&input) {
             Ok(el) => el,
