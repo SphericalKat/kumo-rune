@@ -466,6 +466,7 @@ impl<'a> LayerDialog<'a> {
         };
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
+            self.ui.closing_shield(&self.key, layer);
             return;
         }
         let condensed = self.ui.condensed(&self.key);
@@ -478,7 +479,9 @@ impl<'a> LayerDialog<'a> {
             let lens = Rc::clone(&ui_lens);
             let key = ui_key.clone();
             TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).clear_dialog(&key);
+                let ui = lens(s.reborrow());
+                ui.begin_close(&key, if desktop { 0.2 } else { ui.sheet(&key).leaving.unwrap_or(0.4) }.into(), tx);
+                ui.clear_dialog(&key);
                 close.call(s, tx);
             })
         });

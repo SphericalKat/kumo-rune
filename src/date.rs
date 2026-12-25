@@ -899,6 +899,10 @@ impl DatePicker {
                     .child(footer),
             );
         }
+        // With no menu open Escape goes on to the popup around the calendar.
+        if st.menu.is_none() {
+            return root;
+        }
         root.on_escape_handler(TxHandler::from_erased(move |mut s, _| {
             let st = (ctx.lens)(s.reborrow());
             st.menu = None;
@@ -1151,9 +1155,8 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
             }
             Key::Escape => {
                 let st = (ctx3.lens)(s.reborrow());
-                st.menu = None;
                 st.typed.clear();
-                true
+                st.menu.take().is_some()
             }
             _ => false,
         }))
