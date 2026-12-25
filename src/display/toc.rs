@@ -1,8 +1,10 @@
 use rune::{Cursor, El, IntoPressHandler, TxHandler, col, el, row};
 
 use crate::Theme;
-use crate::base::{focus_ring, say, still};
+use crate::base::{say, still};
 use crate::type_::{SM, XS, weight};
+
+use super::browser_focus;
 
 /// Links to the headings of a page.
 pub struct TableOfContents {
@@ -129,7 +131,8 @@ fn toc_item(label: String, current: bool, press: TxHandler, indent: f32, k: &The
     if !current {
         line = line.group_fill(k.line);
     }
-    let item = still(focus_ring(row(), k))
+    let item = still(row())
+        .focus_ring(2.0, 0.0, browser_focus(k))
         .role("link")
         .label(label)
         .focusable(true)

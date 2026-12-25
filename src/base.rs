@@ -176,25 +176,31 @@ pub(crate) fn glide(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
     tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
         if let Some(pos) = pos {
             let from = pos.offset[axis];
-            let to = to.clamp(0.0, pos.max[axis]);
+            // A browser counts whole points of overflow.
+            let to = to.clamp(0.0, pos.max[axis].floor());
             glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
         }
     });
 }
 
 fn glide_frame(key: String, axis: usize, to: f32, glide: Glide, tx: &mut Tx) {
-    tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+    // `Tx::clock` reads 0 in the callback of `read_scroll_offset`, so take the time here.
+    tx.after_presented_erased(move |_, _, tx| {
         tx.live_only();
-        let newest = GLIDES.with_borrow(|glides| glides.get(&key) == Some(&glide.run));
-        let Some(pos) = pos.filter(|pos| newest && (pos.offset[axis] - glide.last).abs() <= 1.0) else { return };
-        let seconds = (to - glide.from).abs().sqrt() / 60.0;
-        let part = if seconds > 0.0 { ((tx.clock() - glide.start) as f32 / seconds).min(1.0) } else { 1.0 };
-        let mut at = pos.offset;
-        at[axis] = glide.from + (to - glide.from) * SCROLL.eval(part);
-        tx.scroll_to_instant(key.clone(), at[0], at[1]);
-        if part < 1.0 {
-            glide_frame(key, axis, to, Glide { last: at[axis], ..glide }, tx);
-        }
+        let now = tx.clock();
+        tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+            tx.live_only();
+            let newest = GLIDES.with_borrow(|glides| glides.get(&key) == Some(&glide.run));
+            let Some(pos) = pos.filter(|pos| newest && (pos.offset[axis] - glide.last).abs() <= 1.0) else { return };
+            let seconds = (to - glide.from).abs().sqrt() / 60.0;
+            let part = if seconds > 0.0 { ((now - glide.start) as f32 / seconds).min(1.0) } else { 1.0 };
+            let mut at = pos.offset;
+            at[axis] = glide.from + (to - glide.from) * SCROLL.eval(part);
+            tx.scroll_to_instant(key.clone(), at[0], at[1]);
+            if part < 1.0 {
+                glide_frame(key, axis, to, Glide { last: at[axis], ..glide }, tx);
+            }
+        });
     });
 }
 

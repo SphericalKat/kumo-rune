@@ -2,6 +2,7 @@ use rune::{Color as Ink, Cursor, Curve, El, Shadow, Shape, Span, rich, row};
 
 use crate::Theme;
 use crate::base::{EASE, FAST, SHADOW_SM, browser_shift};
+use crate::display::fading_outline;
 use crate::type_::{SM, weight};
 
 const ORANGE: u32 = 0xff5e1f;
@@ -159,9 +160,8 @@ impl PoweredByCloudflare {
             .box_shadow(SHADOW_SM[1])
             .group_opacity(0.0, 1.0)
             .group_motion(curve, curve)
-            .inert()
             .a11y_hidden();
-        row()
+        let link = row()
             .w_fit()
             .items_center()
             .gap(8.0)
@@ -174,10 +174,15 @@ impl PoweredByCloudflare {
             .box_shadow(Shadow { spread: 1.0, color: ring, inset: true, ..Shadow::default() })
             .hover_group_pointer()
             .cursor(Cursor::Pointer)
+            .role("link")
+            .label("Powered by Cloudflare")
+            .focusable(true)
+            .press_on_return()
             .href(self.href)
             .child(logo)
             .child(words)
-            .child(hover_shadow)
+            .child(hover_shadow);
+        fading_outline(link, 8.0, fg, k)
     }
 }
 

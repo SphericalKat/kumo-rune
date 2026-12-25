@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use rune::{Color, Curve, El, GridTrack, LineFill, Span, TxHandler, col, el, row};
 
+use crate::display::browser_focus;
 use crate::base::{EASE, FAST, Size};
 use crate::type_::MONO;
 use crate::{Button, Theme, Ui};
@@ -183,6 +184,8 @@ impl<'a> Code<'a> {
         }
         let pad = if plain { 0.0 } else { 16.0 };
         let single_copy = single && self.show_copy_button;
+        // Kumo's highlighter makes the scrolling block a Tab stop, with the browser's outline.
+        let scroller = || col().scroll_x().focusable(true).focus_ring(1.0, 0.0, browser_focus(k)).label("Code");
         let inner = if single_copy {
             col().w_fit().px(pad).py(pad).child(body.w_fit())
         } else {
@@ -202,9 +205,9 @@ impl<'a> Code<'a> {
             el().w_full()
                 .grid_columns(&[GridTrack::max_content(), GridTrack::auto()])
                 .child(numbers)
-                .child(col().min_w(0.0).scroll_x().child(inner))
+                .child(scroller().min_w(0.0).child(inner))
         } else {
-            let e = col().scroll_x().child(inner);
+            let e = scroller().child(inner);
             if single_copy { e } else { e.w_full() }
         };
         let mut container = if single_copy { row().w_full().items_center() } else { col().w_full() };

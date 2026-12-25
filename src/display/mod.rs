@@ -24,9 +24,10 @@ pub use meter::Meter;
 pub use text::Text;
 pub use toc::{TableOfContents, TocGroup};
 
-use rune::{Color, TextDecoration};
+use rune::{BoolHandler, Color, Curve, El, Live, TextDecoration, el};
 
 use crate::Theme;
+use crate::base::{EASE, FAST};
 
 /// Kumo's underline: an offset of 0.15 em and a thickness of 0.0625 em.
 ///
@@ -37,7 +38,29 @@ fn underline(range: std::ops::Range<usize>, em: f32) -> TextDecoration {
     TextDecoration::underline(range).thickness(em * 0.0625).offset(em * (0.15 - 348.0 / 2048.0) + 0.15)
 }
 
+thread_local! {
+    /// How far the focus outline of the focused link has faded from its text colour to the browser's colour.
+    static OUTLINE: Live<f32> = Live::new(0.0);
+}
+
+/// The browser's focus outline on a control whose colours have a CSS transition: it starts in `ink`, the text colour.
+pub(crate) fn fading_outline(e: El, radius: f32, ink: Color, k: &Theme) -> El {
+    let fade = OUTLINE.with(|o| o.smooth_with(Curve::tween_proportional(FAST, EASE)));
+    let ring = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius);
+    e.focus_ring(2.0, 0.0, ink)
+        .chain_on_focus_change_handler(BoolHandler::any(|on, tx| {
+            if on {
+                OUTLINE.with(|o| o.snap(0.0));
+                tx.after_presented_erased(|_, _, tx| {
+                    tx.live_only();
+                    OUTLINE.with(|o| o.set(1.0));
+                });
+            }
+        }))
+        .child(ring.focus_ring(2.0, 0.0, browser_focus(k)).live_opacity(fade).inert())
+}
+
 /// The browser's own keyboard focus outline colour for links.
-fn browser_focus(k: &Theme) -> Color {
+pub(crate) fn browser_focus(k: &Theme) -> Color {
     if k.dark { Color::srgb_u8(153, 200, 255) } else { Color::srgb_u8(0, 95, 204) }
 }

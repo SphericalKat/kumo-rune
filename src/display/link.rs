@@ -5,7 +5,7 @@ use crate::base::{EASE, FAST, Wire, fade, glyph, say, wired};
 use crate::icons;
 use crate::type_::BASE;
 
-use super::{browser_focus, underline};
+use super::{fading_outline, underline};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkVariant {
@@ -125,15 +125,15 @@ impl Link {
                 let solid =
                     say(self.label.clone(), self.style, Color::TRANSPARENT).text_decoration(line(ink)).a11y_hidden();
                 el().child(words.text_decoration(line(fade(ink, k.link_line))))
-                    .child(solid.absolute(0.0, 0.0).group_opacity(0.0, 1.0).group_motion(motion, motion).inert())
+                    .child(solid.absolute(0.0, 0.0).group_opacity(0.0, 1.0).group_motion(motion, motion))
             })
         });
+        let radius = if self.pill { 999.0 } else { 3.0 };
         let mut e = row()
             .w_fit()
             .items_center()
             .gap(em * 0.1875)
-            .radius(if self.pill { 999.0 } else { 3.0 })
-            .focus_ring(2.0, 0.0, browser_focus(k))
+            .radius(radius)
             .role("link")
             .label(self.label)
             .focusable(true)
@@ -148,6 +148,6 @@ impl Link {
             let g = glyph(i, em, ink);
             e = e.child(if plain { g.group_color(hover_ink).group_motion(motion, motion) } else { g });
         }
-        wired(e, self.wire)
+        wired(fading_outline(e, radius, ink, k), self.wire)
     }
 }
