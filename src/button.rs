@@ -474,7 +474,13 @@ impl Button {
             if let Some(color) = pointer {
                 e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
             }
-            e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard)));
+            // Kumo's secondary destructive button takes its hover ring colour for its 2 px focus ring too.
+            if self.variant == ButtonVariant::SecondaryDestructive && !off {
+                e = e.child(focus_hover_ring(corners, fade(k.danger, 0.3)));
+                e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard)).map(|r| r.group_opacity(1.0, 0.0)));
+            } else {
+                e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard)));
+            }
         }
 
         let name = if self.label.is_empty() && has_title {
@@ -551,6 +557,17 @@ fn hover_edge(rest: Color, hovered: Color, corners: [f32; 4]) -> El {
         .border(1.0, rest)
         .group_border(hovered)
         .inert()
+}
+
+/// A 2 px ring shown only while the keyboard focuses the control and the pointer hovers it.
+fn focus_hover_ring(corners: [f32; 4], color: Color) -> El {
+    el().pin(Some(-2.0), Some(-2.0), Some(-2.0), Some(-2.0))
+        .corners(corners.map(|r| if r > 0.0 { r + 2.0 } else { 0.0 }))
+        .border(2.0, Color::TRANSPARENT)
+        .focus_border(color)
+        .group_opacity(0.0, 1.0)
+        .inert()
+        .a11y_hidden()
 }
 
 enum GroupItem<'a> {
