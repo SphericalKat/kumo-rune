@@ -108,6 +108,12 @@ pub(crate) fn whole_pixels(points: f32) -> f32 {
     (points * scale).round().max(1.0) / scale
 }
 
+/// Rounded to a quarter of a pixel of the screen. Chrome samples the edges of a canvas path four times per pixel.
+pub(crate) fn quarter_pixel(place: f32) -> f32 {
+    let quarters = SCREEN_SCALE.get() * 4.0;
+    (place * quarters).round() / quarters
+}
+
 /// A place in the window, rounded to the pixels of the screen as Floating UI does it: halves go down and right.
 pub(crate) fn whole_place(points: f32) -> f32 {
     let scale = SCREEN_SCALE.get();

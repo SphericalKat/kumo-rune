@@ -2526,8 +2526,11 @@ fn sans_char(c: char) -> f32 {
 }
 
 /// The width of one line of tooltip text.
+/// The width Chrome gives the words: rounded up to a 64th of a point.
+///
+/// `rune::text::measure` rounds so too, but takes a thousandth off first, which can be a step too few.
 fn inter_width(words: &str, thickness: u32) -> f32 {
-    rune::text::measure(words, &[], weight(XS, thickness as f32), None).0
+    (rune::text::advance(words, weight(XS, thickness as f32)) * 64.0).ceil() / 64.0
 }
 
 fn hide_overlapping(ticks: &mut [XTick]) {
