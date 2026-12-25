@@ -12,7 +12,7 @@ use rune::{
 
 use super::code::Highlighter;
 use super::diff::{format_unified_patch, parse_unified_patch};
-use super::diff_view::ArtifactsDiffList;
+use super::diff_view::{ArtifactsDiffList, DiffViewState};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::markdown::{ArtifactsMarkdown, aligned_shift, say_aligned};
@@ -377,10 +377,18 @@ fn render_csv(input: &PreviewInput) -> Result<El, PreviewError> {
     Ok(delimited_table(input))
 }
 
+#[derive(Default)]
+struct PatchState {
+    diff: DiffViewState,
+}
+
 fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
     let files = patch_files(input.text);
     let mut layer = Vec::new();
-    let mut list = ArtifactsDiffList::new(&files, DiffMode::Split, input.labels);
+    let state = PatchState::default();
+    let mut list = ArtifactsDiffList::new(&files, DiffMode::Split, input.labels, &state.diff, |s: &mut PatchState| {
+        &mut s.diff
+    });
     if let Some(highlighter) = input.highlighter {
         list = list.highlighter(Some(highlighter.clone()));
     }
@@ -971,9 +979,9 @@ fn json_node(
     let summary_text =
         rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap();
     let triangle = if open {
-        [[1.0, 6.5], [7.5, 6.5], [4.25, 13.0]]
+        [[0.0, 7.0], [7.5, 7.0], [3.75, 13.5]]
     } else {
-        [[1.8, 4.5], [8.3, 8.0], [1.8, 11.5]]
+        [[0.0, 6.5], [6.5, 10.25], [0.0, 14.0]]
     };
     let color = k.text_subtle;
     let marker = el().w(12.7).h(20.0).shrink().shape_with(move |_, _| {

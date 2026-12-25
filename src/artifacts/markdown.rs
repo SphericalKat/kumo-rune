@@ -3,7 +3,7 @@
 use rune::text::advance;
 use rune::{Family, text};
 use rune::{
-    Color, El, GridTrack, Link, LinkHandler, Span, SpanBox, TextStyle, Tx, col, el, rich, row,
+    Color, El, GridTrack, Link, LinkHandler, Span, SpanBox, TextDecoration, TextStyle, Tx, col, el, rich, row,
 };
 
 use super::labels::Labels;
@@ -505,7 +505,7 @@ fn match_italic(text: &str, at: usize) -> Option<(usize, &str)> {
 /// Places text on the browser baseline. Rune snaps its baseline to half a point;
 /// a browser keeps the fractional leading of line heights such as 21.125.
 pub(super) fn say_aligned(words: impl Into<String>, style: TextStyle, color: Color) -> El {
-    text(words.into()).font(style).color(color).offset(0.0, aligned_shift(style))
+    text(words.into()).font(style).color(color).offset(0.0, aligned_shift(style)).pixel_snap_offset(false)
 }
 
 pub(super) fn aligned_shift(style: TextStyle) -> f32 {
@@ -514,7 +514,8 @@ pub(super) fn aligned_shift(style: TextStyle) -> f32 {
     let browser = up.round() + (line - up.round() - down.round()) / 2.0;
     let rune = (line - up - down) / 2.0 + up;
     let snapped = (rune * 2.0).floor() / 2.0;
-    browser - snapped
+    let mono = if style.family == Family::Mono { 0.5 } else { 0.0 };
+    browser - snapped + mono
 }
 
 fn body() -> TextStyle {
@@ -537,6 +538,7 @@ fn table_font(header: bool) -> TextStyle {
 fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: &LinkHandler) -> El {
     let mut content = String::new();
     let mut spans: Vec<Span> = Vec::new();
+    let mut decorations: Vec<TextDecoration> = Vec::new();
     let mut boxes: Vec<(std::ops::Range<usize>, SpanBox)> = Vec::new();
     let mut links: Vec<Link> = Vec::new();
     let mut current_link: Option<(Target, usize, usize)> = None;
@@ -585,8 +587,8 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
                     .bg(k.base)
                     .border(k.hairline, 1.0)
                     .radius(4.0)
-                    .pad_x(7.0, 7.0)
-                    .pad_y(3.0, 3.0),
+                    .pad_x(7.5, 7.5)
+                    .pad_y(3.5, 3.0),
             ));
             any = true;
         } else if linked {
@@ -602,7 +604,9 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
             any = true;
         }
         if linked {
-            span = span.underline(k.text_link);
+            decorations.push(
+                TextDecoration::underline(start..end).color(k.text_link).offset(-1.0),
+            );
             any = true;
         }
         if any {
@@ -617,9 +621,10 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
     } else if spans.is_empty() && boxes.is_empty() {
         say_aligned(content, font, ink)
     } else {
-        rich(content, spans).font(font).color(ink).offset(0.0, aligned_shift(font))
+        rich(content, spans).font(font).color(ink).offset(0.0, aligned_shift(font)).pixel_snap_offset(false)
     };
     let text = if boxes.is_empty() { text } else { text.span_boxes(boxes) };
+    let text = if decorations.is_empty() { text } else { text.text_decorations(decorations) };
     if links.is_empty() {
         text
     } else {
