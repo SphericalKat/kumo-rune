@@ -10,7 +10,7 @@ pub type Demos = Vec<(&'static str, El)>;
 
 macro_rules! pages {
     ($($group:literal: { $($module:ident $slug:literal $title:literal),* $(,)? })*) => {
-        $($(mod $module;)*)*
+        $($(pub mod $module;)*)*
 
         #[derive(Default)]
         pub struct States {

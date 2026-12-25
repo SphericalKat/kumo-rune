@@ -699,8 +699,9 @@ impl Ui {
         self.flags.get(key).copied().unwrap_or(false)
     }
 
-    /// Sets a named boolean.
+    /// Sets a named boolean now, and drops the changes [`Ui::after_flag`] still had waiting for it.
     pub fn set_flag(&mut self, key: &str, on: bool) {
+        self.timers.retain(|t| t.0 != key);
         self.flags.insert(key.to_owned(), on);
     }
 
