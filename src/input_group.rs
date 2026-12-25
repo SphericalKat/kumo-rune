@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use rune::{BoolHandler, Color, Cursor, El, IconSource, TextEdit, TextStyle, Tx, col, el, row, text};
 
-use crate::base::{Size, Wire, glyph, ringed, say, selection_color, still, wired};
+use crate::base::{Size, Wire, field_width, glyph, ringed, say, selection_color, still, wired};
 use crate::input::{bare, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Button, Theme, Ui, icons};
@@ -263,7 +263,11 @@ impl<'a> InputGroup<'a> {
         } else {
             t.outer
         };
-        let field = if self.suffix.is_some() { field.pl(pl).pr(pr) } else { field.pl(pl).pr(pr).grow(1.0).shrink() };
+        let field = if self.suffix.is_some() {
+            field.pl(pl).pr(pr)
+        } else {
+            field.pl(pl).pr(pr).w(field_width(t.font).0 + pl + pr).grow(1.0).shrink()
+        };
         let has_suffix = self.suffix.is_some();
         let value = self.edit.text.clone();
         let placeholder = self.placeholder.clone();
