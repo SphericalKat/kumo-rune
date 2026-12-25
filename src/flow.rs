@@ -236,7 +236,20 @@ enum Item {
 
 /// A diagram of steps, branches and connectors.
 ///
-/// `key` names this diagram in [`Ui`], where it remembers node sizes and the pan position.
+/// Keep the [`Ui`] in your app state. It remembers node sizes and the pan position for each `key`.
+///
+/// ```
+/// # use kumo_rune::{Flow, Theme, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Flow::new(&app.ui, "request-flow")
+///     .node("Request")
+///     .node("Process")
+///     .node("Response")
+///     .build(k, &mut layer);
+/// ```
 pub struct Flow<'a> {
     ui: &'a Ui,
     key: String,

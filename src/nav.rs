@@ -445,6 +445,15 @@ fn scroll_button(
 }
 
 /// The open page of a [`Pagination`] and the number being typed.
+///
+/// Keep one in your app state and pass it to [`Pagination::new`].
+///
+/// ```
+/// # use kumo_rune::PageState;
+/// let mut page = PageState::new(1);
+/// page.set_page(3);
+/// assert_eq!(page.page(), 3);
+/// ```
 #[derive(Clone, Debug)]
 pub struct PageState {
     page: usize,
@@ -483,6 +492,20 @@ impl PageState {
 const DEFAULT_PAGE_SIZES: [usize; 4] = [25, 50, 100, 250];
 
 /// Screen reader names for the pagination controls.
+///
+/// The labels are plain data; keep them with your app's text or build them once.
+///
+/// ```
+/// # use kumo_rune::{PageState, Pagination, PaginationLabels, Theme};
+/// struct App { page: PageState }
+/// let app = App { page: PageState::new(1) };
+/// let k = Theme::light();
+/// let labels = PaginationLabels { next_page: "Next".into(), ..PaginationLabels::default() };
+/// let _ = Pagination::new("results", &app.page, 4, |s: &mut App| &mut s.page)
+///     .total(100, 25)
+///     .labels(labels)
+///     .build(k);
+/// ```
 #[derive(Clone, Debug)]
 pub struct PaginationLabels {
     /// The navigation text.
@@ -543,6 +566,22 @@ enum Part {
 }
 
 /// Sub-parts of a [`Pagination`], for a compound layout.
+///
+/// The [`Pagination`] holds the state; `Parts` only describes the layout of its row.
+///
+/// ```
+/// # use kumo_rune::{PageState, Pagination, Parts, Theme};
+/// struct App { page: PageState, per_page: usize }
+/// # let app = App { page: PageState::new(1), per_page: 25 };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Pagination::new("results", &app.page, 4, |s: &mut App| &mut s.page)
+///     .total(100, app.per_page)
+///     .row(|parts: Parts| {
+///         parts.controls().separator().page_size(app.per_page, |s: &mut App, size: usize| s.per_page = size)
+///     })
+///     .build_with(k, &mut layer);
+/// ```
 #[derive(Default)]
 pub struct Parts {
     parts: Vec<Part>,
@@ -596,6 +635,21 @@ struct PagerCtx<'a> {
 }
 
 /// Buttons and a field that move between pages.
+///
+/// Keep the [`PageState`] in your app state. It holds the open page and the number being typed.
+///
+/// ```
+/// # use kumo_rune::{PageState, Pagination, Theme};
+/// struct App { page: PageState, shown: usize }
+/// # let app = App { page: PageState::new(1), shown: 1 };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Pagination::new("results", &app.page, 10, |s: &mut App| &mut s.page)
+///     .total(100, 10)
+///     .on_change(|s: &mut App, page| s.shown = page)
+///     .build_with(k, &mut layer);
+/// # let _ = app.shown;
+/// ```
 pub struct Pagination<'a> {
     key: String,
     state: &'a PageState,
@@ -1056,6 +1110,18 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
 }
 
 /// A title that folds its content away.
+///
+/// Keep the open flag in your app state. [`Ui`] remembers the panel's fold under `key`.
+///
+/// ```
+/// # use kumo_rune::{Collapsible, Text, Theme, Ui};
+/// struct App { ui: Ui, open: bool }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), open: false };
+/// let k = Theme::light();
+/// let _ = Collapsible::new(&app.ui, "details", "Details", Text::new("More information.").build(k), app.open)
+///     .on_toggle(|s: &mut App, open| s.open = open)
+///     .build(k);
+/// ```
 pub struct Collapsible<'a> {
     ui: &'a Ui,
     key: String,
