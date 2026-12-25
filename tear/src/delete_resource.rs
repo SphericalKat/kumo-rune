@@ -189,7 +189,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
 pub fn model() -> Model<State> {
     Model {
         id: "delete-resource",
-        steps: 16,
+        steps: 24,
         init,
         view,
         poll: Some(poll),
