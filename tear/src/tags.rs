@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 
 use kumo_rune::{TagInput, TagInputState, Theme};
 use rune::{Cx, El, col};
@@ -10,12 +10,11 @@ const MAX: usize = 3;
 
 pub struct State {
     tags: TagInputState,
-    seen: RefCell<Vec<String>>,
-    seen_len: Cell<usize>,
+    before: RefCell<Vec<String>>,
 }
 
 fn init() -> State {
-    State { tags: TagInputState::new(["a"]), seen: RefCell::new(vec!["a".into()]), seen_len: Cell::new(1) }
+    State { tags: TagInputState::new(["a"]), before: RefCell::new(vec!["a".into()]) }
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
@@ -31,8 +30,8 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
-    let before = s.seen.borrow().clone();
-    let before_len = s.seen_len.replace(s.tags.tags.len());
+    let before = s.before.borrow().clone();
+    let before_len = before.len();
     let tags = &s.tags.tags;
     let twice = tags.iter().enumerate().any(|(i, t)| tags[..i].contains(t));
     rule("tags-are-unique", !twice, || format!("{tags:?}"))?;
@@ -95,7 +94,6 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             format!("before {before:?}, after {:?}", s.tags.tags)
         })?;
     }
-    *s.seen.borrow_mut() = s.tags.tags.clone();
     Ok(())
 }
 
@@ -106,7 +104,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
-        note: |_| {},
+        note: |s| *s.before.borrow_mut() = s.tags.tags.clone(),
         drags: &[],
         spots: &["tags-field", "Remove a", "Remove b", "Remove c", "Remove d", "Remove e", "Remove f"],
         keys: &["Tab", "BackTab", "Enter", "Backspace"],

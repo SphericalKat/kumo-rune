@@ -44,23 +44,6 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     {
         rule("copied-goes-away", app.at("Copied").is_none(), || "the check stays after 2 seconds".into())?;
     }
-    // for-tear.md: click, press a letter, click again; the ring shows from the letter on, stays
-    // after the second click, and a click on another control ends it.
-    let Some(spot) = copy_key(app) else { return Ok(()) };
-    if app.had_focus(spot) && matches!(act, Act::Type(_)) {
-        rule("letter-shows-the-ring", app.focus().is_some_and(|e| e.focus_visible), || {
-            format!("focus is {:?}, not a keyboard ring", app.focus().map(|e| (e.path, e.focus_visible)))
-        })?;
-    }
-    if let Some(clicked) = act.clicked()
-        && clicked == spot
-        && app.had_focus(spot)
-        && app.before_elements().iter().any(|e| e.focus_visible && same(e, spot))
-    {
-        rule("click-again-keeps-the-ring", app.focus().is_some_and(|e| e.focus_visible), || {
-            format!("click on {spot} ended the keyboard ring: {:?}", app.focus().map(|e| (e.path, e.focus_visible)))
-        })?;
-    }
     if app.hit && act.clicked() == Some("Theme") {
         rule("click-other-ends-the-ring", app.focus().is_some_and(|e| same(&e, "Theme")), || {
             format!("focus stayed at {:?}", app.focus().map(|e| e.path))

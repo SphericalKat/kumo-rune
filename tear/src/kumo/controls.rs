@@ -5,9 +5,14 @@ pub const MOVES: &[Move] = &[
     control("track/thumb", What::X, 150.0, |f, i, _| {
         f.parts[i].goal[0] - f.parts[f.parts[i].parent.unwrap_or(i)].goal[0]
     }),
-    // switch.tsx:334, `transition-colors duration-150 ease-out`. Timed, not two end colours:
-    // the theme changes both ends of the track's colour as well as the thumb moving between them.
-    timed("track", What::Fill, 150.0, OUT),
+    // switch.tsx:334, `transition-colors duration-150 ease-out`
+    control("kit-root/#0/track", What::Fill, 150.0, |f, i, _| {
+        let thumb = f.parts.iter().find(|p| p.parent == Some(i) && p.path.ends_with("/thumb"));
+        thumb.map_or(0.0, |t| f32::from(t.goal[0] > f.parts[i].goal[0] + 1.0))
+    }),
+    // switch.tsx:334. The themed switch changes both ends of the colour with the theme, so its
+    // track is timed instead; it sits in a keyed parent "themed" of the buttons model.
+    timed("themed/track", What::Fill, 150.0, OUT),
     // sensitive-input.tsx:447, `transition-opacity`
     timed("secret/copy", What::Opacity, 100.0, DEFAULT),
     // switch.tsx:348, the thumb's colour, 150 ms ease-out

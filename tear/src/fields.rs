@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use kumo_rune::{
     DatePicker, DatePickerState, DateValue, Input, PageState, Pagination, RadioGroup, Slider, Tabs, TagInput,
     TagInputState, Theme,
@@ -14,6 +16,7 @@ pub struct State {
     page: PageState,
     ui: kumo_rune::Ui,
     told: usize,
+    page_before: Cell<usize>,
     other: TextEdit,
     range: (f32, f32),
     date: DatePickerState,
@@ -31,6 +34,7 @@ fn init() -> State {
         page: PageState::new(1),
         ui: kumo_rune::Ui::new(|s: &mut State| &mut s.ui),
         told: 1,
+        page_before: Cell::new(1),
         other: TextEdit::default(),
         range: (20.0, 60.0),
         date: DatePickerState::with_focus(None, day(15)),
@@ -81,7 +85,7 @@ fn check_typing(app: &App<State>, act: &Act) -> Result<(), Failure> {
         let want = match act.clicked() {
             Some("First page") => 1,
             Some("Last page") => PAGES,
-            _ => page,
+            _ => (s.page_before.get() + 1).min(PAGES),
         };
         rule("page-button-goes-there", page == want, || format!("on page {page}, want {want}"))?;
     }
@@ -95,7 +99,7 @@ pub fn typing_model() -> Model<State> {
         init,
         view: typing,
         poll: None,
-        note: |_| {},
+        note: |s| s.page_before.set(s.page.page()),
         drags: &[],
         spots: &["tags-field", "Remove a", "Page number", "Next page", "First page", "Last page", "Other"],
         keys: &["Tab", "Enter", "Backspace"],
