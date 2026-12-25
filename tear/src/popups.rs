@@ -1,5 +1,5 @@
 use kumo_rune::{
-    Button, Dialog, Dropdown, DropdownItem, Popover, Select, SelectState, Text, Theme, Tooltip, Ui, icons, root,
+    Button, Dialog, Dropdown, DropdownItem, Popover, Select, SelectState, Theme, Tooltip, Ui, icons, root,
 };
 use rune::{Cx, El, Tx, row};
 use tear_host::Failure;

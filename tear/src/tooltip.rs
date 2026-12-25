@@ -86,7 +86,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .scroll(ScrollSpec::default())
         .child(el().h(55.0))
         .child(row().gap(12.0).child(tip_one).child(tip_two).child(hover))
-        .with(|e| e.on_hover_change_handler(watching("scroll")))
+        .on_hover_change_handler(watching("scroll"))
         .child(el().h(300.0));
     let page = col()
         .w_full()
