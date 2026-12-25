@@ -63,11 +63,17 @@ fn focused_name(app: &App<State>) -> Option<String> {
     app.focus().and_then(|e| e.accessible_name.or(e.label).or(e.key))
 }
 
+fn note(s: &State) {
+    s.runs_seen.set(s.ran);
+    s.bold_seen.set(s.bold);
+    s.size_seen.set(s.size);
+}
+
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
-    let before_runs = s.runs_seen.replace(s.ran);
-    let before_bold = s.bold_seen.replace(s.bold);
-    let before_size = s.size_seen.replace(s.size);
+    let before_runs = s.runs_seen.get();
+    let before_bold = s.bold_seen.get();
+    let before_size = s.size_seen.get();
     let shown = app.at("Cut").is_some();
     rule("menu-shows-when-open", s.menu == shown, || format!("open is {}, menu on screen is {shown}", s.menu))?;
     rule("submenu-items-need-the-menu", !app.at("Email").is_some() || s.menu, || {
@@ -160,7 +166,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
-        note: |_| {},
+        note,
         drags: &[],
         spots: &["Menu", "Cut", "Paste", "Share", "Email", "Sms", "Copy link", "Small", "Medium", "Large", "Bold"],
         keys: &["Tab", "BackTab", "Enter", "Space", "Escape", "Up", "Down", "Left", "Right"],

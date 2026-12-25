@@ -1,5 +1,7 @@
+use std::cell::Cell;
+
 use kumo_rune::{
-    Button, Dialog, Dropdown, DropdownItem, Popover, Select, SelectState, Text, Theme, Tooltip, Ui, icons, root,
+    Button, Dialog, Dropdown, DropdownItem, Popover, Select, SelectState, Theme, Tooltip, Ui, icons, root,
 };
 use rune::{Cx, El, Tx, row};
 use tear_host::Failure;
@@ -14,7 +16,12 @@ pub struct State {
     dialog: bool,
     select: SelectState,
     version: Option<String>,
-    toasts: u32,
+    page_clicks: u32,
+    seen_page_clicks: Cell<u32>,
+    clock: Cell<f64>,
+    action_at: Cell<f64>,
+    closed_at: Cell<Option<f64>>,
+    was_open: Cell<bool>,
 }
 
 fn init() -> State {
@@ -26,11 +33,17 @@ fn init() -> State {
         dialog: false,
         select: SelectState::new(),
         version: None,
-        toasts: 0,
+        page_clicks: 0,
+        seen_page_clicks: Cell::new(0),
+        clock: Cell::new(0.0),
+        action_at: Cell::new(0.0),
+        closed_at: Cell::new(None),
+        was_open: Cell::new(false),
     }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    s.clock.set(clock);
     s.ui.poll(clock, tx)
 }
 
@@ -146,11 +159,22 @@ fn dialogs(s: &State, cx: &mut Cx<State>) -> El {
         .ui(&s.ui)
         .build(k, &mut layer);
     layer.extend(inner);
-    page(vec![open, Text::new("Page").build(k)], layer)
+    let page_button = Button::new("Page").on_press(|s: &mut State| s.page_clicks += 1).build(k);
+    page(vec![open, page_button], layer)
+}
+
+fn note_dialogs(s: &State) {
+    s.seen_page_clicks.set(s.page_clicks);
+    s.action_at.set(s.clock.get());
+    if s.was_open.get() && !s.dialog {
+        s.closed_at.set(Some(s.clock.get()));
+    }
+    s.was_open.set(s.dialog);
 }
 
 fn check_dialogs(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
+    let before_page_clicks = s.seen_page_clicks.get();
     let shown = app.at("Save").is_some();
     rule("dialog-shows-when-open", s.dialog == shown, || format!("open is {}, on screen is {shown}", s.dialog))?;
     if !app.had("Save") && s.dialog {
@@ -174,7 +198,7 @@ fn check_dialogs(app: &App<State>, act: &Act) -> Result<(), Failure> {
     } else {
         rule("list-goes-with-dialog", app.at("Alpha").is_none(), || "the select list outlives the dialog".into())?;
         rule("tooltip-goes-with-dialog", app.at("Help").is_none(), || "the tooltip outlives the dialog".into())?;
-        let by_key = matches!(act, Act::Key(k) if k == "Escape");
+        let by_key = matches!(act, Act::Key(k) if k == "Escape") && app.had("Save");
         rule(
             "dialog-returns-focus",
             !by_key || app.focus().is_none_or(|e| e.label.as_deref() == Some("Open")),
@@ -187,6 +211,17 @@ fn check_dialogs(app: &App<State>, act: &Act) -> Result<(), Failure> {
         rule("choice-is-kept", s.version.as_deref() == Some(id), || format!("chose {label}, got {:?}", s.version))?;
         rule("choice-keeps-dialog-open", s.dialog, || "choosing an option closed the dialog".into())?;
     }
+    if act.clicked() == Some("Page") {
+        if app.had("Cancel") || app.had("Save") {
+            rule("page-behind-an-open-dialog-does-not-press", s.page_clicks == before_page_clicks, || {
+                format!("page clicks went {before_page_clicks} to {}", s.page_clicks)
+            })?;
+        } else if app.had("Page") && !s.dialog && s.closed_at.get().is_some_and(|at| s.action_at.get() - at >= 0.2) {
+            rule("page-click-after-close-reaches-button", s.page_clicks == before_page_clicks + 1, || {
+                format!("page clicks stayed {before_page_clicks} 200 ms after the dialog closed")
+            })?;
+        }
+    }
     Ok(())
 }
 
@@ -197,13 +232,13 @@ pub fn dialogs_model() -> Model<State> {
         init,
         view: dialogs,
         poll: Some(poll),
-        note: |_| {},
+        note: note_dialogs,
         drags: &[],
-        spots: &["Open", "Save", "Close", "Version", "Alpha", "Beta", "Info"],
+        spots: &["Open", "Save", "Close", "Version", "Alpha", "Beta", "Info", "Page"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Down"],
         texts: &[],
         pastes: &[],
-        waits: &[800],
+        waits: &[200, 800],
         wheels: &[],
         check: check_dialogs,
     }

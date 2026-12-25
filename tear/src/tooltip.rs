@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 use kumo_rune::{Button, Dialog, Popover, Theme, Tooltip, Ui};
-use rune::{Cx, El, Key, KeyEvent, KeyHandler, ScrollSpec, Tx, col, el, row};
+use rune::{BoolHandler, Cx, El, Key, KeyEvent, KeyHandler, ScrollSpec, Tx, col, el, row};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
@@ -10,42 +10,75 @@ pub struct State {
     ui: Ui,
     dialog: bool,
     last_spot: RefCell<Option<String>>,
+    prev_spot: RefCell<Option<String>>,
 }
 
 fn init() -> State {
-    State { ui: Ui::new(|s: &mut State| &mut s.ui), dialog: false, last_spot: RefCell::new(None) }
+    State {
+        ui: Ui::new(|s: &mut State| &mut s.ui),
+        dialog: false,
+        last_spot: RefCell::new(None),
+        prev_spot: RefCell::new(None),
+    }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
 }
 
+fn note(s: &State) {
+    *s.prev_spot.borrow_mut() = s.last_spot.borrow().clone();
+}
+
+fn watching(spot: &'static str) -> BoolHandler {
+    BoolHandler::from_erased(move |s, on, _| {
+        let s = s.downcast::<State>();
+        let mut cur = s.last_spot.borrow_mut();
+        if on {
+            *cur = Some(spot.to_owned());
+        } else if cur.as_deref() == Some(spot) {
+            *cur = None;
+        }
+    })
+}
+
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
-    let open = Button::new("Open").on_press(|s: &mut State| s.dialog = true).build(k);
+    let open = Button::new("Open")
+        .with(|e| e.on_hover_change_handler(watching("Open")))
+        .on_press(|s: &mut State| s.dialog = true)
+        .build(k);
     let page_trigger = Button::new("Page tip")
         .with(|e| {
-            e.chain_on_key_handler(KeyHandler::from_erased(|s, ev: &KeyEvent, _: &mut Tx| {
-                if ev.key == Key::PageDown {
-                    s.downcast::<State>().dialog = true;
-                    true
-                } else {
-                    false
-                }
-            }))
+            e.on_hover_change_handler(watching("Page tip")).chain_on_key_handler(KeyHandler::from_erased(
+                |s, ev: &KeyEvent, _: &mut Tx| {
+                    if ev.key == Key::PageDown {
+                        s.downcast::<State>().dialog = true;
+                        true
+                    } else {
+                        false
+                    }
+                },
+            ))
         })
         .build(k);
     let page_tip = Tooltip::new(&s.ui, "page-tip", "Help page").delay(0.05).build(page_trigger, k, &mut layer);
-    let tip_one =
-        Tooltip::new(&s.ui, "tip-one", "Help one").delay(0.05).build(Button::new("Tip one").build(k), k, &mut layer);
-    let tip_two =
-        Tooltip::new(&s.ui, "tip-two", "Help two").delay(0.05).build(Button::new("Tip two").build(k), k, &mut layer);
+    let tip_one = Tooltip::new(&s.ui, "tip-one", "Help one").delay(0.05).build(
+        Button::new("Tip one").with(|e| e.on_hover_change_handler(watching("Tip one"))).build(k),
+        k,
+        &mut layer,
+    );
+    let tip_two = Tooltip::new(&s.ui, "tip-two", "Help two").delay(0.05).build(
+        Button::new("Tip two").with(|e| e.on_hover_change_handler(watching("Tip two"))).build(k),
+        k,
+        &mut layer,
+    );
     let hover = Popover::new(&s.ui, "hover", false)
         .title("Hover panel")
-        .content(Button::new("Inside hover").build(k))
+        .content(Button::new("Inside hover").with(|e| e.on_hover_change_handler(watching("Inside hover"))).build(k))
         .open_on_hover(0.05)
-        .build(Button::new("Hover").build(k), k, &mut layer);
+        .build(Button::new("Hover").with(|e| e.on_hover_change_handler(watching("Hover"))).build(k), k, &mut layer);
     let scroll = col()
         .key("scroll")
         .w(380.0)
@@ -53,6 +86,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .scroll(ScrollSpec::default())
         .child(el().h(55.0))
         .child(row().gap(12.0).child(tip_one).child(tip_two).child(hover))
+        .on_hover_change_handler(watching("scroll"))
         .child(el().h(300.0));
     let page = col()
         .w_full()
@@ -64,7 +98,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(scroll);
     Dialog::new("dialog", "Page dialog", s.dialog)
         .text("Dialog body")
-        .action(Button::new("Done").on_press(|s: &mut State| s.dialog = false))
+        .action(
+            Button::new("Done")
+                .with(|e| e.on_hover_change_handler(watching("Done")))
+                .on_press(|s: &mut State| s.dialog = false),
+        )
         .on_close(|s: &mut State| s.dialog = false)
         .ui(&s.ui)
         .build(k, &mut layer);
@@ -136,7 +174,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             x >= e.rect[0] && x <= e.rect[0] + e.rect[2] && y >= e.rect[1] && y <= e.rect[1] + e.rect[3]
         })
     };
-    let prev_spot = s.last_spot.borrow().clone();
+    let prev_spot = s.prev_spot.borrow().clone();
     let came_from_outside = |spot: &str| prev_spot.as_deref() != Some(spot);
     if matches!(act, Act::Move(spot) if spot == "Hover")
         && app.hit
@@ -175,12 +213,6 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     if matches!(act, Act::Key(k) if k == "Tab") && app.is_focused("Page tip") && !s.dialog {
         rule("focus-opens-the-tooltip", app.at("Help page").is_some(), || "Help page stayed closed".into())?;
     }
-    match act {
-        Act::Move(spot) | Act::Click(spot) | Act::SlowClick(spot) => {
-            *s.last_spot.borrow_mut() = Some(spot.clone());
-        }
-        _ => {}
-    }
     Ok(())
 }
 
@@ -191,7 +223,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
-        note: |_| {},
+        note,
         drags: &[],
         spots: &["Page tip", "Open", "Tip one", "Tip two", "Hover", "Inside hover", "Done", "Close", "scroll"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "PageDown"],

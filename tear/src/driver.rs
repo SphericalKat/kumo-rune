@@ -161,7 +161,6 @@ impl<S> App<S> {
 
     fn slide(&mut self, spot: &str, slow: bool) {
         let Some(e) = self.at(spot) else { return };
-        self.hit = !e.disabled;
         let (x0, y0) = self.pointer;
         let [x, y, w, h] = e.rect;
         let (x1, y1) = (x + w / 2.0, y + h / 2.0);
@@ -177,6 +176,11 @@ impl<S> App<S> {
             }
         }
         self.pointer = (x1, y1);
+        // A part in motion can leave the place where the pointer went.
+        self.hit = self.at(spot).is_some_and(|e| {
+            let [x, y, w, h] = e.rect;
+            !e.disabled && (x..=x + w).contains(&x1) && (y..=y + h).contains(&y1)
+        });
     }
 
     fn apply(&mut self, step: &Step) {

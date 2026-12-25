@@ -32,6 +32,10 @@ pub const MOVES: &[Move] = &[
     popup("inner-dialog", What::Opacity, Keys::Same, shown),
     popup("inner-dialog", What::Scale, Keys::Same, scale_90),
     popup("inner-scrim", What::Opacity, Keys::Same, shown),
+    // delete-resource.tsx:131 renders Dialog, dialog.tsx:149 and :255 for panel and backdrop
+    popup("del-dialog", What::Opacity, Keys::Same, shown),
+    popup("del-dialog", What::Scale, Keys::Same, scale_90),
+    popup("del-scrim", What::Opacity, Keys::Same, shown),
     // command-palette.tsx:178, :186
     popup("cmd-dialog", What::Opacity, Keys::Same, shown),
     popup("cmd-dialog", What::Scale, Keys::Same, scale_90),
