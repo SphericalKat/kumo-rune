@@ -66,6 +66,8 @@ pub struct ArtifactsState {
     /// Open folders in the file tree.
     pub expanded: HashSet<String>,
     pub sidebar_open: bool,
+    /// The sidebar is open in the narrow desktop layout. It starts closed there.
+    pub narrow_sidebar_open: bool,
     pub toolbar_mode: ToolbarMode,
     /// The repository menu's open dialog.
     pub repo_dialog: Option<RepoDialog>,
@@ -126,6 +128,7 @@ impl Default for ArtifactsState {
             recent_files: Vec::new(),
             expanded: HashSet::new(),
             sidebar_open: true,
+            narrow_sidebar_open: false,
             toolbar_mode: ToolbarMode::Wide,
             repo_dialog: None,
             clone_open: false,

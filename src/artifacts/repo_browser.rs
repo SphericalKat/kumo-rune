@@ -65,6 +65,10 @@ fn is_compact(width: f32) -> bool {
     width < 640.0
 }
 
+fn sidebar_open(state: &ArtifactsState, mode: ToolbarMode) -> bool {
+    if mode == ToolbarMode::Narrow { state.narrow_sidebar_open } else { state.sidebar_open }
+}
+
 fn toolbar_mode(width: f32) -> ToolbarMode {
     if width < 640.0 {
         ToolbarMode::Mobile
@@ -1271,7 +1275,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             let field = bare(&self.state.ref_query, BASE, k, &labels.find_ref)
                 .key(format!("{key}-input"))
                 .label(labels.find_ref.clone())
-                .placeholder(labels.find_ref.clone(), k.text_subtle)
+                .placeholder(labels.find_ref.clone(), k.text_placeholder)
                 .role("combobox")
                 .spellcheck(false)
                 .grow(1.0)
@@ -1326,7 +1330,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                     k.text_subtle,
                 )));
             }
-            let mut list = col().w_full().role("listbox").grow(1.0).shrink().min_h(0.0).scroll(ScrollSpec::default());
+            let mut list = col().w_full().role("listbox").shrink().min_h(0.0).max_h(334.0).scroll(ScrollSpec::default());
             let highlight = self.state.ref_highlight;
             let mut flat_index = 0;
             for (group_index, group) in model.groups.iter().enumerate() {
@@ -1353,7 +1357,11 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         visual = visual.fill(k.tint);
                     }
                     let mut words = row().min_w(0.0).grow(1.0).items_baseline().gap(8.0).child(
-                        el().min_w(0.0).child(ArtifactsFileLabel::new(item.label.clone()).style(XS_MONO).build(k)),
+                        row()
+                            .min_w(0.0)
+                            .grow(1.0)
+                            .items_baseline()
+                            .child(ArtifactsFileLabel::new(item.label.clone()).style(XS_MONO).build(k)),
                     );
                     if let Some(hint) = &item.hint {
                         words = words.child(say(hint.clone(), XS, k.text_subtle).shrink_by(0.0));
@@ -1794,7 +1802,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
             return el();
         }
         let has_sidebar = has_file_sidebar(self.state, self.data);
-        let sidebar_open = self.state.sidebar_open;
+        let sidebar_open = sidebar_open(self.state, mode);
 
         let mut bar = row()
             .w_full()
@@ -1812,6 +1820,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
             if has_sidebar {
                 let acc = Rc::clone(&self.access);
                 let toggle_open = sidebar_open;
+                let narrow = mode == ToolbarMode::Narrow;
                 let label = if sidebar_open {
                     labels.collapse_file_sidebar.clone()
                 } else {
@@ -1836,7 +1845,12 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     .label(label)
                     .expanded(sidebar_open)
                     .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                        acc(s).sidebar_open = !toggle_open;
+                        let state = acc(s);
+                        if narrow {
+                            state.narrow_sidebar_open = !toggle_open;
+                        } else {
+                            state.sidebar_open = !toggle_open;
+                        }
                     }))
                     .build()
                     .absolute(0.0, 0.0);
@@ -2220,7 +2234,7 @@ impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
                     return col().w_full().min_w(0.0).grow(1.0).min_h(0.0).child(main);
                 }
                 let mut grid = row().w_full().min_w(0.0).grow(1.0).min_h(0.0);
-                if self.state.sidebar_open {
+                if sidebar_open(self.state, toolbar_mode(width)) {
                     let tree_access = Rc::clone(&access);
                     let block_access = Rc::clone(&access);
                     let mut tree = ArtifactsFileTree::new(
