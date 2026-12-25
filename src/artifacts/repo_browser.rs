@@ -850,7 +850,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .inert()
             .a11y_hidden();
         let strip = self.state.tab_strip;
-        let overflow = strip.max > 1.0;
+        let overflow = self.state.tab_fade;
         let scroll_lens = lens_of(&self.access);
         let mut view = row()
             .key(view_key)
@@ -864,7 +864,16 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .on_scroll_offset_handler(move |mut s: StateAccess, pos: ScrollPos, tx: &mut Tx| {
                 let state = scroll_lens(s.reborrow());
                 let next = TabStrip { offset: pos.offset[0], max: pos.max[0], viewport: pos.viewport[0] };
-                if state.tab_strip == next {
+                let prev = state.tab_strip;
+                // Kumo's tab list measures its overflow on mount, resize and scroll only; a tab
+                // that appears from a class change does not trigger a new measurement.
+                if prev.viewport <= 0.0
+                    || (prev.viewport - next.viewport).abs() > 0.01
+                    || (prev.offset - next.offset).abs() > 0.01
+                {
+                    state.tab_fade = next.max > 1.0;
+                }
+                if prev == next {
                     tx.live_only();
                 } else {
                     state.tab_strip = next;

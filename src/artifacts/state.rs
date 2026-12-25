@@ -203,6 +203,8 @@ pub struct ArtifactsState {
     pub generation: u64,
     pub(crate) waiting: Option<Waiting>,
     pub(crate) tab_strip: TabStrip,
+    /// Whether the tabs show the edge fade: refreshed only on mount, resize and scroll, as Kumo's observer does.
+    pub(crate) tab_fade: bool,
     /// The tab before this one.
     pub(crate) tab_before: Option<Tab>,
     /// Whether the last press on a tab went back to the tab before.
@@ -260,6 +262,7 @@ impl Default for ArtifactsState {
             generation: 0,
             waiting: None,
             tab_strip: TabStrip::default(),
+            tab_fade: false,
             tab_before: None,
             tab_returns: false,
         }
