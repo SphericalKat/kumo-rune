@@ -2212,19 +2212,15 @@ fn sidebar_icon(key: String, open: bool, hovered: bool, k: &Theme) -> El {
             .size(12.0, 12.0)
             .offset(lean, 0.0)
             .offset_motion(Curve::tween_proportional(0.2, EASE))
+            .transition(Transition::none())
             .animated_changes()
-            .child(glyph(&SIDEBAR_DIVIDER, 12.0, ink)),
+            .child(glyph(&SIDEBAR_DIVIDER, 12.0, ink).transition(Transition::none())),
     )
 }
 
 /// Controls the Commits tab hides at once, and the Files tab brings back after the branch picker has moved.
 fn returning(e: El, files: bool) -> El {
-    let back = Curve::tween_proportional(0.075, EASE).delay(0.15);
-    e.animated_changes().frame_motion(Anim::INSTANT).opacity(if files { 1.0 } else { 0.0 }).opacity_motion(if files {
-        back
-    } else {
-        Anim::INSTANT
-    })
+    e.frame_motion(Anim::INSTANT).opacity(if files { 1.0 } else { 0.0 }).opacity_motion(Anim::INSTANT)
 }
 
 struct ArtifactsRepoContent<'v, 'a, S: 'static> {

@@ -1408,6 +1408,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .fill(Color::TRANSPARENT)
             .hover_fill(k.tint)
             .hover_motion(curve, curve)
+            .transition(Transition::none())
             .animated_changes();
         container = match self.open_width {
             OpenWidth::Points(points) if open => {
@@ -1431,6 +1432,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .min_w(0.0)
             .h_full()
             .items_center()
+            .transition(Transition::none())
             .clip_rounded(6.0)
             .pl(if open { 8.0 } else { 0.0 })
             .pr(if open { 2.0 } else { 0.0 })

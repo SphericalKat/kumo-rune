@@ -910,6 +910,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         let mut fading = row()
             .key(format!("{prefix}-content"))
             .min_w(0.0)
+            .transition(Transition::none())
             .animated_changes()
             .frame_motion(Anim::INSTANT)
             .opacity(if finder_open { 0.0 } else { 1.0 })
@@ -925,7 +926,14 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             fading = fading.inert().a11y_hidden();
         }
         // Only the row fades; the parts in it change at once.
-        let mut content = row().min_w(0.0).grow(1.0).shrink().items_center().gap(8.0).instant_changes();
+        let mut content = row()
+            .min_w(0.0)
+            .grow(1.0)
+            .shrink()
+            .items_center()
+            .gap(8.0)
+            .instant_changes()
+            .transition(Transition::none());
         content = content.children(self.children);
         if ctx.state.toolbar_mode == ToolbarMode::Wide {
             let preview = if let Some(pending) = &pending {
@@ -1636,6 +1644,7 @@ fn view_tabs<S: 'static>(
         .child(track)
         .child(indicator)
         .child(tabs.build_tablist());
+    outer = outer.transition(Transition::none());
     if inert {
         outer = outer.inert().a11y_hidden();
     }
