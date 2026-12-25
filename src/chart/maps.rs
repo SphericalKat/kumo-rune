@@ -583,7 +583,8 @@ pub(crate) struct Bubbles {
 type Leaving = (BubblePoint, f32);
 
 impl Bubbles {
-    /// Changes the map to `points` and returns the share and rank of every bubble at `now`, then the bubbles that are leaving.
+    /// Changes the map to `points` and returns the share and rank of every bubble at `now`, then the bubbles
+    /// that are leaving.
     fn set(
         &self,
         points: &[BubblePoint],

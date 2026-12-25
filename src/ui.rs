@@ -635,8 +635,8 @@ struct Opening {
 impl Ui {
     /// `access` reaches this value in your state.
     ///
-    /// This turns on Rune's pretty wrapping for the whole app: a paragraph does not end on one short word. Kumo needs it
-    /// for dialogs and descriptions. Use [`El::wrap_greedy`] to keep your own text out of it.
+    /// This turns on Rune's pretty wrapping for the whole app: a paragraph does not end on one short word.
+    /// Kumo needs it for dialogs and descriptions. Use [`El::wrap_greedy`] to keep your own text out of it.
     pub fn new<S: 'static>(access: impl for<'a> Fn(&'a mut S) -> &'a mut Ui + 'static) -> Ui {
         rune::text::set_pretty_wrap(true);
         Ui {

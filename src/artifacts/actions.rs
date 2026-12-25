@@ -179,7 +179,8 @@ pub struct ArtifactsForkButton<'a> {
 }
 
 impl<'a> ArtifactsForkButton<'a> {
-    /// A fork button with the small size and the block's Fork label. Call `access` or `state_lens` so it can open its dialog.
+    /// A fork button with the small size and the block's Fork label. Call `access` or `state_lens` so it can
+    /// open its dialog.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -255,7 +256,8 @@ impl<'a> ArtifactsForkButton<'a> {
         self
     }
 
-    /// Draws the button and, when its dialog is open, the dialog into `layer`. Returns an empty element outside a repository or when `can_fork` is off.
+    /// Draws the button and, when its dialog is open, the dialog into `layer`. Returns an empty element
+    /// outside a repository or when `can_fork` is off.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();
@@ -322,7 +324,8 @@ pub struct ArtifactsDeleteButton<'a> {
 }
 
 impl<'a> ArtifactsDeleteButton<'a> {
-    /// A delete button with the small size. It shows only a trash icon unless you call `label`. Call `access` or `state_lens` so it can open its dialog.
+    /// A delete button with the small size. It shows only a trash icon unless you call `label`. Call `access`
+    /// or `state_lens` so it can open its dialog.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -398,7 +401,8 @@ impl<'a> ArtifactsDeleteButton<'a> {
         self
     }
 
-    /// Draws the button and, when its dialog is open, the dialog into `layer`. Returns an empty element outside a repository or when `can_delete` is off.
+    /// Draws the button and, when its dialog is open, the dialog into `layer`. Returns an empty element
+    /// outside a repository or when `can_delete` is off.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();
@@ -776,7 +780,8 @@ pub struct ArtifactsCloneButton<'a> {
 }
 
 impl<'a> ArtifactsCloneButton<'a> {
-    /// A clone button with the primary variant and the small size. Call `access` or `state_lens`; without a lens the button renders nothing.
+    /// A clone button with the primary variant and the small size. Call `access` or `state_lens`; without a
+    /// lens the button renders nothing.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -868,7 +873,9 @@ impl<'a> ArtifactsCloneButton<'a> {
         self
     }
 
-    /// Draws the button and opens the clone popover in wide layouts or the clone sheet below 640 points. Returns an empty element without a lens, outside a repository, when `can_clone` is off, or when the loaded repository has no https remote.
+    /// Draws the button and opens the clone popover in wide layouts or the clone sheet below 640 points.
+    /// Returns an empty element without a lens, outside a repository, when `can_clone` is off, or when the
+    /// loaded repository has no https remote.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();

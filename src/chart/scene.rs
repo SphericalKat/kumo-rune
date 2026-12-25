@@ -41,7 +41,8 @@ impl Strand {
     }
 }
 
-/// A tick by its axis and value, and its place: the exact position, the position of its line, and two edges of the plot.
+/// A tick by its axis and value, and its place: the exact position, the position of its line, and two edges
+/// of the plot.
 pub(crate) type Mark = ((bool, u64), [f32; 4]);
 
 /// Where everything goes in one step of a change.

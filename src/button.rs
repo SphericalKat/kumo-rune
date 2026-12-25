@@ -311,7 +311,8 @@ impl Button {
     }
 
     /// The button as a quiet toolbar control: ghost, the toolbar's size, square when icon-only.
-    /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus ring outside it.
+    /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus
+    /// ring outside it.
     pub(crate) fn in_toolbar(mut self, size: Size, border: f32) -> Self {
         self.ring_left = -border;
         self.variant = ButtonVariant::Ghost;

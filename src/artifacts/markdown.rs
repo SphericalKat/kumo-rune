@@ -31,7 +31,8 @@ pub struct ArtifactsMarkdown {
 }
 
 impl ArtifactsMarkdown {
-    /// A renderer for `source`, with `path` as the file path that relative links resolve from. It starts with the default labels and no link handler.
+    /// A renderer for `source`, with `path` as the file path that relative links resolve from. It starts with
+    /// the default labels and no link handler.
     pub fn new(source: impl Into<String>, path: impl Into<String>) -> ArtifactsMarkdown {
         ArtifactsMarkdown {
             source: source.into(),

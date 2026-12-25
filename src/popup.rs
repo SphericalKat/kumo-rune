@@ -1570,7 +1570,8 @@ fn default_origin(side: rune::Side) -> [f32; 2] {
 struct TipState {
     open: Option<(String, bool)>,
     /// The tooltip that goes without its motion, and until when it stays unseen before it is removed. An element leaves
-    /// the way it was last built, and `Tx::instant` would also take the motion from whatever else the same press changes.
+    /// the way it was last built, and `Tx::instant` would also take the motion from whatever else the same
+    /// press changes.
     cut: Option<(String, f64)>,
     /// Whether the open tooltip came without its motion.
     sudden: bool,

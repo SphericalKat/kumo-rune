@@ -118,7 +118,8 @@ pub struct RefChoicesInput<'a> {
 pub struct RefChoicesModel {
     /// The repository's default branch name. Empty when the data has none.
     pub default_branch: String,
-    /// The ref the picker opens at, in full Git ref form when a branch and tag share a name. Empty when nothing resolves.
+    /// The ref the picker opens at, in full Git ref form when a branch and tag share a name. Empty when
+    /// nothing resolves.
     pub current: String,
     /// The current ref as a choice, keyed `current:<ref>`. It is not part of `groups`.
     pub current_choice: RefChoice,

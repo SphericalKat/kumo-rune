@@ -55,11 +55,13 @@ pub enum CompareView {
 pub struct CreateForm {
     /// The repository name in the create, import and fork forms. The delete form holds the typed confirmation here.
     pub name: TextEdit,
-    /// The repository description in the create and import forms. The fork, delete and clone forms hold the repository owner here to mark which dialog is open.
+    /// The repository description in the create and import forms. The fork, delete and clone forms hold the
+    /// repository owner here to mark which dialog is open.
     pub description: TextEdit,
     /// The source repository URL in the import form. Only the import form uses it.
     pub url: TextEdit,
-    /// The source branch in the import form. Leave it empty for the repository's default branch. Only the import form uses it.
+    /// The source branch in the import form. Leave it empty for the repository's default branch. Only the
+    /// import form uses it.
     pub branch: TextEdit,
     /// Whether an action started from a form still runs. The form disables its fields and shows its button as busy.
     pub pending: bool,
@@ -183,7 +185,8 @@ pub struct ArtifactsState {
     pub recent_key: String,
     /// Open folders in the file tree.
     pub expanded: HashSet<String>,
-    /// Whether the file tree sidebar is open. It starts open. The narrow desktop layout uses `narrow_sidebar_open` instead.
+    /// Whether the file tree sidebar is open. It starts open. The narrow desktop layout uses
+    /// `narrow_sidebar_open` instead.
     pub sidebar_open: bool,
     /// The sidebar is open in the narrow desktop layout. It starts closed there.
     pub narrow_sidebar_open: bool,

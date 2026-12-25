@@ -486,7 +486,8 @@ pub struct RepoState {
     pub default_branch: String,
     /// The ref on screen. It is the default branch when the location's ref is empty.
     pub current_ref: String,
-    /// True when the location is an empty repository: the refs loaded without a default branch, at the root with no file.
+    /// True when the location is an empty repository: the refs loaded without a default branch, at the root
+    /// with no file.
     pub is_empty_repo: bool,
     /// The README entry found in the current folder, when there is one.
     pub readme: Option<TreeEntry>,

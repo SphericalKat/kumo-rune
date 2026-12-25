@@ -435,7 +435,8 @@ pub struct Labels {
     pub copied_until: fn(&str) -> String,
     /// Formats the accessible label of the branch and tag switcher. `git_ref` is the picker's accessible name.
     pub ref_button: fn(&str) -> String,
-    /// Formats the accessible label of the file sheet trigger. `path` is the open file or folder path, or the repository name at the root.
+    /// Formats the accessible label of the file sheet trigger. `path` is the open file or folder path, or the
+    /// repository name at the root.
     pub files_button: fn(&str) -> String,
     /// Formats the description of the file sheet dialog. `git_ref` is the current ref and `count` the number of paths.
     pub file_sheet_description: fn(&str, usize) -> String,
@@ -451,7 +452,8 @@ pub struct Labels {
     pub showing_rows: fn(usize, usize) -> String,
     /// Formats the entry count in a JSON node header. `count` is the entry count and `list` is true for an array.
     pub json_entries: fn(usize, bool) -> String,
-    /// Formats the JSON footer when one group is cut off. `shown` is the entries shown, `total` the group size and `list` is true for an array.
+    /// Formats the JSON footer when one group is cut off. `shown` is the entries shown, `total` the group
+    /// size and `list` is true for an array.
     pub showing_json_entries: fn(usize, usize, bool) -> String,
     /// Formats the JSON footer when several groups are cut off. `count` is the number of hidden entries.
     pub hidden_entries: fn(usize) -> String,
@@ -461,7 +463,8 @@ pub struct Labels {
     pub showing_lines: fn(usize, usize) -> String,
     /// Formats the button that shows every line of a cut-off file. `count` is the total line count.
     pub show_all_lines: fn(usize) -> String,
-    /// Formats the PDF size warning. `limit` is the preview limit in MB and `size` is the formatted file size when known.
+    /// Formats the PDF size warning. `limit` is the preview limit in MB and `size` is the formatted file size
+    /// when known.
     pub pdf_limit: fn(u64, Option<&str>) -> String,
     /// Formats the title when a preview exceeds its size limit. `size` is the formatted file size.
     pub too_large_to_preview: fn(&str) -> String,
@@ -469,7 +472,8 @@ pub struct Labels {
     pub readme_failed: fn(&str) -> String,
     /// Formats the tooltip and accessible label of the button that reveals a file in the tree. `path` is the file path.
     pub reveal_in_tree: fn(&str) -> String,
-    /// Formats the file finder hint shown when the file list is complete and the query is empty. `count` is the number of files.
+    /// Formats the file finder hint shown when the file list is complete and the query is empty. `count` is
+    /// the number of files.
     pub file_count: fn(usize) -> String,
     /// Formats the message when a file search has no matches. `query` is the trimmed search text.
     pub no_file_matches: fn(&str) -> String,
@@ -497,7 +501,8 @@ pub struct Labels {
     pub hidden_lines: fn(usize) -> String,
     /// Formats the notice when only the file mode changed. `from` and `to` are the old and new git modes.
     pub diff_mode_only: fn(&str, &str) -> String,
-    /// Formats the notice when the file list is cut off. `shown` is the files listed and `omitted` the files left out, when known.
+    /// Formats the notice when the file list is cut off. `shown` is the files listed and `omitted` the files
+    /// left out, when known.
     pub diff_truncated: fn(usize, Option<usize>) -> String,
     /// Formats the accessible label of a compare commit list. `count` is the number of commits ahead.
     pub commits_ahead: fn(usize) -> String,

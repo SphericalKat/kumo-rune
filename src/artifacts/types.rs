@@ -493,7 +493,8 @@ pub struct RenderCodeInput {
     pub truncated: bool,
 }
 
-/// Draws a custom file icon for a repository path. Return `None` to fall back to a matching preview icon or the built-in glyph.
+/// Draws a custom file icon for a repository path. Return `None` to fall back to a matching preview icon or
+/// the built-in glyph.
 pub type FileIconRenderer = Rc<dyn Fn(&str) -> Option<El>>;
 
 /// Draws a file's diff lines instead of the built-in viewer. The block keeps drawing the file header.
@@ -1153,7 +1154,8 @@ pub struct ArtifactsOptions {
     pub previews: Vec<ArtifactsPreview>,
     /// The photo for an author's `avatar_url`. Without one, authors show their initials.
     pub photos: Option<AvatarPhotos>,
-    /// Draws an icon for a repository path across the tree, finder, headers and diffs. Return `None` to fall back to a preview icon or the built-in glyph.
+    /// Draws an icon for a repository path across the tree, finder, headers and diffs. Return `None` to fall
+    /// back to a preview icon or the built-in glyph.
     pub render_file_icon: Option<FileIconRenderer>,
     /// Draws a file's diff lines instead of the built-in viewer. The block keeps the file header.
     pub render_diff: Option<DiffRenderer>,

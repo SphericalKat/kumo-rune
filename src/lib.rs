@@ -124,9 +124,10 @@ pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
 
 /// An empty element whose two children paint in reverse order.
 ///
-/// Rune finds the top one of several open dialogs by paint order, but drops that order while it equals the tree order and
-/// compares storage slots instead. A dialog that opens into a reused slot then ranks below the one it covers, and Escape
-/// and presses go to the wrong dialog. This element keeps the two orders different, so that Rune keeps the paint order.
+/// Rune finds the top one of several open dialogs by paint order, but drops that order while it equals the
+/// tree order and compares storage slots instead. A dialog that opens into a reused slot then ranks below
+/// the one it covers, and Escape and presses go to the wrong dialog. This element keeps the two orders
+/// different, so that Rune keeps the paint order.
 fn paint_order_keeper() -> rune::El {
     let dot = || rune::el().absolute(0.0, 0.0).size(0.0, 0.0);
     rune::el()
