@@ -267,6 +267,16 @@ fn group_panel(index: usize, open: bool, rows: Vec<El>) -> El {
     let height = count * (LINK + 2.0 * LINK_MARGIN) + count - 1.0;
     let limit = if index == 0 { 2000.0 } else { 500.0 };
     let list = col().w_full().h(height).shrink_by(0.0).gap(1.0).children(rows);
+    // A parent gives an animated height its full space, also past `max_h`, so the limit sits on a box around it.
+    let sliding = col()
+        .w_full()
+        .min_w(0.0)
+        .shrink_by(0.0)
+        .clip_y()
+        .animated_changes()
+        .animated_height(if open { limit } else { 0.0 }, curve)
+        .frame_motion(Anim::INSTANT)
+        .child(list.frame_motion(Anim::INSTANT));
     let panel = col()
         .key(format!("nav-group-{index}"))
         .w_full()
@@ -274,12 +284,10 @@ fn group_panel(index: usize, open: bool, rows: Vec<El>) -> El {
         .mt(4.0)
         .max_h(height)
         .clip_y()
-        .animated_changes()
-        .animated_height(if open { limit } else { 0.0 }, curve)
         .frame_motion(Anim::INSTANT)
         .opacity(if open { 1.0 } else { 0.0 })
         .opacity_motion(curve)
-        .child(list.frame_motion(Anim::INSTANT));
+        .child(sliding);
     if open { panel } else { panel.inert().a11y_hidden() }
 }
 
@@ -547,6 +555,11 @@ pub fn page(s: &State, slug: &str, demos: Demos, k: &Theme, layer: &mut Vec<El>)
     frame(s, k, main)
 }
 
+/// The colour of the browser's own focus ring.
+fn browser_focus(k: &Theme) -> Color {
+    if k.dark { Color::srgb_u8(153, 200, 255) } else { Color::srgb_u8(0, 95, 204) }
+}
+
 fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
     cells::all(s, k, layer)
         .into_iter()
@@ -560,6 +573,8 @@ fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
                 .label(name)
                 .focusable(true)
                 .press_on_return()
+                .focus_ring(2.0, 0.0, browser_focus(k))
+                .focus_ring_radius(3.5)
                 .on_press(move |s: &mut State| crate::goto(s, Some(slug.clone())))
                 .child(Text::new(name).bold().secondary().build(k).a11y_hidden().group_color(k.text_default));
             el().w_full()
