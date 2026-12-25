@@ -1,4 +1,5 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use rune::{
@@ -159,6 +160,7 @@ impl Slider {
         let control = match self.low {
             Some(low) => {
                 let high = self.high;
+                let name = self.key.clone();
                 let spec = RangeSliderSpec::new(low, high, self.min..=self.max, self.step, 0.0, THUMB, 0.0);
                 let (lf, hf) = (frac(spec.low), frac(spec.high));
                 let mut rail = row().w_full().h(rail_h).child(indicator(lf, hf));
@@ -168,6 +170,7 @@ impl Slider {
                 if let Some(change) = self.change.clone().filter(|_| !self.disabled) {
                     let (b, place, points) = (spec, place.clone(), points.clone());
                     let handle_keys = [format!("{}-low", self.key), format!("{}-high", self.key)];
+                    let name = self.key.clone();
                     let handler = DragHandler::from_erased(move |s: StateAccess<'_>, d: &mut Drag, tx: &mut Tx| {
                         let ([left, _, drawn, _], w) = (place.get(), points.get());
                         let x = (d.window_point()[0] - left) * w / drawn;
@@ -177,7 +180,7 @@ impl Slider {
                         let on_high = match d.phase {
                             Phase::Down => {
                                 let centers = [b.low, b.high].map(|v| THUMB / 2.0 + b.frac(v) * (w - THUMB));
-                                let last_low = tx.focused() == Some(handle_keys[0].as_str());
+                                let last_low = LOW_LAST.with_borrow(|l| l.contains(&name));
                                 let (on_high, grab) = grabbed(x, centers, last_low, b.low >= b.max);
                                 // A drag keeps one number and one pair, so the number carries both the thumb and
                                 // how far from its middle the pointer holds it.
@@ -253,6 +256,19 @@ impl Slider {
                 if let Some(drag) = drag {
                     (low, high) = (low.on_drag_handler(drag.clone()), high.on_drag_handler(drag));
                 }
+                let used = |low: bool| {
+                    let name = name.clone();
+                    BoolHandler::from_erased(move |_, focused, _| {
+                        if focused {
+                            LOW_LAST.with_borrow_mut(|l| if low { l.insert(name.clone()) } else { l.remove(&name) });
+                        }
+                    })
+                };
+                low = low.on_focus_change_handler(used(true));
+                high = high.on_focus_change_handler(used(false));
+                if LOW_LAST.with_borrow(|l| l.contains(&name)) {
+                    low = low.paint_order(1);
+                }
                 let group = group.drawn_rect_and_layout_width_into(&place, &points);
                 group.child(low).child(high)
             }
@@ -302,6 +318,11 @@ impl Slider {
         let root = if self.disabled { root.opacity(0.5) } else { root };
         root.child(track.child(control)).child(scale)
     }
+}
+
+thread_local! {
+    /// The sliders whose low thumb was used last. It then paints above the high one and takes the presses they share.
+    static LOW_LAST: RefCell<HashSet<String>> = RefCell::default();
 }
 
 /// Marks the high thumb in the number a drag keeps. It only has to be larger than any distance within a thumb.
