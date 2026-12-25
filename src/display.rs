@@ -111,7 +111,6 @@ impl Text {
         self
     }
 
-
     /// Weight 500.
     pub fn medium(mut self) -> Self {
         self.weight = 500.0;

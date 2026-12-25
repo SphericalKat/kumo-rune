@@ -839,10 +839,8 @@ impl<'a> Select<'a> {
                     rows = rows.child(separator(k));
                 }
                 if let Some(name) = &group_name {
-                    let heading = row()
-                        .px(14.0)
-                        .py(6.0)
-                        .child(say(name.clone(), weight(SM, 600.0), k.text_subtle).a11y_hidden());
+                    let heading =
+                        row().px(14.0).py(6.0).child(say(name.clone(), weight(SM, 600.0), k.text_subtle).a11y_hidden());
                     group_el = Some(col().w_full().role("group").child(heading));
                 }
             } else if opt.separator_before {
