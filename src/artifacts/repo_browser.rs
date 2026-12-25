@@ -1282,7 +1282,9 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                     .items_center()
                     .gap(6.0)
                     .child(glyph(&icons::GIT_BRANCH, 14.0, k.text_subtle).shrink_by(0.0))
-                    .child(say(shown.clone(), XS_MONO, k.text_default).truncate().min_w(0.0)),
+                    .child(
+                        ArtifactsFileLabel::new(shown.clone()).style(XS_MONO).build(k).grow(1.0).shrink().min_w(0.0),
+                    ),
             )
             .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).pin(None, Some(6.0), Some(6.0), None));
             let mut visual = still(inner);
