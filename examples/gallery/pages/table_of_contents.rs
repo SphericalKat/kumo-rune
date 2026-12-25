@@ -1,5 +1,5 @@
-use kumo_rune::{Size, TableOfContents, Text, Theme, smooth_scroll};
-use rune::{El, ScrollSource, ScrollSpec, Tx, col, el, row};
+use kumo_rune::{Size, TableOfContents, Text, Theme};
+use rune::{Easing, El, ScrollSource, ScrollSpec, Tx, col, el, row};
 
 use super::Demos;
 
@@ -21,6 +21,40 @@ const SPY: [&str; 4] = ["Overview", "Installation", "Usage", "API"];
 const SECTION: f32 = 161.94;
 const SECTION_HEIGHT: f32 = 137.94;
 
+const SPY_VIEW: &str = "toc-scrollspy-scroll";
+
+/// Scrolls the Scrollspy demo as CSS `scroll-behavior: smooth` does in Chrome, for `sqrt(distance) / 60` seconds.
+fn smooth_scroll(to: f32, tx: &mut Tx) {
+    let start = tx.clock();
+    tx.read_scroll_offset_erased(SPY_VIEW, move |_, pos, tx| {
+        if let Some(pos) = pos {
+            let to = to.round().min(pos.max[1].floor());
+            scroll_frame(pos.offset[1], pos.offset[1], to, start, tx);
+        }
+    });
+}
+
+/// Moves one frame closer to `to`. It stops when something else moves the view away from `last`.
+fn scroll_frame(from: f32, last: f32, to: f32, start: f64, tx: &mut Tx) {
+    tx.after_presented_erased(move |_, _, tx| {
+        tx.live_only();
+        let now = tx.clock();
+        tx.read_scroll_offset_erased(SPY_VIEW, move |_, pos, tx| {
+            tx.live_only();
+            let seconds = (to - from).abs().sqrt() / 60.0;
+            if seconds == 0.0 || pos.is_none_or(|pos| (pos.offset[1] - last).abs() > 1.0) {
+                return;
+            }
+            let part = ((now - start) as f32 / seconds).min(1.0);
+            let at = from + (to - from) * Easing::cubic(0.4, 0.0, 0.0, 1.0).eval(part);
+            tx.scroll_to_instant(SPY_VIEW, 0.0, at);
+            if part < 1.0 {
+                scroll_frame(from, at, to, start, tx);
+            }
+        });
+    });
+}
+
 fn wrapper(e: El) -> El {
     el().w(192.0).child(e)
 }
@@ -40,7 +74,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         toc.item(*title, i == page.scrollspy, move |s: &mut crate::State, tx: &mut Tx| {
             state(s).scrollspy = i;
             let target = (16.0 + SECTION * i as f32 - 8.0).max(0.0);
-            smooth_scroll("toc-scrollspy-scroll", 1, target, tx);
+            smooth_scroll(target, tx);
         })
     });
     let sections = SPY.iter().map(|title| {
@@ -51,7 +85,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .child(Text::new(copy).size(Size::Sm).secondary().build(k).mb(24.0))
     });
     let spy_content = col()
-        .key("toc-scrollspy-scroll")
+        .key(SPY_VIEW)
         .grow(1.0)
         .h(256.0)
         .radius(8.0)
