@@ -48,11 +48,12 @@ pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation,
 pub use input::{Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, pressable, search_input};
 pub use loader::{Loader, SkeletonLine};
 pub use nav::{Collapsible, PageSelector, PageState, Pagination, Parts, Tabs};
+pub use palette::{CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightedText, ResultItem};
 pub use popup::{Popover, Select, Tooltip};
 pub use radio::{RadioAppearance, RadioControlPosition, RadioGroup};
 pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};
 pub use slider::{Slider};
-pub use suggest::{Autocomplete, Combobox, CommandPalette, SuggestState};
+pub use suggest::{Autocomplete, Combobox, SuggestState};
 pub use switch::{Switch, SwitchGroup};
 pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
 pub use theme::{Theme};

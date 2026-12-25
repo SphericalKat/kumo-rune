@@ -315,13 +315,13 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ("CommandPalette", {
             CommandPalette::new("commands", &s.palette, |s: &mut State| &mut s.palette)
                 .group("Commands")
-                .item(Some((&icons::FOLDER).into()), "Create New Project", idle)
-                .item(Some((&icons::GEAR).into()), "Open Settings", idle)
-                .item(Some((&icons::MAGNIFYING_GLASS).into()), "Search Files", idle)
+                .item(Some((&icons::FOLDER).into()), "Create New Project", |s: &mut State| s.palette.close())
+                .item(Some((&icons::GEAR).into()), "Open Settings", |s: &mut State| s.palette.close())
+                .item(Some((&icons::MAGNIFYING_GLASS).into()), "Search Files", |s: &mut State| s.palette.close())
                 .group("Pages")
-                .item(Some((&icons::HOUSE).into()), "Home", idle)
-                .item(Some((&icons::CHART_LINE).into()), "Dashboard", idle)
-                .item(Some((&icons::USERS).into()), "Users", idle)
+                .item(Some((&icons::HOUSE).into()), "Home", |s: &mut State| s.palette.close())
+                .item(Some((&icons::CHART_LINE).into()), "Dashboard", |s: &mut State| s.palette.close())
+                .item(Some((&icons::USERS).into()), "Users", |s: &mut State| s.palette.close())
                 .build(k, layer);
             Button::new("Open Command Palette").on_press(|s: &mut State| s.palette.open()).build(k)
         }),
