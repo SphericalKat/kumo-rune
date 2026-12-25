@@ -2,15 +2,16 @@ use rune::{Color, El};
 
 use crate::Theme;
 use crate::base::{Size, say, say_pretty};
-use crate::type_::{BASE, LG, MD, MONO, MONO_LG, SM, XS, tabular, weight};
+use crate::type_::{BASE, LG, MD, MONO, MONO_LG, SM, XL, XS, XXL, tabular, weight};
 
 /// Text in Kumo's sizes and colours. Wraps by default; one line with [`Text::truncate`].
 pub struct Text {
     words: String,
+    content: Option<El>,
     ink: Ink,
     size: Size,
     mono: bool,
-    heading: bool,
+    heading: u8,
     weight: f32,
     tabular: bool,
     truncate: bool,
@@ -28,13 +29,15 @@ enum Ink {
 }
 
 impl Text {
+    /// Plain body text at 14 on 21.
     pub fn new(words: impl Into<String>) -> Text {
         Text {
             words: words.into(),
+            content: None,
             ink: Ink::Default,
             size: Size::Base,
             mono: false,
-            heading: false,
+            heading: 0,
             weight: 400.0,
             tabular: false,
             truncate: false,
@@ -44,9 +47,27 @@ impl Text {
         }
     }
 
+    /// Replaces the words with an element of your own, such as inline links or styled text.
+    pub fn content(mut self, content: El) -> Self {
+        self.content = Some(content);
+        self
+    }
+
     /// A heading at 16 on 24, weight 600. Pass [`Text::level`] for a semantic heading.
     pub fn heading(mut self) -> Self {
-        self.heading = true;
+        self.heading = 1;
+        self
+    }
+
+    /// Kumo's deprecated page-title heading: 30 on 36, weight 600.
+    pub fn heading1(mut self) -> Self {
+        self.heading = 2;
+        self
+    }
+
+    /// Kumo's deprecated section heading: 24 on 32, weight 600.
+    pub fn heading2(mut self) -> Self {
+        self.heading = 3;
         self
     }
 
@@ -92,11 +113,13 @@ impl Text {
         self
     }
 
+    /// Link-coloured text for a success message.
     pub fn success(mut self) -> Self {
         self.ink = Ink::Success;
         self
     }
 
+    /// Danger-coloured text for an error message.
     pub fn error(mut self) -> Self {
         self.ink = Ink::Error;
         self
@@ -126,6 +149,7 @@ impl Text {
         self
     }
 
+    /// Builds the text.
     pub fn build(self, k: &Theme) -> El {
         let ink = match self.ink {
             Ink::Default => k.text_default,
@@ -134,7 +158,11 @@ impl Text {
             Ink::Error => k.text_danger,
             Ink::Custom(color) => color,
         };
-        let style = if self.heading {
+        let style = if self.heading == 2 {
+            weight(XXL, 600.0)
+        } else if self.heading == 3 {
+            weight(XL, 600.0)
+        } else if self.heading > 0 {
             weight(if self.size == Size::Lg { LG } else { MD }, 600.0)
         } else if self.mono {
             if self.size == Size::Lg { MONO_LG } else { MONO }
@@ -149,8 +177,19 @@ impl Text {
         };
         let style = if self.tabular { tabular(style) } else { style };
         let style = if let Some(px) = self.line { style.lh(px) } else { style };
-        let e = if self.pretty { say_pretty(self.words, style, ink) } else { say(self.words, style, ink) };
-        let e = if self.truncate { e.truncate().min_w(0.0) } else { e.wrap() };
+        let e = match self.content {
+            Some(e) => {
+                let e = if self.truncate { e.truncate().min_w(0.0) } else { e };
+                return match self.level {
+                    Some(level) => e.role("heading").level(level.into()),
+                    None => e,
+                };
+            }
+            None => {
+                let e = if self.pretty { say_pretty(self.words, style, ink) } else { say(self.words, style, ink) };
+                if self.truncate { e.truncate().min_w(0.0) } else { e.wrap() }
+            }
+        };
         match self.level {
             Some(level) => e.role("heading").level(level.into()),
             None => e,
