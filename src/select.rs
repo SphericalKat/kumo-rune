@@ -19,12 +19,12 @@ use crate::{Button, Theme, icons};
 
 /// One choice of a [`Select`].
 pub struct SelectOption {
-    id: String,
-    label: String,
-    content: Option<El>,
-    disabled: bool,
-    group: Option<String>,
-    separator_before: bool,
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) content: Option<El>,
+    pub(crate) disabled: bool,
+    pub(crate) group: Option<String>,
+    pub(crate) separator_before: bool,
 }
 
 impl SelectOption {
