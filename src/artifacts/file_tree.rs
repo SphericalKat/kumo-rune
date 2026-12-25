@@ -5,16 +5,17 @@ use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Current, Cursor, Curve, El, HasPopup, Icon, IntoPressHandler, Key, KeyEvent,
-    KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit, TextStyle, Tx, TxHandler, col, el, row,
+    Autocapitalize, BoolHandler, Color, Current, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, HasPopup, Icon,
+    IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit, TextStyle,
+    Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::shared::{
-    ArtifactsFileLabel, ArtifactsMatches, ArtifactsSheetGroup, ArtifactsSheetSearch, ArtifactsSkeletonText, DirectoryRows,
-    MatchedText, SKELETON_WIDTHS, sheet_body_classes, sheet_row_classes,
+    ArtifactsFileLabel, ArtifactsMatches, ArtifactsSheetGroup, ArtifactsSkeletonText, DirectoryRows, MatchedText,
+    SKELETON_WIDTHS,
 };
 use super::state::ArtifactsState;
 use super::types::{
@@ -23,10 +24,10 @@ use super::types::{
 use super::util::{
     base_name, derive_repo_state, find_paths, find_readme, join_path, parent_path, ref_label, resolve_location,
 };
-use crate::base::{EASE, FAST, On, SHADOW_XS, glyph, on, ringed, say, still};
+use crate::base::{EASE, FAST, On, SHADOW_XS, Size, glyph, on, ringed, say, still};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
-use crate::{LayerDialog, Theme, Toast, ToastVariant, Ui, icons};
+use crate::{Button, InputGroup, Theme, Toast, ToastVariant, Ui, icons};
 
 const OVERSCAN: usize = 6;
 const INSET: f32 = 6.0;
@@ -1509,6 +1510,7 @@ fn build_artifacts_tree<'a, S: 'static>(
     let theme = *k;
     let select_access = Rc::clone(&block);
     let expanded_access = Rc::clone(&block);
+    let selected_label = current.clone();
     let mut tree = FileTree::new(key, state, access)
         .paths(paths)
         .compact_folders(!fallback)
@@ -1524,11 +1526,13 @@ fn build_artifacts_tree<'a, S: 'static>(
         })
         .render_label(move |item| {
             (!item.directory).then(|| {
+                let selected = selected_label.as_deref() == Some(item.path.as_str());
+                let style = weight(SM, if selected { 500.0 } else { 400.0 });
                 row()
                     .min_w(0.0)
                     .grow(1.0)
                     .shrink()
-                    .child(ArtifactsFileLabel::new(item.label.clone()).style(SM).build(&theme))
+                    .child(ArtifactsFileLabel::new(item.label.clone()).style(style).build(&theme))
             })
         });
     if fallback && !matches {
@@ -1759,7 +1763,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                             .truncate(),
                     );
                 }
-                let content = sheet_row_classes(row(), &theme).child(icon).child(label_col);
+                let content = sheet_row(&theme).child(icon).child(label_col);
                 let content = if Some(row_path_owned.as_str()) == current.as_deref() {
                     content.fill(theme.tint)
                 } else {
@@ -1774,32 +1778,53 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             }
         };
 
-        let mut body = sheet_body_classes(col(), self.viewport_height).w_full().min_h(0.0);
+        let mut body = col().w_full().h((self.viewport_height * 0.85 - 136.0).max(0.0));
         let enter_pick = Rc::clone(&pick);
         let enter_paths = known_paths.clone();
         let enter_recent = self.state.recent_files.clone();
         let enter_query = query.clone();
-        let search = ArtifactsSheetSearch::new(&query_edit)
+        let edit_lens = EditLens::new(project_query::<S>(Rc::clone(&self.tree_access)));
+        let search = InputGroup::new(&query_edit)
+            .size(Size::Lg)
+            .start_icon(&icons::MAGNIFYING_GLASS, k)
             .label(labels.find_file_by_name.clone())
             .placeholder(labels.find_file.clone())
-            .on_edit(project_query::<S>(Rc::clone(&self.tree_access)))
-            .on_key(move |s: &mut S, ev, tx| {
-                if ev.key != Key::Enter || enter_query.trim().is_empty() {
-                    return false;
-                }
-                let found = enter_paths
-                    .as_deref()
-                    .and_then(|paths| find_paths(paths, &enter_query, &enter_recent).into_iter().next());
-                if let Some(path) = found {
-                    enter_pick(s, &path);
-                    let _ = tx;
-                    return true;
-                }
-                false
-            });
-        body = body.child(search.build(k));
+            .with(move |mut e| {
+                e = e.on_edit_handler(edit_lens);
+                e = e
+                    .role("searchbox")
+                    .spellcheck(false)
+                    .autocapitalize(Autocapitalize::None)
+                    .autocorrect(false)
+                    .enter_key_hint(EnterKeyHint::Go);
+                e.on_input_key_handler(KeyHandler::new(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| {
+                    if ev.key != Key::Enter || enter_query.trim().is_empty() {
+                        return false;
+                    }
+                    let found = enter_paths
+                        .as_deref()
+                        .and_then(|paths| find_paths(paths, &enter_query, &enter_recent).into_iter().next());
+                    if let Some(path) = found {
+                        enter_pick(s, &path);
+                        let _ = tx;
+                        return true;
+                    }
+                    false
+                }))
+            })
+            .build(k);
+        body = body.child(
+            col()
+                .w_full()
+                .sticky_top(0.0)
+                .paint_order(10)
+                .fill(k.base)
+                .px(16.0)
+                .pb(8.0)
+                .child(search),
+        );
 
-        let mut rows_area = col().w_full().min_h(0.0).grow(1.0).scroll(ScrollSpec::default()).px(16.0);
+        let mut rows_area = col().w_full().min_h(0.0).grow(1.0).scroll(ScrollSpec::default());
         if rows_ready {
             if searching {
                 let row_builder = move |path: &str| -> El { file_row(path, Some(parent_path(path))) };
@@ -1820,16 +1845,19 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                     .children(recent.iter().map(|path| file_row(path, Some(parent_path(path)))))
                     .build(k)
                 {
-                    rows_area = rows_area.child(group);
+                    rows_area = rows_area.child(el().w_full().px(16.0).child(group));
                 }
-                rows_area = rows_area.child(sheet_path(&base, &location.repo, labels, k, Rc::clone(&go)));
+                rows_area = rows_area
+                    .child(el().w_full().px(16.0).child(sheet_path(&base, &location.repo, labels, k, Rc::clone(&go))));
                 if let Some(entries) = entries {
                     if entries.is_empty() {
                         rows_area = rows_area.child(
-                            say(labels.empty_folder.clone(), SM, k.text_subtle)
-                                .py(24.0)
-                                .w_full()
-                                .align(rune::Align::Center),
+                            el().w_full().px(16.0).child(
+                                say(labels.empty_folder.clone(), SM, k.text_subtle)
+                                    .py(24.0)
+                                    .w_full()
+                                    .align(rune::Align::Center),
+                            ),
                         );
                     }
                     let current_name = current
@@ -1849,7 +1877,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                             if entry.kind == TreeEntryType::Tree {
                                 let next = join_path(&row_base, &entry.name);
                                 let go = Rc::clone(&row_go);
-                                let content = sheet_row_classes(row(), &row_theme)
+                                let content = sheet_row(&row_theme)
                                     .child(glyph(&FOLDER_FILL, 20.0, Color::srgb(0xf6821f)))
                                     .child(say(entry.name.clone(), BASE, row_theme.text_default).truncate().grow(1.0).shrink())
                                     .child(glyph(&icons::CARET_RIGHT, 16.0, row_theme.text_subtle));
@@ -1863,7 +1891,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                                 let path = join_path(&row_base, &entry.name);
                                 let pressed = Rc::clone(&row_pick);
                                 let icon = ArtifactsFileIcon::new(path.clone()).size(20.0).build(&row_theme);
-                                let mut content = sheet_row_classes(row(), &row_theme)
+                                let mut content = sheet_row(&row_theme)
                                     .child(icon)
                                     .child(
                                         ArtifactsFileLabel::new(entry.name.clone())
@@ -1890,7 +1918,8 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                     let rows = SKELETON_WIDTHS.iter().take(6).enumerate().map(|(i, width)| {
                         ArtifactsSkeletonText::new(*width / 2.0).delay(i as f64 * 0.08).build(k)
                     });
-                    rows_area = rows_area.child(col().w_full().gap(16.0).py(12.0).children(rows));
+                    rows_area = rows_area
+                        .child(el().w_full().px(16.0).child(col().w_full().gap(16.0).py(12.0).children(rows)));
                 }
             }
         }
@@ -1910,10 +1939,77 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 tx.focus(close_key.clone(), true);
             }
         });
-        LayerDialog::new("artifacts-file-sheet", labels.files.clone(), body, true)
+        let close_button = Button::icon_only(&icons::X, "Close")
+            .ghost()
+            .size(Size::Lg)
+            .icon_size(16.0)
+            .on_press(close.clone())
+            .build(k)
+            .radius(8.0)
+            .mt(-8.0)
+            .mr(-8.0);
+        let header = row()
+            .w_full()
+            .shrink()
+            .items_start()
+            .justify_between()
+            .gap(16.0)
+            .px(16.0)
+            .py(16.0)
+            .fill(k.base)
+            .child(
+                col()
+                    .shrink()
+                    .child(say(labels.files.clone(), weight(rune::TextStyle::new(16.0, 500.0).lh(24.0), 500.0), k.text_default).wrap())
+                    .child(say(description.clone(), BASE, k.text_subtle).wrap().pt(4.0)),
+            )
+            .child(close_button);
+        let card = ringed(
+            col()
+                .w_full()
+                .min_h(0.0)
+                .shrink()
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .fill(k.base)
+                .child(header)
+                .child(col().w_full().shrink().pt(2.0).pb(16.0).child(body)),
+            1.0,
+            k.fill,
+            &[],
+        );
+        let panel = col()
+            .w_full()
+            .max_h_frac(0.85)
+            .min_h(0.0)
+            .padding(6.0)
+            .fill(k.elevated)
+            .border_sides([1.0, 0.0, 0.0, 0.0], k.hairline)
+            .border_layout()
+            .child(
+                row()
+                    .w_full()
+                    .shrink()
+                    .justify_center()
+                    .pt(6.0)
+                    .pb(12.0)
+                    .child(el().size(40.0, 4.0).radius(2.0).fill(k.fill)),
+            )
+            .child(card);
+        let mut dialog = headless::Dialog::new("artifacts-file-sheet")
+            .label(labels.files.clone())
             .description(description)
-            .on_close(close)
-            .build(k, layer);
+            .open(true)
+            .on_close_handler(close);
+        let curve = Curve::tween(0.45, Easing::cubic(0.32, 0.72, 0.0, 1.0));
+        let scrim = el().fill(k.recessed.alpha(0.8)).transition(Transition::opacity()).transition_motion(curve, curve);
+        let place = col().w_full().h_full().justify_end();
+        dialog = dialog.content(
+            panel
+                .transition(Transition::offset(0.0, 48.0).combined(Transition::opacity()))
+                .transition_motion(curve, curve),
+        );
+        dialog.scrim(scrim).layer_box(place).build(layer);
         let _ = self.ui;
         trigger
     }
@@ -1962,6 +2058,20 @@ fn collect_paths(index: &FileTreeIndex) -> Vec<String> {
         }
     }
     out
+}
+
+fn sheet_row(k: &Theme) -> El {
+    still(row())
+        .w_full()
+        .min_h(48.0)
+        .min_w(0.0)
+        .cursor(Cursor::Pointer)
+        .items_center()
+        .gap(12.0)
+        .px(16.0)
+        .py(6.0)
+        .hover_fill(k.tint)
+        .focus_ring(2.0, -2.0, k.brand)
 }
 
 fn sheet_path<S: 'static>(
