@@ -3,8 +3,8 @@ use std::f32::consts::PI;
 use std::rc::Rc;
 
 use rune::{
-    Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, Shadow, TextStyle,
-    Transition, Tx, TxHandler, el, icon, text,
+    Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, ScrollPos, Shadow,
+    TextStyle, Transition, Tx, TxHandler, el, icon, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -179,20 +179,25 @@ thread_local! {
 /// Rune glides on springs only, so this sets the offset in each frame. It stops when something else scrolls the view.
 pub(crate) fn glide(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
     let key = key.into();
+    let start = tx.clock();
+    tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+        if let Some(pos) = pos {
+            glide_from(key, axis, &pos, to, start, tx);
+        }
+    });
+}
+
+/// [`glide`] for a view whose position is known. `start` is the time of the event that asked for it.
+pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, tx: &mut Tx) {
     let run = GLIDES.with_borrow_mut(|glides| {
         let run = glides.get(&key).copied().unwrap_or(0) + 1;
         glides.insert(key.clone(), run);
         run
     });
-    let start = tx.clock();
-    tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
-        if let Some(pos) = pos {
-            let from = pos.offset[axis];
-            // A browser comes to rest on a whole point, and counts whole points of overflow.
-            let to = to.round().clamp(0.0, pos.max[axis].floor());
-            glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
-        }
-    });
+    let from = pos.offset[axis];
+    // A browser comes to rest on a whole point, and counts whole points of overflow.
+    let to = to.round().clamp(0.0, pos.max[axis].floor());
+    glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
 }
 
 fn glide_frame(key: String, axis: usize, to: f32, glide: Glide, tx: &mut Tx) {
