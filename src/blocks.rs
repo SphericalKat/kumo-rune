@@ -316,8 +316,7 @@ impl<'a> DeleteResource<'a> {
             format!("{before}{} {}.", self.name, self.kind.to_lowercase()),
             vec![rune::Span::new(name.start, name.end).weight(500.0).color(k.text_default)],
         );
-        let warning =
-            warning.font(BASE).color(k.text_subtle).max_w(PROSE).offset(0.0, crate::base::browser_shift(BASE));
+        let warning = warning.font(BASE).color(k.text_subtle).max_w(PROSE);
         let matches = if self.any_case {
             self.state.typed.text.to_lowercase() == self.name.to_lowercase()
         } else {

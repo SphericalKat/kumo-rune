@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use rune::{BoolHandler, Color, Cursor, El, IconSource, TextEdit, TextStyle, Tx, col, el, row, text};
 
-use crate::base::{Size, Wire, browser_shift, glyph, ringed, say, selection_color, still, wired};
+use crate::base::{Size, Wire, glyph, ringed, say, selection_color, still, wired};
 use crate::input::{bare, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Button, Theme, Ui, icons};
@@ -80,6 +80,9 @@ fn tokens(size: Size) -> Tokens {
     }
 }
 
+/// How far a field before a suffix reaches over it, so that the caret after the last letter does not scroll the text.
+const CARET_ROOM: f32 = 3.0;
+
 fn compact(size: Size) -> Size {
     match size {
         Size::Xs | Size::Sm => Size::Xs,
@@ -98,7 +101,7 @@ fn compact(size: Size) -> Size {
 /// InputGroup::new(&s.domain).suffix(".workers.dev").on_edit(|s: &mut App| &mut s.domain).build(Theme::light());
 /// ```
 pub struct InputGroup<'a> {
-    edit: &'a TextEdit,
+    pub(crate) edit: &'a TextEdit,
     placeholder: String,
     label: Option<String>,
     size: Size,
@@ -241,7 +244,6 @@ impl<'a> InputGroup<'a> {
             .disabled(self.disabled)
             .color(if self.disabled { k.text_inactive } else { k.text_default })
             .caret_color(if self.disabled { k.text_inactive } else { k.text_default })
-            .offset(0.0, browser_shift(t.font))
             .selection_color(selection_color(k))
             .select_all_on_focus(true);
         field = wired(field, self.wire);
@@ -258,13 +260,23 @@ impl<'a> InputGroup<'a> {
         let value = self.edit.text.clone();
         let placeholder = self.placeholder.clone();
         let sized = |field: El, height: f32| -> El {
-            let field = field.h(height).pt(((height - line) / 2.0).ceil());
+            let field = field.h(height).pt((height - line) / 2.0);
             if !has_suffix {
                 return field;
             }
             let hidden = |s: String| text(s).font(t.font).color(Color::TRANSPARENT).h(0.0).a11y_hidden();
-            let sizer = col().h(0.0).pl(pl).child(hidden(value.clone())).child(hidden(placeholder.clone()));
-            el().h(height).shrink().child(sizer).child(field.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+            // `field-sizing: content` makes the field as wide as its text, and one point wide when that is empty.
+            let sizer = col().h(0.0).min_w(pl + 1.0).pl(pl).child(hidden(if value.is_empty() {
+                placeholder.clone()
+            } else {
+                value.clone()
+            }));
+            el().h(height).shrink().min_w(0.0).child(sizer).child(field.pin(
+                Some(0.0),
+                Some(0.0),
+                Some(-CARET_ROOM),
+                Some(0.0),
+            ))
         };
 
         let addon = |els: Vec<El>, pad: (f32, f32)| row().items_center().gap(6.0).pl(pad.0).pr(pad.1).children(els);
@@ -301,14 +313,15 @@ impl<'a> InputGroup<'a> {
         }
         let end_addon = has_end.then(|| addon(end_els, (0.0, end_pad)));
 
+        // It starts at its own width and the space after it grows, so a long value shrinks field and suffix alike.
         let suffix = self.suffix.map(|text| {
-            row()
+            let suffix = row()
                 .items_center()
-                .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .pr(t.suffix_pad)
-                .child(say(text, t.font, k.text_subtle).truncate().shrink().unselectable())
+                .child(say(text, t.font, k.text_subtle).truncate().shrink().unselectable());
+            [suffix, el().grow(1.0)]
         });
 
         let root_row =
@@ -340,7 +353,7 @@ impl<'a> InputGroup<'a> {
             }
             zone = zone.child(field);
             if let Some(s) = suffix {
-                zone = zone.child(s);
+                zone = zone.children(s);
             }
             if let Some(e) = end_addon {
                 zone = zone.child(e);
@@ -377,8 +390,9 @@ impl<'a> InputGroup<'a> {
             let mut input = sized(field, inner_h);
             if let Some(s) = suffix {
                 input = input.grow(1.0);
-                root = root
-                    .child(field_box.child(row().grow(1.0).shrink().min_w(0.0).items_center().child(input).child(s)));
+                root = root.child(
+                    field_box.child(row().grow(1.0).shrink().min_w(0.0).items_center().child(input).children(s)),
+                );
             } else {
                 root = root.child(field_box.child(input));
             }
@@ -400,7 +414,7 @@ impl<'a> InputGroup<'a> {
             }
             e = e.child(field);
             if let Some(s) = suffix {
-                e = e.child(s);
+                e = e.children(s);
             }
             if let Some(a) = end_addon {
                 e = e.child(a);

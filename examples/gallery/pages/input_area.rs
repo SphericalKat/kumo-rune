@@ -8,13 +8,6 @@ fn weight(style: rune::TextStyle, weight: f32) -> rune::TextStyle {
     rune::TextStyle { weight, ..style }
 }
 
-fn browser_shift(style: rune::TextStyle) -> f32 {
-    let (up, down) = if style.family == rune::Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
-    let (up, down, line) = (up * style.size, down * style.size, style.line_px());
-    let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
-    browser - ((line - up - down) / 2.0 + up)
-}
-
 pub struct State {
     basic: TextEdit,
     with_label: TextEdit,
@@ -83,12 +76,12 @@ fn field(label: Option<El>, control: El, under: Option<El>) -> El {
 
 fn note(text: &str, k: &Theme) -> El {
     let style = SM.lh(13.0 * 1.375);
-    rune::text(text).font(style).color(k.text_subtle).offset(0.0, browser_shift(style)).wrap()
+    rune::text(text).font(style).color(k.text_subtle).wrap()
 }
 
 fn error(text: &str, k: &Theme) -> El {
     let style = SM.lh(13.0 * 1.375);
-    rune::text(text).font(style).color(k.text_danger).offset(0.0, browser_shift(style)).wrap()
+    rune::text(text).font(style).color(k.text_danger).wrap()
 }
 
 fn rich_label(before: &str, strong: &str, after: &str, k: &Theme) -> El {
@@ -99,7 +92,6 @@ fn rich_label(before: &str, strong: &str, after: &str, k: &Theme) -> El {
     rich(full, vec![Span::new(start, end).weight(700.0)])
         .font(style)
         .color(k.text_default)
-        .offset(0.0, browser_shift(style))
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {

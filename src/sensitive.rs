@@ -5,7 +5,7 @@ use rune::{
     el, row,
 };
 
-use crate::base::{EASE, FAST, On, Size, Wire, glyph, on, ringed, say, wired};
+use crate::base::{EASE, FAST, On, Size, Wire, field_width, glyph, keyboard_rings, on, ringed, say, wired};
 use crate::input::{bare, metrics};
 use crate::type_::XS;
 use crate::{Field, Theme, Ui, icons};
@@ -106,12 +106,13 @@ impl<'a> SensitiveInput<'a> {
     /// Draws the field.
     pub fn build(self, k: &Theme) -> El {
         let (h, pad, _, radius, font) = metrics(self.size);
-        let (pr, icon_size, natural) = match self.size {
-            Size::Xs => (20.0, 12.0, 165.0),
-            Size::Sm => (24.0, 12.0, 169.0),
-            Size::Base => (32.0, 16.0, 198.0),
-            Size::Lg => (40.0, 16.0, 206.0),
+        let (pr, icon_size) = match self.size {
+            Size::Xs => (20.0, 12.0),
+            Size::Sm => (24.0, 12.0),
+            Size::Base => (32.0, 16.0),
+            Size::Lg => (40.0, 16.0),
         };
+        let natural = field_width(font).0 + pr;
         let aria = self.label.clone().unwrap_or_else(|| "Sensitive value".into());
         let invalid = self.error.is_some();
         let has_value = !self.edit.text.is_empty();
@@ -162,6 +163,9 @@ impl<'a> SensitiveInput<'a> {
             container = container.on_focus_lost_handler(away);
         }
         let focused = self.ui.is_sensitive_focus(&self.key);
+        let ring = |corners| {
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring(2.0, 0.0, k.brand).inert()
+        };
 
         if masked {
             let mut mask = row()
@@ -255,7 +259,8 @@ impl<'a> SensitiveInput<'a> {
                 .focusable(true)
                 .tab_index(if shown { 0 } else { -1 })
                 .radius(4.0)
-                .focus_ring(2.0, 0.0, k.brand)
+                .no_focus_ring()
+                .children(keyboard_rings(ring([4.0; 4])))
                 .hover_group()
                 .hover_motion(Anim::INSTANT, Anim::INSTANT)
                 .cursor(Cursor::Pointer)
@@ -263,7 +268,8 @@ impl<'a> SensitiveInput<'a> {
                 .size(icon_size, icon_size)
                 .child(
                     glyph(if shown { &icons::EYE_SLASH } else { &icons::EYE }, icon_size, k.text_subtle)
-                        .group_color(k.text_default),
+                        .group_color(k.text_default)
+                        .group_focus_within("toggle"),
                 );
             if shown {
                 eye = eye.press_on_return();
@@ -288,7 +294,7 @@ impl<'a> SensitiveInput<'a> {
             let (lens, id, value) = (Rc::clone(&self.ui.lens), self.key.clone(), self.edit.text.clone());
             let then = self.on_copy;
             let rest = if self.edit.focused || focused { 1.0 } else { 0.0015 };
-            let motion = rune::Curve::tween(FAST, EASE);
+            let motion = rune::Curve::tween_proportional(FAST, EASE);
             let copy = row()
                 .key("copy")
                 .role("button")
@@ -305,7 +311,8 @@ impl<'a> SensitiveInput<'a> {
                 .corners([6.0, 6.0, 0.0, 0.0])
                 .fill(k.brand)
                 .hover_brightness(1.2)
-                .focus_ring(2.0, 0.0, k.brand)
+                .no_focus_ring()
+                .children(keyboard_rings(ring([6.0, 6.0, 0.0, 0.0])))
                 .cursor(Cursor::Pointer)
                 .on_press(TxHandler::from_erased(move |mut s, tx| {
                     lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);

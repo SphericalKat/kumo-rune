@@ -1,8 +1,11 @@
 use std::rc::Rc;
 
-use rune::{BoolHandler, Cursor, Curve, El, IntoPressHandler, LiveRegion, Side, TxHandler, el, row};
+use rune::{
+    BoolHandler, Cursor, Curve, El, IntoPressHandler, KeyEvent, KeyHandler, LiveRegion, Side, Transition, TxHandler,
+    el, row,
+};
 
-use crate::base::{EASE, FAST, Size, browser_shift, focus_ring, glyph, ringed, say, still};
+use crate::base::{EASE, FAST, Size, focus_ring, glyph, is_chord, keyboard_rings, ringed, say, still};
 use crate::type_::{MONO, XS};
 use crate::{Text, Theme, Ui, icons};
 
@@ -82,17 +85,19 @@ impl<'a> ClipboardText<'a> {
         };
         let revealed = self.ui.is_revealed(&self.key);
         let done = self.ui.is_copied(&self.key);
-        let slide = Curve::tween(0.2, EASE);
-        let face = |icon, shown: bool, away: f32, key: String| {
+        let slide = Curve::tween_proportional(0.2, EASE);
+        // The icon that arrives moves by its own height, the one that leaves by the button's.
+        let face = |icon, side: f32, key: String| {
             row()
                 .key(key.clone())
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
-                .offset(0.0, if shown { 0.0 } else { away })
-                .offset_motion(slide)
-                .opacity_motion(slide)
+                .transition(Transition::asymmetric(
+                    Transition::offset(0.0, side * icon_size).combined(Transition::opacity()),
+                    Transition::offset(0.0, side * h),
+                ))
+                .transition_motion(slide, slide)
                 .animated_changes()
-                .opacity(if shown { 1.0 } else { 0.0 })
                 .inert()
                 .child(glyph(icon, icon_size, k.text_default).key(format!("{key}-glyph")))
         };
@@ -135,14 +140,17 @@ impl<'a> ClipboardText<'a> {
                     then.call(s, tx);
                 }
             }))
-            .child(face(&icons::CHECK, done, h, format!("{}-check", self.key)))
-            .child(face(&icons::COPY, !done, -h, format!("{}-copy-icon", self.key)))
-            .child(
+            .child(if done {
+                face(&icons::CHECK, 1.0, format!("{}-check", self.key))
+            } else {
+                face(&icons::COPY, -1.0, format!("{}-copy-icon", self.key))
+            })
+            .children(keyboard_rings(
                 el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .corners([0.0, radius, radius, 0.0])
                     .inert()
                     .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
-            );
+            ));
         let copy = if let Some((tip_text, _, side)) = &tip_cfg {
             crate::popup::Tooltip::new(self.ui, &tooltip_key, tip_text)
                 .side(*side)
@@ -154,10 +162,8 @@ impl<'a> ClipboardText<'a> {
         } else {
             copy
         };
-        let shift = browser_shift(font) + 0.6;
         let words =
             say(if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() }, font, k.text_default)
-                .offset(0.0, shift)
                 .truncate()
                 .selectable(true)
                 .grow(1.0)
@@ -186,12 +192,12 @@ impl<'a> ClipboardText<'a> {
                 .cursor(Cursor::Pointer)
                 .on_press(TxHandler::from_erased(move |s, _| lens(s).toggle_revealed(&id)))
                 .child(glyph(if revealed { &icons::EYE_SLASH } else { &icons::EYE }, icon_size, k.text_default))
-                .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().focus_ring_for(
+                .children(keyboard_rings(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().focus_ring_for(
                     format!("{}-eye", self.key),
                     2.0,
                     -2.0,
                     k.brand,
-                ));
+                )));
             e = e.child(visibility);
         }
         e.child(copy)
@@ -271,26 +277,20 @@ impl<'a> InlineCopyText<'a> {
     /// Draws the copyable text.
     pub fn build(self, k: &Theme) -> El {
         let done = self.ui.is_copied(&self.key);
-        let key = self.key.clone();
         let lit = self.ui.inline_lit(self.key.as_str());
-        let mono_shift = browser_shift(MONO) + 0.6;
         let words = match self.content {
             Some(e) => e,
             None if self.quiet && self.in_group => {
-                say(self.value.clone(), MONO, if lit { k.text_default } else { k.text_subtle })
-                    .offset(0.0, mono_shift)
-                    .truncate()
+                say(self.value.clone(), MONO, if lit { k.text_default } else { k.text_subtle }).truncate()
             }
-            None if self.quiet => self
-                .text
-                .build(k)
-                .truncate()
-                .offset(0.0, mono_shift)
-                .group_color(k.text_default)
-                .group_focus_within(key.clone()),
+            None if self.quiet => self.text.build(k).truncate().group_color(k.text_default).color(if lit {
+                k.text_default
+            } else {
+                k.text_subtle
+            }),
             None => self.text.build(k).truncate(),
         };
-        let fade = Curve::tween(FAST, EASE);
+        let fade = Curve::tween_proportional(FAST, EASE);
         let icon_key = format!("{}-icon", self.key);
         let pointer_focused = self.ui.inline_pointer_focus(self.key.as_str());
         let icon = if done {
@@ -298,14 +298,16 @@ impl<'a> InlineCopyText<'a> {
         } else {
             glyph(&icons::COPY_SIMPLE, 14.0, k.text_default)
                 .key(icon_key)
-                .group_opacity(if self.in_group && pointer_focused { 1.0 } else { 0.0 }, 1.0)
+                .group_opacity(if lit || self.in_group && pointer_focused { 1.0 } else { 0.0 }, 1.0)
                 .group_motion(fade, fade)
-                .group_focus_within(key.clone())
+                .animated_changes()
         };
         let words = row().shrink().a11y_hidden().child(words.shrink());
         let (copy, copied) = self.labels;
         let (lens, id, value, then) = (Rc::clone(&self.ui.lens), self.key.clone(), self.value, self.copied);
-        let mut e = focus_ring(row(), k)
+        let ring = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(2.0).inert();
+        let mut e = row()
+            .no_focus_ring()
             .key(self.key.clone())
             .role("button")
             .label(if done { copied } else { copy })
@@ -325,23 +327,31 @@ impl<'a> InlineCopyText<'a> {
                     then.call(s, tx);
                 }
             }));
+        // Focus shows after Tab, or after a click and then any key, as `:focus-visible` does.
+        let (focus_lens, focus_key) = (Rc::clone(&self.ui.lens), self.key.clone());
+        let (key_lens, key_key) = (Rc::clone(&self.ui.lens), self.key.clone());
+        e = e
+            .on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx| {
+                focus_lens(s).set_inline_focus(&focus_key, on, on && tx.focus_visible());
+            }))
+            .on_key_preview_handler(KeyHandler::from_erased(move |s, ev: &KeyEvent, _| {
+                if !is_chord(ev) {
+                    key_lens(s).set_inline_focus(&key_key, true, true);
+                }
+                false
+            }));
         // In a group, the row lights the icon and the text lights itself.
         if self.in_group {
             let (hover_lens, hover_key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let (focus_lens, focus_key) = (Rc::clone(&self.ui.lens), self.key.clone());
             e = e
                 .on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
                     hover_lens(s.reborrow()).set_inline_hover(&hover_key, on);
-                }))
-                .on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
-                    let visible = on && tx.focus_visible();
-                    focus_lens(s.reborrow()).set_inline_focus(&focus_key, on, visible);
                 }))
                 .child(words)
                 .child(icon);
         } else {
             e = e.hover_group().child(words).child(icon);
         }
-        e
+        e.children(keyboard_rings(focus_ring(ring, k)))
     }
 }
