@@ -111,7 +111,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .button(Button::new("Visit"))
         .build(k);
-    let widths = [157.0, 161.0, 190.0, 198.0];
+    // As wide as a browser makes the fields on this screen.
+    let widths = if s.scale < 1.5 { [157.0, 161.0, 190.0, 198.0] } else { [148.0, 152.0, 183.0, 191.0] };
     let sizes = col().gap(12.0).children(SIZES.into_iter().enumerate().map(|(i, (name, size))| {
         let label = el().w(40.0).child(Text::new(name).size(Size::Sm).secondary().build(k));
         let bar = Toolbar::new(format!("{name} controls"))

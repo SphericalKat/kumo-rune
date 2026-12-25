@@ -5,7 +5,7 @@ use rune_headless as headless;
 
 use crate::Theme;
 use crate::base::{On, SHADOW_XS, keyboard_rings, on, pressable_text, ringed, say, say_pretty, still};
-use crate::choice::{Focus, Hover, control_box};
+use crate::choice::{Focus, Hover, control_box, divided};
 use crate::type_::{BASE, SM, weight};
 
 /// How a [`RadioGroup`] draws its options.
@@ -327,7 +327,6 @@ fn card_row(option: &RadioOption, checked: bool, index: usize, count: usize, gro
     let fill = if checked && !option.invalid { k.tint } else { k.base };
     let mut e = if position == RadioControlPosition::Start { row_reverse() } else { row() };
     e = e
-        .w_full()
         .items_start()
         .gap(12.0)
         .padding(12.0)
@@ -345,13 +344,9 @@ fn card_row(option: &RadioOption, checked: bool, index: usize, count: usize, gro
     }
     if group.appearance == RadioAppearance::Card {
         let horizontal = group.horizontal;
-        let bottom =
-            index != count - 1 && !(horizontal && count % 2 == 1 && index == count - 2 && index.is_multiple_of(2));
+        let bottom = index != count - 1 && !(horizontal && index == count - 2 && index.is_multiple_of(2));
         let right = horizontal && index.is_multiple_of(2) && !(index == count - 1 && count % 2 == 1);
-        if bottom || right {
-            let widths = [0.0, if right { 1.0 } else { 0.0 }, if bottom { 1.0 } else { 0.0 }, 0.0];
-            e = e.border_sides(widths, k.line).border_layout();
-        }
+        e = divided(e, right, bottom, k.line);
     } else {
         let border = if option.invalid {
             k.danger
@@ -394,7 +389,11 @@ fn segment(option: &RadioOption, checked: bool, index: usize, count: usize, grou
         .child(back)
         .child(say(option.label.clone(), weight(SM, 500.0), ink).a11y_hidden())
         .children(keyboard_rings(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring(2.0, 2.0, k.brand).inert(),
+            // The browser draws the outline around the border at the right too.
+            el().pin(Some(0.0), Some(0.0), Some(if last { 0.0 } else { -1.0 }), Some(0.0))
+                .corners(corners)
+                .focus_ring(2.0, 2.0, k.brand)
+                .inert(),
         ));
     if option.invalid {
         e = ringed(e, 1.0, k.danger, &[]);

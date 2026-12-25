@@ -52,21 +52,21 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .build(k),
         );
 
+    // As wide as a browser makes the field on this screen.
+    let field = if s.scale < 1.5 { 190.0 } else { 183.0 };
     let phone = Input::new(&page.phone)
         .placeholder("+1 555-0000")
-        .width(190.0)
         .on_edit(|s: &mut crate::State| &mut state(s).phone)
         .build(k);
     let optional_field = el()
-        .w(190.0)
+        .w(field)
         .child(Field::new("Phone Number", phone).required(false).build(k));
 
     let api_key = Input::new(&page.api_key)
         .placeholder("sk_live_...")
-        .width(190.0)
         .on_edit(|s: &mut crate::State| &mut state(s).api_key)
         .build(k);
-    let tooltip_field = el().w(190.0).child(
+    let tooltip_field = el().w(field).child(
         Field::new("API Key", api_key)
             .label_tooltip(
                 &s.ui,
@@ -93,17 +93,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
 
     let full_name = Input::new(&page.full_name)
         .placeholder("John Doe")
-        .width(190.0)
         .on_edit(|s: &mut crate::State| &mut state(s).full_name)
         .build(k);
     let email = Input::new(&page.email)
         .placeholder("john@example.com")
-        .width(190.0)
         .on_edit(|s: &mut crate::State| &mut state(s).email)
         .build(k);
     let company = Input::new(&page.company)
         .placeholder("Acme Inc.")
-        .width(190.0)
         .on_edit(|s: &mut crate::State| &mut state(s).company)
         .build(k);
     let country = Select::new(&s.ui, "label-country", &page.country, |s: &mut crate::State| {
@@ -118,7 +115,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .on_change(|s: &mut crate::State, id| state(s).chosen = Some(id.to_owned()))
     .build(k, layer);
     let form = col()
-        .w(190.0)
+        .w(field)
         .gap(16.0)
         .child(Field::new("Full Name", full_name).build(k))
         .child(

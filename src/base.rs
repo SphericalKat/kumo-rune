@@ -4,8 +4,9 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, PointerHandler,
-    ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, text,
+    Anim, AnimExt, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live,
+    PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, row,
+    text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -91,6 +92,26 @@ pub(crate) fn browser_outline(e: El, radius: f32, always: bool, k: &Theme) -> El
     e.child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
+/// The two [`browser_outline`] layers, drawn over a sibling of the control keyed `key` so a
+/// scrolling box does not clip them.
+pub(crate) fn browser_outline_for(key: &str, corners: [f32; 4], always: bool, k: &Theme) -> El {
+    let (accent, halo) = if k.dark {
+        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
+    } else {
+        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
+    };
+    let layer = |width: f32, offset: f32, color: Color| {
+        let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring_for(
+            key.to_string(),
+            width,
+            offset,
+            color,
+        );
+        if always { e.focus_ring_always() } else { e }.motion(Spring::NONE).inert()
+    };
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
+}
+
 /// Remembers the screen's scale, and says whether it changed.
 pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
@@ -159,13 +180,50 @@ pub(crate) fn popup_motion(e: El, scale: f32) -> El {
     e.transition(Transition::scale(scale)).transition_motion(curve, curve)
 }
 
+/// A colour that the screen can't show loses only what is out of range, as in Chrome. Rune shifts the whole colour.
+fn from_oklab_clipped(lab: [f32; 4]) -> Color {
+    let c = Color::from_oklab_unclamped(lab);
+    Color { r: c.r.clamp(0.0, 1.0), g: c.g.clamp(0.0, 1.0), b: c.b.clamp(0.0, 1.0), a: c.a }
+}
+
 /// CSS `linear-gradient(to bottom in oklab, top, bottom)`.
 pub(crate) fn oklab_gradient(e: El, top: Color, bottom: Color) -> El {
     let (a, b) = (top.to_oklab(), bottom.to_oklab());
-    let stops: [(f32, Color); 9] = std::array::from_fn(|i| {
-        let t = i as f32 / 8.0;
-        (t, Color::from_oklab(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)))
-    });
+    let at = |t: f32| from_oklab_clipped(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t));
+    // Rune draws straight lines in sRGB between the stops. Put stops where a channel runs out of range and where
+    // the curve bends most, as Chrome follows the OKLab path through the bend.
+    let (start, end) = (Color::from_oklab_unclamped(a), Color::from_oklab_unclamped(b));
+    let mut positions = vec![0.0_f32, 1.0];
+    for (from, to) in [(start.r, end.r), (start.g, end.g), (start.b, end.b)] {
+        for edge in [0.0, 1.0] {
+            if (from - edge) * (to - edge) < 0.0 {
+                positions.push((edge - from) / (to - from));
+            }
+        }
+    }
+    positions.sort_by(f32::total_cmp);
+    let mut stops: Vec<(f32, Color)> = positions.iter().map(|&t| (t, at(t))).collect();
+    while stops.len() < 12 {
+        let (mut worst, mut most) = (0.0_f32, 0.0_f32);
+        for pair in stops.windows(2) {
+            let ((t0, c0), (t1, c1)) = (pair[0], pair[1]);
+            let (p0, p1) = (c0.premul_srgb(1.0), c1.premul_srgb(1.0));
+            for step in 1..8 {
+                let f = step as f32 / 8.0;
+                let t = t0 + (t1 - t0) * f;
+                let drawn = at(t).premul_srgb(1.0);
+                let error = (0..3).map(|c| (p0[c] + (p1[c] - p0[c]) * f - drawn[c]).abs()).fold(0.0, f32::max);
+                if error > most {
+                    (most, worst) = (error, t);
+                }
+            }
+        }
+        if most < 0.5 / 255.0 {
+            break;
+        }
+        stops.push((worst, at(worst)));
+        stops.sort_by(|x, y| x.0.total_cmp(&y.0));
+    }
     e.linear_gradient(PI, stops)
 }
 
@@ -368,11 +426,44 @@ pub(crate) fn page_highlight(dark: bool) -> Color {
 
 /// Paints a row's highlight behind its content: `color` while `on`, clear otherwise.
 ///
-/// A row with a motion moves between the two as CSS `transition-colors` does, from whatever colour it has.
+/// A row with a motion fades between the two as CSS `transition-colors` does, from whatever colour it has.
+/// It starts clear when it mounts highlighted.
 pub(crate) fn row_fill(e: El, on: bool, color: Color, motion: Anim) -> El {
+    row_fill_with(e, on, color, motion, true)
+}
+
+/// Like [`row_fill`], but a row that already mounts highlighted keeps it without a fade.
+pub(crate) fn row_fill_steady(e: El, on: bool, color: Color, motion: Anim) -> El {
+    row_fill_with(e, on, color, motion, false)
+}
+
+fn row_fill_with(e: El, on: bool, color: Color, motion: Anim, fade_on_mount: bool) -> El {
     let target = if on { color } else { Color::TRANSPARENT };
-    let e = e.fill(target);
-    if motion.is_instant() { e } else { recolor(e, Property::Fill, target, motion) }
+    if motion.is_instant() {
+        return e.fill(target);
+    }
+    thread_local!(static OPACITIES: RefCell<HashMap<u32, Live<f32>>> = RefCell::default());
+    let value: f32 = if on { 1.0 } else { 0.0 };
+    let live = OPACITIES.with_borrow_mut(|map| map.entry(value.to_bits()).or_insert_with(|| Live::new(value)).clone());
+    let mut bound = Bound::new(live.smooth_with(motion), Property::Opacity);
+    bound.mark_pending_set();
+    let mut tint = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(e.vis.radii())
+        .fill(color)
+        .opacity(value)
+        .animated_changes();
+    if fade_on_mount {
+        tint = tint
+            .transition(Transition::opacity())
+            .transition_motion(motion, Anim::INSTANT)
+            .enter_in_instant()
+            // A plain fade rides an entering palette; a tiny delay gives the row its own fade.
+            .enter_delay(0.0001);
+    }
+    let mut tint = tint.inert().a11y_hidden();
+    tint.bind_live(bound);
+    e.child(recolor(tint, Property::Fill, color, motion))
 }
 
 /// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.
@@ -388,6 +479,36 @@ pub(crate) fn recolor(mut e: El, part: Property, color: Color, motion: Anim) -> 
     bound.mark_pending_set();
     e.bind_live(bound);
     e
+}
+
+/// A fill shown under the pointer group, which also fades when its colour changes with the theme.
+pub(crate) fn hover_wash(corners: [f32; 4], color: Color, motion: Anim) -> El {
+    recolor(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .corners(corners)
+            .fill(color)
+            .group_opacity(0.0, 1.0)
+            .group_motion(motion, motion),
+        Property::Fill,
+        color,
+        motion,
+    )
+}
+
+/// A text or icon at `rest`, with a copy in `lit` over it that fades in under the pointer group. Both colours also
+/// move when they change themselves, as with the theme. The lower one goes once the upper one is there, because two
+/// layers would thicken the edges.
+pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
+    let land = Curve::tween(0.001, Easing::Linear);
+    let base = recolor(e.clone(), Property::TextColor, rest, motion)
+        .group_opacity(1.0, 0.0)
+        .group_motion(land.delay(FAST), land);
+    let over = recolor(e, Property::TextColor, lit, motion)
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .unselectable()
+        .group_opacity(0.0, 1.0)
+        .group_motion(motion, motion);
+    row().child(base).child(over)
 }
 
 /// A callback that takes one value, with the app's state type erased.
