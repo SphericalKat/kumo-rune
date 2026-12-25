@@ -1,6 +1,8 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use rune::{StateAccess, Tx};
+use rune::{StateAccess, Tx, TxHandler};
 use rune_headless::Lens;
 
 use crate::toast::{Toast, ToastItem};
@@ -28,6 +30,10 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// Named on/off switches for components that have no state field of their own.
+    flags: HashMap<String, bool>,
+    /// The last place each keyed block showed, to focus its view on arrival.
+    places: RefCell<HashMap<String, String>>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -52,7 +58,44 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            flags: HashMap::new(),
+            places: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// Whether the named switch is on.
+    pub(crate) fn flag(&self, key: &str) -> bool {
+        self.flags.get(key).copied().unwrap_or(false)
+    }
+
+    /// Turns the named switch on or off.
+    pub(crate) fn set_flag(&mut self, key: &str, on: bool) {
+        if on {
+            self.flags.insert(key.to_owned(), true);
+        } else {
+            self.flags.remove(key);
+        }
+    }
+
+    /// A toggle for a [`Dropdown`](crate::Dropdown) that remembers its open state in this `Ui`.
+    pub(crate) fn flag_toggle(&self, key: &str) -> crate::base::On<bool> {
+        let lens = Rc::clone(&self.lens);
+        let key = key.to_owned();
+        Rc::new(move |open| {
+            let lens = Rc::clone(&lens);
+            let key = key.clone();
+            TxHandler::from_erased(move |mut s, _| lens(s.reborrow()).set_flag(&key, open))
+        })
+    }
+
+    /// True once when `place` differs from the last place seen for `block`. The first place is not an arrival.
+    pub(crate) fn arrived(&self, block: &str, place: &str) -> bool {
+        let mut places = self.places.borrow_mut();
+        let arrived = places.get(block).is_some_and(|seen| seen != place);
+        if places.get(block).is_none_or(|seen| seen != place) {
+            places.insert(block.to_owned(), place.to_owned());
+        }
+        arrived
     }
 
     /// Call this from the app's poll hook. It returns whether the view must be built again.

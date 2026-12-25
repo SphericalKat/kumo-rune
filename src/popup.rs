@@ -363,6 +363,13 @@ impl Dropdown {
         self
     }
 
+    /// Opens and closes the menu through a handler that already reaches the state, such as
+    /// [`Ui::flag_toggle`](crate::Ui).
+    pub(crate) fn on_open_change_handler(mut self, toggle: crate::base::On<bool>) -> Self {
+        self.toggle = Some(toggle);
+        self
+    }
+
     pub fn build(self, trigger: Button, k: &Theme, layer: &mut Vec<El>) -> El {
         let mut trigger = trigger.build(k).press_on_return();
         if let Some(toggle) = &self.toggle {
