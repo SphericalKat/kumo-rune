@@ -4,7 +4,7 @@ use crate::Theme;
 use crate::base::{say, still};
 use crate::type_::{SM, XS, weight};
 
-use super::browser_focus;
+use super::browser_outline;
 
 /// Links to the headings of a page.
 pub struct TableOfContents {
@@ -12,20 +12,28 @@ pub struct TableOfContents {
     entries: Vec<TocEntry>,
 }
 
+type TocItem = (String, bool, Option<TxHandler>);
+
 enum TocEntry {
-    Item { label: String, current: bool, press: TxHandler },
-    Group { label: String, link: Option<(bool, TxHandler)>, items: Vec<(String, bool, TxHandler)> },
+    Item(TocItem),
+    Group { label: String, link: Option<(bool, TxHandler)>, items: Vec<TocItem> },
 }
 
 /// The nested links of a [`TableOfContents`] group.
 #[derive(Default)]
 pub struct TocGroup {
-    items: Vec<(String, bool, TxHandler)>,
+    items: Vec<TocItem>,
 }
 
 impl TocGroup {
     pub fn item<M>(mut self, label: impl Into<String>, current: bool, press: impl IntoPressHandler<M>) -> Self {
-        self.items.push((label.into(), current, press.into_tx_handler()));
+        self.items.push((label.into(), current, Some(press.into_tx_handler())));
+        self
+    }
+
+    /// An item that leads nowhere, like a link without an address. It takes no focus and no press.
+    pub fn plain_item(mut self, label: impl Into<String>, current: bool) -> Self {
+        self.items.push((label.into(), current, None));
         self
     }
 }
@@ -41,7 +49,13 @@ impl TableOfContents {
     }
 
     pub fn item<M>(mut self, label: impl Into<String>, current: bool, press: impl IntoPressHandler<M>) -> Self {
-        self.entries.push(TocEntry::Item { label: label.into(), current, press: press.into_tx_handler() });
+        self.entries.push(TocEntry::Item((label.into(), current, Some(press.into_tx_handler()))));
+        self
+    }
+
+    /// An item that leads nowhere, like a link without an address. It takes no focus and no press.
+    pub fn plain_item(mut self, label: impl Into<String>, current: bool) -> Self {
+        self.entries.push(TocEntry::Item((label.into(), current, None)));
         self
     }
 
@@ -73,13 +87,13 @@ impl TableOfContents {
         let mut list = col().w_full();
         for (i, entry) in self.entries.into_iter().enumerate() {
             match entry {
-                TocEntry::Item { label, current, press } => {
+                TocEntry::Item((label, current, press)) => {
                     list = list.child(toc_item(label, current, press, 16.0, k));
                 }
                 TocEntry::Group { label, link, items } => {
                     let mut group = col().w_full();
                     match link {
-                        Some((current, press)) => group = group.child(toc_item(label, current, press, 16.0, k)),
+                        Some((current, press)) => group = group.child(toc_item(label, current, Some(press), 16.0, k)),
                         None => group = group.child(toc_title(label, k)),
                     }
                     group = group.child(toc_gap(k));
@@ -115,7 +129,7 @@ fn toc_title(label: String, k: &Theme) -> El {
     )
 }
 
-fn toc_item(label: String, current: bool, press: TxHandler, indent: f32, k: &Theme) -> El {
+fn toc_item(label: String, current: bool, press: Option<TxHandler>, indent: f32, k: &Theme) -> El {
     let bar = if current { k.brand } else { k.hairline };
     let ink = if current { k.text_default } else { k.text_subtle };
     let font = SM.lh(20.0);
@@ -131,17 +145,15 @@ fn toc_item(label: String, current: bool, press: TxHandler, indent: f32, k: &The
     if !current {
         line = line.group_fill(k.line);
     }
-    let item = still(row())
-        .focus_ring(2.0, 0.0, browser_focus(k))
-        .role("link")
-        .label(label)
-        .focusable(true)
-        .press_on_return()
+    let mut item = still(row())
         .cursor(Cursor::Pointer)
         .hover_group_pointer()
-        .on_press(press)
         .w_full()
         .child(line)
-        .child(el().grow(1.0).min_w(0.0).py(2.0).pl(indent).child(words.a11y_hidden()));
+        .child(el().grow(1.0).min_w(0.0).py(2.0).pl(indent).child(words.a11y_hidden()))
+        .label(label);
+    if let Some(press) = press {
+        item = browser_outline(item, k).role("link").focusable(true).press_on_return().on_press(press);
+    }
     if current { item.current(rune::Current::True) } else { item }
 }

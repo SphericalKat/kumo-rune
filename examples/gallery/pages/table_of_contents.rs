@@ -31,7 +31,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         HEADINGS
             .iter()
             .fold(TableOfContents::new("On this page"), |toc, heading| {
-                toc.item(*heading, *heading == "Usage", idle)
+                toc.plain_item(*heading, *heading == "Usage")
             })
             .build(k),
     );
@@ -101,19 +101,19 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let no_active = wrapper(
         HEADINGS
             .iter()
-            .fold(TableOfContents::new("On this page"), |toc, heading| toc.item(*heading, false, idle))
+            .fold(TableOfContents::new("On this page"), |toc, heading| toc.plain_item(*heading, false))
             .build(k),
     );
     let group = wrapper(
         TableOfContents::new("On this page")
-            .item("Overview", true, idle)
+            .plain_item("Overview", true)
             .group_link("Examples", false, idle, |g| {
-                g.item("Basic example", false, idle).item("Advanced example", false, idle)
+                g.plain_item("Basic example", false).plain_item("Advanced example", false)
             })
             .group("Getting Started", |g| {
-                g.item("Installation", false, idle).item("Configuration", false, idle)
+                g.plain_item("Installation", false).plain_item("Configuration", false)
             })
-            .group_link("API", false, idle, |g| g.item("Props", false, idle).item("Events", false, idle))
+            .group_link("API", false, idle, |g| g.plain_item("Props", false).plain_item("Events", false))
             .build(k),
     );
     let without_title = wrapper(
@@ -121,7 +121,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .iter()
             .take(3)
             .fold(TableOfContents::without_title(), |toc, heading| {
-                toc.item(*heading, *heading == "Introduction", idle)
+                toc.plain_item(*heading, *heading == "Introduction")
             })
             .build(k),
     );

@@ -442,9 +442,9 @@ fn table(k: &'static Theme) -> Cells {
             "TableOfContents",
             el().child(
                 TableOfContents::new("On this page")
-                    .item("Introduction", true, idle)
-                    .item("Installation", false, idle)
-                    .item("Usage", false, idle)
+                    .plain_item("Introduction", true)
+                    .plain_item("Installation", false)
+                    .plain_item("Usage", false)
                     .build(k),
             ),
         ),
