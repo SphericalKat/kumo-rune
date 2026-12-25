@@ -882,7 +882,14 @@ fn mount_with(
     }
     let panel = watch_keys(panel);
     if let Some(close) = close {
-        dialog = dialog.on_close_handler(close);
+        let owner = owner.clone();
+        dialog = dialog.on_close_handler(TxHandler::from_erased(move |s, tx| {
+            // Without this, the focus comes back without its ring after a key.
+            if let Some(owner) = owner.as_ref().filter(|_| tx.by_keys()) {
+                tx.return_focus(owner.clone(), true);
+            }
+            close.call(s, tx);
+        }));
     }
     if let Some(owner) = &owner {
         dialog = dialog.focus_return(owner.clone());

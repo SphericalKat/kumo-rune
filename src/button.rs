@@ -549,7 +549,9 @@ impl Button {
             self.label.clone()
         };
         let mut button = headless::Button::new(still(e)).label(name);
-        if unavailable {
+        // As in a browser, a button that starts to load keeps the focus it has, and Tab passes it by.
+        let waits = loading && off && !self.disabled && !unavailable;
+        if unavailable || waits {
             button = button.aria_disabled(true);
         } else {
             button = button.disabled(off);
@@ -566,6 +568,9 @@ impl Button {
             button = button.on_press(press);
         }
         let mut e = button.build().busy(loading);
+        if waits {
+            e = e.tab_index(-1);
+        }
         if let Some(url) = self.href.clone().filter(|_| link_like) {
             e = e.href(url);
             e = e.role("link");
