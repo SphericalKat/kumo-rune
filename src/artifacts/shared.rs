@@ -23,6 +23,10 @@ use crate::{Button, ButtonVariant, Loader, Theme, Ui, icons};
 /// The root key of the Artifacts block, used to keep scrolling inside the block.
 pub const ARTIFACTS_ROOT_KEY: &str = "artifacts-root";
 
+type EntryRender = Rc<dyn Fn(&TreeEntry) -> El>;
+type MatchRow = Rc<dyn Fn(&str) -> El>;
+type CloseHandler = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
+
 /// The copy-feedback duration in seconds.
 pub const COPY_FEEDBACK_SECS: f64 = 1.6;
 
@@ -870,10 +874,7 @@ pub fn stale_error<T>(
     labels: Option<&Labels>,
     k: &Theme,
 ) -> Option<El> {
-    let resource = resource?;
-    if resource.data.is_none() {
-        return None;
-    }
+    let resource = resource.filter(|resource| resource.data.is_some())?;
     let error = resource.error.as_ref()?;
     let mut banner = ArtifactsErrorBanner::new().title(title).error(error).retrying(resource.fetching);
     if let Some(labels) = labels {
@@ -1000,10 +1001,11 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
             .size(Size::Sm)
             .disabled(self.disabled)
             .loading(fetching);
-        if failed_more && !fetching {
-            if let Some(icon) = self.retry_icon {
-                button = button.icon(icon);
-            }
+        if failed_more
+            && !fetching
+            && let Some(icon) = self.retry_icon
+        {
+            button = button.icon(icon);
         }
         let handler = if failed_more { self.retry } else { self.load_more };
         if let Some(handler) = handler {
@@ -1034,7 +1036,7 @@ pub fn on_row_key<K: AsRef<str>>(event: &KeyEvent, rows: &[K], current: usize, t
 /// A folder's entries as rows, windowed above 25 entries and navigable with the arrow keys.
 pub struct DirectoryRows<'a> {
     entries: &'a [TreeEntry],
-    render: Option<Rc<dyn Fn(&TreeEntry) -> El>>,
+    render: Option<EntryRender>,
     current: Option<String>,
     key: Option<String>,
     row_height: f32,
@@ -1099,14 +1101,13 @@ impl<'a> DirectoryRows<'a> {
             }
             list
         };
-        if windowed {
-            if let Some(current) = current {
-                if let Some(index) = entries.iter().position(|entry| entry.name == current) {
-                    let scope = list_key.clone();
-                    let row_key = entries[index].name.clone();
-                    list = list.on_mount_any(move |tx| tx.scroll_into_view_in(scope.clone(), row_key.clone()));
-                }
-            }
+        if windowed
+            && let Some(current) = current
+            && let Some(index) = entries.iter().position(|entry| entry.name == current)
+        {
+            let scope = list_key.clone();
+            let row_key = entries[index].name.clone();
+            list = list.on_mount_any(move |tx| tx.scroll_into_view_in(scope.clone(), row_key.clone()));
         }
         list
     }
@@ -1340,17 +1341,15 @@ impl<'a> ArtifactsSearchMorph<'a> {
         let open_change_trigger = self.open_change.clone();
         let input_key_trigger = input_key.clone();
         let press_trigger = TxHandler::from_erased(move |mut s, tx| {
-            if !open {
-                if let Some(f) = &open_change_trigger {
-                    f(true).call(s.reborrow(), tx);
-                }
+            if !open && let Some(f) = &open_change_trigger {
+                f(true).call(s.reborrow(), tx);
             }
             tx.focus(input_key_trigger.clone(), false);
         });
         let open_change_close = self.open_change;
         let lens_close = self.lens.clone();
         let trigger_key_close = trigger_key.clone();
-        let close: Rc<dyn Fn(StateAccess<'_>, &mut Tx)> = Rc::new(move |mut s, tx| {
+        let close: CloseHandler = Rc::new(move |mut s, tx| {
             if let Some(lens) = &lens_close {
                 lens.call(s.reborrow()).replace_text("");
             }
@@ -1576,7 +1575,7 @@ pub struct ArtifactsMatches<'a> {
     paths: Option<&'a [String]>,
     recent: &'a [String],
     query: String,
-    row: Option<Rc<dyn Fn(&str) -> El>>,
+    row: Option<MatchRow>,
     limit: usize,
     show_more: Option<crate::base::On<usize>>,
     complete: bool,
@@ -1663,17 +1662,17 @@ impl<'a> ArtifactsMatches<'a> {
                 labels.no_match_in_folders(self.folders_read)
             };
             let mut empty = ArtifactsEmpty::new(title).icon(glyph(&icons::MAGNIFYING_GLASS, 32.0, k.text_default));
-            if !self.complete {
-                if let Some(keep) = self.keep_searching {
-                    empty = empty.contents(
-                        Button::new(labels.keep_searching.clone())
-                            .variant(ButtonVariant::Secondary)
-                            .size(Size::Sm)
-                            .loading(self.walking)
-                            .on_press(keep)
-                            .build(k),
-                    );
-                }
+            if !self.complete
+                && let Some(keep) = self.keep_searching
+            {
+                empty = empty.contents(
+                    Button::new(labels.keep_searching.clone())
+                        .variant(ButtonVariant::Secondary)
+                        .size(Size::Sm)
+                        .loading(self.walking)
+                        .on_press(keep)
+                        .build(k),
+                );
             }
             return empty.build(k);
         }
@@ -1709,29 +1708,29 @@ impl<'a> ArtifactsMatches<'a> {
             XS,
             k.text_subtle,
         )));
-        if visible.len() < matches.len() {
-            if let Some(show_more) = self.show_more {
-                let next = limit + 50;
-                footer = footer.child(
-                    Button::new(labels.show_more.clone())
-                        .variant(ButtonVariant::Secondary)
-                        .size(Size::Sm)
-                        .on_press(show_more(next))
-                        .build(k),
-                );
-            }
+        if visible.len() < matches.len()
+            && let Some(show_more) = self.show_more
+        {
+            let next = limit + 50;
+            footer = footer.child(
+                Button::new(labels.show_more.clone())
+                    .variant(ButtonVariant::Secondary)
+                    .size(Size::Sm)
+                    .on_press(show_more(next))
+                    .build(k),
+            );
         }
-        if !self.complete {
-            if let Some(keep) = self.keep_searching {
-                footer = footer.child(
-                    Button::new(labels.keep_searching.clone())
-                        .variant(ButtonVariant::Secondary)
-                        .size(Size::Sm)
-                        .loading(self.walking)
-                        .on_press(keep)
-                        .build(k),
-                );
-            }
+        if !self.complete
+            && let Some(keep) = self.keep_searching
+        {
+            footer = footer.child(
+                Button::new(labels.keep_searching.clone())
+                    .variant(ButtonVariant::Secondary)
+                    .size(Size::Sm)
+                    .loading(self.walking)
+                    .on_press(keep)
+                    .build(k),
+            );
         }
         col().w_full().child(list).child(footer)
     }
@@ -1747,7 +1746,7 @@ pub fn scroll_into_container(tx: &mut Tx, key: &str) {
     tx.scroll_into_view_in(ARTIFACTS_ROOT_KEY, key);
 }
 
-fn labels_or<'a>(labels: Option<&'a Labels>) -> &'a Labels {
+fn labels_or(labels: Option<&Labels>) -> &Labels {
     labels.unwrap_or(&DEFAULT_LABELS)
 }
 
@@ -1803,10 +1802,11 @@ fn filename_tail(name: &str) -> usize {
         return tail.clamp(1, end - 1);
     }
     let mut suffix = dot.unwrap_or(end);
-    if let (Some(dot), Some(compound)) = (dot, compound) {
-        if compound > 0 && dot - compound <= 8 {
-            suffix = compound;
-        }
+    if let (Some(dot), Some(compound)) = (dot, compound)
+        && compound > 0
+        && dot - compound <= 8
+    {
+        suffix = compound;
     }
     if suffix > 1 {
         suffix -= 1;
