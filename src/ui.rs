@@ -880,27 +880,35 @@ impl Ui {
         self.begin_close(key, seconds, tx);
     }
 
-    /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it swallows
-    /// presses and holds the focus, which goes back to the trigger when the panel is gone.
-    pub(crate) fn closing_shield(&self, key: &str, seconds: f64, layer: &mut Vec<rune::El>) {
-        if self.dialogs.shown.contains(key) || self.dialogs.closing.contains_key(key) {
-            let (lens, id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
-            layer.push(
-                rune::col()
-                    .key(format!("{key}-shield"))
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .w_full()
-                    .h_full()
-                    .role("none")
-                    .modal_trap()
-                    .focusable(true)
-                    .no_focus_ring()
-                    .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
-                        lens(s.reborrow()).take_closing(&id, seconds, tx);
-                    }))
-                    .on_press(rune::TxHandler::any(|tx| tx.live_only())),
-            );
+    /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it holds the
+    /// focus, which goes back to the trigger when the panel is gone. With `blocks` it swallows presses too.
+    pub(crate) fn closing_shield(&self, key: &str, seconds: f64, blocks: bool, layer: &mut Vec<rune::El>) {
+        if !self.dialogs.shown.contains(key) && !self.dialogs.closing.contains_key(key) {
+            return;
         }
+        let (lens, id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
+        let shield = rune::col()
+            .key(format!("{key}-shield"))
+            .role("none")
+            .modal_trap()
+            .focusable(true)
+            .no_focus_ring()
+            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                lens(s.reborrow()).take_closing(&id, seconds, tx);
+            }))
+            .on_press(rune::TxHandler::any(|tx| tx.live_only()));
+        let place = if blocks {
+            shield.w_full().h_full().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        } else {
+            // Only its own empty box is closed to the pointer, so the page takes presses at once.
+            let host = format!("{key}-shield-host");
+            rune::col()
+                .key(host.clone())
+                .absolute(0.0, 0.0)
+                .size(0.0, 0.0)
+                .child(shield.size(0.0, 0.0).modal_scope(host))
+        };
+        layer.push(place);
     }
 
     pub(crate) fn clear_dialog(&mut self, key: &str) {

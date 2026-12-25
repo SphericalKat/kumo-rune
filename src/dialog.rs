@@ -158,7 +158,7 @@ impl<'a> Dialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             if let Some(ui) = self.ui {
-                ui.closing_shield(&self.key, 0.15, layer);
+                ui.closing_shield(&self.key, 0.15, true, layer);
             }
             return;
         }
@@ -463,7 +463,7 @@ impl<'a> LayerDialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             let seconds = if desktop { 0.2 } else { self.ui.sheet(&self.key).leaving.unwrap_or(0.4) as f64 };
-            self.ui.closing_shield(&self.key, seconds, layer);
+            self.ui.closing_shield(&self.key, seconds, false, layer);
             return;
         }
         let condensed = self.ui.condensed(&self.key);
