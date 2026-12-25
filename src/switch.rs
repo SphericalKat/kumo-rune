@@ -261,9 +261,11 @@ impl SwitchGroup {
                     switch_control(item.checked, item.size.unwrap_or(Size::Base), item.neutral, blocked, true, k);
                 let label = say(item.label.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden();
                 let cursor = if item.disabled { Cursor::NotAllowed } else { Cursor::Pointer };
-                let mut visual = still(label_row(control, label, self.control_first))
-                    .cursor(cursor)
-                    .focus_ring(0.0, 0.0, Color::TRANSPARENT);
+                let mut visual = still(label_row(control, label, self.control_first)).cursor(cursor).focus_ring(
+                    0.0,
+                    0.0,
+                    Color::TRANSPARENT,
+                );
                 if item.disabled {
                     visual = visual.layer_opacity(0.5);
                 }

@@ -3,6 +3,7 @@ use rune::{El, GridTrack, col, el};
 
 use super::Demos;
 
+#[derive(Default)]
 pub struct State {
     basic: bool,
     neutral: bool,
@@ -10,19 +11,6 @@ pub struct State {
     group: [bool; 3],
     sr_only: [bool; 3],
     custom: [bool; 3],
-}
-
-impl Default for State {
-    fn default() -> State {
-        State {
-            basic: false,
-            neutral: false,
-            custom_id: false,
-            group: [false; 3],
-            sr_only: [false; 3],
-            custom: [false; 3],
-        }
-    }
 }
 
 fn state(s: &mut crate::State) -> &mut State {
