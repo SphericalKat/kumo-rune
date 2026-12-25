@@ -1,5 +1,5 @@
 use kumo_rune::{
-    Button, ButtonVariant, CaptionLayout, DatePicker, DatePickerState, DateRange, DateValue, Popover, Size, Text, Theme,
+    Button, ButtonVariant, CalendarLabels, CaptionLayout, DatePicker, DatePickerState, DateRange, DateValue, Popover, Size, Text, Theme,
     icons,
 };
 use rune::{Color, Cursor, El, col, el, row};
@@ -37,6 +37,7 @@ pub struct State {
     paged: DatePickerState,
     reversed: DatePickerState,
     focus: DatePickerState,
+    german: DatePickerState,
 }
 
 impl Default for State {
@@ -60,6 +61,7 @@ impl Default for State {
             paged: DatePickerState::with_focus(None, TODAY),
             reversed: DatePickerState::with_focus(None, TODAY),
             focus: DatePickerState::with_focus(None, TODAY),
+            german: DatePickerState::with_focus(None, TODAY),
         }
     }
 }
@@ -150,6 +152,20 @@ fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
         .items_start()
         .child(list)
         .child(el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(1.0).fill(k.hairline).inert())
+}
+
+/// The calendar's words in German. Every other word keeps its English default.
+fn german_labels() -> CalendarLabels {
+    CalendarLabels {
+        months: [
+            "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November",
+            "Dezember",
+        ]
+        .map(str::to_owned),
+        weekdays: ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"].map(str::to_owned),
+        weekdays_short: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"].map(str::to_owned),
+        ..CalendarLabels::default()
+    }
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
@@ -333,6 +349,13 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .build(k);
 
+    let german = DatePicker::new("dp-german", &page.german, |s: &mut crate::State| &mut state(s).german)
+        .today(TODAY)
+        .week_starts_on(kumo_rune::Weekday::Monday)
+        .labels(german_labels())
+        .pad(12.0)
+        .build(k);
+
     vec![
         ("Single Date Selection", single_a),
         ("Single Date Selection", single_b),
@@ -349,5 +372,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Paged Navigation", paged),
         ("Reversed Months", reversed),
         ("Focus on Open", focus),
+        ("Labels in German", german),
     ]
 }
