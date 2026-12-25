@@ -313,13 +313,10 @@ pub(crate) const SIDEBAR_WIDTH: f32 = 260.0;
 pub(crate) const SIDEBAR_ICON_WIDTH: f32 = 57.0;
 
 /// Applies a peek change after the next two presented frames, as Kumo's React state update and CSS transition do.
-fn after_two_frames(access: Lens<SidebarState>, tx: &mut Tx, f: impl FnOnce(&mut SidebarState) + 'static) {
-    tx.after_presented_erased(move |_, _, tx| {
-        let access = access.clone();
-        tx.after_presented_erased(move |s, _, tx| {
-            f(access(s));
-            tx.animated();
-        });
+fn after_next_frame(access: Lens<SidebarState>, tx: &mut Tx, f: impl FnOnce(&mut SidebarState) + 'static) {
+    tx.after_presented_erased(move |s, _, tx| {
+        f(access(s));
+        tx.animated();
     });
 }
 
@@ -485,7 +482,7 @@ impl SidebarContext {
                 peekable && !st.open && !is_mobile && !st.peeking
             };
             if start {
-                after_two_frames(access.clone(), tx, |st| st.peeking = true);
+                after_next_frame(access.clone(), tx, |st| st.peeking = true);
             }
         })
     }
@@ -496,7 +493,7 @@ impl SidebarContext {
         TxHandler::from_erased(move |mut s, tx| {
             let stop = access(s.reborrow()).peeking;
             if stop {
-                after_two_frames(access.clone(), tx, |st| st.peeking = false);
+                after_next_frame(access.clone(), tx, |st| st.peeking = false);
             }
         })
     }
@@ -801,7 +798,7 @@ fn build_desktop(
                     }
                 };
                 if change {
-                    after_two_frames(hover_access.clone(), tx, move |st| {
+                    after_next_frame(hover_access.clone(), tx, move |st| {
                         if inside {
                             if peekable && !st.open {
                                 st.peeking = true;
@@ -822,7 +819,7 @@ fn build_desktop(
                     }
                 };
                 if change {
-                    after_two_frames(focus_access.clone(), tx, move |st| {
+                    after_next_frame(focus_access.clone(), tx, move |st| {
                         if inside {
                             if peekable && !st.open && !st.peeking {
                                 st.peeking = true;
