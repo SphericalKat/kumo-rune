@@ -3,12 +3,13 @@
 
 mod cells;
 mod pages;
+mod shell;
 
 use std::cell::Cell;
 
 use kumo_rune::{
-    DatePickerState, DateValue, Link, PageState, SelectState, SuggestState, TagInputState, Text, Theme, Toast,
-    ToastVariant, Ui, toasts, type_,
+    DatePickerState, DateValue, Link, PageState, SelectState, SidebarState, SuggestState, TagInputState, Text, Theme,
+    Toast, ToastVariant, Ui, toasts, type_,
 };
 use rune::{App, AppSpec, Cursor, Cx, El, GridTrack, ScrollSpec, TextEdit, Tx, col, el, row, text};
 
@@ -17,6 +18,16 @@ pub struct State {
     page: Option<String>,
     /// Only this demo, alone in the window, to compare it with the original.
     demo: Option<usize>,
+    /// Show pages and the home grid without the documentation shell.
+    bare: bool,
+    /// The sidebar's open state and width.
+    sidebar: SidebarState,
+    /// Which sidebar groups are open.
+    groups: [bool; shell::GROUPS],
+    /// Whether the page header has scrolled above the header.
+    scrolled: bool,
+    /// Whether the theme menu is open.
+    theme_open: bool,
     pages: pages::States,
     dark: Option<bool>,
     text: TextEdit,
@@ -51,9 +62,16 @@ pub struct State {
 }
 
 fn init() -> State {
+    let page = std::env::var("GALLERY_PAGE").ok();
+    let bare = page.is_some() || std::env::var("GALLERY_BARE").ok().as_deref() == Some("1");
     State {
-        page: std::env::var("GALLERY_PAGE").ok(),
+        page,
         demo: std::env::var("GALLERY_DEMO").ok().and_then(|d| d.parse().ok()),
+        bare,
+        sidebar: SidebarState::new().with_width(256.0),
+        groups: [true; shell::GROUPS],
+        scrolled: false,
+        theme_open: false,
         pages: pages::States::default(),
         dark: None,
         text: TextEdit::default(),
@@ -90,6 +108,11 @@ fn init() -> State {
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = pages::poll(s, clock, tx);
+    let width = shell::sidebar_width(s.window.get().0);
+    if (s.sidebar.width() - width).abs() > 0.01 {
+        s.sidebar.set_width(width);
+        changed = true;
+    }
     while s.toast_pending > 0 {
         s.toast_pending -= 1;
         s.ui.toast(
@@ -109,10 +132,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         let demos = pages::demos(slug, s, k, &mut layer);
         let page = match s.demo {
             Some(i) => el().w_full().h_full().padding(24.0).center().children(demos.into_iter().nth(i).map(|d| d.1)),
-            None => page(demos, k),
+            None if s.bare => page(demos, k),
+            None => shell::page(s, slug, demos, k, &mut layer),
         };
         toasts(&s.ui, k, &mut layer);
         return kumo_rune::root(page.fill(k.canvas), layer);
+    }
+    if !s.bare {
+        let home = shell::home(s, k, &mut layer);
+        toasts(&s.ui, k, &mut layer);
+        return kumo_rune::root(home.fill(k.canvas), layer);
     }
     let columns = match cx.window_width() {
         w if w >= 1400.0 => 4,
@@ -132,7 +161,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .label(name)
                 .focusable(true)
                 .press_on_return()
-                .on_press(move |s: &mut State| s.page = Some(slug.clone()))
+                .on_press(move |s: &mut State| goto(s, Some(slug.clone())))
                 .child(Text::new(name).bold().secondary().build(k).a11y_hidden().group_color(k.text_default));
             el().w_full()
                 .h(side)
@@ -144,6 +173,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let page = col().w_full().h_full().fill(k.canvas).scroll(ScrollSpec::default()).child(grid);
     toasts(&s.ui, k, &mut layer);
     kumo_rune::root(page, layer)
+}
+
+/// Opens a page, or the home grid when `page` is `None`.
+pub(crate) fn goto(s: &mut State, page: Option<String>) {
+    let id = page.clone().unwrap_or_else(|| "home".to_owned());
+    s.scrolled = false;
+    if let Some(index) = shell::group_of(&id) {
+        s.groups[index] = true;
+    }
+    s.page = page;
+    s.sidebar.scroll_item_into_view(id);
+    s.sidebar.set_open_mobile(false);
 }
 
 /// The demos of one component, one under the other.
