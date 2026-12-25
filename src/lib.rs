@@ -69,6 +69,7 @@ pub use theme::{Theme};
 pub use toast::{Toast, ToastAction, ToastVariant, toasts};
 pub use toolbar::{Toolbar};
 pub use ui::{Ui};
+pub use sidebar::*;
 
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.
 ///

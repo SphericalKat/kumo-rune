@@ -236,6 +236,7 @@ pub struct Tooltip<'a> {
     side: Side,
     align: rune::Align,
     open: bool,
+    disabled: bool,
     delay: f64,
     close_delay: f64,
 }
@@ -251,6 +252,7 @@ impl<'a> Tooltip<'a> {
             side: Side::Top,
             align: rune::Align::Center,
             open: false,
+            disabled: false,
             delay: 0.6,
             close_delay: 0.0,
         }
@@ -273,6 +275,12 @@ impl<'a> Tooltip<'a> {
         self
     }
 
+    /// Keeps the tooltip in place but off, as Kumo's `disabled` prop does.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
     /// Seconds before a hovered trigger opens the tooltip. The default is 0.6.
     pub fn delay(mut self, seconds: f64) -> Self {
         self.delay = seconds.max(0.0);
@@ -292,12 +300,16 @@ impl<'a> Tooltip<'a> {
     }
 
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
-        let visible = self.ui.is_visible(&self.key);
-        let open = (self.open || self.ui.tip_open(&self.key)) && visible;
+        let disabled = self.disabled;
+        let visible = !disabled && self.ui.is_visible(&self.key);
+        let open = !disabled && (self.open || self.ui.tip_open(&self.key)) && visible;
         let hover = {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let (delay, close_delay) = (self.delay, self.close_delay);
             BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+                if disabled {
+                    return;
+                }
                 let ui = lens(s);
                 if on {
                     ui.tip_enter(&key, delay, tx);
@@ -310,6 +322,9 @@ impl<'a> Tooltip<'a> {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let close_delay = self.close_delay;
             BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+                if disabled {
+                    return;
+                }
                 if on {
                     if tx.focus_visible() {
                         lens(s).tip_focus(&key, tx);

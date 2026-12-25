@@ -104,8 +104,3 @@ pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
         | s.pages.command_palette.poll(clock)
         | s.pages.maps.poll(clock, tx)
 }
-
-/// The window width the pages lay out for.
-pub fn width() -> f32 {
-    rune::memo::window_width().unwrap_or(1088.0)
-}
