@@ -377,6 +377,7 @@ pub struct Tooltip<'a> {
     align: rune::Align,
     open: bool,
     disabled: bool,
+    group: Option<String>,
     delay: f64,
     close_delay: f64,
     arrow: bool,
@@ -396,6 +397,7 @@ impl<'a> Tooltip<'a> {
             align: rune::Align::Center,
             open: false,
             disabled: false,
+            group: None,
             delay: 0.6,
             close_delay: 0.0,
             arrow: true,
@@ -439,6 +441,12 @@ impl<'a> Tooltip<'a> {
         self
     }
 
+    /// Puts the tooltip in a group. After one tooltip of a group opens, the others open without a delay.
+    pub fn group(mut self, key: impl Into<String>) -> Self {
+        self.group = Some(key.into());
+        self
+    }
+
     /// An element in place of the text.
     pub fn content(mut self, e: El) -> Self {
         self.content = Some(e);
@@ -468,7 +476,7 @@ impl<'a> Tooltip<'a> {
         let visible = !disabled && self.ui.is_visible(&self.key);
         let open = !disabled && (self.open || self.ui.popups.tip_open(&self.key)) && visible;
         let hover = {
-            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let (lens, key, group) = (Rc::clone(&self.ui.lens), self.key.clone(), self.group.clone());
             let (delay, close_delay) = (self.delay, self.close_delay);
             BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
                 if disabled {
@@ -476,6 +484,7 @@ impl<'a> Tooltip<'a> {
                 }
                 let ui = lens(s);
                 if on {
+                    ui.popups.tips.join(&key, group.as_deref());
                     ui.popups.tip_enter(&key, delay, tx);
                 } else {
                     ui.popups.tip_leave(&key, close_delay, tx);
@@ -483,14 +492,16 @@ impl<'a> Tooltip<'a> {
             })
         };
         let focus = {
-            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let (lens, key, group) = (Rc::clone(&self.ui.lens), self.key.clone(), self.group.clone());
             BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
                 if disabled {
                     return;
                 }
                 if on {
                     if tx.focus_visible() {
-                        lens(s).popups.tip_focus(&key, tx);
+                        let ui = lens(s);
+                        ui.popups.tips.join(&key, group.as_deref());
+                        ui.popups.tip_focus(&key, tx);
                     }
                 } else {
                     lens(s).popups.tip_blur(&key, tx);
@@ -527,17 +538,17 @@ impl<'a> Tooltip<'a> {
             let body_key = format!("{}-body", self.key);
             let mut panel = col().px(pad_x).py(pad_y).child(body.key(body_key.clone()));
             if self.open {
-                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+                let (lens, key, group) = (Rc::clone(&self.ui.lens), self.key.clone(), self.group.clone());
                 panel = panel.on_mount_handler(TxHandler::from_erased(move |s, _| {
-                    lens(s).popups.tips.held.insert(key.clone());
+                    let tips = &mut lens(s).popups.tips;
+                    tips.join(&key, group.as_deref());
+                    tips.held.insert(key.clone());
                 }));
                 let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
                 panel = panel.on_unmount_handler(TxHandler::from_erased(move |s, tx| {
                     let tips = &mut lens(s).popups.tips;
                     tips.held.remove(&key);
-                    if tips.open.is_none() {
-                        tips.group_until = tx.clock() + GROUP_RESET;
-                    }
+                    tips.cool(&key, tx.clock());
                 }));
             }
             let panel = arrowed(
@@ -982,8 +993,7 @@ impl PopupState {
         {
             self.tips.pending = None;
             if self.tips.hover.as_deref() == Some(key.as_str()) && !invisible.contains(&key) {
-                self.tips.open = Some((key, false));
-                self.tips.group_until = f64::INFINITY;
+                self.open_tip(&key, false);
                 changed = true;
                 tx.animated();
             }
@@ -994,7 +1004,7 @@ impl PopupState {
             self.tips.closing = None;
             if self.tip_open(&key) {
                 self.tips.open = None;
-                self.tips.group_until = clock + GROUP_RESET;
+                self.tips.cool(&key, clock);
                 changed = true;
                 tx.animated();
             }
@@ -1040,22 +1050,18 @@ impl PopupState {
 
     pub(crate) fn tip_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
         self.tips.hover = Some(key.to_owned());
-        self.tips.closing = None;
-        self.bridge = None;
+        self.tips.pending = None;
         if self.tip_open(key) {
-            self.tips.pending = None;
+            self.tips.closing = None;
+            self.bridge = None;
             return;
         }
-        self.tips.pending = None;
         let now = tx.clock();
-        let grouped = self.tips.open.is_some() || !self.tips.held.is_empty() || now < self.tips.group_until;
-        if grouped {
-            self.tips.open = Some((key.to_owned(), false));
-            self.tips.group_until = f64::INFINITY;
+        if self.tips.warm(key, now) {
+            self.open_tip(key, false);
             tx.instant();
         } else if delay <= 0.0 {
-            self.tips.open = Some((key.to_owned(), false));
-            self.tips.group_until = f64::INFINITY;
+            self.open_tip(key, false);
         } else {
             self.tips.pending = Some((key.to_owned(), now + delay));
             self.tips.delay = delay;
@@ -1077,14 +1083,17 @@ impl PopupState {
 
     pub(crate) fn tip_focus(&mut self, key: &str, tx: &mut Tx) {
         self.tips.pending = None;
-        self.tips.closing = None;
-        if self.tips.open.as_ref().is_some_and(|(k, _)| k == key) {
-            self.tips.open = Some((key.to_owned(), true));
-            return;
+        let was_open = self.tip_open(key);
+        self.open_tip(key, true);
+        if !was_open {
+            tx.instant();
         }
-        self.tips.open = Some((key.to_owned(), true));
-        self.tips.group_until = f64::INFINITY;
-        tx.instant();
+    }
+
+    fn open_tip(&mut self, key: &str, focused: bool) {
+        self.tips.closing = None;
+        self.bridge = None;
+        self.tips.open = Some((key.to_owned(), focused));
     }
 
     pub(crate) fn tip_blur(&mut self, key: &str, tx: &mut Tx) {
@@ -1124,10 +1133,11 @@ impl PopupState {
     }
 
     fn close_tip(&mut self, now: f64) {
-        self.tips.open = None;
+        if let Some((key, _)) = self.tips.open.take() {
+            self.tips.cool(&key, now);
+        }
         self.tips.closing = None;
         self.bridge = None;
-        self.tips.group_until = now + GROUP_RESET;
     }
 
     pub(crate) fn pop_hover_open(&self, key: &str) -> bool {
@@ -1271,6 +1281,9 @@ impl PopupState {
             return false;
         }
         if bridge.tip {
+            if !self.tip_open(&bridge.key) {
+                return false;
+            }
             self.close_tip(now);
         } else {
             self.pop_hover_clear(&bridge.key);
@@ -1310,7 +1323,32 @@ struct TipState {
     /// The opening delay of the pending tooltip.
     delay: f64,
     closing: Option<(String, f64)>,
-    group_until: f64,
+    /// The group of each tooltip that has one.
+    groups: HashMap<String, String>,
+    /// Until when the tooltips of a group open without a delay, after one of them closed.
+    warm_until: HashMap<String, f64>,
+}
+
+impl TipState {
+    fn join(&mut self, key: &str, group: Option<&str>) {
+        match group {
+            Some(group) => self.groups.insert(key.to_owned(), group.to_owned()),
+            None => self.groups.remove(key),
+        };
+    }
+
+    /// Whether another tooltip of the same group is open or closed a moment ago.
+    fn warm(&self, key: &str, now: f64) -> bool {
+        let Some(group) = self.groups.get(key) else { return false };
+        let mut open = self.open.iter().map(|(key, _)| key).chain(&self.held);
+        open.any(|key| self.groups.get(key) == Some(group)) || self.warm_until.get(group).is_some_and(|at| now < *at)
+    }
+
+    fn cool(&mut self, key: &str, now: f64) {
+        if let Some(group) = self.groups.get(key) {
+            self.warm_until.insert(group.clone(), now + GROUP_RESET);
+        }
+    }
 }
 
 #[derive(Default)]
