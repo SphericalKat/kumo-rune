@@ -9,6 +9,16 @@ use crate::ui::lens;
 use crate::{Breadcrumbs, Button, Dialog, DialogSize, Input, Tabs, Theme, Ui, icons};
 
 /// The top of a page: where it is, what it is, and its tabs.
+///
+/// No state of its own: keep breadcrumbs and the open tab in your app state between frames.
+///
+/// ```
+/// # use kumo_rune::{Breadcrumbs, PageHeader, Theme};
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let crumbs = Breadcrumbs::new().page("Dashboard");
+/// let _ = PageHeader::new(crumbs).title("Dashboard").description("Recent activity.").build(k, &mut layer);
+/// ```
 pub struct PageHeader<'a> {
     breadcrumbs: Breadcrumbs<'a>,
     title: Option<String>,
@@ -86,6 +96,15 @@ fn heading(words: String, k: &Theme) -> El {
 }
 
 /// A page that lists resources, with help beside the list in wide windows.
+///
+/// No state of its own: keep the page content and selection in your app state between frames.
+///
+/// ```
+/// # use kumo_rune::{ResourceListPage, Text, Theme};
+/// let k = Theme::light();
+/// let content = Text::new("No Workers yet.").build(k);
+/// let _ = ResourceListPage::new("Workers", content).description("Deploy a Worker to get started.").build(800.0, k);
+/// ```
 pub struct ResourceListPage {
     title: String,
     description: Option<String>,
@@ -193,6 +212,21 @@ impl DeleteState {
 }
 
 /// A dialog that asks for the name of a resource before it deletes it.
+///
+/// Keep a `DeleteState` and your own deleting flag in your app state between frames.
+///
+/// ```
+/// # use kumo_rune::{DeleteResource, DeleteState, Theme, Ui};
+/// # use rune::Tx;
+/// struct App { ui: Ui, delete: DeleteState, deleting: bool }
+/// let mut app = App { ui: Ui::new(|s: &mut App| &mut s.ui), delete: DeleteState::default(), deleting: false };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// DeleteResource::new(&app.ui, "delete-worker", "Worker", "my-worker", &app.delete, |s: &mut App| &mut s.delete)
+///     .on_delete(|s: &mut App, _tx: &mut Tx| s.deleting = true)
+///     .on_close(|s: &mut App| s.delete.close())
+///     .build(k, &mut layer);
+/// ```
 pub struct DeleteResource<'a> {
     ui: &'a Ui,
     key: String,

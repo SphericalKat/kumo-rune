@@ -638,6 +638,19 @@ fn add_to_range(
 ///
 /// The mode comes from the state: [`DatePickerState::new`] for one day, [`DatePickerState::new_multiple`] for several,
 /// [`DatePickerState::new_range`] for a range.
+/// Keep a `DatePickerState` in your app state between frames.
+///
+/// ```
+/// # use kumo_rune::{DatePicker, DatePickerState, Theme};
+/// struct App { picker: DatePickerState }
+/// let mut app = App { picker: DatePickerState::new(None) };
+/// let k = Theme::light();
+/// let _ = DatePicker::new("start-date", &app.picker, |s: &mut App| &mut s.picker)
+///     .on_select(|s: &mut App, day| {
+///         if let Some(day) = day { s.picker.set_selected(Some(day)); }
+///     })
+///     .build(k);
+/// ```
 pub struct DatePicker {
     ctx: Ctx,
     state: DatePickerState,
