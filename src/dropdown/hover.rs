@@ -99,14 +99,20 @@ pub(crate) struct Sub {
 
 const STICKY_CLICK: f64 = 0.5;
 
-/// What one row's hover change did.
-#[derive(Default)]
-pub(crate) struct RowHover {
-    pub due: Option<f64>,
-    pub leave: Option<Leave>,
+/// The row whose hover changed.
+#[derive(Clone, Copy)]
+pub(crate) struct Row<'a> {
+    pub id: &'a str,
+    pub row: &'a str,
+    pub in_sub: bool,
+    pub opens_sub: bool,
+}
+
+/// What leaving a row asks the handler to do.
+pub(crate) struct RowLeave {
+    pub leave: Leave,
     pub report: bool,
     pub closed: bool,
-    pub ring: bool,
 }
 
 /// What the pointer leaving a safe area should do.
@@ -185,63 +191,66 @@ impl MenuMemory {
         }
     }
 
-    /// Applies one row's hover change and returns what the handler must do next.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn row_hover(
+    /// Applies the pointer entering a row and returns when its hovered submenu should open.
+    pub(crate) fn row_enter(
         &mut self,
-        id: &str,
-        row: &str,
-        on: bool,
+        row: Row<'_>,
         hover_on: bool,
-        in_sub: bool,
-        opens_sub: bool,
+        ctl: Option<(bool, f64, f64)>,
+        clock: f64,
+    ) -> Option<f64> {
+        self.hover.reach.back();
+        if row.in_sub || row.opens_sub {
+            self.sub.reach.back();
+        }
+        self.under = Some(row.row.to_owned());
+        if hover_on {
+            self.active = Some(row.id.to_owned());
+        }
+        let sub_open = !row.in_sub && self.sub.id.as_deref() == Some(row.id);
+        if !row.in_sub && !sub_open {
+            self.close_sub();
+            if let Some((true, delay, close_delay)) = ctl {
+                let due = clock + delay;
+                self.sub.pending = Some(row.id.to_owned());
+                self.sub.open_at = Some(due);
+                self.sub.close_delay = close_delay;
+                return Some(due);
+            }
+        }
+        None
+    }
+
+    /// Applies the pointer leaving a row and returns what the handler must do next.
+    pub(crate) fn row_leave(
+        &mut self,
+        row: Row<'_>,
+        hover_on: bool,
         over_row: bool,
         ctl: Option<(bool, f64, f64)>,
         clock: f64,
-    ) -> RowHover {
-        let mut out = RowHover { ring: self.ring, ..RowHover::default() };
-        if on {
-            self.hover.reach.back();
-            if in_sub || opens_sub {
-                self.sub.reach.back();
-            }
-            self.under = Some(row.to_owned());
-            if hover_on {
-                self.active = Some(id.to_owned());
-            }
-            let sub_open = !in_sub && self.sub.id.as_deref() == Some(id);
-            if !in_sub && !sub_open {
-                self.close_sub();
-                if let Some((true, delay, close_delay)) = ctl {
-                    let due = clock + delay;
-                    self.sub.pending = Some(id.to_owned());
-                    self.sub.open_at = Some(due);
-                    self.sub.close_delay = close_delay;
-                    out.due = Some(due);
-                }
-            }
-            return out;
-        }
-        if self.under.as_deref() != Some(row) {
+    ) -> RowLeave {
+        let mut out = RowLeave { leave: Leave::Stay, report: false, closed: false };
+        if self.under.as_deref() != Some(row.row) {
             return out;
         }
         self.under = None;
-        if self.sub.pending.as_deref() == Some(id) {
+        if self.sub.pending.as_deref() == Some(row.id) {
             self.sub.pending = None;
             self.sub.open_at = None;
         }
-        out.report = hover_on && !over_row && self.lit.as_deref() == Some(row);
+        out.report = hover_on && !over_row && self.lit.as_deref() == Some(row.row);
         if out.report {
             self.lit = None;
         }
-        let sub_open = !in_sub && self.sub.id.as_deref() == Some(id);
+        let sub_open = !row.in_sub && self.sub.id.as_deref() == Some(row.id);
         if sub_open && self.sub.hovered && ctl.is_some() {
             let geom = self.sub_geometry();
             let leave = self.sub.reach.step(self.pointer, clock, geom);
             if matches!(leave, Leave::Now) {
                 self.sub.id = None;
             }
-            out.leave = Some(leave);
+            out.leave = leave;
             out.closed = self.sub.id.is_none();
         }
         out

@@ -23,7 +23,8 @@ pub(crate) use hover::poll;
 use crate::ui::{MenuMemory, Ui};
 use crate::{Button, Theme, icons};
 use hover::{
-    close_root, default_sub_id, highlight_under, hover_mounts, perform_leave, pointer_watcher, report_sub, sub_sync_el,
+    Row, close_root, default_sub_id, highlight_under, hover_mounts, perform_leave, pointer_watcher, report_sub,
+    sub_sync_el,
 };
 
 /// A trigger for a [`Dropdown`]: a built button, or any element.
@@ -1284,7 +1285,8 @@ fn bind_hover(e: El, ctx: &Ctx<'_>, menu: &str, id: &str, label: &str, sub: Opti
     let row = format!("{menu}-item-{id}");
     let opens_sub = sub.is_some();
     let e = track_focus(e, ctx, &row, id, label, opens_sub.then_some(id));
-    let (lens, key, menu, id, in_sub, hover_on, cb, ctl) = (
+    let timing = sub.map(|c| (c.hover_on(), c.open_delay(), c.close_delay));
+    let (lens, key, menu, id, in_sub, hover_on, cb) = (
         Rc::clone(ctx.lens),
         ctx.top_key.to_owned(),
         menu.to_owned(),
@@ -1292,34 +1294,41 @@ fn bind_hover(e: El, ctx: &Ctx<'_>, menu: &str, id: &str, label: &str, sub: Opti
         ctx.in_sub,
         ctx.highlight_on_hover,
         ctx.highlight.clone(),
-        sub.cloned(),
     );
     e.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
-        let r = {
+        let row_ref = Row { id: &id, row: &row, in_sub, opens_sub };
+        let res = {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
-            let ctl = ctl.as_ref().map(|c| (c.hover_on(), c.open_delay(), c.close_delay));
-            let over_row = !on && tx.hovered().is_some_and(|k| k.contains("-item-"));
-            let r = m.row_hover(&id, &row, on, hover_on, in_sub, opens_sub, over_row, ctl, tx.clock());
-            if hover_on {
-                tx.focus(if on { row.clone() } else { menu.clone() }, r.ring);
+            let ring = m.ring;
+            if on {
+                let due = m.row_enter(row_ref, hover_on, timing, tx.clock());
+                if hover_on {
+                    tx.focus(row.clone(), ring);
+                }
+                if let Some(due) = due {
+                    tx.wake_at(due);
+                }
+                None
+            } else {
+                let over_row = tx.hovered().is_some_and(|k| k.contains("-item-"));
+                let res = m.row_leave(row_ref, hover_on, over_row, timing, tx.clock());
+                if hover_on {
+                    tx.focus(menu.clone(), ring);
+                }
+                Some(res)
             }
-            r
         };
-        if let Some(due) = r.due {
-            tx.wake_at(due);
-        }
-        if r.report
+        let Some(res) = res else { return };
+        if res.report
             && let Some(h) = &cb
         {
             h(s.reborrow(), None);
         }
-        if r.closed {
+        if res.closed {
             let mem = (lens)(s.reborrow()).menus.entry(key.clone()).or_default().clone();
             highlight_under(&mem, &key, tx);
         }
-        if let Some(leave) = r.leave {
-            perform_leave(leave, s, tx, |_, _| {});
-        }
+        perform_leave(res.leave, s, tx, |_, _| {});
     }))
 }
 
