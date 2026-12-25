@@ -79,6 +79,11 @@ fn single_demo(
     let picker = DatePicker::new(key, st, move |s: &mut crate::State| pick(state(s)))
         .today(TODAY)
         .pad(12.0)
+        .on_select(move |s: &mut crate::State, d| {
+            if let Some(d) = d {
+                pick(state(s)).set_selected(Some(d));
+            }
+        })
         .build(k);
     col()
         .w_fit()
@@ -99,7 +104,7 @@ fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
         ("Last month", DateRange::new(day(prev.year(), prev.month(), 1), last_of(prev))),
     ];
     let active = page.presets.selected_range();
-    let mut list = col().w_fit().gap(4.0).padding(8.0);
+    let mut list = col().w_fit().gap(4.0).pl(8.0).pr(9.0).py(8.0);
     for (label, range) in presets {
         let on = active.is_some_and(|r| r.start == range.start && r.end == range.end);
         let mut item = row()
@@ -151,6 +156,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .today(TODAY)
                 .max(5)
                 .pad(12.0)
+                .on_select_many(|s: &mut crate::State, dates| state(s).multiple.set_selected_dates(dates))
                 .build(k),
         )
         .child(Text::new(many_words).size(Size::Sm).secondary().build(k).self_stretch());
@@ -167,6 +173,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .today(TODAY)
                 .months(2)
                 .pad(12.0)
+                .on_select_range(|s: &mut crate::State, r| state(s).range.set_selected_range(r))
                 .build(k),
         )
         .child(Text::new(range_words).size(Size::Sm).secondary().build(k).self_stretch());
@@ -178,6 +185,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .min(3)
     .max(7)
     .pad(12.0)
+    .on_select_range(|s: &mut crate::State, r| state(s).range_min_max.set_selected_range(r))
     .footer(
         row()
             .h(18.5714)
@@ -200,6 +208,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .content(
             DatePicker::new("dp-pop-single-cal", &page.pop_single, |s: &mut crate::State| &mut state(s).pop_single)
                 .today(NOW)
+                .on_select(|s: &mut crate::State, d| state(s).pop_single.set_selected(d))
                 .build(k),
         )
         .on_close(|s: &mut crate::State| state(s).pop_single_open = false)
@@ -226,6 +235,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             DatePicker::new("dp-pop-range-cal", &page.pop_range, |s: &mut crate::State| &mut state(s).pop_range)
                 .today(NOW)
                 .months(2)
+                .on_select_range(|s: &mut crate::State, r| state(s).pop_range.set_selected_range(r))
                 .build(k),
         )
         .on_close(|s: &mut crate::State| state(s).pop_range_open = false)
@@ -251,6 +261,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             DatePicker::new("dp-presets-cal", &page.presets, |s: &mut crate::State| &mut state(s).presets)
                 .today(NOW)
                 .months(2)
+                .on_select_range(|s: &mut crate::State, r| state(s).presets.set_selected_range(r))
                 .build(k),
         ),
     );
@@ -281,6 +292,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .unavailable(|d| d.year() == 2026 && d.month() == 12 && matches!(d.day(), 5 | 12 | 18 | 25))
         .fixed_weeks(true)
         .pad(12.0)
+        .on_select_many(|s: &mut crate::State, dates| state(s).disabled.set_selected_dates(dates))
         .footer(
             col()
                 .w_full()

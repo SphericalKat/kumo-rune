@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, StateAccess, Transition, Tx,
-    TxHandler, col, el, row,
+    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, StateAccess,
+    Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{CalendarDay, CalendarMonth, DateRange, DateValue, Lens, MonthGrid, Weekday};
 
@@ -60,10 +60,10 @@ pub struct DatePickerState {
     selected: Option<DateValue>,
     many: Vec<DateValue>,
     range: Option<DateRange>,
-    anchor: Option<DateValue>,
     stamp: u64,
     slide: Option<Slide>,
     menu: Option<(usize, u8)>,
+    typed: String,
 }
 
 impl Default for DatePickerState {
@@ -97,10 +97,10 @@ impl DatePickerState {
             selected,
             many: Vec::new(),
             range: None,
-            anchor: None,
             stamp: 0,
             slide: None,
             menu: None,
+            typed: String::new(),
         }
     }
 
@@ -124,10 +124,10 @@ impl DatePickerState {
             selected: None,
             many: Vec::new(),
             range: selected.map(DateRange::normalized),
-            anchor: None,
             stamp: 0,
             slide: None,
             menu: None,
+            typed: String::new(),
         }
     }
 
@@ -151,10 +151,10 @@ impl DatePickerState {
             selected: None,
             many: selected,
             range: None,
-            anchor: None,
             stamp: 0,
             slide: None,
             menu: None,
+            typed: String::new(),
         }
     }
 
@@ -187,21 +187,13 @@ impl DatePickerState {
         self.range
     }
 
-    /// The first click of a range waiting for its second day.
-    pub fn range_anchor(&self) -> Option<DateValue> {
-        self.anchor
-    }
-
     pub fn is_range_mode(&self) -> bool {
         self.mode == DateMode::Range
     }
 
-    /// Replaces the chosen day and moves to its month.
+    /// Replaces the chosen day.
     pub fn set_selected(&mut self, date: Option<DateValue>) {
         self.selected = date;
-        if let Some(d) = date {
-            self.focus_date(d);
-        }
     }
 
     /// Replaces the chosen days.
@@ -209,13 +201,9 @@ impl DatePickerState {
         self.many = dates;
     }
 
-    /// Replaces the chosen range and moves to its first day.
+    /// Replaces the chosen range.
     pub fn set_selected_range(&mut self, range: Option<DateRange>) {
         self.range = range.map(DateRange::normalized);
-        self.anchor = None;
-        if let Some(r) = self.range {
-            self.focus_date(r.start);
-        }
     }
 
     /// Shows `year`/`month`, keeping the focused day of the month where it fits.
@@ -241,28 +229,22 @@ impl DatePickerState {
     fn navigate(&mut self, delta: i32, months: usize, start: Option<CalendarMonth>, end: Option<CalendarMonth>) {
         let Some(raw) = self.view.add_months(delta) else { return };
         let target = clamp_month(raw, start, end);
-        if target == self.view {
-            return;
+        if target != self.view {
+            self.turn_to(target, months);
         }
-        self.turn_to(target, months, start, end);
     }
 
     fn show(&mut self, target: CalendarMonth, months: usize, start: Option<CalendarMonth>, end: Option<CalendarMonth>) {
         let target = clamp_month(target, start, end);
         if target == self.view {
             self.menu = None;
+            self.typed.clear();
             return;
         }
-        self.turn_to(target, months, start, end);
+        self.turn_to(target, months);
     }
 
-    fn turn_to(
-        &mut self,
-        target: CalendarMonth,
-        months: usize,
-        _start: Option<CalendarMonth>,
-        _end: Option<CalendarMonth>,
-    ) {
+    fn turn_to(&mut self, target: CalendarMonth, months: usize) {
         self.slide = Some(Slide {
             stamp: self.stamp,
             months: visible_months(self.view, months),
@@ -277,23 +259,11 @@ impl DatePickerState {
             self.focused = DateValue::new(target.year, target.month, day).unwrap_or_else(|| target.first_day());
         }
     }
-
-    fn show_date(&mut self, date: DateValue, months: usize) {
-        let shown = visible_months(self.view, months);
-        if shown.iter().any(|m| m.year == date.year() && m.month == date.month()) {
-            return;
-        }
-        self.view = CalendarMonth::from_date(date);
-        self.menu = None;
-        self.slide = None;
-    }
 }
 
 fn month_start(year: i32, month: u8) -> DateValue {
-    DateValue::new(year, month, 1).unwrap_or(ANCHOR_FALLBACK)
+    DateValue::new(year, month, 1).unwrap_or(ANCHOR)
 }
-
-const ANCHOR_FALLBACK: DateValue = ANCHOR;
 
 fn clamp_month(m: CalendarMonth, start: Option<CalendarMonth>, end: Option<CalendarMonth>) -> CalendarMonth {
     match (start, end) {
@@ -327,8 +297,19 @@ fn pane_height(rows: usize) -> f32 {
 fn week_number(date: DateValue) -> u32 {
     let year = date.year();
     let jan1 = DateValue::new(year, 1, 1).unwrap_or(date);
-    let start = jan1.add_days(-(jan1.weekday().num_days_from_sunday() as i32)).unwrap_or(jan1);
-    let days = start.days_until(date);
+    let this_start = jan1.add_days(-(jan1.weekday().num_days_from_sunday() as i32)).unwrap_or(jan1);
+    let next_start =
+        DateValue::new(year + 1, 1, 1).and_then(|d| d.add_days(-(d.weekday().num_days_from_sunday() as i32)));
+    let week_year = if next_start.is_some_and(|s| date >= s) {
+        year + 1
+    } else if date >= this_start {
+        year
+    } else {
+        year - 1
+    };
+    let first = DateValue::new(week_year, 1, 1).unwrap_or(date);
+    let start = first.add_days(-(first.weekday().num_days_from_sunday() as i32)).unwrap_or(first);
+    let days = start.days_until(date).max(0);
     (days.div_euclid(7) + 1) as u32
 }
 
@@ -341,14 +322,15 @@ fn erase<S: 'static, T: 'static>(f: impl Fn(&mut S, T) + 'static) -> Cb<T> {
 #[derive(Clone)]
 struct Ctx {
     lens: Lens<DatePickerState>,
-    on_select: Option<Cb<DateValue>>,
-    on_range: Option<Cb<DateRange>>,
+    on_select: Option<Cb<Option<DateValue>>>,
+    on_range: Option<Cb<Option<DateRange>>>,
     on_many: Option<Cb<Vec<DateValue>>>,
     unavailable: Option<Rc<dyn Fn(DateValue) -> bool>>,
     min_date: Option<DateValue>,
     max_date: Option<DateValue>,
     min_count: Option<u32>,
     max_count: Option<u32>,
+    required: bool,
     months: usize,
     start_month: Option<CalendarMonth>,
     end_month: Option<CalendarMonth>,
@@ -370,46 +352,43 @@ impl Ctx {
         let st = (self.lens)(s.reborrow());
         st.focused = date;
         st.menu = None;
+        st.typed.clear();
         match st.mode {
             DateMode::Single => {
-                st.selected = Some(date);
-                st.show_date(date, self.months);
+                let next = if !self.required && st.selected == Some(date) { None } else { Some(date) };
                 if let Some(cb) = &self.on_select {
-                    cb(s, date);
+                    cb(s, next);
+                } else {
+                    st.selected = next;
                 }
             }
             DateMode::Multiple => {
-                if let Some(at) = st.many.iter().position(|d| *d == date) {
-                    st.many.remove(at);
-                } else if self.max_count.is_none_or(|max| st.many.len() < max as usize) {
-                    st.many.push(date);
+                let mut dates = st.many.clone();
+                if let Some(at) = dates.iter().position(|d| *d == date) {
+                    if self.required && dates.len() == 1 {
+                        return;
+                    }
+                    if self.min_count.is_some_and(|min| dates.len() <= min as usize) {
+                        return;
+                    }
+                    dates.remove(at);
+                } else if self.max_count.is_some_and(|max| dates.len() >= max as usize) {
+                    dates = vec![date];
                 } else {
-                    return;
+                    dates.push(date);
                 }
-                let dates = st.many.clone();
                 if let Some(cb) = &self.on_many {
                     cb(s, dates);
+                } else {
+                    st.many = dates;
                 }
             }
             DateMode::Range => {
-                let range = if let Some(anchor) = st.anchor.take() {
-                    let nights = anchor.days_until(date).abs();
-                    let ok = self.min_count.is_none_or(|min| nights >= i64::from(min))
-                        && self.max_count.is_none_or(|max| nights <= i64::from(max));
-                    if ok {
-                        DateRange::new(anchor, date)
-                    } else {
-                        st.anchor = Some(date);
-                        DateRange::single(date)
-                    }
-                } else {
-                    st.anchor = Some(date);
-                    DateRange::single(date)
-                };
-                st.range = Some(range);
-                st.show_date(date, self.months);
+                let next = add_to_range(st.range, date, self.min_count, self.max_count, self.required);
                 if let Some(cb) = &self.on_range {
-                    cb(s, range);
+                    cb(s, next);
+                } else {
+                    st.range = next;
                 }
             }
         }
@@ -427,7 +406,7 @@ impl Ctx {
     fn ensure_visible(&self, st: &mut DatePickerState, date: DateValue) {
         let target = CalendarMonth::from_date(date);
         let shown = visible_months(st.view, self.months);
-        if shown.iter().any(|m| *m == target) {
+        if shown.contains(&target) {
             return;
         }
         let raw = if target < st.view {
@@ -437,9 +416,10 @@ impl Ctx {
         };
         let next = clamp_month(raw, self.start_month, self.end_month);
         if next != st.view {
-            st.slide = Some(Slide { stamp: st.stamp, months: shown, dir: if next > st.view { 1 } else { -1 } });
             st.stamp += 1;
             st.view = next;
+            st.slide = None;
+            st.menu = None;
         }
     }
 
@@ -464,64 +444,109 @@ impl Ctx {
     }
 
     fn key_move(&self, s: StateAccess<'_>, tx: &mut Tx, from: DateValue, ev: &KeyEvent) -> bool {
-        let date = match ev.key {
-            Key::Left => step_day(from, -1, self),
-            Key::Right => step_day(from, 1, self),
-            Key::Up => step_day(from, -7, self),
-            Key::Down => step_day(from, 7, self),
-            Key::Home => week_edge(from, false, self),
-            Key::End => week_edge(from, true, self),
-            Key::PageUp | Key::PageDown => {
-                let delta = if ev.key == Key::PageUp { -1 } else { 1 };
-                let years = if ev.mods.shift { 12 } else { 1 };
-                let base = from.add_months(delta * years);
-                let (y, m) = base.map_or((from.year(), from.month()), |d| (d.year(), d.month()));
-                let day = from.day().min(DateValue::days_in_month(y, m));
-                base.and_then(|d| DateValue::new(d.year(), d.month(), day)).map(|d| clamp_date(d, self))
-            }
-            _ => None,
+        let shift = ev.mods.shift;
+        let (step, delta): (Move, i32) = match ev.key {
+            Key::Left if shift => (Move::Month, -1),
+            Key::Right if shift => (Move::Month, 1),
+            Key::Left => (Move::Day, -1),
+            Key::Right => (Move::Day, 1),
+            Key::Up if shift => (Move::Year, -1),
+            Key::Down if shift => (Move::Year, 1),
+            Key::Up => (Move::Day, -7),
+            Key::Down => (Move::Day, 7),
+            Key::Home => (Move::WeekStart, 0),
+            Key::End => (Move::WeekEnd, 0),
+            Key::PageUp if shift => (Move::Year, -1),
+            Key::PageDown if shift => (Move::Year, 1),
+            Key::PageUp => (Move::Month, -1),
+            Key::PageDown => (Move::Month, 1),
+            _ => return false,
         };
-        let Some(date) = date else { return false };
-        self.focus_day(s, tx, date, true);
+        let after = matches!(ev.key, Key::Right | Key::Down | Key::End | Key::PageDown);
+        match self.step_focus(from, step, delta, after) {
+            Some(date) => self.focus_day(s, tx, date, true),
+            None => self.focus_day(s, tx, from, false),
+        }
         true
     }
+
+    fn step_focus(&self, from: DateValue, step: Move, delta: i32, after: bool) -> Option<DateValue> {
+        let (start, end) =
+            (self.start_month.map(CalendarMonth::first_day), self.end_month.map(CalendarMonth::last_day));
+        let mut date = from;
+        for _ in 0..=365 {
+            let mut next = match step {
+                Move::Day => date.add_days(delta)?,
+                Move::Month => date.add_months(delta)?,
+                Move::Year => date.add_months(delta * 12)?,
+                Move::WeekStart => date.add_days(-(date.weekday().num_days_from_sunday() as i32))?,
+                Move::WeekEnd => date.add_days(6 - date.weekday().num_days_from_sunday() as i32)?,
+            };
+            if after {
+                if let Some(limit) = end {
+                    next = next.min(limit);
+                }
+            } else if let Some(limit) = start {
+                next = next.max(limit);
+            }
+            if next == date {
+                return None;
+            }
+            if !self.disabled(next) {
+                return Some(next);
+            }
+            date = next;
+        }
+        None
+    }
 }
 
-fn clamp_date(date: DateValue, ctx: &Ctx) -> DateValue {
-    let mut d = date;
-    if let Some(min) = ctx.min_date {
-        if d < min {
-            d = min;
-        }
-    }
-    if let Some(max) = ctx.max_date {
-        if d > max {
-            d = max;
-        }
-    }
-    d
+#[derive(Clone, Copy)]
+enum Move {
+    Day,
+    Month,
+    Year,
+    WeekStart,
+    WeekEnd,
 }
 
-fn step_day(from: DateValue, delta: i32, ctx: &Ctx) -> Option<DateValue> {
-    let mut date = clamp_date(from.add_days(delta)?, ctx);
-    for _ in 0..400 {
-        if !ctx.disabled(date) {
-            return Some(date);
+fn add_to_range(
+    range: Option<DateRange>,
+    date: DateValue,
+    min: Option<u32>,
+    max: Option<u32>,
+    required: bool,
+) -> Option<DateRange> {
+    let (min, max) = (min.unwrap_or(0), max.unwrap_or(0));
+    let (from, to) = range.map_or((None, None), |r| (Some(r.start), Some(r.end)));
+    let next = if from.is_none() && to.is_none() {
+        Some(DateRange::single(date))
+    } else if let Some(from) = from.filter(|_| to.is_none()) {
+        if from == date {
+            if min == 0 || required { Some(DateRange::single(from)) } else { None }
+        } else if date < from {
+            Some(DateRange::new(date, from))
+        } else {
+            Some(DateRange::new(from, date))
         }
-        let next = date.add_days(delta.signum())?;
-        let clamped = clamp_date(next, ctx);
-        if clamped == date {
-            break;
+    } else if let (Some(from), Some(to)) = (from, to) {
+        if from == date && to == date {
+            required.then(|| DateRange::single(date))
+        } else if from == date || to == date {
+            Some(DateRange::single(date))
+        } else if date < from {
+            Some(DateRange::new(date, to))
+        } else {
+            Some(DateRange::new(from, date))
         }
-        date = clamped;
-    }
-    Some(date)
-}
-
-fn week_edge(from: DateValue, end: bool, ctx: &Ctx) -> Option<DateValue> {
-    let wd = from.weekday().num_days_from_sunday() as i32;
-    let delta = if end { 6 - wd } else { -wd };
-    Some(clamp_date(from.add_days(delta)?, ctx))
+    } else {
+        None
+    };
+    next.map(|range| {
+        let nights = range.start.days_until(range.end);
+        let out_of_bounds = (max > 0 && nights > i64::from(max)) || (min > 1 && nights < i64::from(min));
+        if out_of_bounds { DateRange::single(date) } else { range }
+    })
 }
 
 /// A calendar month where someone chooses a day, days, or a range of days.
@@ -559,6 +584,7 @@ impl DatePicker {
                 max_date: None,
                 min_count: None,
                 max_count: None,
+                required: false,
                 months: 1,
                 start_month: None,
                 end_month: None,
@@ -665,12 +691,20 @@ impl DatePicker {
         self
     }
 
-    pub fn on_select<S: 'static>(mut self, f: impl Fn(&mut S, DateValue) + 'static) -> Self {
+    /// Keeps a chosen day or range instead of clearing it when picked again.
+    pub fn required(mut self, required: bool) -> Self {
+        self.ctx.required = required;
+        self
+    }
+
+    /// Runs with the chosen day, or nothing when a single date is cleared.
+    pub fn on_select<S: 'static>(mut self, f: impl Fn(&mut S, Option<DateValue>) + 'static) -> Self {
         self.ctx.on_select = Some(erase(f));
         self
     }
 
-    pub fn on_select_range<S: 'static>(mut self, f: impl Fn(&mut S, DateRange) + 'static) -> Self {
+    /// Runs with the chosen range, or nothing when it is cleared.
+    pub fn on_select_range<S: 'static>(mut self, f: impl Fn(&mut S, Option<DateRange>) + 'static) -> Self {
         self.ctx.on_range = Some(erase(f));
         self
     }
@@ -682,7 +716,12 @@ impl DatePicker {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let ctx = self.ctx.clone();
+        let mut ctx = self.ctx.clone();
+        if matches!(self.caption_layout, CaptionLayout::Dropdown | CaptionLayout::DropdownYears) {
+            let today = ctx.today.unwrap_or(ANCHOR);
+            ctx.start_month.get_or_insert(CalendarMonth { year: (today.year() - 100).max(1), month: 1 });
+            ctx.end_month.get_or_insert(CalendarMonth { year: today.year(), month: 12 });
+        }
         let st = self.state.clone();
         let count = ctx.months;
         let view = st.view;
@@ -696,6 +735,16 @@ impl DatePicker {
 
         let mut months = if stacked { col().gap(MONTH_GAP) } else { row().gap(MONTH_GAP) };
         months = months.key(format!("{}-months", ctx.key));
+        if self.nav_layout == NavLayout::After {
+            let nav = row()
+                .key(format!("{}-nav", ctx.key))
+                .pin(None, Some(0.0), Some(2.0), None)
+                .gap(4.0)
+                .paint_order(2)
+                .child(nav_button(&ctx, view, false, k))
+                .child(nav_button(&ctx, view, true, k));
+            months = months.child(nav);
+        }
 
         let slide = st.slide.clone();
         let enter_dx = slide.as_ref().map_or(0.0, |s| if s.dir > 0 { pane_w } else { -pane_w });
@@ -703,7 +752,6 @@ impl DatePicker {
 
         for (i, month) in visible.iter().copied().enumerate() {
             let rows = rows_for(month, self.fixed_weeks);
-            let table_h = grid_height(rows);
             let mut pane = col().key(format!("{}-pane-{}", ctx.key, i)).w(pane_w).h(pane_height(rows));
 
             let cap_key = format!("{}-cap-{}-{}", ctx.key, st.stamp, i);
@@ -722,36 +770,60 @@ impl DatePicker {
             }
             pane = pane.child(caption);
 
-            if let Some(slide) = &slide {
-                if let Some(old) = slide.months.get(i).copied() {
+            if let Some(slide) = &slide
+                && let Some(old) = slide.months.get(i).copied()
+            {
+                pane = pane.child(
+                    el().key(format!("{}-cap-{}-{}", ctx.key, slide.stamp, i))
+                        .absolute(0.0, 0.0)
+                        .w(pane_w)
+                        .h(CELL)
+                        .opacity(0.0)
+                        .opacity_motion(curve)
+                        .transition(Transition::none())
+                        .animated_changes()
+                        .frame_motion(Anim::INSTANT)
+                        .inert()
+                        .paint_order(3)
+                        .child(self.caption(&ctx, &st, old, i, k)),
+                );
+            }
+
+            let last = i + 1 == visible.len();
+            if self.nav_layout == NavLayout::Around {
+                if i == 0 {
                     pane = pane.child(
-                        el().key(format!("{}-cap-{}-{}", ctx.key, slide.stamp, i))
-                            .absolute(0.0, 0.0)
-                            .w(pane_w)
-                            .h(CELL)
-                            .opacity(0.0)
-                            .opacity_motion(curve)
-                            .transition(Transition::none())
-                            .animated_changes()
-                            .frame_motion(Anim::INSTANT)
-                            .inert()
-                            .paint_order(3)
-                            .child(self.caption(&ctx, &st, old, i, k)),
+                        nav_button(&ctx, view, false, k)
+                            .key(format!("{}-prev", ctx.key))
+                            .pin(Some(2.0), Some(0.0), None, None)
+                            .paint_order(2),
+                    );
+                }
+                if last {
+                    pane = pane.child(
+                        nav_button(&ctx, view, true, k)
+                            .key(format!("{}-next", ctx.key))
+                            .pin(None, Some(0.0), Some(2.0), None)
+                            .paint_order(2),
                     );
                 }
             }
-
-            let mut clip = el()
-                .key(format!("{}-gridclip-{}", ctx.key, i))
-                .absolute(0.0, 44.0)
-                .w(pane_w)
-                .h(table_h + 2.0)
-                .clip_corners([0.0; 4]);
+            pane = pane.child(
+                el().key(format!("{}-weekdays-{}", ctx.key, i))
+                    .absolute(0.0, 44.0)
+                    .w(pane_w)
+                    .h(20.0)
+                    .child(self.weekdays(self.week_numbers, k)),
+            );
+            let body_h = rows as f32 * 40.0;
+            let mut area =
+                el().key(format!("{}-gridarea-{}", ctx.key, i)).absolute(0.0, 64.0).w(pane_w).h(body_h).clip_y();
+            let mut clip = el().key(format!("{}-gridclip-{}", ctx.key, i)).w(pane_w).h(body_h).clip_x();
             let mut table = el()
                 .key(format!("{}-tab-{}-{}", ctx.key, st.stamp, i))
                 .absolute(0.0, 0.0)
                 .w(pane_w)
-                .h(table_h + 2.0)
+                .h(body_h)
                 .animated_changes()
                 .frame_motion(Anim::INSTANT);
             if slide.is_some() {
@@ -759,63 +831,36 @@ impl DatePicker {
             } else {
                 table = table.transition(Transition::none());
             }
-            table = table.child(self.grid(&ctx, &st, month, rows, show_outside, self.week_numbers, k));
+            table = table.child(self.grid(&ctx, &st, month, rows, show_outside, k));
             clip = clip.child(table);
 
-            if let Some(slide) = &slide {
-                if let Some(old) = slide.months.get(i).copied() {
-                    let old_rows = rows_for(old, self.fixed_weeks);
-                    let clip_h = grid_height(old_rows).min(table_h) + 2.0;
-                    clip = clip.child(
-                        el().key(format!("{}-tab-{}-{}", ctx.key, slide.stamp, i))
-                            .absolute(0.0, 0.0)
-                            .w(pane_w)
-                            .h(clip_h)
-                            .offset(exit_dx, 0.0)
-                            .offset_motion(curve)
-                            .transition(Transition::none())
-                            .animated_changes()
-                            .frame_motion(Anim::INSTANT)
-                            .inert()
-                            .paint_order(3)
-                            .child(self.grid(&ctx, &st, old, old_rows, show_outside, self.week_numbers, k)),
-                    );
-                }
+            if let Some(slide) = &slide
+                && let Some(old) = slide.months.get(i).copied()
+            {
+                let old_rows = rows_for(old, self.fixed_weeks);
+                let old_h = old_rows as f32 * 40.0;
+                clip = clip.child(
+                    el().key(format!("{}-tab-{}-{}", ctx.key, slide.stamp, i))
+                        .absolute(0.0, 0.0)
+                        .w(pane_w)
+                        .h(old_h)
+                        .offset(exit_dx, 0.0)
+                        .offset_motion(curve)
+                        .transition(Transition::none())
+                        .animated_changes()
+                        .frame_motion(Anim::INSTANT)
+                        .inert()
+                        .paint_order(3)
+                        .child(self.grid(&ctx, &st, old, old_rows, show_outside, k)),
+                );
             }
-            pane = pane.child(clip);
+            area = area.child(clip);
+            pane = pane.child(area);
             months = months.child(pane);
         }
 
         if let Some((pane, kind)) = st.menu {
-            months = months.child(self.menu(&ctx, &st, pane, kind, stacked, pane_w, k));
-        }
-
-        match self.nav_layout {
-            NavLayout::After => {
-                let nav = row()
-                    .key(format!("{}-nav", ctx.key))
-                    .pin(None, Some(0.0), Some(2.0), None)
-                    .gap(4.0)
-                    .paint_order(2)
-                    .child(nav_button(&ctx, view, false, k))
-                    .child(nav_button(&ctx, view, true, k));
-                months = months.child(nav);
-            }
-            NavLayout::Around => {
-                months = months
-                    .child(
-                        nav_button(&ctx, view, false, k)
-                            .key(format!("{}-prev", ctx.key))
-                            .pin(Some(2.0), Some(0.0), None, None)
-                            .paint_order(2),
-                    )
-                    .child(
-                        nav_button(&ctx, view, true, k)
-                            .key(format!("{}-next", ctx.key))
-                            .pin(None, Some(0.0), Some(2.0), None)
-                            .paint_order(2),
-                    );
-            }
+            months = months.child(self.menu(&ctx, &st, pane, kind, k));
         }
 
         let mut root = col().key(ctx.key.clone()).w_fit().radius(12.0).fill(k.base).unselectable().instant_changes();
@@ -824,7 +869,14 @@ impl DatePicker {
         }
         root = root.child(months);
         if let Some(footer) = self.footer {
-            root = root.child(el().key(format!("{}-footer", ctx.key)).w(months_w).pt(12.0).child(footer));
+            root = root.child(
+                el().key(format!("{}-footer", ctx.key))
+                    .w(months_w)
+                    .pt(12.0)
+                    .role("status")
+                    .live_region(LiveRegion::Polite)
+                    .child(footer),
+            );
         }
         root.on_escape_handler(TxHandler::from_erased(move |mut s, _| {
             let st = (ctx.lens)(s.reborrow());
@@ -838,7 +890,9 @@ impl DatePicker {
         let mut line = row().w_full().h_full().items_center();
         line = if around { line.justify_center().px(CELL) } else { line.px(2.0) };
         if !dropdowns {
-            return line.child(say(month.title(), weight(BASE, 500.0), k.text_default));
+            return line.child(
+                say(month.title(), weight(BASE, 500.0), k.text_default).role("status").live_region(LiveRegion::Polite),
+            );
         }
         let show_month = matches!(self.caption_layout, CaptionLayout::Dropdown | CaptionLayout::DropdownMonths);
         let show_year = matches!(self.caption_layout, CaptionLayout::Dropdown | CaptionLayout::DropdownYears);
@@ -856,17 +910,8 @@ impl DatePicker {
         line.child(group)
     }
 
-    fn grid(
-        &self,
-        ctx: &Ctx,
-        st: &DatePickerState,
-        month: CalendarMonth,
-        rows: usize,
-        show_outside: bool,
-        week_numbers: bool,
-        k: &Theme,
-    ) -> El {
-        let grid = MonthGrid::build(month, Weekday::Sunday);
+    fn weekdays(&self, week_numbers: bool, k: &Theme) -> El {
+        let grid = MonthGrid::build(CalendarMonth { year: 2026, month: 1 }, Weekday::Sunday);
         let mut weekdays = row().w_full().h(20.0).role("row").row_index(1);
         if week_numbers {
             weekdays = weekdays
@@ -885,24 +930,41 @@ impl DatePicker {
                     .child(say(name, XS, k.text_subtle).a11y_hidden()),
             );
         }
+        weekdays
+    }
+
+    fn grid(
+        &self,
+        ctx: &Ctx,
+        st: &DatePickerState,
+        month: CalendarMonth,
+        rows: usize,
+        show_outside: bool,
+        k: &Theme,
+    ) -> El {
+        let week_numbers = self.week_numbers;
+        let grid = MonthGrid::build(month, Weekday::Sunday);
         let mut table = col()
             .w_full()
             .role("grid")
             .label(month.title())
             .multiselectable(st.mode != DateMode::Single)
             .row_count(rows + 1)
-            .column_count(7 + usize::from(week_numbers))
-            .child(weekdays);
+            .column_count(7 + usize::from(week_numbers));
         for (w, week) in grid.weeks.into_iter().take(rows).enumerate() {
             let mut line = row().mt(8.0).h(CELL).w_full().role("row").row_index(w + 2);
             if week_numbers {
                 let first = week.iter().flatten().next().map_or(month.first_day(), |d| d.date);
+                let number = week_number(first);
                 line = line.child(
-                    el().w(CELL_W).h(CELL).center().role("rowheader").row_index(w + 2).column_index(1).child(say(
-                        week_number(first).to_string(),
-                        XS,
-                        k.text_subtle,
-                    )),
+                    el().w(CELL_W)
+                        .h(CELL)
+                        .center()
+                        .role("rowheader")
+                        .label(format!("Week {number}"))
+                        .row_index(w + 2)
+                        .column_index(1)
+                        .child(say(format!("{number:02}"), XS, k.text_subtle)),
                 );
             }
             for (col, cell) in week.into_iter().enumerate() {
@@ -917,76 +979,68 @@ impl DatePicker {
         table
     }
 
-    fn menu(
-        &self,
-        ctx: &Ctx,
-        st: &DatePickerState,
-        pane: usize,
-        kind: u8,
-        stacked: bool,
-        pane_w: f32,
-        k: &Theme,
-    ) -> El {
+    fn menu(&self, ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, k: &Theme) -> El {
+        let stacked = rune::memo::window_width().unwrap_or(1088.0) < 640.0;
+        let pane_w = if self.week_numbers { 8.0 } else { 7.0 } * CELL_W;
         let pane_x = if stacked { 0.0 } else { pane as f32 * (pane_w + MONTH_GAP) };
         let mut list = col()
             .key(format!("{}-menu-{}-{}", ctx.key, pane, kind))
             .absolute(pane_x + 2.0, 36.0)
-            .min_w(120.0)
-            .padding(4.0)
+            .min_w(144.0)
+            .padding(6.0)
             .radius(8.0)
-            .fill(k.base)
+            .fill(k.control)
             .paint_order(20);
         list = ringed(list, 1.0, k.line, SHADOW_LG);
         let view = st.view;
-        let (start_month, end_month, months) = (ctx.start_month, ctx.end_month, ctx.months);
+        let (start_month, end_month) = (ctx.start_month, ctx.end_month);
         if kind == 0 {
             for m in 1..=12u8 {
                 let target = CalendarMonth { year: view.year, month: m };
-                let allowed = start_month.is_none_or(|s| target >= s) && end_month.is_none_or(|e| target <= e);
                 let label = DateValue::month_name(m).to_owned();
-                list = list.child(menu_item(ctx, label, target, allowed, months, start_month, end_month, k));
+                list = list.child(menu_item(ctx, root_key(pane, kind), label, target, k));
             }
         } else {
             let first = start_month.map_or(view.year - 100, |m| m.year);
             let last = end_month.map_or(view.year + 100, |m| m.year);
             for year in first..=last {
                 let target = CalendarMonth { year, month: view.month };
-                let allowed = start_month.is_none_or(|s| target >= s) && end_month.is_none_or(|e| target <= e);
-                list = list.child(menu_item(ctx, year.to_string(), target, allowed, months, start_month, end_month, k));
+                list = list.child(menu_item(ctx, root_key(pane, kind), year.to_string(), target, k));
             }
         }
         list
     }
 }
 
-fn menu_item(
-    ctx: &Ctx,
-    label: String,
-    target: CalendarMonth,
-    allowed: bool,
-    months: usize,
-    start: Option<CalendarMonth>,
-    end: Option<CalendarMonth>,
-    k: &Theme,
-) -> El {
+fn root_key(pane: usize, kind: u8) -> String {
+    format!("dd-{pane}-{kind}")
+}
+
+fn menu_item(ctx: &Ctx, back: String, label: String, target: CalendarMonth, k: &Theme) -> El {
+    let allowed = ctx.start_month.is_none_or(|s| target >= s) && ctx.end_month.is_none_or(|e| target <= e);
+    let months = ctx.months;
+    let (start, end) = (ctx.start_month, ctx.end_month);
     let mut item = still(row())
         .w_full()
         .items_center()
         .px(8.0)
         .py(6.0)
-        .radius(4.0)
+        .radius(6.0)
         .child(say(label, BASE, if allowed { k.text_default } else { k.text_inactive }).grow(1.0));
     if allowed {
         let ctx2 = ctx.clone();
+        let root = format!("{}-{}", ctx.key, back);
         item = item
             .cursor(Cursor::Pointer)
-            .hover_fill(k.tint)
+            .focus_highlight(k.tint)
+            .no_focus_ring()
             .role("menuitem")
             .focusable(true)
             .press_on_return()
-            .on_press(TxHandler::from_erased(move |mut s, _| {
+            .on_press(TxHandler::from_erased(move |mut s, tx| {
                 let st = (ctx2.lens)(s.reborrow());
                 st.show(target, months, start, end);
+                tx.focus(root.clone(), true);
             }));
     } else {
         item = item.inert().layer_opacity(0.5);
@@ -994,10 +1048,63 @@ fn menu_item(
     item
 }
 
+fn options_for(
+    kind: u8,
+    view: CalendarMonth,
+    start: Option<CalendarMonth>,
+    end: Option<CalendarMonth>,
+) -> Vec<(String, CalendarMonth)> {
+    let mut all = Vec::new();
+    if kind == 0 {
+        for m in 1..=12u8 {
+            let target = CalendarMonth { year: view.year, month: m };
+            if start.is_none_or(|s| target >= s) && end.is_none_or(|e| target <= e) {
+                all.push((DateValue::month_name(m).to_lowercase(), target));
+            }
+        }
+    } else {
+        let first = start.map_or(view.year - 100, |m| m.year);
+        let last = end.map_or(view.year + 100, |m| m.year);
+        for year in first..=last {
+            all.push((year.to_string(), CalendarMonth { year, month: view.month }));
+        }
+    }
+    all
+}
+
+fn choose_typed(ctx: &Ctx, mut s: StateAccess<'_>, kind: u8, text: &str) {
+    let st = (ctx.lens)(s.reborrow());
+    let view = st.view;
+    let all = options_for(kind, view, ctx.start_month, ctx.end_month);
+    let lower = text.to_lowercase();
+    let prefix = if kind == 1 { format!("{}{}", st.typed, lower) } else { lower.clone() };
+    let mut matches: Vec<_> = all.iter().filter(|(label, _)| label.starts_with(&prefix)).cloned().collect();
+    if matches.is_empty() {
+        matches = all.iter().filter(|(label, _)| label.starts_with(&lower)).cloned().collect();
+    }
+    if matches.is_empty() {
+        st.typed.clear();
+        return;
+    }
+    let first = matches[0].1;
+    if kind == 1 {
+        st.typed = prefix;
+        if matches.len() == 1 || st.typed.len() >= 4 {
+            st.show(first, ctx.months, ctx.start_month, ctx.end_month);
+            st.typed.clear();
+        }
+    } else {
+        st.typed.clear();
+        st.show(first, ctx.months, ctx.start_month, ctx.end_month);
+    }
+}
+
 fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: &str, k: &Theme) -> El {
     let open = st.menu == Some((pane, kind));
     let ctx2 = ctx.clone();
+    let ctx3 = ctx.clone();
     let root = still(row())
+        .key(format!("{}-{}", ctx.key, root_key(pane, kind)))
         .h(28.0)
         .items_center()
         .gap(4.0)
@@ -1012,7 +1119,22 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
         .cursor(Cursor::Pointer)
         .on_press(TxHandler::from_erased(move |mut s, _| {
             let st = (ctx2.lens)(s.reborrow());
+            st.typed.clear();
             st.menu = if st.menu == Some((pane, kind)) { None } else { Some((pane, kind)) };
+        }))
+        .on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| match &ev.key {
+            Key::Text(text) => {
+                choose_typed(&ctx3, s.reborrow(), kind, text);
+                tx.focus(format!("{}-{}", ctx3.key, root_key(pane, kind)), true);
+                true
+            }
+            Key::Escape => {
+                let st = (ctx3.lens)(s.reborrow());
+                st.menu = None;
+                st.typed.clear();
+                true
+            }
+            _ => false,
         }))
         .child(say(label.to_owned(), weight(BASE, 500.0), k.text_default))
         .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle));
