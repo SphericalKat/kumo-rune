@@ -10,7 +10,7 @@ use super::repo_browser::lens_of;
 use super::root::{Access, CreateRepoFn};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsListFooter, ArtifactsSearchMorph, ArtifactsSkeleton,
-    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, SKELETON_WIDTHS,
+    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, FocusStop, SKELETON_WIDTHS,
     closed_dialog, drop_last_divider, interactive_row_classes, list_classes, on_row_key, row_classes, stale_list_error,
     status_of_list, title_classes,
 };
@@ -429,11 +429,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         if page.is_some() {
             let mut footer = ArtifactsListFooter::new(Some(repos), labels.load_more_repositories_failed.clone())
                 .labels(labels)
-                .anchor(format!("{prefix}-load-anchor"))
-                .hold(
-                    lens_of(&access),
-                    self.state.focus_stop.as_deref() == Some(format!("{prefix}-load-anchor").as_str()),
-                );
+                .stop(FocusStop::new(&self.state, lens_of(&access), format!("{prefix}-load-anchor")));
             footer = footer.on_retry(refresh.clone());
             if let Some(load_more) = self.load_more.clone() {
                 footer = footer.on_load_more(load_more);

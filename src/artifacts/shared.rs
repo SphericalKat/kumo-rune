@@ -115,68 +115,104 @@ pub fn row_last_classes(e: El, k: &Theme) -> El {
     row_frame(e, k, false)
 }
 
-/// Temporary plain stop used by the diff view until it passes its state lens.
-pub fn focus_anchor(key: impl Into<String>) -> El {
-    el().key(key.into())
-        .absolute(0.0, 0.0)
-        .size(1.0, 1.0)
-        .fill(Color::TRANSPARENT)
-        .focusable(true)
-        .tab_index(-1)
-        .no_focus_ring()
-        .hover_passes_below()
-        .wheel_passes_below()
-        .a11y_hidden()
+/// One invisible stop that holds the place of a control that left while it had the focus.
+#[derive(Clone)]
+pub struct FocusStop {
+    state: StopState,
+    key: String,
+    held: bool,
+    control: Rc<std::cell::Cell<Option<String>>>,
 }
 
-/// Remembers `stop` as the one stop that holds a place, only if `control` had the focus.
-///
-/// Call it in the handler that makes the control leave. The stop takes the focus once the
-/// handler's change is on screen, draws no ring and stays at the control's place in the tree.
-pub fn hold_stop(
-    tx: &mut Tx,
-    state: &mut super::state::ArtifactsState,
-    control: &str,
-    stop: impl Into<String>,
-) -> bool {
-    if !tx.focus_within(control) {
-        return false;
-    }
-    let stop = stop.into();
-    tx.focus(stop.clone(), false);
-    state.focus_stop = Some(stop);
-    true
+#[derive(Clone)]
+enum StopState {
+    Art(StateLens),
+    Diff(headless::Lens<super::diff_view::DiffViewState>),
 }
 
-/// The invisible stop that holds `key` in the Tab order while the held key is `held`.
-///
-/// Place it directly after the control it stands for. It leaves the tree as soon as the focus
-/// moves on, and clears only its own held key.
-pub fn focus_stop(lens: &StateLens, key: &str, held: bool) -> El {
-    if !held {
-        return el();
+impl StopState {
+    fn take(&self, mut s: StateAccess<'_>, key: &str) {
+        let own = match self {
+            Self::Art(lens) => &mut lens(s.reborrow()).focus_stop,
+            Self::Diff(lens) => &mut lens(s.reborrow()).focus_stop,
+        };
+        if own.as_deref() == Some(key) {
+            *own = None;
+        }
     }
-    let (lens, own) = (lens.clone(), key.to_owned());
-    el().key(key)
-        .pin(Some(0.0), Some(0.0), None, None)
-        .size(1.0, 1.0)
-        .fill(Color::TRANSPARENT)
-        .role("none")
-        .focusable(true)
-        .tab_index(-1)
-        .no_focus_ring()
-        .hover_passes_below()
-        .wheel_passes_below()
-        .a11y_hidden()
-        .chain_on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _tx| {
-            if on {
-                return;
+}
+
+impl FocusStop {
+    /// A stop for `key` in the artifacts state reached by `lens`.
+    pub fn new(state: &super::state::ArtifactsState, lens: StateLens, key: impl Into<String>) -> Self {
+        let key = key.into();
+        let held = state.focus_stop.as_deref() == Some(key.as_str());
+        Self { state: StopState::Art(lens), key, held, control: Rc::new(std::cell::Cell::new(None)) }
+    }
+
+    /// A stop for `key` in a diff view state reached by `lens`; `held` is its held key now.
+    pub fn for_diff(
+        lens: headless::Lens<super::diff_view::DiffViewState>,
+        held: Option<&str>,
+        key: impl Into<String>,
+    ) -> Self {
+        let key = key.into();
+        let held = held == Some(key.as_str());
+        Self { state: StopState::Diff(lens), key, held, control: Rc::new(std::cell::Cell::new(None)) }
+    }
+
+    /// Wraps `handler`: if the control holds the focus now, the stop takes it once the change shows.
+    pub fn on_press(&self, handler: TxHandler) -> TxHandler {
+        let (state, key, control) = (self.state.clone(), self.key.clone(), Rc::clone(&self.control));
+        TxHandler::from_erased(move |mut s, tx| {
+            let control_key = control.take().unwrap_or_else(|| format!("{key}-control"));
+            if tx.focus_within(&control_key) {
+                match &state {
+                    StopState::Art(lens) => lens(s.reborrow()).focus_stop = Some(key.clone()),
+                    StopState::Diff(lens) => lens(s.reborrow()).focus_stop = Some(key.clone()),
+                }
+                tx.focus(key.clone(), false);
             }
-            let state = lens(s.reborrow());
-            if state.focus_stop.as_deref() == Some(own.as_str()) {
-                state.focus_stop = None;
-            }
-        }))
+            handler.call(s.reborrow(), tx);
+        })
+    }
+
+    /// Sets the control's key if it has none, and puts the stop directly after it while held.
+    ///
+    /// Returns `None` when there is no control and nothing is held, so no layout is added.
+    pub fn around(&self, control: Option<El>) -> Option<El> {
+        if control.is_none() && !self.held {
+            return None;
+        }
+        let stop = self.held.then(|| {
+            let (state, own) = (self.state.clone(), self.key.clone());
+            el().key(self.key.clone())
+                .pin(Some(0.0), Some(0.0), None, None)
+                .size(1.0, 1.0)
+                .fill(Color::TRANSPARENT)
+                .role("none")
+                .focusable(true)
+                .tab_index(-1)
+                .no_focus_ring()
+                .hover_passes_below()
+                .wheel_passes_below()
+                .a11y_hidden()
+                .chain_on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _tx| {
+                    if !on {
+                        state.take(s.reborrow(), &own);
+                    }
+                }))
+        });
+        let Some(control) = control else { return stop };
+        let key = self.key.clone();
+        let control_key = control.key_ref().map(str::to_owned).unwrap_or_else(|| format!("{key}-control"));
+        self.control.set(Some(control_key.clone()));
+        let mut wrap = col().w_full().key(format!("{key}-place")).child(control.key(control_key));
+        if let Some(stop) = stop {
+            wrap = wrap.child(stop);
+        }
+        Some(wrap)
+    }
 }
 
 /// Drops the bottom divider of a built row when it is the last of its list.
@@ -1035,9 +1071,7 @@ pub struct ArtifactsListFooter<'a, T> {
     retry_icon: Option<IconSource>,
     retry: Option<TxHandler>,
     load_more: Option<TxHandler>,
-    anchor: Option<String>,
-    hold: Option<StateLens>,
-    held: bool,
+    stop: Option<FocusStop>,
     labels: Option<&'a Labels>,
 }
 
@@ -1052,9 +1086,7 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
             retry_icon: None,
             retry: None,
             load_more: None,
-            anchor: None,
-            hold: None,
-            held: false,
+            stop: None,
             labels: None,
         }
     }
@@ -1095,16 +1127,9 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         self
     }
 
-    /// Keeps the place of the button for the keyboard with an invisible stop keyed `key`.
-    pub fn anchor(mut self, key: impl Into<String>) -> Self {
-        self.anchor = Some(key.into());
-        self
-    }
-
-    /// The state lens of the block and whether its stop key is held now.
-    pub fn hold(mut self, lens: StateLens, held: bool) -> Self {
-        self.hold = Some(lens);
-        self.held = held;
+    /// Keeps the place of the button for the keyboard with a held stop.
+    pub fn stop(mut self, stop: FocusStop) -> Self {
+        self.stop = Some(stop);
         self
     }
 
@@ -1112,12 +1137,8 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
     pub fn build(self, k: &Theme) -> Option<El> {
         let list = self.list?;
         let page = list.data.as_ref()?;
-        let anchor = self.anchor.clone();
         if !page.has_more {
-            return anchor.map(|key| match (&self.hold, self.held) {
-                (Some(lens), true) => col().w_full().key(format!("{key}-place")).child(focus_stop(lens, &key, true)),
-                _ => col().w_full().key(format!("{key}-place")).child(el()),
-            });
+            return self.stop.as_ref().and_then(|stop| stop.around(None));
         }
         let labels = labels_or(self.labels);
         let failed_more = list.failed == Some(LoadFailure::More) && list.error.is_some();
@@ -1146,30 +1167,15 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         }
         let handler = if failed_more { self.retry } else { self.load_more };
         if let Some(handler) = handler {
-            button = match (&self.anchor, &self.hold) {
-                (Some(anchor), Some(lens)) => {
-                    let (anchor, lens) = (anchor.clone(), lens.clone());
-                    button.on_press(TxHandler::from_erased(move |mut s, tx| {
-                        let control = format!("{anchor}-control");
-                        let state = lens(s.reborrow());
-                        hold_stop(tx, state, &control, anchor.clone());
-                        handler.call(s.reborrow(), tx);
-                    }))
-                }
-                _ => button.on_press(handler),
+            button = match &self.stop {
+                Some(stop) => button.on_press(stop.on_press(handler)),
+                None => button.on_press(handler),
             };
         }
-        let mut built = button.build(k);
-        if let Some(anchor) = &self.anchor {
-            built = built.key(format!("{anchor}-control"));
-        }
-        let row = footer.child(built);
-        Some(match (&self.anchor, &self.hold) {
-            (Some(key), Some(lens)) => {
-                col().w_full().key(format!("{key}-place")).child(row).child(focus_stop(lens, key, self.held))
-            }
-            (Some(key), None) => col().w_full().key(format!("{key}-place")).child(row).child(focus_anchor(key)),
-            _ => row,
+        let control = button.build(k);
+        Some(match &self.stop {
+            Some(stop) => stop.around(Some(control)).unwrap_or_else(|| footer.child(el())),
+            None => footer.child(control),
         })
     }
 }
