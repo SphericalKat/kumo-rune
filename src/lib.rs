@@ -27,7 +27,7 @@ mod toast;
 pub mod type_;
 mod ui;
 
-pub use base::{SHADOW_SM, Size, ringed, say};
+pub use base::Size;
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
 pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};

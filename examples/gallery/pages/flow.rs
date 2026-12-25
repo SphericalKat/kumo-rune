@@ -1,8 +1,7 @@
 use kumo_rune::{
-    Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign, SHADOW_SM, Theme,
-    Ui, ringed, say,
+    Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign, Theme, Ui,
 };
-use rune::{El, TextStyle, col, el, row};
+use rune::{Color, El, Shadow, TextStyle, col, el, row};
 
 use super::Demos;
 
@@ -11,6 +10,22 @@ pub struct State {}
 
 const BODY: TextStyle = TextStyle::new(16.0, 400.0).lh(20.0).features("'cv02' 1, 'cv03' 1, 'cv04' 1, 'calt' 1");
 const MEDIUM: TextStyle = TextStyle { weight: 500.0, ..BODY };
+const SM_SHADOW: [Shadow; 2] = [
+    Shadow { x: 0.0, y: 1.0, blur: 3.0, spread: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 26.0 / 255.0 }, inset: false },
+    Shadow {
+        x: 0.0,
+        y: 1.0,
+        blur: 2.0,
+        spread: -1.0,
+        color: Color { r: 0.0, g: 0.0, b: 0.0, a: 26.0 / 255.0 },
+        inset: false,
+    },
+];
+
+/// One line of Kumo text at the browser baseline for a 16 on 20 Inter style.
+fn words(label: &str, style: TextStyle, color: Color) -> El {
+    rune::text(label).font(style).color(color).offset(0.0, 0.1796)
+}
 
 fn circle(k: &Theme) -> El {
     el().size(16.0, 16.0).radius(8.0).fill(k.hairline)
@@ -57,7 +72,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .py(8.0)
                 .radius(8.0)
                 .fill(k.contrast)
-                .child(say("my-worker", MEDIUM, k.text_inverse)),
+                .child(words("my-worker", MEDIUM, k.text_inverse)),
         ))
         .build(k, layer);
     let centered = Flow::new(ui, "flow-centered")
@@ -65,8 +80,15 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .node_with(FlowNode::custom(circle(k)))
         .node("my-worker")
         .node_with(FlowNode::custom(
-            ringed(el().px(12.0).py(24.0).radius(6.0).fill(k.base), 1.0, k.hairline, SHADOW_SM)
-                .child(say("Taller node", BODY, k.text_default)),
+            el().px(12.0)
+                .py(24.0)
+                .radius(6.0)
+                .fill(k.base)
+                .shadow_outside()
+                .box_shadow(Shadow { spread: 1.0, color: k.hairline, ..Shadow::default() })
+                .box_shadow(SM_SHADOW[0])
+                .box_shadow(SM_SHADOW[1])
+                .child(words("Taller node", BODY, k.text_default)),
         ))
         .build(k, layer);
     let complex = Flow::new(ui, "flow-complex")
@@ -80,26 +102,35 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .node("Complete")
         .build(k, layer);
-    let anchor_node = FlowNode::custom(ringed(col().radius(8.0).fill(k.overlay), 1.0, k.hairline, &[]))
+    let anchor_node = FlowNode::custom(
+        col().radius(8.0)
+            .fill(k.overlay)
+            .shadow_outside()
+            .box_shadow(Shadow { spread: 1.0, color: k.hairline, ..Shadow::default() }),
+    )
         .anchor(FlowAnchor::end(
             row()
                 .h(40.0)
                 .items_center()
                 .px(10.0)
-                .child(say("my-worker", BODY, k.text_subtle)),
+                .child(words("my-worker", BODY, k.text_subtle)),
         ))
         .anchor(FlowAnchor::start(
-            ringed(
-                el().mx(6.0).mb(6.0).px(8.0).py(6.0).radius(4.0).fill(k.base),
-                1.0,
-                k.hairline,
-                SHADOW_SM,
-            )
-            .child(
-                row()
-                    .child(say("Bindings", BODY, k.text_default))
-                    .child(el().ml(12.0).child(say("2", BODY, k.text_subtle))),
-            ),
+            el().mx(6.0)
+                .mb(6.0)
+                .px(8.0)
+                .py(6.0)
+                .radius(4.0)
+                .fill(k.base)
+                .shadow_outside()
+                .box_shadow(Shadow { spread: 1.0, color: k.hairline, ..Shadow::default() })
+                .box_shadow(SM_SHADOW[0])
+                .box_shadow(SM_SHADOW[1])
+                .child(
+                    row()
+                        .child(words("Bindings", BODY, k.text_default))
+                        .child(el().ml(12.0).child(words("2", BODY, k.text_subtle))),
+                ),
         ));
     let anchor = Flow::new(ui, "flow-anchor")
         .node("Load balancer")

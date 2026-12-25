@@ -306,12 +306,6 @@ impl<'a> Flow<'a> {
         self
     }
 
-    /// A default-styled node around your own content.
-    pub fn node_el(mut self, content: El) -> Self {
-        self.items.push(Item::Node(FlowNode::el(content)));
-        self
-    }
-
     pub fn node_with(mut self, node: FlowNode) -> Self {
         self.items.push(Item::Node(node));
         self
@@ -332,10 +326,18 @@ impl<'a> Flow<'a> {
         let mem = self.ui.flow.get(&self.key).cloned().unwrap_or_default();
         let mut next_id = 0usize;
         let mut nodes = Vec::new();
-        let tree = build_tree(std::mem::take(&mut self.items), &mut next_id, &mut nodes);
+        let tree =
+            TreeNode::List { children: build_children(std::mem::take(&mut self.items), &mut next_id, &mut nodes) };
         let measured = measure_nodes(&nodes, &mem);
-        let positions = compute_positions(&tree, &measured, self.orientation, self.align);
-        let edges = compute_edges(&tree);
+        let mut positions = HashMap::new();
+        Layout { measured: &measured, orientation: self.orientation, align: self.align }.layout(
+            &tree,
+            0.0,
+            0.0,
+            &mut positions,
+        );
+        let mut edges = Vec::new();
+        collect_edges(&tree, &mut edges);
         let (content_w, content_h) = compute_diagram_rect(&positions, &measured);
 
         let (bounds_x, bounds_y, center_ml) = match mem.wrapper {
@@ -415,17 +417,6 @@ impl<'a> Flow<'a> {
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden().children(connector_els);
         let content =
             el().w(content_w).h(content_h).ml(center_ml).offset(pan_x, pan_y).children(node_els).child(overlay);
-        let content = attach_content_layout(
-            content,
-            ContentLayout {
-                ui: self.ui,
-                key: self.key.clone(),
-                pad_x: self.pad_x,
-                pad_y: self.pad_y,
-                overflow_change: self.overflow_change.clone(),
-            },
-        );
-
         let mut wrapper = el()
             .grow(1.0)
             .shrink()
@@ -450,18 +441,38 @@ impl<'a> Flow<'a> {
         };
         wrapper = wrapper.cursor(cursor);
 
-        wrapper = attach_wrapper_layout(
-            wrapper,
-            WrapperLayout {
-                ui: self.ui,
-                key: self.key.clone(),
-                pad_x: self.pad_x,
-                pad_y: self.pad_y,
-                content_w,
-                content_h,
-                overflow_change: self.overflow_change,
-            },
-        );
+        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+        let (pad_x, pad_y) = (self.pad_x, self.pad_y);
+        let overflow_change = self.overflow_change;
+        wrapper = wrapper.chain_on_layout_handler(LayoutHandler::any(move |rect, tx: &mut Tx| {
+            let (lens, key) = (Rc::clone(&lens), key.clone());
+            let overflow_change = overflow_change.clone();
+            tx.read_layout_erased("", move |mut s, _, tx| {
+                let mut rebuild = false;
+                let mut callback = None;
+                let (ox, oy) = {
+                    let ui = lens(s.reborrow());
+                    let mem = ui.flow.entry(key).or_default();
+                    if mem.wrapper != Some(rect) {
+                        mem.wrapper = Some(rect);
+                        rebuild = true;
+                    }
+                    let ox = content_w > rect[2] - pad_x * 2.0;
+                    let oy = content_h > rect[3] - pad_y * 2.0;
+                    if !mem.overflow_set || mem.overflow != (ox, oy) {
+                        mem.overflow = (ox, oy);
+                        mem.overflow_set = true;
+                        callback = overflow_change;
+                    }
+                    (ox, oy)
+                };
+                if let Some(callback) = callback {
+                    callback((ox, oy)).call(s, tx);
+                } else if !rebuild {
+                    tx.live_only();
+                }
+            });
+        }));
 
         if self.canvas {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
@@ -592,7 +603,7 @@ impl<'a> Flow<'a> {
             let mut tracks = Vec::new();
             let opacity = if mem.hover { 1.0 } else { 0.0 };
             if bounds_y < 0.0 {
-                let pct = if bounds_y < 0.0 { (pan_y / bounds_y) * (100.0 - thumb_h) } else { 0.0 };
+                let pct = (pan_y / bounds_y) * (100.0 - thumb_h);
                 let thumb =
                     el().absolute_frac(0.0, pct / 100.0).w_full().h_frac(thumb_h / 100.0).radius(3.0).fill(k.fill);
                 let track = el()
@@ -622,99 +633,6 @@ impl<'a> Flow<'a> {
 
         wrapper
     }
-}
-
-struct ContentLayout<'a> {
-    ui: &'a Ui,
-    key: String,
-    pad_x: f32,
-    pad_y: f32,
-    overflow_change: Option<On<(bool, bool)>>,
-}
-
-fn attach_content_layout(el: El, args: ContentLayout<'_>) -> El {
-    let (lens, key) = (Rc::clone(&args.ui.lens), args.key);
-    let (pad_x, pad_y) = (args.pad_x, args.pad_y);
-    let overflow_change = args.overflow_change;
-    el.chain_on_layout_handler(LayoutHandler::any(move |rect, tx: &mut Tx| {
-        let (lens, key) = (Rc::clone(&lens), key.clone());
-        let overflow_change = overflow_change.clone();
-        tx.read_layout_erased("", move |mut s, _, tx| {
-            let mut callback = None;
-            let mut changed = false;
-            {
-                let ui = lens(s.reborrow());
-                let mem = ui.flow.entry(key).or_default();
-                if let Some([_, _, w, h]) = mem.wrapper {
-                    let ox = rect[2] > w - pad_x * 2.0;
-                    let oy = rect[3] > h - pad_y * 2.0;
-                    if !mem.overflow_set || mem.overflow != (ox, oy) {
-                        mem.overflow = (ox, oy);
-                        mem.overflow_set = true;
-                        changed = true;
-                        callback = overflow_change.map(|cb| (cb, (ox, oy)));
-                    }
-                }
-            }
-            if let Some((cb, overflow)) = callback {
-                cb(overflow).call(s, tx);
-            } else if !changed {
-                tx.live_only();
-            }
-        });
-    }))
-}
-
-struct WrapperLayout<'a> {
-    ui: &'a Ui,
-    key: String,
-    pad_x: f32,
-    pad_y: f32,
-    content_w: f32,
-    content_h: f32,
-    overflow_change: Option<On<(bool, bool)>>,
-}
-
-fn attach_wrapper_layout(el: El, args: WrapperLayout<'_>) -> El {
-    let (lens, key) = (Rc::clone(&args.ui.lens), args.key);
-    let (pad_x, pad_y) = (args.pad_x, args.pad_y);
-    let (content_w, content_h) = (args.content_w, args.content_h);
-    let overflow_change = args.overflow_change;
-    el.chain_on_layout_handler(LayoutHandler::any(move |rect, tx: &mut Tx| {
-        let (lens, key) = (Rc::clone(&lens), key.clone());
-        let overflow_change = overflow_change.clone();
-        tx.read_layout_erased("", move |mut s, _, tx| {
-            let mut rebuild = false;
-            let mut callback = None;
-            let (ox, oy) = {
-                let ui = lens(s.reborrow());
-                let mem = ui.flow.entry(key).or_default();
-                if mem.wrapper != Some(rect) {
-                    mem.wrapper = Some(rect);
-                    rebuild = true;
-                }
-                let available_w = rect[2] - pad_x * 2.0;
-                let available_h = rect[3] - pad_y * 2.0;
-                let ox = content_w > available_w;
-                let oy = content_h > available_h;
-                if !mem.overflow_set || mem.overflow != (ox, oy) {
-                    mem.overflow = (ox, oy);
-                    mem.overflow_set = true;
-                    callback = overflow_change;
-                }
-                (ox, oy)
-            };
-            if let Some(callback) = callback {
-                callback((ox, oy)).call(s, tx);
-            } else if !rebuild {
-                tx.live_only();
-            }
-        });
-    }))
-}
-
-fn build_tree(items: Vec<Item>, next_id: &mut usize, nodes: &mut Vec<(String, FlowNode)>) -> TreeNode {
-    TreeNode::List { children: build_children(items, next_id, nodes) }
 }
 
 fn build_children(items: Vec<Item>, next_id: &mut usize, nodes: &mut Vec<(String, FlowNode)>) -> Vec<TreeNode> {
@@ -999,24 +917,6 @@ impl Layout<'_> {
             }
         }
     }
-}
-
-fn compute_positions(
-    tree: &TreeNode,
-    measured: &HashMap<String, Measured>,
-    orientation: FlowOrientation,
-    align: FlowAlign,
-) -> HashMap<String, (f32, f32)> {
-    let layout = Layout { measured, orientation, align };
-    let mut positions = HashMap::new();
-    layout.layout(tree, 0.0, 0.0, &mut positions);
-    positions
-}
-
-fn compute_edges(tree: &TreeNode) -> Vec<(String, String)> {
-    let mut edges = Vec::new();
-    collect_edges(tree, &mut edges);
-    edges
 }
 
 fn entry_ids(node: &TreeNode) -> Vec<String> {
