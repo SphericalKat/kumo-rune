@@ -117,13 +117,12 @@ impl Until {
 pub(crate) enum Channel {
     /// How far the colour is lifted, from 0 to 1.
     Lift,
+    AreaLift,
     Opacity,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Track {
-    /// The value on the frame of the change.
-    old: f32,
     from: f32,
     to: f32,
     at: f64,
@@ -131,9 +130,6 @@ struct Track {
 
 impl Track {
     fn value(self, now: f64) -> f32 {
-        if now < self.at - 1.5 * START_DELAY {
-            return self.old;
-        }
         let t = Ease::CubicOut.at(((now - self.at) / STATE_SECONDS) as f32);
         self.from + (self.to - self.from) * t
     }
@@ -159,12 +155,10 @@ impl Motion {
     /// The first call for a part lands at once.
     pub(crate) fn state(&self, channel: Channel, part: usize, to: f32, now: f64) -> f32 {
         let mut tracks = self.tracks.borrow_mut();
-        let track = tracks.entry((channel, part)).or_insert(Track { old: to, from: to, to, at: now });
+        let track = tracks.entry((channel, part)).or_insert(Track { from: to, to, at: now });
         if track.to != to {
-            // ECharts goes on with the old state until the next frame, and moves from there one frame later.
-            let next = now + START_DELAY;
-            let at = next + START_DELAY;
-            *track = Track { old: track.value(now), from: track.value(next), to, at };
+            let at = now + START_DELAY;
+            *track = Track { from: track.value(now), to, at };
             self.until.set(at + STATE_SECONDS);
         }
         track.value(now)
@@ -208,8 +202,8 @@ pub(crate) struct Glows {
     /// is no change.
     at: Option<(usize, Part)>,
     time: Option<f64>,
-    /// Each series, and its dot.
-    looks: Vec<[Glow; 2]>,
+    /// Each series: its line or bars, its area, and its dot.
+    looks: Vec<[Glow; 3]>,
 }
 
 impl Glows {
@@ -221,14 +215,14 @@ impl Glows {
         self.time
     }
 
-    /// How series `index` and its dot look.
-    pub(crate) fn look(&self, index: usize) -> [Glow; 2] {
+    /// How the line or bars, the area and the dot of series `index` look.
+    pub(crate) fn look(&self, index: usize) -> [Glow; 3] {
         self.looks.get(index).copied().unwrap_or_default()
     }
 
     /// Moves the pointer to `at` and `time`. `strands` says which series have a point at a time.
     pub(crate) fn go(&mut self, at: Option<(usize, Part)>, time: Option<f64>, strands: &[Strand]) {
-        self.looks.resize(strands.len(), [Glow::Plain; 2]);
+        self.looks.resize(strands.len(), [Glow::Plain; 3]);
         let crossed = self.at != at;
         if let Some((index, part)) = self.at.filter(|_| crossed) {
             for look in self.looks.iter_mut().flatten().filter(|look| **look == Glow::Faded) {
@@ -240,9 +234,9 @@ impl Glows {
             let has = |strand: &Strand, time: Option<f64>| time.is_some_and(|time| strand.at(time).is_some());
             for (look, strand) in self.looks.iter_mut().zip(strands) {
                 if has(strand, time) {
-                    *look = [Glow::Lifted; 2];
+                    *look = [Glow::Lifted; 3];
                 } else if has(strand, self.time) {
-                    *look = [Glow::Plain; 2];
+                    *look = [Glow::Plain; 3];
                 }
             }
             self.time = time;
@@ -250,7 +244,7 @@ impl Glows {
         if let Some((index, part)) = at.filter(|_| crossed) {
             for (other, look) in self.looks.iter_mut().enumerate() {
                 if other != index {
-                    *look = [Glow::Faded; 2];
+                    *look = [Glow::Faded; 3];
                 }
             }
             self.touch(index, part, Glow::Lifted);
@@ -266,9 +260,10 @@ impl Glows {
 
     /// Bars follow the time alone.
     fn touch(&mut self, index: usize, part: Part, glow: Glow) {
-        if let Some([series, dot]) = self.looks.get_mut(index) {
+        if let Some([line, area, dot]) = self.looks.get_mut(index) {
             match part {
-                Part::Line | Part::Area => *series = glow,
+                Part::Line => *line = glow,
+                Part::Area => *area = glow,
                 Part::Dot(_) => *dot = glow,
                 Part::Bar(_) => {}
             }

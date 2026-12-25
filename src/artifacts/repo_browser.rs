@@ -770,6 +770,12 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         if options.has_tokens {
             items.push((Tab::Tokens, labels.tokens.clone(), &icons::LOCK_SIMPLE));
         }
+        // Kumo keeps the Tokens tab mounted and hides it by class, so only the options and
+        // labels below count as child or text changes for its overflow observer.
+        let tab_sig = format!(
+            "{}|{}|{}|{}|{}|{}",
+            options.has_compare, options.has_tokens, labels.files, labels.compare, labels.commits, labels.tokens
+        );
         if compact {
             items.retain(|(tab, _, _)| *tab != Tab::Tokens || location.tab == Tab::Tokens);
         }
@@ -869,9 +875,14 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                 let state = scroll_lens(s.reborrow());
                 let next = TabStrip { offset: pos.offset[0], max: pos.max[0], viewport: pos.viewport[0] };
                 let prev = state.tab_strip;
-                // Kumo's tab list measures its overflow on mount, resize and scroll only; a tab
-                // that appears from a class change does not trigger a new measurement.
+                // Kumo measures overflow on mount, resize, scroll and tab or label changes,
+                // not every frame; a tab shown by a class change keeps the old measurement.
+                let children = state.tab_sig != tab_sig;
+                if children {
+                    state.tab_sig = tab_sig.clone();
+                }
                 if prev.viewport <= 0.0
+                    || children
                     || (prev.viewport - next.viewport).abs() > 0.01
                     || (prev.offset - next.offset).abs() > 0.01
                 {

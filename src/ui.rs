@@ -3,7 +3,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rune::{Anim, BoolHandler, Curve, Easing, El, Image, ImageCache, Side, StateAccess, Transition, Tx, el};
+use rune::{
+    Anim, BoolHandler, Curve, Easing, El, Image, ImageCache, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition,
+    Tx, el,
+};
 use rune_headless::Lens;
 
 use crate::artifacts::PatchMemory;
@@ -420,12 +423,30 @@ pub(crate) struct FocusTrack {
     key: String,
     lens: Lens<Ui>,
     at: Option<(usize, bool)>,
+    all: Rc<RefCell<HashMap<String, (usize, bool)>>>,
 }
 
 impl FocusTrack {
     pub(crate) fn new(ui: &Ui, key: impl Into<String>) -> FocusTrack {
         let key = key.into();
-        FocusTrack { at: ui.group_focus.borrow().get(&key).copied(), key, lens: Rc::clone(&ui.lens) }
+        let all = Rc::clone(&ui.group_focus);
+        let at = all.borrow().get(&key).copied();
+        FocusTrack { at, key, lens: Rc::clone(&ui.lens), all }
+    }
+
+    /// Counts a clicked child as focused by the keyboard from the next key on, because its ring shows from then on.
+    pub(crate) fn watch_keys(&self, group: El) -> El {
+        let (all, key) = (Rc::clone(&self.all), self.key.clone());
+        group.chain_on_key_preview_handler(KeyHandler::any(move |ev: &KeyEvent, tx: &mut Tx| {
+            if let Some((_, keyboard @ false)) = all.borrow_mut().get_mut(&key)
+                && !crate::base::is_chord(ev)
+            {
+                *keyboard = true;
+                // Rune draws nothing for a key that no one takes.
+                tx.invalidate_memos_by_prefix("");
+            }
+            false
+        }))
     }
 
     /// The child that holds focus, and whether the keyboard focused it.
@@ -511,6 +532,10 @@ pub(crate) struct SensitiveState {
     inline_focus: Option<(String, bool)>,
     /// Sensitive inputs with focus inside.
     focus: HashSet<String>,
+    /// Sensitive inputs under the pointer.
+    hover: HashSet<String>,
+    /// Smoothed visibility of each sensitive input's copy button.
+    opacity: RefCell<HashMap<String, Live<f32>>>,
 }
 
 /// How long the scrollbar of a dialog stays after the last scroll, in seconds.
@@ -787,6 +812,26 @@ impl Ui {
 
     pub(crate) fn is_sensitive_focus(&self, key: &str) -> bool {
         self.sensitive.focus.contains(key)
+    }
+
+    pub(crate) fn set_sensitive_hover(&mut self, key: &str, inside: bool) {
+        if inside {
+            self.sensitive.hover.insert(key.to_owned());
+        } else {
+            self.sensitive.hover.remove(key);
+        }
+    }
+
+    pub(crate) fn is_sensitive_hover(&self, key: &str) -> bool {
+        self.sensitive.hover.contains(key)
+    }
+
+    pub(crate) fn sensitive_copy_opacity(&self, key: &str, visible: bool) -> Live<f32> {
+        let target = if visible { 1.0 } else { 0.0015 };
+        let live =
+            self.sensitive.opacity.borrow_mut().entry(key.to_owned()).or_insert_with(|| Live::new(target)).clone();
+        live.set(target);
+        live
     }
 
     pub(crate) fn set_inline_hover(&mut self, key: &str, on: bool) {
