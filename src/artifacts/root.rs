@@ -13,7 +13,7 @@ use super::types::{
     ArtifactsData, ArtifactsError, ArtifactsOptions, CreateRepoInput, Location, NewToken, Repo, RepoTarget, Tab,
     TokenScope,
 };
-use super::util::{derive_repo_state, find_readme, format_location, resolve_location};
+use super::util::{derive_repo_state, find_readme, resolve_location};
 use crate::{Theme, Ui};
 
 static DEFAULT_LABELS: LazyLock<Labels> = LazyLock::new(Labels::default);
@@ -185,8 +185,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     /// Builds the block; dialogs go into `layer`.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.labels.unwrap_or(&DEFAULT_LABELS);
-        let place = format_location(self.state.location.as_ref());
-        let arrived = self.ui.arrived(&self.key, &place);
+        let arrived = self.state.arrival;
         let has_file_sidebar = has_file_sidebar(self.state, self.data);
         let mut root = col().key(ARTIFACTS_ROOT_KEY).w_full().min_w(0.0);
         if self.repository.is_none() && has_file_sidebar {
@@ -213,7 +212,6 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                 })
             }),
             _ => ArtifactsRepoList::new(
-                self.ui,
                 self.state,
                 self.data,
                 self.options,
@@ -222,7 +220,6 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             )
             .key(self.key)
             .width(self.width)
-            .arrived(arrived)
             .children(self.create_repo, self.import_repo)
             .load_more(self.load_more)
             .build(k, layer),

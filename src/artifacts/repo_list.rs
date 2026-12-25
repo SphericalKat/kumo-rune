@@ -24,7 +24,7 @@ use crate::display::surface;
 use crate::type_::{BASE, MD, SM, XS, weight};
 use crate::{
     Badge, BadgeVariant, Banner, BannerVariant, Button, ButtonVariant, Dropdown, DropdownItem, Field, Input, Label,
-    Theme, Ui, icons,
+    Theme, icons,
 };
 
 const FILE_PLUS: Icon = Icon::svg(
@@ -34,7 +34,6 @@ const FILE_PLUS: Icon = Icon::svg(
 
 /// The repository list card and its create or import form.
 pub(crate) struct ArtifactsRepoList<'a, S: 'static> {
-    ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
     options: &'a ArtifactsOptions,
@@ -42,7 +41,6 @@ pub(crate) struct ArtifactsRepoList<'a, S: 'static> {
     access: Access<S>,
     key: String,
     width: f32,
-    arrived: bool,
     create_repo: Option<CreateRepoFn<S>>,
     import_repo: Option<CreateRepoFn<S>>,
     load_more: Option<TxHandler>,
@@ -50,7 +48,6 @@ pub(crate) struct ArtifactsRepoList<'a, S: 'static> {
 
 impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
     pub(crate) fn new(
-        ui: &'a Ui,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
@@ -58,7 +55,6 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         access: Access<S>,
     ) -> ArtifactsRepoList<'a, S> {
         ArtifactsRepoList {
-            ui,
             state,
             data,
             options,
@@ -66,7 +62,6 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             access,
             key: "artifacts".into(),
             width: 1024.0,
-            arrived: false,
             create_repo: None,
             import_repo: None,
             load_more: None,
@@ -80,11 +75,6 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
 
     pub(crate) fn width(mut self, points: f32) -> Self {
         self.width = points;
-        self
-    }
-
-    pub(crate) fn arrived(mut self, arrived: bool) -> Self {
-        self.arrived = arrived;
         self
     }
 
@@ -229,7 +219,8 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             if can_any {
                 if can_create && can_import {
                     let menu_key = format!("{prefix}-new-menu");
-                    let open = self.ui.flag(&menu_key);
+                    let open = state.new_repo_menu_open;
+                    let acc_menu = Rc::clone(&access);
                     let acc_create = Rc::clone(&access);
                     let acc_import = Rc::clone(&access);
                     let trigger = Button::new(labels.new_repository.clone())
@@ -238,7 +229,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         .icon(&icons::PLUS)
                         .key(format!("{prefix}-new"));
                     let menu = Dropdown::new(menu_key.clone(), labels.new_repository.clone(), open)
-                        .on_open_change_handler(self.ui.flag_toggle(&menu_key))
+                        .on_open_change(move |s: &mut S, open| acc_menu(s).new_repo_menu_open = open)
                         .item(
                             DropdownItem::new(labels.create_from_scratch.clone())
                                 .icon(&FILE_PLUS)
@@ -474,7 +465,13 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             (false, _) => "list",
         };
         let namespace_key = state.location.as_ref().and_then(Location::namespace).unwrap_or("");
-        let card_key = format!("{prefix}-view-{namespace_key}-{phase}");
+        let status_key = match status {
+            ArtifactsStatus::Loading => "loading",
+            ArtifactsStatus::Error => "error",
+            ArtifactsStatus::Empty => "empty",
+            ArtifactsStatus::Ready => "ready",
+        };
+        let card_key = format!("{prefix}-view-{namespace_key}-{phase}-{status_key}");
         let focus_target = if !creating && status != ArtifactsStatus::Loading {
             if visible.is_empty() {
                 Some(card_key.clone())
@@ -485,10 +482,14 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             None
         };
         let mut outer = surface(card, k).key(card_key).focusable(true).tab_index(-1);
-        if self.arrived {
-            if let Some(target) = focus_target {
-                outer = outer.on_mount_any(move |tx| tx.focus(target.clone(), false));
-            }
+        if state.arrival && status != ArtifactsStatus::Loading {
+            let acc = Rc::clone(&access);
+            outer = outer.on_mount(move |s: &mut S, tx: &mut Tx| {
+                acc(s).arrival = false;
+                if let Some(target) = &focus_target {
+                    tx.focus(target.clone(), false);
+                }
+            });
         }
         outer
     }
