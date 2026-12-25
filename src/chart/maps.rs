@@ -1,5 +1,6 @@
 //! Bubble and choropleth maps, drawn with ECharts' layout and Rune's shapes.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use rune::el::handlers::{BoolHandler, LayoutHandler, PointerHandler, WheelHandler};
@@ -11,7 +12,7 @@ use rune::{
 use crate::base::{On, on};
 use crate::chart::color::ChartPalette;
 use crate::chart::geo::{GeoView, MapGeoJson, MapProjection, circle_points, contains, projected_aspect};
-use crate::chart::motion::{Channel, Ease, lift};
+use crate::chart::motion::{Channel, Ease, Key, LEAVE_SECONDS, SETTLE_SECONDS, START_DELAY, Tween, Until, keys, lift};
 use crate::ui::{ChartHover, ChartMemory, ChartTarget};
 use crate::{Theme, Ui};
 
@@ -282,7 +283,9 @@ impl<'a, T> BubbleMap<'a, T> {
         let now = ui.now;
         let hover = mem.and_then(|m| m.hover);
         let hover_index = hover.and_then(|h| h.bubble());
-        let entrance = Ease::CubicInOut.at(mem.map_or(0.0, |m| m.entrance(dark, now)));
+        if let Some(memory) = mem {
+            memory.entrance(dark, now);
+        }
         let pan = mem.map_or([0.0, 0.0], |m| m.pan);
         let zoom_extra = mem.map_or(1.0, zoom_factor);
         let aspect = self
@@ -347,6 +350,8 @@ impl<'a, T> BubbleMap<'a, T> {
         let projection = self.projection.clone();
         let center = self.center;
         let zoom = self.zoom;
+        let (shown, leaving) =
+            mem.map_or_else(Default::default, |m| m.bubbles.set(&points, [width, height], m.started.get(), now));
         let shape_points = points.clone();
         let states: Vec<f32> = (0..points.len())
             .map(|i| {
@@ -361,31 +366,14 @@ impl<'a, T> BubbleMap<'a, T> {
             let view = map_view(projection.as_ref(), [w, h], center, zoom, pan, zoom_extra);
             let mut shape = Shape::new();
             shape = draw_land(shape, &geo, &view, area);
-            // The bubble under the pointer lies over the others.
+            // As in ECharts, bubbles lie in the order of their appearance, and the one under the pointer on top.
             let mut order: Vec<usize> = (0..shape_points.len()).collect();
-            order.sort_by_key(|&i| hover_index == Some(i));
+            order.sort_by_key(|&i| (hover_index == Some(i), shown.get(i).map(|bubble| bubble.1)));
+            for (point, size) in &leaving {
+                shape = draw_bubble(shape, &view, point, *size, 0.0);
+            }
             for i in order {
-                let point = &shape_points[i];
-                let state = states[i];
-                let radius = point.radius * entrance * (1.0 + 0.2 * state);
-                let alpha = entrance * (0.8 + 0.2 * state);
-                let fill = lift(point.color, state);
-                if radius <= 0.0 || alpha <= 0.0 {
-                    continue;
-                }
-                let [cx, cy] = view.point([point.lng, point.lat]);
-                let circle = circle_points(cx, cy, radius, 64);
-                shape = shape.fill(circle.clone(), fill.alpha(fill.a * alpha));
-                if point.border_width > 0.0 && point.border_color.a > 0.0 {
-                    let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Round);
-                    shape = shape.stroke_styled(
-                        circle,
-                        true,
-                        point.border_width,
-                        style,
-                        point.border_color.alpha(point.border_color.a * alpha),
-                    );
-                }
+                shape = draw_bubble(shape, &view, &shape_points[i], shown.get(i).map_or(0.0, |bubble| bubble.0), states[i]);
             }
             shape
         };
@@ -523,7 +511,7 @@ impl<'a, T> BubbleMap<'a, T> {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct BubblePoint {
     lng: f64,
     lat: f64,
@@ -533,6 +521,90 @@ struct BubblePoint {
     color: Color,
     border_color: Color,
     border_width: f32,
+}
+
+#[derive(Default)]
+struct BubbleState {
+    size: [f32; 2],
+    started: Option<f64>,
+    /// Every bubble, its share of its full size and opacity, and its place in the order of appearance.
+    parts: Vec<(Key, BubblePoint, Tween<1>, usize)>,
+    next_rank: usize,
+    leaving: Vec<(BubblePoint, Tween<1>)>,
+}
+
+/// Remembers the bubbles of a map. As in Kumo, bubbles are found by name after a change of data: new ones grow, ones
+/// that are gone shrink, and the others land at once.
+#[derive(Default)]
+pub(crate) struct Bubbles {
+    state: RefCell<BubbleState>,
+    until: Until,
+}
+
+impl Bubbles {
+    /// Changes the map to `points` and returns the share and rank of every bubble at `now`, then the bubbles that are leaving.
+    fn set(
+        &self,
+        points: &[BubblePoint],
+        size: [f32; 2],
+        started: Option<f64>,
+        now: f64,
+    ) -> (Vec<(f32, usize)>, Vec<(BubblePoint, f32)>) {
+        let mut state = self.state.borrow_mut();
+        let settling = started.is_some_and(|started| now - started < SETTLE_SECONDS);
+        if state.started != started || (state.size != size && settling) {
+            *state = BubbleState { started, ..BubbleState::default() };
+        }
+        let fresh = state.parts.is_empty() && state.leaving.is_empty();
+        let at = if fresh { started.unwrap_or(f64::INFINITY) } else { now + START_DELAY };
+        let names = keys(points.iter().map(|point| point.name.as_deref().unwrap_or_default()));
+        let same = state.size == size && state.parts.iter().map(|part| (&part.0, &part.1)).eq(names.iter().zip(points));
+        state.size = size;
+        if !same {
+            let mut old: Vec<_> = std::mem::take(&mut state.parts).into_iter().map(Some).collect();
+            for (key, point) in names.into_iter().zip(points) {
+                let part = old.iter_mut().find(|old| old.as_ref().is_some_and(|old| old.0 == key));
+                let (share, rank) = match part.and_then(Option::take) {
+                    Some(old) => (Tween::still([1.0]), old.3),
+                    None => (Tween::new([0.0], [1.0], at, ENTER_SECONDS, Ease::CubicInOut), state.next_rank),
+                };
+                state.next_rank = state.next_rank.max(rank + 1);
+                state.parts.push((key, point.clone(), share, rank));
+            }
+            for (_, point, share, _) in old.into_iter().flatten() {
+                let share = Tween::new(share.now(at), [0.0], at, LEAVE_SECONDS, Ease::CubicOut);
+                state.leaving.push((point, share));
+            }
+        }
+        state.leaving.retain(|(_, share)| share.end() > now);
+        let ends = state.parts.iter().map(|part| part.2.end()).chain(state.leaving.iter().map(|gone| gone.1.end()));
+        self.until.set(if started.is_some() { ends.fold(0.0, f64::max) } else { 0.0 });
+        let leaving = state.leaving.iter().map(|(point, share)| (point.clone(), share.now(now)[0])).collect();
+        (state.parts.iter().map(|part| (part.2.now(now)[0], part.3)).collect(), leaving)
+    }
+
+    pub(crate) fn step(&self, clock: f64) -> bool {
+        self.until.step(clock)
+    }
+}
+
+/// Draws a bubble at a share of its size and opacity, brighter and larger by its hover state.
+fn draw_bubble(mut shape: Shape, view: &GeoView, point: &BubblePoint, share: f32, state: f32) -> Shape {
+    let radius = point.radius * share * (1.0 + 0.2 * state);
+    let alpha = share * (0.8 + 0.2 * state);
+    if radius <= 0.0 || alpha <= 0.0 {
+        return shape;
+    }
+    let [cx, cy] = view.point([point.lng, point.lat]);
+    let circle = circle_points(cx, cy, radius, 64);
+    let fill = lift(point.color, state);
+    shape = shape.fill(circle.clone(), fill.alpha(fill.a * alpha));
+    if point.border_width > 0.0 && point.border_color.a > 0.0 {
+        let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Round);
+        let color = point.border_color.alpha(point.border_color.a * alpha);
+        shape = shape.stroke_styled(circle, true, point.border_width, style, color);
+    }
+    shape
 }
 
 struct BubbleHit {

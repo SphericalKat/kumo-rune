@@ -1,6 +1,5 @@
 //! The time-series chart: line and stacked bar charts drawn with Rune shapes.
 
-use std::cell::{Cell, RefCell};
 use std::f32::consts::PI;
 use std::rc::Rc;
 
@@ -11,14 +10,14 @@ use rune::{
 
 use crate::base::{On, SHADOW_MD, on, say};
 use crate::chart::color::{ChartPalette, TextColor};
-use crate::chart::motion::{Channel, Ease, START_DELAY, lift};
+use crate::chart::motion::{Channel, ENTER_SECONDS, lift};
+use crate::chart::scene::{Mapping, Mark, SceneView, Stage, Strand, StrandView};
 use crate::type_::{XS, weight};
 use crate::ui::ChartHover;
 use crate::{Theme, Ui};
 
-/// How long a series takes to draw itself, and to move to a new scale, in seconds.
-const ENTER_SECONDS: f64 = 1.0;
-const UPDATE_SECONDS: f64 = 0.5;
+/// The share of its slot that a bar fills.
+const BAR_SHARE: f32 = 0.69;
 
 fn label_style(bold: bool) -> TextStyle {
     crate::chart::maps::arial(12.0, if bold { 700.0 } else { 400.0 }, 12.0)
@@ -370,6 +369,27 @@ impl<'a> TimeseriesChart<'a> {
         self.data.iter().enumerate().map(|(i, _)| !self.hidden.get(i).copied().unwrap_or(false)).collect()
     }
 
+    /// The series as Kumo hands them to ECharts: the unfinished ends of a line are dashed lines of their own.
+    fn strands(&self) -> Vec<Strand> {
+        let mut out: Vec<Strand> = Vec::new();
+        for (series, s) in self.data.iter().enumerate() {
+            let line = self.kind == ChartKind::Line;
+            let part = |at: Option<f64>, keep: fn(f64, f64) -> bool| -> Vec<[f64; 2]> {
+                let Some(at) = at.filter(|_| line) else { return Vec::new() };
+                s.data.iter().copied().filter(|p| keep(p[0], at)).collect()
+            };
+            let before = part(self.incomplete_before, |t, at| t <= at);
+            let after = part(self.incomplete_after, |t, at| t >= at);
+            let complete = complete_points(&s.data, &before, &after);
+            let first = out.iter().filter(|other| other.key.0 == s.name).count();
+            let ends = [before, after].into_iter().filter(|part| !part.is_empty());
+            for (i, data) in std::iter::once(complete).chain(ends).enumerate() {
+                out.push(Strand { key: (s.name.clone(), first + i), series, color: s.color, unfinished: i > 0, data });
+            }
+        }
+        out
+    }
+
     pub fn build(self, k: &Theme) -> El {
         let key = self.key.clone();
         let lens = Rc::clone(&self.ui.lens);
@@ -404,6 +424,8 @@ impl<'a> TimeseriesChart<'a> {
             _ => None,
         });
         let mut looks: Vec<SeriesLook> = Vec::new();
+        let mut scene =
+            SceneView { marks: layout.marks().into_iter().map(|mark| mark.1).collect(), ..SceneView::default() };
         if let Some(mem) = loaded {
             if mem.loading.replace(false) {
                 mem.duration.set(ENTER_SECONDS);
@@ -411,8 +433,9 @@ impl<'a> TimeseriesChart<'a> {
             }
             mem.entrance(k.dark, now);
             // Series hide and return one at a time, in order, so a line starts from the scale before the last step.
-            let mut steps = Vec::new();
-            let mut shown = mem.glide.visible(visible.len());
+            let mut stages = Vec::new();
+            let mut shown: Vec<bool> =
+                self.data.iter().zip(&visible).map(|(s, &now)| mem.scene.showed(&s.name).unwrap_or(now)).collect();
             for i in 0..visible.len() {
                 if shown[i] != visible[i] {
                     shown[i] = visible[i];
@@ -427,21 +450,19 @@ impl<'a> TimeseriesChart<'a> {
                         marker_label_bg,
                         k.dark,
                     );
-                    steps.push(Mapping::new(&step));
+                    stages.push(step.stage(shown.clone()));
                 }
             }
-            steps.push(Mapping::new(&layout));
-            let views = mem.glide.step_to(&steps, [width, height], &visible, mem.started.get(), now);
+            stages.push(layout.stage(visible.clone()));
+            scene = mem.scene.set(&self.strands(), &stages, [width, height], mem.started.get(), now);
             let dimmed =
                 |i: usize| focused.is_some_and(|f| f != i) || (highlight.is_none() && self.highlighted.is_some());
-            looks.extend(views.into_iter().enumerate().map(|(i, (mapping, progress))| {
+            looks.extend((0..visible.len()).map(|i| {
                 let line = self.kind == ChartKind::Line;
                 let lifted = line && !dimmed(i) && (on_axis || focused == Some(i));
                 let bars = if line { 0 } else { self.data[i].data.len() };
                 let lifted_bar = mem.lifted_bar.filter(|_| mem.focus.is_some_and(|f| f.0 == i));
                 SeriesLook {
-                    mapping,
-                    progress,
                     opacity: mem.motion.state(Channel::Opacity, i, if dimmed(i) { 0.1 } else { 1.0 }, now),
                     dimmed: dimmed(i),
                     lift: mem.motion.state(Channel::Lift, i, if lifted { 1.0 } else { 0.0 }, now),
@@ -454,6 +475,7 @@ impl<'a> TimeseriesChart<'a> {
                 }
             }));
         }
+        let words = layout.texts(&scene.marks);
         let layout = Rc::new(layout);
         let brush_active = self.on_time_range_change.is_some();
         let follow = self.tooltip_follow;
@@ -484,6 +506,7 @@ impl<'a> TimeseriesChart<'a> {
                     axis_line: l.axis_line,
                     marker_label_bg: l.marker_label_bg,
                     dark: l.dark,
+                    scene: &scene,
                     looks: &looks,
                     focused,
                     hover: axis_hover,
@@ -504,7 +527,7 @@ impl<'a> TimeseriesChart<'a> {
             .label(self.aria_description.clone().unwrap_or_else(|| "Chart".to_owned()))
             .shape_with(shape);
 
-        for child in layout.texts(k) {
+        for child in words {
             root = root.child(child);
         }
 
@@ -729,31 +752,12 @@ fn focus_at(
             top(&on_dot).or_else(|| top(&on_line)).or_else(|| top(&in_area)).map(|i| (i, 0))
         }
         ChartKind::Bar => {
-            let band = l.band?;
-            let n = (grid.w / band).round().max(1.0);
-            let idx_f = (x - grid.x) / band;
-            let idx = idx_f.floor().clamp(0.0, n - 1.0) as usize;
-            let bar_w = band * 0.69;
-            let gap = (band - bar_w) / 2.0;
-            let left = grid.x + idx as f32 * band + gap;
-            if x < left || x > left + bar_w {
-                return None;
-            }
-            let v = l.y_min
-                + (1.0 - ((y - grid.y) / grid.h.max(f32::EPSILON)).clamp(0.0, 1.0)) as f64 * (l.y_max - l.y_min);
-            let mut stack = 0.0f64;
-            for (i, series) in data.iter().enumerate() {
-                if !visible.get(i).copied().unwrap_or(true) {
-                    continue;
-                }
-                let Some(p) = series.data.get(idx) else { continue };
-                let next = stack + p[1];
-                if v <= next.max(stack) && v >= next.min(stack) {
-                    return Some((i, idx));
-                }
-                stack = next;
-            }
-            None
+            // The last bar lies over the others.
+            let hit = |&[left, base, w, h]: &[f32; 4]| {
+                x >= left && x <= left + w && y >= base.min(base + h) && y <= base.max(base + h)
+            };
+            let in_series = |(i, bars): (usize, &Vec<[f32; 4]>)| bars.iter().rposition(hit).map(|bar| (i, bar));
+            l.bars.iter().enumerate().rev().find_map(in_series)
         }
     }
 }
@@ -796,6 +800,7 @@ impl Rect {
 
 #[derive(Clone, Debug)]
 struct XTick {
+    value: f64,
     level: usize,
     not_nice: bool,
     x: f32,
@@ -806,6 +811,7 @@ struct XTick {
 
 #[derive(Clone, Debug)]
 struct YTick {
+    value: f64,
     y: f32,
     label: String,
 }
@@ -832,7 +838,10 @@ struct Layout {
     x_extent: [f64; 2],
     y_min: f64,
     y_max: f64,
+    /// The width of one bar's slot. A line chart has none.
     band: Option<f32>,
+    /// The bars of every series as x, base, width and signed height.
+    bars: Vec<Vec<[f32; 4]>>,
     x_ticks: Vec<XTick>,
     y_ticks: Vec<YTick>,
     x_name: Option<String>,
@@ -882,31 +891,11 @@ impl Layout {
 
         // Y data extent: stacked totals for bars, raw values for lines.
         let (mut dmin, mut dmax) = (f64::INFINITY, f64::NEG_INFINITY);
+        let stacks = if kind == ChartKind::Bar { stack(&chart.data, visible) } else { Vec::new() };
         if kind == ChartKind::Bar {
-            let max_len = chart
-                .data
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| visible.get(*i).copied().unwrap_or(true))
-                .map(|(_, s)| s.data.len())
-                .max()
-                .unwrap_or(0);
-            for idx in 0..max_len {
-                let mut total = 0.0;
-                let mut any = false;
-                for (i, s) in chart.data.iter().enumerate() {
-                    if !visible.get(i).copied().unwrap_or(true) {
-                        continue;
-                    }
-                    if let Some(p) = s.data.get(idx) {
-                        total += p[1];
-                        any = true;
-                    }
-                }
-                if any {
-                    dmin = dmin.min(total);
-                    dmax = dmax.max(total);
-                }
+            for [_, top] in stacks.iter().flatten() {
+                dmin = dmin.min(*top);
+                dmax = dmax.max(*top);
             }
         } else {
             for (i, s) in chart.data.iter().enumerate() {
@@ -969,18 +958,7 @@ impl Layout {
         let grid_bottom = if chart.x_name.is_some() { h - 47.0 } else { h - 24.0 };
         let raw_w = (w - 24.0 - grid_x).max(0.0);
 
-        let n_points = if kind == ChartKind::Bar {
-            chart
-                .data
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| visible.get(*i).copied().unwrap_or(true))
-                .map(|(_, s)| s.data.len())
-                .max()
-                .unwrap_or(0)
-        } else {
-            0
-        };
+        let slots = if kind == ChartKind::Bar { bar_slots(&chart.data, visible) } else { 0.0 };
 
         let x_ticks_raw = time_ticks(xmin, xmax, chart.x_tick_count);
         let mut labels: Vec<(String, bool, bool, f64)> = x_ticks_raw
@@ -994,7 +972,7 @@ impl Layout {
             })
             .collect();
         // ECharts' outer bounds shrink the grid so x labels stay inside the canvas.
-        let raw_band = (kind == ChartKind::Bar && n_points > 0).then(|| raw_w / n_points as f32);
+        let raw_band = (slots > 0.0).then(|| raw_w / slots);
         let raw_grid = Rect { x: grid_x, y: 24.0, w: raw_w, h: (grid_bottom - 24.0).max(0.0) };
         let (mut over_l, mut over_r) = (0.0f32, 0.0f32);
         for (label, _bold, _, v) in labels.iter().filter(|label| !label.2) {
@@ -1013,14 +991,28 @@ impl Layout {
             w: (raw_w - over_l - over_r).max(0.0),
             h: (grid_bottom - 24.0).max(0.0),
         };
-        let band = (kind == ChartKind::Bar && n_points > 0).then(|| grid.w / n_points as f32);
+        let band = (slots > 0.0).then(|| grid.w / slots);
+
+        let bars = chart
+            .data
+            .iter()
+            .zip(&stacks)
+            .map(|(series, stack)| {
+                let w = band.unwrap_or(0.0) * BAR_SHARE;
+                let bar = |(p, ends): (&[f64; 2], &[f64; 2])| {
+                    let [base, top] = ends.map(|v| map_y(&grid, y_min, y_max, v));
+                    [map_x(&grid, band, [xmin, xmax], p[0]) - w / 2.0, base, w, top - base]
+                };
+                series.data.iter().zip(stack).map(bar).collect()
+            })
+            .collect();
 
         let mut x_ticks: Vec<XTick> = x_ticks_raw
             .into_iter()
             .zip(labels.drain(..))
             .map(|(t, (label, bold, not_nice, _))| {
                 let x = map_x(&grid, band, [xmin, xmax], t.value);
-                XTick { level: t.level, not_nice, x, label, bold, show: !t.not_nice }
+                XTick { value: t.value, level: t.level, not_nice, x, label, bold, show: !t.not_nice }
             })
             .collect();
         // Hide overlapping x labels.
@@ -1033,7 +1025,7 @@ impl Layout {
         let y_ticks: Vec<YTick> = y_values
             .iter()
             .zip(y_labels)
-            .map(|(v, label)| YTick { y: map_y(&grid, y_min, y_max, *v), label })
+            .map(|(v, label)| YTick { value: *v, y: map_y(&grid, y_min, y_max, *v), label })
             .collect();
 
         // Marker clusters.
@@ -1079,6 +1071,7 @@ impl Layout {
             y_min,
             y_max,
             band,
+            bars,
             x_ticks,
             y_ticks,
             x_name: chart.x_name.clone(),
@@ -1090,6 +1083,27 @@ impl Layout {
             incomplete_before: chart.incomplete_before,
             incomplete_after: chart.incomplete_after,
         }
+    }
+
+    /// The place of every tick on the value axis, then on the time axis.
+    fn marks(&self) -> Vec<Mark> {
+        let g = self.grid;
+        let across = self.y_ticks.iter().map(|t| ((false, t.value.to_bits()), [t.y, snap(t.y), g.x, g.right()]));
+        let down = self.x_ticks.iter().map(|t| ((true, t.value.to_bits()), [t.x, snap(t.x), g.bottom(), g.bottom()]));
+        across.chain(down).collect()
+    }
+
+    /// Where the series go when the chart has this layout.
+    fn stage(&self, visible: Vec<bool>) -> Stage {
+        let (g, band) = (self.grid, self.band.unwrap_or(0.0));
+        let x1 = (g.w - band).max(0.0) as f64 / (self.x_extent[1] - self.x_extent[0]).max(f64::EPSILON);
+        let y1 = -(g.h as f64) / (self.y_max - self.y_min).max(f64::EPSILON);
+        let x = [(g.x + band / 2.0) as f64 - self.x_extent[0] * x1, x1];
+        let mapping = Mapping { x, y: [g.bottom() as f64 - self.y_min * y1, y1] };
+        // An area ends at zero, or at the end of the axis that is closest to zero.
+        let base = self.map_y(0f64.clamp(self.y_min, self.y_max));
+        let marks = self.marks();
+        Stage { mapping, base, visible, marks, bars: (self.kind == ChartKind::Bar).then(|| self.bars.clone()) }
     }
 
     fn map_x(&self, ts: f64) -> f32 {
@@ -1137,25 +1151,27 @@ impl Layout {
         Some([x - 21.0, self.grid.y + 5.0, 16.0, w + 8.0])
     }
 
-    fn texts(&self, _k: &Theme) -> Vec<El> {
+    /// The words around the plot. `marks` are the ticks' places at this moment.
+    fn texts(&self, marks: &[[f32; 4]]) -> Vec<El> {
         let mut out = Vec::new();
         if self.grid.w <= 0.0 {
             return out;
         }
-        for t in &self.y_ticks {
+        let (across, down) = marks.split_at(self.y_ticks.len().min(marks.len()));
+        for (t, &[y, _, left, _]) in self.y_ticks.iter().zip(across) {
             let style = label_style(false);
             let w = crate::chart::maps::measure_text(&t.label, style);
             let text = crate::chart::maps::arial_text(t.label.clone(), style, self.axis_text);
-            out.push(right_aligned(text, self.grid.x - 15.0, t.y, w + 24.0));
+            out.push(right_aligned(text, left - 15.0, y, w + 24.0));
         }
-        for t in &self.x_ticks {
+        for (t, &[x, _, bottom, _]) in self.x_ticks.iter().zip(down) {
             if !t.show {
                 continue;
             }
             let style = label_style(t.bold);
             let w = crate::chart::maps::measure_text(&t.label, style);
             let text = crate::chart::maps::arial_text(t.label.clone(), style, self.axis_text);
-            out.push(centered(text, t.x, self.grid.bottom() + 14.0, w + 24.0));
+            out.push(centered(text, x, bottom + 14.0, w + 24.0));
         }
         if let Some(name) = &self.x_name {
             let style = label_style(false);
@@ -1212,6 +1228,12 @@ impl Layout {
     }
 }
 
+/// The place of a one-point line on whole points, as ECharts rounds it.
+fn snap(v: f32) -> f32 {
+    let d = (v * 2.0).round();
+    if ((d as i64) + 1) % 2 == 0 { d / 2.0 } else { (d + 1.0) / 2.0 }
+}
+
 fn centered(text: El, cx: f32, center_y: f32, width: f32) -> El {
     row().absolute(cx - width / 2.0, center_y - 6.0).w(width).justify_center().inert().a11y_hidden().child(text)
 }
@@ -1242,6 +1264,41 @@ fn map_y(grid: &Rect, min: f64, max: f64, v: f64) -> f32 {
     grid.y + grid.h * (1.0 - ((v - min) / span) as f32)
 }
 
+/// The start and end value of every bar. As in ECharts, bars above zero and bars below zero stack on their own.
+fn stack(data: &[TimeseriesData], visible: &[bool]) -> Vec<Vec<[f64; 2]>> {
+    let mut ends: Vec<[f64; 2]> = Vec::new();
+    data.iter()
+        .enumerate()
+        .map(|(i, series)| {
+            if !visible.get(i).copied().unwrap_or(true) {
+                return Vec::new();
+            }
+            ends.resize(ends.len().max(series.data.len()), [0.0; 2]);
+            let bar = |(p, ends): (&[f64; 2], &mut [f64; 2])| {
+                let end = &mut ends[usize::from(p[1] < 0.0)];
+                let base = *end;
+                *end += p[1];
+                [base, *end]
+            };
+            series.data.iter().zip(&mut ends).map(bar).collect()
+        })
+        .collect()
+}
+
+/// How many bars fit side by side when the closest two just touch.
+fn bar_slots(data: &[TimeseriesData], visible: &[bool]) -> f32 {
+    let shown = data.iter().enumerate().filter(|(i, _)| visible.get(*i).copied().unwrap_or(true));
+    let mut times: Vec<f64> = shown.flat_map(|(_, s)| s.data.iter().map(|p| p[0])).collect();
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    let gap = times.windows(2).map(|t| t[1] - t[0]).fold(f64::INFINITY, f64::min);
+    match (times.first(), times.last()) {
+        (Some(first), Some(last)) if gap.is_finite() => ((last - first) / gap + 1.0) as f32,
+        (Some(_), _) => 1.0,
+        _ => 0.0,
+    }
+}
+
 // ─── Drawing ──────────────────────────────────────────────────────────────────
 
 struct DrawOpts<'a> {
@@ -1251,6 +1308,7 @@ struct DrawOpts<'a> {
     axis_line: Color,
     marker_label_bg: Color,
     dark: bool,
+    scene: &'a SceneView,
     looks: &'a [SeriesLook],
     focused: Option<usize>,
     hover: Option<ChartHover>,
@@ -1262,138 +1320,10 @@ struct DrawOpts<'a> {
 
 /// How one series looks at this moment.
 struct SeriesLook {
-    mapping: Mapping,
-    /// How far the series has been revealed.
-    progress: f32,
     opacity: f32,
     dimmed: bool,
     lift: f32,
     bar_lifts: Vec<f32>,
-}
-
-/// Straight-line maps from data to points: `x = x[0] + x[1] * time`, and the same for `y`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Mapping {
-    x: [f64; 2],
-    y: [f64; 2],
-}
-
-impl Mapping {
-    fn new(l: &Layout) -> Mapping {
-        let (g, band) = (l.grid, l.band.unwrap_or(0.0));
-        let x1 = (g.w - band).max(0.0) as f64 / (l.x_extent[1] - l.x_extent[0]).max(f64::EPSILON);
-        let y1 = -(g.h as f64) / (l.y_max - l.y_min).max(f64::EPSILON);
-        Mapping { x: [(g.x + band / 2.0) as f64 - l.x_extent[0] * x1, x1], y: [g.bottom() as f64 - l.y_min * y1, y1] }
-    }
-
-    fn mix(self, to: Mapping, t: f64) -> Mapping {
-        let mix = |a: [f64; 2], b: [f64; 2]| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-        Mapping { x: mix(self.x, to.x), y: mix(self.y, to.y) }
-    }
-
-    fn y(self, v: f64) -> f32 {
-        (self.y[0] + self.y[1] * v) as f32
-    }
-
-    fn point(self, p: [f64; 2]) -> [f32; 2] {
-        [(self.x[0] + self.x[1] * p[0]) as f32, self.y(p[1])]
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Move {
-    size: [f32; 2],
-    from: Mapping,
-    to: Mapping,
-    at: f64,
-}
-
-impl Move {
-    fn now(&self, now: f64) -> Mapping {
-        let t = Ease::CubicInOut.at(((now - self.at) / UPDATE_SECONDS) as f32);
-        if t >= 1.0 { self.to } else { self.from.mix(self.to, t as f64) }
-    }
-}
-
-/// Moves the series to a new scale, and reveals the ones that return.
-#[derive(Default)]
-pub(crate) struct Glide {
-    scale: Cell<Option<Move>>,
-    /// When each series began to show.
-    shown: RefCell<Vec<Option<f64>>>,
-    until: Cell<f64>,
-}
-
-impl Glide {
-    /// Which series show, as of the last build.
-    fn visible(&self, count: usize) -> Vec<bool> {
-        let shown = self.shown.borrow();
-        (0..count).map(|i| shown.get(i).is_some_and(Option::is_some)).collect()
-    }
-
-    /// The mapping and the revealed share of every series at `now`, after a change through `steps`.
-    fn step_to(
-        &self,
-        steps: &[Mapping],
-        size: [f32; 2],
-        visible: &[bool],
-        started: Option<f64>,
-        now: f64,
-    ) -> Vec<(Mapping, f32)> {
-        let Some(&to) = steps.last() else { return Vec::new() };
-        let scale = match self.scale.get() {
-            Some(old) if old.size == size && old.to == to => old,
-            Some(old) if old.size == size => {
-                // ECharts starts from where the previous change ends, even when that is still in motion.
-                let mut next = Move { size, from: old.from, to: old.to, at: now + START_DELAY };
-                for &step in steps {
-                    if step != next.to {
-                        next = Move { from: next.to, to: step, ..next };
-                    }
-                }
-                self.until.set(self.until.get().max(next.at + UPDATE_SECONDS));
-                next
-            }
-            _ => Move { size, from: to, to, at: now - UPDATE_SECONDS },
-        };
-        self.scale.set(Some(scale));
-        let Some(started) = started else { return visible.iter().map(|_| (to, 0.0)).collect() };
-        let mut shown = self.shown.borrow_mut();
-        let first = shown.is_empty();
-        shown.resize(visible.len(), None);
-        let current = scale.now(now);
-        visible
-            .iter()
-            .zip(shown.iter_mut())
-            .map(|(visible, shown)| {
-                if !visible {
-                    *shown = None;
-                    return (to, 0.0);
-                }
-                let at = match *shown {
-                    Some(at) => at.max(started),
-                    None if first => started,
-                    None => {
-                        let at = now + START_DELAY;
-                        self.until.set(self.until.get().max(at + ENTER_SECONDS));
-                        at
-                    }
-                };
-                *shown = Some(at);
-                let mapping = if at >= scale.at { to } else { current };
-                (mapping, ((now - at) / ENTER_SECONDS).clamp(0.0, 1.0) as f32)
-            })
-            .collect()
-    }
-
-    /// Whether the chart must be drawn again at `clock`, including once more after its motion ends.
-    pub(crate) fn step(&self, clock: f64) -> bool {
-        let until = self.until.get();
-        if until > 0.0 && until <= clock {
-            self.until.set(0.0);
-        }
-        until > 0.0
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1413,10 +1343,6 @@ fn draw_chart(
     if grid.w <= 0.0 || grid.h <= 0.0 {
         return;
     }
-    let snap = |v: f32| -> f32 {
-        let d = (v * 2.0).round();
-        if ((d as i64) + 1) % 2 == 0 { d / 2.0 } else { (d + 1.0) / 2.0 }
-    };
     let dash_style = |cap: LineCap, join: LineJoin, dash: Option<[f32; 2]>| {
         let mut st = StrokeStyle::new().with_cap(cap).with_join(join);
         if let Some(d) = dash {
@@ -1426,11 +1352,11 @@ fn draw_chart(
     };
 
     // Split lines.
-    for t in &l.y_ticks {
-        let y = snap(t.y);
+    let (across, down) = o.scene.marks.split_at(l.y_ticks.len().min(o.scene.marks.len()));
+    for &[_, y, left, right] in across {
         let st = dash_style(LineCap::Butt, LineJoin::Round, Some([4.0, 2.0]));
         s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
-            points: vec![[grid.x, y], [grid.right(), y]],
+            points: vec![[left, y], [right, y]],
             closed: false,
             width: 1.0,
             style: st,
@@ -1439,58 +1365,34 @@ fn draw_chart(
     }
 
     // Areas first.
-    let clip_right = |look: &SeriesLook| grid.x - 1.0 + (grid.w + 2.0).ceil() * look.progress;
+    let clip_right = |strand: &StrandView| grid.x - 1.0 + (grid.w + 2.0).ceil() * strand.reveal;
     // A focused series lies over the others.
-    let mut order: Vec<usize> = (0..data.len()).collect();
-    order.sort_by_key(|&i| o.focused == Some(i));
-    for &i in &order {
-        let series = &data[i];
-        if !visible.get(i).copied().unwrap_or(true) {
-            continue;
-        }
-        let Some(look) = o.looks.get(i) else { continue };
-        if o.kind == ChartKind::Line && o.gradient {
-            let before: Vec<[f64; 2]> = match l.incomplete_before {
-                Some(at) => series.data.iter().copied().filter(|p| p[0] <= at).collect(),
-                None => Vec::new(),
-            };
-            let after: Vec<[f64; 2]> = match l.incomplete_after {
-                Some(at) => series.data.iter().copied().filter(|p| p[0] >= at).collect(),
-                None => Vec::new(),
-            };
-            let complete = complete_points(&series.data, &before, &after);
-            let pts = screen_points(&complete, look);
-            draw_area(s, l, &pts, series.color, look.opacity, clip_right(look));
-            if !before.is_empty() {
-                let pts = screen_points(&before, look);
-                draw_area(s, l, &pts, series.color, look.opacity, clip_right(look));
-            }
-            if !after.is_empty() {
-                let pts = screen_points(&after, look);
-                draw_area(s, l, &pts, series.color, look.opacity, clip_right(look));
-            }
+    let mut strands: Vec<&StrandView> = o.scene.strands.iter().collect();
+    strands.sort_by_key(|strand| o.focused == Some(strand.series));
+    for strand in &strands {
+        let (Some(series), Some(look)) = (data.get(strand.series), o.looks.get(strand.series)) else { continue };
+        if o.kind == ChartKind::Line && o.gradient && !strand.unfinished {
+            draw_area(s, strand, series.color, look.opacity, clip_right(strand));
         }
     }
 
     // Axis ticks.
-    for t in &l.y_ticks {
-        let y = snap(t.y);
+    for &[_, y, left, _] in across {
         s.ops.push(rune::shape::Op::Segment {
-            a: [grid.x, y],
-            b: [grid.x - 5.0, y],
+            a: [left, y],
+            b: [left - 5.0, y],
             width: 1.0,
             cap: LineCap::Butt,
             color: o.axis_line,
         });
     }
-    for t in &l.x_ticks {
+    for (t, &[_, x, bottom, _]) in l.x_ticks.iter().zip(down) {
         if !t.show {
             continue;
         }
-        let x = snap(t.x);
         s.ops.push(rune::shape::Op::Segment {
-            a: [x, grid.bottom()],
-            b: [x, grid.bottom() + 5.0],
+            a: [x, bottom],
+            b: [x, bottom + 5.0],
             width: 1.0,
             cap: LineCap::Butt,
             color: o.axis_line,
@@ -1498,34 +1400,17 @@ fn draw_chart(
     }
 
     // Lines or bars.
-    if o.kind == ChartKind::Bar {
-        draw_bars(s, l, data, visible, o);
-    } else {
-        for &i in &order {
-            let series = &data[i];
-            if !visible.get(i).copied().unwrap_or(true) {
-                continue;
-            }
-            let Some(look) = o.looks.get(i) else { continue };
-            let color = lift(series.color, look.lift).alpha(look.opacity);
-            let clip_right = clip_right(look);
-            let before: Vec<[f64; 2]> = match l.incomplete_before {
-                Some(at) => series.data.iter().copied().filter(|p| p[0] <= at).collect(),
-                None => Vec::new(),
-            };
-            let after: Vec<[f64; 2]> = match l.incomplete_after {
-                Some(at) => series.data.iter().copied().filter(|p| p[0] >= at).collect(),
-                None => Vec::new(),
-            };
-            let complete = complete_points(&series.data, &before, &after);
-            draw_line(s, &complete, color, clip_right, None, look);
-            if !before.is_empty() {
-                draw_line(s, &before, color, clip_right, Some([4.0, 2.0]), look);
-            }
-            if !after.is_empty() {
-                draw_line(s, &after, color, clip_right, Some([4.0, 2.0]), look);
-            }
+    for strand in &strands {
+        let (Some(series), Some(look)) = (data.get(strand.series), o.looks.get(strand.series)) else { continue };
+        for (i, bar) in strand.bars.iter().enumerate() {
+            let lifted = look.bar_lifts.get(i).copied().unwrap_or(0.0);
+            draw_bar(s, *bar, lift(series.color, lifted).alpha(look.opacity));
         }
+        let color = lift(series.color, look.lift).alpha(look.opacity);
+        draw_line(s, strand, color, clip_right(strand));
+    }
+    for (bar, color) in &o.scene.leaving {
+        draw_bar(s, *bar, *color);
     }
 
     // Threshold lines.
@@ -1565,10 +1450,9 @@ fn draw_chart(
     if let Some(h) = o.hover {
         if o.kind == ChartKind::Bar {
             if let Some(band) = l.band {
-                let n = (grid.w / band).round().max(1.0);
-                let idx = (((h.x - grid.x - band / 2.0) / band).round()).clamp(0.0, n - 1.0);
+                let x = l.map_x(l.nearest_timestamp(data, visible, h.x)) - band / 2.0;
                 s.ops.push(rune::shape::Op::Rect {
-                    rect: [grid.x + idx * band, grid.y, band, grid.h],
+                    rect: [x, grid.y, band, grid.h],
                     radius: 0.0,
                     color: Color::srgb(0x818288).alpha(0.2),
                 });
@@ -1627,10 +1511,6 @@ fn complete_points(data: &[[f64; 2]], before: &[[f64; 2]], after: &[[f64; 2]]) -
     if end <= start { Vec::new() } else { data[start..end].to_vec() }
 }
 
-fn screen_points(pts: &[[f64; 2]], look: &SeriesLook) -> Vec<[f32; 2]> {
-    pts.iter().map(|p| look.mapping.point(*p)).collect()
-}
-
 fn clip_line_x(pts: &[[f32; 2]], right: f32) -> Vec<[f32; 2]> {
     let mut out: Vec<[f32; 2]> = Vec::with_capacity(pts.len());
     for (i, p) in pts.iter().enumerate() {
@@ -1669,11 +1549,11 @@ fn clip_poly_x(poly: &[[f32; 2]], right: f32) -> Vec<[f32; 2]> {
     out
 }
 
-fn draw_area(s: &mut rune::Shape, l: &Layout, pts: &[[f32; 2]], color: Color, dim: f32, clip_right: f32) {
+fn draw_area(s: &mut rune::Shape, strand: &StrandView, color: Color, dim: f32, clip_right: f32) {
+    let (pts, bottom) = (&strand.points, strand.base);
     if pts.len() < 2 {
         return;
     }
-    let bottom = l.grid.bottom();
     let mut poly: Vec<[f32; 2]> = pts.to_vec();
     poly.push([pts[pts.len() - 1][0], bottom]);
     poly.push([pts[0][0], bottom]);
@@ -1686,22 +1566,15 @@ fn draw_area(s: &mut rune::Shape, l: &Layout, pts: &[[f32; 2]], color: Color, di
     s.ops.push(rune::shape::Op::FillGradient { points: clipped, gradient: idx });
 }
 
-fn draw_line(
-    s: &mut rune::Shape,
-    data: &[[f64; 2]],
-    color: Color,
-    clip_right: f32,
-    dash: Option<[f32; 2]>,
-    look: &SeriesLook,
-) {
-    let pts = screen_points(data, look);
-    let pts = clip_line_x(&pts, clip_right);
+fn draw_line(s: &mut rune::Shape, strand: &StrandView, color: Color, clip_right: f32) {
+    let pts = clip_line_x(&strand.points, clip_right);
     if pts.len() < 2 {
         return;
     }
     let mut st = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Bevel);
-    if let Some(d) = dash {
-        st = st.with_dash_array(d);
+    if strand.unfinished {
+        // ECharts' dashes are four times as long as the line is wide.
+        st = st.with_dash_array([8.0, 4.0]);
     }
     s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
         points: pts,
@@ -1712,35 +1585,9 @@ fn draw_line(
     })));
 }
 
-fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: &[bool], o: &DrawOpts) {
-    let grid = l.grid;
-    let Some(band) = l.band else { return };
-    let n = (grid.w / band).round().max(1.0) as usize;
-    let bar_w = band * 0.69;
-    let gap = (band - bar_w) / 2.0;
-    for idx in 0..n {
-        let mut stack = 0.0f64;
-        for (i, series) in data.iter().enumerate() {
-            if !visible.get(i).copied().unwrap_or(true) {
-                continue;
-            }
-            let Some(p) = series.data.get(idx) else { continue };
-            let value = p[1];
-            let Some(look) = o.looks.get(i) else { continue };
-            let base_y = look.mapping.y(stack);
-            stack += value;
-            let end_y = look.mapping.y(stack);
-            let full = (base_y - end_y).abs();
-            let height = full * Ease::CubicInOut.at(look.progress);
-            if height <= 0.0 {
-                continue;
-            }
-            let top = if value >= 0.0 { base_y - height } else { base_y };
-            let lifted = look.bar_lifts.get(idx).copied().unwrap_or(0.0);
-            let color = lift(series.color, lifted).alpha(look.opacity);
-            let x = grid.x + idx as f32 * band + gap;
-            s.ops.push(rune::shape::Op::Rect { rect: [x, top, bar_w, height], radius: 0.0, color });
-        }
+fn draw_bar(s: &mut rune::Shape, [x, base, w, h]: [f32; 4], color: Color) {
+    if h != 0.0 {
+        s.ops.push(rune::shape::Op::Rect { rect: [x, base.min(base + h), w, h.abs()], radius: 0.0, color });
     }
 }
 

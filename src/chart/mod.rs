@@ -4,10 +4,11 @@ mod color;
 pub mod geo;
 mod globe;
 pub mod legend;
-mod maps;
+pub(crate) mod maps;
 pub(crate) mod motion;
-mod pie;
+pub(crate) mod pie;
 mod sankey;
+pub(crate) mod scene;
 pub mod timeseries;
 
 pub use color::{ChartPalette, MapColors, Semantic, Sequential, TextColor};

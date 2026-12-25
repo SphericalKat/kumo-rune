@@ -9,9 +9,29 @@ use rune::Color;
 pub(crate) const STATE_SECONDS: f64 = 0.3;
 /// ECharts starts an animation on the frame after the change.
 pub(crate) const START_DELAY: f64 = 1.0 / 60.0;
+/// How long ECharts takes to draw a part, to move it to a new place, and to fade it when it goes, in seconds.
+pub(crate) const ENTER_SECONDS: f64 = 1.0;
+pub(crate) const UPDATE_SECONDS: f64 = 0.5;
+pub(crate) const LEAVE_SECONDS: f64 = 0.2;
+/// A new size this soon after the start belongs to the first layout, so it does not end the entrance.
+pub(crate) const SETTLE_SECONDS: f64 = 0.1;
+
+/// The name of a chart part, and how many earlier parts have the same one.
+pub(crate) type Key = (String, usize);
+
+/// Names every part, so that parts are found again after a change of data.
+pub(crate) fn keys<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Key> {
+    let mut keys: Vec<Key> = Vec::new();
+    for name in names {
+        let earlier = keys.iter().filter(|key| key.0 == name).count();
+        keys.push((name.to_owned(), earlier));
+    }
+    keys
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Ease {
+    Linear,
     CubicOut,
     CubicInOut,
 }
@@ -20,10 +40,67 @@ impl Ease {
     pub(crate) fn at(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         match self {
+            Ease::Linear => t,
             Ease::CubicOut => 1.0 - (1.0 - t).powi(3),
             Ease::CubicInOut if t < 0.5 => 4.0 * t * t * t,
             Ease::CubicInOut => 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0,
         }
+    }
+}
+
+/// Numbers that move together from one place to another.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Tween<const N: usize> {
+    from: [f32; N],
+    to: [f32; N],
+    at: f64,
+    seconds: f64,
+    ease: Ease,
+}
+
+impl<const N: usize> Tween<N> {
+    pub(crate) fn new(from: [f32; N], to: [f32; N], at: f64, seconds: f64, ease: Ease) -> Tween<N> {
+        Tween { from, to, at, seconds, ease }
+    }
+
+    /// Numbers that are already at `to`.
+    pub(crate) fn still(to: [f32; N]) -> Tween<N> {
+        Tween::new(to, to, 0.0, 0.0, Ease::Linear)
+    }
+
+    pub(crate) fn to(&self) -> [f32; N] {
+        self.to
+    }
+
+    pub(crate) fn end(&self) -> f64 {
+        self.at + self.seconds
+    }
+
+    pub(crate) fn now(&self, now: f64) -> [f32; N] {
+        if now >= self.end() {
+            return self.to;
+        }
+        let t = self.ease.at(((now - self.at) / self.seconds) as f32);
+        std::array::from_fn(|i| self.from[i] + (self.to[i] - self.from[i]) * t)
+    }
+}
+
+/// When a chart's motion ends.
+#[derive(Default)]
+pub(crate) struct Until(Cell<f64>);
+
+impl Until {
+    pub(crate) fn set(&self, clock: f64) {
+        self.0.set(clock);
+    }
+
+    /// Whether the chart must be drawn again at `clock`, including once more after its motion ends.
+    pub(crate) fn step(&self, clock: f64) -> bool {
+        let until = self.0.get();
+        if until > 0.0 && until <= clock {
+            self.0.set(0.0);
+        }
+        until > 0.0
     }
 }
 
@@ -54,7 +131,7 @@ impl Track {
 #[derive(Default)]
 pub(crate) struct Motion {
     tracks: RefCell<HashMap<(Channel, usize), Track>>,
-    until: Cell<f64>,
+    until: Until,
     parts: Cell<usize>,
 }
 
@@ -85,16 +162,8 @@ impl Motion {
         self.until.set(0.0);
     }
 
-    /// Whether the chart must be drawn again at `clock`, including once more after its motion ends.
     pub(crate) fn step(&self, clock: f64) -> bool {
-        let until = self.until.get();
-        if until <= 0.0 {
-            return false;
-        }
-        if until <= clock {
-            self.until.set(0.0);
-        }
-        true
+        self.until.step(clock)
     }
 }
 

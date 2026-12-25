@@ -135,8 +135,11 @@ pub(crate) struct ChartMemory {
     pub undotted: Option<f64>,
     /// Colour, opacity and size changes between hover states.
     pub motion: Motion,
-    /// Where a time series maps its data, and the move to a new mapping.
-    pub glide: crate::chart::timeseries::Glide,
+    /// What a time series shows, and its move to new data or a new scale.
+    pub scene: crate::chart::scene::Scene,
+    /// The slices of a pie and the bubbles of a map, and their way to new data.
+    pub slices: crate::chart::pie::Slices,
+    pub bubbles: crate::chart::maps::Bubbles,
     /// The series and point under the pointer in a time series, and the point of the lifted bar.
     pub focus: Option<(usize, usize)>,
     pub lifted_bar: Option<usize>,
@@ -386,7 +389,12 @@ impl Ui {
         let mut active = false;
         let mut wake_tip: Option<f64> = None;
         for chart in self.charts.values_mut() {
-            if chart.motion.step(clock) | chart.glide.step(clock) | (chart.until.get() > clock) {
+            if chart.motion.step(clock)
+                | chart.scene.step(clock)
+                | chart.slices.step(clock)
+                | chart.bubbles.step(clock)
+                | (chart.until.get() > clock)
+            {
                 active = true;
             } else if chart.until.get() > 0.0 {
                 chart.until.set(0.0);
