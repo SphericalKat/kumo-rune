@@ -44,8 +44,12 @@ static GRIP: [Icon; 2] = [
 /// # use kumo_rune::{InputArea, Theme};
 /// # use rune::TextEdit;
 /// struct App { notes: TextEdit }
-/// # let s = App { notes: TextEdit::default() };
-/// InputArea::new(&s.notes).placeholder("Notes").rows(3).on_edit(|s: &mut App| &mut s.notes).build(Theme::light());
+/// let s = App { notes: TextEdit::default() };
+/// InputArea::new(&s.notes)
+///     .placeholder("Notes")
+///     .rows(3)
+///     .on_edit(|s: &mut App| &mut s.notes)
+///     .build(Theme::light());
 /// ```
 pub struct InputArea<'a> {
     edit: &'a TextEdit,
@@ -107,7 +111,7 @@ impl<'a> InputArea<'a> {
     }
 
     /// The field's width. Without it the field fills a column or a grid cell, and is as wide as a browser makes it
-    /// (about 20 characters) in a row or a plain [`el`](rune::el).
+    /// (about 20 characters) in a row or a plain `el`.
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self

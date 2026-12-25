@@ -39,6 +39,12 @@ struct RadioOption {
 }
 
 /// One choice from a few. Arrow keys move between the options.
+///
+/// ```
+/// # use kumo_rune::{RadioGroup, Theme};
+/// let k = Theme::light();
+/// let _ = RadioGroup::new("plan", "Plan", Some(0)).option("Starter").option("Pro").build(k);
+/// ```
 pub struct RadioGroup {
     key: String,
     label: String,
@@ -57,6 +63,7 @@ pub struct RadioGroup {
 }
 
 impl RadioGroup {
+    /// An empty group labelled `label`. `selected` is the chosen index, or `None` for no choice.
     pub fn new(key: impl Into<String>, label: impl Into<String>, selected: Option<usize>) -> RadioGroup {
         RadioGroup {
             key: key.into(),
@@ -76,6 +83,7 @@ impl RadioGroup {
         }
     }
 
+    /// Adds a choice at the end of the group.
     pub fn option(mut self, label: impl Into<String>) -> Self {
         self.options.push(RadioOption {
             label: label.into(),
@@ -140,6 +148,7 @@ impl RadioGroup {
         self
     }
 
+    /// The list, cards, or segmented buttons. List by default.
     pub fn appearance(mut self, appearance: RadioAppearance) -> Self {
         self.appearance = appearance;
         self
@@ -170,11 +179,13 @@ impl RadioGroup {
         self
     }
 
+    /// A line of help below the choices.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// The error text below the choices. Pass `None` to clear it.
     pub fn error(mut self, text: Option<impl Into<String>>) -> Self {
         self.error = text.map(Into::into);
         self
@@ -192,6 +203,7 @@ impl RadioGroup {
         self
     }
 
+    /// Runs with the chosen option's index when someone changes the selection.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.change = Some(on(f));
         self

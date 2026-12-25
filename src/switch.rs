@@ -12,6 +12,12 @@ use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 
 /// An on/off switch.
+///
+/// ```
+/// # use kumo_rune::{Switch, Theme};
+/// let k = Theme::light();
+/// let _ = Switch::new("Notify", true).text().build(k);
+/// ```
 pub struct Switch<'a> {
     name: String,
     label: Label<'a>,
@@ -51,6 +57,7 @@ impl<'a> Switch<'a> {
         self
     }
 
+    /// The height of the track. Base by default.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -62,6 +69,7 @@ impl<'a> Switch<'a> {
         self
     }
 
+    /// Dims the switch and stops toggles.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -105,6 +113,7 @@ impl<'a> Switch<'a> {
         self
     }
 
+    /// Runs with the new state after someone toggles it. It does not run while disabled or read-only.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -144,6 +153,12 @@ struct SwitchItem {
 }
 
 /// A set of switches under one legend.
+///
+/// ```
+/// # use kumo_rune::{Switch, SwitchGroup, Theme};
+/// let k = Theme::light();
+/// let _ = SwitchGroup::new("Alerts").item("Email", true).build(k);
+/// ```
 pub struct SwitchGroup {
     legend: String,
     legend_style: Option<(TextStyle, Color)>,
@@ -198,6 +213,7 @@ impl SwitchGroup {
         self
     }
 
+    /// The height of the track of the switch added last.
     pub fn item_size(mut self, size: Size) -> Self {
         if let Some(item) = self.items.last_mut() {
             item.size = Some(size);
@@ -233,11 +249,13 @@ impl SwitchGroup {
         self
     }
 
+    /// A hint under the switches.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// A message under the switches in the danger colour. It does not colour the switches.
     pub fn error(mut self, text: Option<impl Into<String>>) -> Self {
         self.error = text.map(Into::into);
         self

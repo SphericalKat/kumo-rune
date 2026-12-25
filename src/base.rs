@@ -410,7 +410,8 @@ pub(crate) fn keyboard_rings(ring: El) -> [El; 2] {
     [ring.clone(), ring.focus_ring_always().live_opacity(&*KEYED)]
 }
 
-/// Lands colours at once in `e` and below, as CSS does without a `transition`. `instant_changes` leaves their spring on.
+/// Lands colours at once in `e` and below, as CSS does without a `transition`. `instant_changes` leaves their
+/// spring on.
 ///
 /// An element with a motion of its own keeps it, and so does everything inside [`El::animated_changes`].
 pub(crate) fn colors_at_once(mut e: El) -> El {

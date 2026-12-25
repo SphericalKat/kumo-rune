@@ -114,6 +114,7 @@ impl Button {
         }
     }
 
+    /// The icon shown before the label.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -147,6 +148,7 @@ impl Button {
         self.variant(ButtonVariant::Outline)
     }
 
+    /// The control height and text size. Base by default.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -158,23 +160,27 @@ impl Button {
         self
     }
 
-    /// Shows a spinner in place of the icon and stops presses.
+    /// Shows a spinner in place of the icon and stops presses. On a refresh button, the icon
+    /// turns and presses still work.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
     }
 
+    /// Stops presses and shows the disabled style.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
-    /// Whether a disabled or loading button stays in the focus order. On by default. Only a `Toolbar` uses it.
+    /// Whether a disabled or loading button stays in the focus order inside a `Toolbar`. On by default.
+    /// Outside a toolbar the option has no effect.
     pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
         self.focusable_when_disabled = focusable;
         self
     }
 
+    /// Runs when someone presses the button. The handler gets your app state and may take `&mut Tx`.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
@@ -201,6 +207,7 @@ impl Button {
         self
     }
 
+    /// The element key, unique among the button's siblings.
     pub fn key(self, key: impl Into<String>) -> Self {
         let key = key.into();
         self.with(move |e| e.key(key))
@@ -213,6 +220,7 @@ impl Button {
         self
     }
 
+    /// Adds a function that rewrites the Button element before it is drawn.
     pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
         self.wire.push(Box::new(f));
         self
@@ -248,6 +256,7 @@ impl Button {
         self
     }
 
+    /// The text and icon colour. The theme's default text colour by default.
     pub fn ink(mut self, ink: Color) -> Self {
         self.ink = Some(ink);
         self
@@ -302,7 +311,8 @@ impl Button {
     }
 
     /// The button as a quiet toolbar control: ghost, the toolbar's size, square when icon-only.
-    /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus ring outside it.
+    /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus
+    /// ring outside it.
     pub(crate) fn in_toolbar(mut self, size: Size, border: f32) -> Self {
         self.ring_left = -border;
         self.variant = ButtonVariant::Ghost;
@@ -661,6 +671,12 @@ enum GroupItem<'a> {
 }
 
 /// Buttons joined into one control.
+///
+/// ```
+/// # use kumo_rune::{Button, ButtonGroup, Theme};
+/// let k = Theme::light();
+/// let _ = ButtonGroup::new("Actions").child(Button::new("Save")).build(k);
+/// ```
 pub struct ButtonGroup<'a> {
     label: String,
     items: Vec<GroupItem<'a>>,
@@ -673,6 +689,7 @@ impl<'a> ButtonGroup<'a> {
         ButtonGroup { label: label.into(), items: Vec::new(), focus: None }
     }
 
+    /// Adds a button to the group. The first and last buttons keep their outer corners round.
     pub fn child(mut self, button: Button) -> Self {
         self.items.push(GroupItem::Button(button));
         self
@@ -694,6 +711,7 @@ impl<'a> ButtonGroup<'a> {
         self.build_with(k, &mut Vec::new())
     }
 
+    /// Draws the group. A dropdown button adds its menu to `layer`.
     pub fn build_with(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let last = self.items.len().saturating_sub(1);
         let focused = self.focus.as_ref().and_then(FocusTrack::at);

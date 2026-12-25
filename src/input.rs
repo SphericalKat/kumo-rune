@@ -76,7 +76,7 @@ macro_rules! field_setters {
             self.with(move |e| e.read_only(read_only))
         }
 
-        /// Where the text lives: `.on_edit(|s: &mut App| &mut s.name)`. Without it the field is read-only.
+        /// Where your app keeps the text: `.on_edit(|s: &mut App| &mut s.field)`. Without it the field is read-only.
         pub fn on_edit<S: 'static>(self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
             self.with(move |e| e.on_edit(f))
         }
@@ -108,8 +108,9 @@ pub(crate) use field_setters;
 /// # use kumo_rune::{Input, Theme};
 /// # use rune::TextEdit;
 /// struct App { name: TextEdit }
-/// # let s = App { name: TextEdit::default() };
-/// Input::new(&s.name).placeholder("Name").on_edit(|s: &mut App| &mut s.name).build(Theme::light());
+/// let s = App { name: TextEdit::default() };
+/// Input::new(&s.name).placeholder("Name").error("A name is required").on_edit(|s: &mut App| &mut s.name)
+///     .build(Theme::light());
 /// ```
 pub struct Input<'a> {
     pub(crate) edit: &'a TextEdit,
@@ -151,7 +152,8 @@ impl<'a> Input<'a> {
         self
     }
 
-    /// Whether a disabled input stays in the focus order. On by default. Only a `Toolbar` uses it.
+    /// Whether a disabled input stays in the focus order inside a `Toolbar`. On by default.
+    /// Outside a toolbar the option has no effect.
     pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
         self.focusable_when_disabled = focusable;
         self
@@ -164,7 +166,7 @@ impl<'a> Input<'a> {
     }
 
     /// The field's width. Without it the field fills a column or a grid cell, and is as wide as a browser makes it
-    /// (about 20 characters) in a row or a plain [`el`](rune::el).
+    /// (about 20 characters) in a row or a plain `el`.
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
