@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use rune::{Color, Curve, El, LineFill, Span, TxHandler, col, el, row};
+use rune::{Color, Curve, El, GridTrack, LineFill, Span, TxHandler, col, el, row};
 
 use crate::base::{EASE, FAST, Size};
 use crate::type_::MONO;
@@ -200,10 +200,11 @@ impl<'a> Code<'a> {
                 .a11y_hidden()
                 .opacity(0.4)
                 .children((1..=line_count).map(|n| crate::base::say(n.to_string(), style, k.text_default)));
-            row()
+            el()
                 .w_full()
+                .grid_columns(&[GridTrack::max_content(), GridTrack::auto()])
                 .child(numbers)
-                .child(col().grow(1.0).shrink().min_w(0.0).scroll_x().child(inner))
+                .child(col().min_w(0.0).scroll_x().child(inner))
         } else {
             let e = col().scroll_x().child(inner);
             if single_copy { e } else { e.w_full() }

@@ -131,7 +131,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         el().padding(8.0).child(block.build(k))
     };
     let plain = col()
-        .w(281.83)
+        .w_fit()
         .radius(4.0)
         .border(1.0, k.line)
         .border_layout()

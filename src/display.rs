@@ -622,7 +622,12 @@ impl Breadcrumbs {
                     .children(icon.map(|i| glyph(i, 16.0, k.text_default)))
                     .child(say(label, weight(font, 500.0), k.text_default).truncate().shrink())
                     .current(rune::Current::Page),
-                Crumb::Loading => row().w(125.0).shrink().items_center().child(crate::SkeletonLine::new().width(1.0).build(k)),
+                Crumb::Loading => row()
+                    .w(125.0)
+                    .shrink()
+                    .items_center()
+                    .gap(4.0)
+                    .child(crate::SkeletonLine::new().key("breadcrumbs-loading").build(k)),
             });
         }
         e.children(self.copy.map(|c| {

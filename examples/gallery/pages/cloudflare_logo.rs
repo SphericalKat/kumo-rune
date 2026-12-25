@@ -1,6 +1,6 @@
 use kumo_rune::{
     CloudflareLogo, CloudflareLogoColor, CloudflareLogoVariant, Dropdown, DropdownItem, PoweredByCloudflare, Size,
-    Text, Theme, cloudflare_logo_svg, icons,
+    Text, Theme, cloudflare_logo_svg, icons, say,
 };
 use rune::{Color, Cursor, Curve, El, TextStyle, el, row};
 
@@ -9,6 +9,8 @@ use super::Demos;
 #[derive(Default)]
 pub struct State {
     menu_open: bool,
+    /// Whether the pointer rested on the trigger while the menu was last closed.
+    trigger_hovered: bool,
 }
 
 fn state(s: &mut crate::State) -> &mut State {
@@ -59,14 +61,13 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .radius(8.0)
         .fill(Color::BLACK)
         .child(logo)
-        .child(
-            rune::text("Logo")
-                .font(TextStyle::new(16.0, 500.0).lh(20.0))
-                .color(Color::WHITE)
-                .offset(0.0, 0.18),
-        )
-        .group_opacity(1.0, 0.8)
-        .group_motion(curve, curve);
+        .child(say("Logo", TextStyle::new(16.0, 500.0).lh(20.0), Color::WHITE));
+    let held = page.menu_open && page.trigger_hovered;
+    let visual = if held {
+        visual.opacity(0.8)
+    } else {
+        visual.group_opacity(1.0, 0.8).group_motion(curve, curve)
+    };
     let trigger = row()
         .w_fit()
         .items_center()
@@ -75,10 +76,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .role("button")
         .label("Logo")
         .cursor(Cursor::Pointer)
+        .on_hover_change(|s: &mut crate::State, on, _| {
+            let page = state(s);
+            if !page.menu_open {
+                page.trigger_hovered = on;
+            }
+        })
         .child(visual);
     let glyph_copied = s.ui.is_copied("logo-glyph");
     let full_copied = s.ui.is_copied("logo-full");
-    let menu = Dropdown::new("logo-menu", "Brand assets", page.menu_open)
+    let menu = Dropdown::new(&s.ui, "logo-menu", "Brand assets", page.menu_open)
         .on_open_change(|s: &mut crate::State, open| state(s).menu_open = open)
         .item(
             DropdownItem::new(if glyph_copied { "Copied!" } else { "Copy logo as SVG" })
@@ -107,19 +114,15 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .item(
             DropdownItem::new("Download brand assets")
                 .icon(&icons::DOWNLOAD_SIMPLE)
-                .on_press(|_: &mut crate::State, tx: &mut rune::Tx| {
-                    let _ = tx.open_url("https://www.cloudflare.com/press-kit/");
-                }),
+                .href("https://www.cloudflare.com/press-kit/"),
         )
         .separator()
         .item(
             DropdownItem::new("Visit brand guidelines")
                 .icon(&icons::ARROW_SQUARE_OUT)
-                .on_press(|_: &mut crate::State, tx: &mut rune::Tx| {
-                    let _ = tx.open_url("https://www.cloudflare.com/brand-assets/");
-                }),
+                .href("https://www.cloudflare.com/brand-assets/"),
         )
-        .build_with(trigger, k, layer);
+        .build(trigger, k, layer);
     let copy_demo = row()
         .items_center()
         .gap(16.0)
