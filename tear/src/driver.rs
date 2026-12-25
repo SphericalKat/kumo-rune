@@ -13,6 +13,8 @@ pub enum Act {
     Click(String),
     /// The same, slowing down over the last few points.
     SlowClick(String),
+    /// Scrolls the view under the pointer by this many points, positive down.
+    Wheel(f32),
     Key(String),
     Type(String),
     Paste(String),
@@ -43,6 +45,7 @@ pub struct Model<S: 'static> {
     pub texts: &'static [&'static str],
     pub pastes: &'static [&'static str],
     pub waits: &'static [u32],
+    pub wheels: &'static [f32],
     pub check: Check<S>,
 }
 
@@ -64,6 +67,11 @@ pub struct App<S: 'static> {
 }
 
 impl<S> App<S> {
+    /// The logical time after the last action.
+    pub fn clock(&self) -> f64 {
+        self.rt.clock()
+    }
+
     pub fn at(&self, spot: &str) -> Option<ElementInfo> {
         self.rt.elements().into_iter().find(|e| shows(e, spot))
     }
@@ -126,6 +134,10 @@ impl<S> App<S> {
                 self.rt.frame(1.0 / 60.0);
                 self.rt.pointer_up(x, y);
             }
+            Act::Wheel(dy) => {
+                let (x, y) = self.pointer;
+                self.rt.wheel(x, y, *dy);
+            }
             Act::Key(name) => {
                 let mods = if name == "BackTab" { Mods::SHIFT } else { Mods::NONE };
                 self.rt.key(KeyEvent { key: key(name), mods });
@@ -160,6 +172,8 @@ fn key(name: &str) -> Key {
         "Right" => Key::Right,
         "Home" => Key::Home,
         "End" => Key::End,
+        "PageUp" => Key::PageUp,
+        "PageDown" => Key::PageDown,
         "Backspace" => Key::Backspace,
         "Space" => Key::Text(" ".into()),
         other => panic!("unknown key {other}"),
@@ -239,6 +253,7 @@ impl<S: 'static> Test for Model<S> {
         all.extend(self.texts.iter().map(|t| Choice::exact(Act::Type(t.to_string()))));
         all.extend(self.pastes.iter().map(|t| Choice::exact(Act::Paste(t.to_string()))));
         all.extend(self.waits.iter().map(|ms| Choice::exact(Act::Wait(*ms))));
+        all.extend(self.wheels.iter().map(|dy| Choice::exact(Act::Wheel(*dy))));
         all
     }
 

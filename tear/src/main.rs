@@ -3,6 +3,7 @@
 mod driver;
 mod fields;
 mod popups;
+mod select;
 mod sensitive;
 mod suggest;
 
@@ -16,5 +17,6 @@ fn main() -> std::io::Result<()> {
         Box::new(popups::toasts_model()),
         Box::new(fields::typing_model()),
         Box::new(fields::picking_model()),
+        Box::new(select::model()),
     ])
 }
