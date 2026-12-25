@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Color, Cursor, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion, TextEdit, TxHandler,
-    el, row,
+    Anim, BoolHandler, Color, Cursor, EditLens, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion, TextEdit,
+    TxHandler, el, row,
 };
 
 use crate::base::{EASE, FAST, On, Size, Wire, field_width, glyph, keyboard_rings, on, ringed, say, wired};
@@ -26,6 +26,7 @@ pub struct SensitiveInput<'a> {
     error: Option<String>,
     reveal: Option<On<bool>>,
     on_copy: Option<TxHandler>,
+    edit_lens: Option<EditLens>,
     wire: Vec<Wire>,
 }
 
@@ -45,6 +46,7 @@ impl<'a> SensitiveInput<'a> {
             error: None,
             reveal: None,
             on_copy: None,
+            edit_lens: None,
             wire: Vec::new(),
         }
     }
@@ -99,7 +101,9 @@ impl<'a> SensitiveInput<'a> {
 
     /// Where the value lives, as in [`crate::Input::on_edit`].
     pub fn on_edit<S: 'static>(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
-        self.wire.push(Box::new(move |e| e.on_edit(f)));
+        let lens = EditLens::new(f);
+        self.edit_lens = Some(lens.clone());
+        self.wire.push(Box::new(move |e| e.on_edit_handler(lens.clone())));
         self
     }
 
@@ -145,10 +149,17 @@ impl<'a> SensitiveInput<'a> {
             container = container.cursor(Cursor::NotAllowed);
         }
         let (flens, fkey) = (Rc::clone(&self.ui.lens), self.key.clone());
+        // A browser puts the caret at the start of a field that has not had it, and back at its last place otherwise.
+        let visited = format!("sensitive-visited:{}", self.key);
+        let left_key = visited.clone();
         let hide_on_leave = if self.revealed && has_value { hide.clone() } else { None };
         container = container.on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
-            let was = flens(s.reborrow()).is_sensitive_focus(&fkey);
-            flens(s.reborrow()).set_sensitive_focus(&fkey, inside);
+            let ui = flens(s.reborrow());
+            let was = ui.is_sensitive_focus(&fkey);
+            ui.set_sensitive_focus(&fkey, inside);
+            if !inside && !masked {
+                ui.set_flag(&left_key, true);
+            }
             if !inside
                 && was
                 && let Some(hide) = &hide_on_leave
@@ -181,11 +192,18 @@ impl<'a> SensitiveInput<'a> {
             if !self.disabled {
                 let show = toggle(true);
                 let (key, read_only, lens) = (self.key.clone(), self.read_only, Rc::clone(&self.ui.lens));
+                let edit_lens = self.edit_lens.clone();
                 mask = mask.focusable(true).press_on_return().on_press(TxHandler::from_erased(move |mut s, tx| {
                     if let Some(show) = &show {
                         show.call(s.reborrow(), tx);
                     }
                     if !read_only {
+                        if !lens(s.reborrow()).flag(&visited) {
+                            if let Some(edit_lens) = &edit_lens {
+                                edit_lens.call(s.reborrow()).set_selection(0, 0);
+                            }
+                            lens(s.reborrow()).set_flag(&visited, true);
+                        }
                         tx.focus_in(key.clone(), "value", false);
                     } else {
                         lens(s.reborrow()).set_sensitive_focus(&key, false);
@@ -273,6 +291,7 @@ impl<'a> SensitiveInput<'a> {
                         .group_color(k.text_default)
                         .group_focus_within("toggle"),
                 );
+            eye = crate::base::browser_outline(eye, 4.0, false, k);
             if shown {
                 eye = eye.press_on_return();
                 if let Some(hide) = hide.clone() {
@@ -314,7 +333,13 @@ impl<'a> SensitiveInput<'a> {
                 .fill(k.brand)
                 .hover_brightness(1.2)
                 .no_focus_ring()
-                .children(keyboard_rings(ring([6.0, 6.0, 0.0, 0.0])))
+                // The ring reaches under the fill, so the page does not shine through between them.
+                .children(keyboard_rings(
+                    el().pin(Some(0.5), Some(0.5), Some(0.5), Some(0.5))
+                        .corners([5.5, 5.5, 0.0, 0.0])
+                        .focus_ring(2.5, 0.0, k.brand)
+                        .inert(),
+                ))
                 .cursor(Cursor::Pointer)
                 .on_press(TxHandler::from_erased(move |mut s, tx| {
                     lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);
