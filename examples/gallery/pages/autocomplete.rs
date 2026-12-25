@@ -1,11 +1,225 @@
-use kumo_rune::Theme;
-use rune::El;
+use kumo_rune::{Autocomplete, Size, SuggestState, Theme};
+use rune::{El, col, el, row};
 
 use super::Demos;
 
-#[derive(Default)]
-pub struct State {}
+const FRUITS: [&str; 33] = [
+    "Apple",
+    "Apricot",
+    "Avocado",
+    "Banana",
+    "Blackberry",
+    "Blueberry",
+    "Cantaloupe",
+    "Cherry",
+    "Coconut",
+    "Cranberry",
+    "Date",
+    "Dragon Fruit",
+    "Fig",
+    "Grape",
+    "Grapefruit",
+    "Guava",
+    "Honeydew",
+    "Kiwi",
+    "Lemon",
+    "Lime",
+    "Lychee",
+    "Mango",
+    "Nectarine",
+    "Orange",
+    "Papaya",
+    "Passion Fruit",
+    "Peach",
+    "Pear",
+    "Pineapple",
+    "Plum",
+    "Raspberry",
+    "Strawberry",
+    "Watermelon",
+];
 
-pub fn demos(_: &crate::State, _: &'static Theme, _: &mut Vec<El>) -> Demos {
-    vec![]
+const LANGUAGES: [(&str, &str, &str); 16] = [
+    ("en", "English", "🇬🇧"),
+    ("cs", "Čeština", "🇨🇿"),
+    ("de", "Deutsch", "🇩🇪"),
+    ("es", "Español", "🇪🇸"),
+    ("fr", "Français", "🇫🇷"),
+    ("it", "Italiano", "🇮🇹"),
+    ("pt-BR", "Português (Brasil)", "🇧🇷"),
+    ("pt-PT", "Português (Portugal)", "🇵🇹"),
+    ("sv", "Svenska", "🇸🇪"),
+    ("vi", "Tiếng Việt", "🇻🇳"),
+    ("tr", "Türkçe", "🇹🇷"),
+    ("ru", "Русский", "🇷🇺"),
+    ("ja", "日本語", "🇯🇵"),
+    ("ko", "한국어", "🇰🇷"),
+    ("zh-Hans", "简体中文", "🇨🇳"),
+    ("zh-Hant", "繁體中文", "🇹🇼"),
+];
+
+const COUNTRIES: [(&str, &str); 20] = [
+    ("us", "United States"),
+    ("gb", "United Kingdom"),
+    ("de", "Germany"),
+    ("fr", "France"),
+    ("jp", "Japan"),
+    ("cn", "China"),
+    ("in", "India"),
+    ("br", "Brazil"),
+    ("ca", "Canada"),
+    ("au", "Australia"),
+    ("mx", "Mexico"),
+    ("kr", "South Korea"),
+    ("it", "Italy"),
+    ("es", "Spain"),
+    ("nl", "Netherlands"),
+    ("se", "Sweden"),
+    ("no", "Norway"),
+    ("pl", "Poland"),
+    ("ar", "Argentina"),
+    ("za", "South Africa"),
+];
+
+const SERVERS: [(&str, &[&str]); 3] = [
+    (
+        "North America",
+        &["US East (Virginia)", "US West (Oregon)", "Canada (Central)"],
+    ),
+    ("Europe", &["EU West (Ireland)", "EU Central (Frankfurt)", "EU North (Stockholm)"]),
+    ("Asia Pacific", &["AP Southeast (Singapore)", "AP Northeast (Tokyo)", "AP South (Mumbai)"]),
+];
+
+pub struct State {
+    hero: SuggestState,
+    controlled: SuggestState,
+    controlled_value: String,
+    field: SuggestState,
+    error: SuggestState,
+    grouped: SuggestState,
+    sizes: [SuggestState; 4],
+}
+
+impl Default for State {
+    fn default() -> State {
+        State {
+            hero: SuggestState::default(),
+            controlled: SuggestState::default(),
+            controlled_value: String::new(),
+            field: SuggestState::default(),
+            error: SuggestState::default(),
+            grouped: SuggestState::default(),
+            sizes: std::array::from_fn(|_| SuggestState::default()),
+        }
+    }
+}
+
+fn state(s: &mut crate::State) -> &mut State {
+    &mut s.pages.autocomplete
+}
+
+fn language_label(index: usize) -> String {
+    let (_, label, emoji) = LANGUAGES[index];
+    format!("{emoji} {label}")
+}
+
+pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+    let page = &s.pages.autocomplete;
+
+    let hero = Autocomplete::new("ac-hero", "Fruits", &page.hero, |s: &mut crate::State| &mut state(s).hero)
+        .placeholder("Search fruits…")
+        .options(FRUITS)
+        .build(k, layer);
+
+    let controlled = col().w(320.0).gap(12.0).child(
+        Autocomplete::new("ac-controlled", "Fruit", &page.controlled, |s: &mut crate::State| {
+            &mut state(s).controlled
+        })
+        .placeholder("Type a fruit…")
+        .options(FRUITS)
+        .on_change(|s: &mut crate::State, text| state(s).controlled_value = text.to_owned())
+        .on_choose(|s: &mut crate::State, text| state(s).controlled_value = text.to_owned())
+        .build(k, layer),
+    );
+    let controlled = if page.controlled_value.is_empty() {
+        controlled
+    } else {
+        controlled.child(
+            row().items_baseline().child(
+                kumo_rune::Text::new("Value: ").size(Size::Sm).secondary().build(k),
+            ).child(
+                kumo_rune::Text::new(page.controlled_value.clone())
+                    .size(Size::Sm)
+                    .medium()
+                    .build(k),
+            ),
+        )
+    };
+
+    let field = el().w(320.0).child(
+        LANGUAGES
+            .iter()
+            .enumerate()
+            .fold(
+                Autocomplete::new("ac-field", "Language", &page.field, |s: &mut crate::State| &mut state(s).field)
+                    .field_label("Language")
+                    .description("Start typing to filter languages")
+                    .placeholder("Search a language…"),
+                |c, (i, _)| c.options([language_label(i)]),
+            )
+            .build(k, layer),
+    );
+
+    let error = el().w(320.0).child(
+        COUNTRIES
+            .iter()
+            .fold(
+                Autocomplete::new("ac-error", "Country", &page.error, |s: &mut crate::State| &mut state(s).error)
+                    .field_label("Country")
+                    .error("Please enter a valid country")
+                    .placeholder("Search countries…"),
+                |c, (_, label)| c.options([*label]),
+            )
+            .build(k, layer),
+    );
+
+    let mut grouped =
+        Autocomplete::new("ac-grouped", "Region", &page.grouped, |s: &mut crate::State| &mut state(s).grouped)
+            .placeholder("Select region…");
+    for (name, items) in SERVERS {
+        grouped = grouped.group(name).options(items.iter().copied());
+    }
+    let grouped = grouped.build(k, layer);
+
+    let sizes: Vec<El> = [
+        (Size::Xs, "xs"),
+        (Size::Sm, "sm"),
+        (Size::Base, "base (default)"),
+        (Size::Lg, "lg"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (size, placeholder))| {
+        Autocomplete::new(
+            format!("ac-size-{i}"),
+            "Fruit",
+            &page.sizes[i],
+            move |s: &mut crate::State| &mut state(s).sizes[i],
+        )
+        .size(size)
+        .placeholder(placeholder)
+        .options(FRUITS[..10].iter().copied())
+        .build(k, layer)
+    })
+    .collect();
+    let sizes = row().w_full().flex_wrap().items_center().gap(16.0).children(sizes);
+
+    vec![
+        ("Autocomplete", hero),
+        ("Controlled", controlled),
+        ("With Field", field),
+        ("Error State", error),
+        ("Grouped", grouped),
+        ("Sizes", sizes),
+    ]
 }
