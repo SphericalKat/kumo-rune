@@ -9,6 +9,7 @@ use crate::type_::{SM, XS, tabular, weight};
 pub struct Meter {
     label: String,
     value: f32,
+    actual: f32,
     min: f32,
     max: f32,
     text: Option<String>,
@@ -17,11 +18,13 @@ pub struct Meter {
 }
 
 impl Meter {
-    /// `value` runs from 0 to 1 across `min` to `max` (default 0 to 100).
+    /// `value` runs from 0 to 1 on the default 0 to 100 range.
     pub fn new(label: impl Into<String>, value: f32) -> Meter {
+        let value = value.clamp(0.0, 1.0);
         Meter {
             label: label.into(),
-            value: value.clamp(0.0, 1.0),
+            value,
+            actual: value * 100.0,
             min: 0.0,
             max: 100.0,
             text: None,
@@ -30,16 +33,15 @@ impl Meter {
         }
     }
 
-    /// The value at `value` 0. The default is 0.
-    pub fn min(mut self, min: f32) -> Self {
-        self.min = min;
-        self
-    }
-
-    /// The value at `value` 1. The default is 100.
-    pub fn max(mut self, max: f32) -> Self {
-        self.max = max;
-        self
+    /// A meter over an arbitrary range, with Kumo's `value`, `min` and `max`.
+    pub fn ranged(label: impl Into<String>, value: f32, min: f32, max: f32) -> Meter {
+        let fraction = if max == min {
+            if value > min { 1.0 } else { 0.0 }
+        } else {
+            ((value - min) / (max - min)).clamp(0.0, 1.0)
+        };
+        let actual = value.clamp(min.min(max), min.max(max));
+        Meter { label: label.into(), value: fraction, actual, min, max, text: None, a11y_text: None, show_value: true }
     }
 
     /// Replaces the percentage shown beside the label, for example "100 / 5,000".
@@ -69,7 +71,6 @@ impl Meter {
             None
         };
         let a11y = self.a11y_text.clone().unwrap_or(percent);
-        let actual = if self.max > self.min { self.min + self.value * (self.max - self.min) } else { self.min };
         let head = row()
             .w_full()
             .items_center()
@@ -90,7 +91,7 @@ impl Meter {
         col()
             .role("meter")
             .label(self.label)
-            .range_value(f64::from(actual), f64::from(self.min), f64::from(self.max))
+            .range_value(f64::from(self.actual), f64::from(self.min), f64::from(self.max))
             .a11y_value(a11y)
             .w_full()
             .gap(8.0)
