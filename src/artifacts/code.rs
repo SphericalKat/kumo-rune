@@ -3,12 +3,12 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use rune::{El, GridTrack, Span, TextStyle, col, el, row};
+use rune::{El, Span, TextStyle, col, el, row};
 
+use super::markdown::say_aligned;
 use super::types::RenderCodeInput;
 use crate::Theme;
 use crate::Token;
-use crate::base::say;
 
 /// The viewer highlights at most this many lines. Longer files use the plain table.
 pub const MAX_LINES: usize = 5000;
@@ -133,18 +133,23 @@ fn strip_trailing_newline(code: &str) -> &str {
 }
 
 fn plain_table(lines: &[String], k: &Theme) -> El {
-    let mut cells = Vec::with_capacity(lines.len() * 2);
-    for (index, line) in lines.iter().enumerate() {
-        cells.push(
-            row()
-                .justify_end()
-                .pl(16.0)
-                .pr(16.0)
-                .child(say((index + 1).to_string(), CODE, k.text_subtle).unselectable()),
-        );
-        cells.push(el().pr(16.0).child(say(line.clone(), CODE, k.text_default).nowrap().selectable(true)));
-    }
-    el().w_full().grid_columns(&[GridTrack::auto(), GridTrack::new(0.0, 1.0)]).items_start().children(cells)
+    let digits = lines.len().max(1).to_string().len() as f32;
+    let numbers = digits * 7.224_609_4 + 32.0;
+    col().w_full().children(lines.iter().enumerate().map(|(index, line)| {
+        row()
+            .w_full()
+            .items_start()
+            .child(
+                row()
+                    .w(numbers)
+                    .shrink()
+                    .justify_end()
+                    .pl(16.0)
+                    .pr(16.0)
+                    .child(say_aligned((index + 1).to_string(), CODE, k.text_subtle).unselectable()),
+            )
+            .child(el().pr(16.0).child(say_aligned(line.clone(), CODE, k.text_default).nowrap().selectable(true)))
+    }))
 }
 
 fn highlighted(code: &str, tokens: &[(Range<usize>, Token)], k: &Theme) -> El {
@@ -161,16 +166,15 @@ fn highlighted(code: &str, tokens: &[(Range<usize>, Token)], k: &Theme) -> El {
             Span::new(range.start, range.end).color(color)
         })
         .collect();
-    let words = say(code.to_owned(), CODE, k.code_text).nowrap().selectable(true).spans(spans);
+    let words = say_aligned(code.to_owned(), CODE, k.code_text).nowrap().selectable(true).spans(spans);
     let line_count = code.split('\n').count();
     if line_count == 1 {
         return el().w_full().pl(4.0).child(el().w_full().scroll_x().child(el().pr(16.0).child(words)));
     }
-    let numbers = col()
-        .pl(12.0)
-        .pr(16.0)
-        .items_end()
-        .children((1..=line_count).map(|number| say(number.to_string(), CODE, k.text_subtle).unselectable()));
+    let numbers =
+        col().pl(12.0).pr(16.0).items_end().children(
+            (1..=line_count).map(|number| say_aligned(number.to_string(), CODE, k.text_subtle).unselectable()),
+        );
     el().w_full().pl(4.0).child(
         row()
             .w_full()

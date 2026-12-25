@@ -1,8 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use rune::{BoolHandler, ScrollGlide, Spring, StateAccess, Tx};
+use rune::{BoolHandler, Image, ImageCache, ScrollGlide, Spring, StateAccess, Tx};
 use rune_headless::Lens;
 
 use crate::popup::PopupState;
@@ -55,6 +56,72 @@ pub struct Ui {
     pub(crate) now: f64,
     /// Per-chart layout size, hover target and running animation.
     pub(crate) charts: HashMap<String, ChartMemory>,
+    /// Decoded pictures for the Artifacts previews.
+    preview_images: PreviewImages,
+    /// Files whose size consent gate has been accepted.
+    preview_shown: HashSet<String>,
+    /// Open or closed JSON preview nodes, keyed by file path and node path.
+    preview_json: HashMap<String, bool>,
+}
+
+/// Pictures decoded for previews, owned by the window's [`Ui`].
+pub(crate) struct PreviewImages {
+    cache: ImageCache,
+    pictures: RefCell<HashMap<String, Picture>>,
+}
+
+struct Picture {
+    image: Image,
+    drawn: bool,
+}
+
+impl PreviewImages {
+    fn new() -> PreviewImages {
+        let mut options = rune::SvgRasterOptions::new(4096).fallback_family(crate::type_::FAMILIES.0);
+        for blob in crate::type_::FONTS {
+            if let Ok(sfnt) = rune::text::decode_woff2(blob) {
+                options = options.font_bytes(sfnt);
+            }
+        }
+        let _ = ImageCache::set_default_svg_fonts_if_unset(&options);
+        PreviewImages { cache: ImageCache::new(Arc::new(|| {})), pictures: RefCell::new(HashMap::new()) }
+    }
+
+    /// Decodes raster bytes, or reuses the last decode for `key`.
+    pub(crate) fn raster(&self, key: &str, bytes: Arc<[u8]>) -> Image {
+        if let Some(picture) = self.pictures.borrow().get(key) {
+            return picture.image.clone();
+        }
+        let image = self.cache.load(bytes);
+        self.pictures.borrow_mut().insert(key.to_owned(), Picture { image: image.clone(), drawn: false });
+        image
+    }
+
+    /// Rasterizes SVG text at `size` points and `scale` device pixels per point.
+    pub(crate) fn svg(&self, key: &str, bytes: Arc<[u8]>, size: f32, scale: f32) -> Image {
+        if let Some(picture) = self.pictures.borrow().get(key) {
+            return picture.image.clone();
+        }
+        let image = self.cache.svg(bytes, size, scale);
+        self.pictures.borrow_mut().insert(key.to_owned(), Picture { image: image.clone(), drawn: false });
+        image
+    }
+
+    /// Marks the picture shown ready or failed, so the next poll stops asking for a repaint.
+    pub(crate) fn drawn(&self, key: &str) {
+        if let Some(picture) = self.pictures.borrow_mut().get_mut(key) {
+            picture.drawn = true;
+        }
+    }
+
+    /// True while a requested picture is still decoding. Keeps the frame loop awake until it lands.
+    fn pending(&self, tx: &mut Tx) -> bool {
+        let pending = self.pictures.borrow().values().any(|picture| !picture.drawn);
+        if pending {
+            tx.wake_after(std::time::Duration::ZERO);
+        }
+        pending
+    }
 }
 
 /// What a chart points at under the pointer.
@@ -263,6 +330,9 @@ impl Ui {
             charts: HashMap::new(),
             menus: HashMap::new(),
             selects: HashMap::new(),
+            preview_images: PreviewImages::new(),
+            preview_shown: HashSet::new(),
+            preview_json: HashMap::new(),
         }
     }
 
@@ -342,6 +412,8 @@ impl Ui {
             tx.scroll_to_glide(scroll.key, scroll.x, 0.0, ScrollGlide::new().spring(scroll.spring));
         }
         self.wake(tx);
+        let pending = self.preview_images.pending(tx);
+        changed |= pending;
         changed
     }
 
@@ -630,6 +702,26 @@ impl Ui {
         } else {
             self.focused.remove(key);
         }
+    }
+
+    pub(crate) fn preview_images(&self) -> &PreviewImages {
+        &self.preview_images
+    }
+
+    pub(crate) fn preview_shown(&self, key: &str) -> bool {
+        self.preview_shown.contains(key)
+    }
+
+    pub(crate) fn show_preview(&mut self, key: &str) {
+        self.preview_shown.insert(key.to_owned());
+    }
+
+    pub(crate) fn json_open(&self, key: &str, default: bool) -> bool {
+        self.preview_json.get(key).copied().unwrap_or(default)
+    }
+
+    pub(crate) fn set_json_open(&mut self, key: &str, open: bool) {
+        self.preview_json.insert(key.to_owned(), open);
     }
 
     fn wake(&self, tx: &mut Tx) {

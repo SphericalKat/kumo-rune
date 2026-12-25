@@ -59,8 +59,10 @@ pub struct ArtifactsState {
     pub finder_open: bool,
     /// What someone typed into the file finder.
     pub finder_query: TextEdit,
-    /// Files opened lately, newest first.
+    /// Files opened lately, newest first, for the current repository and revision.
     pub recent_files: Vec<String>,
+    /// The repository and revision the recent files belong to.
+    pub recent_key: String,
     /// Open folders in the file tree.
     pub expanded: HashSet<String>,
     pub sidebar_open: bool,
@@ -71,8 +73,18 @@ pub struct ArtifactsState {
     pub clone_open: bool,
     /// The repository list's New repository menu is open.
     pub new_repo_menu_open: bool,
+    /// The file actions menu is open.
+    pub file_menu_open: bool,
     /// The last navigation asked the next view to take focus.
     pub arrival: bool,
+    /// The last navigation came from the keyboard, so the arrival focus shows its ring.
+    pub arrival_ring: bool,
+    /// The file key whose code view shows every line.
+    pub show_all_lines: Option<String>,
+    /// The finder query the match limit belongs to.
+    pub finder_limit_query: String,
+    /// How many ranked matches the finder shows.
+    pub finder_limit: usize,
     /// The token whose action sheet is open.
     pub token_sheet: Option<String>,
     /// The token whose revoke confirmation is open.
@@ -96,13 +108,19 @@ impl Default for ArtifactsState {
             finder_open: false,
             finder_query: TextEdit::default(),
             recent_files: Vec::new(),
+            recent_key: String::new(),
             expanded: HashSet::new(),
             sidebar_open: true,
             toolbar_mode: ToolbarMode::Wide,
             repo_dialog: None,
             clone_open: false,
             new_repo_menu_open: false,
+            file_menu_open: false,
             arrival: false,
+            arrival_ring: false,
+            show_all_lines: None,
+            finder_limit_query: String::new(),
+            finder_limit: 50,
             token_sheet: None,
             token_confirm: None,
             diff_mode: DiffMode::Split,
@@ -122,7 +140,9 @@ impl ArtifactsState {
 
     /// Starts at `location`, or at the repository list for `None`.
     pub fn at(location: impl Into<Option<Location>>) -> ArtifactsState {
-        ArtifactsState { location: location.into(), ..ArtifactsState::default() }
+        let mut state = ArtifactsState { location: location.into(), ..ArtifactsState::default() };
+        state.sync_recent();
+        state
     }
 
     /// The open repository and where in it, if the block is in one.
@@ -140,8 +160,10 @@ impl ArtifactsState {
         };
         let leaving_create = matches!(&self.location, Some(Location::Create(_)));
         self.location = location;
-        self.arrival = true;
         self.new_repo_menu_open = false;
+        self.arrival = true;
+        self.arrival_ring = false;
+        self.file_menu_open = false;
         self.repo_dialog = None;
         self.clone_open = false;
         self.token_sheet = None;
@@ -151,11 +173,12 @@ impl ArtifactsState {
         }
         if !self.on_files() {
             self.finder_open = false;
-            self.finder_query = TextEdit::default();
+            self.finder_query.replace_text("");
         }
         if !same_repo {
             self.expanded_files.clear();
         }
+        self.sync_recent();
     }
 
     /// Opens a repository at its root on the files tab.
@@ -175,7 +198,10 @@ impl ArtifactsState {
         location.path = path.rsplit_once('/').map_or("", |(folder, _)| folder).to_owned();
         location.file = Some(path.clone());
         location.plain = false;
-        self.remember_file(path);
+        self.file_menu_open = false;
+        self.finder_open = false;
+        self.finder_query.replace_text("");
+        self.sync_recent();
     }
 
     /// Opens a folder at the current repository and revision.
@@ -187,6 +213,10 @@ impl ArtifactsState {
         location.path = path.into();
         location.file = None;
         location.plain = false;
+        self.file_menu_open = false;
+        self.finder_open = false;
+        self.finder_query.replace_text("");
+        self.sync_recent();
     }
 
     /// Switches the open tab, keeping the repository and revision.
@@ -215,6 +245,7 @@ impl ArtifactsState {
         location.file = None;
         location.commit = None;
         self.expanded.clear();
+        self.sync_recent();
     }
 
     /// Opens one commit on the commits tab.
@@ -261,7 +292,7 @@ impl ArtifactsState {
     /// Closes the file finder and clears its text.
     pub fn close_finder(&mut self) {
         self.finder_open = false;
-        self.finder_query = TextEdit::default();
+        self.finder_query.replace_text("");
     }
 
     /// Starts the create form in `mode`.
@@ -289,9 +320,28 @@ impl ArtifactsState {
         self.location.as_ref().and_then(Location::repo).is_some_and(|location| location.tab == Tab::Files)
     }
 
-    fn remember_file(&mut self, path: String) {
-        self.recent_files.retain(|recent| recent != &path);
-        self.recent_files.insert(0, path);
-        self.recent_files.truncate(20);
+    fn sync_recent(&mut self) {
+        let target = self.location.as_ref().and_then(Location::repo).map(|location| {
+            (
+                format!("{}\n{}\n{}", location.namespace.as_deref().unwrap_or(""), location.repo, location.git_ref),
+                location.file.clone().filter(|file| !file.is_empty()),
+            )
+        });
+        let (key, file) = match target {
+            Some((key, file)) => (key, file),
+            None => (String::new(), None),
+        };
+        let same = key == self.recent_key;
+        if !same {
+            self.recent_key = key;
+            self.recent_files.clear();
+        }
+        if let Some(file) = file
+            && (!same || self.recent_files.first() != Some(&file))
+        {
+            self.recent_files.retain(|recent| recent != &file);
+            self.recent_files.insert(0, file);
+            self.recent_files.truncate(5);
+        }
     }
 }
