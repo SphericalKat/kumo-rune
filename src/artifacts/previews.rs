@@ -15,11 +15,11 @@ use super::diff::{format_unified_patch, parse_unified_patch};
 use super::diff_view::ArtifactsDiffList;
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
-use super::markdown::ArtifactsMarkdown;
+use super::markdown::{ArtifactsMarkdown, aligned_shift, say_aligned};
 use super::shared::{ArtifactsEmpty, ArtifactsLoading, footer_classes};
 use super::types::{DiffFile, DiffFileKind, DiffMode, FileData};
 use super::util::{base_name, format_bytes};
-use crate::base::{browser_shift, say};
+
 use crate::type_::{BASE, XS, weight};
 use crate::{Button, Size, Theme};
 
@@ -425,7 +425,7 @@ fn preview_limit(text: &str, input: &PreviewInput) -> El {
         row().flex_wrap().items_center().gap(12.0).fill(k.base).sticky_bottom(0.0),
         k,
     );
-    bar.child(say(text.to_owned(), XS, k.text_subtle).role("status"))
+    bar.child(say_aligned(text.to_owned(), XS, k.text_subtle).role("status"))
         .child(Button::new(input.labels.download.clone()).size(Size::Sm).build(k))
 }
 
@@ -460,31 +460,29 @@ fn delimited_table(input: &PreviewInput) -> El {
         }
         let tracks: Vec<GridTrack> = widths
             .iter()
-            .map(|&width| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr(width.max(1.0))))
+            .map(|&width| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr((width + 24.0).max(1.0))))
             .collect();
         let mut cells: Vec<El> = Vec::with_capacity(columns * (shown.len() + 1));
         for column in 0..columns {
             let text = head.get(column).map(String::as_str).unwrap_or("");
-            cells.push(
-                row()
-                    .w_full()
-                    .items_center()
-                    .padding(12.0)
-                    .min_h(45.5)
-                    .fill(k.base)
-                    .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
-                    .child(say(text.to_owned(), table_font(true), k.text_default).wrap()),
-            );
+            let mut cell = row().w_full().items_center().padding(12.0).min_h(45.5).fill(k.base);
+            if shown.is_empty() {
+                cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
+            }
+            cells.push(cell.child(say_aligned(text.to_owned(), table_font(true), k.text_default).wrap()));
         }
         for (index, data) in shown.iter().enumerate() {
             for column in 0..columns {
                 let text = data.get(column).map(String::as_str).unwrap_or("");
                 let mut cell = row().w_full().items_center().padding(12.0);
                 cell = cell.min_h(if index == 0 { 45.5 } else { 45.0 });
+                if index == 0 {
+                    cell = cell.border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
+                }
                 if index % 2 == 1 {
                     cell = cell.fill(k.elevated);
                 }
-                cells.push(cell.child(say(text.to_owned(), table_font(false), k.text_default).wrap()));
+                cells.push(cell.child(say_aligned(text.to_owned(), table_font(false), k.text_default).wrap()));
             }
         }
         el().w_full().grid_columns(&tracks).children(cells)
@@ -948,7 +946,7 @@ fn json_node(
         let color = if matches!(value, Json::String(_)) { k.text_success } else { k.text_warning };
         spans.push(Span::new(start, content.len()).color(color));
         return el().w_full().min_h(20.0).child(
-            rich(content, spans).font(font).color(k.text_default).offset(0.0, browser_shift(font)).wrap(),
+            rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap(),
         );
     }
     let list = value.is_array();
@@ -971,7 +969,7 @@ fn json_node(
     content.push(' ');
     spans.push(Span::new(count_start, content.len()).color(k.text_subtle));
     let summary_text =
-        rich(content, spans).font(font).color(k.text_default).offset(0.0, browser_shift(font)).wrap();
+        rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap();
     let triangle = if open {
         [[1.0, 6.5], [7.5, 6.5], [4.25, 13.0]]
     } else {
@@ -1013,7 +1011,7 @@ fn json_node(
         if depth > 0 && shown.len() < entries.len() {
             children = children.child(
                 el().w_full().min_h(20.0).child(
-                    say(
+                    say_aligned(
                         input.labels.more_json_entries(entries.len() - shown.len()),
                         font,
                         k.text_subtle,
@@ -1032,7 +1030,7 @@ fn json_node(
         );
         node = node.child(
             el().w_full().min_h(20.0).child(
-                say(if list { "]" } else { "}" }.to_owned(), font, k.text_default),
+                say_aligned(if list { "]" } else { "}" }.to_owned(), font, k.text_default),
             ),
         );
     }

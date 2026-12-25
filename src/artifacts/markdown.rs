@@ -1,13 +1,14 @@
 //! The block's safe Markdown renderer.
 
 use rune::text::advance;
+use rune::{Family, text};
 use rune::{
     Color, El, GridTrack, Link, LinkHandler, Span, SpanBox, TextStyle, Tx, col, el, rich, row,
 };
 
 use super::labels::Labels;
 use super::util::parent_path;
-use crate::base::{browser_shift, ringed, say};
+use crate::base::{ringed, say};
 use crate::type_::{BASE, weight};
 use crate::Theme;
 
@@ -67,7 +68,7 @@ impl ArtifactsMarkdown {
                 .min_w(0.0)
                 .px(16.0)
                 .py(14.0)
-                .child(say(self.source, body(), k.text_default).wrap().wrap_anywhere());
+                .child(say_aligned(self.source, body(), k.text_default).wrap().wrap_anywhere());
         }
         let handler = self.link.unwrap_or_else(|| {
             LinkHandler::any(|id, tx| {
@@ -500,6 +501,22 @@ fn match_italic(text: &str, at: usize) -> Option<(usize, &str)> {
     None
 }
 
+
+/// Places text on the browser baseline. Rune snaps its baseline to half a point;
+/// a browser keeps the fractional leading of line heights such as 21.125.
+pub(super) fn say_aligned(words: impl Into<String>, style: TextStyle, color: Color) -> El {
+    text(words.into()).font(style).color(color).offset(0.0, aligned_shift(style))
+}
+
+pub(super) fn aligned_shift(style: TextStyle) -> f32 {
+    let (up, down) = if style.family == Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
+    let (up, down, line) = (up * style.size, down * style.size, style.line_px());
+    let browser = up.round() + (line - up.round() - down.round()) / 2.0;
+    let rune = (line - up - down) / 2.0 + up;
+    let snapped = (rune * 2.0).floor() / 2.0;
+    browser - snapped
+}
+
 fn body() -> TextStyle {
     TextStyle { size: 13.0, ..BASE }.lh(21.125)
 }
@@ -596,9 +613,11 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
         flush(&target, start, end, &mut links);
     }
     let text = if content.is_empty() {
-        say(String::new(), font, ink)
+        say_aligned(String::new(), font, ink)
+    } else if spans.is_empty() && boxes.is_empty() {
+        say_aligned(content, font, ink)
     } else {
-        rich(content, spans).font(font).color(ink).offset(0.0, browser_shift(font))
+        rich(content, spans).font(font).color(ink).offset(0.0, aligned_shift(font))
     };
     let text = if boxes.is_empty() { text } else { text.span_boxes(boxes) };
     if links.is_empty() {
@@ -712,7 +731,12 @@ fn render_blocks(
             if level == 6 {
                 heading_ink = k.text_subtle;
             }
-            let mut e = inline(content, font, heading_ink, path, labels, handler, k).role("heading").level(level.into());
+            let mut e = col()
+                .w_full()
+                .min_w(0.0)
+                .role("heading")
+                .level(level.into())
+                .child(inline(content, font, heading_ink, path, labels, handler, k));
             let (mt, mb, border, pb) = match level {
                 1 => (4.0, 16.0, true, 8.0),
                 2 => (24.0, 12.0, true, 6.0),
@@ -769,7 +793,7 @@ fn render_blocks(
                 let text = task_text(item);
                 let content = inline(&text, body(), ink, path, labels, handler, k);
                 let marker_text = if ordered { format!("{}.", n + 1) } else { "•".to_owned() };
-                let marker = say(marker_text, body(), ink).unselectable();
+                let marker = say_aligned(marker_text, body(), ink).unselectable();
                 list = list.child(
                     row()
                         .w_full()
@@ -830,7 +854,7 @@ fn fence_marker(line: &str) -> Option<&'static str> {
 
 fn code_block(code: &str, ink: Color, labels: &Labels, k: &Theme) -> El {
     let font = TextStyle { size: 12.0, ..BASE }.lh(20.0).mono();
-    let body = say(code.to_owned(), font, ink).nowrap();
+    let body = say_aligned(code.to_owned(), font, ink).nowrap();
     let pre = el()
         .w_full()
         .radius(6.0)
@@ -1000,29 +1024,26 @@ fn table(
     }
     let tracks: Vec<GridTrack> = widths
         .iter()
-        .map(|&width| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr(width.max(1.0))))
+        .map(|&width| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr((width + 24.0).max(1.0))))
         .collect();
     let mut cells: Vec<El> = Vec::with_capacity(columns * (rows.len() + 1));
     for (column, cell) in head.iter().enumerate() {
         let _ = column;
         let content = inline(cell, table_font(true), k.text_default, path, labels, handler, k);
-        cells.push(
-            row()
-                .w_full()
-                .items_center()
-                .padding(12.0)
-                .min_h(45.5)
-                .fill(k.base)
-                .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
-                .border_layout()
-                .child(content),
-        );
+        let mut cell = row().w_full().items_center().padding(12.0).min_h(45.5).fill(k.base);
+        if rows.is_empty() {
+            cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
+        }
+        cells.push(cell.child(content));
     }
     for (index, data) in rows.iter().enumerate() {
         for column in 0..columns {
             let text = data.get(column).map(String::as_str).unwrap_or("");
             let content = inline(text, table_font(false), k.text_default, path, labels, handler, k);
-            let mut cell_el = row().w_full().items_center().padding(12.0).min_h(45.0);
+            let mut cell_el = row().w_full().items_center().padding(12.0).min_h(if index == 0 { 45.5 } else { 45.0 });
+            if index == 0 {
+                cell_el = cell_el.border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
+            }
             if index % 2 == 1 {
                 cell_el = cell_el.fill(k.elevated);
             }
