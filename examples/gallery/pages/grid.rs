@@ -15,7 +15,7 @@ fn card_item(title: &str, description: &str, k: &Theme) -> El {
     let body = col()
         .w_full()
         .padding(16.0)
-        .child(Text::new(title).medium().build(k))
+        .child(Text::new(title).bold().build(k))
         .child(col().mt(4.0).child(Text::new(description).secondary().build(k)));
     surface(body, k)
 }

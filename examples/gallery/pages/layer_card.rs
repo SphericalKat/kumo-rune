@@ -26,7 +26,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .w_full()
             .items_center()
             .justify_between()
-            .child(Text::new("Next Steps").medium().secondary().build(k))
+            .child(Text::new("Next Steps").bold().secondary().build(k))
             .child(
                 Button::icon_only(&icons::ARROW_RIGHT, "Go to next steps")
                     .ghost()
@@ -84,11 +84,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .pb(8.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
         .border_layout()
-        .child(Text::new("Origin").size(Size::Xs).medium().secondary().build(k))
+        .child(Text::new("Origin").size(Size::Xs).bold().secondary().build(k))
         .child(
             Text::new("Requests")
                 .size(Size::Xs)
-                .medium()
+                .bold()
                 .secondary()
                 .build(k)
                 .w(112.0)
@@ -97,7 +97,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .child(
             Text::new("Duration")
                 .size(Size::Xs)
-                .medium()
+                .bold()
                 .secondary()
                 .build(k)
                 .w(80.0)
@@ -121,7 +121,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .child(
                 Text::new(origin)
                     .size(Size::Sm)
-                    .medium()
+                    .bold()
                     .build(k)
                     .truncate()
                     .shrink(),

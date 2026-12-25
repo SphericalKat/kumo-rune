@@ -136,7 +136,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .focusable(true)
                 .press_on_return()
                 .on_press(move |s: &mut State| s.page = Some(slug.clone()))
-                .child(Text::new(name).medium().secondary().build(k).a11y_hidden().group_color(k.text_default));
+                .child(Text::new(name).bold().secondary().build(k).a11y_hidden().group_color(k.text_default));
             el().w_full()
                 .h(side)
                 .fill(k.canvas)

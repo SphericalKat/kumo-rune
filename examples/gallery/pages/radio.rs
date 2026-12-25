@@ -206,12 +206,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let rich_free = row()
         .items_center()
         .gap(8.0)
-        .child(Text::new("Free").medium().build(k))
+        .child(Text::new("Free").bold().build(k))
         .child(Badge::new("$0", BadgeVariant::Neutral).build(k));
     let rich_pro = row()
         .items_center()
         .gap(8.0)
-        .child(Text::new("Pro").medium().build(k))
+        .child(Text::new("Pro").bold().build(k))
         .child(Badge::new("Popular", BadgeVariant::Inverted).build(k));
     let rich = RadioGroup::new("radio-rich", "Choose a plan", page.rich)
         .appearance(RadioAppearance::Card)

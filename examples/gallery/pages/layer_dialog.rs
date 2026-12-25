@@ -61,7 +61,7 @@ fn page(s: &mut crate::State) -> &mut State {
 }
 
 fn secondary(text: &str, k: &Theme) -> El {
-    Text::new(text).secondary().wrap().build(k)
+    Text::new(text).secondary().build(k)
 }
 
 fn field(label: &str, input: El, k: &Theme) -> El {
