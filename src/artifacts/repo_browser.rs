@@ -932,11 +932,12 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
             .min_w(0.0)
             .grow(1.0)
             .shrink()
+            .mr(16.0)
             .items_center()
             .gap(2.0);
         if let Some(current) = current {
             crumbs = crumbs
-                .child(crumb_link(location.repo.clone(), String::new(), labels, Rc::clone(&self.access), k))
+                .child(crumb_link(location.repo.clone(), String::new(), 0.25, labels, Rc::clone(&self.access), k))
                 .child(glyph(&icons::CRUMB, 24.0, k.text_inactive));
             if depth > 2 {
                 crumbs = crumbs.child(self.parent_folders(&folders, k, layer)).child(glyph(
@@ -946,7 +947,7 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 ));
             } else {
                 for (name, path) in folders {
-                    crumbs = crumbs.child(crumb_link(name, path, labels, Rc::clone(&self.access), k)).child(glyph(
+                    crumbs = crumbs.child(crumb_link(name, path, 0.18, labels, Rc::clone(&self.access), k)).child(glyph(
                         &icons::CRUMB,
                         24.0,
                         k.text_inactive,
@@ -1032,12 +1033,13 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
     }
 }
 
-fn crumb_link<S: 'static>(label: String, path: String, labels: &Labels, access: Access<S>, k: &Theme) -> El {
+fn crumb_link<S: 'static>(label: String, path: String, max_frac: f32, labels: &Labels, access: Access<S>, k: &Theme) -> El {
     let visual = still(row())
+        .min_w(0.0)
         .cursor(Cursor::Pointer)
         .hover_group_pointer()
         .radius(2.0)
-        .child(say(label.clone(), SM, k.text_subtle).truncate().group_color(k.text_default));
+        .child(say(label.clone(), SM, k.text_subtle).truncate().min_w(0.0).group_color(k.text_default));
     let _ = labels;
     headless::Button::new(focus_ring(visual, k))
         .label(label)
@@ -1051,6 +1053,7 @@ fn crumb_link<S: 'static>(label: String, path: String, labels: &Labels, access: 
             }
         }))
         .build()
+        .max_w_frac(max_frac)
 }
 
 // =============================================================================
