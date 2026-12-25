@@ -9,13 +9,17 @@ use super::util::{ref_label, resolve_current_ref, resolve_default_branch};
 /// What kind of revision a choice points to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RefChoiceKind {
+    /// Chooses the branch option.
     #[default]
     Branch,
+    /// Chooses the tag option.
     Tag,
+    /// Chooses the commit option.
     Commit,
 }
 
 impl RefChoiceKind {
+    /// Returns the str form of the RefChoiceKind.
     pub fn as_str(&self) -> &'static str {
         match self {
             RefChoiceKind::Branch => "branch",
@@ -36,6 +40,7 @@ pub struct RefChoice {
     pub label: String,
     /// Localized label for the default branch.
     pub hint: Option<String>,
+    /// The kind of the RefChoice.
     pub kind: RefChoiceKind,
     /// True when this choice is the currently open ref.
     pub current: bool,
@@ -44,13 +49,17 @@ pub struct RefChoice {
 /// The heading a group of choices appears under.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RefChoiceGroupKind {
+    /// Chooses the branches option.
     #[default]
     Branches,
+    /// Chooses the tags option.
     Tags,
+    /// Chooses the commit option.
     Commit,
 }
 
 impl RefChoiceGroupKind {
+    /// Returns the str form of the RefChoiceGroupKind.
     pub fn as_str(&self) -> &'static str {
         match self {
             RefChoiceGroupKind::Branches => "branches",
@@ -63,18 +72,24 @@ impl RefChoiceGroupKind {
 /// A group of choices under one heading.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RefChoiceGroup {
+    /// The kind of the RefChoiceGroup.
     pub kind: RefChoiceGroupKind,
     /// Group heading shown in both the desktop combobox and phone dialog.
     pub value: String,
+    /// The items entries in order.
     pub items: Vec<RefChoice>,
 }
 
 /// The copy the ref picker needs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RefChoiceLabels {
+    /// The branches text.
     pub branches: String,
+    /// The tags text.
     pub tags: String,
+    /// The commit ref text.
     pub commit_ref: String,
+    /// The default branch text.
     pub default_branch: String,
 }
 
@@ -92,20 +107,28 @@ impl From<&Labels> for RefChoiceLabels {
 /// The values [`build_ref_choices`] reads.
 #[derive(Clone, Copy, Debug)]
 pub struct RefChoicesInput<'a> {
+    /// The refs, when the RefChoicesInput sets it.
     pub refs: Option<&'a Refs>,
+    /// The repository, when the RefChoicesInput sets it.
     pub repo: Option<&'a Repo>,
     /// Current `location.ref` (empty means the default branch).
     pub git_ref: &'a str,
+    /// The query of the RefChoicesInput.
     pub query: &'a str,
+    /// The labels of the RefChoicesInput.
     pub labels: &'a RefChoiceLabels,
 }
 
 /// Everything a ref picker shows for one query.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RefChoicesModel {
+    /// The default branch text.
     pub default_branch: String,
+    /// The current text.
     pub current: String,
+    /// The current choice of the RefChoicesModel.
     pub current_choice: RefChoice,
+    /// The groups entries in order.
     pub groups: Vec<RefChoiceGroup>,
 }
 

@@ -37,10 +37,12 @@ const DIFF_SNIFF_BYTES: usize = 16 * 1024;
 /// A preview renderer failed; the slot shows its error state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreviewError {
+    /// The message text.
     pub message: String,
 }
 
 impl PreviewError {
+    /// Creates a new PreviewError.
     pub fn new(message: impl Into<String>) -> PreviewError {
         PreviewError { message: message.into() }
     }
@@ -60,26 +62,33 @@ pub type PreviewTest = Rc<dyn Fn(&FileData) -> bool>;
 /// Which files a preview accepts.
 #[derive(Clone, Default)]
 pub struct ArtifactsPreviewMatch {
+    /// The names, when the ArtifactsPreviewMatch sets it.
     pub names: Option<Vec<String>>,
+    /// The extensions, when the ArtifactsPreviewMatch sets it.
     pub extensions: Option<Vec<String>>,
+    /// The test, when the ArtifactsPreviewMatch sets it.
     pub test: Option<PreviewTest>,
 }
 
 impl ArtifactsPreviewMatch {
+    /// Creates a new ArtifactsPreviewMatch.
     pub fn new() -> ArtifactsPreviewMatch {
         ArtifactsPreviewMatch::default()
     }
 
+    /// Sets the names of the ArtifactsPreviewMatch.
     pub fn names(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.names = Some(names.into_iter().map(Into::into).collect());
         self
     }
 
+    /// Sets the extensions of the ArtifactsPreviewMatch.
     pub fn extensions(mut self, extensions: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.extensions = Some(extensions.into_iter().map(Into::into).collect());
         self
     }
 
+    /// Sets the test of the ArtifactsPreviewMatch.
     pub fn test(mut self, test: impl Fn(&FileData) -> bool + 'static) -> Self {
         self.test = Some(Rc::new(test));
         self
@@ -89,21 +98,33 @@ impl ArtifactsPreviewMatch {
 /// What a preview reads: text (skipping binary files) or a raw URL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PreviewNeeds {
+    /// Chooses the text option.
     Text,
+    /// Chooses the URL option.
     Url,
 }
 
 /// What a preview renderer receives.
 pub struct PreviewInput<'a> {
+    /// The path of the PreviewInput.
     pub path: &'a str,
+    /// The text of the PreviewInput.
     pub text: &'a str,
+    /// The URL, when the PreviewInput sets it.
     pub url: Option<&'a str>,
+    /// The size value.
     pub size: u64,
+    /// The file of the PreviewInput.
     pub file: &'a FileData,
+    /// The labels of the PreviewInput.
     pub labels: &'a Labels,
+    /// The link, when the PreviewInput sets it.
     pub link: Option<&'a LinkHandler>,
+    /// The theme of the PreviewInput.
     pub theme: &'a Theme,
+    /// The UI, when the PreviewInput sets it.
     pub ui: Option<&'a Ui>,
+    /// The open, when the PreviewInput sets it.
     pub open: Option<&'a TxHandler>,
     /// Saves the file, for a preview that shows only a part of it.
     pub download: Option<&'a TxHandler>,
@@ -142,12 +163,19 @@ pub type PreviewRender = Rc<dyn for<'a> Fn(&PreviewInput<'a>) -> Result<PreviewS
 /// A file preview, shown beside the Code view.
 #[derive(Clone)]
 pub struct ArtifactsPreview {
+    /// The ID text.
     pub id: String,
+    /// The match of the ArtifactsPreview.
     pub r#match: ArtifactsPreviewMatch,
+    /// The needs, when the ArtifactsPreview sets it.
     pub needs: Option<PreviewNeeds>,
+    /// The maximum bytes, when the ArtifactsPreview sets it.
     pub max_bytes: Option<u64>,
+    /// The label, when the ArtifactsPreview sets it.
     pub label: Option<String>,
+    /// The icon, when the ArtifactsPreview sets it.
     pub icon: Option<IconSource>,
+    /// The render of the ArtifactsPreview.
     pub render: PreviewRender,
 }
 
@@ -163,21 +191,25 @@ impl ArtifactsPreview {
         ArtifactsPreview { id: id.into(), r#match, needs: None, max_bytes: None, label: None, icon: None, render }
     }
 
+    /// Sets the needs of the ArtifactsPreview.
     pub fn needs(mut self, needs: PreviewNeeds) -> Self {
         self.needs = Some(needs);
         self
     }
 
+    /// Sets the maximum bytes of the ArtifactsPreview.
     pub fn max_bytes(mut self, max_bytes: u64) -> Self {
         self.max_bytes = Some(max_bytes);
         self
     }
 
+    /// Sets the label of the ArtifactsPreview.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
     }
 
+    /// Sets the icon of the ArtifactsPreview.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -327,15 +359,25 @@ fn path_match_score(m: &ArtifactsPreviewMatch, name: &str, extensions: &[String]
 
 /// The built-in previews, keyed as in Kumo.
 pub struct Builtins {
+    /// The markdown of the Builtins.
     pub markdown: ArtifactsPreview,
+    /// The SVG of the Builtins.
     pub svg: ArtifactsPreview,
+    /// The image of the Builtins.
     pub image: ArtifactsPreview,
+    /// The CSV of the Builtins.
     pub csv: ArtifactsPreview,
+    /// The JSON of the Builtins.
     pub json: ArtifactsPreview,
+    /// The diff of the Builtins.
     pub diff: ArtifactsPreview,
+    /// The PDF of the Builtins.
     pub pdf: ArtifactsPreview,
+    /// The audio of the Builtins.
     pub audio: ArtifactsPreview,
+    /// The video of the Builtins.
     pub video: ArtifactsPreview,
+    /// The HTML of the Builtins.
     pub html: ArtifactsPreview,
 }
 

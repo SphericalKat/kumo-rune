@@ -10,6 +10,12 @@ use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 
 /// An on/off switch.
+///
+/// ```
+/// # use kumo_rune::{Switch, Theme};
+/// let k = Theme::light();
+/// let _ = Switch::new("Notify", true).text().build(k);
+/// ```
 pub struct Switch<'a> {
     name: String,
     label: Label<'a>,
@@ -49,6 +55,7 @@ impl<'a> Switch<'a> {
         self
     }
 
+    /// Sets the size of the Switch.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -60,6 +67,7 @@ impl<'a> Switch<'a> {
         self
     }
 
+    /// Sets the disabled of the Switch.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -103,11 +111,13 @@ impl<'a> Switch<'a> {
         self
     }
 
+    /// Sets the callback that runs for the change event.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
     }
 
+    /// Builds the Switch element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let mut control = switch_control(self.on, self.size, self.neutral, self.disabled, false, k);
         if self.disabled {
@@ -142,6 +152,12 @@ struct SwitchItem {
 }
 
 /// A set of switches under one legend.
+///
+/// ```
+/// # use kumo_rune::{Switch, SwitchGroup, Theme};
+/// let k = Theme::light();
+/// let _ = SwitchGroup::new("Alerts").item("Email", true).build(k);
+/// ```
 pub struct SwitchGroup {
     legend: String,
     legend_style: Option<(TextStyle, Color)>,
@@ -154,6 +170,7 @@ pub struct SwitchGroup {
 }
 
 impl SwitchGroup {
+    /// Creates a new SwitchGroup.
     pub fn new(legend: impl Into<String>) -> SwitchGroup {
         SwitchGroup {
             legend: legend.into(),
@@ -167,6 +184,7 @@ impl SwitchGroup {
         }
     }
 
+    /// Sets the item of the SwitchGroup.
     pub fn item(mut self, label: impl Into<String>, checked: bool) -> Self {
         self.items.push(SwitchItem {
             label: label.into(),
@@ -196,6 +214,7 @@ impl SwitchGroup {
         self
     }
 
+    /// Sets the item size of the SwitchGroup.
     pub fn item_size(mut self, size: Size) -> Self {
         if let Some(item) = self.items.last_mut() {
             item.size = Some(size);
@@ -231,11 +250,13 @@ impl SwitchGroup {
         self
     }
 
+    /// Sets the description of the SwitchGroup.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// Sets the error of the SwitchGroup.
     pub fn error(mut self, text: Option<impl Into<String>>) -> Self {
         self.error = text.map(Into::into);
         self
@@ -253,6 +274,7 @@ impl SwitchGroup {
         self
     }
 
+    /// Builds the SwitchGroup element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let items = self
             .items

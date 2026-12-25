@@ -47,24 +47,32 @@ pub enum SidebarCollapsible {
 /// Which edge holds the sidebar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SidebarSide {
+    /// Chooses the left option.
     #[default]
     Left,
+    /// Chooses the right option.
     Right,
 }
 
 /// The open, collapsed or peeking condition of a sidebar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SidebarStatus {
+    /// Chooses the expanded option.
     Expanded,
+    /// Chooses the collapsed option.
     Collapsed,
+    /// Chooses the peeking option.
     Peeking,
 }
 
 /// Where a tagged item lands when scrolled into view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SidebarScrollAlign {
+    /// Chooses the start option.
     Start,
+    /// Chooses the center option.
     Center,
+    /// Chooses the end option.
     End,
     /// Scrolls only when the item is outside the viewport.
     #[default]
@@ -74,16 +82,27 @@ pub enum SidebarScrollAlign {
 /// How the sidebar looks and behaves. Set it on the [`Sidebar`] and on its [`SidebarContext`].
 #[derive(Clone, Debug)]
 pub struct SidebarConfig {
+    /// The variant of the SidebarConfig.
     pub variant: SidebarVariant,
+    /// The collapsible of the SidebarConfig.
     pub collapsible: SidebarCollapsible,
+    /// The side of the SidebarConfig.
     pub side: SidebarSide,
+    /// Whether the SidebarConfig uses resizable.
     pub resizable: bool,
+    /// The minimum width value.
     pub min_width: f32,
+    /// The maximum width value.
     pub max_width: f32,
+    /// Whether the SidebarConfig uses peekable.
     pub peekable: bool,
+    /// Whether the SidebarConfig uses contained.
     pub contained: bool,
+    /// The animation milliseconds value.
     pub animation_ms: f32,
+    /// The mobile breakpoint value.
     pub mobile_breakpoint: f32,
+    /// Whether the SidebarConfig uses full screen on mobile.
     pub full_screen_on_mobile: bool,
     /// The window width that decides whether the mobile sheet shows. Default 1280.
     pub viewport_width: f32,
@@ -112,70 +131,84 @@ impl Default for SidebarConfig {
 }
 
 impl SidebarConfig {
+    /// Creates a new SidebarConfig.
     pub fn new() -> SidebarConfig {
         SidebarConfig::default()
     }
 
+    /// Sets the variant of the SidebarConfig.
     pub fn variant(mut self, variant: SidebarVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// Sets the collapsible of the SidebarConfig.
     pub fn collapsible(mut self, collapsible: SidebarCollapsible) -> Self {
         self.collapsible = collapsible;
         self
     }
 
+    /// Sets the side of the SidebarConfig.
     pub fn side(mut self, side: SidebarSide) -> Self {
         self.side = side;
         self
     }
 
+    /// Sets the resizable of the SidebarConfig.
     pub fn resizable(mut self, resizable: bool) -> Self {
         self.resizable = resizable;
         self
     }
 
+    /// Sets the minimum width of the SidebarConfig.
     pub fn min_width(mut self, width: f32) -> Self {
         self.min_width = width;
         self
     }
 
+    /// Sets the maximum width of the SidebarConfig.
     pub fn max_width(mut self, width: f32) -> Self {
         self.max_width = width;
         self
     }
 
+    /// Sets the peekable of the SidebarConfig.
     pub fn peekable(mut self, peekable: bool) -> Self {
         self.peekable = peekable;
         self
     }
 
+    /// Sets the contained of the SidebarConfig.
     pub fn contained(mut self, contained: bool) -> Self {
         self.contained = contained;
         self
     }
 
+    /// Sets the animation milliseconds of the SidebarConfig.
     pub fn animation_ms(mut self, ms: f32) -> Self {
         self.animation_ms = ms;
         self
     }
 
+    /// Sets the mobile breakpoint of the SidebarConfig.
     pub fn mobile_breakpoint(mut self, width: f32) -> Self {
         self.mobile_breakpoint = width;
         self
     }
 
+    /// Sets the full screen on mobile of the SidebarConfig.
     pub fn full_screen_on_mobile(mut self, full: bool) -> Self {
         self.full_screen_on_mobile = full;
         self
     }
 
+    /// Sets the viewport width of the SidebarConfig.
     pub fn viewport_width(mut self, width: f32) -> Self {
         self.viewport_width = width;
         self
     }
 
+    /// Sets the container width of the SidebarConfig.
     pub fn container_width(mut self, width: f32) -> Self {
         self.container_width = Some(width);
         self
@@ -233,6 +266,7 @@ impl SidebarState {
         SidebarState::default()
     }
 
+    /// Configures the open of the SidebarState.
     pub fn open(&self) -> bool {
         self.open
     }
@@ -249,27 +283,33 @@ impl SidebarState {
         self
     }
 
+    /// Configures the width of the SidebarState.
     pub fn width(&self) -> f32 {
         self.width
     }
 
+    /// Sets the width.
     pub fn set_width(&mut self, width: f32) {
         self.width = width;
     }
 
+    /// Returns whether the SidebarState is open mobile.
     pub fn is_open_mobile(&self) -> bool {
         self.open_mobile
     }
 
+    /// Sets the open mobile.
     pub fn set_open_mobile(&mut self, open: bool) {
         self.open_mobile = open;
         self.armed_mobile = Some(open);
     }
 
+    /// Returns whether the SidebarState is peeking.
     pub fn is_peeking(&self) -> bool {
         self.peeking
     }
 
+    /// Configures the status of the SidebarState.
     pub fn status(&self) -> SidebarStatus {
         if self.peeking {
             SidebarStatus::Peeking
@@ -280,6 +320,7 @@ impl SidebarState {
         }
     }
 
+    /// Returns whether the SidebarState is resizing.
     pub fn is_resizing(&self) -> bool {
         self.resizing
     }
@@ -316,7 +357,9 @@ pub(crate) const SIDEBAR_ICON_WIDTH: f32 = 57.0;
 #[derive(Clone)]
 pub struct SidebarContext {
     key: Rc<str>,
+    /// The state of the SidebarContext.
     pub state: SidebarState,
+    /// The config of the SidebarContext.
     pub config: SidebarConfig,
     pub(crate) access: Lens<SidebarState>,
     pub(crate) on_open_change: Option<On<bool>>,
@@ -327,6 +370,7 @@ pub struct SidebarContext {
 }
 
 impl SidebarContext {
+    /// Configures the key of the SidebarContext.
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -335,6 +379,7 @@ impl SidebarContext {
         format!("{}-{suffix}", self.key)
     }
 
+    /// Configures the status of the SidebarContext.
     pub fn status(&self) -> SidebarStatus {
         self.status
     }
@@ -344,34 +389,42 @@ impl SidebarContext {
         self.status == SidebarStatus::Collapsed
     }
 
+    /// Returns whether the SidebarContext is open.
     pub fn is_open(&self) -> bool {
         if self.is_mobile { self.state.open_mobile } else { self.state.open }
     }
 
+    /// Returns whether the SidebarContext is mobile.
     pub fn is_mobile(&self) -> bool {
         self.is_mobile
     }
 
+    /// Configures the variant of the SidebarContext.
     pub fn variant(&self) -> SidebarVariant {
         self.config.variant
     }
 
+    /// Configures the side of the SidebarContext.
     pub fn side(&self) -> SidebarSide {
         self.config.side
     }
 
+    /// Configures the peekable of the SidebarContext.
     pub fn peekable(&self) -> bool {
         self.config.peekable
     }
 
+    /// Configures the animation of the SidebarContext.
     pub fn animation(&self) -> f32 {
         self.config.animation_ms / 1000.0
     }
 
+    /// Configures the expanded width of the SidebarContext.
     pub fn expanded_width(&self) -> f32 {
         if self.config.resizable { self.state.width } else { SIDEBAR_WIDTH }
     }
 
+    /// Configures the collapsed width of the SidebarContext.
     pub fn collapsed_width(&self) -> f32 {
         match self.config.collapsible {
             SidebarCollapsible::Icon => SIDEBAR_ICON_WIDTH,
@@ -380,14 +433,17 @@ impl SidebarContext {
         }
     }
 
+    /// Configures the rail width of the SidebarContext.
     pub fn rail_width(&self) -> f32 {
         if self.state.open { self.expanded_width() } else { self.collapsed_width() }
     }
 
+    /// Configures the content width of the SidebarContext.
     pub fn content_width(&self) -> f32 {
         if self.state.open || self.state.peeking { self.expanded_width() } else { self.collapsed_width() }
     }
 
+    /// Configures the border horizontal of the SidebarContext.
     pub fn border_horizontal(&self) -> f32 {
         match self.config.variant {
             SidebarVariant::Sidebar => 1.0,
@@ -396,6 +452,7 @@ impl SidebarContext {
         }
     }
 
+    /// Configures the content inner width of the SidebarContext.
     pub fn content_inner_width(&self) -> f32 {
         (self.content_width() - self.border_horizontal()).max(0.0)
     }
@@ -548,6 +605,7 @@ impl<'a> Sidebar<'a> {
         }
     }
 
+    /// Sets the header of the Sidebar.
     pub fn header(mut self, header: El) -> Self {
         self.header = Some(header);
         self
@@ -559,6 +617,7 @@ impl<'a> Sidebar<'a> {
         self
     }
 
+    /// Sets the footer of the Sidebar.
     pub fn footer(mut self, footer: El) -> Self {
         self.footer = Some(footer);
         self
@@ -576,6 +635,7 @@ impl<'a> Sidebar<'a> {
         self
     }
 
+    /// Sets the callback that runs for the open change event.
     pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change = Some(on(f));
         self
@@ -587,6 +647,7 @@ impl<'a> Sidebar<'a> {
         self
     }
 
+    /// Sets the callback that runs for the width change event.
     pub fn on_width_change<S: 'static>(mut self, f: impl Fn(&mut S, f32) + 'static) -> Self {
         self.on_width_change = Some(on(f));
         self
@@ -617,6 +678,7 @@ impl<'a> Sidebar<'a> {
         }
     }
 
+    /// Builds the Sidebar element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.context();
         let main: Vec<El> = self.main;

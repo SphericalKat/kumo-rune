@@ -23,6 +23,7 @@ use crate::{Button, Theme, icons};
 
 /// A trigger for a [`Dropdown`]: a built button, or any element.
 pub trait IntoTrigger {
+    /// Configures the into trigger of the value.
     fn into_trigger(self, k: &Theme) -> El;
 }
 
@@ -45,10 +46,12 @@ pub struct Submenu {
 }
 
 impl Submenu {
+    /// Creates a new Submenu.
     pub fn new() -> Submenu {
         Submenu::default()
     }
 
+    /// Sets the item of the Submenu.
     pub fn item(mut self, item: DropdownItem) -> Self {
         self.entries.push(Entry::Item(item));
         self
@@ -60,6 +63,7 @@ impl Submenu {
         self
     }
 
+    /// Sets the separator of the Submenu.
     pub fn separator(mut self) -> Self {
         self.entries.push(Entry::Separator);
         self
@@ -98,6 +102,7 @@ pub struct DropdownItem {
 }
 
 impl DropdownItem {
+    /// Creates a new DropdownItem.
     pub fn new(label: impl Into<String>) -> DropdownItem {
         DropdownItem {
             label: label.into(),
@@ -159,11 +164,13 @@ impl DropdownItem {
         self
     }
 
+    /// Sets the danger of the DropdownItem.
     pub fn danger(mut self) -> Self {
         self.danger = true;
         self
     }
 
+    /// Sets the disabled of the DropdownItem.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -229,6 +236,7 @@ impl<'a> Dropdown<'a> {
         }
     }
 
+    /// Sets the placement of the Dropdown.
     pub fn placement(mut self, placement: Placement) -> Self {
         let (side, align) = placement.split();
         self.side = side;
@@ -236,6 +244,7 @@ impl<'a> Dropdown<'a> {
         self
     }
 
+    /// Sets the side of the Dropdown.
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
         self
@@ -271,6 +280,7 @@ impl<'a> Dropdown<'a> {
         self
     }
 
+    /// Sets the item of the Dropdown.
     pub fn item(mut self, item: DropdownItem) -> Self {
         self.entries.push(Entry::Item(item));
         self
@@ -288,6 +298,7 @@ impl<'a> Dropdown<'a> {
         self
     }
 
+    /// Sets the separator of the Dropdown.
     pub fn separator(mut self) -> Self {
         self.entries.push(Entry::Separator);
         self
@@ -316,6 +327,7 @@ impl<'a> Dropdown<'a> {
         self
     }
 
+    /// Builds the Dropdown element for the theme.
     pub fn build(self, trigger: impl IntoTrigger, k: &Theme, layer: &mut Vec<El>) -> El {
         let key = self.key.clone();
         let content_key = headless::content_key(&key);

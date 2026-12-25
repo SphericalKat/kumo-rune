@@ -101,6 +101,7 @@ pub struct DiffViewState {
 }
 
 impl DiffViewState {
+    /// Creates a new DiffViewState.
     pub fn new() -> DiffViewState {
         DiffViewState::default()
     }
@@ -140,7 +141,9 @@ pub enum DiffRow {
 /// How many hidden lines a gap has opened from its top and bottom.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Expansion {
+    /// The from start value.
     pub from_start: usize,
+    /// The from end value.
     pub from_end: usize,
 }
 
@@ -509,8 +512,11 @@ pub struct ArtifactsDiffLines<'a> {
 /// Which way a gap expands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExpandDirection {
+    /// Chooses the up option.
     Up,
+    /// Chooses the down option.
     Down,
+    /// Chooses the all option.
     All,
 }
 
@@ -1124,11 +1130,13 @@ impl<'a> ArtifactsDiff<'a> {
         }
     }
 
+    /// Sets the mode of the ArtifactsDiff.
     pub fn mode(mut self, mode: DiffMode) -> Self {
         self.mode = mode;
         self
     }
 
+    /// Sets the callback that runs for the mode change event.
     pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
         self.on_mode_change = on_mode_change;
         self
@@ -1152,16 +1160,19 @@ impl<'a> ArtifactsDiff<'a> {
         self
     }
 
+    /// Sets the expansions of the ArtifactsDiff.
     pub fn expansions(mut self, expansions: Option<&'a HashMap<usize, Expansion>>) -> Self {
         self.expansions = expansions;
         self
     }
 
+    /// Sets the callback that runs for the expand event.
     pub fn on_expand(mut self, on_expand: Option<On<(usize, ExpandDirection)>>) -> Self {
         self.on_expand = on_expand;
         self
     }
 
+    /// Sets the width of the ArtifactsDiff.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
@@ -1173,6 +1184,7 @@ impl<'a> ArtifactsDiff<'a> {
         self
     }
 
+    /// Builds the ArtifactsDiff element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.labels;
         let input = self.input;
@@ -1809,61 +1821,73 @@ impl<'a> ArtifactsDiffList<'a> {
         }
     }
 
+    /// Sets the mode of the ArtifactsDiffList.
     pub fn mode(mut self, mode: DiffMode) -> Self {
         self.mode = mode;
         self
     }
 
+    /// Sets the callback that runs for the mode change event.
     pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
         self.on_mode_change = on_mode_change;
         self
     }
 
+    /// Sets the stats of the ArtifactsDiffList.
     pub fn stats(mut self, stats: Option<DiffStats>) -> Self {
         self.stats = stats;
         self
     }
 
+    /// Sets the truncated of the ArtifactsDiffList.
     pub fn truncated(mut self, truncated: bool) -> Self {
         self.truncated = truncated;
         self
     }
 
+    /// Sets the omitted files of the ArtifactsDiffList.
     pub fn omitted_files(mut self, omitted_files: Option<usize>) -> Self {
         self.omitted_files = omitted_files;
         self
     }
 
+    /// Sets the expanded of the ArtifactsDiffList.
     pub fn expanded(mut self, expanded: Option<&'a HashSet<String>>) -> Self {
         self.expanded = expanded;
         self
     }
 
+    /// Sets the callback that runs for the toggle event.
     pub fn on_toggle(mut self, on_toggle: Option<On<String>>) -> Self {
         self.on_toggle = on_toggle;
         self
     }
 
+    /// Sets the callback that runs for the expand all event.
     pub fn on_expand_all(mut self, on_expand_all: Option<On<()>>) -> Self {
         self.on_expand_all = on_expand_all;
         self
     }
 
+    /// Sets the callback that runs for the collapse all event.
     pub fn on_collapse_all(mut self, on_collapse_all: Option<On<()>>) -> Self {
         self.on_collapse_all = on_collapse_all;
         self
     }
 
+    /// Sets the jump to path of the ArtifactsDiffList.
     pub fn jump_to_path(mut self, jump_to_path: Option<String>) -> Self {
         self.jump_to_path = jump_to_path;
         self
     }
 
+    /// Sets the hide toolbar of the ArtifactsDiffList.
     pub fn hide_toolbar(mut self, hide_toolbar: bool) -> Self {
         self.hide_toolbar = hide_toolbar;
         self
     }
 
+    /// Sets the labels of the ArtifactsDiffList.
     pub fn labels(self, labels: &'a Labels) -> Self {
         let mut this = self;
         this.labels = labels;
@@ -1888,11 +1912,13 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
+    /// Sets the width of the ArtifactsDiffList.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
     }
 
+    /// Sets the list key of the ArtifactsDiffList.
     pub fn list_key(mut self, list_key: impl Into<String>) -> Self {
         self.list_key = list_key.into();
         self
@@ -1910,6 +1936,7 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
+    /// Builds the ArtifactsDiffList element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         self.build_inner(k, layer, false)
     }
@@ -2098,56 +2125,67 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         }
     }
 
+    /// Sets the mode of the ArtifactsDiffBrowser.
     pub fn mode(mut self, mode: DiffMode) -> Self {
         self.list = self.list.mode(mode);
         self
     }
 
+    /// Sets the callback that runs for the mode change event.
     pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
         self.list = self.list.on_mode_change(on_mode_change);
         self
     }
 
+    /// Sets the stats of the ArtifactsDiffBrowser.
     pub fn stats(mut self, stats: Option<DiffStats>) -> Self {
         self.list = self.list.stats(stats);
         self
     }
 
+    /// Sets the truncated of the ArtifactsDiffBrowser.
     pub fn truncated(mut self, truncated: bool) -> Self {
         self.list = self.list.truncated(truncated);
         self
     }
 
+    /// Sets the omitted files of the ArtifactsDiffBrowser.
     pub fn omitted_files(mut self, omitted_files: Option<usize>) -> Self {
         self.list = self.list.omitted_files(omitted_files);
         self
     }
 
+    /// Sets the expanded of the ArtifactsDiffBrowser.
     pub fn expanded(mut self, expanded: Option<&'a HashSet<String>>) -> Self {
         self.list = self.list.expanded(expanded);
         self
     }
 
+    /// Sets the callback that runs for the toggle event.
     pub fn on_toggle(mut self, on_toggle: Option<On<String>>) -> Self {
         self.list = self.list.on_toggle(on_toggle);
         self
     }
 
+    /// Sets the callback that runs for the expand all event.
     pub fn on_expand_all(mut self, on_expand_all: Option<On<()>>) -> Self {
         self.list = self.list.on_expand_all(on_expand_all);
         self
     }
 
+    /// Sets the callback that runs for the collapse all event.
     pub fn on_collapse_all(mut self, on_collapse_all: Option<On<()>>) -> Self {
         self.list = self.list.on_collapse_all(on_collapse_all);
         self
     }
 
+    /// Sets the jump to path of the ArtifactsDiffBrowser.
     pub fn jump_to_path(mut self, jump_to_path: Option<String>) -> Self {
         self.list = self.list.jump_to_path(jump_to_path);
         self
     }
 
+    /// Sets the hide toolbar of the ArtifactsDiffBrowser.
     pub fn hide_toolbar(mut self, hide_toolbar: bool) -> Self {
         self.list = self.list.hide_toolbar(hide_toolbar);
         self
@@ -2171,12 +2209,14 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
+    /// Sets the width of the ArtifactsDiffBrowser.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self.list = self.list.width(width);
         self
     }
 
+    /// Sets the browser key of the ArtifactsDiffBrowser.
     pub fn browser_key(mut self, key: impl Into<String>) -> Self {
         self.browser_key = key.into();
         self
@@ -2188,6 +2228,7 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
+    /// Builds the ArtifactsDiffBrowser element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.list.labels;
         let files = self.list.files;

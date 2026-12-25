@@ -14,13 +14,19 @@ use super::types::{
 pub struct ResolvedLocation {
     /// With several namespaces: the repository's namespace.
     pub namespace: Option<String>,
+    /// The repository text.
     pub repo: String,
+    /// The tab of the ResolvedLocation.
     pub tab: Tab,
+    /// The Git ref text.
     pub git_ref: String,
+    /// The path text.
     pub path: String,
+    /// The file, when the ResolvedLocation sets it.
     pub file: Option<String>,
     /// The open file shows its Code instead of its Preview.
     pub plain: bool,
+    /// The commit, when the ResolvedLocation sets it.
     pub commit: Option<String>,
     /// Compare tab only: the base revision, empty for the default branch.
     pub base: Option<String>,
@@ -177,6 +183,7 @@ pub fn same_location(a: Option<&Location>, b: Option<&Location>) -> bool {
     format_location(a) == format_location(b)
 }
 
+/// Returns the parent path result for the app.
 pub fn parent_path(path: &str) -> String {
     match path.rsplit_once('/') {
         Some((parent, _)) => parent.to_owned(),
@@ -184,14 +191,17 @@ pub fn parent_path(path: &str) -> String {
     }
 }
 
+/// Returns the join path result for the app.
 pub fn join_path(folder: &str, name: &str) -> String {
     if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") }
 }
 
+/// Returns the base name result for the app.
 pub fn base_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or_default().to_owned()
 }
 
+/// Returns the is readme result for the app.
 pub fn is_readme(name: &str) -> bool {
     matches!(name.to_lowercase().as_str(), "readme" | "readme.md" | "readme.markdown" | "readme.txt")
 }
@@ -259,6 +269,7 @@ pub fn time_ago_ms(ms: i64, now: i64) -> String {
     label
 }
 
+/// Returns the format bytes result for the app.
 pub fn format_bytes(bytes: u64) -> String {
     if bytes < 1024 {
         format!("{bytes} B")
@@ -269,6 +280,7 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
+/// Returns the short hash result for the app.
 pub fn short_hash(hash: &str) -> String {
     hash.chars().take(7).collect()
 }
@@ -446,6 +458,7 @@ pub fn valid_name(name: &str) -> bool {
 
 /// The API's limits (`maxLength` in `POST /repos` and `/fork`).
 pub const NAME_MAX_LENGTH: usize = 256;
+/// The description maximum length value used by the app.
 pub const DESCRIPTION_MAX_LENGTH: usize = 1024;
 
 /// A path from the repository root, without the leading `/` some APIs add.
@@ -469,11 +482,17 @@ pub fn resolve_current_ref(git_ref: &str, refs: Option<&Refs>, repo: Option<&Rep
 /// The derived repository display state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RepoState {
+    /// The default branch text.
     pub default_branch: String,
+    /// The current ref text.
     pub current_ref: String,
+    /// Whether the RepoState uses is empty repository.
     pub is_empty_repo: bool,
+    /// The readme, when the RepoState sets it.
     pub readme: Option<TreeEntry>,
+    /// The readme path, when the RepoState sets it.
     pub readme_path: Option<String>,
+    /// The open file, when the RepoState sets it.
     pub open_file: Option<FileData>,
 }
 

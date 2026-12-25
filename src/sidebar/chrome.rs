@@ -31,30 +31,36 @@ pub struct SidebarHeader<'a> {
 }
 
 impl<'a> SidebarHeader<'a> {
+    /// Creates a new SidebarHeader.
     pub fn new(ctx: &'a SidebarContext) -> SidebarHeader<'a> {
         SidebarHeader { ctx, gap: 4.0, px: 12.0, children: Vec::new() }
     }
 
+    /// Sets the gap of the SidebarHeader.
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = gap;
         self
     }
 
+    /// Sets the pixels of the SidebarHeader.
     pub fn px(mut self, px: f32) -> Self {
         self.px = px;
         self
     }
 
+    /// Sets the child of the SidebarHeader.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Sets the children of the SidebarHeader.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Builds the SidebarHeader element for the theme.
     pub fn build(self, k: &Theme) -> El {
         row()
             .key(self.ctx.keyed("header"))
@@ -103,6 +109,7 @@ impl Default for ContentScroll {
 }
 
 impl<'a> SidebarContent<'a> {
+    /// Creates a new SidebarContent.
     pub fn new(ctx: &'a SidebarContext) -> SidebarContent<'a> {
         SidebarContent { ctx, view: String::new(), children: Vec::new() }
     }
@@ -113,16 +120,19 @@ impl<'a> SidebarContent<'a> {
         self
     }
 
+    /// Sets the child of the SidebarContent.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Sets the children of the SidebarContent.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Builds the SidebarContent element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let view = self.view;
@@ -282,6 +292,7 @@ pub struct SidebarFooter<'a> {
 }
 
 impl<'a> SidebarFooter<'a> {
+    /// Creates a new SidebarFooter.
     pub fn new(ctx: &'a SidebarContext) -> SidebarFooter<'a> {
         SidebarFooter { ctx, padding_x: None, children: Vec::new() }
     }
@@ -292,16 +303,19 @@ impl<'a> SidebarFooter<'a> {
         self
     }
 
+    /// Sets the child of the SidebarFooter.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Sets the children of the SidebarFooter.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Builds the SidebarFooter element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let collapsed = ctx.is_collapsed();
@@ -351,15 +365,18 @@ pub struct SidebarLoading<'a> {
 }
 
 impl<'a> SidebarLoading<'a> {
+    /// Creates a new SidebarLoading.
     pub fn new(ctx: &'a SidebarContext) -> SidebarLoading<'a> {
         SidebarLoading { ctx, label: "Loading".into() }
     }
 
+    /// Sets the label of the SidebarLoading.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
     }
 
+    /// Builds the SidebarLoading element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let collapsed = self.ctx.is_collapsed();
         let groups: [[f32; 3]; 2] = [[112.0, 160.0, 96.0], [96.0, 144.0, 128.0]];
@@ -401,10 +418,12 @@ pub struct SidebarTrigger<'a> {
 }
 
 impl<'a> SidebarTrigger<'a> {
+    /// Creates a new SidebarTrigger.
     pub fn new(ctx: &'a SidebarContext) -> SidebarTrigger<'a> {
         SidebarTrigger { ctx }
     }
 
+    /// Builds the SidebarTrigger element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let open = ctx.is_open();
@@ -448,10 +467,12 @@ pub struct SidebarClose<'a> {
 }
 
 impl<'a> SidebarClose<'a> {
+    /// Creates a new SidebarClose.
     pub fn new(ctx: &'a SidebarContext) -> SidebarClose<'a> {
         SidebarClose { ctx }
     }
 
+    /// Builds the SidebarClose element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         Button::icon_only(&icons::X, "Close navigation")
@@ -471,10 +492,12 @@ pub struct SidebarRail<'a> {
 }
 
 impl<'a> SidebarRail<'a> {
+    /// Creates a new SidebarRail.
     pub fn new(ctx: &'a SidebarContext) -> SidebarRail<'a> {
         SidebarRail { ctx }
     }
 
+    /// Builds the SidebarRail element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let line = el().absolute(8.0, 0.0).w(2.0).h_full().fill(Color::TRANSPARENT).group_fill(k.brand.alpha(0.2));
@@ -505,10 +528,12 @@ pub struct SidebarResizeHandle<'a> {
 }
 
 impl<'a> SidebarResizeHandle<'a> {
+    /// Creates a new SidebarResizeHandle.
     pub fn new(ctx: &'a SidebarContext) -> SidebarResizeHandle<'a> {
         SidebarResizeHandle { ctx }
     }
 
+    /// Builds the SidebarResizeHandle element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         if !ctx.config.resizable {
@@ -692,10 +717,12 @@ pub struct SidebarSeparator<'a> {
 }
 
 impl<'a> SidebarSeparator<'a> {
+    /// Creates a new SidebarSeparator.
     pub fn new(ctx: &'a SidebarContext) -> SidebarSeparator<'a> {
         SidebarSeparator { ctx }
     }
 
+    /// Builds the SidebarSeparator element for the theme.
     pub fn build(self, k: &Theme) -> El {
         col().key(self.ctx.keyed("separator")).w_full().my(12.0).px(8.0).child(el().w_full().h(1.0).fill(k.line))
     }

@@ -8,6 +8,12 @@ use crate::type_::{BASE, LG, MONO, weight};
 use crate::{Ui, icons};
 
 /// What to show when there is nothing to list.
+///
+/// ```
+/// # use kumo_rune::{Empty, Theme};
+/// let k = Theme::light();
+/// let _ = Empty::new("Nothing here yet").build(k);
+/// ```
 pub struct Empty<'a> {
     title: String,
     description: Option<String>,
@@ -28,6 +34,7 @@ const BOUNCE: &[Beat] = &[
 ];
 
 impl<'a> Empty<'a> {
+    /// Creates a new Empty.
     pub fn new(title: impl Into<String>) -> Empty<'a> {
         Empty {
             title: title.into(),
@@ -43,21 +50,25 @@ impl<'a> Empty<'a> {
         }
     }
 
+    /// Sets the description of the Empty.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// Sets the icon of the Empty.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
     }
 
+    /// Sets the icon size of the Empty.
     pub fn icon_size(mut self, points: f32) -> Self {
         self.icon_size = points;
         self
     }
 
+    /// Sets the icon color of the Empty.
     pub fn icon_color(mut self, color: Color) -> Self {
         self.icon_color = Some(color);
         self
@@ -82,11 +93,13 @@ impl<'a> Empty<'a> {
         self
     }
 
+    /// Sets the size of the Empty.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
     }
 
+    /// Builds the Empty element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let (gap, px, py) = match self.size {
             Size::Xs | Size::Sm => (16.0, 24.0, 32.0),

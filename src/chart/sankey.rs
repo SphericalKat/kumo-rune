@@ -34,7 +34,9 @@ const ENTER_SECONDS: f64 = 1.0;
 /// A value shown in a tooltip.
 #[derive(Clone, Debug)]
 pub enum TooltipValue {
+    /// Chooses the number option.
     Number(f64),
+    /// Chooses the text option.
     Text(String),
 }
 
@@ -59,9 +61,13 @@ impl From<String> for TooltipValue {
 /// A node of a Sankey chart.
 #[derive(Clone, Debug)]
 pub struct SankeyNode {
+    /// The name text.
     pub name: String,
+    /// The value, when the SankeyNode sets it.
     pub value: Option<f64>,
+    /// The color, when the SankeyNode sets it.
     pub color: Option<Color>,
+    /// The tooltip data entries in order.
     pub tooltip_data: Vec<(String, TooltipValue)>,
 }
 
@@ -93,12 +99,16 @@ impl SankeyNode {
 /// A link from one node to another, by node index.
 #[derive(Clone, Debug)]
 pub struct SankeyLink {
+    /// The source value.
     pub source: usize,
+    /// The target value.
     pub target: usize,
+    /// The value value.
     pub value: f64,
 }
 
 impl SankeyLink {
+    /// Creates a new SankeyLink.
     pub fn new(source: usize, target: usize, value: f64) -> SankeyLink {
         SankeyLink { source, target, value }
     }
@@ -107,27 +117,35 @@ impl SankeyLink {
 /// Where node labels put their values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NodeLabelLayout {
+    /// Chooses the stacked option.
     #[default]
     Stacked,
+    /// Chooses the inline option.
     Inline,
 }
 
 /// The colour of links.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkColor {
+    /// Chooses the gradient option.
     #[default]
     Gradient,
+    /// Chooses the gray option.
     Gray,
 }
 
 /// The content and size of a custom tooltip.
 pub struct ChartTooltip {
+    /// The content element.
     pub content: El,
+    /// The width value.
     pub width: f32,
+    /// The height value.
     pub height: f32,
 }
 
 impl ChartTooltip {
+    /// Creates a new ChartTooltip.
     pub fn new(content: El, width: f32, height: f32) -> ChartTooltip {
         ChartTooltip { content, width, height }
     }
@@ -135,8 +153,26 @@ impl ChartTooltip {
 
 /// The item a Sankey tooltip describes.
 pub enum SankeyTooltipParams {
-    Node { name: String, node: SankeyNode, color: Color },
-    Link { name: String, source: String, target: String, value: f64 },
+    /// The pointer is over a node, its name, node data, and colour.
+    Node {
+        /// The node's label.
+        name: String,
+        /// The node the pointer is over.
+        node: SankeyNode,
+        /// The node's colour.
+        color: Color,
+    },
+    /// The pointer is over a link, its name, end nodes, and flow value.
+    Link {
+        /// The link's label.
+        name: String,
+        /// The name of the node the link leaves.
+        source: String,
+        /// The name of the node the link reaches.
+        target: String,
+        /// The flow value on the link.
+        value: f64,
+    },
 }
 
 type Click = Rc<dyn Fn(StateAccess<'_>, usize)>;
@@ -193,21 +229,25 @@ impl<'a> SankeyChart<'a> {
         }
     }
 
+    /// Sets the height of the SankeyChart.
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
         self
     }
 
+    /// Sets the node width of the SankeyChart.
     pub fn node_width(mut self, width: f32) -> Self {
         self.node_width = width;
         self
     }
 
+    /// Sets the node padding of the SankeyChart.
     pub fn node_padding(mut self, padding: f32) -> Self {
         self.node_padding = padding;
         self
     }
 
+    /// Sets whether the SankeyChart shows its tooltip.
     pub fn show_tooltip(mut self, show: bool) -> Self {
         self.show_tooltip = show;
         self
@@ -219,11 +259,13 @@ impl<'a> SankeyChart<'a> {
         self
     }
 
+    /// Sets the node label layout of the SankeyChart.
     pub fn node_label_layout(mut self, layout: NodeLabelLayout) -> Self {
         self.node_label_layout = layout;
         self
     }
 
+    /// Sets the format value of the SankeyChart.
     pub fn format_value(mut self, format: impl Fn(f64) -> String + 'static) -> Self {
         self.format_value = Rc::new(format);
         self
@@ -235,6 +277,7 @@ impl<'a> SankeyChart<'a> {
         self
     }
 
+    /// Sets the default node color of the SankeyChart.
     pub fn default_node_color(mut self, color: Color) -> Self {
         self.default_node_color = Some(color);
         self
@@ -264,16 +307,19 @@ impl<'a> SankeyChart<'a> {
         self
     }
 
+    /// Sets the link color of the SankeyChart.
     pub fn link_color(mut self, color: LinkColor) -> Self {
         self.link_color = color;
         self
     }
 
+    /// Sets the link opacity of the SankeyChart.
     pub fn link_opacity(mut self, opacity: f32) -> Self {
         self.link_opacity = opacity;
         self
     }
 
+    /// Sets the dark of the SankeyChart.
     pub fn dark(mut self, dark: bool) -> Self {
         self.is_dark_mode = Some(dark);
         self
@@ -291,6 +337,7 @@ impl<'a> SankeyChart<'a> {
         self
     }
 
+    /// Builds the SankeyChart element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
         let palette = Theme { dark, ..*k };

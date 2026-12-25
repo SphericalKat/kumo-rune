@@ -8,8 +8,10 @@ use crate::type_::BASE;
 
 use super::fading_outline;
 
+/// The link variant choices for the app.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkVariant {
+    /// Uses the default style.
     #[default]
     Default,
     /// The colour of the text around it: pass it to [`Link::color`].
@@ -19,6 +21,12 @@ pub enum LinkVariant {
 }
 
 /// A text link.
+///
+/// ```
+/// # use kumo_rune::{Link, Theme};
+/// let k = Theme::light();
+/// let _ = Link::new("Docs", "https://example.com").build(k);
+/// ```
 pub struct Link {
     pub(super) label: String,
     variant: LinkVariant,
@@ -67,16 +75,19 @@ impl Link {
         }
     }
 
+    /// Sets the variant of the Link.
     pub fn variant(mut self, variant: LinkVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// Sets the color of the Link.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
+    /// Sets the font of the Link.
     pub fn font(mut self, style: TextStyle) -> Self {
         self.style = style;
         self
@@ -88,7 +99,7 @@ impl Link {
         self
     }
 
-    /// Shows `content` instead of the words, such as a [`Badge`].
+    /// Shows `content` instead of the words, such as a [`crate::Badge`].
     pub fn content(mut self, content: El) -> Self {
         self.content = Some(content);
         self
@@ -107,6 +118,7 @@ impl Link {
         self
     }
 
+    /// Builds the Link element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ink = match (self.color, self.variant) {
             (Some(color), _) => color,

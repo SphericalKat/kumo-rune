@@ -16,10 +16,14 @@ use crate::Theme;
 /// The four control heights: 20, 26, 36 and 40 points.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Size {
+    /// Chooses the xs option.
     Xs,
+    /// Chooses the sm option.
     Sm,
+    /// Chooses the base option.
     #[default]
     Base,
+    /// Chooses the lg option.
     Lg,
 }
 

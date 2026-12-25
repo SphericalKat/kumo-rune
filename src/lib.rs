@@ -1,4 +1,12 @@
 #![forbid(unsafe_code)]
+//! Kumo components and the layout helpers they use, drawn with Rune.
+//!
+//! kumo-rune ports Cloudflare's Kumo design system to Rune apps.
+//! Keep one [`Ui`] in your app state, take a [`Theme`] from the system setting, and pass a `layer`
+//! list to the components that open popups.
+//! Draw your page with [`root`] so popups sit above it and people can select page text.
+//! The crate also provides the `artifacts` block for browsing repositories, the chart widgets,
+//! and the text styles in [`type_`].
 
 pub mod artifacts;
 mod base;

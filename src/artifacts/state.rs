@@ -20,9 +20,12 @@ use super::types::{
 /// How wide the file toolbar lays itself out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToolbarMode {
+    /// Chooses the wide option.
     #[default]
     Wide,
+    /// Chooses the narrow option.
     Narrow,
+    /// Chooses the mobile option.
     Mobile,
 }
 
@@ -31,27 +34,38 @@ pub enum ToolbarMode {
 pub enum RepoDialog {
     /// The phone action sheet.
     Actions,
+    /// Chooses the clone option.
     Clone,
+    /// Chooses the fork option.
     Fork,
+    /// Chooses the delete option.
     Delete,
 }
 
 /// The open tab on the compare view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CompareView {
+    /// Chooses the files option.
     #[default]
     Files,
+    /// Chooses the commits option.
     Commits,
 }
 
 /// The fields of the create or import form.
 #[derive(Clone, Debug, Default)]
 pub struct CreateForm {
+    /// The name of the CreateForm.
     pub name: TextEdit,
+    /// The description of the CreateForm.
     pub description: TextEdit,
+    /// The URL of the CreateForm.
     pub url: TextEdit,
+    /// The branch of the CreateForm.
     pub branch: TextEdit,
+    /// Whether the CreateForm uses pending.
     pub pending: bool,
+    /// The error, when the CreateForm sets it.
     pub error: Option<String>,
 }
 
@@ -159,6 +173,7 @@ pub struct ArtifactsState {
     pub(crate) location_hook: std::cell::RefCell<LocationHook>,
     /// The repository list's search text.
     pub filter: TextEdit,
+    /// Whether the ArtifactsState uses filtering.
     pub filtering: bool,
     /// The file finder is open.
     pub finder_open: bool,
@@ -170,11 +185,13 @@ pub struct ArtifactsState {
     pub recent_key: String,
     /// Open folders in the file tree.
     pub expanded: HashSet<String>,
+    /// Whether the ArtifactsState uses sidebar open.
     pub sidebar_open: bool,
     /// The sidebar is open in the narrow desktop layout. It starts closed there.
     pub narrow_sidebar_open: bool,
     /// The pointer is over the sidebar button, so its divider leans the way it will move.
     pub(crate) sidebar_hover: bool,
+    /// The toolbar mode of the ArtifactsState.
     pub toolbar_mode: ToolbarMode,
     /// The repository menu's open dialog.
     pub repo_dialog: Option<RepoDialog>,
@@ -224,7 +241,9 @@ pub struct ArtifactsState {
     pub diff_mode: DiffMode,
     /// Files opened in a diff list, by path.
     pub expanded_files: HashSet<String>,
+    /// The compare view of the ArtifactsState.
     pub compare_view: CompareView,
+    /// The create form of the ArtifactsState.
     pub create_form: CreateForm,
     /// Bump this to reload the current place from the app's data.
     pub generation: u64,
@@ -552,6 +571,7 @@ impl ArtifactsState {
         self.navigate(None);
     }
 
+    /// Toggles the sidebar of the ArtifactsState.
     pub fn toggle_sidebar(&mut self) {
         self.sidebar_open = !self.sidebar_open;
     }

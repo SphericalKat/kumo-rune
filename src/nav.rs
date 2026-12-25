@@ -56,6 +56,7 @@ impl<'a> Tabs<'a> {
         }
     }
 
+    /// Sets the tab of the Tabs.
     pub fn tab(mut self, label: impl Into<String>) -> Self {
         let label = label.into();
         self.tabs.push(TabEntry { label, content: None, disabled: false });
@@ -101,11 +102,13 @@ impl<'a> Tabs<'a> {
         self
     }
 
+    /// Sets the callback that runs for the change event.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.change = Some(on(f));
         self
     }
 
+    /// Builds the Tabs element for the theme.
     pub fn build(self, k: &Theme) -> El {
         if self.tabs.is_empty() {
             return el().hidden(true);
@@ -456,6 +459,7 @@ impl PageState {
         }
     }
 
+    /// Configures the page of the PageState.
     pub fn page(&self) -> usize {
         self.page
     }
@@ -473,14 +477,21 @@ const DEFAULT_PAGE_SIZES: [usize; 4] = [25, 50, 100, 250];
 /// Screen reader names for the pagination controls.
 #[derive(Clone, Debug)]
 pub struct PaginationLabels {
+    /// The navigation text.
     pub navigation: String,
     /// The text before the page size selector. Empty shows none.
     pub per_page: String,
+    /// The first page text.
     pub first_page: String,
+    /// The previous page text.
     pub previous_page: String,
+    /// The next page text.
     pub next_page: String,
+    /// The last page text.
     pub last_page: String,
+    /// The page number text.
     pub page_number: String,
+    /// The page size text.
     pub page_size: String,
 }
 
@@ -502,8 +513,10 @@ impl Default for PaginationLabels {
 /// How the full controls choose a page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PageSelector {
+    /// Chooses the input option.
     #[default]
     Input,
+    /// Chooses the dropdown option.
     Dropdown,
 }
 
@@ -721,11 +734,13 @@ impl<'a> Pagination<'a> {
         self
     }
 
+    /// Sets the callback that runs for the change event.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.change = Some(on(f));
         self
     }
 
+    /// Builds the Pagination element for the theme.
     pub fn build(self, k: &Theme) -> El {
         self.build_with(k, &mut Vec::new())
     }
@@ -1086,11 +1101,13 @@ impl<'a> Collapsible<'a> {
         self
     }
 
+    /// Sets the callback that runs for the toggle event.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
     }
 
+    /// Builds the Collapsible element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let curve = Curve::tween_proportional(FAST, EASE_OUT);
         let trigger = self.trigger.unwrap_or_else(|| {

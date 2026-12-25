@@ -14,7 +14,9 @@ type CountFn = Rc<dyn Fn(usize) -> String>;
 /// The tags of a [`TagInput`] and the text being typed.
 #[derive(Clone, Debug, Default)]
 pub struct TagInputState {
+    /// The tags entries in order.
     pub tags: Vec<String>,
+    /// The edit of the TagInputState.
     pub edit: TextEdit,
     /// Validation feedback shown under the field.
     pub message: Option<String>,

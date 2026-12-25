@@ -13,6 +13,12 @@ enum Tool<'a> {
 }
 
 /// Buttons, links and fields joined in one bar.
+///
+/// ```
+/// # use kumo_rune::{Button, Theme, Toolbar};
+/// let k = Theme::light();
+/// let _ = Toolbar::new("Format").button(Button::new("Bold")).build(k);
+/// ```
 pub struct Toolbar<'a> {
     label: String,
     size: Size,
@@ -33,6 +39,7 @@ impl<'a> Toolbar<'a> {
         self
     }
 
+    /// Sets the button of the Toolbar.
     pub fn button(mut self, button: Button) -> Self {
         self.tools.push(Tool::Button(button));
         self
@@ -44,11 +51,13 @@ impl<'a> Toolbar<'a> {
         self
     }
 
+    /// Sets the input of the Toolbar.
     pub fn input(mut self, input: Input<'a>) -> Self {
         self.tools.push(Tool::Input(input));
         self
     }
 
+    /// Sets the input group of the Toolbar.
     pub fn input_group(mut self, group: InputGroup<'a>) -> Self {
         self.tools.push(Tool::InputGroup(group));
         self
@@ -78,6 +87,7 @@ impl<'a> Toolbar<'a> {
         self
     }
 
+    /// Builds the Toolbar element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let last = self.tools.len().saturating_sub(1);
         let focused = self.focus.as_ref().and_then(FocusTrack::at);

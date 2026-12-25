@@ -15,8 +15,11 @@ use std::rc::Rc;
 /// An error the block can show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArtifactsError {
+    /// The message text.
     pub message: String,
+    /// The code, when the ArtifactsError sets it.
     pub code: Option<ErrorCode>,
+    /// The status, when the ArtifactsError sets it.
     pub status: Option<u16>,
 }
 
@@ -35,6 +38,7 @@ pub enum ErrorCode {
     SearchLimit,
     /// A quota code: `10307`, `10308` or `10309`.
     Quota(u16),
+    /// Chooses the other option.
     Other(String),
 }
 
@@ -70,15 +74,18 @@ impl ErrorCode {
 }
 
 impl ArtifactsError {
+    /// Creates a new ArtifactsError.
     pub fn new(message: impl Into<String>) -> ArtifactsError {
         ArtifactsError { message: message.into(), code: None, status: None }
     }
 
+    /// Sets the code of the ArtifactsError.
     pub fn code(mut self, code: ErrorCode) -> Self {
         self.code = Some(code);
         self
     }
 
+    /// Sets the status of the ArtifactsError.
     pub fn status(mut self, status: u16) -> Self {
         self.status = Some(status);
         self
@@ -117,8 +124,11 @@ impl std::error::Error for ArtifactsError {}
 /// A repository.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Repo {
+    /// The name text.
     pub name: String,
+    /// The namespace, when the Repo sets it.
     pub namespace: Option<String>,
+    /// The description, when the Repo sets it.
     pub description: Option<String>,
     /// Stored metadata; prefer [`Refs::default_branch`].
     pub default_branch: Option<String>,
@@ -133,14 +143,18 @@ pub struct Repo {
 /// A git author or committer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Person {
+    /// The name text.
     pub name: String,
+    /// The email text.
     pub email: String,
 }
 
 /// ISO 8601 or Unix seconds, as the loaders return them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Timestamp {
+    /// Chooses the iso option.
     Iso(String),
+    /// Chooses the unix seconds option.
     UnixSeconds(i64),
 }
 
@@ -151,10 +165,12 @@ impl Default for Timestamp {
 }
 
 impl Timestamp {
+    /// Configures the iso of the Timestamp.
     pub fn iso(value: impl Into<String>) -> Timestamp {
         Timestamp::Iso(value.into())
     }
 
+    /// Configures the seconds of the Timestamp.
     pub fn seconds(value: i64) -> Timestamp {
         Timestamp::UnixSeconds(value)
     }
@@ -179,19 +195,28 @@ impl Timestamp {
 /// A commit.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Commit {
+    /// The hash text.
     pub hash: String,
+    /// The message text.
     pub message: String,
+    /// The author of the Commit.
     pub author: Person,
+    /// The committer, when the Commit sets it.
     pub committer: Option<Person>,
+    /// The parents entries in order.
     pub parents: Vec<String>,
+    /// The committed at of the Commit.
     pub committed_at: Timestamp,
+    /// The authored at, when the Commit sets it.
     pub authored_at: Option<Timestamp>,
 }
 
 /// A branch or tag.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RefEntry {
+    /// The name text.
     pub name: String,
+    /// The hash text.
     pub hash: String,
 }
 
@@ -200,22 +225,30 @@ pub struct RefEntry {
 pub struct Refs {
     /// The branch git `HEAD` points to. `None` for an empty repository.
     pub default_branch: Option<String>,
+    /// The branches entries in order.
     pub branches: Vec<RefEntry>,
+    /// The tags entries in order.
     pub tags: Vec<RefEntry>,
 }
 
 /// What kind of thing a folder entry is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TreeEntryType {
+    /// Chooses the tree option.
     Tree,
+    /// Chooses the blob option.
     #[default]
     Blob,
+    /// Chooses the symlink option.
     Symlink,
+    /// Chooses the gitlink option.
     Gitlink,
+    /// Chooses the exec option.
     Exec,
 }
 
 impl TreeEntryType {
+    /// Returns the str form of the TreeEntryType.
     pub fn as_str(&self) -> &'static str {
         match self {
             TreeEntryType::Tree => "tree",
@@ -230,15 +263,20 @@ impl TreeEntryType {
 /// One entry of a folder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeEntry {
+    /// The name text.
     pub name: String,
+    /// The kind of the TreeEntry.
     pub kind: TreeEntryType,
+    /// The hash, when the TreeEntry sets it.
     pub hash: Option<String>,
+    /// The mode, when the TreeEntry sets it.
     pub mode: Option<String>,
 }
 
 /// The wrapper a loader puts around a file's text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileContents {
+    /// The contents text.
     pub contents: String,
 }
 
@@ -249,9 +287,11 @@ pub struct FileData {
     pub path: String,
     /// Complete decoded UTF-8 text, empty for binary files.
     pub file: FileContents,
+    /// Whether the FileData uses is binary.
     pub is_binary: bool,
     /// Size in bytes. Supply this and `line_count` to skip measuring.
     pub size: Option<u64>,
+    /// The line count, when the FileData sets it.
     pub line_count: Option<usize>,
     /// Where the raw bytes can be fetched, for previews and Download.
     pub url: Option<String>,
@@ -260,14 +300,19 @@ pub struct FileData {
 /// How a commit changed a file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChangeStatus {
+    /// Chooses the added option.
     #[default]
     Added,
+    /// Chooses the modified option.
     Modified,
+    /// Chooses the deleted option.
     Deleted,
+    /// Chooses the renamed option.
     Renamed,
 }
 
 impl ChangeStatus {
+    /// Returns the str form of the ChangeStatus.
     pub fn as_str(&self) -> &'static str {
         match self {
             ChangeStatus::Added => "added",
@@ -281,14 +326,18 @@ impl ChangeStatus {
 /// A file a commit touched.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChangedFile {
+    /// The path text.
     pub path: String,
+    /// The old path, when the ChangedFile sets it.
     pub old_path: Option<String>,
+    /// The status of the ChangedFile.
     pub status: ChangeStatus,
 }
 
 /// One commit and, when available, every file it changed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommitDetail {
+    /// The commit of the CommitDetail.
     pub commit: Commit,
     /// The first parent's hash.
     pub parent: Option<String>,
@@ -298,45 +347,65 @@ pub struct CommitDetail {
     pub parent_missing: bool,
     /// Limits left out some changed files.
     pub truncated: bool,
+    /// The omitted files, when the CommitDetail sets it.
     pub omitted_files: Option<usize>,
 }
 
 /// What kind of diff a file has.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DiffFileKind {
+    /// Chooses the text option.
     #[default]
     Text,
+    /// Chooses the binary option.
     Binary,
+    /// Chooses the too large option.
     TooLarge,
 }
 
 /// One side of a diffed file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiffFileContents {
+    /// The contents text.
     pub contents: String,
+    /// The name, when the DiffFileContents sets it.
     pub name: Option<String>,
+    /// The cache key, when the DiffFileContents sets it.
     pub cache_key: Option<String>,
+    /// The lang, when the DiffFileContents sets it.
     pub lang: Option<String>,
 }
 
 /// One file in a commit diff or compare result.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiffFile {
+    /// The path text.
     pub path: String,
+    /// The old path, when the DiffFile sets it.
     pub old_path: Option<String>,
+    /// The status of the DiffFile.
     pub status: ChangeStatus,
+    /// The kind of the DiffFile.
     pub kind: DiffFileKind,
+    /// The additions value.
     pub additions: u32,
+    /// The deletions value.
     pub deletions: u32,
     /// Standard unified diff patch string.
     pub patch: String,
     /// Full text of each side, when available.
     pub old_file: Option<DiffFileContents>,
+    /// The new file, when the DiffFile sets it.
     pub new_file: Option<DiffFileContents>,
+    /// The old hash, when the DiffFile sets it.
     pub old_hash: Option<String>,
+    /// The new hash, when the DiffFile sets it.
     pub new_hash: Option<String>,
+    /// The old mode, when the DiffFile sets it.
     pub old_mode: Option<String>,
+    /// The new mode, when the DiffFile sets it.
     pub new_mode: Option<String>,
+    /// Whether the DiffFile uses is binary.
     pub is_binary: bool,
     /// The diff fell back to a coarse delete and insert hunk.
     pub approximate: bool,
@@ -345,29 +414,41 @@ pub struct DiffFile {
 /// Totals over a diff.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DiffStats {
+    /// The files changed value.
     pub files_changed: usize,
+    /// The additions value.
     pub additions: u32,
+    /// The deletions value.
     pub deletions: u32,
 }
 
 /// One commit with full per-file diffs against its first parent.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommitDiff {
+    /// The commit of the CommitDiff.
     pub commit: Commit,
     /// The first parent's hash, or `None` for a root commit.
     pub parent: Option<String>,
+    /// Whether the CommitDiff uses parent missing.
     pub parent_missing: bool,
+    /// The files entries in order.
     pub files: Vec<DiffFile>,
+    /// Whether the CommitDiff uses truncated.
     pub truncated: bool,
+    /// The omitted files, when the CommitDiff sets it.
     pub omitted_files: Option<usize>,
+    /// The stats, when the CommitDiff sets it.
     pub stats: Option<DiffStats>,
 }
 
 /// Diff between two revisions.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CompareDiff {
+    /// The base of the CompareDiff.
     pub base: Commit,
+    /// The head of the CompareDiff.
     pub head: Commit,
+    /// The files entries in order.
     pub files: Vec<DiffFile>,
     /// Present in branch mode: the `git merge-base` commit.
     pub merge_base: Option<Commit>,
@@ -375,20 +456,26 @@ pub struct CompareDiff {
     pub base_tip: Option<Commit>,
     /// Present in branch mode: commits only on `head`, oldest first.
     pub commits: Option<Vec<Commit>>,
+    /// Whether the CompareDiff uses truncated.
     pub truncated: bool,
+    /// The omitted files, when the CompareDiff sets it.
     pub omitted_files: Option<usize>,
+    /// The stats, when the CompareDiff sets it.
     pub stats: Option<DiffStats>,
 }
 
 /// How a diff lays out its lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DiffMode {
+    /// Chooses the unified option.
     Unified,
+    /// Chooses the split option.
     #[default]
     Split,
 }
 
 impl DiffMode {
+    /// Returns the str form of the DiffMode.
     pub fn as_str(&self) -> &'static str {
         match self {
             DiffMode::Unified => "unified",
@@ -400,30 +487,46 @@ impl DiffMode {
 /// What the diff lines renderer gets for one file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RenderDiffInput {
+    /// The path text.
     pub path: String,
+    /// The old path, when the RenderDiffInput sets it.
     pub old_path: Option<String>,
+    /// The status of the RenderDiffInput.
     pub status: ChangeStatus,
+    /// The kind of the RenderDiffInput.
     pub kind: DiffFileKind,
+    /// The patch, when the RenderDiffInput sets it.
     pub patch: Option<String>,
+    /// The old contents, when the RenderDiffInput sets it.
     pub old_contents: Option<String>,
+    /// The new contents, when the RenderDiffInput sets it.
     pub new_contents: Option<String>,
+    /// The old mode, when the RenderDiffInput sets it.
     pub old_mode: Option<String>,
+    /// The new mode, when the RenderDiffInput sets it.
     pub new_mode: Option<String>,
+    /// The additions, when the RenderDiffInput sets it.
     pub additions: Option<u32>,
+    /// The deletions, when the RenderDiffInput sets it.
     pub deletions: Option<u32>,
+    /// Whether the RenderDiffInput uses approximate.
     pub approximate: bool,
+    /// The mode of the RenderDiffInput.
     pub mode: DiffMode,
 }
 
 /// What `compare` asks for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CompareArgs {
+    /// The namespace text.
     pub namespace: String,
+    /// The repository text.
     pub repo: String,
     /// Base branch, tag or commit hash. Empty for the default branch.
     pub base: String,
     /// Head branch, tag or commit hash. Empty for the default branch.
     pub head: String,
+    /// The mode of the CompareArgs.
     pub mode: CompareMode,
 }
 
@@ -432,6 +535,7 @@ pub struct CompareArgs {
 pub struct RenderCodeInput {
     /// Path from the repository root; its extension names the language.
     pub path: String,
+    /// The contents text.
     pub contents: String,
     /// `contents` split into lines, without a trailing empty line.
     pub lines: Vec<String>,
@@ -448,12 +552,15 @@ pub type DiffRenderer = Rc<dyn Fn(&RenderDiffInput) -> El>;
 /// What a token may do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TokenScope {
+    /// Chooses the read option.
     #[default]
     Read,
+    /// Chooses the write option.
     Write,
 }
 
 impl TokenScope {
+    /// Returns the str form of the TokenScope.
     pub fn as_str(&self) -> &'static str {
         match self {
             TokenScope::Read => "read",
@@ -465,13 +572,17 @@ impl TokenScope {
 /// Whether a token still works.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TokenState {
+    /// Chooses the active option.
     #[default]
     Active,
+    /// Chooses the expired option.
     Expired,
+    /// Chooses the revoked option.
     Revoked,
 }
 
 impl TokenState {
+    /// Returns the str form of the TokenState.
     pub fn as_str(&self) -> &'static str {
         match self {
             TokenState::Active => "active",
@@ -484,32 +595,45 @@ impl TokenState {
 /// A repository token's metadata.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
+    /// The ID text.
     pub id: String,
+    /// The scope of the Token.
     pub scope: TokenScope,
+    /// The state of the Token.
     pub state: TokenState,
+    /// The created at of the Token.
     pub created_at: Timestamp,
+    /// The expires at of the Token.
     pub expires_at: Timestamp,
 }
 
 /// A token just minted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewToken {
+    /// The plaintext text.
     pub plaintext: String,
+    /// The scope of the NewToken.
     pub scope: TokenScope,
+    /// The expires at of the NewToken.
     pub expires_at: Timestamp,
 }
 
 /// The repository tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
+    /// Chooses the files option.
     #[default]
     Files,
+    /// Chooses the commits option.
     Commits,
+    /// Chooses the tokens option.
     Tokens,
+    /// Chooses the compare option.
     Compare,
 }
 
 impl Tab {
+    /// Returns the str form of the Tab.
     pub fn as_str(&self) -> &'static str {
         match self {
             Tab::Files => "files",
@@ -519,6 +643,7 @@ impl Tab {
         }
     }
 
+    /// Configures the parse of the Tab.
     pub fn parse(value: &str) -> Option<Tab> {
         Some(match value {
             "files" => Tab::Files,
@@ -545,6 +670,7 @@ pub enum CompareMode {
 pub struct RepoLocation {
     /// With several namespaces: the repository's namespace.
     pub namespace: Option<String>,
+    /// The repository text.
     pub repo: String,
     /// Default `Tab::Files`.
     pub tab: Tab,
@@ -562,6 +688,7 @@ pub struct RepoLocation {
     pub base: String,
     /// On the compare tab: the head revision. Empty for the default branch.
     pub head: String,
+    /// The compare mode of the RepoLocation.
     pub compare_mode: CompareMode,
 }
 
@@ -571,51 +698,61 @@ impl RepoLocation {
         RepoLocation { repo: repo.into(), ..RepoLocation::default() }
     }
 
+    /// Sets the namespace of the RepoLocation.
     pub fn namespace(mut self, namespace: impl Into<String>) -> Self {
         self.namespace = Some(namespace.into());
         self
     }
 
+    /// Sets the tab of the RepoLocation.
     pub fn tab(mut self, tab: Tab) -> Self {
         self.tab = tab;
         self
     }
 
+    /// Sets the Git ref of the RepoLocation.
     pub fn git_ref(mut self, git_ref: impl Into<String>) -> Self {
         self.git_ref = git_ref.into();
         self
     }
 
+    /// Sets the path of the RepoLocation.
     pub fn path(mut self, path: impl Into<String>) -> Self {
         self.path = path.into();
         self
     }
 
+    /// Sets the file of the RepoLocation.
     pub fn file(mut self, file: impl Into<String>) -> Self {
         self.file = Some(file.into());
         self
     }
 
+    /// Sets the plain of the RepoLocation.
     pub fn plain(mut self, plain: bool) -> Self {
         self.plain = plain;
         self
     }
 
+    /// Sets the commit of the RepoLocation.
     pub fn commit(mut self, commit: impl Into<String>) -> Self {
         self.commit = Some(commit.into());
         self
     }
 
+    /// Sets the base of the RepoLocation.
     pub fn base(mut self, base: impl Into<String>) -> Self {
         self.base = base.into();
         self
     }
 
+    /// Sets the head of the RepoLocation.
     pub fn head(mut self, head: impl Into<String>) -> Self {
         self.head = head.into();
         self
     }
 
+    /// Sets the compare mode of the RepoLocation.
     pub fn compare_mode(mut self, mode: CompareMode) -> Self {
         self.compare_mode = mode;
         self
@@ -625,12 +762,15 @@ impl RepoLocation {
 /// Whether a new repository starts empty or imports a remote.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CreateMode {
+    /// Chooses the empty option.
     #[default]
     Empty,
+    /// Chooses the import option.
     Import,
 }
 
 impl CreateMode {
+    /// Returns the str form of the CreateMode.
     pub fn as_str(&self) -> &'static str {
         match self {
             CreateMode::Empty => "empty",
@@ -644,13 +784,16 @@ impl CreateMode {
 pub struct CreateLocation {
     /// `None` picks the first available mode.
     pub mode: Option<CreateMode>,
+    /// The namespace, when the CreateLocation sets it.
     pub namespace: Option<String>,
 }
 
 /// A place in the block, or `None` for the repository list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Location {
+    /// Chooses the repository option.
     Repo(RepoLocation),
+    /// Chooses the create option.
     Create(CreateLocation),
 }
 
@@ -667,6 +810,7 @@ impl From<CreateLocation> for Location {
 }
 
 impl Location {
+    /// Configures the repository of the Location.
     pub fn repo(&self) -> Option<&RepoLocation> {
         match self {
             Location::Repo(location) => Some(location),
@@ -674,6 +818,7 @@ impl Location {
         }
     }
 
+    /// Configures the repository mut of the Location.
     pub fn repo_mut(&mut self) -> Option<&mut RepoLocation> {
         match self {
             Location::Repo(location) => Some(location),
@@ -681,6 +826,7 @@ impl Location {
         }
     }
 
+    /// Configures the namespace of the Location.
     pub fn namespace(&self) -> Option<&str> {
         match self {
             Location::Repo(location) => location.namespace.as_deref(),
@@ -692,16 +838,22 @@ impl Location {
 /// A repository for a loader or action. An empty namespace uses the server default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RepoTarget {
+    /// The namespace text.
     pub namespace: String,
+    /// The repository text.
     pub repo: String,
 }
 
 /// What the create form submits.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CreateRepoInput {
+    /// The mode of the CreateRepoInput.
     pub mode: CreateMode,
+    /// The namespace text.
     pub namespace: String,
+    /// The name text.
     pub name: String,
+    /// The description, when the CreateRepoInput sets it.
     pub description: Option<String>,
     /// Import only.
     pub url: Option<String>,
@@ -712,25 +864,35 @@ pub struct CreateRepoInput {
 /// How the block shows a commit author.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Author {
+    /// The name, when the Author sets it.
     pub name: Option<String>,
+    /// The avatar URL, when the Author sets it.
     pub avatar_url: Option<String>,
+    /// The agent, when the Author sets it.
     pub agent: Option<bool>,
+    /// The href, when the Author sets it.
     pub href: Option<String>,
 }
 
 /// An author as the block shows them, every field filled in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShownAuthor {
+    /// The name text.
     pub name: String,
+    /// The avatar URL, when the ShownAuthor sets it.
     pub avatar_url: Option<String>,
+    /// Whether the ShownAuthor uses agent.
     pub agent: bool,
+    /// The href, when the ShownAuthor sets it.
     pub href: Option<String>,
 }
 
 /// Answers from `getAuthor` and `loadAuthors`, keyed by lowercased email.
 #[derive(Clone, Debug, Default)]
 pub struct AuthorDirectory {
+    /// The direct of the AuthorDirectory.
     pub direct: BTreeMap<String, Option<Author>>,
+    /// The loaded of the AuthorDirectory.
     pub loaded: BTreeMap<String, Option<Author>>,
 }
 
@@ -777,26 +939,35 @@ pub fn looks_like_bot(person: &Person) -> bool {
 /// The clone popover's input.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CloneInput {
+    /// The repository of the CloneInput.
     pub repo: Repo,
+    /// The remote text.
     pub remote: String,
+    /// The namespace, when the CloneInput sets it.
     pub namespace: Option<String>,
+    /// The token, when the CloneInput sets it.
     pub token: Option<NewToken>,
 }
 
 /// The clone popover's command.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CloneCommands {
+    /// The Git text.
     pub git: String,
 }
 
 /// One page of a list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page<T> {
+    /// The items entries in order.
     pub items: Vec<T>,
+    /// The cursor, when the Page sets it.
     pub cursor: Option<String>,
+    /// Whether the Page uses has more.
     pub has_more: bool,
     /// Some items could not be read. Retry without a cursor.
     pub partial: bool,
+    /// The total count, when the Page sets it.
     pub total_count: Option<usize>,
 }
 
@@ -807,20 +978,24 @@ impl<T> Default for Page<T> {
 }
 
 impl<T> Page<T> {
+    /// Creates a new Page.
     pub fn new(items: Vec<T>) -> Page<T> {
         Page { items, ..Page::default() }
     }
 
+    /// Returns whether the Page has more.
     pub fn has_more(mut self, has_more: bool) -> Self {
         self.has_more = has_more;
         self
     }
 
+    /// Sets the total count of the Page.
     pub fn total_count(mut self, total: usize) -> Self {
         self.total_count = Some(total);
         self
     }
 
+    /// Sets the partial of the Page.
     pub fn partial(mut self, partial: bool) -> Self {
         self.partial = partial;
         self
@@ -830,16 +1005,22 @@ impl<T> Page<T> {
 /// The four states a view can show for a resource.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceStatus {
+    /// Chooses the loading option.
     Loading,
+    /// Chooses the error option.
     Error,
+    /// Chooses the empty option.
     Empty,
+    /// Chooses the ready option.
     Ready,
 }
 
 /// A loaded resource, with room for a failed reload while old data stays on screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resource<T> {
+    /// The data, when the Resource sets it.
     pub data: Option<T>,
+    /// The error, when the Resource sets it.
     pub error: Option<ArtifactsError>,
     /// A request is in flight while old data stays visible.
     pub fetching: bool,
@@ -852,14 +1033,17 @@ impl<T> Default for Resource<T> {
 }
 
 impl<T> Resource<T> {
+    /// Configures the loading of the Resource.
     pub fn loading() -> Resource<T> {
         Resource { data: None, error: None, fetching: false }
     }
 
+    /// Configures the ready of the Resource.
     pub fn ready(data: T) -> Resource<T> {
         Resource { data: Some(data), error: None, fetching: false }
     }
 
+    /// Configures the failed of the Resource.
     pub fn failed(error: ArtifactsError) -> Resource<T> {
         Resource { data: None, error: Some(error), fetching: false }
     }
@@ -869,19 +1053,23 @@ impl<T> Resource<T> {
         Resource { data: Some(data), error: Some(error), fetching: false }
     }
 
+    /// Sets the fetching of the Resource.
     pub fn fetching(mut self, fetching: bool) -> Self {
         self.fetching = fetching;
         self
     }
 
+    /// Returns whether the Resource is loading.
     pub fn is_loading(&self) -> bool {
         self.data.is_none() && self.error.is_none()
     }
 
+    /// Returns whether the Resource is ready.
     pub fn is_ready(&self) -> bool {
         self.data.is_some()
     }
 
+    /// Configures the status of the Resource.
     pub fn status(&self, is_empty: impl Fn(&T) -> bool) -> ResourceStatus {
         if let Some(data) = &self.data {
             if is_empty(data) { ResourceStatus::Empty } else { ResourceStatus::Ready }
@@ -892,6 +1080,7 @@ impl<T> Resource<T> {
         }
     }
 
+    /// Configures the map of the Resource.
     pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Resource<U> {
         Resource { data: self.data.map(f), error: self.error, fetching: self.fetching }
     }
@@ -900,16 +1089,22 @@ impl<T> Resource<T> {
 /// Whether a failed list request was the first page or a continuation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadFailure {
+    /// Chooses the initial option.
     Initial,
+    /// Chooses the more option.
     More,
 }
 
 /// A paginated list resource.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListResource<T> {
+    /// The data, when the ListResource sets it.
     pub data: Option<Page<T>>,
+    /// The error, when the ListResource sets it.
     pub error: Option<ArtifactsError>,
+    /// The failed, when the ListResource sets it.
     pub failed: Option<LoadFailure>,
+    /// Whether the ListResource uses fetching.
     pub fetching: bool,
 }
 
@@ -920,35 +1115,43 @@ impl<T> Default for ListResource<T> {
 }
 
 impl<T> ListResource<T> {
+    /// Configures the loading of the ListResource.
     pub fn loading() -> ListResource<T> {
         ListResource { data: None, error: None, failed: None, fetching: false }
     }
 
+    /// Configures the ready of the ListResource.
     pub fn ready(page: Page<T>) -> ListResource<T> {
         ListResource { data: Some(page), error: None, failed: None, fetching: false }
     }
 
+    /// Configures the failed of the ListResource.
     pub fn failed(error: ArtifactsError) -> ListResource<T> {
         ListResource { data: None, error: Some(error), failed: Some(LoadFailure::Initial), fetching: false }
     }
 
+    /// Configures the stale of the ListResource.
     pub fn stale(page: Page<T>, error: ArtifactsError, failed: LoadFailure) -> ListResource<T> {
         ListResource { data: Some(page), error: Some(error), failed: Some(failed), fetching: false }
     }
 
+    /// Sets the fetching of the ListResource.
     pub fn fetching(mut self, fetching: bool) -> Self {
         self.fetching = fetching;
         self
     }
 
+    /// Configures the items of the ListResource.
     pub fn items(&self) -> &[T] {
         self.data.as_ref().map_or(&[], |page| page.items.as_slice())
     }
 
+    /// Returns whether the ListResource is loading.
     pub fn is_loading(&self) -> bool {
         self.data.is_none() && self.error.is_none()
     }
 
+    /// Configures the status of the ListResource.
     pub fn status(&self, is_empty: impl Fn(&Page<T>) -> bool) -> ResourceStatus {
         if let Some(page) = &self.data {
             if is_empty(page) { ResourceStatus::Empty } else { ResourceStatus::Ready }
@@ -984,19 +1187,31 @@ pub struct FolderWalk {
 /// Everything the block reads for the current place.
 #[derive(Clone, Debug, Default)]
 pub struct ArtifactsData {
+    /// The repositories of the ArtifactsData.
     pub repos: ListResource<Repo>,
+    /// The repository of the ArtifactsData.
     pub repo: Resource<Repo>,
+    /// The refs of the ArtifactsData.
     pub refs: Resource<Refs>,
+    /// The tree of the ArtifactsData.
     pub tree: Resource<Vec<TreeEntry>>,
+    /// The file of the ArtifactsData.
     pub file: Resource<FileData>,
+    /// The paths of the ArtifactsData.
     pub paths: Resource<Vec<String>>,
     /// Folders read one by one, for when `paths` failed.
     pub walk: FolderWalk,
+    /// The commits of the ArtifactsData.
     pub commits: ListResource<Commit>,
+    /// The commit of the ArtifactsData.
     pub commit: Resource<CommitDetail>,
+    /// The commit diff of the ArtifactsData.
     pub commit_diff: Resource<CommitDiff>,
+    /// The compare of the ArtifactsData.
     pub compare: Resource<CompareDiff>,
+    /// The tokens of the ArtifactsData.
     pub tokens: ListResource<Token>,
+    /// The authors of the ArtifactsData.
     pub authors: AuthorDirectory,
 }
 
@@ -1005,7 +1220,9 @@ pub struct ArtifactsData {
 pub struct ArtifactsOptions {
     /// The namespaces the viewer may read. Empty uses the server default.
     pub namespaces: Vec<String>,
+    /// Whether the ArtifactsOptions uses allow write tokens.
     pub allow_write_tokens: bool,
+    /// Whether the ArtifactsOptions uses filter tree on search.
     pub filter_tree_on_search: bool,
     /// Show the back arrow to the repository list. Default `true`.
     pub back: bool,

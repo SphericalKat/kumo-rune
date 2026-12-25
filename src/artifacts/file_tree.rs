@@ -348,8 +348,11 @@ impl FileTreeDensity {
 pub struct FileTreeItem {
     /// Full slash-separated path, even for a compacted row.
     pub path: String,
+    /// The label text.
     pub label: String,
+    /// Whether the FileTreeItem uses directory.
     pub directory: bool,
+    /// Whether the FileTreeItem uses expanded.
     pub expanded: bool,
 }
 
@@ -451,7 +454,9 @@ impl FileTreeState {
 /// Paths to show: a list, or a shared folder map for lazy folders.
 #[derive(Clone, Debug)]
 pub enum FileTreePaths {
+    /// Chooses the list option.
     List(Vec<String>),
+    /// Chooses the index option.
     Index(FileTreeIndex),
 }
 
@@ -492,7 +497,7 @@ type Render = Rc<dyn Fn(&FileTreeItem) -> Option<El>>;
 /// # struct App { tree: FileTreeState }
 /// # fn view(s: &App, k: &Theme) -> El {
 /// FileTree::new("files", &s.tree, |s: &mut App| &mut s.tree)
-///     .paths(["README.md", "src/app.ts"])
+///     .paths(vec!["README.md", "src/app.ts"])
 ///     .compact_folders(true)
 ///     .sticky_folders(true)
 ///     .height(256.0)

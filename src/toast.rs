@@ -22,13 +22,19 @@ const BUMP_SECS: f32 = 0.4;
 const BUMP_PEAK: f32 = 0.08;
 const SWIPE_THRESHOLD: f32 = 40.0;
 
+/// The toast variant choices for the app.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToastVariant {
+    /// Uses the default style.
     #[default]
     Default,
+    /// Uses the info style.
     Info,
+    /// Uses the success style.
     Success,
+    /// Uses the warning style.
     Warning,
+    /// Uses the error style.
     Error,
 }
 
@@ -42,6 +48,7 @@ pub(crate) enum ToastDir {
     Up,
 }
 
+/// The toast action data for the app.
 #[derive(Clone)]
 pub struct ToastAction {
     label: String,
@@ -50,25 +57,30 @@ pub struct ToastAction {
 }
 
 impl ToastAction {
+    /// Creates a new ToastAction.
     pub fn new(label: impl Into<String>) -> ToastAction {
         ToastAction { label: label.into(), variant: ButtonVariant::Secondary, press: None }
     }
 
+    /// Sets the primary of the ToastAction.
     pub fn primary(mut self) -> Self {
         self.variant = ButtonVariant::Primary;
         self
     }
 
+    /// Sets the secondary of the ToastAction.
     pub fn secondary(mut self) -> Self {
         self.variant = ButtonVariant::Secondary;
         self
     }
 
+    /// Sets the variant of the ToastAction.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// Sets the callback that runs for the press event.
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
@@ -90,6 +102,7 @@ pub struct Toast {
 }
 
 impl Toast {
+    /// Creates a new Toast.
     pub fn new(title: impl Into<String>) -> Toast {
         Toast {
             title: Some(title.into()),
@@ -114,16 +127,19 @@ impl Toast {
         Toast { content: Some(content), ..Toast::new("") }
     }
 
+    /// Sets the title of the Toast.
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
     }
 
+    /// Sets the description of the Toast.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// Sets the variant of the Toast.
     pub fn variant(mut self, variant: ToastVariant) -> Self {
         self.variant = variant;
         self
@@ -135,11 +151,13 @@ impl Toast {
         self
     }
 
+    /// Sets the action with of the Toast.
     pub fn action_with(mut self, action: ToastAction) -> Self {
         self.actions.push(action);
         self
     }
 
+    /// Sets the actions of the Toast.
     pub fn actions(mut self, actions: impl IntoIterator<Item = ToastAction>) -> Self {
         self.actions.extend(actions);
         self

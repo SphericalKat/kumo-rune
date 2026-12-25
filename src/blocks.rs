@@ -19,20 +19,24 @@ pub struct PageHeader<'a> {
 }
 
 impl<'a> PageHeader<'a> {
+    /// Creates a new PageHeader.
     pub fn new(breadcrumbs: Breadcrumbs<'a>) -> PageHeader<'a> {
         PageHeader { breadcrumbs, title: None, description: None, tabs: None, actions: Vec::new(), gap: 8.0 }
     }
 
+    /// Sets the title of the PageHeader.
     pub fn title(mut self, text: impl Into<String>) -> Self {
         self.title = Some(text.into());
         self
     }
 
+    /// Sets the description of the PageHeader.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// Sets the tabs of the PageHeader.
     pub fn tabs(mut self, tabs: Tabs<'a>) -> Self {
         self.tabs = Some(tabs);
         self
@@ -56,6 +60,7 @@ impl<'a> PageHeader<'a> {
         self
     }
 
+    /// Builds the PageHeader element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let lined = |e: El| e.w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.line).border_layout();
         let mut e = col().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k, layer)));
@@ -91,6 +96,7 @@ pub struct ResourceListPage {
 }
 
 impl ResourceListPage {
+    /// Creates a new ResourceListPage.
     pub fn new(title: impl Into<String>, content: El) -> ResourceListPage {
         ResourceListPage { title: title.into(), description: None, icon: None, usage: None, additional: None, content }
     }
@@ -101,6 +107,7 @@ impl ResourceListPage {
         self
     }
 
+    /// Sets the icon of the ResourceListPage.
     pub fn icon(mut self, e: El) -> Self {
         self.icon = Some(e);
         self
@@ -169,6 +176,7 @@ pub struct DeleteState {
 }
 
 impl DeleteState {
+    /// Returns whether the DeleteState is open.
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -178,6 +186,7 @@ impl DeleteState {
         *self = DeleteState { open: true, typed: TextEdit::default() };
     }
 
+    /// Configures the close of the DeleteState.
     pub fn close(&mut self) {
         *self = DeleteState::default();
     }
@@ -269,6 +278,7 @@ impl<'a> DeleteResource<'a> {
         self
     }
 
+    /// Builds the DeleteResource element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         if !self.state.open {
             Dialog::new(self.key, "", false).ui(self.ui).build(k, layer);

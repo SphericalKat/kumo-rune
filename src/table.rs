@@ -20,7 +20,9 @@ pub enum TableLayout {
 /// The edge a column sticks to inside a horizontal scroll container.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StickySide {
+    /// Chooses the left option.
     Left,
+    /// Chooses the right option.
     Right,
 }
 
@@ -81,6 +83,7 @@ impl Column {
         self
     }
 
+    /// Sets the center of the Column.
     pub fn center(mut self) -> Self {
         self.align = Edge::Center;
         self
@@ -115,6 +118,7 @@ pub struct CheckHead {
 }
 
 impl CheckHead {
+    /// Creates a new CheckHead.
     pub fn new(checked: bool) -> CheckHead {
         CheckHead { checked, mixed: false, disabled: false, label: "Select all rows".into(), toggle: None }
     }
@@ -125,6 +129,7 @@ impl CheckHead {
         self
     }
 
+    /// Sets the disabled of the CheckHead.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -136,6 +141,7 @@ impl CheckHead {
         self
     }
 
+    /// Sets the callback that runs for the change event.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -152,6 +158,7 @@ pub struct CheckCell {
 }
 
 impl CheckCell {
+    /// Creates a new CheckCell.
     pub fn new(checked: bool) -> CheckCell {
         CheckCell { checked, mixed: false, disabled: false, label: "Select row".into(), toggle: None }
     }
@@ -162,6 +169,7 @@ impl CheckCell {
         self
     }
 
+    /// Sets the disabled of the CheckCell.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -173,11 +181,13 @@ impl CheckCell {
         self
     }
 
+    /// Sets the callback that runs for the change event.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
     }
 
+    /// Builds the CheckCell element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let control = check_control(self.checked, self.mixed, self.disabled, k);
         let clickable = check_target(control, self.disabled);
@@ -219,6 +229,7 @@ pub struct ResizeHandle {
 }
 
 impl ResizeHandle {
+    /// Creates a new ResizeHandle.
     pub fn new() -> ResizeHandle {
         ResizeHandle { drag: None }
     }
@@ -338,6 +349,7 @@ impl Table {
         self
     }
 
+    /// Builds the Table element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let Table { label, columns, rows, footer, compact, layout, sticky_header } = self;
         let tracks: Vec<GridTrack> = columns

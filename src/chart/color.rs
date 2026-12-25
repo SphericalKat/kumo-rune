@@ -7,32 +7,44 @@ use crate::Theme;
 /// A named status or severity colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Semantic {
+    /// Chooses the attention option.
     Attention,
+    /// Chooses the warning option.
     Warning,
+    /// Chooses the success option.
     Success,
+    /// Chooses the neutral option.
     Neutral,
+    /// Chooses the disabled option.
     Disabled,
+    /// Chooses the skeleton option.
     Skeleton,
 }
 
 /// A named sequential scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sequential {
+    /// Chooses the blues option.
     Blues,
 }
 
 /// A text colour role for chart labels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextColor {
+    /// Chooses the primary option.
     Primary,
+    /// Chooses the secondary option.
     Secondary,
 }
 
 /// Colours for map charts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MapColors {
+    /// The colour for area.
     pub area: Color,
+    /// The colour for bubble.
     pub bubble: Color,
+    /// The scale entries in order.
     pub scale: [Color; 5],
 }
 

@@ -6,17 +6,24 @@ use super::util;
 /// The copy for the changed-file status badges.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileStatusLabels {
+    /// The label text for added.
     pub added: String,
+    /// The label text for modified.
     pub modified: String,
+    /// The label text for deleted.
     pub deleted: String,
+    /// The label text for renamed.
     pub renamed: String,
 }
 
 /// The copy for the token state badges.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TokenStateLabels {
+    /// The label text for active.
     pub active: String,
+    /// The label text for expired.
     pub expired: String,
+    /// The label text for revoked.
     pub revoked: String,
 }
 
@@ -28,271 +35,509 @@ pub struct TokenStateLabels {
 #[derive(Clone, Debug)]
 pub struct Labels {
     // Shared
+    /// The label text for loading.
     pub loading: String,
+    /// The label text for something went wrong.
     pub something_went_wrong: String,
+    /// The label text for action unavailable.
     pub action_unavailable: String,
+    /// The label text for permission denied.
     pub permission_denied: String,
+    /// The label text for search unavailable.
     pub search_unavailable: String,
+    /// The label text for access denied.
     pub access_denied: String,
+    /// The label text for temporarily unavailable.
     pub temporarily_unavailable: String,
+    /// The label text for missing resource.
     pub missing_resource: String,
+    /// The label text for refresh failed.
     pub refresh_failed: String,
+    /// The label text for search failed.
     pub search_failed: String,
+    /// The label text for retry page.
     pub retry_page: String,
+    /// The label text for retry commits.
     pub retry_commits: String,
+    /// The label text for create from scratch.
     pub create_from_scratch: String,
+    /// The label text for import from existing.
     pub import_from_existing: String,
+    /// The label text for import existing.
     pub import_existing: String,
+    /// The label text for search repositories.
     pub search_repositories: String,
+    /// The label text for try again.
     pub try_again: String,
+    /// The label text for load more.
     pub load_more: String,
 
     // Repository list
+    /// The label text for repositories.
     pub repositories: String,
+    /// The label text for new repository.
     pub new_repository: String,
+    /// The label text for partial repositories.
     pub partial_repositories: String,
+    /// The label text for partial list title.
     pub partial_list_title: String,
+    /// The label text for partial list hint.
     pub partial_list_hint: String,
+    /// The label text for partial search title.
     pub partial_search_title: String,
+    /// The label text for partial search hint.
     pub partial_search_hint: String,
+    /// The label text for load repositories failed.
     pub load_repositories_failed: String,
+    /// The label text for load more repositories failed.
     pub load_more_repositories_failed: String,
+    /// The label text for no repositories.
     pub no_repositories: String,
+    /// The label text for no repositories can create.
     pub no_repositories_can_create: String,
+    /// The label text for no repositories hint.
     pub no_repositories_hint: String,
+    /// The label text for no pushes.
     pub no_pushes: String,
 
     // Create form
+    /// The label text for how to start.
     pub how_to_start: String,
+    /// The label text for start empty.
     pub start_empty: String,
+    /// The label text for start import.
     pub start_import: String,
+    /// The label text for source URL.
     pub source_url: String,
+    /// The label text for source URL rule.
     pub source_url_rule: String,
+    /// The label text for branch.
     pub branch: String,
+    /// The label text for branch placeholder.
     pub branch_placeholder: String,
+    /// The label text for name.
     pub name: String,
+    /// The label text for name rule.
     pub name_rule: String,
+    /// The label text for description.
     pub description: String,
+    /// The label text for cancel.
     pub cancel: String,
+    /// The label text for create repository.
     pub create_repository: String,
+    /// The label text for import repository.
     pub import_repository: String,
+    /// The label text for create failed.
     pub create_failed: String,
+    /// The label text for import failed.
     pub import_failed: String,
 
     // Repository header and actions
+    /// The label text for switch repository.
     pub switch_repository: String,
+    /// The label text for all repositories.
     pub all_repositories: String,
+    /// The label text for repository crumbs.
     pub repository_crumbs: String,
+    /// The label text for back to repositories.
     pub back_to_repositories: String,
+    /// The label text for fork.
     pub fork: String,
+    /// The label text for fork name.
     pub fork_name: String,
+    /// The label text for fork repository.
     pub fork_repository: String,
+    /// The label text for fork failed.
     pub fork_failed: String,
+    /// The label text for delete.
     pub delete: String,
+    /// The label text for repository actions.
     pub repository_actions: String,
+    /// The label text for close.
     pub close: String,
+    /// The label text for delete description.
     pub delete_description: String,
+    /// The label text for delete confirm label.
     pub delete_confirm_label: String,
+    /// The label text for keep repository.
     pub keep_repository: String,
+    /// The label text for delete repository.
     pub delete_repository: String,
+    /// The label text for delete failed.
     pub delete_failed: String,
+    /// The label text for show more.
     pub show_more: String,
+    /// The label text for show less.
     pub show_less: String,
 
     // Clone menu
+    /// The label text for clone.
     pub clone: String,
+    /// The label text for copy clone command.
     pub copy_clone_command: String,
+    /// The label text for no remote.
     pub no_remote: String,
+    /// The label text for no remote description.
     pub no_remote_description: String,
+    /// The label text for Git URL.
     pub git_url: String,
+    /// The label text for token failed.
     pub token_failed: String,
+    /// The label text for copied.
     pub copied: String,
 
     // Tabs and path bar
+    /// The label text for repository tabs.
     pub repository_tabs: String,
+    /// The label text for files.
     pub files: String,
+    /// The label text for collapse file sidebar.
     pub collapse_file_sidebar: String,
+    /// The label text for expand file sidebar.
     pub expand_file_sidebar: String,
+    /// The label text for commits.
     pub commits: String,
+    /// The label text for tokens.
     pub tokens: String,
+    /// The label text for path.
     pub path: String,
+    /// The label text for parent folders.
     pub parent_folders: String,
+    /// The label text for find file.
     pub find_file: String,
+    /// The label text for branch or tag.
     pub branch_or_tag: String,
+    /// The label text for branches.
     pub branches: String,
+    /// The label text for tags.
     pub tags: String,
+    /// The label text for commit ref.
     pub commit_ref: String,
+    /// The label text for find ref.
     pub find_ref: String,
+    /// The label text for no ref matches.
     pub no_ref_matches: String,
+    /// The label text for refs failed.
     pub refs_failed: String,
+    /// The label text for switch branch.
     pub switch_branch: String,
+    /// The label text for default branch.
     pub default_branch: String,
+    /// The label text for recent files.
     pub recent_files: String,
 
     // Files
+    /// The label text for list files failed.
     pub list_files_failed: String,
+    /// The label text for empty repository.
     pub empty_repository: String,
+    /// The label text for clone hint.
     pub clone_hint: String,
+    /// The label text for empty repository hint.
     pub empty_repository_hint: String,
+    /// The label text for empty folder.
     pub empty_folder: String,
+    /// The label text for submodule.
     pub submodule: String,
+    /// The label text for symlink.
     pub symlink: String,
 
     // File view
+    /// The label text for view.
     pub view: String,
+    /// The label text for preview.
     pub preview: String,
+    /// The label text for code.
     pub code: String,
+    /// The label text for copy failed.
     pub copy_failed: String,
+    /// The label text for clone copy failed.
     pub clone_copy_failed: String,
+    /// The label text for copy path.
     pub copy_path: String,
+    /// The label text for download.
     pub download: String,
+    /// The label text for binary file.
     pub binary_file: String,
+    /// The label text for binary file hint.
     pub binary_file_hint: String,
+    /// The label text for binary no download.
     pub binary_no_download: String,
+    /// The label text for open as plain text.
     pub open_as_plain_text: String,
+    /// The label text for large file hint.
     pub large_file_hint: String,
+    /// The label text for view raw.
     pub view_raw: String,
+    /// The label text for PDF too large.
     pub pdf_too_large: String,
+    /// The label text for show anyway.
     pub show_anyway: String,
+    /// The label text for loading preview.
     pub loading_preview: String,
+    /// The label text for preview failed.
     pub preview_failed: String,
+    /// The label text for show code.
     pub show_code: String,
+    /// The label text for show preview.
     pub show_preview: String,
+    /// The label text for file actions.
     pub file_actions: String,
+    /// The label text for image.
     pub image: String,
+    /// The label text for table.
     pub table: String,
+    /// The label text for no message.
     pub no_message: String,
 
     // Finder
+    /// The label text for find file by name.
     pub find_file_by_name: String,
+    /// The label text for cancel search.
     pub cancel_search: String,
+    /// The label text for read file list failed.
     pub read_file_list_failed: String,
+    /// The label text for read mobile tree failed.
     pub read_mobile_tree_failed: String,
+    /// The label text for file list inline error.
     pub file_list_inline_error: String,
+    /// The label text for file notifications.
     pub file_notifications: String,
+    /// The label text for dismiss.
     pub dismiss: String,
+    /// The label text for retrying.
     pub retrying: String,
+    /// The label text for search too large.
     pub search_too_large: String,
+    /// The label text for reading file list.
     pub reading_file_list: String,
+    /// The label text for keep searching.
     pub keep_searching: String,
 
     // Commits
+    /// The label text for load commits failed.
     pub load_commits_failed: String,
+    /// The label text for load more commits failed.
     pub load_more_commits_failed: String,
+    /// The label text for no commits.
     pub no_commits: String,
+    /// The label text for no commits hint.
     pub no_commits_hint: String,
+    /// The label text for browse files.
     pub browse_files: String,
+    /// The label text for agent.
     pub agent: String,
 
     // One commit
+    /// The label text for all commits.
     pub all_commits: String,
+    /// The label text for load commit failed.
     pub load_commit_failed: String,
+    /// The label text for parent missing.
     pub parent_missing: String,
+    /// The label text for parent.
     pub parent: String,
+    /// The label text for first commit.
     pub first_commit: String,
+    /// The label text for no files changed.
     pub no_files_changed: String,
+    /// The label text for too many files changed.
     pub too_many_files_changed: String,
+    /// The label text for changed files.
     pub changed_files: String,
+    /// The label text for file status.
     pub file_status: FileStatusLabels,
 
     // Diffs
+    /// The label text for diff options.
     pub diff_options: String,
+    /// The label text for diff layout.
     pub diff_layout: String,
+    /// The label text for diff unified.
     pub diff_unified: String,
+    /// The label text for diff split.
     pub diff_split: String,
+    /// The label text for line added.
     pub line_added: String,
+    /// The label text for line removed.
     pub line_removed: String,
+    /// The label text for expand up.
     pub expand_up: String,
+    /// The label text for expand down.
     pub expand_down: String,
+    /// The label text for expand all.
     pub expand_all: String,
+    /// The label text for diff binary.
     pub diff_binary: String,
+    /// The label text for diff too large.
     pub diff_too_large: String,
+    /// The label text for diff rename only.
     pub diff_rename_only: String,
+    /// The label text for diff empty.
     pub diff_empty: String,
+    /// The label text for approximate diff.
     pub approximate_diff: String,
+    /// The label text for approximate diff note.
     pub approximate_diff_note: String,
+    /// The label text for collapse all files.
     pub collapse_all_files: String,
+    /// The label text for expand all files.
     pub expand_all_files: String,
+    /// The label text for load diff failed.
     pub load_diff_failed: String,
 
     // Compare
+    /// The label text for compare.
     pub compare: String,
+    /// The label text for compare title.
     pub compare_title: String,
+    /// The label text for compare base.
     pub compare_base: String,
+    /// The label text for compare head.
     pub compare_head: String,
+    /// The label text for compare failed.
     pub compare_failed: String,
+    /// The label text for compare empty.
     pub compare_empty: String,
+    /// The label text for compare empty hint.
     pub compare_empty_hint: String,
+    /// The label text for compare nothing hint.
     pub compare_nothing_hint: String,
+    /// The label text for compare files.
     pub compare_files: String,
+    /// The label text for compare commits.
     pub compare_commits: String,
+    /// The label text for compare views.
     pub compare_views: String,
 
     // Tokens
+    /// The label text for load tokens failed.
     pub load_tokens_failed: String,
+    /// The label text for no tokens.
     pub no_tokens: String,
+    /// The label text for no tokens hint.
     pub no_tokens_hint: String,
+    /// The label text for token state.
     pub token_state: TokenStateLabels,
+    /// The label text for revoke.
     pub revoke: String,
+    /// The label text for token actions.
     pub token_actions: String,
+    /// The label text for revoke token title.
     pub revoke_token_title: String,
+    /// The label text for revoke token hint.
     pub revoke_token_hint: String,
+    /// The label text for revoke token.
     pub revoke_token: String,
+    /// The label text for keep.
     pub keep: String,
+    /// The label text for revoke failed.
     pub revoke_failed: String,
 
     // Formatters
+    /// The label text for match count.
     pub match_count: fn(usize, usize) -> String,
+    /// The label text for time ago.
     pub time_ago: fn(i64) -> String,
+    /// The label text for no repository matches.
     pub no_repository_matches: fn(&str) -> String,
+    /// The label text for pushed.
     pub pushed: fn(&str) -> String,
+    /// The label text for open failed.
     pub open_failed: fn(&str) -> String,
+    /// The label text for fork title.
     pub fork_title: fn(&str) -> String,
+    /// The label text for copy to clipboard.
     pub copy_to_clipboard: fn(&str) -> String,
+    /// The label text for delete label.
     pub delete_label: fn(&str) -> String,
+    /// The label text for clone title.
     pub clone_title: fn(&str) -> String,
+    /// The label text for clone description.
     pub clone_description: fn(TokenScope) -> String,
+    /// The label text for copy row.
     pub copy_row: fn(&str) -> String,
+    /// The label text for copied until.
     pub copied_until: fn(&str) -> String,
+    /// The label text for ref button.
     pub ref_button: fn(&str) -> String,
+    /// The label text for files button.
     pub files_button: fn(&str) -> String,
+    /// The label text for file sheet description.
     pub file_sheet_description: fn(&str, usize) -> String,
+    /// The label text for open folder failed.
     pub open_folder_failed: fn(&str) -> String,
+    /// The label text for open file failed.
     pub open_file_failed: fn(&str) -> String,
+    /// The label text for lines.
     pub lines: fn(usize) -> String,
+    /// The label text for contents of.
     pub contents_of: fn(&str) -> String,
+    /// The label text for showing rows.
     pub showing_rows: fn(usize, usize) -> String,
+    /// The label text for JSON entries.
     pub json_entries: fn(usize, bool) -> String,
+    /// The label text for showing JSON entries.
     pub showing_json_entries: fn(usize, usize, bool) -> String,
+    /// The label text for hidden entries.
     pub hidden_entries: fn(usize) -> String,
+    /// The label text for more JSON entries.
     pub more_json_entries: fn(usize) -> String,
+    /// The label text for showing lines.
     pub showing_lines: fn(usize, usize) -> String,
+    /// The label text for show all lines.
     pub show_all_lines: fn(usize) -> String,
+    /// The label text for PDF limit.
     pub pdf_limit: fn(u64, Option<&str>) -> String,
+    /// The label text for too large to preview.
     pub too_large_to_preview: fn(&str) -> String,
+    /// The label text for readme failed.
     pub readme_failed: fn(&str) -> String,
+    /// The label text for reveal in tree.
     pub reveal_in_tree: fn(&str) -> String,
+    /// The label text for file count.
     pub file_count: fn(usize) -> String,
+    /// The label text for no file matches.
     pub no_file_matches: fn(&str) -> String,
+    /// The label text for no match in folders.
     pub no_match_in_folders: fn(usize) -> String,
+    /// The label text for committed.
     pub committed: fn(&str) -> String,
+    /// The label text for browse files at.
     pub browse_files_at: fn(&str) -> String,
+    /// The label text for files changed.
     pub files_changed: fn(usize) -> String,
+    /// The label text for files changed at least.
     pub files_changed_at_least: fn(usize) -> String,
+    /// The label text for changes to.
     pub changes_to: fn(&str) -> String,
+    /// The label text for diff old side.
     pub diff_old_side: fn(&str) -> String,
+    /// The label text for diff new side.
     pub diff_new_side: fn(&str) -> String,
+    /// The label text for diff stats.
     pub diff_stats: fn(usize, usize) -> String,
+    /// The label text for renamed from.
     pub renamed_from: fn(&str) -> String,
+    /// The label text for hidden lines.
     pub hidden_lines: fn(usize) -> String,
+    /// The label text for diff mode only.
     pub diff_mode_only: fn(&str, &str) -> String,
+    /// The label text for diff truncated.
     pub diff_truncated: fn(usize, Option<usize>) -> String,
+    /// The label text for commits ahead.
     pub commits_ahead: fn(usize) -> String,
+    /// The label text for token scope.
     pub token_scope: fn(TokenScope) -> String,
+    /// The label text for created.
     pub created: fn(&str) -> String,
+    /// The label text for expires.
     pub expires: fn(&str) -> String,
+    /// The label text for expired.
     pub expired: fn(&str) -> String,
+    /// The label text for token actions for.
     pub token_actions_for: fn(&str) -> String,
+    /// The label text for revoke token for.
     pub revoke_token_for: fn(&str) -> String,
 }
 
@@ -646,210 +891,262 @@ impl Default for Labels {
 }
 
 impl Labels {
+    /// Configures the match count of the Labels.
     pub fn match_count(&self, shown: usize, total: usize) -> String {
         (self.match_count)(shown, total)
     }
 
+    /// Configures the time ago of the Labels.
     pub fn time_ago(&self, ms: i64) -> String {
         (self.time_ago)(ms)
     }
 
+    /// Configures the no repository matches of the Labels.
     pub fn no_repository_matches(&self, query: &str) -> String {
         (self.no_repository_matches)(query)
     }
 
+    /// Configures the pushed of the Labels.
     pub fn pushed(&self, ago: &str) -> String {
         (self.pushed)(ago)
     }
 
+    /// Configures the open failed of the Labels.
     pub fn open_failed(&self, repo: &str) -> String {
         (self.open_failed)(repo)
     }
 
+    /// Configures the fork title of the Labels.
     pub fn fork_title(&self, repo: &str) -> String {
         (self.fork_title)(repo)
     }
 
+    /// Configures the copy to clipboard of the Labels.
     pub fn copy_to_clipboard(&self, name: &str) -> String {
         (self.copy_to_clipboard)(name)
     }
 
+    /// Configures the delete label of the Labels.
     pub fn delete_label(&self, repo: &str) -> String {
         (self.delete_label)(repo)
     }
 
+    /// Configures the clone title of the Labels.
     pub fn clone_title(&self, repo: &str) -> String {
         (self.clone_title)(repo)
     }
 
+    /// Configures the clone description of the Labels.
     pub fn clone_description(&self, scope: TokenScope) -> String {
         (self.clone_description)(scope)
     }
 
+    /// Configures the copy row of the Labels.
     pub fn copy_row(&self, name: &str) -> String {
         (self.copy_row)(name)
     }
 
+    /// Configures the copied until of the Labels.
     pub fn copied_until(&self, time: &str) -> String {
         (self.copied_until)(time)
     }
 
+    /// Configures the ref button of the Labels.
     pub fn ref_button(&self, git_ref: &str) -> String {
         (self.ref_button)(git_ref)
     }
 
+    /// Configures the files button of the Labels.
     pub fn files_button(&self, path: &str) -> String {
         (self.files_button)(path)
     }
 
+    /// Configures the file sheet description of the Labels.
     pub fn file_sheet_description(&self, git_ref: &str, count: usize) -> String {
         (self.file_sheet_description)(git_ref, count)
     }
 
+    /// Configures the open folder failed of the Labels.
     pub fn open_folder_failed(&self, path: &str) -> String {
         (self.open_folder_failed)(path)
     }
 
+    /// Configures the open file failed of the Labels.
     pub fn open_file_failed(&self, name: &str) -> String {
         (self.open_file_failed)(name)
     }
 
+    /// Configures the lines of the Labels.
     pub fn lines(&self, count: usize) -> String {
         (self.lines)(count)
     }
 
+    /// Configures the contents of of the Labels.
     pub fn contents_of(&self, name: &str) -> String {
         (self.contents_of)(name)
     }
 
+    /// Configures the showing rows of the Labels.
     pub fn showing_rows(&self, shown: usize, total: usize) -> String {
         (self.showing_rows)(shown, total)
     }
 
+    /// Configures the JSON entries of the Labels.
     pub fn json_entries(&self, count: usize, list: bool) -> String {
         (self.json_entries)(count, list)
     }
 
+    /// Configures the showing JSON entries of the Labels.
     pub fn showing_json_entries(&self, shown: usize, total: usize, list: bool) -> String {
         (self.showing_json_entries)(shown, total, list)
     }
 
+    /// Configures the hidden entries of the Labels.
     pub fn hidden_entries(&self, count: usize) -> String {
         (self.hidden_entries)(count)
     }
 
+    /// Configures the more JSON entries of the Labels.
     pub fn more_json_entries(&self, count: usize) -> String {
         (self.more_json_entries)(count)
     }
 
+    /// Configures the showing lines of the Labels.
     pub fn showing_lines(&self, shown: usize, total: usize) -> String {
         (self.showing_lines)(shown, total)
     }
 
+    /// Sets whether the Labels shows its all lines.
     pub fn show_all_lines(&self, count: usize) -> String {
         (self.show_all_lines)(count)
     }
 
+    /// Configures the PDF limit of the Labels.
     pub fn pdf_limit(&self, limit: u64, size: Option<&str>) -> String {
         (self.pdf_limit)(limit, size)
     }
 
+    /// Configures the too large to preview of the Labels.
     pub fn too_large_to_preview(&self, size: &str) -> String {
         (self.too_large_to_preview)(size)
     }
 
+    /// Configures the readme failed of the Labels.
     pub fn readme_failed(&self, name: &str) -> String {
         (self.readme_failed)(name)
     }
 
+    /// Configures the reveal in tree of the Labels.
     pub fn reveal_in_tree(&self, path: &str) -> String {
         (self.reveal_in_tree)(path)
     }
 
+    /// Configures the file count of the Labels.
     pub fn file_count(&self, count: usize) -> String {
         (self.file_count)(count)
     }
 
+    /// Configures the no file matches of the Labels.
     pub fn no_file_matches(&self, query: &str) -> String {
         (self.no_file_matches)(query)
     }
 
+    /// Configures the no match in folders of the Labels.
     pub fn no_match_in_folders(&self, count: usize) -> String {
         (self.no_match_in_folders)(count)
     }
 
+    /// Configures the committed of the Labels.
     pub fn committed(&self, ago: &str) -> String {
         (self.committed)(ago)
     }
 
+    /// Configures the browse files at of the Labels.
     pub fn browse_files_at(&self, hash: &str) -> String {
         (self.browse_files_at)(hash)
     }
 
+    /// Configures the files changed of the Labels.
     pub fn files_changed(&self, count: usize) -> String {
         (self.files_changed)(count)
     }
 
+    /// Configures the files changed at least of the Labels.
     pub fn files_changed_at_least(&self, count: usize) -> String {
         (self.files_changed_at_least)(count)
     }
 
+    /// Configures the changes to of the Labels.
     pub fn changes_to(&self, name: &str) -> String {
         (self.changes_to)(name)
     }
 
+    /// Configures the diff old side of the Labels.
     pub fn diff_old_side(&self, name: &str) -> String {
         (self.diff_old_side)(name)
     }
 
+    /// Configures the diff new side of the Labels.
     pub fn diff_new_side(&self, name: &str) -> String {
         (self.diff_new_side)(name)
     }
 
+    /// Configures the diff stats of the Labels.
     pub fn diff_stats(&self, additions: usize, deletions: usize) -> String {
         (self.diff_stats)(additions, deletions)
     }
 
+    /// Configures the renamed from of the Labels.
     pub fn renamed_from(&self, path: &str) -> String {
         (self.renamed_from)(path)
     }
 
+    /// Configures the hidden lines of the Labels.
     pub fn hidden_lines(&self, count: usize) -> String {
         (self.hidden_lines)(count)
     }
 
+    /// Configures the diff mode only of the Labels.
     pub fn diff_mode_only(&self, from: &str, to: &str) -> String {
         (self.diff_mode_only)(from, to)
     }
 
+    /// Configures the diff truncated of the Labels.
     pub fn diff_truncated(&self, shown: usize, omitted: Option<usize>) -> String {
         (self.diff_truncated)(shown, omitted)
     }
 
+    /// Configures the commits ahead of the Labels.
     pub fn commits_ahead(&self, count: usize) -> String {
         (self.commits_ahead)(count)
     }
 
+    /// Configures the token scope of the Labels.
     pub fn token_scope(&self, scope: TokenScope) -> String {
         (self.token_scope)(scope)
     }
 
+    /// Configures the created of the Labels.
     pub fn created(&self, ago: &str) -> String {
         (self.created)(ago)
     }
 
+    /// Configures the expires of the Labels.
     pub fn expires(&self, date: &str) -> String {
         (self.expires)(date)
     }
 
+    /// Configures the expired of the Labels.
     pub fn expired(&self, ago: &str) -> String {
         (self.expired)(ago)
     }
 
+    /// Configures the token actions for of the Labels.
     pub fn token_actions_for(&self, id: &str) -> String {
         (self.token_actions_for)(id)
     }
 
+    /// Configures the revoke token for of the Labels.
     pub fn revoke_token_for(&self, id: &str) -> String {
         (self.revoke_token_for)(id)
     }

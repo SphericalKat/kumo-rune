@@ -179,6 +179,7 @@ pub struct ArtifactsForkButton<'a> {
 }
 
 impl<'a> ArtifactsForkButton<'a> {
+    /// Creates a new ArtifactsForkButton.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -212,11 +213,13 @@ impl<'a> ArtifactsForkButton<'a> {
         self
     }
 
+    /// Sets the variant of the ArtifactsForkButton.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = Some(variant);
         self
     }
 
+    /// Sets the size of the ArtifactsForkButton.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -252,6 +255,7 @@ impl<'a> ArtifactsForkButton<'a> {
         self
     }
 
+    /// Builds the ArtifactsForkButton element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();
@@ -318,6 +322,7 @@ pub struct ArtifactsDeleteButton<'a> {
 }
 
 impl<'a> ArtifactsDeleteButton<'a> {
+    /// Creates a new ArtifactsDeleteButton.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -351,11 +356,13 @@ impl<'a> ArtifactsDeleteButton<'a> {
         self
     }
 
+    /// Sets the variant of the ArtifactsDeleteButton.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = Some(variant);
         self
     }
 
+    /// Sets the size of the ArtifactsDeleteButton.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -391,6 +398,7 @@ impl<'a> ArtifactsDeleteButton<'a> {
         self
     }
 
+    /// Builds the ArtifactsDeleteButton element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();
@@ -768,6 +776,7 @@ pub struct ArtifactsCloneButton<'a> {
 }
 
 impl<'a> ArtifactsCloneButton<'a> {
+    /// Creates a new ArtifactsCloneButton.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -811,16 +820,19 @@ impl<'a> ArtifactsCloneButton<'a> {
         self
     }
 
+    /// Sets the variant of the ArtifactsCloneButton.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// Sets the size of the ArtifactsCloneButton.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
     }
 
+    /// Sets the label of the ArtifactsCloneButton.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
@@ -856,6 +868,7 @@ impl<'a> ArtifactsCloneButton<'a> {
         self
     }
 
+    /// Builds the ArtifactsCloneButton element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();

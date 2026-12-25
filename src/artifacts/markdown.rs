@@ -31,6 +31,7 @@ pub struct ArtifactsMarkdown {
 }
 
 impl ArtifactsMarkdown {
+    /// Creates a new ArtifactsMarkdown.
     pub fn new(source: impl Into<String>, path: impl Into<String>) -> ArtifactsMarkdown {
         ArtifactsMarkdown {
             source: source.into(),
@@ -47,6 +48,7 @@ impl ArtifactsMarkdown {
         self
     }
 
+    /// Sets the labels of the ArtifactsMarkdown.
     pub fn labels(mut self, labels: &Labels) -> Self {
         self.labels = labels.clone();
         self
@@ -67,6 +69,7 @@ impl ArtifactsMarkdown {
         self
     }
 
+    /// Builds the ArtifactsMarkdown element for the theme.
     pub fn build(self, k: &Theme) -> El {
         self.build_in(k, None)
     }

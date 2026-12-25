@@ -29,6 +29,7 @@ pub struct HighlightedText {
 }
 
 impl HighlightedText {
+    /// Creates a new HighlightedText.
     pub fn new(text: impl Into<String>) -> HighlightedText {
         HighlightedText { text: text.into(), highlights: Vec::new(), font: BASE, color: None }
     }
@@ -51,6 +52,7 @@ impl HighlightedText {
         self
     }
 
+    /// Builds the HighlightedText element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let len = self.text.chars().map(char::len_utf16).sum::<usize>();
         let ranges: Vec<HighlightRange> = merge_highlights(self.highlights)
@@ -130,6 +132,7 @@ pub struct ResultItem {
 }
 
 impl ResultItem {
+    /// Creates a new ResultItem.
     pub fn new(title: impl Into<String>) -> ResultItem {
         ResultItem {
             title: title.into(),
@@ -145,6 +148,7 @@ impl ResultItem {
         }
     }
 
+    /// Sets the icon of the ResultItem.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -195,6 +199,7 @@ impl ResultItem {
         self
     }
 
+    /// Sets the callback that runs for the press event.
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
@@ -464,6 +469,7 @@ impl<'a> CommandPalettePanel<'a> {
         }
     }
 
+    /// Sets the placeholder of the CommandPalettePanel.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.placeholder = text.into();
         self
@@ -912,6 +918,13 @@ fn mount_dialog(
 }
 
 /// A modal dialog that can hold a command palette panel or any other view.
+///
+/// ```
+/// # use kumo_rune::{CommandPaletteDialog, Theme};
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = CommandPaletteDialog::new("search", false).build(k, &mut layer);
+/// ```
 pub struct CommandPaletteDialog {
     key: String,
     open: bool,
@@ -921,6 +934,7 @@ pub struct CommandPaletteDialog {
 }
 
 impl CommandPaletteDialog {
+    /// Creates a new CommandPaletteDialog.
     pub fn new(key: impl Into<String>, open: bool) -> CommandPaletteDialog {
         CommandPaletteDialog { key: key.into(), open, content: None, close: None, focus_return: None }
     }
@@ -943,6 +957,7 @@ impl CommandPaletteDialog {
         self
     }
 
+    /// Builds the CommandPaletteDialog element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let popup = self.open.then(|| {
             let content = still(self.content.unwrap_or_else(col));
@@ -962,6 +977,7 @@ pub struct CommandPalette<'a> {
 }
 
 impl<'a> CommandPalette<'a> {
+    /// Creates a new CommandPalette.
     pub fn new<S: 'static>(
         key: impl Into<String>,
         state: &'a SuggestState,
@@ -975,41 +991,49 @@ impl<'a> CommandPalette<'a> {
         CommandPalette { panel: CommandPalettePanel::with_access(key.into(), state, access), close: Some(close) }
     }
 
+    /// Sets the placeholder of the CommandPalette.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.panel = self.panel.placeholder(text);
         self
     }
 
+    /// Sets the empty of the CommandPalette.
     pub fn empty(mut self, text: impl Into<String>) -> Self {
         self.panel = self.panel.empty(text);
         self
     }
 
+    /// Sets the empty content of the CommandPalette.
     pub fn empty_content(mut self, e: El) -> Self {
         self.panel = self.panel.empty_content(e);
         self
     }
 
+    /// Sets the loading of the CommandPalette.
     pub fn loading(mut self, loading: bool) -> Self {
         self.panel = self.panel.loading(loading);
         self
     }
 
+    /// Sets the loading content of the CommandPalette.
     pub fn loading_content(mut self, e: El) -> Self {
         self.panel = self.panel.loading_content(e);
         self
     }
 
+    /// Sets the leading of the CommandPalette.
     pub fn leading(mut self, e: El) -> Self {
         self.panel = self.panel.leading(e);
         self
     }
 
+    /// Sets the trailing of the CommandPalette.
     pub fn trailing(mut self, e: El) -> Self {
         self.panel = self.panel.trailing(e);
         self
     }
 
+    /// Sets the footer of the CommandPalette.
     pub fn footer(mut self, content: El) -> Self {
         self.panel = self.panel.footer(content);
         self
@@ -1021,6 +1045,7 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// Sets the group of the CommandPalette.
     pub fn group(mut self, label: impl Into<String>) -> Self {
         self.panel = self.panel.group(label);
         self
@@ -1032,6 +1057,7 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// Configures the item of the CommandPalette.
     pub fn item<M>(
         mut self,
         icon: Option<IconSource>,
@@ -1048,26 +1074,31 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// Sets the item disabled of the CommandPalette.
     pub fn item_disabled(mut self) -> Self {
         self.panel = self.panel.item_disabled();
         self
     }
 
+    /// Sets the result item of the CommandPalette.
     pub fn result_item(mut self, item: ResultItem) -> Self {
         self.panel = self.panel.result_item(item);
         self
     }
 
+    /// Sets the filter of the CommandPalette.
     pub fn filter(mut self, filter: impl Fn(&str, &str) -> bool + 'static) -> Self {
         self.panel = self.panel.filter(filter);
         self
     }
 
+    /// Sets the callback that runs for the new tab event.
     pub fn on_new_tab<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.panel = self.panel.on_new_tab(f);
         self
     }
 
+    /// Sets the callback that runs for the highlight event.
     pub fn on_highlight<S: 'static>(mut self, f: impl Fn(&mut S, Option<usize>) + 'static) -> Self {
         self.panel = self.panel.on_highlight(f);
         self
@@ -1079,6 +1110,7 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// Builds the CommandPalette element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let key = self.panel.key.clone();
         let open = self.panel.state.open;

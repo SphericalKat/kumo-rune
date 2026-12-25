@@ -15,6 +15,12 @@ pub(crate) fn spinner(size: f32, color: Color) -> El {
 }
 
 /// A turning ring for work without a known end.
+///
+/// ```
+/// # use kumo_rune::{Loader, Theme};
+/// let k = Theme::light();
+/// let _ = Loader::new().build(k);
+/// ```
 pub struct Loader {
     size: f32,
     color: Option<Color>,
@@ -22,6 +28,7 @@ pub struct Loader {
 }
 
 impl Loader {
+    /// Creates a new Loader.
     pub fn new() -> Loader {
         Loader { size: 24.0, color: None, label: None }
     }
@@ -42,6 +49,7 @@ impl Loader {
         self
     }
 
+    /// Sets the color of the Loader.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
@@ -53,6 +61,7 @@ impl Loader {
         self
     }
 
+    /// Builds the Loader element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let label = self.label.unwrap_or_else(|| "Loading".into());
         spinner(self.size, self.color.unwrap_or(k.text_default)).role("status").label(label).busy(true)
@@ -76,6 +85,12 @@ pub enum SkeletonVariant {
 }
 
 /// A placeholder for one line of text.
+///
+/// ```
+/// # use kumo_rune::{SkeletonLine, Theme};
+/// let k = Theme::light();
+/// let _ = SkeletonLine::new().build(k);
+/// ```
 pub struct SkeletonLine {
     seed: u64,
     min_width: f32,
@@ -109,6 +124,7 @@ impl Default for SkeletonLine {
 }
 
 impl SkeletonLine {
+    /// Creates a new SkeletonLine.
     pub fn new() -> SkeletonLine {
         SkeletonLine::default()
     }
@@ -125,6 +141,7 @@ impl SkeletonLine {
         self
     }
 
+    /// Sets the variant of the SkeletonLine.
     pub fn variant(mut self, variant: SkeletonVariant) -> Self {
         self.variant = variant;
         self
@@ -189,6 +206,7 @@ impl SkeletonLine {
         col().w_full().gap(8.0).children((0..count).map(|i| SkeletonLine::new().seed(i as u64).build(k)))
     }
 
+    /// Builds the SkeletonLine element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let width_percent =
             self.min_width + (sample(self.seed, 1) * f64::from(self.max_width - self.min_width + 1.0)).floor() as f32;

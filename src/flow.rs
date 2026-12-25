@@ -144,6 +144,7 @@ pub struct FlowParallel {
 }
 
 impl FlowParallel {
+    /// Creates a new FlowParallel.
     pub fn new() -> FlowParallel {
         FlowParallel { align: FlowParallelAlign::Start, items: Vec::new() }
     }
@@ -154,21 +155,25 @@ impl FlowParallel {
         self
     }
 
+    /// Sets the node of the FlowParallel.
     pub fn node(mut self, label: impl Into<String>) -> Self {
         self.items.push(Item::Node(FlowNode::new(label)));
         self
     }
 
+    /// Sets the node with of the FlowParallel.
     pub fn node_with(mut self, node: FlowNode) -> Self {
         self.items.push(Item::Node(node));
         self
     }
 
+    /// Sets the list of the FlowParallel.
     pub fn list(mut self, list: FlowList) -> Self {
         self.items.push(Item::List(list));
         self
     }
 
+    /// Sets the parallel of the FlowParallel.
     pub fn parallel(mut self, parallel: FlowParallel) -> Self {
         self.items.push(Item::Parallel(parallel));
         self
@@ -187,25 +192,30 @@ pub struct FlowList {
 }
 
 impl FlowList {
+    /// Creates a new FlowList.
     pub fn new() -> FlowList {
         FlowList { items: Vec::new() }
     }
 
+    /// Sets the node of the FlowList.
     pub fn node(mut self, label: impl Into<String>) -> Self {
         self.items.push(Item::Node(FlowNode::new(label)));
         self
     }
 
+    /// Sets the node with of the FlowList.
     pub fn node_with(mut self, node: FlowNode) -> Self {
         self.items.push(Item::Node(node));
         self
     }
 
+    /// Sets the list of the FlowList.
     pub fn list(mut self, list: FlowList) -> Self {
         self.items.push(Item::List(list));
         self
     }
 
+    /// Sets the parallel of the FlowList.
     pub fn parallel(mut self, parallel: FlowParallel) -> Self {
         self.items.push(Item::Parallel(parallel));
         self
@@ -242,6 +252,7 @@ pub struct Flow<'a> {
 }
 
 impl<'a> Flow<'a> {
+    /// Creates a new Flow.
     pub fn new(ui: &'a Ui, key: impl Into<String>) -> Flow<'a> {
         Flow {
             ui,
@@ -258,6 +269,7 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// Sets the orientation of the Flow.
     pub fn orientation(mut self, orientation: FlowOrientation) -> Self {
         self.orientation = orientation;
         self
@@ -269,6 +281,7 @@ impl<'a> Flow<'a> {
         self
     }
 
+    /// Sets the align of the Flow.
     pub fn align(mut self, align: FlowAlign) -> Self {
         self.align = align;
         self
@@ -299,21 +312,25 @@ impl<'a> Flow<'a> {
         self
     }
 
+    /// Sets the node of the Flow.
     pub fn node(mut self, label: impl Into<String>) -> Self {
         self.items.push(Item::Node(FlowNode::new(label)));
         self
     }
 
+    /// Sets the node with of the Flow.
     pub fn node_with(mut self, node: FlowNode) -> Self {
         self.items.push(Item::Node(node));
         self
     }
 
+    /// Sets the parallel of the Flow.
     pub fn parallel(mut self, parallel: FlowParallel) -> Self {
         self.items.push(Item::Parallel(parallel));
         self
     }
 
+    /// Sets the list of the Flow.
     pub fn list(mut self, list: FlowList) -> Self {
         self.items.push(Item::List(list));
         self

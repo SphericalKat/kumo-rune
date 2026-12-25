@@ -11,14 +11,21 @@ use crate::type_::{BASE, XS, weight};
 use crate::ui::FocusTrack;
 use crate::{Theme, Ui, icons};
 
+/// The button variant choices for the app.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
+    /// Uses the primary style.
     Primary,
+    /// Uses the secondary style.
     #[default]
     Secondary,
+    /// Uses the ghost style.
     Ghost,
+    /// Uses the destructive style.
     Destructive,
+    /// Uses the secondary destructive style.
     SecondaryDestructive,
+    /// Uses the outline style.
     Outline,
 }
 
@@ -66,6 +73,7 @@ pub struct Button {
 }
 
 impl Button {
+    /// Creates a new Button.
     pub fn new(label: impl Into<String>) -> Button {
         Button {
             label: label.into(),
@@ -110,6 +118,7 @@ impl Button {
         }
     }
 
+    /// Sets the icon of the Button.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -121,28 +130,34 @@ impl Button {
         self
     }
 
+    /// Sets the variant of the Button.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self.variant_set = true;
         self
     }
 
+    /// Sets the primary of the Button.
     pub fn primary(self) -> Self {
         self.variant(ButtonVariant::Primary)
     }
 
+    /// Sets the ghost of the Button.
     pub fn ghost(self) -> Self {
         self.variant(ButtonVariant::Ghost)
     }
 
+    /// Sets the destructive of the Button.
     pub fn destructive(self) -> Self {
         self.variant(ButtonVariant::Destructive)
     }
 
+    /// Sets the outline of the Button.
     pub fn outline(self) -> Self {
         self.variant(ButtonVariant::Outline)
     }
 
+    /// Sets the size of the Button.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -160,11 +175,13 @@ impl Button {
         self
     }
 
+    /// Sets the disabled of the Button.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
+    /// Sets the callback that runs for the press event.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
@@ -191,6 +208,7 @@ impl Button {
         self
     }
 
+    /// Sets the key of the Button.
     pub fn key(self, key: impl Into<String>) -> Self {
         let key = key.into();
         self.with(move |e| e.key(key))
@@ -203,6 +221,7 @@ impl Button {
         self
     }
 
+    /// Adds a function that rewrites the Button element before it is drawn.
     pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
         self.wire.push(Box::new(f));
         self
@@ -238,6 +257,7 @@ impl Button {
         self
     }
 
+    /// Sets the ink of the Button.
     pub fn ink(mut self, ink: Color) -> Self {
         self.ink = Some(ink);
         self
@@ -552,6 +572,7 @@ impl Button {
         }
     }
 
+    /// Builds the Button element for the theme.
     pub fn build(self, k: &Theme) -> El {
         self.build_inner(k, None, &mut Vec::new())
     }
@@ -604,6 +625,12 @@ enum GroupItem<'a> {
 }
 
 /// Buttons joined into one control.
+///
+/// ```
+/// # use kumo_rune::{Button, ButtonGroup, Theme};
+/// let k = Theme::light();
+/// let _ = ButtonGroup::new("Actions").child(Button::new("Save")).build(k);
+/// ```
 pub struct ButtonGroup<'a> {
     label: String,
     items: Vec<GroupItem<'a>>,
@@ -616,6 +643,7 @@ impl<'a> ButtonGroup<'a> {
         ButtonGroup { label: label.into(), items: Vec::new(), focus: None }
     }
 
+    /// Sets the child of the ButtonGroup.
     pub fn child(mut self, button: Button) -> Self {
         self.items.push(GroupItem::Button(button));
         self
@@ -633,10 +661,12 @@ impl<'a> ButtonGroup<'a> {
         self
     }
 
+    /// Builds the ButtonGroup element for the theme.
     pub fn build(self, k: &Theme) -> El {
         self.build_with(k, &mut Vec::new())
     }
 
+    /// Configures the build with of the ButtonGroup.
     pub fn build_with(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let last = self.items.len().saturating_sub(1);
         let focused = self.focus.as_ref().and_then(FocusTrack::at);

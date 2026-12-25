@@ -18,32 +18,54 @@ type ColoredRuns = Rc<[(Range<usize>, Color)]>;
 /// The kinds of token that [`Code`] colours by hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Token {
+    /// Colours a keyword.
     Keyword,
+    /// Colours a function name.
     Function,
+    /// Colours a parameter.
     Parameter,
+    /// Colours a constant.
     Constant,
 }
 
 /// The languages Kumo bundles for highlighting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CodeLang {
+    /// Highlights the code as JavaScript.
     JavaScript,
+    /// Highlights the code as TypeScript.
     TypeScript,
+    /// Highlights the code as JSX.
     Jsx,
+    /// Highlights the code as TSX.
     Tsx,
+    /// Highlights the code as JSON.
     Json,
+    /// Highlights the code as JSONC.
     Jsonc,
+    /// Highlights the code as HTML.
     Html,
+    /// Highlights the code as CSS.
     Css,
+    /// Highlights the code as python.
     Python,
+    /// Highlights the code as YAML.
     Yaml,
+    /// Highlights the code as markdown.
     Markdown,
+    /// Highlights the code as GraphQL.
     Graphql,
+    /// Highlights the code as SQL.
     Sql,
+    /// Highlights the code as bash.
     Bash,
+    /// Highlights the code as shell.
     Shell,
+    /// Highlights the code as diff.
     Diff,
+    /// Highlights the code as HCL.
     Hcl,
+    /// Highlights the code as TOML.
     Toml,
 }
 
@@ -133,6 +155,7 @@ pub struct Code<'a> {
 }
 
 impl<'a> Code<'a> {
+    /// Creates a new Code.
     pub fn new(code: impl Into<String>) -> Code<'a> {
         Code {
             code: code.into(),
@@ -160,6 +183,7 @@ impl<'a> Code<'a> {
         self
     }
 
+    /// Sets the variant of the Code.
     pub fn variant(mut self, variant: CodeVariant) -> Self {
         self.variant = variant;
         self
@@ -196,6 +220,7 @@ impl<'a> Code<'a> {
         self
     }
 
+    /// Builds the Code element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let plain = self.variant == CodeVariant::Plain;
         let line_count = self.code.split('\n').count();

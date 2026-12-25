@@ -57,11 +57,13 @@ impl GlobeMarker {
         self
     }
 
+    /// Sets the color of the GlobeMarker.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
+    /// Sets the radius of the GlobeMarker.
     pub fn radius(mut self, radius: f32) -> Self {
         self.radius = Some(radius);
         self
@@ -310,6 +312,7 @@ impl<'a> GlobeMap<'a> {
         self
     }
 
+    /// Builds the GlobeMap element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let palette_theme = match self.is_dark_mode {
             Some(dark) => Theme { dark, ..*k },

@@ -9,6 +9,12 @@ use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 
 /// The name of a control.
+///
+/// ```
+/// # use kumo_rune::{Label, Theme};
+/// let k = Theme::light();
+/// let _ = Label::new("Name").build(k);
+/// ```
 pub struct Label<'a> {
     text: String,
     content: Option<El>,
@@ -18,6 +24,7 @@ pub struct Label<'a> {
 }
 
 impl<'a> Label<'a> {
+    /// Creates a new Label.
     pub fn new(text: impl Into<String>) -> Label<'a> {
         Label { text: text.into(), content: None, note: None, trailing: None, tooltip: None }
     }
@@ -66,6 +73,7 @@ impl<'a> Label<'a> {
             && self.tooltip.is_none()
     }
 
+    /// Builds the Label element for the theme.
     pub fn build(self, k: &Theme) -> El {
         self.build_weight(k, 500.0)
     }
@@ -89,6 +97,12 @@ impl<'a> Label<'a> {
 }
 
 /// A label, a control, and a description or an error under it.
+///
+/// ```
+/// # use kumo_rune::{Field, Text, Theme};
+/// let k = Theme::light();
+/// let _ = Field::new("Name", Text::new("Worker").build(k)).build(k);
+/// ```
 pub struct Field<'a> {
     label: Label<'a>,
     control: El,
@@ -101,10 +115,12 @@ pub struct Field<'a> {
 }
 
 impl<'a> Field<'a> {
+    /// Creates a new Field.
     pub fn new(label: impl Into<String>, control: El) -> Field<'a> {
         Field::with_label(Label::new(label), control)
     }
 
+    /// Sets the label and returns the updated Field.
     pub fn with_label(label: Label<'a>, control: El) -> Field<'a> {
         Field {
             label,
@@ -118,6 +134,7 @@ impl<'a> Field<'a> {
         }
     }
 
+    /// Sets the description of the Field.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         let text = text.into();
         self.description = (!text.is_empty()).then_some(text);
@@ -177,6 +194,7 @@ impl<'a> Field<'a> {
         self
     }
 
+    /// Builds the Field element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let small = SM.lh(13.0 * 1.375);
         let under = match (self.error, self.description) {

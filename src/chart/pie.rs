@@ -26,11 +26,14 @@ const HOVER_GROWTH: f64 = 5.0;
 /// One slice of a pie chart.
 #[derive(Clone, Debug)]
 pub struct PieSlice {
+    /// The name text.
     pub name: String,
+    /// The value value.
     pub value: f64,
 }
 
 impl PieSlice {
+    /// Creates a new PieSlice.
     pub fn new(name: impl Into<String>, value: f64) -> PieSlice {
         PieSlice { name: name.into(), value }
     }
@@ -38,9 +41,13 @@ impl PieSlice {
 
 /// What a pie tooltip describes.
 pub struct PieTooltipParams {
+    /// The name text.
     pub name: String,
+    /// The value value.
     pub value: f64,
+    /// The percent value.
     pub percent: f64,
+    /// The colour for color.
     pub color: Color,
 }
 
@@ -59,6 +66,7 @@ pub struct PieChart<'a> {
 }
 
 impl<'a> PieChart<'a> {
+    /// Creates a new PieChart.
     pub fn new(ui: &'a Ui, key: impl Into<String>, slices: Vec<PieSlice>) -> PieChart<'a> {
         PieChart {
             ui,
@@ -72,6 +80,7 @@ impl<'a> PieChart<'a> {
         }
     }
 
+    /// Sets the height of the PieChart.
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
         self
@@ -83,6 +92,7 @@ impl<'a> PieChart<'a> {
         self
     }
 
+    /// Sets whether the PieChart shows its tooltip.
     pub fn show_tooltip(mut self, show: bool) -> Self {
         self.show_tooltip = show;
         self
@@ -94,11 +104,13 @@ impl<'a> PieChart<'a> {
         self
     }
 
+    /// Sets the dark of the PieChart.
     pub fn dark(mut self, dark: bool) -> Self {
         self.is_dark_mode = Some(dark);
         self
     }
 
+    /// Builds the PieChart element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
         let palette = Theme { dark, ..*k };

@@ -13,12 +13,14 @@ pub type Polygon = Vec<Ring>;
 /// A collection of named regions, like a GeoJSON `FeatureCollection`.
 #[derive(Clone, Debug, Default)]
 pub struct MapGeoJson {
+    /// The features entries in order.
     pub features: Vec<MapFeature>,
 }
 
 /// One named region: a name, its properties and its polygons.
 #[derive(Clone, Debug)]
 pub struct MapFeature {
+    /// The name text.
     pub name: String,
     /// Feature properties, including `name`. Used to join data rows to regions.
     pub properties: Vec<(String, String)>,

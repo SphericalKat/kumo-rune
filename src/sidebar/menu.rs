@@ -48,20 +48,24 @@ pub struct SidebarGroup {
 }
 
 impl SidebarGroup {
+    /// Creates a new SidebarGroup.
     pub fn new(_ctx: &SidebarContext) -> SidebarGroup {
         SidebarGroup { children: Vec::new() }
     }
 
+    /// Sets the child of the SidebarGroup.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Sets the children of the SidebarGroup.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Builds the SidebarGroup element for the theme.
     pub fn build(self, _k: &Theme) -> El {
         col().w_full().min_w(0.0).gap(1.0).children(self.children)
     }
@@ -75,6 +79,7 @@ pub struct SidebarGroupLabel<'a> {
 }
 
 impl<'a> SidebarGroupLabel<'a> {
+    /// Creates a new SidebarGroupLabel.
     pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarGroupLabel<'a> {
         SidebarGroupLabel { ctx, label: label.into(), first: false }
     }
@@ -85,6 +90,7 @@ impl<'a> SidebarGroupLabel<'a> {
         self
     }
 
+    /// Builds the SidebarGroupLabel element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let mobile = ctx.is_mobile();
@@ -154,20 +160,24 @@ pub struct SidebarMenu {
 }
 
 impl SidebarMenu {
+    /// Creates a new SidebarMenu.
     pub fn new(_ctx: &SidebarContext) -> SidebarMenu {
         SidebarMenu { children: Vec::new() }
     }
 
+    /// Sets the child of the SidebarMenu.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Sets the children of the SidebarMenu.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Builds the SidebarMenu element for the theme.
     pub fn build(self, _k: &Theme) -> El {
         col().w_full().min_w(0.0).gap(1.0).role("list").children(self.children)
     }
@@ -181,6 +191,7 @@ pub struct SidebarMenuItem<'a> {
 }
 
 impl<'a> SidebarMenuItem<'a> {
+    /// Creates a new SidebarMenuItem.
     pub fn new(ctx: &'a SidebarContext) -> SidebarMenuItem<'a> {
         SidebarMenuItem { ctx, item_id: None, children: Vec::new() }
     }
@@ -191,16 +202,19 @@ impl<'a> SidebarMenuItem<'a> {
         self
     }
 
+    /// Sets the child of the SidebarMenuItem.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Sets the children of the SidebarMenuItem.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Builds the SidebarMenuItem element for the theme.
     pub fn build(self, _k: &Theme) -> El {
         let ctx = self.ctx;
         let mut item = col().w_full().min_w(0.0).role("listitem").children(self.children);
@@ -231,6 +245,7 @@ pub struct SidebarMenuButton<'a> {
 }
 
 impl<'a> SidebarMenuButton<'a> {
+    /// Creates a new SidebarMenuButton.
     pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarMenuButton<'a> {
         SidebarMenuButton {
             ctx,
@@ -248,11 +263,13 @@ impl<'a> SidebarMenuButton<'a> {
         }
     }
 
+    /// Sets the icon of the SidebarMenuButton.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
     }
 
+    /// Sets the active of the SidebarMenuButton.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
@@ -282,6 +299,7 @@ impl<'a> SidebarMenuButton<'a> {
         self
     }
 
+    /// Sets the callback that runs for the press event.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
@@ -305,6 +323,7 @@ impl<'a> SidebarMenuButton<'a> {
         self
     }
 
+    /// Builds the SidebarMenuButton element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let item_id = self.item_id.clone();
@@ -502,10 +521,12 @@ pub struct SidebarMenuBadge<'a> {
 }
 
 impl<'a> SidebarMenuBadge<'a> {
+    /// Creates a new SidebarMenuBadge.
     pub fn new(ctx: &'a SidebarContext, text: impl Into<String>) -> SidebarMenuBadge<'a> {
         SidebarMenuBadge { ctx, text: text.into() }
     }
 
+    /// Builds the SidebarMenuBadge element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let font = TextStyle { size: 11.0, weight: 500.0, ..SM }.lh(11.0);
         row()
@@ -531,20 +552,24 @@ pub struct SidebarMenuSub {
 }
 
 impl SidebarMenuSub {
+    /// Creates a new SidebarMenuSub.
     pub fn new(_ctx: &SidebarContext) -> SidebarMenuSub {
         SidebarMenuSub { children: Vec::new() }
     }
 
+    /// Sets the child of the SidebarMenuSub.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Sets the children of the SidebarMenuSub.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Builds the SidebarMenuSub element for the theme.
     pub fn build(self, k: &Theme) -> El {
         col()
             .w_full()
@@ -571,20 +596,24 @@ pub struct SidebarMenuSubItem {
 }
 
 impl SidebarMenuSubItem {
+    /// Creates a new SidebarMenuSubItem.
     pub fn new(_ctx: &SidebarContext) -> SidebarMenuSubItem {
         SidebarMenuSubItem { children: Vec::new() }
     }
 
+    /// Sets the child of the SidebarMenuSubItem.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Sets the children of the SidebarMenuSubItem.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Builds the SidebarMenuSubItem element for the theme.
     pub fn build(self, _k: &Theme) -> El {
         col().w_full().min_w(0.0).role("listitem").children(self.children)
     }
@@ -603,6 +632,7 @@ pub struct SidebarMenuSubButton<'a> {
 }
 
 impl<'a> SidebarMenuSubButton<'a> {
+    /// Creates a new SidebarMenuSubButton.
     pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarMenuSubButton<'a> {
         SidebarMenuSubButton {
             ctx,
@@ -616,36 +646,43 @@ impl<'a> SidebarMenuSubButton<'a> {
         }
     }
 
+    /// Sets the active of the SidebarMenuSubButton.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
     }
 
+    /// Sets the href of the SidebarMenuSubButton.
     pub fn href(mut self, url: impl Into<String>) -> Self {
         self.href = Some(url.into());
         self
     }
 
+    /// Sets the callback that runs for the press event.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
     }
 
+    /// Sets the child of the SidebarMenuSubButton.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Sets the chevron of the SidebarMenuSubButton.
     pub fn chevron(mut self, open: bool) -> Self {
         self.chevron = Some(open);
         self
     }
 
+    /// Adds a function that rewrites the SidebarMenuSubButton element before it is drawn.
     pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
         self.wire.push(Box::new(f));
         self
     }
 
+    /// Builds the SidebarMenuSubButton element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let button = self.make_button(k, None, None, None);
         col().w_full().min_w(0.0).role("listitem").child(button)
@@ -782,6 +819,7 @@ pub struct SidebarMenuChevron<'a> {
 }
 
 impl<'a> SidebarMenuChevron<'a> {
+    /// Creates a new SidebarMenuChevron.
     pub fn new(ctx: &'a SidebarContext, open: bool) -> SidebarMenuChevron<'a> {
         let color_motion = Curve::tween_proportional(ctx.animation(), EASE);
         SidebarMenuChevron { ctx, open, name: None, hover_key: None, focus_key: None, color_motion }
@@ -808,6 +846,7 @@ impl<'a> SidebarMenuChevron<'a> {
         self
     }
 
+    /// Builds the SidebarMenuChevron element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let curve: Anim = Curve::tween_proportional(0.2, EASE);
         let mut icon = recolor(
@@ -867,26 +906,31 @@ impl<'a> SidebarMenuCollapsible<'a> {
         }
     }
 
+    /// Sets the trigger of the SidebarMenuCollapsible.
     pub fn trigger(mut self, button: SidebarMenuButton<'a>) -> Self {
         self.trigger_menu = Some(button);
         self
     }
 
+    /// Sets the trigger sub of the SidebarMenuCollapsible.
     pub fn trigger_sub(mut self, button: SidebarMenuSubButton<'a>) -> Self {
         self.trigger_sub = Some(button);
         self
     }
 
+    /// Sets the content of the SidebarMenuCollapsible.
     pub fn content(mut self, child: El) -> Self {
         self.content.push(child);
         self
     }
 
+    /// Sets the children of the SidebarMenuCollapsible.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.content.extend(children);
         self
     }
 
+    /// Sets the callback that runs for the toggle event.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -904,6 +948,7 @@ impl<'a> SidebarMenuCollapsible<'a> {
         self
     }
 
+    /// Builds the SidebarMenuCollapsible element for the theme.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let key = self.key;
@@ -1022,8 +1067,10 @@ impl<'a> SidebarMenuCollapsible<'a> {
 /// How [`SidebarSlidingViews`] names its slide direction. Kumo accepts the prop and slides by key order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SidebarSlideDirection {
+    /// Chooses the left option.
     #[default]
     Left,
+    /// Chooses the right option.
     Right,
 }
 
@@ -1036,6 +1083,7 @@ pub struct SidebarSlidingViews<'a> {
 }
 
 impl<'a> SidebarSlidingViews<'a> {
+    /// Creates a new SidebarSlidingViews.
     pub fn new(ctx: &'a SidebarContext, active_key: impl Into<String>) -> SidebarSlidingViews<'a> {
         SidebarSlidingViews {
             ctx,
@@ -1045,16 +1093,19 @@ impl<'a> SidebarSlidingViews<'a> {
         }
     }
 
+    /// Sets the view of the SidebarSlidingViews.
     pub fn view(mut self, value: impl Into<String>, content: El) -> Self {
         self.views.push((value.into(), content));
         self
     }
 
+    /// Sets the direction of the SidebarSlidingViews.
     pub fn direction(mut self, direction: SidebarSlideDirection) -> Self {
         self.direction = direction;
         self
     }
 
+    /// Builds the SidebarSlidingViews element for the theme.
     pub fn build(self, _k: &Theme) -> El {
         let ctx = self.ctx;
         let _ = self.direction;
