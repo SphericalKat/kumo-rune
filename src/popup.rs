@@ -458,6 +458,8 @@ pub struct Select<'a> {
     width: Option<f32>,
     disabled: bool,
     invalid: bool,
+    flat: bool,
+    menu_min: Option<f32>,
     choose: Option<headless::StrHandler>,
 }
 
@@ -481,6 +483,33 @@ impl<'a> Select<'a> {
             width: None,
             disabled: false,
             invalid: false,
+            flat: false,
+            menu_min: None,
+            choose: None,
+        }
+    }
+
+    /// A select whose open state is reached through a type-erased lens.
+    pub(crate) fn lensed(
+        key: impl Into<String>,
+        label: impl Into<String>,
+        state: &'a headless::SelectState,
+        lens: headless::Lens<headless::SelectState>,
+    ) -> Select<'a> {
+        Select {
+            key: key.into(),
+            state,
+            lens,
+            label: label.into(),
+            placeholder: String::new(),
+            options: Vec::new(),
+            current: None,
+            size: Size::Base,
+            width: None,
+            disabled: false,
+            invalid: false,
+            flat: false,
+            menu_min: None,
             choose: None,
         }
     }
@@ -534,8 +563,27 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// Runs with the id of the option someone chooses, for a caller that erases the app's state itself.
+    pub(crate) fn on_choose_handler(mut self, handler: headless::StrHandler) -> Self {
+        self.choose = Some(handler);
+        self
+    }
+
+    /// Square corners and a hairline ring, for a select joined to other controls.
+    pub(crate) fn flat(mut self) -> Self {
+        self.flat = true;
+        self
+    }
+
+    /// The least width of the list, when the default of 144 points is too wide.
+    pub(crate) fn menu_min(mut self, points: f32) -> Self {
+        self.menu_min = Some(points);
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let (h, pad, _, radius, font) = crate::input::metrics(self.size);
+        let radius = if self.flat { 0.0 } else { radius };
         let font = if h > 30.0 { font.lh(20.0) } else { font };
         let (gap, chevron) = match self.size {
             Size::Xs => (4.0, 12.0),
@@ -563,13 +611,20 @@ impl<'a> Select<'a> {
             .focus_ring(2.0, -2.0, if self.invalid { k.danger } else { k.brand })
             .child(say(words, font, ink).truncate().shrink())
             .child(glyph(&icons::CARET_UP_DOWN, chevron, k.text_subtle));
-        trigger = ringed(trigger, 1.0, if self.invalid { k.danger } else { k.line }, SHADOW_XS);
+        let edge = if self.flat {
+            k.hairline
+        } else if self.invalid {
+            k.danger
+        } else {
+            k.line
+        };
+        trigger = ringed(trigger, 1.0, edge, SHADOW_XS);
         trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
         if let Some(width) = self.width {
             trigger = trigger.w(width);
         }
         let (ink, tint) = (k.text_default, k.tint);
-        let min = self.width.unwrap_or(0.0).max(144.0);
+        let min = self.menu_min.unwrap_or_else(|| self.width.unwrap_or(0.0).max(144.0));
         let mut select = headless::Select::new(self.key)
             .label(self.label)
             .placeholder(self.placeholder)

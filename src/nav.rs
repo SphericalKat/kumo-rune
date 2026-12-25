@@ -1,18 +1,16 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, AnimExt, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler,
-    OverscrollBehavior, ScrollPos, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
+    Anim, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos,
+    StateAccess, TextEdit, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
-use crate::base::{
-    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, oklab_stops, on, ringed, say, still,
-};
+use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, oklab_stops, on, ringed, say, still};
 use crate::input::bare;
-use crate::type_::{BASE, SM, XS, weight};
+use crate::type_::{BASE, SM, XS, tabular, weight};
 use crate::ui::lens;
-use crate::{Button, Theme, Ui, icons};
+use crate::{Button, Select, Theme, Ui, icons};
 
 struct TabEntry {
     label: String,
@@ -162,11 +160,11 @@ impl<'a> Tabs<'a> {
                 .hover_group_pointer();
             e = match tab.content {
                 Some(content) => e.child(content.a11y_hidden()),
-                None => e.child(
-                    say(tab.label.clone(), font, ink)
-                        .a11y_hidden()
-                        .group_color(if tab.disabled { ink } else { k.text_default }),
-                ),
+                None => e.child(say(tab.label.clone(), font, ink).a11y_hidden().group_color(if tab.disabled {
+                    ink
+                } else {
+                    k.text_default
+                })),
             };
             e = if self.underline {
                 e.focus_ring(2.0, 0.0, k.brand).hover_fill(if tab.disabled { Color::TRANSPARENT } else { k.tint })
@@ -212,10 +210,11 @@ impl<'a> Tabs<'a> {
                 ui.tabs.get(&st_key).and_then(|state| {
                     let pad = if underline { 0.0 } else { 2.0 };
                     tab_scroll_target(state.viewport, &state.widths, state.offset, i, pad, gap)
+                        .map(|target| (target, (target - state.offset).abs()))
                 })
             };
-            if let Some(target) = target {
-                ui_lens(s.reborrow()).scroll_later(view_key.clone(), target, SCROLL_SPRING, tx);
+            if let Some((target, distance)) = target {
+                ui_lens(s.reborrow()).scroll_later(view_key.clone(), target, scroll_spring(distance), tx);
             }
             if let Some(f) = &change {
                 f(i).call(s.reborrow(), tx);
@@ -285,7 +284,7 @@ impl<'a> Tabs<'a> {
         let mut root = ringed(bar, 1.0, fade(k.hairline, 0.7), &[]).child(view);
         for left in [true, false] {
             root = root.child(scroll_button(
-                &self.ui,
+                self.ui,
                 &self.key,
                 &list_key,
                 left,
@@ -301,7 +300,9 @@ impl<'a> Tabs<'a> {
     }
 }
 
-const SCROLL_SPRING: rune::Spring = rune::Spring::new(0.184, 0.0);
+fn scroll_spring(distance: f32) -> rune::Spring {
+    rune::Spring::new((0.06 + 0.00052 * distance.abs()).clamp(0.06, 0.22), 0.0)
+}
 
 fn tabs_scroll_size(viewport: f32, widths: &[f32]) -> f32 {
     let container = viewport.round();
@@ -349,11 +350,7 @@ fn scroll_button(
 ) -> El {
     let (width, span, inner_radius) = if small { (32.0, 20.0, 4.0) } else { (40.0, 24.0, 6.0) };
     let ckey = format!("{key}-scroll-{}", if left { "start" } else { "end" });
-    let stops = [
-        (0.0, k.recessed),
-        (0.5, fade(k.recessed, 0.95)),
-        (1.0, fade(k.recessed, 0.0)),
-    ];
+    let stops = [(0.0, k.recessed), (0.5, fade(k.recessed, 0.95)), (1.0, fade(k.recessed, 0.0))];
     let angle = if left { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 };
     let ui_lens = Rc::clone(&ui.lens);
     let st_key = key.to_owned();
@@ -376,14 +373,15 @@ fn scroll_button(
         .cursor(Cursor::Pointer)
         .on_press(TxHandler::from_erased(move |mut s, tx| {
             let ui = ui_lens(s.reborrow());
-            let (viewport, widths, offset) = ui
+            let (viewport, widths, offset, max) = ui
                 .tabs
                 .get(&st_key)
-                .map(|state| (state.viewport, state.widths.clone(), state.offset))
+                .map(|state| (state.viewport, state.widths.clone(), state.offset, state.max))
                 .unwrap_or_default();
             let distance = tabs_scroll_size(viewport, &widths);
             let target = if left { (offset - distance).max(0.0) } else { offset + distance };
-            ui.scroll_later(view_key.clone(), target, SCROLL_SPRING, tx);
+            let target = target.clamp(0.0, max);
+            ui.scroll_later(view_key.clone(), target, scroll_spring(target - offset), tx);
         }));
     if left {
         button = button.justify_start();
@@ -394,13 +392,9 @@ fn scroll_button(
         button = button.a11y_hidden();
     }
     let color_motion = Curve::tween(FAST, EASE);
-    let icon = glyph(
-        if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT },
-        14.0,
-        k.text_subtle,
-    )
-    .group_color(k.text_default)
-    .group_motion(color_motion, color_motion);
+    let icon = glyph(if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT }, 14.0, k.text_subtle)
+        .group_color(k.text_default)
+        .group_motion(color_motion, color_motion);
     let inner = row()
         .size(span, span)
         .radius(inner_radius)
@@ -418,17 +412,123 @@ fn scroll_button(
 pub struct PageState {
     page: usize,
     edit: TextEdit,
+    size_select: headless::SelectState,
+    page_select: headless::SelectState,
 }
 
 impl PageState {
     /// Pages count from 1.
     pub fn new(page: usize) -> PageState {
-        PageState { page, edit: TextEdit::new(page.to_string()) }
+        PageState {
+            page,
+            edit: TextEdit::new(page.to_string()),
+            size_select: headless::SelectState::new(),
+            page_select: headless::SelectState::new(),
+        }
     }
 
     pub fn page(&self) -> usize {
         self.page
     }
+
+    /// Moves to `page` from outside the controls; the typed page number follows.
+    pub fn set_page(&mut self, page: usize) {
+        self.page = page;
+        self.edit.replace_text(page.to_string());
+    }
+}
+
+/// How the full controls choose a page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PageSelector {
+    #[default]
+    Input,
+    Dropdown,
+}
+
+enum InfoPart {
+    Auto,
+    Text(String),
+    Custom(El),
+}
+
+enum Part {
+    Info(InfoPart),
+    Separator,
+    PageSize { value: usize, options: Vec<usize>, change: On<usize> },
+    Controls,
+    Row(Vec<Part>),
+}
+
+/// Sub-parts of a [`Pagination`], for a compound layout.
+#[derive(Default)]
+pub struct Parts {
+    parts: Vec<Part>,
+}
+
+impl Parts {
+    /// The automatic "Showing X-Y of Z" text.
+    pub fn info(mut self) -> Self {
+        self.parts.push(Part::Info(InfoPart::Auto));
+        self
+    }
+
+    /// Quiet text of your own.
+    pub fn info_text(mut self, text: impl Into<String>) -> Self {
+        self.parts.push(Part::Info(InfoPart::Text(text.into())));
+        self
+    }
+
+    /// Any element of your own, such as a row of tabular numbers.
+    pub fn info_el(mut self, content: El) -> Self {
+        self.parts.push(Part::Info(InfoPart::Custom(content)));
+        self
+    }
+
+    /// A vertical line between two parts.
+    pub fn separator(mut self) -> Self {
+        self.parts.push(Part::Separator);
+        self
+    }
+
+    /// A "Per page:" label and a select of page sizes. `f` receives the chosen size.
+    pub fn page_size<S: 'static>(
+        mut self,
+        value: usize,
+        options: impl IntoIterator<Item = usize>,
+        f: impl Fn(&mut S, usize) + 'static,
+    ) -> Self {
+        self.parts.push(Part::PageSize { value, options: options.into_iter().collect(), change: on(f) });
+        self
+    }
+
+    /// The first, previous, page number, next and last controls.
+    pub fn controls(mut self) -> Self {
+        self.parts.push(Part::Controls);
+        self
+    }
+
+    /// A row of parts, for a layout with the controls and page size together.
+    pub fn row(mut self, f: impl FnOnce(Parts) -> Parts) -> Self {
+        self.parts.push(Part::Row(f(Parts::default()).parts));
+        self
+    }
+}
+
+type Go = Rc<dyn for<'s, 't> Fn(StateAccess<'s>, Option<usize>, &'t mut Tx)>;
+
+struct PagerCtx<'a> {
+    key: String,
+    state: &'a PageState,
+    access: Lens<PageState>,
+    page: usize,
+    max_page: usize,
+    total_count: Option<usize>,
+    has_next_page: Option<bool>,
+    known_total: bool,
+    simple: bool,
+    page_selector: PageSelector,
+    range: String,
 }
 
 /// Buttons and a field that move between pages.
@@ -437,9 +537,15 @@ pub struct Pagination<'a> {
     state: &'a PageState,
     access: Lens<PageState>,
     pages: usize,
+    per_page: Option<usize>,
+    total_count: Option<usize>,
+    has_next_page: Option<bool>,
     info: Option<String>,
     simple: bool,
+    page_selector: PageSelector,
     change: Option<On<usize>>,
+    parts: Vec<Part>,
+    compound: bool,
 }
 
 impl<'a> Pagination<'a> {
@@ -455,15 +561,95 @@ impl<'a> Pagination<'a> {
             state,
             access: lens(access),
             pages: pages.max(1),
+            per_page: None,
+            total_count: None,
+            has_next_page: None,
             info: None,
             simple: false,
+            page_selector: PageSelector::Input,
             change: None,
+            parts: Vec::new(),
+            compound: false,
         }
     }
 
     /// Quiet text at the start of the row, such as "Showing 1-10 of 100".
     pub fn info(mut self, text: impl Into<String>) -> Self {
-        self.info = Some(text.into());
+        let text = text.into();
+        self.info = Some(text.clone());
+        self.parts.push(Part::Info(InfoPart::Text(text)));
+        self
+    }
+
+    /// The automatic "Showing X-Y of Z" text, in a compound layout.
+    pub fn info_auto(mut self) -> Self {
+        self.compound = true;
+        self.parts.push(Part::Info(InfoPart::Auto));
+        self
+    }
+
+    /// Any element of your own as the info text, in a compound layout.
+    pub fn info_el(mut self, content: El) -> Self {
+        self.compound = true;
+        self.parts.push(Part::Info(InfoPart::Custom(content)));
+        self
+    }
+
+    /// A vertical line between two parts, in a compound layout.
+    pub fn separator(mut self) -> Self {
+        self.compound = true;
+        self.parts.push(Part::Separator);
+        self
+    }
+
+    /// A "Per page:" label and select, in a compound layout.
+    pub fn page_size<S: 'static>(
+        mut self,
+        value: usize,
+        options: impl IntoIterator<Item = usize>,
+        f: impl Fn(&mut S, usize) + 'static,
+    ) -> Self {
+        self.compound = true;
+        self.parts.push(Part::PageSize { value, options: options.into_iter().collect(), change: on(f) });
+        self
+    }
+
+    /// The page controls, in a compound layout.
+    pub fn controls(mut self) -> Self {
+        self.compound = true;
+        self.parts.push(Part::Controls);
+        self
+    }
+
+    /// A row of parts, in a compound layout.
+    pub fn row(mut self, f: impl FnOnce(Parts) -> Parts) -> Self {
+        self.compound = true;
+        self.parts.push(Part::Row(f(Parts::default()).parts));
+        self
+    }
+
+    /// The number of items on a page, for the automatic info text.
+    pub fn per_page(mut self, per_page: usize) -> Self {
+        self.per_page = Some(per_page);
+        self
+    }
+
+    /// The total number of items, for the automatic info text and the last page.
+    pub fn total_count(mut self, count: usize) -> Self {
+        self.total_count = Some(count);
+        self
+    }
+
+    /// The total count and page size together.
+    pub fn total(mut self, count: usize, per_page: usize) -> Self {
+        self.total_count = Some(count);
+        self.per_page = Some(per_page);
+        self
+    }
+
+    /// Whether another page exists when the total is unknown. Hides the first, last and page number controls.
+    pub fn has_next_page(mut self, has_next: bool) -> Self {
+        self.has_next_page = Some(has_next);
         self
     }
 
@@ -473,96 +659,280 @@ impl<'a> Pagination<'a> {
         self
     }
 
+    /// Chooses a text field or a select for the page number.
+    pub fn page_selector(mut self, selector: PageSelector) -> Self {
+        self.page_selector = selector;
+        self
+    }
+
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.change = Some(on(f));
         self
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let (access, pages, change) = (Rc::clone(&self.access), self.pages, self.change);
-        let go = Rc::new(move |mut s: StateAccess<'_>, page: Option<usize>, tx: &mut rune::Tx| {
+        self.build_with(k, &mut Vec::new())
+    }
+
+    /// Builds a pagination whose page size or page number select puts its popup in `layer`.
+    pub fn build_with(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let total_count = self.total_count;
+        let known_total = total_count.is_some();
+        let unknown_total = !known_total && self.has_next_page.is_some();
+        let per_page = self.per_page;
+        let max_page = if unknown_total {
+            usize::MAX
+        } else if let Some(total) = total_count {
+            let per = per_page.unwrap_or(1).max(1);
+            total.div_ceil(per).max(1)
+        } else {
+            self.pages.max(1)
+        };
+        let page = self.state.page;
+        let (access, change) = (Rc::clone(&self.access), self.change);
+        let go: Go = Rc::new(move |mut s: StateAccess<'_>, target: Option<usize>, tx: &mut Tx| {
             let state = access(s.reborrow());
-            let page = page.unwrap_or(state.page).clamp(1, pages);
-            let moved = page != state.page;
-            state.page = page;
-            state.edit.replace_text(page.to_string());
+            let next = match target {
+                Some(p) if unknown_total => p.max(1),
+                Some(p) => p.clamp(1, max_page),
+                None => state.page,
+            };
+            let moved = next != state.page;
+            state.set_page(next);
             if let Some(f) = change.as_ref().filter(|_| moved) {
-                f(page).call(s, tx);
+                f(next).call(s, tx);
             }
         });
-        let page = self.state.page;
-        let button = |icon, name: &str, to: usize, off: bool, first: bool, last: bool| {
-            let go = Rc::clone(&go);
-            let line = k.line;
-            let e = Button::icon_only(icon, name)
-                .icon_size(16.0)
-                .joined(!first, !last)
-                .ringless()
-                .disabled(off)
-                .on_press(TxHandler::from_erased(move |s, tx| go(s, Some(to), tx)));
-            let e = if off { e.ink(k.text_inactive) } else { e };
-            let fill = if off { k.overlay } else { k.base };
-            let e = e.with(move |e| e.w(42.0).fill(fill).border(1.0, line)).build(k);
-            if first { e } else { e.ml(-1.0) }
+        let ctx = PagerCtx {
+            key: self.key.clone(),
+            state: self.state,
+            access: Rc::clone(&self.access),
+            page,
+            max_page,
+            total_count,
+            has_next_page: self.has_next_page,
+            known_total,
+            simple: self.simple || unknown_total,
+            page_selector: self.page_selector,
+            range: showing_range(page, per_page, total_count),
         };
-        let (at_start, at_end) = (page <= 1, page >= pages);
-        let mut bar = row().role("navigation").label("Pagination").h(36.0).radius(8.0).fill(k.control);
-        if !self.simple {
-            bar = bar.child(button(&icons::CARET_DOUBLE_LEFT, "First page", 1, at_start, true, false));
+        if self.compound {
+            let mut row = row().w_full().items_center().gap(8.0);
+            for part in self.parts {
+                row = row.child(render_part(part, &ctx, &go, k, layer));
+            }
+            return row;
         }
-        bar = bar.child(button(
-            &icons::CARET_LEFT,
-            "Previous page",
-            page.saturating_sub(1),
-            at_start,
-            self.simple,
-            false,
-        ));
-        if !self.simple {
-            let (edit, submit, blur) = (self.access, Rc::clone(&go), Rc::clone(&go));
-            let typed = |s: &mut PageState| s.edit.text.trim().parse::<usize>().ok();
-            let (submitted, left) = (Rc::clone(&edit), Rc::clone(&edit));
-            let field = bare(&self.state.edit, BASE, k, "")
-                .key(format!("{}-page", self.key))
-                .label("Page number")
-                .align(rune::Align::Center)
-                .w(50.0)
-                .h(36.0)
-                .pt(7.5)
-                .px(13.0)
-                .border(1.0, if self.state.edit.focused { Color::TRANSPARENT } else { k.line })
-                .ml(-1.0)
-                .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit))
-                .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
-                    if ev.key != Key::Enter {
-                        return false;
+        let info = match self.info {
+            Some(text) => info_box(Some(say(text, SM, k.text_subtle)), true),
+            None => match total_count.filter(|&total| total > 0) {
+                Some(total) => info_box(Some(auto_info(&ctx.range, total, k)), true),
+                None => info_box(None, true),
+            },
+        };
+        row().key(self.key).w_full().items_center().gap(8.0).child(info).child(controls(&ctx, &go, k, layer))
+    }
+}
+
+fn showing_range(page: usize, per_page: Option<usize>, total_count: Option<usize>) -> String {
+    let page = page as i64;
+    let per = per_page.map(|n| n as i64);
+    let total = total_count.unwrap_or(0) as i64;
+    let lower = page * per.unwrap_or(1) - per.unwrap_or(0) + 1;
+    let upper = (page * per.unwrap_or(0)).min(total);
+    format!("{lower}-{upper}")
+}
+
+fn info_box(content: Option<El>, grow: bool) -> El {
+    let mut e = el();
+    if grow {
+        e = e.grow(1.0);
+    }
+    match content {
+        Some(content) => e.child(content),
+        None => e,
+    }
+}
+
+fn auto_info(range: &str, total: usize, k: &Theme) -> El {
+    row()
+        .items_center()
+        .child(say("Showing ", SM, k.text_subtle))
+        .child(say(range, tabular(SM), k.text_subtle))
+        .child(say(" of ", SM, k.text_subtle))
+        .child(say(total.to_string(), tabular(SM), k.text_subtle))
+}
+
+fn render_part(part: Part, ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
+    match part {
+        Part::Info(info) => {
+            let content = match info {
+                InfoPart::Auto => {
+                    ctx.total_count.filter(|&total| total > 0).map(|total| auto_info(&ctx.range, total, k))
+                }
+                InfoPart::Text(text) => Some(say(text, SM, k.text_subtle)),
+                InfoPart::Custom(content) => Some(content),
+            };
+            info_box(content, false)
+        }
+        Part::Separator => el().w(1.0).h(24.0).mx(8.0).fill(k.hairline),
+        Part::PageSize { value, options, change } => page_size(ctx, value, &options, &change, k, layer),
+        Part::Controls => controls(ctx, go, k, layer),
+        Part::Row(parts) => {
+            let mut row = row().items_center().gap(8.0);
+            for part in parts {
+                row = row.child(render_part(part, ctx, go, k, layer));
+            }
+            row
+        }
+    }
+}
+
+fn page_select_lens(
+    access: Lens<PageState>,
+    pick: fn(&mut PageState) -> &mut headless::SelectState,
+) -> Lens<headless::SelectState> {
+    Rc::new(move |s| pick(access(s)))
+}
+
+fn size_select(s: &mut PageState) -> &mut headless::SelectState {
+    &mut s.size_select
+}
+
+fn number_select(s: &mut PageState) -> &mut headless::SelectState {
+    &mut s.page_select
+}
+
+fn page_size(
+    ctx: &PagerCtx,
+    value: usize,
+    options: &[usize],
+    change: &On<usize>,
+    k: &Theme,
+    layer: &mut Vec<El>,
+) -> El {
+    let current = value.to_string();
+    let mut select = Select::lensed(
+        format!("{}-page-size", ctx.key),
+        "Page size",
+        &ctx.state.size_select,
+        page_select_lens(Rc::clone(&ctx.access), size_select),
+    )
+    .current(Some(current.as_str()))
+    .menu_min(0.0);
+    for option in options {
+        let text = option.to_string();
+        select = select.option(text.clone(), text);
+    }
+    let change = Rc::clone(change);
+    select = select.on_choose_handler(Rc::new(move |s, id, tx| {
+        if let Ok(size) = id.parse::<usize>() {
+            change(size).call(s, tx);
+        }
+    }));
+    row().items_center().gap(8.0).child(say("Per page:", SM, k.text_subtle)).child(select.build(k, layer))
+}
+
+fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
+    let page = ctx.page;
+    let at_start = page <= 1;
+    let at_end = if ctx.known_total { page >= ctx.max_page } else { ctx.has_next_page != Some(true) };
+    let button = |icon, name: &str, to: usize, off: bool, first: bool, last: bool| {
+        let go = Rc::clone(go);
+        let line = k.line;
+        let focus = k.focus_soft();
+        let e = Button::icon_only(icon, name)
+            .icon_size(16.0)
+            .joined(!first, !last)
+            .ringless()
+            .disabled(off)
+            .on_press(TxHandler::from_erased(move |s, tx| go(s, Some(to), tx)));
+        let e = if off { e.ink(k.text_inactive) } else { e };
+        let fill = if off { k.overlay } else { k.base };
+        let e = e
+            .with(move |e| {
+                e.w(42.0).fill(fill).border(1.0, line).focus_ring(0.0, 0.0, Color::TRANSPARENT).focus_border(focus)
+            })
+            .build(k);
+        if first { e } else { e.ml(-1.0) }
+    };
+    let mut bar = row()
+        .key(format!("{}-controls", ctx.key))
+        .role("navigation")
+        .label("Pagination")
+        .h(36.0)
+        .radius(8.0)
+        .fill(k.control);
+    if !ctx.simple {
+        bar = bar.child(button(&icons::CARET_DOUBLE_LEFT, "First page", 1, at_start, true, false));
+    }
+    bar = bar.child(button(&icons::CARET_LEFT, "Previous page", page.saturating_sub(1), at_start, ctx.simple, false));
+    if !ctx.simple {
+        match ctx.page_selector {
+            PageSelector::Input => {
+                let (edit, submit, blur) = (Rc::clone(&ctx.access), Rc::clone(go), Rc::clone(go));
+                let typed = |s: &mut PageState| s.edit.text.trim().parse::<usize>().ok();
+                let (submitted, left) = (Rc::clone(&edit), Rc::clone(&edit));
+                let field = bare(&ctx.state.edit, BASE, k, "")
+                    .key(format!("{}-page", ctx.key))
+                    .label("Page number")
+                    .align(rune::Align::Center)
+                    .w(50.0)
+                    .h(36.0)
+                    .pt(7.5)
+                    .px(13.0)
+                    .border(1.0, if ctx.state.edit.focused { Color::TRANSPARENT } else { k.line })
+                    .ml(-1.0)
+                    .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit))
+                    .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
+                        if ev.key != Key::Enter {
+                            return false;
+                        }
+                        let to = typed(submitted(s.reborrow()));
+                        submit(s, to, tx);
+                        true
+                    }))
+                    .on_focus_lost_handler(TxHandler::from_erased(move |mut s, tx| {
+                        let to = typed(left(s.reborrow()));
+                        blur(s, to, tx);
+                    }));
+                bar = bar.child(field);
+            }
+            PageSelector::Dropdown => {
+                let current = page.to_string();
+                let mut select = Select::lensed(
+                    format!("{}-page-select", ctx.key),
+                    "Page number",
+                    &ctx.state.page_select,
+                    page_select_lens(Rc::clone(&ctx.access), number_select),
+                )
+                .current(Some(current.as_str()))
+                .flat()
+                .menu_min(0.0);
+                for number in 1..=ctx.max_page {
+                    let text = number.to_string();
+                    select = select.option(text.clone(), text);
+                }
+                let go = Rc::clone(go);
+                select = select.on_choose_handler(Rc::new(move |s, id, tx| {
+                    if let Ok(number) = id.parse::<usize>() {
+                        go(s, Some(number), tx);
                     }
-                    let to = typed(submitted(s.reborrow()));
-                    submit(s, to, tx);
-                    true
-                }))
-                .on_focus_lost_handler(TxHandler::from_erased(move |mut s, tx| {
-                    let to = typed(left(s.reborrow()));
-                    blur(s, to, tx);
                 }));
-            bar = bar.child(field);
-        }
-        bar = bar.child(button(&icons::CARET_RIGHT, "Next page", page + 1, at_end, false, self.simple));
-        if !self.simple {
-            bar = bar.child(button(&icons::CARET_DOUBLE_RIGHT, "Last page", pages, at_end, false, true));
-        }
-        if self.state.edit.focused && !self.simple {
-            // Over the buttons on both sides, which overlap the field by a point.
-            bar = bar.child(el().absolute(82.0, 0.0).w(50.0).h(36.0).border(1.0, k.focus_soft()).inert());
-        }
-        match self.info {
-            None => bar.key(self.key),
-            Some(info) => {
-                let info = say(info, SM, k.text_subtle).grow(1.0);
-                row().key(self.key).w_full().items_center().gap(8.0).child(info).child(bar)
+                bar = bar.child(select.build(k, layer));
             }
         }
     }
+    let next = if ctx.known_total { page.saturating_add(1).min(ctx.max_page) } else { page.saturating_add(1) };
+    bar = bar.child(button(&icons::CARET_RIGHT, "Next page", next, at_end, false, ctx.simple));
+    if !ctx.simple {
+        bar = bar.child(button(&icons::CARET_DOUBLE_RIGHT, "Last page", ctx.max_page, at_end, false, true));
+    }
+    if ctx.state.edit.focused && !ctx.simple && ctx.page_selector == PageSelector::Input {
+        // Over the buttons on both sides, which overlap the field by a point.
+        bar = bar.child(el().absolute(82.0, 0.0).w(50.0).h(36.0).border(1.0, k.focus_soft()).inert());
+    }
+    col().grow(1.0).items_end().child(bar)
 }
 
 /// A title that folds its content away.
