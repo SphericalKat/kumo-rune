@@ -1207,9 +1207,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             )
             .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).pin(None, Some(6.0), Some(6.0), None));
             let mut visual = still(inner);
-            if !self.fit {
-                visual = visual.w_full();
-            }
+            visual = if self.fit { visual.min_w(self.min_width.unwrap_or(0.0)) } else { visual.w_full() };
             headless::Button::new(focus_ring(visual, k))
                 .label(name.clone())
                 .on_press(toggle)
