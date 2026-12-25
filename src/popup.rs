@@ -3,7 +3,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use rune::{
-    AnyPressHandler, BoolHandler, Color, Cursor, Curve, El, EscapeBand, IntoPressHandler, Key, KeyHandler,
+    Anim, AnyPressHandler, BoolHandler, Color, Cursor, Curve, El, EscapeBand, IntoPressHandler, Key, KeyHandler,
     PointerButton, PointerHandler, Shape, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
@@ -568,7 +568,8 @@ impl<'a> Tooltip<'a> {
         trigger = trigger.on_visible_handler(scrolled_away(self.ui, &self.key, true));
         let placed_side = self.ui.popups.side(&self.key, self.side);
         let (pad_x, pad_y) = self.pad;
-        let content = open.then(|| {
+        let cut = !open && self.ui.popups.tips.cut.as_ref().is_some_and(|(key, _)| *key == self.key);
+        let content = (open || cut).then(|| {
             // Kumo gives a wrapped tooltip the whole available width; Rune shrinks it to its longest line.
             let stretch = self.content.is_none().then_some(()).and_then(|()| {
                 let avail = rune::memo::window_size().map_or(f32::INFINITY, |(w, _)| w - 10.0);
@@ -613,7 +614,13 @@ impl<'a> Tooltip<'a> {
                 let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
                 TxHandler::from_erased(move |s, tx| lens(s).popups.tip_press(&key, tx))
             };
-            hover_panel(panel, self.ui, &self.key)
+            let tips = &self.ui.popups.tips;
+            let sudden = tips.sudden && !self.open;
+            let mut panel = hover_panel(panel, self.ui, &self.key);
+            if cut {
+                panel = panel.opacity(0.0).instant_changes().inert();
+            }
+            panel
                 .focusable(true)
                 .tab_index(-1)
                 .no_focus_ring()
@@ -622,11 +629,11 @@ impl<'a> Tooltip<'a> {
                 .escape_band(HOVERED_TIP)
                 .origin(origin[0], origin[1])
                 .transition(Transition::scale(0.9))
-                .transition_motion(curve, curve)
+                .transition_motion(if sudden { Anim::INSTANT } else { curve }, if cut { Anim::INSTANT } else { curve })
         });
         let mut tip = headless::Tooltip::new(self.key.clone())
             .label(self.text.clone())
-            .open(open)
+            .open(open || cut)
             .trigger(trigger)
             .floating(
                 FloatingPlacement::new(centered(placed_side, self.align))
@@ -1046,12 +1053,13 @@ impl PopupState {
     pub(crate) fn next_due(&self) -> impl Iterator<Item = f64> {
         let tips = self.tips.pending.iter().map(|t| t.1).chain(self.tips.closing.iter().map(|t| t.1));
         let pops = self.pop_hover.values().flat_map(|p| [p.due_open, p.due_close]).flatten();
+        let tips = tips.chain(self.tips.cut.iter().map(|t| t.1));
         tips.chain(pops).chain(self.bridge.iter().filter_map(|b| b.close_at))
     }
 
     /// Advances timers for tooltips and hover popovers.
     pub(crate) fn tick(&mut self, clock: f64, invisible: &HashSet<String>, tx: &mut Tx) -> bool {
-        let mut changed = false;
+        let mut changed = self.tips.cut.take_if(|(_, until)| *until <= clock + 1e-4).is_some();
         if self.bridge.as_ref().is_some_and(|b| b.close_at.is_some_and(|at| at <= clock + 1e-4)) {
             changed |= self.leave_bridge(clock);
             tx.animated();
@@ -1061,7 +1069,7 @@ impl PopupState {
         {
             self.tips.pending = None;
             if self.tips.hover.as_deref() == Some(key.as_str()) && !invisible.contains(&key) {
-                self.open_tip(&key, false);
+                self.open_tip(&key, false, false, clock);
                 changed = true;
                 tx.animated();
             }
@@ -1126,13 +1134,10 @@ impl PopupState {
         }
         let now = tx.clock();
         if let Some(warmth) = self.tips.warm(key, now) {
-            self.open_tip(key, false);
             // The tooltip that closed a moment ago comes back with its motion, from where it is.
-            if warmth == Warmth::Neighbour {
-                tx.instant();
-            }
+            self.open_tip(key, false, warmth == Warmth::Neighbour, now);
         } else if delay <= 0.0 {
-            self.open_tip(key, false);
+            self.open_tip(key, false, false, now);
         } else {
             self.tips.pending = Some((key.to_owned(), now + delay));
             self.tips.delay = delay;
@@ -1154,23 +1159,28 @@ impl PopupState {
 
     pub(crate) fn tip_focus(&mut self, key: &str, tx: &mut Tx) {
         self.tips.pending = None;
-        let was_open = self.tip_open(key);
-        self.open_tip(key, true);
-        if !was_open {
-            tx.instant();
-        }
+        self.open_tip(key, true, true, tx.clock());
     }
 
-    fn open_tip(&mut self, key: &str, focused: bool) {
+    fn open_tip(&mut self, key: &str, focused: bool, sudden: bool, now: f64) {
         self.tips.closing = None;
         self.bridge = None;
+        if !self.tip_open(key) {
+            if sudden {
+                self.tips.cut(now);
+            }
+            if self.tips.cut.as_ref().is_some_and(|(cut, _)| cut == key) {
+                self.tips.cut = None;
+            }
+            self.tips.sudden = sudden;
+        }
         self.tips.open = Some((key.to_owned(), focused));
     }
 
     pub(crate) fn tip_blur(&mut self, key: &str, tx: &mut Tx) {
         if self.tip_open(key) {
             if self.tip_focused(key) {
-                tx.instant();
+                self.tips.cut(tx.clock());
             }
             self.close_tip(tx.clock());
         }
@@ -1181,8 +1191,8 @@ impl PopupState {
             self.tips.pending = None;
         }
         if self.tip_open(key) {
+            self.tips.cut(tx.clock());
             self.close_tip(tx.clock());
-            tx.instant();
         }
     }
 
@@ -1198,8 +1208,8 @@ impl PopupState {
             self.tips.hover = None;
         }
         if had {
+            self.tips.cut(tx.clock());
             self.close_tip(tx.clock());
-            tx.instant();
         }
     }
 
@@ -1422,6 +1432,11 @@ fn default_origin(side: rune::Side) -> [f32; 2] {
 #[derive(Default)]
 struct TipState {
     open: Option<(String, bool)>,
+    /// The tooltip that goes without its motion, and until when it stays unseen before it is removed. An element leaves
+    /// the way it was last built, and `Tx::instant` would also take the motion from whatever else the same press changes.
+    cut: Option<(String, f64)>,
+    /// Whether the open tooltip came without its motion.
+    sudden: bool,
     /// The tooltips that the app keeps open.
     held: HashSet<String>,
     hover: Option<String>,
@@ -1443,6 +1458,11 @@ enum Warmth {
 }
 
 impl TipState {
+    /// Takes the open tooltip off the screen without its motion.
+    fn cut(&mut self, now: f64) {
+        self.cut = self.open.as_ref().map(|(key, _)| (key.clone(), now + UNSEEN));
+    }
+
     fn join(&mut self, key: &str, group: Option<&str>) {
         match group {
             Some(group) => self.groups.insert(key.to_owned(), group.to_owned()),
@@ -1485,6 +1505,8 @@ struct PopHover {
     due_close: Option<f64>,
 }
 
+/// How long a tooltip without a closing motion stays unseen, so that it is built once more in every case.
+const UNSEEN: f64 = 0.03;
 /// How long the pointer may stop on its way to a popup.
 pub(crate) const BRIDGE_WAIT: f64 = 0.04;
 /// How long after hovering opened a popover a press on its trigger keeps it open.
