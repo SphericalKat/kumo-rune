@@ -312,6 +312,17 @@ fn fold_stops(shown: impl Fn(f32) -> f32) -> Vec<[f32; 2]> {
 pub(crate) const SIDEBAR_WIDTH: f32 = 260.0;
 pub(crate) const SIDEBAR_ICON_WIDTH: f32 = 57.0;
 
+/// Applies a peek change after the next two presented frames, as Kumo's React state update and CSS transition do.
+fn after_two_frames(access: Lens<SidebarState>, tx: &mut Tx, f: impl FnOnce(&mut SidebarState) + 'static) {
+    tx.after_presented_erased(move |_, _, tx| {
+        let access = access.clone();
+        tx.after_presented_erased(move |s, _, tx| {
+            f(access(s));
+            tx.animated();
+        });
+    });
+}
+
 /// A snapshot of the sidebar's state and configuration, shared by its parts.
 #[derive(Clone)]
 pub struct SidebarContext {
@@ -468,10 +479,13 @@ impl SidebarContext {
     /// A control's press handler that opens the peek of a closed, peekable sidebar on a wide window.
     pub fn start_peek_handler(&self) -> TxHandler {
         let (access, peekable, is_mobile) = (self.access.clone(), self.config.peekable, self.is_mobile);
-        TxHandler::from_erased(move |mut s, _tx| {
-            let st = access(s.reborrow());
-            if peekable && !st.open && !is_mobile {
-                st.peeking = true;
+        TxHandler::from_erased(move |mut s, tx| {
+            let start = {
+                let st = access(s.reborrow());
+                peekable && !st.open && !is_mobile && !st.peeking
+            };
+            if start {
+                after_two_frames(access.clone(), tx, |st| st.peeking = true);
             }
         })
     }
@@ -479,8 +493,11 @@ impl SidebarContext {
     /// A control's press handler that closes the peek.
     pub fn stop_peek_handler(&self) -> TxHandler {
         let access = self.access.clone();
-        TxHandler::from_erased(move |mut s, _tx| {
-            access(s.reborrow()).peeking = false;
+        TxHandler::from_erased(move |mut s, tx| {
+            let stop = access(s.reborrow()).peeking;
+            if stop {
+                after_two_frames(access.clone(), tx, |st| st.peeking = false);
+            }
         })
     }
 
@@ -773,25 +790,47 @@ fn build_desktop(
         let (hover_access, focus_access) = (ctx.access.clone(), ctx.access.clone());
         let peekable = ctx.config.peekable;
         peek_zone = peek_zone
-            .on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, _tx| {
-                let st = hover_access(s.reborrow());
-                st.pointer_in_peek = inside;
-                if inside {
-                    if peekable && !st.open {
-                        st.peeking = true;
+            .on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
+                let change = {
+                    let st = hover_access(s.reborrow());
+                    st.pointer_in_peek = inside;
+                    if inside {
+                        peekable && !st.open && !st.peeking
+                    } else {
+                        st.peeking
                     }
-                } else if st.peeking {
-                    st.peeking = false;
+                };
+                if change {
+                    after_two_frames(hover_access.clone(), tx, move |st| {
+                        if inside {
+                            if peekable && !st.open {
+                                st.peeking = true;
+                            }
+                        } else {
+                            st.peeking = false;
+                        }
+                    });
                 }
             }))
-            .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, _tx| {
-                let st = focus_access(s.reborrow());
-                if inside {
-                    if peekable && !st.open && !st.peeking {
-                        st.peeking = true;
+            .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
+                let change = {
+                    let st = focus_access(s.reborrow());
+                    if inside {
+                        peekable && !st.open && !st.peeking
+                    } else {
+                        st.peeking && !st.pointer_in_peek
                     }
-                } else if st.peeking && !st.pointer_in_peek {
-                    st.peeking = false;
+                };
+                if change {
+                    after_two_frames(focus_access.clone(), tx, move |st| {
+                        if inside {
+                            if peekable && !st.open && !st.peeking {
+                                st.peeking = true;
+                            }
+                        } else if !st.pointer_in_peek {
+                            st.peeking = false;
+                        }
+                    });
                 }
             }));
     }
