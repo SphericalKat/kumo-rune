@@ -1,11 +1,450 @@
-use kumo_rune::Theme;
-use rune::El;
+use kumo_rune::{
+    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Placement, Select, SelectState, SuggestState, Theme,
+    icons, type_,
+};
+use rune::{El, Span, TextStyle, TxHandler, col, el, rich, row};
 
 use super::Demos;
 
-#[derive(Default)]
-pub struct State {}
+pub struct State {
+    open: [bool; 10],
+    sizes_open: Option<usize>,
+    select: SelectState,
+    region: Option<String>,
+    combo: SuggestState,
+    combo_region: Option<String>,
+    menu_open: bool,
+}
 
-pub fn demos(_: &crate::State, _: &'static Theme, _: &mut Vec<El>) -> Demos {
-    vec![]
+impl Default for State {
+    fn default() -> State {
+        State {
+            open: [false; 10],
+            sizes_open: None,
+            select: SelectState::new(),
+            region: None,
+            combo: SuggestState::default(),
+            combo_region: None,
+            menu_open: false,
+        }
+    }
+}
+
+fn page(s: &mut crate::State) -> &mut State {
+    &mut s.pages.dialog
+}
+
+fn set_open(i: usize) -> impl Fn(&mut crate::State) + 'static {
+    move |s: &mut crate::State| page(s).open[i] = true
+}
+
+fn set_closed(i: usize) -> impl Fn(&mut crate::State) + 'static {
+    move |s: &mut crate::State| page(s).open[i] = false
+}
+
+fn close_handler(i: usize) -> TxHandler {
+    TxHandler::new(move |s: &mut crate::State, _| page(s).open[i] = false)
+}
+
+fn title(text: &str, style: TextStyle, k: &Theme) -> El {
+    rune::text(text.to_owned())
+        .font(TextStyle { weight: 600.0, ..style })
+        .color(k.text_default)
+        .role("heading")
+        .level(2)
+        .wrap()
+}
+
+fn close_button(close: TxHandler, k: &Theme) -> El {
+    Button::icon_only(&icons::X, "Close").ghost().on_press(close).build(k)
+}
+
+fn header(title_text: &str, style: TextStyle, close: TxHandler, k: &Theme) -> El {
+    row()
+        .w_full()
+        .items_start()
+        .justify_between()
+        .gap(16.0)
+        .mb(16.0)
+        .child(title(title_text, style, k).shrink())
+        .child(close_button(close, k))
+}
+
+fn actions(buttons: Vec<El>, k: &Theme) -> El {
+    let _ = k;
+    row().w_full().justify_end().gap(8.0).mt(32.0).children(buttons)
+}
+
+fn lorem() -> &'static str {
+    "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore \
+     magna aliqua."
+}
+
+fn simple_dialog(title_text: &str, text: &str, actions_el: Option<El>, close: TxHandler, k: &Theme) -> El {
+    col()
+        .w_full()
+        .padding(32.0)
+        .child(header(title_text, type_::XL, close, k))
+        .child(rune::text(text.to_owned()).font(type_::MD).color(k.text_subtle).wrap())
+        .children(actions_el)
+}
+
+fn rich_text(content: &str, mono_ranges: &[(usize, usize)], k: &Theme) -> El {
+    let spans = mono_ranges.iter().map(|&(s, e)| Span::new(s, e).mono()).collect();
+    rich(content.to_owned(), spans).font(type_::MD).color(k.text_subtle).wrap().pb(1.0)
+}
+
+fn alert_dialog(
+    title_text: &str,
+    text: &str,
+    filled: bool,
+    destructive_label: &str,
+    close: TxHandler,
+    k: &Theme,
+) -> El {
+    let mark = if filled { &icons::WARNING_FILL } else { &icons::WARNING };
+    let badge = row()
+        .size(40.0, 40.0)
+        .center()
+        .radius(20.0)
+        .fill(k.danger.alpha(k.danger.a * 0.2))
+        .child(kumo_rune_icon(mark, 20.0, k.text_danger));
+    let head = row()
+        .w_full()
+        .items_center()
+        .gap(12.0)
+        .mb(16.0)
+        .child(badge)
+        .child(title(title_text, type_::LG, k));
+    let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+    let delete = Button::new(destructive_label).destructive().on_press(close).build(k);
+    col()
+        .w_full()
+        .padding(32.0)
+        .child(head)
+        .child(rune::text(text.to_owned()).font(type_::MD).color(k.text_subtle).wrap())
+        .child(actions(vec![cancel, delete], k))
+}
+
+fn kumo_rune_icon(icon: &'static rune::Icon, size: f32, color: rune::Color) -> El {
+    rune::icon(icon, size).color(color).a11y_hidden()
+}
+
+fn sizes_content(label: &str, size: &str, width: &str, close: TxHandler, k: &Theme) -> El {
+    let before = "This ";
+    let code = format!("size=\"{size}\"");
+    let content = format!("This {code} dialog should stay at {width} wide regardless of the content below.");
+    let range = (before.len(), before.len() + code.len());
+    let desc = rich_text(&content, &[range], k);
+    let widths = [130.046875, 83.515625, 82.4375, 74.4375, 83.125, 113.6875];
+    let th = |text: &str, i: usize| {
+        row()
+            .w(widths[i])
+            .px(12.0)
+            .py(8.0)
+            .child(rune::text(text.to_owned()).font(TextStyle { weight: 700.0, ..type_::SM }).color(k.text_default))
+    };
+    let td = |text: &str, i: usize, ink: rune::Color| {
+        row()
+            .w(widths[i])
+            .px(12.0)
+            .py(8.0)
+            .child(rune::text(text.to_owned()).font(type_::SM).color(ink))
+    };
+    let head = row()
+        .w_fit()
+        .fill(k.elevated)
+        .children(
+            ["Resource", "Region", "Status", "Latency", "Requests", "Last Deployed"]
+                .iter()
+                .enumerate()
+                .map(|(i, t)| th(t, i)),
+        );
+    let rows_data = [
+        ["api-gateway-prod", "us-east-1", "Healthy", "12ms", "1,234,567", "2026-06-23"],
+        ["worker-analytics", "eu-west-1", "Degraded", "89ms", "456,789", "2026-06-22"],
+    ];
+    let rows: Vec<El> = rows_data
+        .iter()
+        .enumerate()
+        .map(|(r, cells)| {
+            let line = row().w_fit().h(35.0625);
+            let line = if r > 0 { line.border_sides([0.5, 0.0, 0.0, 0.0], k.hairline).border_layout() } else { line };
+            line.children(cells.iter().enumerate().map(|(i, text)| {
+                let ink = match (r, i) {
+                    (0, 2) => k.text_success,
+                    (1, 2) => k.text_warning,
+                    _ => k.text_default,
+                };
+                td(text, i, ink)
+            }))
+        })
+        .collect();
+    let table = col().w_fit().child(head).child(col().w_fit().children(rows));
+    let table_box = col()
+        .w_full()
+        .scroll_x()
+        .radius(6.0)
+        .clip_rounded(6.0)
+        .border(1.0, k.line)
+        .border_layout()
+        .mt(16.0)
+        .child(table);
+    col()
+        .w_full()
+        .padding(32.0)
+        .child(header(&format!("{label} Dialog"), type_::XL, close.clone(), k))
+        .child(desc)
+        .child(table_box)
+        .child(
+            row()
+                .w_full()
+                .justify_end()
+                .gap(8.0)
+                .mt(24.0)
+                .child(Button::new("Close").on_press(close).build(k)),
+        )
+}
+
+fn regions() -> [(&'static str, &'static str); 4] {
+    [
+        ("us-east", "US East"),
+        ("us-west", "US West"),
+        ("eu-west", "EU West"),
+        ("ap-south", "AP South"),
+    ]
+}
+
+pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+    let (width, height) = s.window.get();
+    let p = &s.pages.dialog;
+    for i in [0usize, 5] {
+        let close = close_handler(i);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        let save = Button::new("Save").primary().on_press(close.clone()).build(k);
+        Dialog::new(format!("dialog-{i}"), "Save changes", p.open[i])
+            .content(simple_dialog("Save changes", lorem(), Some(actions(vec![cancel, save], k)), close, k))
+            .on_close(set_closed(i))
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = close_handler(1);
+        Dialog::new("dialog-1", "Modal Title", p.open[1])
+            .content(simple_dialog("Modal Title", lorem(), None, close, k))
+            .on_close(set_closed(1))
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    let size_meta = [
+        (DialogSize::Sm, "Small", "sm", "288px"),
+        (DialogSize::Base, "Base", "base", "384px"),
+        (DialogSize::Lg, "Large", "lg", "512px"),
+        (DialogSize::Xl, "Extra Large", "xl", "768px"),
+    ];
+    for (idx, &(size, label, key, px)) in size_meta.iter().enumerate() {
+        let close = TxHandler::new(move |s: &mut crate::State, _| page(s).sizes_open = None);
+        Dialog::new(format!("dialog-size-{key}"), format!("{label} Dialog"), p.sizes_open == Some(idx))
+            .size(size)
+            .content(sizes_content(label, key, px, close.clone(), k))
+            .on_close(move |s: &mut crate::State| page(s).sizes_open = None)
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = close_handler(3);
+        Dialog::new("dialog-3", "Delete Account?", p.open[3])
+            .alert()
+            .content(alert_dialog(
+                "Delete Account?",
+                "This action cannot be undone. All your data will be permanently removed from our servers. Are you sure \
+                 you want to proceed?",
+                true,
+                "Delete Account",
+                close.clone(),
+                k,
+            ))
+            .on_close(set_closed(3))
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = close_handler(4);
+        Dialog::new("dialog-4", "Delete Project?", p.open[4])
+            .alert()
+            .content(alert_dialog(
+                "Delete Project?",
+                "This action cannot be undone. This will permanently delete the project and all associated data.",
+                false,
+                "Delete",
+                close.clone(),
+                k,
+            ))
+            .on_close(set_closed(4))
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = close_handler(6);
+        let before = "This dialog uses ";
+        let code = "className=\"max-w-lg\"";
+        let content = format!(
+            "{before}{code} and should stay capped around 512px on desktop."
+        );
+        let range = (before.len(), before.len() + code.len());
+        let desc = rich_text(&content, &[range], k);
+        let long = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        let box_el = row()
+            .w_full()
+            .mt(16.0)
+            .radius(6.0)
+            .border(1.0, k.line)
+            .border_layout()
+            .fill(k.recessed)
+            .padding(12.0)
+            .child(rune::text(long.to_owned()).font(type_::MONO).color(k.text_default).truncate());
+        let content_el = col()
+            .w_full()
+            .padding(32.0)
+            .child(header("Max width override", type_::XL, close.clone(), k))
+            .child(desc)
+            .child(box_el);
+        Dialog::new("dialog-6", "Max width override", p.open[6])
+            .content(content_el)
+            .on_close(set_closed(6))
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = close_handler(7);
+        let mut select = Select::new("dialog-select", "Region", &p.select, |s: &mut crate::State| &mut page(s).select)
+            .placeholder("Select region...")
+            .width(320.0)
+            .current(p.region.as_deref())
+            .on_change(|s: &mut crate::State, id| page(s).region = Some(id.to_owned()));
+        for (id, label) in regions() {
+            select = select.option(id, label);
+        }
+        let select_el = select.build(k, layer);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        let create = Button::new("Create").primary().on_press(close.clone()).build(k);
+        let content = col()
+            .w_full()
+            .padding(32.0)
+            .child(header("Create Resource", type_::XL, close.clone(), k))
+            .child(
+                rune::text("Select a region for your new resource.")
+                    .font(type_::MD)
+                    .color(k.text_subtle)
+                    .wrap()
+                    .mb(16.0),
+            )
+            .child(select_el)
+            .child(actions(vec![cancel, create], k));
+        Dialog::new("dialog-7", "Create Resource", p.open[7])
+            .content(content)
+            .on_close(set_closed(7))
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = close_handler(8);
+        let mut combo = Combobox::new("dialog-combo", "Region", &p.combo, |s: &mut crate::State| {
+            &mut page(s).combo
+        })
+        .placeholder("Search regions...")
+        .current(p.combo_region.as_deref())
+        .on_change(|s: &mut crate::State, id| page(s).combo_region = id.map(str::to_owned));
+        for (id, label) in regions() {
+            combo = combo.option(id, label);
+        }
+        let combo_el = combo.build(k, layer);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        let create = Button::new("Create").primary().on_press(close.clone()).build(k);
+        let content = col()
+            .w_full()
+            .padding(32.0)
+            .child(header("Create Resource", type_::XL, close.clone(), k))
+            .child(
+                rune::text("Search and select a region for your new resource.")
+                    .font(type_::MD)
+                    .color(k.text_subtle)
+                    .wrap()
+                    .mb(16.0),
+            )
+            .child(el().w_full().child(combo_el))
+            .child(actions(vec![cancel, create], k));
+        Dialog::new("dialog-8", "Create Resource", p.open[8])
+            .content(content)
+            .on_close(set_closed(8))
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = close_handler(9);
+        let dropdown = Dropdown::new(&s.ui, "dialog-dropdown", "Actions", p.menu_open)
+            .placement(Placement::BottomStart)
+            .item(DropdownItem::new("Edit"))
+            .item(DropdownItem::new("Duplicate"))
+            .separator()
+            .item(DropdownItem::new("Delete").danger())
+            .on_open_change(|s: &mut crate::State, open| page(s).menu_open = open)
+            .build(Button::new("Actions"), k, layer);
+        let content = col()
+            .w_full()
+            .padding(32.0)
+            .child(header("Resource Actions", type_::XL, close.clone(), k))
+            .child(
+                rune::text("Choose an action for the selected resource.")
+                    .font(type_::MD)
+                    .color(k.text_subtle)
+                    .wrap()
+                    .mb(16.0),
+            )
+            .child(dropdown)
+            .child(
+                row()
+                    .w_full()
+                    .justify_end()
+                    .mt(32.0)
+                    .child(Button::new("Close").on_press(close.clone()).build(k)),
+            );
+        Dialog::new("dialog-9", "Resource Actions", p.open[9])
+            .content(content)
+            .on_close(set_closed(9))
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    let size_buttons = row().gap(8.0).children(size_meta.iter().enumerate().map(|(idx, &(_, label, _, px))| {
+        Button::new(format!("{label} ({px})"))
+            .on_press(move |s: &mut crate::State| page(s).sizes_open = Some(idx))
+            .build(k)
+    }));
+    vec![
+        (
+            "With Actions",
+            Button::new("Save changes").on_press(set_open(0)).build(k),
+        ),
+        ("Basic", Button::new("Click me").on_press(set_open(1)).build(k)),
+        ("Sizes", size_buttons),
+        (
+            "Alert Dialog",
+            Button::new("Delete Account").destructive().on_press(set_open(3)).build(k),
+        ),
+        (
+            "Confirmation Dialog",
+            Button::new("Delete Project").destructive().on_press(set_open(4)).build(k),
+        ),
+        (
+            "With Actions",
+            Button::new("Save changes").on_press(set_open(5)).build(k),
+        ),
+        (
+            "Custom Max Width",
+            Button::new("Open capped dialog").on_press(set_open(6)).build(k),
+        ),
+        ("With Select", Button::new("Open Form").on_press(set_open(7)).build(k)),
+        ("With Combobox", Button::new("Open Form").on_press(set_open(8)).build(k)),
+        ("With Dropdown", Button::new("Open Form").on_press(set_open(9)).build(k)),
+    ]
 }

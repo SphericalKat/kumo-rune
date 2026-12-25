@@ -23,6 +23,7 @@ mod select;
 mod sidebar;
 mod slider;
 mod suggest;
+mod table;
 mod theme;
 mod toast;
 mod toolbar;
@@ -39,11 +40,11 @@ pub use chart::{
 pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
 pub use clipboard::{ClipboardText, InlineCopyText};
 pub use date::DatePicker;
-pub use dialog::{Dialog, DialogSize, LayerDialog};
+pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
 pub use display::{
     Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, CloudflareLogo, Code,
-    Column, Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text,
-    TocGroup, Token, kbd, surface,
+    Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, Token,
+    kbd, surface,
 };
 pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, Label};
@@ -56,6 +57,7 @@ pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, Select
 pub use sidebar::*;
 pub use slider::Slider;
 pub use suggest::{Autocomplete, Combobox, CommandPalette, SuggestState};
+pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
 pub use theme::Theme;
 pub use toast::{Toast, ToastVariant, toasts};
 pub use toolbar::Toolbar;
@@ -66,5 +68,6 @@ pub use ui::Ui;
 /// Hover colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
 /// [`rune::El::animated_changes`] on the element that moves.
 pub fn root(page: rune::El, layer: Vec<rune::El>) -> rune::El {
-    rune_headless::root(page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT), layer)
+    let page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    rune_headless::root(page, base::order_layers(layer))
 }

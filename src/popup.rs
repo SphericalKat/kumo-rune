@@ -1,24 +1,34 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
-use rune::AnimExt;
 use rune::{
-    BoolHandler, Color, Cursor, Curve, El, Icon, IntoPressHandler, ScrollSpec, Shape, Side, Transition, Tx, TxHandler,
-    col, el, row,
+    BoolHandler, Color, Cursor, Curve, El, Icon, ScrollSpec, Shape, Side, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, SHADOW_XS, Size, fade, glyph, popup_motion, ringed, say, still};
+use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, SHADOW_XS, Size, fade, glyph, on, ringed, say, still};
 use crate::type_::{BASE, SM, weight};
 use crate::ui::{Arrow, Ui};
-use crate::{Theme, icons};
+use crate::{Button, Theme, icons};
 
 const ARROW_FILL: &str = "M9.66437 2.60207L4.80758 6.97318C4.07308 7.63423 3.11989 8 2.13172 8H0V10H20V8H18.5349C17.5468 8 16.5936 7.63423 15.8591 6.97318L11.0023 2.60207C10.622 2.2598 10.0447 2.25979 9.66437 2.60207Z";
 const ARROW_EDGE: &str = "M8.99542 1.85876C9.75604 1.17425 10.9106 1.17422 11.6713 1.85878L16.5281 6.22989C17.0789 6.72568 17.7938 7.00001 18.5349 7.00001L15.89 7L11.0023 2.60207C10.622 2.2598 10.0447 2.2598 9.66436 2.60207L4.77734 7L2.13171 7.00001C2.87284 7.00001 3.58774 6.72568 4.13861 6.22989L8.99542 1.85876Z";
 const ARROW_STROKE: &str = "M10.3333 3.34539L5.47654 7.71648C4.55842 8.54279 3.36693 9 2.13172 9H0V8H2.13172C3.11989 8 4.07308 7.63423 4.80758 6.97318L9.66437 2.60207C10.0447 2.25979 10.622 2.2598 11.0023 2.60207L15.8591 6.97318C16.5936 7.63423 17.5468 8 18.5349 8H20V9H18.5349C17.2998 9 16.1083 8.54278 15.1901 7.71648L10.3333 3.34539Z";
 
 /// The panel of a tooltip or a popover, with an arrow that follows the trigger.
-fn arrowed(panel: El, ui: &Ui, key: &str, content_key: String, side: Side, radius: f32, k: &Theme) -> El {
+#[expect(clippy::too_many_arguments, reason = "panel, anchor, placement and motion settings")]
+fn arrowed(
+    panel: El,
+    ui: &Ui,
+    key: &str,
+    content_key: String,
+    side: Side,
+    align: rune::Align,
+    natural: Option<(String, f32, f32)>,
+    radius: f32,
+    gap: f32,
+    k: &Theme,
+) -> El {
     let shape = Shape::new()
         .fill_svg(ARROW_FILL, k.base)
         .fill_svg(ARROW_EDGE, k.arrow_edge)
@@ -61,16 +71,48 @@ fn arrowed(panel: El, ui: &Ui, key: &str, content_key: String, side: Side, radiu
     for shadow in SHADOW_MD {
         panel = panel.box_shadow(*shadow);
     }
+    let preferred = side;
     panel.key(content_key).child(edge).child(holder).on_layout_any(move |rect, tx: &mut Tx| {
         let (lens, id) = (Rc::clone(&lens), id.clone());
-        tx.read_layout_erased(trigger.clone(), move |s, anchor, _| {
-            let Some(anchor) = anchor else { return };
-            let arrow = land(anchor, rect);
-            let ui = lens(s);
-            if ui.arrows.get(&id) != Some(&arrow) {
-                ui.arrows.insert(id, arrow);
-            }
-        });
+        let trigger = trigger.clone();
+        let place = move |panel_size: Option<[f32; 2]>, tx: &mut Tx| {
+            let (lens, id) = (Rc::clone(&lens), id.clone());
+            let trigger = trigger.clone();
+            tx.read_layout_erased(trigger, move |_, anchor, tx| {
+                let Some(anchor) = anchor else { return };
+                let (lens, id) = (Rc::clone(&lens), id.clone());
+                tx.read_layout_erased("kit-root", move |s, root, _| {
+                    let Some(root) = root else { return };
+                    let window = [root[0], root[1], root[0] + root[2], root[1] + root[3]];
+                    let arrow = land(anchor, rect);
+                    let [_, _, w, h] = rect;
+                    let (w, h) = (w.max(1.0), h.max(1.0));
+                    let origin = match arrow.side {
+                        Side::Top => [arrow.along / w, (h + gap) / h],
+                        Side::Bottom => [arrow.along / w, -gap / h],
+                        Side::Left => [(w + gap) / w, arrow.along / h],
+                        Side::Right => [-gap / w, arrow.along / h],
+                    };
+                    let [panel_w, panel_h] = panel_size.unwrap_or([w, h]);
+                    let resolved = resolve_side(preferred, align, anchor, [panel_w, panel_h], window, gap, 5.0);
+                    let ui = lens(s);
+                    if ui.arrows.get(&id) != Some(&arrow) || ui.origins.get(&id) != Some(&origin) {
+                        ui.arrows.insert(id.clone(), arrow);
+                        ui.origins.insert(id.clone(), origin);
+                    }
+                    if ui.sides.get(&id) != Some(&resolved) {
+                        ui.sides.insert(id, resolved);
+                    }
+                });
+            });
+        };
+        if let Some((key, pw, ph)) = natural.clone() {
+            tx.read_layout_erased(key, move |_, body, tx| {
+                place(body.map(|r| [r[2] + pw, r[3] + ph]), tx);
+            });
+        } else {
+            place(None, tx);
+        }
     })
 }
 
@@ -79,8 +121,8 @@ fn land(anchor: [f32; 4], popup: [f32; 4]) -> Arrow {
     let [ax, ay, aw, ah] = anchor;
     let [x, y, w, h] = popup;
     let (cx, cy) = (ax + aw / 2.0, ay + ah / 2.0);
-    let vertical = |side| Arrow { side, along: (cx - x).clamp(16.0, (w - 16.0).max(16.0)) };
-    let horizontal = |side| Arrow { side, along: (cy - y).clamp(12.0, (h - 12.0).max(12.0)) };
+    let vertical = |side| Arrow { side, along: (cx - x).clamp(15.0, (w - 15.0).max(15.0)) };
+    let horizontal = |side| Arrow { side, along: (cy - y).clamp(10.0, (h - 10.0).max(10.0)) };
     if y + h <= ay + 1.0 {
         vertical(Side::Top)
     } else if y >= ay + ah - 1.0 {
@@ -92,8 +134,97 @@ fn land(anchor: [f32; 4], popup: [f32; 4]) -> Arrow {
     }
 }
 
-fn centered(side: Side) -> Placement {
-    Placement::from_parts(side, rune::Align::Center)
+fn align_offset(lo: f32, hi: f32, len: f32, align: rune::Align) -> f32 {
+    match align {
+        rune::Align::Start => lo,
+        rune::Align::Center => lo + (hi - lo - len) * 0.5,
+        rune::Align::End => hi - len,
+    }
+}
+
+fn side_rect(side: Side, align: rune::Align, a: [f32; 4], w: f32, h: f32, gap: f32) -> [f32; 4] {
+    let [ax, ay, aw, ah] = a;
+    let x = align_offset(ax, ax + aw, w, align);
+    let y = align_offset(ay, ay + ah, h, align);
+    match side {
+        Side::Top => [x, ay - gap - h, w, h],
+        Side::Bottom => [x, ay + ah + gap, w, h],
+        Side::Left => [ax - gap - w, y, w, h],
+        Side::Right => [ax + aw + gap, y, w, h],
+    }
+}
+
+fn side_overflow(side: Side, r: [f32; 4], win: [f32; 4], pad: f32) -> [f32; 3] {
+    let [x, y, w, h] = r;
+    let [l, t, rt, b] = win;
+    match side {
+        Side::Top => [t + pad - y, l + pad - x, x + w - (rt - pad)],
+        Side::Bottom => [y + h - (b - pad), l + pad - x, x + w - (rt - pad)],
+        Side::Left => [l + pad - x, t + pad - y, y + h - (b - pad)],
+        Side::Right => [x + w - (rt - pad), t + pad - y, y + h - (b - pad)],
+    }
+}
+
+fn resolve_side(
+    preferred: Side,
+    align: rune::Align,
+    anchor: [f32; 4],
+    size: [f32; 2],
+    win: [f32; 4],
+    gap: f32,
+    margin: f32,
+) -> Side {
+    let pad = margin + 1.0;
+    let opposite = match preferred {
+        Side::Top => Side::Bottom,
+        Side::Bottom => Side::Top,
+        Side::Left => Side::Right,
+        Side::Right => Side::Left,
+    };
+    let fallback = match preferred {
+        Side::Top | Side::Bottom => [Side::Right, Side::Left],
+        Side::Left | Side::Right => [Side::Bottom, Side::Top],
+    };
+    let same_axis = |side: Side| {
+        let ov = side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad);
+        ov[0] <= 0.0
+    };
+    if same_axis(preferred) {
+        return preferred;
+    }
+    if same_axis(opposite) {
+        return opposite;
+    }
+    for side in fallback {
+        let ov = side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad);
+        if ov[0] <= 0.0 {
+            return side;
+        }
+    }
+    let mut best = preferred;
+    let mut best_cost = f32::INFINITY;
+    for side in [preferred, opposite, fallback[0], fallback[1]] {
+        let ov = side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad);
+        let cost: f32 = ov[0].max(0.0);
+        if cost < best_cost {
+            best_cost = cost;
+            best = side;
+        }
+    }
+    best
+}
+
+fn default_origin(side: Side) -> [f32; 2] {
+    match side {
+        Side::Top => [0.5, 1.0],
+        Side::Bottom => [0.5, 0.0],
+        Side::Left => [1.0, 0.5],
+        Side::Right => [0.0, 0.5],
+    }
+}
+
+fn centered(side: Side, align: rune::Align) -> Placement {
+    Placement::from_parts(side, align)
 }
 
 /// A name or a hint that shows while the pointer rests on a control, or while the keyboard focuses it.
@@ -101,19 +232,40 @@ pub struct Tooltip<'a> {
     ui: &'a Ui,
     key: String,
     text: String,
+    content: Option<El>,
     side: Side,
+    align: rune::Align,
     open: bool,
     disabled: bool,
+    delay: f64,
+    close_delay: f64,
 }
 
 impl<'a> Tooltip<'a> {
     /// `key` must be unique in the window.
     pub fn new(ui: &'a Ui, key: impl Into<String>, text: impl Into<String>) -> Tooltip<'a> {
-        Tooltip { ui, key: key.into(), text: text.into(), side: Side::Top, open: false, disabled: false }
+        Tooltip {
+            ui,
+            key: key.into(),
+            text: text.into(),
+            content: None,
+            side: Side::Top,
+            align: rune::Align::Center,
+            open: false,
+            disabled: false,
+            delay: 0.6,
+            close_delay: 0.0,
+        }
     }
 
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
+        self
+    }
+
+    /// Alignment on the axis perpendicular to the side.
+    pub fn align(mut self, align: rune::Align) -> Self {
+        self.align = align;
         self
     }
 
@@ -129,49 +281,120 @@ impl<'a> Tooltip<'a> {
         self
     }
 
+    /// Seconds before a hovered trigger opens the tooltip. The default is 0.6.
+    pub fn delay(mut self, seconds: f64) -> Self {
+        self.delay = seconds.max(0.0);
+        self
+    }
+
+    /// Seconds the tooltip stays after the pointer leaves. The default is 0.
+    pub fn close_delay(mut self, seconds: f64) -> Self {
+        self.close_delay = seconds.max(0.0);
+        self
+    }
+
+    /// An element in place of the text.
+    pub fn content(mut self, e: El) -> Self {
+        self.content = Some(e);
+        self
+    }
+
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
         let disabled = self.disabled;
-        let state = if disabled { None } else { self.ui.tip.as_ref().filter(|(key, _)| *key == self.key) };
-        let open = !disabled && (self.open || state.is_some());
-        let from_keys = self.open || state.is_some_and(|(_, keys)| *keys);
-        let set = |lens: &headless::Lens<Ui>, keyboard: bool| {
-            let (lens, key) = (Rc::clone(lens), self.key.clone());
+        let visible = !disabled && self.ui.is_visible(&self.key);
+        let open = !disabled && (self.open || self.ui.tip_open(&self.key)) && visible;
+        let hover = {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let (delay, close_delay) = (self.delay, self.close_delay);
             BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+                if disabled {
+                    return;
+                }
                 let ui = lens(s);
-                if on && (!keyboard || tx.focus_visible()) {
-                    ui.tip = Some((key.clone(), keyboard));
-                } else if !on && ui.tip.as_ref().is_some_and(|(k, _)| *k == key) {
-                    ui.tip = None;
+                if on {
+                    ui.tip_enter(&key, delay, tx);
+                } else {
+                    ui.tip_leave(&key, close_delay, tx);
                 }
             })
         };
-        let (escape, press) = (set(&self.ui.lens, false), set(&self.ui.lens, false));
-        let mut trigger = trigger.chain_on_pressing_change_handler(BoolHandler::from_erased(move |s, down, tx| {
-            if down {
-                press.call(s, false, tx);
-            }
-        }));
-        if state.is_some() {
-            // The panel takes no input, so Rune sends it no Escape.
-            trigger = trigger.chain_on_escape_handler(TxHandler::from_erased(move |s, tx| escape.call(s, false, tx)));
+        let focus = {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let close_delay = self.close_delay;
+            BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+                if disabled {
+                    return;
+                }
+                if on {
+                    if tx.focus_visible() {
+                        lens(s).tip_focus(&key, tx);
+                    }
+                } else {
+                    lens(s).tip_blur(&key, close_delay, tx);
+                }
+            })
+        };
+        let press = {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            TxHandler::from_erased(move |s, tx| lens(s).tip_press(&key, tx))
+        };
+        let mut trigger = trigger.cursor(Cursor::Default).chain_on_pressing_change_handler(BoolHandler::from_erased(
+            move |s, down, tx| {
+                if down {
+                    press.call(s, tx);
+                }
+            },
+        ));
+        if open || self.ui.tip_open(&self.key) {
+            let escape = {
+                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+                TxHandler::from_erased(move |s, tx| lens(s).tip_escape(&key, tx))
+            };
+            trigger = trigger.chain_on_escape_handler(escape);
         }
+        let visibility = {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+                let ui = lens(s);
+                if on {
+                    ui.set_visible(&key, true);
+                    tx.instant();
+                } else {
+                    ui.set_visible(&key, false);
+                    ui.tip_hide(&key, tx);
+                    tx.instant();
+                }
+            })
+        };
+        trigger = trigger.on_visible_handler(visibility);
+        let placed_side = self.ui.sides.get(&self.key).copied().unwrap_or(self.side);
         let content = open.then(|| {
-            let panel = col().px(10.0).py(6.0).child(say(self.text.clone(), SM, k.text_default)).inert();
-            let panel = arrowed(panel, self.ui, &self.key, headless::tooltip_key(&self.key), self.side, 6.0, k);
+            let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM, k.text_default).wrap());
+            let body_key = format!("{}-body", self.key);
+            let panel = col().px(10.0).py(6.0).child(body.key(body_key.clone())).inert();
+            let panel = arrowed(
+                panel,
+                self.ui,
+                &self.key,
+                headless::tooltip_key(&self.key),
+                self.side,
+                self.align,
+                Some((body_key, 20.0, 12.0)),
+                6.0,
+                10.0,
+                k,
+            );
+            let origin = self.ui.origins.get(&self.key).copied().unwrap_or_else(|| default_origin(self.side));
             let curve = Curve::tween(POPUP, EASE);
-            let delay = if from_keys { 0.0 } else { 0.6 };
-            panel.transition(Transition::scale(0.9)).transition_motion(curve.delay(delay), curve)
+            panel.origin(origin[0], origin[1]).transition(Transition::scale(0.9)).transition_motion(curve, curve)
         });
         let mut tip = headless::Tooltip::new(self.key.clone())
             .label(self.text.clone())
             .open(open)
             .trigger(trigger)
-            .floating(FloatingPlacement::new(centered(self.side)).gap(10.0).fit(false));
-        if !disabled {
-            tip = tip
-                .on_trigger_hover_handler(set(&self.ui.lens, false))
-                .on_trigger_focus_handler(set(&self.ui.lens, true));
-        }
+            .floating(FloatingPlacement::new(centered(placed_side, self.align)).gap(10.0).margin(5.0).fit(true))
+            .on_trigger_hover_handler(hover)
+            .on_trigger_focus_handler(focus);
         if let Some(content) = content {
             tip = tip.content(content);
         }
@@ -185,10 +408,18 @@ pub struct Popover<'a> {
     key: String,
     open: bool,
     side: Side,
+    align: rune::Align,
     title: Option<String>,
     description: Option<String>,
     content: Option<El>,
-    close: Option<TxHandler>,
+    toggle: Option<crate::base::On<bool>>,
+    hover_delay: Option<f64>,
+    legacy: bool,
+    width: Option<f32>,
+    height: Option<f32>,
+    fit: bool,
+    backdrop: Option<El>,
+    virtual_anchor: bool,
 }
 
 impl<'a> Popover<'a> {
@@ -198,15 +429,29 @@ impl<'a> Popover<'a> {
             key: key.into(),
             open,
             side: Side::Bottom,
+            align: rune::Align::Center,
             title: None,
             description: None,
             content: None,
-            close: None,
+            toggle: None,
+            hover_delay: None,
+            legacy: false,
+            width: None,
+            height: None,
+            fit: false,
+            backdrop: None,
+            virtual_anchor: false,
         }
     }
 
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
+        self
+    }
+
+    /// Alignment on the axis perpendicular to the side.
+    pub fn align(mut self, align: rune::Align) -> Self {
+        self.align = align;
         self
     }
 
@@ -226,33 +471,193 @@ impl<'a> Popover<'a> {
         self
     }
 
-    /// Runs on Escape and on a press outside.
-    pub fn on_close<M>(mut self, close: impl IntoPressHandler<M>) -> Self {
-        self.close = Some(close.into_tx_handler());
+    /// The width of the panel, including its padding.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
         self
     }
 
+    /// The height of the panel, including its padding.
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+
+    /// Keeps the panel within the room on its side of the window.
+    pub fn fit(mut self, fit: bool) -> Self {
+        self.fit = fit;
+        self
+    }
+
+    /// Fades the panel without scaling it, as the legacy `Popover.Content` does.
+    pub fn legacy(mut self) -> Self {
+        self.legacy = true;
+        self
+    }
+
+    /// Opens the panel when the pointer rests on the trigger for `seconds`, and closes it when the pointer leaves.
+    pub fn open_on_hover(mut self, seconds: f64) -> Self {
+        self.hover_delay = Some(seconds.max(0.0));
+        self
+    }
+
+    /// A full-window element under the panel. A press on it closes the popover.
+    pub fn backdrop(mut self, e: El) -> Self {
+        self.backdrop = Some(e);
+        self
+    }
+
+    /// Uses the trigger only as the anchor: a press on it doesn't open or close the popover.
+    pub fn virtual_anchor(mut self) -> Self {
+        self.virtual_anchor = true;
+        self
+    }
+
+    /// Opens and closes the popover: `.on_open_change(|s: &mut App, open| s.pop = open)`.
+    pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.toggle = Some(on(f));
+        self
+    }
+
+    /// A button that closes the popover when pressed.
+    pub fn close_button(&self, button: Button) -> Button {
+        let Some(toggle) = &self.toggle else { return button };
+        let close = toggle(false);
+        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+        button.on_press(TxHandler::from_erased(move |mut s, tx| {
+            lens(s.reborrow()).pop_hover_clear(&key);
+            close.call(s, tx);
+        }))
+    }
+
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
-        let mut pop = headless::Popover::new(self.key.clone())
-            .open(self.open)
-            .trigger(trigger)
-            .floating(FloatingPlacement::new(centered(self.side)).gap(8.0).fit(false));
-        if let Some(close) = self.close {
-            pop = pop.on_close_handler(close);
+        let visible = self.ui.is_visible(&self.key);
+        let hover_open = self.ui.pop_hover_open(&self.key);
+        let open = (self.open || hover_open) && visible;
+        let close = self.toggle.as_ref().map(|toggle| {
+            let handler = toggle(false);
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            TxHandler::from_erased(move |mut s, tx| {
+                lens(s.reborrow()).pop_hover_clear(&key);
+                handler.call(s, tx);
+            })
+        });
+        let mut trigger = trigger;
+        if let Some(toggle) = &self.toggle
+            && !self.virtual_anchor
+        {
+            let handler = toggle(!(self.open || hover_open));
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            trigger = trigger.on_press(TxHandler::from_erased(move |mut s, tx| {
+                lens(s.reborrow()).pop_hover_clear(&key);
+                handler.call(s, tx);
+            }));
         }
-        if self.open {
+        let visibility = {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+                let ui = lens(s);
+                if on {
+                    ui.set_visible(&key, true);
+                } else {
+                    ui.set_visible(&key, false);
+                    ui.pop_hover_clear(&key);
+                }
+                tx.instant();
+            })
+        };
+        trigger = trigger.on_visible_handler(visibility);
+        if let Some(delay) = self.hover_delay {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            trigger = trigger.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+                let ui = lens(s);
+                if on {
+                    ui.pop_hover_enter(&key, delay, tx);
+                } else {
+                    ui.pop_hover_leave(&key, tx);
+                }
+            }));
+        }
+        let placed_side = self.ui.sides.get(&self.key).copied().unwrap_or(self.side);
+        let mut pop = headless::Popover::new(self.key.clone()).open(open).modal(false).trigger(trigger).floating(
+            FloatingPlacement::new(centered(placed_side, self.align))
+                .gap(8.0)
+                .margin(if self.fit { 4.5 } else { 5.0 })
+                .fit(self.fit),
+        );
+        if let Some(close) = close.clone() {
+            if self.hover_delay.is_some() {
+                pop = pop.dismiss(headless::Dismiss::escape_only_handler(close));
+            } else {
+                pop = pop.on_close_handler(close);
+            }
+        }
+        if open {
             let line = BASE.lh(24.0);
             let name = self.title.clone();
-            let panel = col()
-                .px(16.0)
-                .py(12.0)
-                .children(self.title.map(|t| say(t, weight(line, 500.0), k.text_default)))
-                .children(self.description.map(|d| say(d, line, k.text_subtle)))
-                .children(self.content);
-            let panel = arrowed(panel, self.ui, &self.key, headless::content_key(&self.key), self.side, 8.0, k);
-            pop = pop.content(popup_motion(panel, 0.9));
+            let desc = self.description.clone();
+            let mut panel = col().px(16.0).py(12.0).max_w_full();
+            if let Some(t) = self.title {
+                panel = panel.child(say(t, weight(line, 500.0), k.text_default).wrap());
+            }
+            if let Some(d) = self.description {
+                panel = panel.child(say(d, line, k.text_subtle).wrap());
+            }
+            if let Some(c) = self.content {
+                panel = panel.child(c);
+            }
+            if let Some(w) = self.width {
+                panel = panel.w(w);
+            }
+            if let Some(h) = self.height {
+                panel = panel.h(h);
+            }
+            let mut panel = arrowed(
+                panel,
+                self.ui,
+                &self.key,
+                headless::content_key(&self.key),
+                self.side,
+                self.align,
+                None,
+                8.0,
+                8.0,
+                k,
+            );
+            let curve = Curve::tween(POPUP, EASE);
+            if self.legacy {
+                panel = panel.transition(Transition::opacity()).transition_motion(curve, curve);
+            } else {
+                let origin = self.ui.origins.get(&self.key).copied().unwrap_or_else(|| default_origin(self.side));
+                panel = panel
+                    .origin(origin[0], origin[1])
+                    .transition(Transition::scale(0.9))
+                    .transition_motion(curve, curve);
+            }
+            if self.hover_delay.is_some() {
+                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+                panel = panel.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+                    let ui = lens(s);
+                    if on {
+                        ui.pop_hover_enter(&key, 0.0, tx);
+                    } else {
+                        ui.pop_hover_leave(&key, tx);
+                    }
+                }));
+            }
+            pop = pop.content(panel);
             if let Some(name) = name {
                 pop = pop.label(name);
+            }
+            if let Some(desc) = desc {
+                pop = pop.description(desc);
+            }
+            if let Some(mut b) = self.backdrop {
+                b = b.absolute(0.0, 0.0).w_full().h_full().role("presentation").unselectable();
+                if let Some(close) = close.clone() {
+                    b = b.on_press(close);
+                }
+                layer.push(b);
             }
         }
         pop.build(layer)

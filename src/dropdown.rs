@@ -168,6 +168,10 @@ impl DropdownItem {
         self
     }
 
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
     /// Lines the label up with items that have an icon.
     pub fn inset(mut self) -> Self {
         self.inset = true;
@@ -300,6 +304,11 @@ impl<'a> Dropdown<'a> {
     /// Opens and closes the menu: `.on_open_change(|s: &mut App, open| s.menu = open)`.
     pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
+        self
+    }
+
+    pub(crate) fn on_open_handler(mut self, toggle: crate::base::On<bool>) -> Self {
+        self.toggle = Some(toggle);
         self
     }
 
@@ -632,7 +641,7 @@ fn build_rows(
                     if !item.disabled {
                         e = bind_hover(e, ctx.lens, ctx.top_key, &id, false);
                         let press = item.press.clone();
-                        e = e.on_press(TxHandler::from_erased(move |mut s, tx| {
+                        e = e.on_press(TxHandler::from_erased(move |s, tx| {
                             if let Some(p) = &press {
                                 p.call(s, tx);
                             }

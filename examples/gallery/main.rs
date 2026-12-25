@@ -4,6 +4,8 @@
 mod cells;
 mod pages;
 
+use std::cell::Cell;
+
 use kumo_rune::{
     DatePickerState, DateValue, Link, PageState, SelectState, SuggestState, TagInputState, Text, Theme, Toast,
     ToastVariant, Ui, toasts, type_,
@@ -45,6 +47,7 @@ pub struct State {
     date: DatePickerState,
     palette: SuggestState,
     popover_open: bool,
+    window: Cell<(f32, f32)>,
 }
 
 fn init() -> State {
@@ -81,6 +84,7 @@ fn init() -> State {
         date: DatePickerState::with_focus(None, DateValue::new(2026, 12, 25).unwrap()),
         palette: SuggestState::default(),
         popover_open: false,
+        window: Cell::new((0.0, 0.0)),
     }
 }
 
@@ -98,10 +102,10 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
+    s.window.set(cx.window_size());
     let k = Theme::of(s.dark.unwrap_or(cx.system_dark()));
     let mut layer = Vec::new();
     if let Some(slug) = &s.page {
-        pages::set_width(cx.window_width());
         let demos = pages::demos(slug, s, k, &mut layer);
         let page = match s.demo {
             Some(i) => el().w_full().h_full().padding(24.0).center().children(demos.into_iter().nth(i).map(|d| d.1)),

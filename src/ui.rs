@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::{ScrollGlide, Spring, StateAccess, Tx};
@@ -21,10 +21,14 @@ use crate::toast::{Toast, ToastItem};
 /// ```
 pub struct Ui {
     pub(crate) lens: Lens<Ui>,
-    /// The tooltip's key, and whether the keyboard opened it.
-    pub(crate) tip: Option<(String, bool)>,
+    tips: TipState,
+    pop_hover: HashMap<String, PopHover>,
+    invisible: HashSet<String>,
     pub(crate) copied: Option<(String, f64)>,
     pub(crate) arrows: HashMap<String, Arrow>,
+    pub(crate) origins: HashMap<String, [f32; 2]>,
+    pub(crate) sides: HashMap<String, rune::Side>,
+    pub(crate) window: Option<[f32; 4]>,
     /// The focused child of each button group or toolbar, and whether the keyboard focused it.
     pub(crate) group_focus: Rc<RefCell<HashMap<String, (usize, bool)>>>,
     pub(crate) toasts: Vec<ToastItem>,
@@ -32,6 +36,12 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// Dialogs whose description is condensed, and the measured height of each description.
+    condensed: HashMap<String, bool>,
+    desc_h: HashMap<String, f32>,
+    sheet_drag: HashMap<String, f32>,
+    scroll: HashMap<String, [f32; 3]>,
+    panel: HashMap<String, [f32; 4]>,
     /// What each open menu remembers between frames.
     pub(crate) menus: HashMap<String, MenuMemory>,
     /// Scroll position and tab widths of each tab strip.
@@ -114,6 +124,29 @@ pub(crate) struct MenuMemory {
     pub sub_rect: Option<[f32; 4]>,
 }
 
+#[derive(Default)]
+struct TipState {
+    open: Option<(String, bool)>,
+    hover: Option<String>,
+    pending: Option<(String, f64)>,
+    closing: Option<(String, f64)>,
+    group_until: f64,
+}
+
+#[derive(Default)]
+struct PopHover {
+    hovered: bool,
+    open: bool,
+    delay: f64,
+    due_open: Option<f64>,
+    due_close: Option<f64>,
+}
+
+/// How long a hover-opened popover waits for the pointer to cross the gap.
+const HOVER_BRIDGE: f64 = 0.0;
+/// How long adjacent tooltips skip their open delay after one closes.
+const GROUP_RESET: f64 = 0.4;
+
 /// Where a popup landed beside its trigger.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Arrow {
@@ -129,14 +162,24 @@ impl Ui {
     pub fn new<S: 'static>(access: impl for<'a> Fn(&'a mut S) -> &'a mut Ui + 'static) -> Ui {
         Ui {
             lens: std::rc::Rc::new(pin(move |s| access(s.downcast::<S>()))),
-            tip: None,
+            tips: TipState::default(),
+            pop_hover: HashMap::new(),
+            invisible: HashSet::new(),
             copied: None,
             arrows: HashMap::new(),
+            origins: HashMap::new(),
+            sides: HashMap::new(),
+            window: None,
             group_focus: Rc::new(RefCell::new(HashMap::new())),
             toasts: Vec::new(),
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            condensed: HashMap::new(),
+            desc_h: HashMap::new(),
+            sheet_drag: HashMap::new(),
+            scroll: HashMap::new(),
+            panel: HashMap::new(),
             tabs: HashMap::new(),
             scrolls: Vec::new(),
             flow: HashMap::new(),
@@ -149,11 +192,12 @@ impl Ui {
     /// Call this from the app's poll hook. It returns whether the view must be built again.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.now = clock;
+        let mut changed = self.tick(clock, tx);
         let before = self.toasts.len();
         if !self.toasts_open {
             self.toasts.retain(|t| t.due.is_none_or(|due| due > clock));
         }
-        let mut changed = self.toasts.len() != before;
+        changed |= self.toasts.len() != before;
         if self.copied.as_ref().is_some_and(|(_, until)| *until <= clock) {
             self.copied = None;
             changed = true;
@@ -239,6 +283,12 @@ impl Ui {
         self.copied.as_ref().is_some_and(|(k, _)| k == key)
     }
 
+    pub(crate) fn clear_copied(&mut self, key: &str) {
+        if self.copied.as_ref().is_some_and(|(k, _)| k == key) {
+            self.copied = None;
+        }
+    }
+
     pub(crate) fn focus_child(&mut self, key: &str, child: usize, keyboard: bool) {
         self.group_focus.borrow_mut().insert(key.to_owned(), (child, keyboard));
     }
@@ -264,11 +314,309 @@ impl Ui {
         self.folding.contains_key(key)
     }
 
+    fn tick(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if let Some((key, due)) = self.tips.pending.clone()
+            && due <= clock + 1e-4
+        {
+            self.tips.pending = None;
+            if self.tips.hover.as_deref() == Some(key.as_str()) && self.is_visible(&key) {
+                self.tips.open = Some((key, false));
+                self.tips.group_until = f64::INFINITY;
+                changed = true;
+                tx.animated();
+            }
+        }
+        if let Some((key, due)) = self.tips.closing.clone()
+            && due <= clock + 1e-4
+        {
+            self.tips.closing = None;
+            if self.tips.open.as_ref().is_some_and(|(k, _)| *k == key)
+                && self.tips.hover.as_deref() != Some(key.as_str())
+            {
+                self.tips.open = None;
+                self.tips.group_until = clock + GROUP_RESET;
+                changed = true;
+                tx.animated();
+            }
+        }
+        let keys: Vec<String> = self.pop_hover.keys().cloned().collect();
+        for key in keys {
+            let visible = self.is_visible(&key);
+            let mut opened = false;
+            let mut closed = false;
+            if let Some(p) = self.pop_hover.get_mut(&key) {
+                if p.due_open.is_some_and(|d| d <= clock + 1e-4) {
+                    p.due_open = None;
+                    if p.hovered && visible && !p.open {
+                        p.open = true;
+                        opened = true;
+                    }
+                }
+                if p.due_close.is_some_and(|d| d <= clock + 1e-4) {
+                    p.due_close = None;
+                    if !p.hovered && p.open {
+                        p.open = false;
+                        closed = true;
+                    }
+                }
+            }
+            if opened || closed {
+                changed = true;
+                tx.animated();
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn is_visible(&self, key: &str) -> bool {
+        !self.invisible.contains(key)
+    }
+
+    pub(crate) fn set_visible(&mut self, key: &str, on: bool) -> bool {
+        if on { self.invisible.remove(key) } else { self.invisible.insert(key.to_owned()) }
+    }
+
+    pub(crate) fn tip_open(&self, key: &str) -> bool {
+        self.tips.open.as_ref().is_some_and(|(k, _)| k == key)
+    }
+
+    pub(crate) fn tip_from_keys(&self, key: &str) -> bool {
+        self.tips.open.as_ref().is_some_and(|(k, keys)| k == key && *keys)
+    }
+
+    pub(crate) fn tip_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
+        self.tips.hover = Some(key.to_owned());
+        self.tips.closing = None;
+        if self.tip_open(key) {
+            self.tips.pending = None;
+            return;
+        }
+        self.tips.pending = None;
+        let now = tx.clock();
+        let grouped = self.tips.open.is_some() || now < self.tips.group_until;
+        if grouped {
+            self.tips.open = Some((key.to_owned(), false));
+            self.tips.group_until = f64::INFINITY;
+            tx.instant();
+        } else if delay <= 0.0 {
+            self.tips.open = Some((key.to_owned(), false));
+            self.tips.group_until = f64::INFINITY;
+        } else {
+            self.tips.pending = Some((key.to_owned(), now + delay));
+            self.wake(tx);
+        }
+    }
+
+    pub(crate) fn tip_leave(&mut self, key: &str, close_delay: f64, tx: &mut Tx) {
+        if self.tips.hover.as_deref() == Some(key) {
+            self.tips.hover = None;
+        }
+        if self.tips.pending.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tips.pending = None;
+        }
+        if self.tip_open(key) {
+            if close_delay <= 0.0 {
+                self.close_tip(tx.clock());
+            } else {
+                self.tips.closing = Some((key.to_owned(), tx.clock() + close_delay));
+                self.wake(tx);
+            }
+        }
+    }
+
+    pub(crate) fn tip_focus(&mut self, key: &str, tx: &mut Tx) {
+        self.tips.pending = None;
+        self.tips.closing = None;
+        if self.tips.open.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tips.open = Some((key.to_owned(), true));
+            return;
+        }
+        self.tips.open = Some((key.to_owned(), true));
+        self.tips.group_until = f64::INFINITY;
+        tx.instant();
+    }
+
+    pub(crate) fn tip_blur(&mut self, key: &str, close_delay: f64, tx: &mut Tx) {
+        if self.tips.hover.as_deref() == Some(key) {
+            if let Some((_, keys)) = &mut self.tips.open {
+                *keys = false;
+            }
+            return;
+        }
+        if self.tip_open(key) {
+            if close_delay <= 0.0 {
+                self.close_tip(tx.clock());
+                tx.instant();
+            } else {
+                self.tips.closing = Some((key.to_owned(), tx.clock() + close_delay));
+                self.wake(tx);
+            }
+        }
+    }
+
+    pub(crate) fn tip_press(&mut self, key: &str, tx: &mut Tx) {
+        if self.tips.pending.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tips.pending = None;
+        }
+        if self.tip_open(key) {
+            self.close_tip(tx.clock());
+            tx.instant();
+        }
+    }
+
+    pub(crate) fn tip_escape(&mut self, key: &str, tx: &mut Tx) {
+        self.tip_press(key, tx);
+    }
+
+    pub(crate) fn tip_hide(&mut self, key: &str, tx: &mut Tx) {
+        let had = self.tip_open(key);
+        if self.tips.pending.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tips.pending = None;
+        }
+        if self.tips.closing.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tips.closing = None;
+        }
+        if self.tips.hover.as_deref() == Some(key) {
+            self.tips.hover = None;
+        }
+        if had {
+            self.close_tip(tx.clock());
+            tx.instant();
+        }
+    }
+
+    fn close_tip(&mut self, now: f64) {
+        self.tips.open = None;
+        self.tips.closing = None;
+        self.tips.group_until = now + GROUP_RESET;
+    }
+
+    pub(crate) fn pop_hover_open(&self, key: &str) -> bool {
+        self.pop_hover.get(key).is_some_and(|p| p.open)
+    }
+
+    pub(crate) fn pop_hover_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
+        let now = tx.clock();
+        let mut wake = false;
+        let p = self.pop_hover.entry(key.to_owned()).or_default();
+        p.hovered = true;
+        p.delay = delay;
+        p.due_close = None;
+        if !p.open && p.due_open.is_none() {
+            if delay <= 0.0 {
+                p.open = true;
+            } else {
+                p.due_open = Some(now + delay);
+                wake = true;
+            }
+        }
+        if wake {
+            self.wake(tx);
+        }
+    }
+
+    pub(crate) fn pop_hover_leave(&mut self, key: &str, tx: &mut Tx) {
+        let now = tx.clock();
+        let mut wake = false;
+        if let Some(p) = self.pop_hover.get_mut(key) {
+            p.hovered = false;
+            p.due_open = None;
+            if p.open && p.due_close.is_none() {
+                p.due_close = Some(now + HOVER_BRIDGE);
+                wake = true;
+            }
+        }
+        if wake {
+            self.wake(tx);
+        }
+    }
+
+    pub(crate) fn pop_hover_clear(&mut self, key: &str) {
+        if let Some(p) = self.pop_hover.get_mut(key) {
+            p.open = false;
+            p.hovered = false;
+            p.due_open = None;
+            p.due_close = None;
+        }
+    }
+
+    /// Whether the dialog's description is condensed.
+    pub(crate) fn condensed(&self, key: &str) -> bool {
+        self.condensed.get(key).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn set_condensed(&mut self, key: &str, condensed: bool) {
+        if condensed {
+            self.condensed.insert(key.to_owned(), true);
+        } else {
+            self.condensed.remove(key);
+        }
+    }
+
+    pub(crate) fn desc_h(&self, key: &str) -> f32 {
+        self.desc_h.get(key).copied().unwrap_or(0.0)
+    }
+
+    pub(crate) fn set_desc_h(&mut self, key: &str, height: f32) {
+        self.desc_h.insert(key.to_owned(), height);
+    }
+
+    pub(crate) fn sheet_drag(&self, key: &str) -> f32 {
+        self.sheet_drag.get(key).copied().unwrap_or(0.0)
+    }
+
+    pub(crate) fn set_sheet_drag(&mut self, key: &str, y: f32) {
+        if y <= 0.0 {
+            self.sheet_drag.remove(key);
+        } else {
+            self.sheet_drag.insert(key.to_owned(), y);
+        }
+    }
+
+    pub(crate) fn scroll_pos(&self, key: &str) -> Option<[f32; 3]> {
+        self.scroll.get(key).copied()
+    }
+
+    pub(crate) fn set_scroll_pos(&mut self, key: &str, pos: [f32; 3]) {
+        let same = self.scroll.get(key).is_some_and(|old| {
+            (old[0] - pos[0]).abs() < 0.01 && (old[1] - pos[1]).abs() < 0.01 && (old[2] - pos[2]).abs() < 0.01
+        });
+        if !same {
+            self.scroll.insert(key.to_owned(), pos);
+        }
+    }
+
+    pub(crate) fn panel_rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.panel.get(key).copied()
+    }
+
+    pub(crate) fn set_panel_rect(&mut self, key: &str, rect: [f32; 4]) {
+        let same = self.panel.get(key).is_some_and(|old| {
+            (old[0] - rect[0]).abs() < 0.01
+                && (old[1] - rect[1]).abs() < 0.01
+                && (old[2] - rect[2]).abs() < 0.01
+                && (old[3] - rect[3]).abs() < 0.01
+        });
+        if !same {
+            self.panel.insert(key.to_owned(), rect);
+        }
+    }
+
+    pub(crate) fn clear_dialog(&mut self, key: &str) {
+        self.condensed.remove(key);
+        self.desc_h.remove(key);
+        self.sheet_drag.remove(key);
+        self.scroll.remove(key);
+    }
+
     fn wake(&self, tx: &mut Tx) {
         let toasts = self.toasts.iter().filter(|_| !self.toasts_open).filter_map(|t| t.due);
         let rest = self.copied.iter().map(|c| c.1).chain(self.folding.values().copied());
+        let tip = self.tips.pending.iter().map(|t| t.1).chain(self.tips.closing.iter().map(|t| t.1));
+        let pops = self.pop_hover.values().flat_map(|p| [p.due_open, p.due_close]).flatten();
         let scrolls = self.scrolls.iter().map(|s| s.due);
-        if let Some(due) = toasts.chain(rest).chain(scrolls).min_by(f64::total_cmp) {
+        if let Some(due) = toasts.chain(rest).chain(tip).chain(pops).chain(scrolls).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }
     }
