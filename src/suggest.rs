@@ -1213,6 +1213,7 @@ impl<'a> Combobox<'a> {
         let (typed, keys, blur) = (wire.clone(), wire.clone(), wire.clone());
         let clear_change = self.choose.clone().filter(|_| has_value);
         let clear_change_input = clear_change.clone();
+        let clear_change_escape = clear_change.clone();
         let input = bare(&state.edit, font, k, &self.body.placeholder)
             .key(field_key)
             .color(if disabled { k.text_inactive } else { k.text_default })
@@ -1241,6 +1242,14 @@ impl<'a> Combobox<'a> {
                 let state = (keys.state)(s.reborrow());
                 match &ev.key {
                     Key::Escape if state.open => keys.close(s),
+                    Key::Escape => {
+                        state.edit.clear();
+                        state.all = true;
+                        state.active = None;
+                        if let Some(f) = &clear_change_escape {
+                            f(s, None);
+                        }
+                    }
                     Key::Down | Key::Up if !state.open => {
                         state.all = true;
                         state.open = true;
@@ -1573,6 +1582,16 @@ impl<'a> Combobox<'a> {
                 let state = (keys.state)(s.reborrow());
                 match &ev.key {
                     Key::Escape if state.open => keys.close(s),
+                    Key::Escape => {
+                        state.edit.clear();
+                        state.all = true;
+                        state.active = None;
+                        if !chosen_now.is_empty()
+                            && let Some(f) = &change_many
+                        {
+                            f(s, &[]);
+                        }
+                    }
                     Key::Down | Key::Up if !state.open => {
                         state.all = true;
                         state.open = true;
