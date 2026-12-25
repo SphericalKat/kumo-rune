@@ -64,7 +64,7 @@ impl MapTooltip {
 type Accessor<'a, T, V> = Rc<dyn Fn(&T) -> V + 'a>;
 type Formatter<'a, T> = Rc<dyn Fn(&T) -> MapTooltip + 'a>;
 
-/// A bubble on a [`BubbleMap`].
+/// A map that draws a bubble at each row's longitude and latitude, sized by its value.
 ///
 /// The app keeps `Ui` and the shared `MapGeoJson` between frames; `picked` is the app's own selection.
 ///

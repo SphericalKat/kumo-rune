@@ -38,7 +38,7 @@ impl DialogSize {
     }
 }
 
-/// A question or a form over the window.
+/// A modal dialog: a question or a form over the window.
 ///
 /// ```
 /// # use kumo_rune::{Dialog, Theme};

@@ -7,7 +7,7 @@ use crate::base::{SHADOW_XS, Size, glyph, ringed, say};
 use crate::type_::{BASE, LG, MONO, weight};
 use crate::{Ui, icons};
 
-/// What to show when there is nothing to list.
+/// A placeholder to show when there is nothing to list.
 ///
 /// ```
 /// # use kumo_rune::{Empty, Theme};

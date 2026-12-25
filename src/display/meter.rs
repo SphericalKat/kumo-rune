@@ -5,7 +5,7 @@ use crate::base::EASE_OUT;
 use crate::base::say;
 use crate::type_::{SM, XS, tabular, weight};
 
-/// How much of a limit is used.
+/// A bar that shows how much of a limit is used.
 ///
 /// ```
 /// # use kumo_rune::{Meter, Theme};

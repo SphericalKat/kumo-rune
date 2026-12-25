@@ -44,8 +44,12 @@ static GRIP: [Icon; 2] = [
 /// # use kumo_rune::{InputArea, Theme};
 /// # use rune::TextEdit;
 /// struct App { notes: TextEdit }
-/// # let s = App { notes: TextEdit::default() };
-/// InputArea::new(&s.notes).placeholder("Notes").rows(3).on_edit(|s: &mut App| &mut s.notes).build(Theme::light());
+/// let s = App { notes: TextEdit::default() };
+/// InputArea::new(&s.notes)
+///     .placeholder("Notes")
+///     .rows(3)
+///     .on_edit(|s: &mut App| &mut s.notes)
+///     .build(Theme::light());
 /// ```
 pub struct InputArea<'a> {
     edit: &'a TextEdit,

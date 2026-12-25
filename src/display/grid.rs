@@ -20,7 +20,7 @@ pub enum GridVariant {
     OneTwoFourUp,
 }
 
-/// Children in equal columns.
+/// A grid of children in columns, chosen by the available width.
 ///
 /// The grid keeps nothing between frames; pass the width of its parent to [`Grid::build`].
 ///

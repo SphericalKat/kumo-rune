@@ -76,7 +76,7 @@ macro_rules! field_setters {
             self.with(move |e| e.read_only(read_only))
         }
 
-        /// Where the text lives: `.on_edit(|s: &mut App| &mut s.name)`. Without it the field is read-only.
+        /// Where your app keeps the text: `.on_edit(|s: &mut App| &mut s.field)`. Without it the field is read-only.
         pub fn on_edit<S: 'static>(self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
             self.with(move |e| e.on_edit(f))
         }
@@ -108,7 +108,7 @@ pub(crate) use field_setters;
 /// # use kumo_rune::{Input, Theme};
 /// # use rune::TextEdit;
 /// struct App { name: TextEdit }
-/// # let s = App { name: TextEdit::default() };
+/// let s = App { name: TextEdit::default() };
 /// Input::new(&s.name).placeholder("Name").error("A name is required").on_edit(|s: &mut App| &mut s.name)
 ///     .build(Theme::light());
 /// ```

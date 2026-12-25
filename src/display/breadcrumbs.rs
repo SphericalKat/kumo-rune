@@ -19,7 +19,7 @@ enum Crumb {
     Loading(Option<IconSource>),
 }
 
-/// Where a page sits in the app.
+/// A trail of links that shows where a page sits in the app.
 ///
 /// Build it from your app state on each frame, with the current page last.
 ///
