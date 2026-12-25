@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use rune::time::LocalTime;
-use rune::{El, LiveRegion, StateAccess, TxHandler, col, el, row};
+use rune::{Color, El, LiveRegion, StateAccess, TxHandler, col, el, row};
 
 use super::actions::{SheetAction, StateLens};
 use super::labels::Labels;
@@ -175,6 +175,21 @@ impl<'a> ArtifactsTokens<'a> {
                 let total = sorted.len();
                 let target = target_for(self.state, self.data, self.options);
                 let mut list = list_classes(col()).role("list");
+                if self.state.focus_stop.as_deref() == Some("token-revoke-anchor") {
+                    list = list.child(
+                        el().key("token-revoke-anchor")
+                            .pin(Some(0.0), Some(0.0), None, None)
+                            .size(1.0, 1.0)
+                            .fill(Color::TRANSPARENT)
+                            .role("none")
+                            .focusable(true)
+                            .tab_index(-1)
+                            .no_focus_ring()
+                            .hover_passes_below()
+                            .wheel_passes_below()
+                            .a11y_hidden(),
+                    );
+                }
                 for (index, token) in sorted.iter().enumerate() {
                     let row = token_row(
                         self.ui,
@@ -378,13 +393,27 @@ fn token_row(
     {
         let confirming = confirmation == Some(token.id.as_str());
         if desktop {
-            let id = token.id.clone();
+            let actions_key = format!("token-actions-{}", token.id);
+            let row_actions_key = actions_key.clone();
             let lens_toggle = Rc::clone(lens);
-            let toggle = TxHandler::from_erased(move |mut s, _tx| {
+            let toggle_id = token.id.clone();
+            let toggle = TxHandler::from_erased(move |mut s, tx| {
+                let ring = tx.by_keys();
                 let state = lens_toggle(s.reborrow());
                 clear_token_failure(state);
-                let next = if state.token_confirm.as_deref() == Some(id.as_str()) { None } else { Some(id.clone()) };
+                let next = if state.token_confirm.as_deref() == Some(toggle_id.as_str()) {
+                    None
+                } else {
+                    Some(toggle_id.clone())
+                };
+                let confirming_next = next.is_some();
                 state.token_confirm = next;
+                let target = if confirming_next {
+                    format!("token-keep-{}", toggle_id)
+                } else {
+                    format!("token-revoke-{}", toggle_id)
+                };
+                tx.focus(target, ring);
             });
             let aria = if confirming { labels.keep.clone() } else { labels.revoke_token_for(&token.id) };
             let text = if confirming { labels.keep.clone() } else { labels.revoke.clone() };
@@ -393,25 +422,37 @@ fn token_row(
                 .disabled(pending)
                 .on_press(toggle)
                 .with(move |e| e.label(aria.clone()));
-            let mut actions = row()
+            let button_key =
+                if confirming { format!("token-keep-{}", token.id) } else { format!("token-revoke-{}", token.id) };
+            let aria = labels.revoke_token_for(&token.id);
+            let press = revoke_handler(lens, Some(handler), target.clone(), token.id.clone());
+            let danger_key = format!("token-danger-{}", token.id);
+            let press = {
+                let lens = Rc::clone(lens);
+                let danger_key = danger_key.clone();
+                TxHandler::from_erased(move |mut s, tx| {
+                    if tx.focus_within(&danger_key) {
+                        lens(s.reborrow()).focus_stop = Some("token-revoke-anchor".into());
+                        tx.focus("token-revoke-anchor", false);
+                    }
+                    press.call(s.reborrow(), tx);
+                })
+            };
+            let danger = Button::new(labels.revoke_token.clone())
+                .destructive()
+                .size(Size::Sm)
+                .loading(pending)
+                .on_press(press)
+                .with(move |e| e.label(aria.clone()).hidden(!confirming))
+                .key(danger_key)
+                .build(k);
+            let actions = row()
                 .shrink()
                 .items_center()
                 .gap(6.0)
-                .key(format!("token-actions-{}", token.id))
-                .child(button.key(format!("token-revoke-{}", token.id)).build(k));
-            if confirming {
-                let aria = labels.revoke_token_for(&token.id);
-                let press = revoke_handler(lens, Some(handler), target.clone(), token.id.clone());
-                actions = actions.child(
-                    Button::new(labels.revoke_token.clone())
-                        .destructive()
-                        .size(Size::Sm)
-                        .loading(pending)
-                        .on_press(press)
-                        .with(move |e| e.label(aria.clone()))
-                        .build(k),
-                );
-            }
+                .key(row_actions_key)
+                .child(button.key(button_key).build(k))
+                .child(danger);
             out = out.child(actions);
         } else {
             let id = token.id.clone();
