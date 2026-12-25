@@ -234,7 +234,9 @@ impl MatchedText {
                 if marked && start < i {
                     let range = offsets[start]..offsets[i];
                     spans.push(Span::new(range.start, range.end).color(k.text_strong).bg(k.warning_tint, 0.0));
-                    decorations.push(TextDecoration::underline(range).color(k.brand).offset(2.0));
+                    decorations.push(
+                        TextDecoration::underline(range).color(k.brand).offset(2.0 - self.style.size * 348.0 / 2048.0),
+                    );
                 }
                 start = i;
                 marked = next;
@@ -287,7 +289,7 @@ impl ArtifactsFileLabel {
             .truncate_middle_with(MiddleTruncate::tail(filename_tail(&self.name)));
         if !self.query.trim().is_empty() {
             let positions = match_positions(&self.name, &self.query, true);
-            let spans = marked_spans(&self.name, &positions, ink, k);
+            let spans = marked_spans(&self.name, &positions, ink, k, self.style.size);
             if !spans.spans.is_empty() {
                 e = e.spans(spans.spans).text_decorations(spans.decorations).span_radius(2.0);
             }
@@ -1873,7 +1875,7 @@ struct MarkedSpans {
     decorations: Vec<TextDecoration>,
 }
 
-fn marked_spans(text: &str, positions: &std::collections::HashSet<usize>, ink: Color, k: &Theme) -> MarkedSpans {
+fn marked_spans(text: &str, positions: &std::collections::HashSet<usize>, ink: Color, k: &Theme, size: f32) -> MarkedSpans {
     let chars: Vec<char> = text.chars().collect();
     let mut offsets = Vec::with_capacity(chars.len() + 1);
     let mut at = 0usize;
@@ -1893,7 +1895,9 @@ fn marked_spans(text: &str, positions: &std::collections::HashSet<usize>, ink: C
                 let range = offsets[start]..offsets[i];
                 if marked {
                     spans.push(Span::new(range.start, range.end).color(k.text_strong).bg(k.warning_tint, 0.0));
-                    decorations.push(TextDecoration::underline(range).color(k.brand).offset(2.0));
+                    decorations.push(
+                        TextDecoration::underline(range).color(k.brand).offset(2.0 - size * 348.0 / 2048.0),
+                    );
                 } else {
                     spans.push(Span::new(range.start, range.end).color(ink));
                 }
