@@ -449,6 +449,7 @@ struct Ctx {
     on_range: Option<Cb<Option<DateRange>>>,
     on_many: Option<Cb<Vec<DateValue>>>,
     unavailable: Option<Rc<dyn Fn(DateValue) -> bool>>,
+    hidden: Option<Rc<dyn Fn(DateValue) -> bool>>,
     min_date: Option<DateValue>,
     max_date: Option<DateValue>,
     min_count: Option<u32>,
@@ -469,6 +470,10 @@ impl Ctx {
         self.min_date.is_some_and(|min| date < min)
             || self.max_date.is_some_and(|max| date > max)
             || self.unavailable.as_ref().is_some_and(|f| f(date))
+    }
+
+    fn is_hidden(&self, date: DateValue) -> bool {
+        self.hidden.as_ref().is_some_and(|f| f(date))
     }
 
     fn select(&self, mut s: StateAccess<'_>, date: DateValue) {
@@ -626,7 +631,7 @@ impl Ctx {
             if next == date {
                 return None;
             }
-            if !self.disabled(next) {
+            if !self.disabled(next) && !self.is_hidden(next) {
                 return Some(next);
             }
             date = next;
@@ -717,6 +722,7 @@ impl DatePicker {
                 on_range: None,
                 on_many: None,
                 unavailable: None,
+                hidden: None,
                 min_date: None,
                 max_date: None,
                 min_count: None,
@@ -748,6 +754,12 @@ impl DatePicker {
     /// Marks today.
     pub fn today(mut self, date: DateValue) -> Self {
         self.ctx.today = Some(date);
+        self
+    }
+
+    /// Days that keep their place in the grid but show no number and cannot take the focus.
+    pub fn hidden(mut self, f: impl Fn(DateValue) -> bool + 'static) -> Self {
+        self.ctx.hidden = Some(Rc::new(f));
         self
     }
 
@@ -1104,7 +1116,7 @@ impl DatePicker {
                     .filter(|day| day.in_month)
                     .map(|day| day.date)
             })
-            .filter(|date| !ctx.disabled(*date))
+            .filter(|date| !ctx.disabled(*date) && !ctx.is_hidden(*date))
             .collect();
         let chosen = |date: DateValue| match st.mode {
             DateMode::Single => st.selected == Some(date),
@@ -1212,6 +1224,7 @@ impl DatePicker {
             }
             for (col, cell) in week.into_iter().enumerate() {
                 let cell = match cell {
+                    Some(day) if ctx.is_hidden(day.date) => el().w(CELL_W).h(CELL).inert().a11y_hidden(),
                     Some(day) if day.in_month || show_outside => day_cell(ctx, st, day, col, w, week_numbers, k),
                     _ => el().w(CELL_W).h(CELL).inert().a11y_hidden(),
                 };

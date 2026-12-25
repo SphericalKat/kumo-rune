@@ -38,6 +38,7 @@ pub struct State {
     reversed: DatePickerState,
     focus: DatePickerState,
     german: DatePickerState,
+    hidden: DatePickerState,
 }
 
 impl Default for State {
@@ -62,6 +63,7 @@ impl Default for State {
             reversed: DatePickerState::with_focus(None, TODAY),
             focus: DatePickerState::with_focus(None, TODAY),
             german: DatePickerState::with_focus(None, TODAY),
+            hidden: DatePickerState::with_focus(None, TODAY),
         }
     }
 }
@@ -356,6 +358,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .build(k);
 
+    let hidden = DatePicker::new("dp-hidden", &page.hidden, |s: &mut crate::State| &mut state(s).hidden)
+        .today(TODAY)
+        .hidden(|d| matches!(d.weekday(), kumo_rune::Weekday::Saturday | kumo_rune::Weekday::Sunday))
+        .pad(12.0)
+        .build(k);
+
     vec![
         ("Single Date Selection", single_a),
         ("Single Date Selection", single_b),
@@ -373,5 +381,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Reversed Months", reversed),
         ("Focus on Open", focus),
         ("Labels in German", german),
+        ("Hidden Weekend Days", hidden),
     ]
 }
