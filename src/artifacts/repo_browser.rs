@@ -865,7 +865,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         let strip = self.state.tab_strip;
         let overflow = self.state.tab_fade;
         let scroll_lens = lens_of(&self.access);
-        let mut view = row()
+        let view = row()
             .key(view_key)
             .w_full()
             .h(38.0)
