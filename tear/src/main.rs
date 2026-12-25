@@ -14,6 +14,7 @@ mod slider;
 mod suggest;
 mod table;
 mod tabs;
+mod tags;
 mod toast;
 mod tooltip;
 
@@ -31,6 +32,7 @@ fn main() -> std::io::Result<()> {
         Box::new(sidebar::model()),
         Box::new(slider::model()),
         Box::new(table::model()),
+        Box::new(tags::model()),
         Box::new(dropdown::model()),
         Box::new(fields::typing_model()),
         Box::new(fields::picking_model()),
