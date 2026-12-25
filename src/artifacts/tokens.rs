@@ -7,14 +7,14 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use rune::time::LocalTime;
-use rune::{Color, El, LiveRegion, StateAccess, TxHandler, col, el, row};
+use rune::{El, LiveRegion, StateAccess, TxHandler, col, el, row};
 
 use super::actions::{SheetAction, StateLens};
 use super::labels::Labels;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorBanner, ArtifactsErrorState, ArtifactsSkeleton, ArtifactsSkeletonRows,
-    ArtifactsSkeletonShape, ArtifactsSkeletonText, SKELETON_WIDTHS, closed_dialog, list_classes, row_classes,
-    stale_list_error,
+    ArtifactsSkeletonShape, ArtifactsSkeletonText, FocusStop, SKELETON_WIDTHS, closed_dialog, list_classes,
+    row_classes, stale_list_error,
 };
 use super::state::{ArtifactsState, Settle, answer};
 use super::types::{
@@ -175,20 +175,9 @@ impl<'a> ArtifactsTokens<'a> {
                 let total = sorted.len();
                 let target = target_for(self.state, self.data, self.options);
                 let mut list = list_classes(col()).role("list");
-                if self.state.focus_stop.as_deref() == Some("token-revoke-anchor") {
-                    list = list.child(
-                        el().key("token-revoke-anchor")
-                            .pin(Some(0.0), Some(0.0), None, None)
-                            .size(1.0, 1.0)
-                            .fill(Color::TRANSPARENT)
-                            .role("none")
-                            .focusable(true)
-                            .tab_index(-1)
-                            .no_focus_ring()
-                            .hover_passes_below()
-                            .wheel_passes_below()
-                            .a11y_hidden(),
-                    );
+                let stop = FocusStop::new(self.state, Rc::clone(&lens), "token-revoke-anchor");
+                if let Some(marker) = stop.marker() {
+                    list = list.child(marker);
                 }
                 for (index, token) in sorted.iter().enumerate() {
                     let row = token_row(
@@ -204,6 +193,7 @@ impl<'a> ArtifactsTokens<'a> {
                         pending,
                         confirmation.as_deref(),
                         failure.as_deref(),
+                        &stop,
                         k,
                     );
                     list = list.child(el().role("listitem").position_in_set(index + 1, total).child(row));
@@ -314,6 +304,7 @@ fn token_row(
     pending: bool,
     confirmation: Option<&str>,
     failure: Option<&str>,
+    stop: &FocusStop,
     k: &Theme,
 ) -> El {
     let _ = (ui, failure);
@@ -426,18 +417,12 @@ fn token_row(
                 if confirming { format!("token-keep-{}", token.id) } else { format!("token-revoke-{}", token.id) };
             let aria = labels.revoke_token_for(&token.id);
             let press = revoke_handler(lens, Some(handler), target.clone(), token.id.clone());
-            let danger_key = format!("token-danger-{}", token.id);
-            let press = {
-                let lens = Rc::clone(lens);
-                let danger_key = danger_key.clone();
-                TxHandler::from_erased(move |mut s, tx| {
-                    if tx.focus_within(&danger_key) {
-                        lens(s.reborrow()).focus_stop = Some("token-revoke-anchor".into());
-                        tx.focus("token-revoke-anchor", false);
-                    }
-                    press.call(s.reborrow(), tx);
-                })
+            let danger_key = if confirming {
+                "token-revoke-anchor-control".to_string()
+            } else {
+                format!("token-danger-{}", token.id)
             };
+            let press = stop.on_press(press);
             let danger = Button::new(labels.revoke_token.clone())
                 .destructive()
                 .size(Size::Sm)
