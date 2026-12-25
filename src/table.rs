@@ -81,6 +81,7 @@ impl Column {
         self
     }
 
+    /// Centres the header and cells. It has no effect on a checkbox column.
     pub fn center(mut self) -> Self {
         self.align = Edge::Center;
         self
@@ -115,6 +116,7 @@ pub struct CheckHead {
 }
 
 impl CheckHead {
+    /// Starts an enabled head checkbox with `checked` and the label "Select all rows".
     pub fn new(checked: bool) -> CheckHead {
         CheckHead { checked, mixed: false, disabled: false, label: "Select all rows".into(), toggle: None }
     }
@@ -125,6 +127,7 @@ impl CheckHead {
         self
     }
 
+    /// Dims the checkbox and stops it from toggling.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -136,6 +139,7 @@ impl CheckHead {
         self
     }
 
+    /// Runs with the new checked state when someone toggles the checkbox.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -152,6 +156,7 @@ pub struct CheckCell {
 }
 
 impl CheckCell {
+    /// Starts an enabled cell checkbox with `checked` and the label "Select row".
     pub fn new(checked: bool) -> CheckCell {
         CheckCell { checked, mixed: false, disabled: false, label: "Select row".into(), toggle: None }
     }
@@ -162,6 +167,7 @@ impl CheckCell {
         self
     }
 
+    /// Dims the checkbox and stops it from toggling.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -173,6 +179,7 @@ impl CheckCell {
         self
     }
 
+    /// Runs with the new checked state when someone toggles the checkbox.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -219,6 +226,7 @@ pub struct ResizeHandle {
 }
 
 impl ResizeHandle {
+    /// Starts a handle that does nothing until you set [`ResizeHandle::on_resize`].
     pub fn new() -> ResizeHandle {
         ResizeHandle { drag: None }
     }
@@ -268,6 +276,23 @@ struct Row {
 }
 
 /// Rows and columns of data.
+///
+/// Keep the selected row in your app state and mark it with [`Table::selected`] on each frame.
+///
+/// ```
+/// # use kumo_rune::{Column, Table, Text, Theme};
+/// struct App { selected: usize }
+/// let app = App { selected: 1 };
+/// let k = Theme::light();
+/// let text = |words: &str| Text::new(words).build(k);
+/// let _ = Table::new("Workers", [Column::new("Name"), Column::new("Requests").end()])
+///     .row([text("api"), text("120")])
+///     .on_press(|s: &mut App| s.selected = 0)
+///     .row([text("web"), text("80")])
+///     .selected(app.selected == 1)
+///     .on_press(|s: &mut App| s.selected = 1)
+///     .build(k);
+/// ```
 pub struct Table {
     label: String,
     columns: Vec<Column>,

@@ -1,0 +1,387 @@
+---
+name: kumo-rune
+description: Cloudflare Kumo design guidance for kumo-rune apps. Use when building or reviewing a Rust app with kumo-rune, styling pages, choosing typography or spacing, adding motion, or building dialogs and popups.
+---
+
+# kumo-rune design
+
+Apply these rules when you build or review an app with kumo-rune.
+Follow the **Good** examples and avoid the **Avoid** examples.
+One Rune point equals one CSS pixel.
+
+For dialogs, use `LayerDialog`.
+`Dialog` copies a component that Kumo has deprecated.
+For code snippets, use `Code` with `.lang(...)`.
+
+In the examples, `s` is your state, `k` is the theme, `layer` is the list of popups, and `body` and `form` are elements of your own.
+
+## Setup
+
+- Add `kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.2.0" }` to `Cargo.toml`. Add `rune` with the same `git` URL and `rev` as in kumo-rune's own `Cargo.toml`. `README.md` has the complete lines and a minimal app.
+- Pass `fonts: type_::FONTS` and `families: type_::FAMILIES` in `AppSpec`. Call `.srgb_blend(true)` and `.font_smoothing(rune::FontSmoothing::Off)` on the app.
+- Take `let k = Theme::of(cx.system_dark());` in `view` and pass `k` to every `.build(k)`.
+- Keep one `Ui` in your state: `ui: Ui::new(|s: &mut State| &mut s.ui)`. Forward the poll hook: `fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool { s.ui.poll(clock, tx) }`.
+- Make `let mut layer = Vec::new();` in every `view`. Pass `&mut layer` to each component that asks for it and to `toasts(&s.ui, k, &mut layer)`. Then return `kumo_rune::root(page, layer)`.
+- Forward the window's `on_key_capture` hook to `s.ui.key_capture(event, tx)`. F6 then moves focus into the toasts and back. Without that call, F6 does nothing.
+- Fill the page with `k.canvas`. `root` reads this fill to choose the highlight colour of selected text.
+- Your state owns the open, selected, checked, and typed values. Pass them in, and change them in callbacks. `Ui` holds tooltips, toasts, and copy feedback. Components with a state of their own (`SelectState`, `SuggestState`, `PageState`, `TagInputState`, `DatePickerState`, `SidebarState`, `DeleteState`, `GlobeState`) take a reference and a closure that finds that state in yours.
+
+## Rules
+
+### `content-text-size` Use 14-point content text
+
+Body text, buttons, data, and other controls use 14 points.
+Keep 16 points and above for headings and subheadings.
+`Text::new` uses 14 on 21.
+
+```rust
+// Good
+Text::new("Content text").build(k)
+// Avoid: Size::Lg is 16 points.
+Text::new("Content text").size(Size::Lg).build(k)
+```
+
+### `heading-case` Use sentence case for headings
+
+Do not capitalize every word of a heading, and do not set it in uppercase.
+Product names keep their capitals.
+
+```rust
+// Good
+Text::new("Recent requests").heading().level(2).build(k)
+// Avoid
+Text::new("Recent Requests").heading().level(2).build(k)
+Text::new("RECENT REQUESTS").heading().level(2).build(k)
+```
+
+### `font-tracking` Leave the letter spacing alone
+
+The `type_` styles have no extra tracking.
+Do not add any.
+
+```rust
+// Good
+text("Worker Metrics").font(type_::LG).color(k.text_default)
+// Avoid
+text("Worker Metrics").font(type_::LG.tracking(-0.5)).color(k.text_default)
+```
+
+### `font-weight` Use weight 600 for headings and 500 for bold inline text
+
+`Text::heading` has weight 600 and `Text::bold` has weight 500.
+Do not use weight 700.
+
+```rust
+// Good
+Text::new("Account settings").heading().level(3).build(k)
+Text::new("required").bold().build(k)
+// Avoid
+text("Account settings").font(TextStyle { weight: 700.0, ..type_::MD }).color(k.text_default)
+```
+
+### `related-text-spacing` Put related text closer together
+
+Leave less space between a heading and its description than between them and the next block.
+
+```rust
+// Good
+col()
+    .gap(24.0)
+    .items_start()
+    .child(
+        col()
+            .gap(6.0)
+            .child(Text::new("Web Analytics").heading().level(3).build(k))
+            .child(Text::new("Measure site traffic without changing your code.").build(k)),
+    )
+    .child(Button::new("Configure").build(k))
+// Avoid: every gap is 16 points.
+col()
+    .gap(16.0)
+    .items_start()
+    .child(Text::new("Web Analytics").heading().level(3).build(k))
+    .child(Text::new("Measure site traffic without changing your code.").build(k))
+    .child(Button::new("Configure").build(k))
+```
+
+### `text-spacing` Optically align the spacing around text
+
+A line of text is higher than its letters.
+Make the vertical padding around text a little smaller than the horizontal padding.
+`LayerCard` sets its own padding.
+
+```rust
+// Good
+surface(col().px(20.0).py(16.0).child(body), k)
+// Avoid
+surface(col().padding(20.0).child(body), k)
+```
+
+### `hover-color-transitions` Change hover colours at once
+
+A colour that fades in under the pointer makes an interface feel slow.
+`kumo_rune::root` makes hover colours land at once, so do not add `.hover_motion(...)`.
+
+```rust
+// Good
+row().px(12.0).py(8.0).radius(8.0).hover_fill(k.tint).child(body)
+// Avoid
+row()
+    .px(12.0)
+    .py(8.0)
+    .radius(8.0)
+    .hover_fill(k.tint)
+    .hover_motion(Curve::tween(0.3, Easing::EASE_OUT), Curve::tween(0.3, Easing::EASE_OUT))
+    .child(body)
+```
+
+### `shadow-borders` Do not put a border on an element with a drop shadow
+
+Draw the edge as a ring: a shadow with a spread of 1 point and no blur.
+`surface` and the components do this.
+On an element of your own, add the ring as the last shadow.
+
+```rust
+// Good
+surface(col().px(20.0).py(16.0).child(body), k)
+col()
+    .px(20.0)
+    .py(16.0)
+    .radius(8.0)
+    .fill(k.base)
+    .shadow_outside()
+    .box_shadow(Shadow { y: 4.0, blur: 6.0, spread: -1.0, color: k.shadow_drop, ..Shadow::default() })
+    .box_shadow(Shadow { spread: 1.0, color: k.line, ..Shadow::default() })
+    .child(body)
+// Avoid
+col()
+    .px(20.0)
+    .py(16.0)
+    .radius(8.0)
+    .fill(k.base)
+    .border(1.0, k.line)
+    .box_shadow(Shadow { y: 4.0, blur: 6.0, spread: -1.0, color: k.shadow_drop, ..Shadow::default() })
+    .child(body)
+```
+
+### `concentric-border-radius` Use concentric border radii
+
+When two edges are 8 points apart or less, the outer radius is the inner radius plus the padding.
+
+```rust
+// Good
+col().radius(12.0).padding(4.0).fill(k.recessed).child(col().radius(8.0).padding(12.0).fill(k.base).child(body))
+// Avoid
+col().radius(12.0).padding(4.0).fill(k.recessed).child(col().radius(12.0).padding(12.0).fill(k.base).child(body))
+```
+
+### `icon-alignment` Align icons with the first line of text
+
+Give the icon a box as high as one line of text and centre it there.
+The icon then stays on the first line when the text wraps.
+A text in a row wraps only when it may shrink, so give it `.grow(1.0)` or `.shrink()`.
+
+```rust
+// Good
+row()
+    .w_full()
+    .items_start()
+    .gap(8.0)
+    .child(row().h(type_::BASE.line_px()).items_center().child(icon(&icons::INFO, 16.0).color(k.text_subtle)))
+    .child(Text::new("Text that may wrap onto multiple lines").build(k).grow(1.0))
+// Avoid: the icon sits at the middle of the wrapped text.
+row()
+    .w_full()
+    .items_center()
+    .gap(8.0)
+    .child(icon(&icons::INFO, 16.0).color(k.text_subtle))
+    .child(Text::new("Text that may wrap onto multiple lines").build(k).grow(1.0))
+```
+
+### `inline-monospace-size` Use the smaller monospaced text inside a sentence
+
+Monospaced letters look larger than Inter at the same size.
+`Text::mono` is 13 points, so it fits beside 14-point text.
+
+```rust
+// Good
+row()
+    .gap(4.0)
+    .items_baseline()
+    .child(Text::new("Edit").build(k))
+    .child(Text::new("wrangler.toml").mono().build(k))
+    .child(Text::new("to continue.").build(k))
+// Avoid
+text("wrangler.toml").font(type_::BASE.mono()).color(k.text_default)
+```
+
+### `sticky-borders` Separate sticky elements with a border
+
+Content scrolls under a sticky element.
+A bottom border shows where the element ends.
+
+```rust
+// Good
+row()
+    .sticky_top(0.0)
+    .w_full()
+    .px(24.0)
+    .py(12.0)
+    .fill(k.canvas)
+    .border_sides([0.0, 0.0, 1.0, 0.0], k.line)
+    .child(body)
+// Avoid
+row().sticky_top(0.0).w_full().px(24.0).py(12.0).fill(k.canvas).child(body)
+```
+
+### `collapse-content-size` Keep content at its full size while it collapses
+
+Text that follows a shrinking box wraps again on every frame.
+`Collapsible` clips its content and leaves the size of the content alone.
+A `Collapsible` with a `.trigger(...)` of your own opens and closes at once.
+In a panel of your own, give the content a fixed width and add `.frame_motion(Anim::INSTANT)`.
+
+```rust
+// Good
+Collapsible::new(&s.ui, "advanced", "Advanced", body, s.open)
+    .on_toggle(|s: &mut State, open| s.open = open)
+    .build(k)
+col()
+    .animated_changes()
+    .clip_x()
+    .w(if s.open { 256.0 } else { 0.0 })
+    .frame_motion(Curve::tween_proportional(0.2, Easing::EASE_OUT))
+    .child(col().w(256.0).frame_motion(Anim::INSTANT).child(body))
+// Avoid
+col().animated_changes().w(if s.open { 256.0 } else { 0.0 }).child(col().w_full().child(body))
+```
+
+### `layer-card-nesting` Do not nest `LayerCard`
+
+A `LayerCard` frames its body.
+A second card inside it draws a second frame.
+
+```rust
+// Good
+col()
+    .gap(8.0)
+    .child(Text::new("Recent requests").heading().level(3).build(k))
+    .child(LayerCard::new("Last hour", body, k).build(k))
+// Avoid
+LayerCard::new("Recent requests", LayerCard::new("Last hour", body, k).build(k), k).build(k)
+```
+
+### `dialog-rendering` Build dialogs in every view, open or not
+
+Pass your flag as `open` and always call `build`.
+Do not wrap the call in `if`: the dialog then closes with another motion, and it cannot turn back when someone opens it again halfway.
+
+For two dialogs on top of each other, call `LayerDialog::new(&s.ui, key, ...)` with a different `key` and open flag for each, and call `.build(k, layer)` for both in every view.
+Pass the same `layer` to both.
+The top dialog takes Escape and presses first, and closing it returns focus to the dialog below.
+Set `.trigger_key(...)` on a dialog opened from a button so its focus returns there.
+
+```rust
+// Good
+LayerDialog::new(&s.ui, "edit-worker", "Edit Worker", form, s.open)
+    .description("Update this Worker's settings.")
+    .on_close(|s: &mut State| s.open = false)
+    .action(LayerDialogAction::new("Save").on_press(|s: &mut State| s.open = false))
+    .build(k, layer);
+// Avoid
+if s.open {
+    LayerDialog::new(&s.ui, "edit-worker", "Edit Worker", form, true)
+        .on_close(|s: &mut State| s.open = false)
+        .build(k, layer);
+}
+```
+
+### `toast-focus` Make toasts reachable with F6
+
+Call `s.ui.key_capture(event, tx)` from the app's `on_key_capture` hook.
+F6 moves focus into the toasts and returns it to where it was.
+Without that call, F6 does nothing.
+While no toast shows, `key_capture` returns `false` and leaves F6 to your app.
+
+```rust
+fn capture_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    s.ui.key_capture(event, tx)
+}
+```
+
+## Rune rules
+
+### Give motion to the element that moves
+
+`kumo_rune::root` turns off Rune's automatic layout motion for the page.
+An element that must move calls `.animated_changes()` and names its motion.
+Use `Curve::tween_proportional` for a change that can turn around halfway: it goes back in the time it has used, as a CSS transition does.
+Do not call `tx.motion_curve(...)`, which applies to every element that the change moves.
+
+```rust
+col()
+    .animated_changes()
+    .opacity(if s.open { 1.0 } else { 0.0 })
+    .opacity_motion(Curve::tween_proportional(0.2, Easing::EASE_OUT))
+    .child(body)
+```
+
+### Put every popup into `layer`
+
+A component whose `build` takes `layer` puts its popup there: dialogs, menus, tooltips, selects, and others.
+Make one `layer` in every `view`, pass it to all of them, and give it to `kumo_rune::root`.
+A popup that is not in that list does not show.
+
+```rust
+Tooltip::new(&s.ui, "save-tip", "Save changes").build(Button::new("Save").build(k), k, layer)
+```
+
+### Take colours from `Theme` and text from `Text`
+
+The fields of `k` fit light and dark: `k.canvas`, `k.elevated`, `k.recessed`, `k.base`, `k.tint`, `k.line`, `k.text_default`, `k.text_subtle`, and more.
+`Text` sets Kumo's sizes and colours and puts the baseline where a browser puts it.
+It wraps. Call `.truncate()` for one line.
+
+```rust
+col()
+    .gap(4.0)
+    .child(Text::new("api-gateway").bold().build(k))
+    .child(Text::new("Deployed 5 minutes ago").secondary().build(k))
+```
+
+### Leave text selectable
+
+`kumo_rune::root` lets people select the text of the page and of popups, except in buttons, links, and other things to press.
+Call `.unselectable()` on text that belongs to a control you draw yourself.
+
+```rust
+row().unselectable().gap(8.0).child(Text::new("Drag to reorder").secondary().build(k))
+```
+
+### Give each stateful component its own key
+
+`Ui` remembers tooltips, copies, menus, and folds by key.
+Two components with the same key in one window share that memory.
+In a list, put the ID of the row into the key.
+
+```rust
+ClipboardText::new(&s.ui, format!("copy-{}", s.id), s.id.clone()).build(k, layer)
+```
+
+### Turn hidden elements off
+
+An element with an opacity of 0 takes no input, but it still does while it fades out.
+Add `.inert()` as soon as you hide it.
+Handlers inside an inert element do not run, so listen for Escape outside it.
+
+```rust
+col()
+    .animated_changes()
+    .opacity(0.0)
+    .opacity_motion(Curve::tween_proportional(0.2, Easing::EASE_OUT))
+    .inert()
+    .a11y_hidden()
+    .child(body)
+```
+
+Adapted from Cloudflare's `kumo-design` skill, which has the MIT license.

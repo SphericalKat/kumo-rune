@@ -25,6 +25,16 @@ pub(crate) fn skeleton(width: f32, height: f32, k: &Theme) -> El {
 }
 
 /// Kumo's chart legend: large stacked items and small inline items.
+///
+/// A legend is built from values you already have; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{ChartLegend, ChartPalette, Semantic, Theme};
+/// let k = Theme::light();
+/// let requests = ChartLegend::large("Requests", ChartPalette::semantic(Semantic::Neutral, k), "1,234").unit("req/s");
+/// let errors = ChartLegend::small("Errors", ChartPalette::semantic(Semantic::Attention, k), "12");
+/// # let _ = (requests.build(k), errors.build(k));
+/// ```
 pub struct ChartLegend;
 
 impl ChartLegend {
@@ -40,6 +50,18 @@ impl ChartLegend {
 }
 
 /// A legend item, either stacked with a large value or inline and compact.
+///
+/// The app keeps its own selection flag; the item only reports presses and hovers.
+///
+/// ```
+/// # use kumo_rune::{ChartPalette, LegendItem, Semantic, Theme};
+/// # struct App { hidden: bool }
+/// let k = Theme::light();
+/// let item = LegendItem::large("Requests", ChartPalette::semantic(Semantic::Neutral, k), "1,234")
+///     .unit("req/s")
+///     .on_press(|s: &mut App| s.hidden = !s.hidden);
+/// # let _ = item.build(k);
+/// ```
 pub struct LegendItem {
     large: bool,
     name: String,

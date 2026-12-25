@@ -23,6 +23,8 @@ static PANEL_LINE: Icon = Icon::svg(
 );
 
 /// The top section of a sidebar.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarHeader<'a> {
     ctx: &'a SidebarContext,
     gap: f32,
@@ -31,30 +33,36 @@ pub struct SidebarHeader<'a> {
 }
 
 impl<'a> SidebarHeader<'a> {
+    /// A header with a 4 point gap and 12 points of side padding.
     pub fn new(ctx: &'a SidebarContext) -> SidebarHeader<'a> {
         SidebarHeader { ctx, gap: 4.0, px: 12.0, children: Vec::new() }
     }
 
+    /// The space between children in points. 4 by default.
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = gap;
         self
     }
 
+    /// The side padding in points. 12 by default.
     pub fn px(mut self, px: f32) -> Self {
         self.px = px;
         self
     }
 
+    /// Adds one child at the end.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child at the end, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws a 58 point row with a bottom hairline, centred children and clipped overflow.
     pub fn build(self, k: &Theme) -> El {
         row()
             .key(self.ctx.keyed("header"))
@@ -72,6 +80,8 @@ impl<'a> SidebarHeader<'a> {
 }
 
 /// The scrollable middle section of a sidebar.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarContent<'a> {
     ctx: &'a SidebarContext,
     view: String,
@@ -103,6 +113,7 @@ impl Default for ContentScroll {
 }
 
 impl<'a> SidebarContent<'a> {
+    /// A content area that shares the default scroll offset until you call `view`.
     pub fn new(ctx: &'a SidebarContext) -> SidebarContent<'a> {
         SidebarContent { ctx, view: String::new(), children: Vec::new() }
     }
@@ -113,16 +124,21 @@ impl<'a> SidebarContent<'a> {
         self
     }
 
+    /// Adds one child at the end.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child at the end, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws the scrolling viewport with 14 points of side padding when expanded and 11 when collapsed, 12 points
+    /// above and below, and a fade at each edge where more content is hidden. A named view keeps its own scroll
+    /// offset.
     pub fn build(mut self, k: &Theme) -> El {
         let ctx = self.ctx;
         let view = self.view;
@@ -276,6 +292,8 @@ fn scrollbar_drag(ctx: &SidebarContext, viewport: String, view: String) -> DragH
 }
 
 /// The bottom section of a sidebar.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarFooter<'a> {
     ctx: &'a SidebarContext,
     padding_x: Option<f32>,
@@ -283,26 +301,32 @@ pub struct SidebarFooter<'a> {
 }
 
 impl<'a> SidebarFooter<'a> {
+    /// A footer with no children. Its padding follows the collapsed state until you call `padding_x`.
     pub fn new(ctx: &'a SidebarContext) -> SidebarFooter<'a> {
         SidebarFooter { ctx, padding_x: None, children: Vec::new() }
     }
 
-    /// Fixes the side padding in both open and collapsed states.
+    /// Fixes the side padding in points in both open and collapsed states.
     pub fn padding_x(mut self, padding: f32) -> Self {
         self.padding_x = Some(padding);
         self
     }
 
+    /// Adds one child at the end.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child at the end, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws a 48 point row with a top hairline and the sidebar's width. Its side padding is 11 points collapsed
+    /// and 16 expanded, unless `padding_x` fixes it. With the inset variant it also gets a right border when
+    /// collapsed.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let collapsed = ctx.is_collapsed();
@@ -346,21 +370,27 @@ impl<'a> SidebarFooter<'a> {
 }
 
 /// Placeholder rows shown while a sidebar's navigation loads.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarLoading<'a> {
     ctx: &'a SidebarContext,
     label: String,
 }
 
 impl<'a> SidebarLoading<'a> {
+    /// A loading placeholder with the label "Loading".
     pub fn new(ctx: &'a SidebarContext) -> SidebarLoading<'a> {
         SidebarLoading { ctx, label: "Loading".into() }
     }
 
+    /// The accessible status label announced to assistive technology. "Loading" by default.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
     }
 
+    /// Draws two groups of shimmering placeholder rows. Each group has a heading bar and each row has an icon
+    /// square and a label bar; collapsed sidebars show only the icon squares.
     pub fn build(self, k: &Theme) -> El {
         let collapsed = self.ctx.is_collapsed();
         let groups: [[f32; 3]; 2] = [[112.0, 160.0, 96.0], [96.0, 144.0, 128.0]];
@@ -397,6 +427,8 @@ impl<'a> SidebarLoading<'a> {
 }
 
 /// A button that opens or closes its sidebar, with an animated panel icon.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarTrigger<'a> {
     ctx: &'a SidebarContext,
 }
@@ -406,6 +438,8 @@ impl<'a> SidebarTrigger<'a> {
         SidebarTrigger { ctx }
     }
 
+    /// Draws a 34 point button that toggles the sidebar. Its label reads "Collapse sidebar" or "Expand sidebar"
+    /// from the open state, and the panel line follows the desktop open state even while a mobile sheet shows.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let open = ctx.is_open();
@@ -444,6 +478,8 @@ impl<'a> SidebarTrigger<'a> {
 }
 
 /// The close button for a mobile sidebar sheet.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarClose<'a> {
     ctx: &'a SidebarContext,
 }
@@ -453,6 +489,8 @@ impl<'a> SidebarClose<'a> {
         SidebarClose { ctx }
     }
 
+    /// Draws a small ghost X button that closes the mobile sheet. On desktop the sidebar stays as it is, but the
+    /// button still calls `on_open_change(false)`.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         Button::icon_only(&icons::X, "Close navigation")
@@ -467,6 +505,8 @@ impl<'a> SidebarClose<'a> {
 }
 
 /// The thin strip at a sidebar's edge that toggles it when clicked.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarRail<'a> {
     ctx: &'a SidebarContext,
 }
@@ -476,6 +516,8 @@ impl<'a> SidebarRail<'a> {
         SidebarRail { ctx }
     }
 
+    /// Draws a 16 point invisible strip centred on the sidebar's edge that toggles the sidebar when pressed. A
+    /// 2 point brand-tinted line shows on hover. The strip is hidden below 640 points.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let line = el().absolute(8.0, 0.0).w(2.0).h_full().fill(Color::TRANSPARENT).group_fill(k.brand.alpha(0.2));
@@ -501,6 +543,8 @@ impl<'a> SidebarRail<'a> {
 }
 
 /// The drag and keyboard handle on a resizable sidebar's edge.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarResizeHandle<'a> {
     ctx: &'a SidebarContext,
 }
@@ -510,6 +554,9 @@ impl<'a> SidebarResizeHandle<'a> {
         SidebarResizeHandle { ctx }
     }
 
+    /// Draws a 12 point drag strip on the sidebar's edge, hidden when `resizable` is false or the window is below
+    /// 640 points. Dragging past `min_width` opens the sidebar; dragging inward below `min_width` collapses it.
+    /// Arrow keys change the width by 10 points, Home collapses and End opens at `max_width`.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         if !ctx.config.resizable {
@@ -688,6 +735,8 @@ fn key_handler(ctx: &SidebarContext) -> KeyHandler {
 }
 
 /// A horizontal divider between sidebar sections.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarSeparator<'a> {
     ctx: &'a SidebarContext,
 }
@@ -697,6 +746,7 @@ impl<'a> SidebarSeparator<'a> {
         SidebarSeparator { ctx }
     }
 
+    /// Draws a full-width hairline with 8 points of side padding and 12 points above and below.
     pub fn build(self, k: &Theme) -> El {
         col().key(self.ctx.keyed("separator")).w_full().my(12.0).px(8.0).child(el().w_full().h(1.0).fill(k.line))
     }

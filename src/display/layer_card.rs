@@ -5,6 +5,13 @@ use crate::base::{SHADOW_XS, ringed, say};
 use crate::type_::{BASE, weight};
 
 /// A card with a quiet header and a raised body.
+///
+/// ```
+/// # use kumo_rune::{LayerCard, Text, Theme};
+/// let k = Theme::light();
+/// let body = Text::new("Last hour").build(k);
+/// let _ = LayerCard::new("Recent requests", body, k).build(k);
+/// ```
 pub struct LayerCard {
     secondary: El,
     primary: El,
@@ -17,6 +24,7 @@ impl LayerCard {
         LayerCard::with_header(say(title, weight(BASE, 500.0), k.text_subtle), body)
     }
 
+    /// A raised card with your own header element instead of title text.
     pub fn with_header(header: El, body: El) -> LayerCard {
         LayerCard { secondary: header, primary: body, width: None, max_width: None }
     }
@@ -26,11 +34,13 @@ impl LayerCard {
         surface(content, k)
     }
 
+    /// The card's fixed width in points.
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
     }
 
+    /// The widest the card may grow, in points. Ignored when `width` is set.
     pub fn max_width(mut self, points: f32) -> Self {
         self.max_width = Some(points);
         self

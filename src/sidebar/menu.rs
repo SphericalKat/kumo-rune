@@ -11,6 +11,9 @@ use rune::{
 };
 
 use super::{SIDEBAR_EASE, SidebarContext};
+use crate::base::{EASE, On, Wire, glyph, landed, on, recolor, say, wired};
+use crate::type_::{SM, weight};
+use crate::{Theme, Ui, icons};
 
 #[derive(Clone, Copy)]
 struct MenuActive;
@@ -27,10 +30,6 @@ fn has_active(e: &El) -> bool {
 struct GroupLabelText(String);
 
 struct SidebarGroupTag;
-
-use crate::base::{EASE, On, Wire, glyph, landed, on, recolor, say, wired};
-use crate::type_::{SM, weight};
-use crate::{Theme, Ui, icons};
 
 fn collapsed(ctx: &SidebarContext) -> bool {
     !ctx.is_mobile() && ctx.is_collapsed()
@@ -60,6 +59,8 @@ fn item_wrap(ctx: &SidebarContext, item_id: Option<String>, collapsed: bool, but
 }
 
 /// A group of menu items with an optional label.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarGroup {
     children: Vec<El>,
 }
@@ -69,32 +70,40 @@ impl SidebarGroup {
         SidebarGroup { children: Vec::new() }
     }
 
+    /// Adds one child after the existing ones.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child after the existing ones, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws the children in a column with a one point gap.
     pub fn build(self, _k: &Theme) -> El {
         col().w_full().min_w(0.0).gap(1.0).data(SidebarGroupTag).children(self.children)
     }
 }
 
 /// The heading of a group. It folds to a divider between groups while the sidebar is collapsed.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarGroupLabel<'a> {
     ctx: &'a SidebarContext,
     label: String,
 }
 
 impl<'a> SidebarGroupLabel<'a> {
+    /// A group heading with the given text, not yet marked as the first group.
     pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarGroupLabel<'a> {
         SidebarGroupLabel { ctx, label: label.into() }
     }
 
+    /// Draws the heading, or a one point divider between groups while the desktop sidebar is collapsed. The
+    /// first label gets 8 points of top margin and the others 16.
     pub fn build(self, k: &Theme) -> El {
         build_group_label(self.ctx, k, self.label, false)
     }
@@ -190,6 +199,8 @@ fn replace_first_label(e: &mut El, ctx: &SidebarContext, k: &Theme) -> bool {
 }
 
 /// A list of menu items.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenu {
     children: Vec<El>,
 }
@@ -199,22 +210,27 @@ impl SidebarMenu {
         SidebarMenu { children: Vec::new() }
     }
 
+    /// Adds one child after the existing ones.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child after the existing ones, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws the children in a column with a one point gap and the list role.
     pub fn build(self, _k: &Theme) -> El {
         col().w_full().min_w(0.0).gap(1.0).role("list").children(self.children)
     }
 }
 
 /// An explicit list item, for wrapping a collapsible section.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuItem<'a> {
     ctx: &'a SidebarContext,
     item_id: Option<String>,
@@ -232,16 +248,19 @@ impl<'a> SidebarMenuItem<'a> {
         self
     }
 
+    /// Adds one child after the existing ones.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child after the existing ones, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws the children in a list item and clips them while the desktop sidebar is collapsed.
     pub fn build(self, _k: &Theme) -> El {
         let ctx = self.ctx;
         let mut item = col().w_full().min_w(0.0).role("listitem").children(self.children);
@@ -256,6 +275,8 @@ impl<'a> SidebarMenuItem<'a> {
 }
 
 /// A primary menu button, with an icon, an active state and an optional link.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuButton<'a> {
     ctx: &'a SidebarContext,
     label: String,
@@ -272,6 +293,7 @@ pub struct SidebarMenuButton<'a> {
 }
 
 impl<'a> SidebarMenuButton<'a> {
+    /// A base-size button with the given label. It starts inactive, without an icon, link or tooltip.
     pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarMenuButton<'a> {
         SidebarMenuButton {
             ctx,
@@ -289,17 +311,20 @@ impl<'a> SidebarMenuButton<'a> {
         }
     }
 
+    /// The icon before the label. It draws at 16 points in the base row and 14 points in the compact row.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
     }
 
+    /// Gives the button its tint fill to mark the current page.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
     }
 
-    /// `Size::Sm` is the compact row; every other size is the normal one.
+    /// `Size::Xs` and `Size::Sm` give the compact row: 28 points tall with 8 points of side padding. Other sizes
+    /// give the base row: 34 points tall with 12 points of side padding.
     pub fn size(mut self, size: crate::Size) -> Self {
         self.size = size;
         self
@@ -323,6 +348,8 @@ impl<'a> SidebarMenuButton<'a> {
         self
     }
 
+    /// Runs when the button is pressed. If the button also triggers a collapsible section, the section toggle
+    /// runs after it.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
@@ -346,6 +373,7 @@ impl<'a> SidebarMenuButton<'a> {
         self
     }
 
+    /// Draws the button inside a list item. This form ignores `tooltip`; use `build_with` to show it.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let item_id = self.item_id.clone();
@@ -543,6 +571,8 @@ impl<'a> SidebarMenuButton<'a> {
 }
 
 /// A badge inside a menu button. It hides while the sidebar is collapsed.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuBadge<'a> {
     ctx: &'a SidebarContext,
     text: String,
@@ -553,6 +583,8 @@ impl<'a> SidebarMenuBadge<'a> {
         SidebarMenuBadge { ctx, text: text.into() }
     }
 
+    /// Draws an 11 point pill with a dashed hairline border and 6 points of side padding. It hides while the
+    /// sidebar is collapsed.
     pub fn build(self, k: &Theme) -> El {
         let font = TextStyle { size: 11.0, weight: 500.0, ..SM }.lh(11.0);
         row()
@@ -573,6 +605,8 @@ impl<'a> SidebarMenuBadge<'a> {
 }
 
 /// An indented list of sub-items, with a vertical guide line.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuSub {
     children: Vec<El>,
 }
@@ -582,16 +616,19 @@ impl SidebarMenuSub {
         SidebarMenuSub { children: Vec::new() }
     }
 
+    /// Adds one child after the existing ones.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child after the existing ones, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws the children 28 points in from the left with a vertical hairline at 19 points, clipped to the sidebar.
     pub fn build(self, k: &Theme) -> El {
         col()
             .w_full()
@@ -613,6 +650,8 @@ impl SidebarMenuSub {
 }
 
 /// An explicit item inside a sub-menu.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuSubItem {
     children: Vec<El>,
 }
@@ -622,11 +661,13 @@ impl SidebarMenuSubItem {
         SidebarMenuSubItem { children: Vec::new() }
     }
 
+    /// Adds one child after the existing ones.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child after the existing ones, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
@@ -638,6 +679,8 @@ impl SidebarMenuSubItem {
 }
 
 /// A button inside a sub-menu.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuSubButton<'a> {
     ctx: &'a SidebarContext,
     label: String,
@@ -663,31 +706,38 @@ impl<'a> SidebarMenuSubButton<'a> {
         }
     }
 
+    /// Gives the button its tint fill to mark the current page.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
     }
 
+    /// Opens `url` when pressed, and reads as a link.
     pub fn href(mut self, url: impl Into<String>) -> Self {
         self.href = Some(url.into());
         self
     }
 
+    /// Runs when the button is pressed. If the button also triggers a collapsible section, the section toggle
+    /// runs after it.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
     }
 
+    /// Adds a child after the label, such as a badge or chevron.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds the rotating chevron for a collapsible trigger, pointing down when `open` is true.
     pub fn chevron(mut self, open: bool) -> Self {
         self.chevron = Some(open);
         self
     }
 
+    /// Adds a function that rewrites the SidebarMenuSubButton element before it is drawn.
     pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
         self.wire.push(Box::new(f));
         self
@@ -823,6 +873,8 @@ impl<'a> SidebarMenuSubButton<'a> {
 }
 
 /// The chevron of a collapsible menu button. It rotates when open and brightens under the pointer.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuChevron<'a> {
     ctx: &'a SidebarContext,
     open: bool,
@@ -859,6 +911,8 @@ impl<'a> SidebarMenuChevron<'a> {
         self
     }
 
+    /// Draws a 12 point caret that points down when `open` is true. It is hidden while the sidebar is collapsed,
+    /// brightens on hover and takes the strong text colour on focus.
     pub fn build(self, k: &Theme) -> El {
         let curve: Anim = Curve::tween_proportional(0.2, EASE);
         let mut icon = recolor(
@@ -890,6 +944,8 @@ impl<'a> SidebarMenuChevron<'a> {
 }
 
 /// A collapsible section inside a menu.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuCollapsible<'a> {
     ctx: &'a SidebarContext,
     key: String,
@@ -918,26 +974,33 @@ impl<'a> SidebarMenuCollapsible<'a> {
         }
     }
 
+    /// Sets the main menu button that toggles the section. It gets the expanded and controls attributes and a
+    /// press handler. If you set a sub trigger too, this one wins.
     pub fn trigger(mut self, button: SidebarMenuButton<'a>) -> Self {
         self.trigger_menu = Some(button);
         self
     }
 
+    /// Sets the sub-menu button that toggles the section instead of a main button.
     pub fn trigger_sub(mut self, button: SidebarMenuSubButton<'a>) -> Self {
         self.trigger_sub = Some(button);
         self
     }
 
+    /// Adds one element to the collapsing panel.
     pub fn content(mut self, child: El) -> Self {
         self.content.push(child);
         self
     }
 
+    /// Adds each element to the collapsing panel, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.content.extend(children);
         self
     }
 
+    /// Runs with the next open state when someone presses the trigger, or when keyboard focus opens or closes
+    /// the section.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -955,6 +1018,9 @@ impl<'a> SidebarMenuCollapsible<'a> {
         self
     }
 
+    /// Draws the trigger and the collapsing panel. The panel stays inert and hidden from assistive technology
+    /// while closed. On desktop it hides whenever the sidebar is collapsed; on mobile it shows only while the
+    /// sheet is open.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let key = self.key;
@@ -1073,6 +1139,8 @@ impl<'a> SidebarMenuCollapsible<'a> {
 }
 
 /// Horizontal navigation surfaces that slide when the active key changes.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarSlidingViews<'a> {
     ctx: &'a SidebarContext,
     active: String,
@@ -1080,15 +1148,19 @@ pub struct SidebarSlidingViews<'a> {
 }
 
 impl<'a> SidebarSlidingViews<'a> {
+    /// A sliding view container with `active_key` as the open view. It starts with no views.
     pub fn new(ctx: &'a SidebarContext, active_key: impl Into<String>) -> SidebarSlidingViews<'a> {
         SidebarSlidingViews { ctx, active: active_key.into(), views: Vec::new() }
     }
 
+    /// Adds a view with its key and content. Views slide in the order you add them.
     pub fn view(mut self, value: impl Into<String>, content: El) -> Self {
         self.views.push((value.into(), content));
         self
     }
 
+    /// Draws the views in a row shifted so the active view shows. Views other than the active one are inert and
+    /// hidden from assistive technology. An `active_key` that matches no view shows the first view.
     pub fn build(self, _k: &Theme) -> El {
         let ctx = self.ctx;
         let active_index =

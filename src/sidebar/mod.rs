@@ -63,8 +63,11 @@ pub enum SidebarStatus {
 /// Where a tagged item lands when scrolled into view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SidebarScrollAlign {
+    /// Scrolls the item to the top of the sidebar viewport.
     Start,
+    /// Puts the item in the middle of the sidebar viewport.
     Center,
+    /// Scrolls the item to the bottom of the sidebar viewport.
     End,
     /// Scrolls only when the item is outside the viewport.
     #[default]
@@ -73,16 +76,28 @@ pub enum SidebarScrollAlign {
 
 /// How the sidebar looks and behaves. Set it on the [`Sidebar`] and on its [`SidebarContext`].
 #[derive(Clone, Debug)]
+///
+/// See [`Sidebar`] for an example.
 pub struct SidebarConfig {
+    /// The look of the sidebar. Sidebar by default.
     pub variant: SidebarVariant,
+    /// What happens when the sidebar closes. Icon by default.
     pub collapsible: SidebarCollapsible,
+    /// Which edge holds the sidebar. Left by default.
     pub side: SidebarSide,
+    /// Makes the expanded width follow `SidebarState::width` and lets the resize handle change it. Off by default.
     pub resizable: bool,
+    /// The narrowest width the resize handle allows, in points. 200 by default.
     pub min_width: f32,
+    /// The widest width the resize handle allows, in points. 480 by default.
     pub max_width: f32,
+    /// Opens the collapsed sidebar while the pointer is over it or focus is inside it on desktop. Off by default.
     pub peekable: bool,
+    /// How long the expand, collapse and fold animations take, in milliseconds. 250 by default.
     pub animation_ms: f32,
+    /// The window width below which the sidebar becomes a mobile sheet. 768 by default.
     pub mobile_breakpoint: f32,
+    /// Makes the mobile sheet fill its container's width and hides the backdrop. Off by default.
     pub full_screen_on_mobile: bool,
     /// The window width that decides whether the mobile sheet shows. Default 1280.
     pub viewport_width: f32,
@@ -110,65 +125,78 @@ impl Default for SidebarConfig {
 }
 
 impl SidebarConfig {
+    /// Starts with the default settings: Sidebar variant, Icon collapsible, left side and a 250 ms animation.
     pub fn new() -> SidebarConfig {
         SidebarConfig::default()
     }
 
+    /// Sets the look of the sidebar. Sidebar by default.
     pub fn variant(mut self, variant: SidebarVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// Sets what happens when the sidebar closes. Icon by default.
     pub fn collapsible(mut self, collapsible: SidebarCollapsible) -> Self {
         self.collapsible = collapsible;
         self
     }
 
+    /// Sets which edge holds the sidebar. Left by default.
     pub fn side(mut self, side: SidebarSide) -> Self {
         self.side = side;
         self
     }
 
+    /// Makes the expanded width follow `SidebarState::width` and lets the resize handle change it. Off by default.
     pub fn resizable(mut self, resizable: bool) -> Self {
         self.resizable = resizable;
         self
     }
 
+    /// The narrowest width the resize handle allows, in points. 200 by default.
     pub fn min_width(mut self, width: f32) -> Self {
         self.min_width = width;
         self
     }
 
+    /// The widest width the resize handle allows, in points. 480 by default.
     pub fn max_width(mut self, width: f32) -> Self {
         self.max_width = width;
         self
     }
 
+    /// Opens the collapsed sidebar while the pointer is over it or focus is inside it on desktop. Off by default.
     pub fn peekable(mut self, peekable: bool) -> Self {
         self.peekable = peekable;
         self
     }
 
+    /// How long the expand, collapse and fold animations take, in milliseconds. 250 by default.
     pub fn animation_ms(mut self, ms: f32) -> Self {
         self.animation_ms = ms;
         self
     }
 
+    /// The window width below which the sidebar becomes a mobile sheet. 768 by default.
     pub fn mobile_breakpoint(mut self, width: f32) -> Self {
         self.mobile_breakpoint = width;
         self
     }
 
+    /// Makes the mobile sheet fill its container's width and hides the backdrop. Off by default.
     pub fn full_screen_on_mobile(mut self, full: bool) -> Self {
         self.full_screen_on_mobile = full;
         self
     }
 
+    /// The window width, compared with `mobile_breakpoint` to choose the mobile sheet. 1280 by default.
     pub fn viewport_width(mut self, width: f32) -> Self {
         self.viewport_width = width;
         self
     }
 
+    /// The width of the container a full-screen mobile sheet fills, until the wrapper is measured.
     pub fn container_width(mut self, width: f32) -> Self {
         self.container_width = Some(width);
         self
@@ -177,6 +205,8 @@ impl SidebarConfig {
 
 /// The open state, width and mobile sheet of a sidebar. Your state owns one of these.
 #[derive(Clone)]
+///
+/// See [`Sidebar`] for an example.
 pub struct SidebarState {
     open: bool,
     width: f32,
@@ -221,11 +251,12 @@ impl Default for SidebarState {
 }
 
 impl SidebarState {
-    /// Open on the desktop, closed on mobile, 256 points wide.
+    /// Open on the desktop, closed on mobile. It is 256 points wide when resizable.
     pub fn new() -> SidebarState {
         SidebarState::default()
     }
 
+    /// Whether the desktop sidebar is open. On mobile the sheet has its own flag.
     pub fn open(&self) -> bool {
         self.open
     }
@@ -242,27 +273,33 @@ impl SidebarState {
         self
     }
 
+    /// The expanded width in points for a resizable sidebar. 256 by default.
     pub fn width(&self) -> f32 {
         self.width
     }
 
+    /// Sets the width in points for a resizable sidebar. It does not clamp to `min_width` or `max_width`.
     pub fn set_width(&mut self, width: f32) {
         self.width = width;
     }
 
+    /// Whether the mobile sheet is open.
     pub fn is_open_mobile(&self) -> bool {
         self.open_mobile
     }
 
+    /// Opens or closes the mobile sheet.
     pub fn set_open_mobile(&mut self, open: bool) {
         self.open_mobile = open;
         self.armed_mobile = Some(open);
     }
 
+    /// Whether the sidebar is peeking open while collapsed.
     pub fn is_peeking(&self) -> bool {
         self.peeking
     }
 
+    /// The status from the desktop open and peek flags. On mobile, use [`SidebarContext::status`].
     pub fn status(&self) -> SidebarStatus {
         if self.peeking {
             SidebarStatus::Peeking
@@ -273,6 +310,7 @@ impl SidebarState {
         }
     }
 
+    /// Whether someone is dragging the resize handle.
     pub fn is_resizing(&self) -> bool {
         self.resizing
     }
@@ -307,9 +345,13 @@ pub(crate) const SIDEBAR_ICON_WIDTH: f32 = 57.0;
 
 /// A snapshot of the sidebar's state and configuration, shared by its parts.
 #[derive(Clone)]
+///
+/// See [`Sidebar`] for an example.
 pub struct SidebarContext {
     key: Rc<str>,
+    /// The sidebar state as it was when the context was built.
     pub state: SidebarState,
+    /// The configuration the sidebar was built with.
     pub config: SidebarConfig,
     pub(crate) access: Lens<SidebarState>,
     pub(crate) on_open_change: Option<On<bool>>,
@@ -320,6 +362,7 @@ pub struct SidebarContext {
 }
 
 impl SidebarContext {
+    /// The key that names the sidebar and prefixes its parts' keys.
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -328,6 +371,7 @@ impl SidebarContext {
         format!("{}-{suffix}", self.key)
     }
 
+    /// The status on screen. On mobile it is Expanded when the sheet is open and Collapsed otherwise.
     pub fn status(&self) -> SidebarStatus {
         self.status
     }
@@ -337,10 +381,12 @@ impl SidebarContext {
         self.status == SidebarStatus::Collapsed
     }
 
+    /// Whether the sidebar is open: the mobile sheet on mobile, the desktop sidebar otherwise.
     pub fn is_open(&self) -> bool {
         if self.is_mobile { self.state.open_mobile } else { self.state.open }
     }
 
+    /// Whether `viewport_width` is below `mobile_breakpoint`.
     pub fn is_mobile(&self) -> bool {
         self.is_mobile
     }
@@ -357,10 +403,12 @@ impl SidebarContext {
         self.config.peekable
     }
 
+    /// The animation duration in seconds, converted from `animation_ms`.
     pub fn animation(&self) -> f32 {
         self.config.animation_ms / 1000.0
     }
 
+    /// The open width in points: `state.width` when resizable, otherwise 260 points.
     pub fn expanded_width(&self) -> f32 {
         if self.config.resizable {
             self.state.width.max(self.config.min_width).min(self.config.max_width)
@@ -369,6 +417,7 @@ impl SidebarContext {
         }
     }
 
+    /// The closed width in points: 57 for Icon, 0 for Offcanvas and 260 for None.
     pub fn collapsed_width(&self) -> f32 {
         match self.config.collapsible {
             SidebarCollapsible::Icon => SIDEBAR_ICON_WIDTH,
@@ -377,14 +426,17 @@ impl SidebarContext {
         }
     }
 
+    /// The width of the bar in points: the expanded width when open, otherwise the collapsed width.
     pub fn rail_width(&self) -> f32 {
         if self.state.open { self.expanded_width() } else { self.collapsed_width() }
     }
 
+    /// The width of the scrolling content in points: expanded while open or peeking, collapsed otherwise.
     pub fn content_width(&self) -> f32 {
         if self.state.open || self.state.peeking { self.expanded_width() } else { self.collapsed_width() }
     }
 
+    /// The horizontal border width in points: 1 for Sidebar, 2 for Floating and 0 for Inset.
     pub fn border_horizontal(&self) -> f32 {
         match self.config.variant {
             SidebarVariant::Sidebar => 1.0,
@@ -393,6 +445,7 @@ impl SidebarContext {
         }
     }
 
+    /// The content width minus the horizontal border, never below 0.
     pub fn content_inner_width(&self) -> f32 {
         (self.content_width() - self.border_horizontal()).max(0.0)
     }
@@ -508,6 +561,46 @@ impl SidebarContext {
 }
 
 /// A sidebar layout: a provider with the sidebar and the page beside it.
+///
+/// Keep the [`SidebarState`] in your app state, and read [`Sidebar::context`] before you build its parts.
+///
+/// ```
+/// # use kumo_rune::{
+/// #     Sidebar, SidebarConfig, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu,
+/// #     SidebarMenuButton, SidebarMenuCollapsible, SidebarMenuSub, SidebarMenuSubButton, SidebarState,
+/// #     SidebarTrigger, Text, Theme, Ui, icons,
+/// # };
+/// struct App { ui: Ui, sidebar: SidebarState, compute: bool }
+/// let app = App {
+///     ui: Ui::new(|s: &mut App| &mut s.ui),
+///     sidebar: SidebarState::new(),
+///     compute: false,
+/// };
+/// let k = Theme::light();
+/// let sidebar = Sidebar::new("app", &app.sidebar, |s: &mut App| &mut s.sidebar, SidebarConfig::new());
+/// let ctx = sidebar.context();
+/// let header = SidebarHeader::new(&ctx).child(Text::new("Acme").build(k)).build(k);
+/// let menu = SidebarMenu::new(&ctx)
+///     .child(SidebarMenuButton::new(&ctx, "Home").icon(&icons::HOUSE).active(true).build(k))
+///     .child(
+///         SidebarMenuCollapsible::new(&app.ui, &ctx, "compute", app.compute)
+///             .trigger(SidebarMenuButton::new(&ctx, "Compute").icon(&icons::CODE).chevron(app.compute))
+///             .content(SidebarMenuSub::new(&ctx).child(SidebarMenuSubButton::new(&ctx, "Workers").build(k)).build(k))
+///             .on_toggle(|s: &mut App, open| s.compute = open)
+///             .build(k),
+///     )
+///     .build(k);
+/// let group = SidebarGroup::new(&ctx).child(menu).build(k);
+/// let body = SidebarContent::new(&ctx).child(group).build(k);
+/// let trigger = SidebarTrigger::new(&ctx).build(k);
+/// let footer = SidebarFooter::new(&ctx).child(trigger).build(k);
+/// let _ = sidebar
+///     .header(header)
+///     .body(body)
+///     .footer(footer)
+///     .main(Text::new("Page content").build(k))
+///     .build(k);
+/// ```
 pub struct Sidebar<'a> {
     key: String,
     state: &'a SidebarState,
@@ -547,6 +640,7 @@ impl<'a> Sidebar<'a> {
         }
     }
 
+    /// The element at the top of the sidebar, above its body.
     pub fn header(mut self, header: El) -> Self {
         self.header = Some(header);
         self
@@ -558,6 +652,7 @@ impl<'a> Sidebar<'a> {
         self
     }
 
+    /// The element at the bottom of the sidebar.
     pub fn footer(mut self, footer: El) -> Self {
         self.footer = Some(footer);
         self
@@ -569,12 +664,13 @@ impl<'a> Sidebar<'a> {
         self
     }
 
-    /// Adds the drag and keyboard resize handle.
+    /// Adds the drag and keyboard resize handle. It shows only when `SidebarConfig::resizable` is true.
     pub fn resize_handle(mut self) -> Self {
         self.resize_handle = true;
         self
     }
 
+    /// Runs with the new open state when someone opens or closes the sidebar or its mobile sheet.
     pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change = Some(on(f));
         self
@@ -586,6 +682,7 @@ impl<'a> Sidebar<'a> {
         self
     }
 
+    /// Runs with the new width in points when someone resizes the sidebar with pointer or keyboard.
     pub fn on_width_change<S: 'static>(mut self, f: impl Fn(&mut S, f32) + 'static) -> Self {
         self.on_width_change = Some(on(f));
         self
