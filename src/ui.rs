@@ -408,7 +408,6 @@ impl Ui {
         self.copy_for(key, text, COPIED_SECS, tx);
     }
 
-
     pub(crate) fn copy_within(&mut self, key: &str, text: &str, seconds: f64, tx: &mut Tx) {
         self.copy_for(key, text, seconds, tx);
     }
