@@ -85,21 +85,23 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .primary()
                 .on_press(|s: &mut crate::State| {
                     let page = state(s);
-                    page.submitted = Some(page.topics.tags.clone());
+                    if !page.topics.tags.is_empty() {
+                        page.submitted = Some(page.topics.tags.clone());
+                    }
                 })
                 .build(k),
         ).children(page.submitted.as_ref().map(|values| {
             row()
-                .h(20.0)
                 .px(6.0)
+                .py(2.0)
                 .items_center()
                 .radius(4.0)
-                .fill(k.base)
+                .fill(k.control)
                 .border(1.0, k.hairline)
                 .border_layout()
                 .child(
                     Text::new(format!("topics: {}", json(values)))
-                        .font(rune::TextStyle::new(11.375, 400.0).lh(16.25).mono())
+                        .font(rune::TextStyle::new(14.0, 500.0).lh(20.0).mono())
                         .secondary()
                         .build(k),
                 )

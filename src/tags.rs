@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use rune::{ClipboardContent, El, Key, KeyEvent, TextEdit, col, row};
+use rune::{ClipboardContent, El, Key, KeyEvent, TextEdit, col, el, row};
 
 use crate::base::{Access, Size, fade, ringed, say};
 use crate::input::bare;
@@ -206,7 +206,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
         let remove_label = self.remove_label.unwrap_or_else(|| Rc::new(|v| format!("Remove {v}")));
         let field_error = self.error.clone().or_else(|| self.state.message.clone());
         let invalid = self.invalid || field_error.is_some();
-        let focus = if invalid { fade(k.danger, 0.5) } else { k.focus_soft() };
+        let focus = if invalid { k.danger } else { k.focus_soft() };
         let mut e = ringed(
             row()
                 .key(self.key.clone())
@@ -322,7 +322,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
             });
         e = e.child(field);
         let has_label = self.label.is_some();
-        if has_label {
+        let built = if has_label {
             let label = self.label.unwrap_or_default();
             let field = Field::new(label, e).error(field_error).fit();
             match self.description {
@@ -339,6 +339,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
             col().gap(8.0).child(e).child(under)
         } else {
             e
-        }
+        };
+        if self.width.is_some() { built } else { col().max_w_full().child(built) }
     }
 }
