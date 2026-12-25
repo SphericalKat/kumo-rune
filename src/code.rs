@@ -185,7 +185,7 @@ impl<'a> Code<'a> {
         let pad = if plain { 0.0 } else { 16.0 };
         let single_copy = single && self.show_copy_button;
         // Kumo's highlighter makes the scrolling block a Tab stop, with the browser's outline.
-        let scroller = || col().scroll_x().focusable(true).focus_ring(1.0, 0.0, browser_focus(k)).label("Code");
+        let scroller = || col().scroll_x().focusable(true).focus_ring(1.0, -1.0, browser_focus(k)).label("Code");
         let inner = if single_copy {
             col().w_fit().px(pad).py(pad).child(body.w_fit())
         } else {
