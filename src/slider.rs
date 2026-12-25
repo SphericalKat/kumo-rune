@@ -131,14 +131,12 @@ impl Slider {
         // The indicator spans the thumb centres, then extends a full thumb to the right.
         let indicator = |l: f32, r: f32| {
             let travel = row().pin(Some(0.0), Some(0.0), Some(THUMB), Some(0.0)).child(
-                row().pin_frac(Some(l), Some(0.0), Some(1.0 - r), Some(0.0)).child(
-                    ringed(
-                        row().pin(Some(0.0), Some(0.0), Some(-THUMB), Some(0.0)).radius(inner).fill(k.overlay),
-                        1.0,
-                        k.line,
-                        SHADOW_SM,
-                    ),
-                ),
+                row().pin_frac(Some(l), Some(0.0), Some(1.0 - r), Some(0.0)).child(ringed(
+                    row().pin(Some(0.0), Some(0.0), Some(-THUMB), Some(0.0)).radius(inner).fill(k.overlay),
+                    1.0,
+                    k.line,
+                    SHADOW_SM,
+                )),
             );
             travel
         };
@@ -160,45 +158,50 @@ impl Slider {
                 let mut rail = row().w_full().h(rail_h).child(indicator(lf, hf));
                 if let Some(change) = self.change.clone().filter(|_| !self.disabled) {
                     let b = spec;
-                    rail = rail.cursor(Cursor::Default).on_drag_handler(DragHandler::from_erased(move |s: StateAccess<'_>, d: &mut Drag, tx: &mut Tx| {
-                        let (w, x) = (d.w, d.x);
-                        if w <= THUMB || !x.is_finite() {
-                            return;
-                        }
-                        let pick = |lo: f32, hi: f32, x: f32| {
-                            let low_c = THUMB / 2.0 + b.frac(lo) * (w - THUMB);
-                            let high_c = THUMB / 2.0 + b.frac(hi) * (w - THUMB);
-                            if (x - low_c).abs() < (x - high_c).abs() { RangeHandle::Low } else { RangeHandle::High }
-                        };
-                        let (handle, lo, hi) = match d.phase {
-                            Phase::Down => {
-                                let (lo, hi) = (b.low, b.high);
-                                let handle = pick(lo, hi, x);
-                                d.data = if handle == RangeHandle::Low { 0.0 } else { 1.0 };
-                                d.data_xy = [lo, hi];
-                                (handle, lo, hi)
+                    rail = rail.cursor(Cursor::Default).on_drag_handler(DragHandler::from_erased(
+                        move |s: StateAccess<'_>, d: &mut Drag, tx: &mut Tx| {
+                            let (w, x) = (d.w, d.x);
+                            if w <= THUMB || !x.is_finite() {
+                                return;
                             }
-                            Phase::Move | Phase::Up => {
-                                let handle =
-                                    if d.data < 0.5 { RangeHandle::Low } else { RangeHandle::High };
-                                (handle, d.data_xy[0], d.data_xy[1])
+                            let pick = |lo: f32, hi: f32, x: f32| {
+                                let low_c = THUMB / 2.0 + b.frac(lo) * (w - THUMB);
+                                let high_c = THUMB / 2.0 + b.frac(hi) * (w - THUMB);
+                                if (x - low_c).abs() < (x - high_c).abs() {
+                                    RangeHandle::Low
+                                } else {
+                                    RangeHandle::High
+                                }
+                            };
+                            let (handle, lo, hi) = match d.phase {
+                                Phase::Down => {
+                                    let (lo, hi) = (b.low, b.high);
+                                    let handle = pick(lo, hi, x);
+                                    d.data = if handle == RangeHandle::Low { 0.0 } else { 1.0 };
+                                    d.data_xy = [lo, hi];
+                                    (handle, lo, hi)
+                                }
+                                Phase::Move | Phase::Up => {
+                                    let handle = if d.data < 0.5 { RangeHandle::Low } else { RangeHandle::High };
+                                    (handle, d.data_xy[0], d.data_xy[1])
+                                }
+                            };
+                            if d.phase == Phase::Up {
+                                tx.set_cursor(None);
+                                return;
                             }
-                        };
-                        if d.phase == Phase::Up {
-                            tx.set_cursor(None);
-                            return;
-                        }
-                        let f = ((x - THUMB / 2.0) / (w - THUMB)).clamp(0.0, 1.0);
-                        let (bmin, bmax) = b.bounds(handle, lo, hi);
-                        let next = b.value_from_frac(f, bmin, bmax);
-                        let (lo, hi) = match handle {
-                            RangeHandle::Low => (next, hi),
-                            RangeHandle::High => (lo, next),
-                        };
-                        d.data_xy = [lo, hi];
-                        tx.set_cursor(Some(Cursor::Grabbing));
-                        change(s, lo, hi);
-                    }));
+                            let f = ((x - THUMB / 2.0) / (w - THUMB)).clamp(0.0, 1.0);
+                            let (bmin, bmax) = b.bounds(handle, lo, hi);
+                            let next = b.value_from_frac(f, bmin, bmax);
+                            let (lo, hi) = match handle {
+                                RangeHandle::Low => (next, hi),
+                                RangeHandle::High => (lo, next),
+                            };
+                            d.data_xy = [lo, hi];
+                            tx.set_cursor(Some(Cursor::Grabbing));
+                            change(s, lo, hi);
+                        },
+                    ));
                 }
                 let aria = self.aria_label.clone();
                 let mut slider = headless::RangeSlider::new(self.key.clone(), low, high)
@@ -255,6 +258,7 @@ impl Slider {
         let track = ringed(row().w_full().h(h).padding(3.0).radius(outer).fill(k.recessed), 1.0, k.line, &[]);
         let end = |v: f32| say((self.format)(v), tabular(font), k.text_subtle);
         let scale = row().w_full().justify_between().a11y_hidden().child(end(self.min)).child(end(self.max));
+        let root = if self.disabled { root.opacity(0.5) } else { root };
         root.child(track.child(control)).child(scale)
     }
 }
