@@ -202,6 +202,8 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     );
     let content = SidebarContent::new(&ctx).child(menu.build(k)).build(k);
     let main = row()
+        .grow(1.0)
+        .min_w(0.0)
         .padding(20.0)
         .gap(12.0)
         .flex_wrap()
