@@ -59,6 +59,14 @@ impl From<String> for TooltipValue {
 }
 
 /// A node of a Sankey chart.
+///
+/// A node is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::SankeyNode;
+/// let node = SankeyNode::new("Users").value(103600.0).tooltip("Sessions", 1250.0).tooltip("Plan", "Pro");
+/// # let _ = node;
+/// ```
 #[derive(Clone, Debug)]
 pub struct SankeyNode {
     /// The name text.
@@ -97,6 +105,14 @@ impl SankeyNode {
 }
 
 /// A link from one node to another, by node index.
+///
+/// A link is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::SankeyLink;
+/// let link = SankeyLink::new(0, 1, 100.0);
+/// # let _ = link;
+/// ```
 #[derive(Clone, Debug)]
 pub struct SankeyLink {
     /// The source value.
@@ -163,6 +179,20 @@ type Click = Rc<dyn Fn(StateAccess<'_>, usize)>;
 type Formatter = Rc<dyn Fn(SankeyTooltipParams) -> Option<ChartTooltip>>;
 
 /// A Sankey diagram of flows between nodes.
+///
+/// The app keeps `Ui` between frames for hover state, and its own selection if it needs one.
+///
+/// ```
+/// # use kumo_rune::{SankeyChart, SankeyLink, SankeyNode, Theme, Ui};
+/// struct App { ui: Ui, selected: Option<usize> }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), selected: None };
+/// let k = Theme::light();
+/// let nodes = vec![SankeyNode::new("Users").value(100.0), SankeyNode::new("Apps").value(100.0)];
+/// let links = vec![SankeyLink::new(0, 1, 100.0)];
+/// let chart = SankeyChart::new(&app.ui, "requests", nodes, links)
+///     .on_node_click(|s: &mut App, index| s.selected = Some(index));
+/// # let _ = chart.build(&k);
+/// ```
 pub struct SankeyChart<'a> {
     ui: &'a Ui,
     key: String,
