@@ -8,7 +8,7 @@ use rune_headless as headless;
 
 use crate::base::{
     DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, ringed, say_pretty,
-    still,
+    still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -218,16 +218,7 @@ impl<'a> Dialog<'a> {
         }
         let view = still(col()).w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
         let mut panel = ringed(
-            col()
-                .w_full()
-                .max_w(max_w)
-                .shrink()
-                .min_h(0.0)
-                .max_h(cap_h)
-                .radius(12.0)
-                .fill(k.base)
-                .child(focus_anchor())
-                .child(view),
+            col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view),
             1.0,
             k.line,
             SHADOW_DIALOG,
@@ -845,28 +836,6 @@ fn moving(panel: El, from: Transition, enter: Anim, exit: Anim) -> El {
     panel.animated_changes().transition(from).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
 }
 
-/// Closes on Escape, and lets the control that gets the focus back show its ring, as a browser does after any key.
-///
-/// Rune shows that ring only while the keyboard moves the focus. So Escape moves it to a hidden stop, which closes.
-fn escape_with_ring(panel: El, id: &str, close: TxHandler) -> El {
-    let key = format!("{id}-escape");
-    let stop = el()
-        .key(key.clone())
-        .pin(Some(0.0), Some(0.0), None, None)
-        .size(1.0, 1.0)
-        .role("none")
-        .focusable(true)
-        .tab_index(-1)
-        .no_focus_ring()
-        .a11y_hidden()
-        .on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx| {
-            if on {
-                close.call(s, tx);
-            }
-        }));
-    panel.child(stop).chain_on_escape_handler(TxHandler::any(move |tx| tx.focus(key.clone(), true)))
-}
-
 /// Puts a panel over the window.
 #[expect(clippy::too_many_arguments, reason = "one call with the panel and its motion")]
 fn mount_with(
@@ -887,9 +856,8 @@ fn mount_with(
         .transition(Transition::opacity())
         .transition_motion(enter, exit)
         .transition_opacity_motion(enter, exit);
-    let mut panel = moving(panel, from, enter, exit);
+    let panel = watch_keys(moving(panel, from, enter, exit));
     if let Some(close) = close {
-        panel = escape_with_ring(panel, &id, close.clone());
         dialog = dialog.on_close_handler(close);
     }
     let start = layer.len();
