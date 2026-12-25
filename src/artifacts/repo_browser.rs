@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Color, Current, Cursor, Curve, Easing, EditLens, El, Icon, IconSource, Key, KeyEvent, KeyHandler,
-    LayoutHandler, ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col, el, row,
+    Anim, AnimExt, Current, Cursor, Curve, Easing, EditLens, El, Icon, IconSource, Key, KeyEvent, KeyHandler,
+    LayoutHandler, ScrollSpec, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -24,7 +24,7 @@ use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_l
 use super::root::{Access, ArtifactsRepoParts, FileActionFn};
 use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
-    sheet_body_classes, sheet_row_classes,
+    closes_popup, popup_below, sheet_body_classes, sheet_row_classes,
 };
 use super::state::{ArtifactsState, ToolbarMode};
 use super::tokens::ArtifactsTokens;
@@ -33,7 +33,7 @@ use super::types::{
     TokenScope,
 };
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
-use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, popup_motion, ringed, say, say_pretty, still};
+use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::type_::{BASE, MD, SM, XS, weight};
@@ -570,7 +570,7 @@ impl<S: 'static> RepoSwitcher<'_, S> {
             .has_popup(Some(rune::HasPopup::Menu))
             .trigger(trigger)
             .floating(FloatingPlacement::new(Placement::BottomStart).gap(8.0))
-            .on_close_handler(close.clone());
+            .on_close_handler(closes_popup(close.clone()));
         if open {
             let items = self.data.repos.data.as_ref();
             let error = self.data.repos.error.is_some();
@@ -665,7 +665,7 @@ impl<S: 'static> RepoSwitcher<'_, S> {
             let surface = ringed(col().min_w(144.0).max_w(360.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
                 .focus_group()
                 .child(view);
-            pop = pop.content(popup_motion(surface, 0.95));
+            pop = pop.content(popup_below(surface, false, 8.0, 200.0, 0.95));
         }
         pop.build(layer)
     }
@@ -729,25 +729,10 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         let order: Vec<Tab> = items.iter().map(|(tab, _, _)| *tab).collect();
         let selected = order.iter().position(|tab| *tab == location.tab).unwrap_or(0);
         let font = weight(BASE, 500.0);
-        let mut marks_slots: Vec<El> = Vec::new();
-        for (tab, text, _) in &items {
-            let mut slot = row().h(2.0).px(8.0).gap(6.0).child(el().size(14.0, 2.0)).child(say(
-                text.clone(),
-                font,
-                Color::TRANSPARENT,
-            ));
-            if *tab == location.tab {
-                let mark = el()
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .h(2.0)
-                    .fill(k.brand)
-                    .matched(format!("{}-mark", self.key))
-                    .matched_motion(Curve::tween(0.2, EASE));
-                slot = slot.child(mark);
-            }
-            marks_slots.push(slot);
-        }
-        let _ = advance;
+        // Padding, a 14-point icon, a 6-point gap and the text; the tabs stand 16 points apart.
+        let widths: Vec<f32> = items.iter().map(|(_, text, _)| advance(text, font) + 36.0).collect();
+        let mark_x = widths.iter().take(selected).map(|width| width + 16.0).sum::<f32>();
+        let mark_w = widths.get(selected).copied().unwrap_or(0.0);
         let tabs_el = items.into_iter().map(|(tab, text, icon)| {
             let visual = still(row())
                 .h(24.0)
@@ -795,7 +780,20 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             state.arrival = false;
         }));
         let tablist = tabs.build_tablist();
-        let marks = row().absolute(12.0, 35.0).h(2.0).gap(16.0).inert().a11y_hidden().children(marks_slots);
+        let slide = Curve::tween(0.2, EASE);
+        let mark = el()
+            .key(format!("{}-mark", self.key))
+            .absolute(12.0, 35.0)
+            .h(2.0)
+            .w(mark_w)
+            .animated_width(mark_w, slide)
+            .offset(mark_x, 0.0)
+            .offset_motion(slide)
+            .animated_changes()
+            .frame_motion(Anim::INSTANT)
+            .fill(k.brand)
+            .inert()
+            .a11y_hidden();
         col()
             .w_full()
             .min_w(0.0)
@@ -803,7 +801,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .h(38.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
             .border_layout()
-            .child(el().w_full().h_full().child(tablist).child(marks))
+            .child(el().w_full().h_full().child(tablist).child(mark))
     }
 }
 
@@ -907,8 +905,9 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
             .label(self.labels.parent_folders.clone())
             .trigger(trigger)
             .floating(FloatingPlacement::new(Placement::BottomStart).gap(6.0))
-            .on_close_handler(close.clone());
+            .on_close_handler(closes_popup(close.clone()));
         if open {
+            let parents_height = (26.0 * folders.len() as f32 + 8.0).min(352.0);
             let mut list = col().w_full().padding(4.0);
             for (name, path) in folders {
                 let visual = still(row())
@@ -940,7 +939,7 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
             let surface = ringed(col().w_full().shrink().radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
                 .focus_group()
                 .child(view);
-            pop = pop.content(popup_motion(surface, 0.95));
+            pop = pop.content(popup_below(surface, false, 6.0, parents_height, 0.95));
         }
         pop.build(layer)
     }
@@ -1185,7 +1184,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             .label(name)
             .trigger(trigger)
             .floating(FloatingPlacement::new(Placement::BottomStart).gap(4.0).fit(false))
-            .on_close_handler(close.clone());
+            .on_close_handler(closes_popup(close.clone()));
         if open {
             let flat: Rc<Vec<(String, String, bool)>> = Rc::new(
                 model
@@ -1373,7 +1372,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             }
             popup = popup.child(list);
             let surface = ringed(popup, 1.0, k.line, SHADOW_LG).focus_group();
-            pop = pop.content(popup_motion(surface, 0.98));
+            pop = pop.content(surface.transition(Transition::none()));
         }
         let popup_el = pop.build(layer);
         if self.compact {

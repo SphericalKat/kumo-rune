@@ -20,9 +20,10 @@ use super::file_tree::{FileTree, FileTreeState};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::shared::ArtifactsFileLabel;
+use super::shared::{closes_popup, popup_below};
 use super::types::{ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffStats, RenderDiffInput};
 use super::util::base_name;
-use crate::base::{On, SHADOW_LG, Size, browser_shift, fade, glyph, popup_motion, ringed, say, say_pretty, still};
+use crate::base::{On, SHADOW_LG, Size, browser_shift, fade, glyph, ringed, say, say_pretty, still};
 use crate::code::Token;
 use crate::display::{Badge, BadgeVariant};
 use crate::type_::{BASE, SM, XS, weight};
@@ -1237,7 +1238,7 @@ fn diff_options_menu(
         .has_popup(Some(HasPopup::Menu))
         .trigger(trigger)
         .floating(FloatingPlacement::new(Placement::BottomEnd).gap(8.0))
-        .on_close_handler(close.clone());
+        .on_close_handler(closes_popup(close.clone()));
     if open {
         let mut rows = col().w_full().padding(6.0);
         let mut at = 0usize;
@@ -1272,7 +1273,7 @@ fn diff_options_menu(
         let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
         let surface =
             ringed(col().min_w(144.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG).focus_group().child(view);
-        pop = pop.content(popup_motion(surface, 0.95));
+        pop = pop.content(popup_below(surface, true, 8.0, 33.0 * count_items as f32 + 12.0, 0.95));
     }
     pop.build(layer)
 }

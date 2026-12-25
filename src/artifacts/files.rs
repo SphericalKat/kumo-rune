@@ -23,9 +23,9 @@ use super::root::FileActionFn;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsFileListRetry, ArtifactsMatches,
     ArtifactsSkeleton, ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus,
-    DirectoryRows, MatchedText, ResourceStateOptions, SKELETON_WIDTHS, copy_text, footer_classes,
-    interactive_row_classes, is_copied, list_classes, on_row_key, resource_state, row_classes, search_morph_input_key,
-    search_morph_trigger_key, stale_error, status_of,
+    DirectoryRows, MatchedText, ResourceStateOptions, SKELETON_WIDTHS, closes_popup, copy_text, footer_classes,
+    interactive_row_classes, is_copied, list_classes, on_row_key, popup_below, resource_state, row_classes,
+    search_morph_input_key, search_morph_trigger_key, stale_error, status_of,
 };
 use super::state::{ArtifactsState, ToolbarMode};
 use super::types::{ArtifactsData, ArtifactsOptions, FileData, Location, RepoLocation, Tab, TreeEntry, TreeEntryType};
@@ -1673,7 +1673,7 @@ fn file_actions<S: 'static>(
         .has_popup(Some(HasPopup::Menu))
         .trigger(trigger)
         .floating(FloatingPlacement::new(Placement::BottomEnd).gap(6.0));
-    pop = pop.on_close_handler(close.clone());
+    pop = pop.on_close_handler(closes_popup(close.clone()));
     if open {
         let mut items: Vec<(IconSource, String, TxHandler)> = Vec::new();
         if let Some(alternate) = &alternate {
@@ -1756,7 +1756,7 @@ fn file_actions<S: 'static>(
         let surface = ringed(col().min_w(144.0).w(256.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
             .focus_group()
             .child(view);
-        pop = pop.content(crate::base::popup_motion(surface, 0.95));
+        pop = pop.content(popup_below(surface, true, 6.0, 33.0 * count as f32 + 80.0, 0.95));
     }
     pop.build(layer)
 }

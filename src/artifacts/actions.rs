@@ -8,15 +8,16 @@
 use std::rc::Rc;
 
 use rune::{
-    Cursor, Curve, El, Icon, IconSource, IntoPressHandler, LiveRegion, ScrollSpec, StateAccess, TextEdit, Transition,
-    Tx, TxHandler, col, el, row,
+    Cursor, Curve, El, Icon, IconSource, IntoPressHandler, LiveRegion, ScrollSpec, StateAccess, TextEdit, Tx,
+    TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use super::files::{FileViewKind, can_download, file_view};
 use super::labels::Labels;
 use super::shared::{
-    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, copy_text, is_copied, sheet_row_classes,
+    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, closes_popup, copy_text, is_copied,
+    popup_below, sheet_row_classes,
 };
 use super::state::{ActionResult, ArtifactsState, RepoDialog, Settle, answer};
 use super::types::{
@@ -27,9 +28,7 @@ use super::util::{
     NAME_MAX_LENGTH, base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote,
     join_path, now_millis, repo_path, resolve_location, valid_name,
 };
-use crate::base::{
-    EASE, SHADOW_LG, SHADOW_MD, Size, fade, focus_ring, glyph, popup_motion, ringed, say, say_pretty, still,
-};
+use crate::base::{EASE, SHADOW_LG, SHADOW_MD, Size, fade, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::{LayerDialog, LayerDialogAction, LayerDialogSize};
 use crate::loader::Loader;
 use crate::type_::{BASE, MONO, SM, XS, weight};
@@ -953,7 +952,7 @@ impl<'a> ArtifactsCloneButton<'a> {
             .label(self.labels.clone_title(&repo_name))
             .trigger(trigger)
             .floating(FloatingPlacement::new(Placement::BottomEnd).gap(6.0).fit(false))
-            .on_close_handler(close);
+            .on_close_handler(closes_popup(close));
         if popover_open {
             let panel_width = 352.0_f32.min((self.viewport.0 - 32.0).max(0.0));
             let title = self.labels.clone_title(&repo_name);
@@ -981,11 +980,7 @@ impl<'a> ArtifactsCloneButton<'a> {
                 panel = panel.child(child);
             }
             let panel = ringed(panel, 1.0, k.line, SHADOW_MD);
-            let curve = Curve::tween(0.15, EASE);
-            let panel = panel
-                .transition(Transition::scale(0.9).combined(Transition::opacity()))
-                .transition_motion(curve, curve);
-            pop = pop.content(panel);
+            pop = pop.content(popup_below(panel, true, 6.0, 204.0, 0.9));
         }
         pop.build(layer)
     }
@@ -1677,7 +1672,7 @@ fn repo_menu(
         .trigger(trigger)
         .floating(FloatingPlacement::new(Placement::BottomEnd).gap(8.0));
     if let Some(close) = &close {
-        pop = pop.on_close_handler(close.clone());
+        pop = pop.on_close_handler(closes_popup(close.clone()));
     }
     if open {
         let count = items.len();
@@ -1714,7 +1709,7 @@ fn repo_menu(
         let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
         let surface =
             ringed(col().min_w(144.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG).focus_group().child(view);
-        pop = pop.content(popup_motion(surface, 0.95));
+        pop = pop.content(popup_below(surface, true, 8.0, 33.0 * count as f32 + 12.0, 0.95));
     }
     pop.build(layer)
 }

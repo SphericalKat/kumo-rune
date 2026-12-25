@@ -15,7 +15,9 @@ use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
 use crate::InputGroup;
-use crate::base::{EASE, EASE_OUT, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still};
+use crate::base::{
+    EASE, EASE_OUT, SHADOW_XS, Size, fade, focus_ring, glyph, on, popup_motion, ringed, say, say_pretty, still,
+};
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
 use crate::type_::{BASE, LG, SM, XS, weight};
@@ -1942,4 +1944,21 @@ fn directory_key(
     }
     tx.focus(format!("{list_key}-row-{dest}"), true);
     true
+}
+
+/// A popup below its button: it grows from the corner at the button's edge, `gap` points above it.
+///
+/// `height` is the popup's own height. It only sets how far the corner lies above the popup, so a close guess does.
+pub(super) fn popup_below(surface: El, at_end: bool, gap: f32, height: f32, scale: f32) -> El {
+    popup_motion(surface.origin(if at_end { 1.0 } else { 0.0 }, -gap / height.max(1.0)), scale)
+}
+
+/// Closes a popup at once after a key, as Kumo does. A click outside lets it fade.
+pub(super) fn closes_popup(close: TxHandler) -> TxHandler {
+    TxHandler::from_erased(move |s, tx| {
+        if tx.by_keys() {
+            tx.instant();
+        }
+        close.call(s, tx);
+    })
 }
