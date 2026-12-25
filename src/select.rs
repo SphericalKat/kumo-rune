@@ -66,6 +66,7 @@ impl SelectOption {
 }
 
 type RenderValue = Rc<dyn Fn(&[String]) -> String>;
+type Highlight = Rc<dyn Fn(StateAccess<'_>, Option<&str>)>;
 
 #[derive(Clone)]
 struct OptMeta {
@@ -85,6 +86,8 @@ struct Wiring {
     multiple: bool,
     choose: Option<StrHandler>,
     toggle: Option<StrHandler>,
+    highlight_on_hover: bool,
+    highlight: Option<Highlight>,
 }
 
 impl Wiring {
@@ -119,17 +122,32 @@ impl Wiring {
         }
     }
 
-    fn highlight_option(&self, s: StateAccess<'_>, i: usize) {
-        self.set_mem(s, |mem| {
+    fn report(&self, s: StateAccess<'_>, old: Option<usize>, new: Option<usize>) {
+        if old == new {
+            return;
+        }
+        if let Some(cb) = &self.highlight {
+            let id = new.and_then(|i| self.opts.get(i)).map(|o| o.id.as_str());
+            cb(s, id);
+        }
+    }
+
+    fn highlight_option(&self, mut s: StateAccess<'_>, i: usize) {
+        let mut old = None;
+        self.set_mem(s.reborrow(), |mem| {
+            old = mem.highlight;
             mem.active = true;
             mem.highlight = Some(i);
             mem.typing.clear();
         });
+        self.report(s, old, Some(i));
     }
 
     fn open_state(&self, mut s: StateAccess<'_>, highlight: Option<usize>, by_key: bool) {
+        let mut old = None;
         (self.state)(s.reborrow()).open();
-        self.set_mem(s, |mem| {
+        self.set_mem(s.reborrow(), |mem| {
+            old = mem.highlight;
             mem.active = true;
             mem.highlight = highlight;
             mem.by_key = by_key;
@@ -139,16 +157,20 @@ impl Wiring {
                 mem.over_trigger = true;
             }
         });
+        self.report(s, old, highlight);
     }
 
     fn close(&self, mut s: StateAccess<'_>) {
+        let mut old = None;
         (self.state)(s.reborrow()).close();
-        self.set_mem(s, |mem| {
+        self.set_mem(s.reborrow(), |mem| {
+            old = mem.highlight;
             mem.active = false;
             mem.highlight = None;
             mem.by_key = false;
             mem.typing.clear();
         });
+        self.report(s, old, None);
     }
 
     fn open_with_selection(&self, s: StateAccess<'_>, first: bool, last: bool) {
@@ -407,6 +429,8 @@ pub struct Select<'a> {
     render_value: Option<RenderValue>,
     choose: Option<StrHandler>,
     toggle: Option<StrHandler>,
+    highlight_on_hover: bool,
+    highlight: Option<Highlight>,
     side: Side,
     align: Align,
     side_offset: f32,
@@ -446,6 +470,8 @@ impl<'a> Select<'a> {
             render_value: None,
             choose: None,
             toggle: None,
+            highlight_on_hover: true,
+            highlight: None,
             side: Side::Bottom,
             align: Align::Start,
             side_offset: 4.0,
@@ -485,6 +511,8 @@ impl<'a> Select<'a> {
             render_value: None,
             choose: None,
             toggle: None,
+            highlight_on_hover: true,
+            highlight: None,
             side: Side::Bottom,
             align: Align::Start,
             side_offset: 4.0,
@@ -661,6 +689,18 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// Highlights options under the pointer. On by default.
+    pub fn highlight_item_on_hover(mut self, on: bool) -> Self {
+        self.highlight_on_hover = on;
+        self
+    }
+
+    /// Runs with the id of the highlighted option, or `None` when no option is highlighted.
+    pub fn on_item_highlighted<S: 'static>(mut self, f: impl Fn(&mut S, Option<&str>) + 'static) -> Self {
+        self.highlight = Some(Rc::new(move |s: StateAccess<'_>, item| f(s.downcast::<S>(), item)));
+        self
+    }
+
     /// Draws the select; an open list goes into `layer`.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let key = self.key.clone();
@@ -699,6 +739,8 @@ impl<'a> Select<'a> {
             multiple: self.multiple,
             choose: self.choose.clone(),
             toggle: self.toggle.clone(),
+            highlight_on_hover: self.highlight_on_hover,
+            highlight: self.highlight.clone(),
         };
 
         let (h, pad, _, radius, font) = metrics(self.size);
@@ -952,6 +994,9 @@ impl<'a> Select<'a> {
             } else {
                 let press = wiring.clone();
                 line = line.on_press(TxHandler::from_erased(move |mut s, tx| {
+                    if !press.highlight_on_hover && press.highlight(s.reborrow()) != Some(i) {
+                        press.highlight_option(s.reborrow(), i);
+                    }
                     press.choose_option(s.reborrow(), i, tx, false);
                 }));
                 let hover = wiring.clone();
@@ -960,15 +1005,27 @@ impl<'a> Select<'a> {
                 line = line.on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
                     let mut ring = false;
                     if inside {
-                        hover.highlight_option(s.reborrow(), i);
-                        hover.set_mem(s, |mem| ring = mem.by_key);
-                        tx.focus(row_key.clone(), ring);
-                    } else if hover.is_open(s.reborrow()) && hover.highlight(s.reborrow()) == Some(i) {
-                        hover.set_mem(s, |mem| {
-                            mem.highlight = None;
-                            ring = mem.by_key;
-                        });
-                        tx.focus(list_panel.clone(), ring);
+                        if hover.highlight_on_hover {
+                            hover.highlight_option(s.reborrow(), i);
+                            hover.set_mem(s.reborrow(), |mem| ring = mem.by_key);
+                            tx.focus(row_key.clone(), ring);
+                        }
+                    } else if hover.highlight_on_hover
+                        && hover.is_open(s.reborrow())
+                        && hover.highlight(s.reborrow()) == Some(i)
+                    {
+                        let over_other =
+                            tx.hovered().is_some_and(|k| k.contains("-option-") && !k.ends_with(row_key.as_str()));
+                        if !over_other {
+                            let mut old = None;
+                            hover.set_mem(s.reborrow(), |mem| {
+                                old = mem.highlight;
+                                mem.highlight = None;
+                                ring = mem.by_key;
+                            });
+                            hover.report(s.reborrow(), old, None);
+                            tx.focus(list_panel.clone(), ring);
+                        }
                     }
                 }));
             }
@@ -1052,6 +1109,10 @@ impl<'a> Select<'a> {
         let dismiss =
             Dismiss::modal_handler(scrim_key(&key), TxHandler::from_erased(move |mut s, _| close.close(s.reborrow())));
         let mut surface = dismiss.mount_anchored(surface, &anchor_key, layer);
+        let room = |y: f32, h: f32| {
+            let window = rune::memo::window_size().map_or(f32::INFINITY, |(_, h)| h);
+            (window - y - h).max(y) - self.side_offset - 5.0
+        };
         if self.align_item_with_trigger
             && let Some(rect) = anchor_rect
         {
@@ -1061,8 +1122,7 @@ impl<'a> Select<'a> {
             let x = ax + pad - 14.0;
             let y = ay + ah / 2.0 - 6.0 - index as f32 * row_height - row_height / 2.0;
             // Kumo caps the list at the room under the trigger, though it lies over the trigger.
-            let window = rune::memo::window_size().map_or(f32::INFINITY, |(_, h)| h);
-            let room = (window - ay - ah).max(ay) - self.side_offset - 5.0;
+            let room = room(ay, ah);
             surface = surface
                 .max_h(room.max(0.0))
                 .anchored_rect([x, y, 0.0, 0.0], Side::Bottom, Align::Start, 0.0)
@@ -1071,6 +1131,10 @@ impl<'a> Select<'a> {
                 .anchored_flip_align(false)
                 .anchored_margin(5.0);
         } else {
+            // Rune rounds the room for a list that does not fit down to whole points, so the exact room is set here.
+            if let Some([_, y, _, h]) = anchor_rect.filter(|_| matches!(self.side, Side::Top | Side::Bottom)) {
+                surface = surface.max_h((room(y, h) - 0.01).max(0.0));
+            }
             let placement = Placement::from_parts(self.side, self.align);
             let floating = FloatingPlacement::new(placement).gap(self.side_offset).margin(5.0);
             surface = floating.apply(surface, &anchor_key);

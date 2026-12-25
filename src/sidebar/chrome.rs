@@ -139,9 +139,10 @@ impl<'a> SidebarContent<'a> {
     /// Draws the scrolling viewport with 14 points of side padding when expanded and 11 when collapsed, 12 points
     /// above and below, and a fade at each edge where more content is hidden. A named view keeps its own scroll
     /// offset.
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(mut self, k: &Theme) -> El {
         let ctx = self.ctx;
         let view = self.view;
+        super::menu::mark_first_group(&mut self.children, ctx, k);
         let keyed = |part: &str| ctx.keyed(&if view.is_empty() { part.to_owned() } else { format!("{part}-{view}") });
         let collapsed = ctx.is_collapsed();
         let extra = if collapsed { 0.0 } else { 3.0 };
@@ -488,8 +489,7 @@ impl<'a> SidebarClose<'a> {
         SidebarClose { ctx }
     }
 
-    /// Draws a small ghost X button that closes the mobile sheet. On desktop the sidebar stays as it is, but the
-    /// button still calls `on_open_change(false)`.
+    /// Draws a small ghost X button that closes the mobile sheet. On desktop it does nothing.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         Button::icon_only(&icons::X, "Close navigation")
@@ -600,7 +600,7 @@ fn drag_handler(ctx: &SidebarContext) -> DragHandler {
                 let st = access(s.reborrow());
                 st.resizing = true;
                 let width = if st.open {
-                    if resizable { st.width } else { super::SIDEBAR_WIDTH }
+                    if resizable { st.width.max(min_w).min(max_w) } else { super::SIDEBAR_WIDTH }
                 } else {
                     match collapsible {
                         SidebarCollapsible::Icon => super::SIDEBAR_ICON_WIDTH,
@@ -630,7 +630,7 @@ fn drag_handler(ctx: &SidebarContext) -> DragHandler {
                         st.open = true;
                         st.armed_open = Some(true);
                         opened = Some(true);
-                        let clamped = raw.clamp(min_w, max_w);
+                        let clamped = raw.max(min_w).min(max_w);
                         st.width = clamped;
                         new_width = Some(clamped);
                     }
@@ -640,7 +640,7 @@ fn drag_handler(ctx: &SidebarContext) -> DragHandler {
                     drag.data_xy[1] = 1.0;
                     opened = Some(false);
                 } else {
-                    let clamped = raw.clamp(min_w, max_w);
+                    let clamped = raw.max(min_w).min(max_w);
                     st.width = clamped;
                     new_width = Some(clamped);
                 }
@@ -689,13 +689,13 @@ fn key_handler(ctx: &SidebarContext) -> KeyHandler {
                 open_change = Some(true);
                 width_change = Some(min_w);
             } else {
-                let next = (st.width + 10.0).min(max_w);
+                let next = (st.width.max(min_w).min(max_w) + 10.0).max(min_w).min(max_w);
                 st.width = next;
                 width_change = Some(next);
             }
         } else if ev.key == shrink {
             let st = access(s.reborrow());
-            let next = st.width - 10.0;
+            let next = st.width.max(min_w).min(max_w) - 10.0;
             if next < min_w {
                 st.open = false;
                 st.armed_open = Some(false);

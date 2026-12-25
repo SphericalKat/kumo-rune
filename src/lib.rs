@@ -48,7 +48,7 @@ pub mod type_;
 mod ui;
 
 pub use artifacts::{ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsState, Location};
-pub use base::{Size, say, say_pretty};
+pub use base::{Size, say, say_pretty, smooth_scroll};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
 pub use chart::{BubbleMap, ChartKind, ChartLegend, ChartPalette, ChartTooltip, ChoroplethMap, FollowCursor, GeoView, GlobeMap, GlobeMarker, GlobeState, LegendItem, LinkColor, MapColors, MapFeature, MapGeoJson, MapProjection, MapTooltip, MarkerLineStyle, NodeLabelLayout, PieChart, PieSlice, PieTooltipParams, SankeyChart, SankeyLink, SankeyNode, SankeyTooltipParams, Semantic, Sequential, TextColor, TimeseriesChart, TimeseriesData, TimeseriesMarker, TimeseriesThreshold, TooltipMode, TooltipValue, format_number};
@@ -97,6 +97,7 @@ pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
     let page = finish(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     let watches = base::take_watches(&mut layer);
     let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(finish(e))).collect();
+    layer.extend(popup::orphans());
     if cfg!(target_arch = "wasm32") {
         layer.push(first_fade());
     }

@@ -681,7 +681,10 @@ impl<'a> LayerDialog<'a> {
             .max_h(cap_h)
             .padding(6.0)
             .fill(k.elevated)
-            .child(focus_anchor());
+            .focusable(true)
+            .tab_index(-1)
+            .no_focus_ring()
+            .child(focus_first(headless::dialog_key(&self.key)));
         if desktop {
             card = ringed(card.radius(12.0), 1.0, k.line, SHADOW_DIALOG);
         } else {
@@ -720,7 +723,11 @@ impl<'a> LayerDialog<'a> {
                     let sheet = lens(s).sheet_mut(&key);
                     match d.phase {
                         Phase::Down if d.touch() || on_rim(d) => sheet.grab(),
-                        Phase::Move if sheet.swiping => sheet.pull(d.dy, tx.clock()),
+                        Phase::Move if sheet.swiping => {
+                            sheet.pull(d.dy, tx.clock());
+                            // The release can come in the same frame, and must still animate.
+                            tx.animated();
+                        }
                         Phase::Up if sheet.swiping => {
                             sheet.release(d.h, tx.clock());
                             tx.animated();
@@ -862,14 +869,19 @@ fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut
     row().w_fit().child(ButtonGroup::new(a.menu_label).child(button).build(k)).child(trigger)
 }
 
-fn focus_anchor() -> El {
+/// Gives the focus to the dialog `panel` when it opens, so that a screen reader reads its name and description.
+///
+/// Rune focuses a control inside the dialog, and never the panel while it holds a text field. This element takes that
+/// focus and hands it on, so that no field gains and loses the focus.
+fn focus_first(panel: String) -> El {
     el().pin(Some(0.0), Some(0.0), None, None)
         .size(1.0, 1.0)
-        .role("none")
         .focusable(true)
+        .tab_index(-1)
         .autofocus()
         .no_focus_ring()
         .a11y_hidden()
+        .on_mount_handler(TxHandler::any(move |tx| tx.focus(panel.clone(), false)))
 }
 
 /// The place of a closed dialog. It stays, so that the panel can leave it and turn back halfway.

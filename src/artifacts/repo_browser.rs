@@ -34,7 +34,7 @@ use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
 use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, linked, ref_label, resolve_location};
-use crate::base::smooth_scroll;
+use crate::base::smooth_scroll_axis;
 use crate::base::{EASE, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
@@ -821,7 +821,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             let state = lens(s.reborrow());
             let strip = state.tab_strip;
             if let Some(target) = tab_scroll_target(strip.viewport, &widths, strip.offset, index, 12.0, 16.0) {
-                smooth_scroll(list_key.clone(), 0, target.clamp(0.0, strip.max), tx);
+                smooth_scroll_axis(list_key.clone(), 0, target.clamp(0.0, strip.max), tx);
             }
             let current = location.clone();
             if tab == current.tab {
