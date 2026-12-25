@@ -197,6 +197,7 @@ pub struct Dropdown<'a> {
     align: Align,
     side_offset: f32,
     align_offset: f32,
+    width: Option<f32>,
     match_width: bool,
     entries: Vec<Entry>,
     label: String,
@@ -214,6 +215,7 @@ impl<'a> Dropdown<'a> {
             align: Align::End,
             side_offset: 8.0,
             align_offset: 0.0,
+            width: None,
             match_width: false,
             entries: Vec::new(),
             label: label.into(),
@@ -248,6 +250,12 @@ impl<'a> Dropdown<'a> {
     /// Shifts the popup along the trigger's edge.
     pub fn align_offset(mut self, points: f32) -> Self {
         self.align_offset = points;
+        self
+    }
+
+    /// A fixed width for the menu in points. The repository list uses 208 for Kumo's `w-52`.
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = Some(points);
         self
     }
 
@@ -441,6 +449,9 @@ impl<'a> Dropdown<'a> {
                 .child(col().w_full().padding(6.0).children(rows));
             let mut surface =
                 menu_surface(k.control, k).focus_group().focus_group_wrap(true).no_focus_ring().child(view);
+            if let Some(width) = self.width {
+                surface = surface.w(width);
+            }
             if self.match_width {
                 let w = memory.trigger_rect.map(|r| r[2]).unwrap_or(0.0);
                 if w > 0.0 {
