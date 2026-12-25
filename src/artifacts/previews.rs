@@ -563,13 +563,11 @@ fn render_json(input: &PreviewInput) -> Result<El, PreviewError> {
     let mut out = col().w_full().child(
         el().w_full()
             .scroll_x()
-            .px(16.0)
-            .py(12.0)
             .focusable(true)
             .focus_ring(2.0, -2.0, input.theme.brand)
             .role("group")
             .label(input.labels.preview.clone())
-            .child(tree),
+            .child(el().w_full().px(16.0).py(12.0).child(tree)),
     );
     if limit.hidden > 0 {
         let text = if limit.groups == 1 {

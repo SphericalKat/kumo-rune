@@ -753,10 +753,9 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         .grow(1.0)
                         .shrink()
                         .w_full()
-                        .py(10.0)
-                        .scroll(ScrollSpec::default())
+                        .scroll_xy()
                         .overscroll_behavior(rune::OverscrollBehavior::Contain)
-                        .child(el().w_full().min_w(0.0).scroll_x().child(code));
+                        .child(el().w_full().shrink_by(0.0).py(10.0).child(code));
                     if truncated {
                         // The section is a fragment child; the footer sits below it.
                         parts.push(section);

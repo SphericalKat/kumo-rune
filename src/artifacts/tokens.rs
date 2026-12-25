@@ -153,7 +153,7 @@ impl<'a> ArtifactsTokens<'a> {
                 Some(self.labels),
                 k,
             ) {
-                body.push(stale);
+                body.push(stale.pb(0.0));
             }
             if let Some(quota) = &failure
                 && selected.is_none()

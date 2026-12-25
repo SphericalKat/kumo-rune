@@ -1463,6 +1463,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
         let mut buttons = row().shrink_by(0.0).items_center().justify_end().gap(6.0).child(
             Button::new(labels.dismiss.clone())
                 .variant(ButtonVariant::Ghost)
+                .ink(k.text_subtle)
                 .size(Size::Sm)
                 .on_press(move |s: &mut S| close_access(s).dismiss_toast(0.0))
                 .build(k),

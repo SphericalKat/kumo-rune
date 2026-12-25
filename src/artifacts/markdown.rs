@@ -976,13 +976,12 @@ fn code_block(code: &str, ink: Color, labels: &Labels, k: &Theme) -> El {
         .radius(6.0)
         .clip_rounded(6.0)
         .fill(k.recessed)
-        .padding(12.0)
         .scroll_x()
         .focusable(true)
         .focus_ring(2.0, -2.0, k.brand)
         .role("group")
         .label(labels.code.clone())
-        .child(body);
+        .child(el().padding(12.0).child(body));
     ringed(el().w_full().radius(6.0).child(pre), 1.0, k.hairline, &[])
 }
 
