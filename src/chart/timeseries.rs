@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use rune::{
     BoolHandler, Color, Cursor, Drag, El, LineCap, LineJoin, LocalTime, PointerEvent, PointerHandler, Shadow,
-    ShapeGradient, StateAccess, StrokeStyle, TextStyle, Tx, TxHandler, col, el, row,
+    ShapeGradient, StateAccess, StrokeStyle, TextStyle, Tx, col, el, row,
 };
 
 use crate::base::{On, SHADOW_MD, on, say};
@@ -1212,11 +1212,11 @@ fn series_alpha(o: &DrawOpts, i: usize, name: &str) -> f32 {
             let t = (((o.now - o.emph_at) / 0.3).clamp(0.0, 1.0)) as f32;
             a *= 1.0 - 0.9 * ease(t);
         }
-    } else if let Some((e, since)) = o.emph_left {
-        if i != e {
-            let t = (((o.now - since) / 0.3).clamp(0.0, 1.0)) as f32;
-            a *= 0.1 + 0.9 * ease(t);
-        }
+    } else if let Some((e, since)) = o.emph_left
+        && i != e
+    {
+        let t = (((o.now - since) / 0.3).clamp(0.0, 1.0)) as f32;
+        a *= 0.1 + 0.9 * ease(t);
     }
     a
 }
