@@ -450,6 +450,15 @@ pub type DiffRenderer = Rc<dyn Fn(&RenderDiffInput) -> El>;
 /// built-in one for some files.
 pub type CodeRenderer = Rc<dyn Fn(&RenderCodeInput, &Theme) -> El>;
 
+/// Gives a place in the block an address: `None` is the repository list.
+///
+/// The block puts the address on its places as a link. On the web the places become real links,
+/// so Cmd-click, middle click and copying the address work; in a native window they stay presses.
+pub type HrefFn = Rc<dyn Fn(Option<&Location>) -> String>;
+
+/// Gives a repository path inside Markdown its address, when the block links places.
+pub type MarkdownHref = Rc<dyn Fn(&str) -> Option<String>>;
+
 /// What a token may do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TokenScope {
@@ -1041,6 +1050,9 @@ pub struct ArtifactsOptions {
     /// Draws a file's code instead of the built-in viewer. Previews and diffs do not use it.
     /// A file over 5,000 lines arrives with its start only and `truncated` set, until "Show all" is pressed.
     pub render_code: Option<CodeRenderer>,
+    /// Gives a place in the block an address, for real links. `None` is the repository list.
+    /// On the web the places become real links (Cmd-click, middle click, copy address); in a native window they stay presses.
+    pub get_href: Option<HrefFn>,
 }
 
 impl Default for ArtifactsOptions {
@@ -1063,6 +1075,7 @@ impl Default for ArtifactsOptions {
             render_file_icon: None,
             render_diff: None,
             render_code: None,
+            get_href: None,
         }
     }
 }

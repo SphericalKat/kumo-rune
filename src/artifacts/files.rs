@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key, KeyEvent,
-    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
+    Anim, AnimExt, Color, Current, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key,
+    KeyEvent, LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -27,12 +27,14 @@ use super::shared::{
     row_classes, search_morph_input_key, search_morph_trigger_key, stale_error, status_of, tipped,
 };
 use super::state::{ArtifactsState, ToolbarMode};
-use super::types::{ArtifactsData, ArtifactsOptions, FileData, Location, RepoLocation, Tab, TreeEntry, TreeEntryType};
+use super::types::{
+    ArtifactsData, ArtifactsOptions, FileData, Location, MarkdownHref, RepoLocation, Tab, TreeEntry, TreeEntryType,
+};
 use super::util::RepoState;
 use super::util::ResolvedLocation;
 use super::util::{
-    base_name, count_lines, derive_repo_state, find_paths, find_readme, format_bytes, https_remote, join_path,
-    parent_path, resolve_location, split_lines,
+    base_name, count_lines, derive_repo_state, find_paths, find_readme, format_bytes, href_for, https_remote,
+    join_path, linked, parent_path, resolve_location, split_lines,
 };
 use crate::base::{
     EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, ringed, say, say_pretty,
@@ -336,6 +338,51 @@ impl<'a, S: 'static> Ctx<'a, S> {
             });
         })
     }
+
+    fn link_href(&self, location: &ResolvedLocation) -> Option<MarkdownHref> {
+        self.options.get_href.as_ref()?;
+        let options = self.options.clone();
+        let namespace = location.namespace.clone();
+        let repo = location.repo.clone();
+        let git_ref = location.git_ref.clone();
+        let folder = location.path.clone();
+        let tree = self.data.tree.data.clone();
+        let paths = self.data.paths.data.clone();
+        Some(Rc::new(move |id: &str| {
+            let target = id.trim_end_matches('/').to_owned();
+            let known = if parent_path(&target) == folder {
+                tree.as_ref()
+                    .and_then(|entries| entries.iter().find(|entry| entry.name == base_name(&target)))
+                    .map(|entry| entry.kind == TreeEntryType::Tree)
+            } else {
+                None
+            };
+            let directory = id.ends_with('/')
+                || known.unwrap_or_else(|| {
+                    paths.as_ref().is_some_and(|paths| paths.iter().any(|path| path.starts_with(&format!("{target}/"))))
+                });
+            let next = if directory {
+                RepoLocation {
+                    namespace: namespace.clone(),
+                    repo: repo.clone(),
+                    git_ref: git_ref.clone(),
+                    tab: Tab::Files,
+                    path: target,
+                    ..RepoLocation::default()
+                }
+            } else {
+                RepoLocation {
+                    namespace: namespace.clone(),
+                    repo: repo.clone(),
+                    git_ref: git_ref.clone(),
+                    tab: Tab::Files,
+                    file: Some(target),
+                    ..RepoLocation::default()
+                }
+            };
+            href_for(&options, Some(&Location::Repo(next)))
+        }))
+    }
 }
 
 /// The entries in the open folder, followed by its README when present.
@@ -474,8 +521,11 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
                     let labels = labels.clone();
                     let options = ctx.options.clone();
                     let theme = *k;
+                    let row_location = location.clone();
                     let rows = DirectoryRows::new(entries)
-                        .render(move |entry| entry_row(entry, &folder, &labels, &access, &options, &theme))
+                        .render(move |entry| {
+                            entry_row(entry, &folder, &row_location, &labels, &access, &options, &theme)
+                        })
                         .key(list_key)
                         .build(k);
                     body = body.child(rows);
@@ -698,6 +748,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                 Some(FileViewKind::Preview) => {
                     if let Some(preview) = view_state.preview.as_ref() {
                         let link = ctx.link_handler(&location);
+                        let link_href = ctx.link_href(&location);
                         let mut slot = PreviewSlot::new(Some(preview), data)
                             .size(view_state.size)
                             .labels(ctx.labels)
@@ -707,6 +758,9 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .render_diff(ctx.options.render_diff.clone())
                             .previews(ctx.options.previews.clone())
                             .on_download(download_handler(&ctx.on_download, data));
+                        if let Some(link_href) = link_href {
+                            slot = slot.on_link_href(link_href);
+                        }
                         if let Some(open) = &ctx.on_view_raw {
                             let open = Rc::clone(open);
                             let file = data.clone();
@@ -1143,6 +1197,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             index + 1 == recent.len(),
                             &self.on_reveal,
                             &tips,
+                            &location,
                             ctx.options,
                             k,
                         );
@@ -1182,6 +1237,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let show_sidebar = has_sidebar && self.on_reveal.is_some();
                 let theme = *k;
                 let row_options = ctx.options.clone();
+                let row_location = location.clone();
                 let access = Rc::clone(&ctx.access);
                 let query_for_limit = query_raw.clone();
                 let matches = ArtifactsMatches::new(paths, &ctx.state.recent_files, query_raw.clone())
@@ -1199,6 +1255,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             index + 1 == row_total,
                             &row_reveal,
                             &row_tips,
+                            &row_location,
                             &row_options,
                             &theme,
                         )
@@ -1399,6 +1456,7 @@ fn readme_section<S: 'static>(
         large_text_file(ctx, file, state.size, k)
     } else {
         let link = ctx.link_handler(location);
+        let link_href = ctx.link_href(location);
         let fallback = ArtifactsMarkdown::new(file.file.contents.clone(), file.path.clone())
             .plain(true)
             .labels(ctx.labels)
@@ -1413,6 +1471,9 @@ fn readme_section<S: 'static>(
             .previews(ctx.options.previews.clone())
             .on_download(download_handler(&ctx.on_download, file))
             .fallback(fallback);
+        if let Some(link_href) = link_href {
+            slot = slot.on_link_href(link_href);
+        }
         if let Some(open) = &ctx.on_view_raw {
             let open = Rc::clone(open);
             let file = file.clone();
@@ -1434,6 +1495,7 @@ fn readme_section<S: 'static>(
 fn entry_row<S: 'static>(
     entry: &TreeEntry,
     folder: &str,
+    location: &ResolvedLocation,
     labels: &Labels,
     access: &Access<S>,
     options: &ArtifactsOptions,
@@ -1474,7 +1536,27 @@ fn entry_row<S: 'static>(
             state.arrival_ring = ring;
         });
     });
-    headless::Button::new(base.child(inner)).on_press(press).build()
+    let target = if is_folder {
+        Location::Repo(RepoLocation {
+            namespace: location.namespace.clone(),
+            repo: location.repo.clone(),
+            git_ref: location.git_ref.clone(),
+            tab: Tab::Files,
+            path: path.clone(),
+            ..RepoLocation::default()
+        })
+    } else {
+        Location::Repo(RepoLocation {
+            namespace: location.namespace.clone(),
+            repo: location.repo.clone(),
+            git_ref: location.git_ref.clone(),
+            tab: Tab::Files,
+            file: Some(path.clone()),
+            ..RepoLocation::default()
+        })
+    };
+    let row_el = headless::Button::new(base.child(inner)).on_press(press).build();
+    linked(row_el, options, Some(&target))
 }
 
 fn copy_path_button<S: 'static>(ctx: &Ctx<'_, S>, path: &str, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -1815,6 +1897,7 @@ fn finder_row<S: 'static>(
     last: bool,
     on_reveal: &Option<RevealFn<S>>,
     tips: &Tips,
+    location: &ResolvedLocation,
     options: &ArtifactsOptions,
     k: &Theme,
 ) -> El {
@@ -1885,6 +1968,18 @@ fn finder_row<S: 'static>(
             }
             on_row_key(event, nav_keys.as_slice(), index, tx)
         });
+    let target = Location::Repo(RepoLocation {
+        namespace: location.namespace.clone(),
+        repo: location.repo.clone(),
+        git_ref: location.git_ref.clone(),
+        tab: Tab::Files,
+        file: Some(path.to_owned()),
+        ..RepoLocation::default()
+    });
+    let mut row_button = linked(row_button, options, Some(&target));
+    if location.file.as_deref() == Some(path) {
+        row_button = row_button.current(Current::Page);
+    }
     let mut item = row().w_full().min_w(0.0).items_center().gap(4.0).pr(8.0).hover_group().hover_fill(k.tint);
     let mut anchor = row().grow(1.0).min_w(0.0).shrink().items_center();
     if !last {
