@@ -430,12 +430,14 @@ pub struct ArtifactsCommitView<'a, S: 'static> {
     key: String,
     width: f32,
     arrived: bool,
-    ui: Option<&'a Ui>,
+    ui: &'a Ui,
 }
 
 impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
     /// `access` and `diff_access` reach the block's state and the diff view's state in the app's state.
+    #[expect(clippy::too_many_arguments, reason = "the view reads the block's inputs and two state lenses")]
     pub fn new(
+        ui: &'a Ui,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
@@ -455,7 +457,7 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
             key: "artifacts".into(),
             width: 1024.0,
             arrived: false,
-            ui: None,
+            ui,
         }
     }
 
@@ -474,13 +476,6 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
     /// The last navigation asked this view to take focus when it loads.
     pub fn arrived(mut self, arrived: bool) -> Self {
         self.arrived = arrived;
-        self
-    }
-
-    /// Builds the commit view; the diff options menu opens into `layer`.
-    /// Lets the buttons of the diff show their tooltips.
-    pub fn ui(mut self, ui: &'a Ui) -> Self {
-        self.ui = Some(ui);
         self
     }
 
@@ -689,7 +684,7 @@ struct DiffCtx<'a, S: 'static> {
     diff_access: &'a DiffAccess<S>,
     key: &'a str,
     width: f32,
-    ui: Option<&'a Ui>,
+    ui: &'a Ui,
 }
 
 // =============================================================================
@@ -1365,7 +1360,7 @@ fn commit_diff_files<S: 'static>(
         })
     });
 
-    let toolbar = ArtifactsDiffToolbar::new(files, mode, labels, ctx.diff_state, {
+    let toolbar = ArtifactsDiffToolbar::new(ctx.ui, files, mode, labels, ctx.diff_state, {
         let diff_access = Rc::clone(ctx.diff_access);
         move |s: &mut S| diff_access(s)
     })
@@ -1377,10 +1372,9 @@ fn commit_diff_files<S: 'static>(
     .any_expanded(any_expanded)
     .on_expand_all_handler(Some(on_expand.clone()))
     .on_collapse_all_handler(Some(on_collapse.clone()))
-    .ui(ctx.ui)
     .width(ctx.width)
     .build(k, layer);
-    let browser = ArtifactsDiffBrowser::new(files, mode, labels, ctx.diff_state, {
+    let browser = ArtifactsDiffBrowser::new(ctx.ui, files, mode, labels, ctx.diff_state, {
         let diff_access = Rc::clone(ctx.diff_access);
         move |s: &mut S| diff_access(s)
     })
@@ -1394,7 +1388,6 @@ fn commit_diff_files<S: 'static>(
     .on_expand_all_handler(Some(on_expand))
     .on_collapse_all_handler(Some(on_collapse))
     .hide_toolbar(true)
-    .ui(ctx.ui)
     .render_diff(ctx.render_diff.clone())
     .render_file_icon(ctx.render_file_icon.clone())
     .previews(ctx.previews.clone())

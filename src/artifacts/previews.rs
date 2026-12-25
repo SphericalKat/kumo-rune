@@ -107,7 +107,7 @@ pub struct PreviewInput<'a> {
     /// Gives a repository path inside Markdown its address, when the block links places.
     pub link_href: Option<&'a MarkdownHref>,
     pub theme: &'a Theme,
-    pub ui: Option<&'a Ui>,
+    pub ui: &'a Ui,
     pub open: Option<&'a TxHandler>,
     /// Saves the file, for a preview that shows only a part of it.
     pub download: Option<&'a TxHandler>,
@@ -403,21 +403,18 @@ fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
     if let Some(href) = input.link_href {
         markdown = markdown.on_link_href(href.clone());
     }
-    Ok(match input.ui {
-        Some(ui) => markdown.build_with_ui(input.theme, ui),
-        None => markdown.build(input.theme),
-    })
+    Ok(markdown.build_with_ui(input.theme, input.ui))
 }
 
 fn render_svg(input: &PreviewInput) -> Result<El, PreviewError> {
-    let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
+    let ui = input.ui;
     let image = ui.artifacts.images().svg(input.text, crate::base::screen_scale(), ui.now);
     let image = image.ok_or_else(|| PreviewError::new("Image has no data"))?;
     picture(&image, base_name(input.path).as_str(), input)
 }
 
 fn render_image(input: &PreviewInput) -> Result<El, PreviewError> {
-    let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
+    let ui = input.ui;
     let url = input.url.ok_or_else(|| PreviewError::new("Image URL unavailable"))?;
     let image = ui.artifacts.images().raster(url, ui.now);
     let image = image.ok_or_else(|| PreviewError::new("Only data URLs can be drawn"))?;
@@ -546,16 +543,7 @@ pub(crate) struct PatchMemory {
 fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
     let files = patch_files(input.text);
     let k = input.theme;
-    let Some(ui) = input.ui else {
-        let state = DiffViewState::default();
-        let list = ArtifactsDiffList::new(&files, DiffMode::Split, input.labels, &state, |s: &mut DiffViewState| s)
-            .hide_toolbar(true)
-            .render_diff(input.render_diff.cloned())
-            .render_file_icon(input.render_file_icon.cloned())
-            .previews(input.previews.to_vec())
-            .width(input.width);
-        return Ok(list.build(k, &mut input.layer.borrow_mut()).inert());
-    };
+    let ui = input.ui;
     let mut hasher = DefaultHasher::new();
     input.text.hash(&mut hasher);
     let key = format!("{}:{:x}", input.path, hasher.finish());
@@ -596,13 +584,12 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
         })
     };
     let mode = memory.mode.unwrap_or(DiffMode::Split);
-    let list = ArtifactsDiffList::from_lens(&files, mode, input.labels, &memory.diff, diff)
+    let list = ArtifactsDiffList::from_lens(ui, &files, mode, input.labels, &memory.diff, diff)
         .expanded(Some(&expanded))
         .on_mode_change_handler(Some(on_mode))
         .on_toggle_handler(Some(on_toggle))
         .on_expand_all_handler(Some(Rc::new(move |()| open_all.clone())))
         .on_collapse_all_handler(Some(Rc::new(move |()| close_all.clone())))
-        .ui(Some(ui))
         .render_diff(input.render_diff.cloned())
         .render_file_icon(input.render_file_icon.cloned())
         .previews(input.previews.to_vec())
@@ -697,7 +684,7 @@ fn delimited_table(input: &PreviewInput) -> El {
                 cells.push(cell.child(words.wrap().wrap_greedy().min_w(0.0).grow(1.0).shrink()));
             }
         }
-        scroll_table(key, &sizes, cells, labels, input.ui, k)
+        scroll_table(key, &sizes, cells, labels, Some(input.ui), k)
     };
     let wrapper = table;
     if shown.len() < rows.len() {
@@ -1151,7 +1138,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
     let entries = value.entries();
     let shown = &entries[..entries.len().min(MAX_JSON_ENTRIES)];
     let memory_key = format!("{}:{}", input.path, key_path);
-    let open = input.ui.map_or(depth < 2, |ui| ui.artifacts.json_open(&memory_key, depth < 2));
+    let open = input.ui.artifacts.json_open(&memory_key, depth < 2);
     let mut content = String::new();
     let mut spans = Vec::new();
     if let Some(label) = &label {
@@ -1177,13 +1164,11 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
         .press_on_return()
         .role("button")
         .expanded(open);
-    if let Some(ui) = input.ui {
-        let lens = Rc::clone(&ui.lens);
-        let key = memory_key.clone();
-        summary = summary.on_press(TxHandler::from_erased(move |s, _tx| {
-            lens(s).artifacts.set_json_open(&key, !open);
-        }));
-    }
+    let lens = Rc::clone(&input.ui.lens);
+    let key = memory_key.clone();
+    summary = summary.on_press(TxHandler::from_erased(move |s, _tx| {
+        lens(s).artifacts.set_json_open(&key, !open);
+    }));
     let summary = summary.child(marker).child(el().min_w(0.0).grow(1.0).shrink().child(summary_text));
     let mut node = col().w_full().child(summary);
     if open {
@@ -1372,7 +1357,7 @@ pub struct PreviewSlot<'a> {
     link_href: Option<MarkdownHref>,
     on_show_code: Option<TxHandler>,
     fallback: Option<El>,
-    ui: Option<&'a Ui>,
+    ui: &'a Ui,
     open: Option<TxHandler>,
     download: Option<TxHandler>,
     width: f32,
@@ -1382,7 +1367,7 @@ pub struct PreviewSlot<'a> {
 }
 
 impl<'a> PreviewSlot<'a> {
-    pub fn new(preview: Option<&'a ArtifactsPreview>, file: &'a FileData) -> PreviewSlot<'a> {
+    pub fn new(ui: &'a Ui, preview: Option<&'a ArtifactsPreview>, file: &'a FileData) -> PreviewSlot<'a> {
         PreviewSlot {
             preview,
             file,
@@ -1392,7 +1377,7 @@ impl<'a> PreviewSlot<'a> {
             link_href: None,
             on_show_code: None,
             fallback: None,
-            ui: None,
+            ui,
             open: None,
             download: None,
             width: 1024.0,
@@ -1435,12 +1420,6 @@ impl<'a> PreviewSlot<'a> {
 
     pub fn fallback(mut self, fallback: El) -> Self {
         self.fallback = Some(fallback);
-        self
-    }
-
-    /// Gives the preview the window's picture cache and remembered folds.
-    pub fn ui(mut self, ui: &'a Ui) -> Self {
-        self.ui = Some(ui);
         self
     }
 
@@ -1494,16 +1473,15 @@ impl<'a> PreviewSlot<'a> {
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
         let consent_key = format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path);
-        let shown = ui.is_some_and(|ui| ui.artifacts.preview_shown(&consent_key));
+        let shown = ui.artifacts.preview_shown(&consent_key);
         if size > preview_byte_limit(preview) && !shown {
-            let mut button = Button::new(labels.show_anyway.clone()).size(Size::Sm);
-            if let Some(ui) = ui {
-                let lens = Rc::clone(&ui.lens);
-                let key = consent_key.clone();
-                button = button.on_press(TxHandler::from_erased(move |s, _tx| {
+            let lens = Rc::clone(&ui.lens);
+            let key = consent_key.clone();
+            let button = Button::new(labels.show_anyway.clone()).size(Size::Sm).on_press(TxHandler::from_erased(
+                move |s, _tx| {
                     lens(s).artifacts.show_preview(&key);
-                }));
-            }
+                },
+            ));
             return ArtifactsEmpty::new(labels.too_large_to_preview(&format_bytes(size)))
                 .icon(file_icon(&file.path, render_file_icon.as_ref(), &previews, 32.0, k))
                 .contents(button.build(k))
