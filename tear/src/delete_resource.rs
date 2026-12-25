@@ -170,7 +170,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
 pub fn model() -> Model<State> {
     Model {
         id: "delete-resource",
-        steps: 14,
+        steps: 16,
         init,
         view,
         poll: Some(poll),
@@ -189,7 +189,7 @@ pub fn model() -> Model<State> {
         keys: &["Tab", "BackTab", "Enter", "Escape", "Backspace", "Space"],
         texts: &["example.com", "wrong", "example.comx"],
         pastes: &[],
-        waits: &[1000, 2000],
+        waits: &[],
         wheels: &[],
         check,
     }
