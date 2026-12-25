@@ -19,12 +19,12 @@ use crate::{Button, Theme, icons};
 
 /// One choice of a [`Select`].
 pub struct SelectOption {
-    id: String,
-    label: String,
-    content: Option<El>,
-    disabled: bool,
-    group: Option<String>,
-    separator_before: bool,
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) content: Option<El>,
+    pub(crate) disabled: bool,
+    pub(crate) group: Option<String>,
+    pub(crate) separator_before: bool,
 }
 
 impl SelectOption {
@@ -388,6 +388,25 @@ fn single_char(text: &str) -> bool {
 }
 
 /// A dropdown that picks one value, or several, from a list.
+/// Your app keeps the open `SelectState` and the chosen ids between frames.
+///
+/// ```
+/// # use kumo_rune::{Select, SelectOption, SelectState, Theme, Ui};
+/// struct App { ui: Ui, open: SelectState, chosen: String }
+/// let app = App {
+///     ui: Ui::new(|s: &mut App| &mut s.ui),
+///     open: SelectState::new(),
+///     chosen: "dev".into(),
+/// };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Select::new(&app.ui, "env", &app.open, |s: &mut App| &mut s.open)
+///     .label("Environment")
+///     .options([SelectOption::new("dev", "Development"), SelectOption::new("prod", "Production")])
+///     .selected(["dev"])
+///     .on_change(|s: &mut App, id| s.chosen = id.to_string())
+///     .build(k, &mut layer);
+/// ```
 pub struct Select<'a> {
     key: String,
     ui: Option<&'a Ui>,

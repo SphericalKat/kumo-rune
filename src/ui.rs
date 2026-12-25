@@ -337,6 +337,12 @@ impl ChartMemory {
         tip.offset_motion(if self.tip_glide { curve(0.4) } else { Anim::INSTANT })
     }
 
+    /// A tooltip with nothing to say. As in ECharts it goes at once but follows the pointer, so the next one glides
+    /// from there.
+    pub(crate) fn float_empty(&self, x: f32, y: f32) -> El {
+        self.float(el(), x, y).opacity(1.0).opacity_motion(Anim::INSTANT).offset_motion(Anim::INSTANT)
+    }
+
     pub(crate) fn restart(&self, clock: f64) {
         self.started.set(Some(clock));
         self.until.set(clock + self.duration.get());
@@ -628,8 +634,8 @@ struct Opening {
 impl Ui {
     /// `access` reaches this value in your state.
     ///
-    /// This turns on Rune's pretty wrapping for the whole app: a paragraph does not end on one short word. Kumo needs it
-    /// for dialogs and descriptions. Use [`El::wrap_greedy`] to keep your own text out of it.
+    /// This turns on Rune's pretty wrapping for the whole app: a paragraph does not end on one short word.
+    /// Kumo needs it for dialogs and descriptions. Use [`El::wrap_greedy`] to keep your own text out of it.
     pub fn new<S: 'static>(access: impl for<'a> Fn(&'a mut S) -> &'a mut Ui + 'static) -> Ui {
         rune::text::set_pretty_wrap(true);
         Ui {
@@ -768,9 +774,11 @@ impl Ui {
         toast::dismiss(self, id, clock);
     }
 
-    /// Moves focus into the toasts and back when you press F6. Call it from the app's `on_key_capture` hook.
+    /// Moves focus into the toasts and back when you press F6.
     ///
-    /// Returns whether it used the key. While no toast shows, F6 stays free for the app.
+    /// Call it with the event and `tx` from the app's `on_key_capture` hook.
+    /// Without that call, F6 does nothing.
+    /// Returns whether it used the key. While no toast shows, it returns `false` and leaves F6 to the app.
     pub fn key_capture(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         toast::key_capture(self, ev, tx)
     }

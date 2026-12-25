@@ -56,6 +56,15 @@ impl ClipboardTooltip {
 }
 
 /// Text to copy, with a button that copies it.
+///
+/// ```
+/// # use kumo_rune::{ClipboardText, Theme, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = ClipboardText::new(&app.ui, "copy", "npm install pkg").build(k, &mut layer);
+/// ```
 pub struct ClipboardText<'a> {
     ui: &'a Ui,
     key: String,
@@ -268,6 +277,14 @@ impl<'a> ClipboardText<'a> {
 /// Text that copies itself when pressed, for IDs and other short values inside a line or a table cell.
 ///
 /// The icon shows while the pointer or the keyboard focus is on the text.
+///
+/// ```
+/// # use kumo_rune::{InlineCopyText, Theme, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let _ = InlineCopyText::new(&app.ui, "copy", "npm install pkg").build(k);
+/// ```
 pub struct InlineCopyText<'a> {
     ui: &'a Ui,
     key: String,

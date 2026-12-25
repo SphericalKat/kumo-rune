@@ -26,6 +26,7 @@ use hover::{Row, close_root, highlight_under, hover_mounts, perform_leave, point
 
 /// A trigger for a [`Dropdown`]: a built button, or any element.
 pub trait IntoTrigger {
+    /// Draws the trigger. An `El` is used as it is; a `Button` is built with the theme.
     fn into_trigger(self, k: &Theme) -> El;
 }
 
@@ -265,13 +266,13 @@ impl DropdownItem {
         self
     }
 
-    /// Shows the row in the danger colour. Off by default.
+    /// Draws the label and icon in the danger colour, with a danger-tinted highlight.
     pub fn danger(mut self) -> Self {
         self.danger = true;
         self
     }
 
-    /// Stops choosing the row. Off by default.
+    /// Takes no press and reads as disabled to screen readers.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -310,6 +311,21 @@ pub(crate) type Close = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
 type Highlight = Rc<dyn Fn(StateAccess<'_>, Option<&str>)>;
 
 /// A menu of commands under a trigger.
+///
+/// Your app keeps whether the menu is open and any result between frames.
+///
+/// ```
+/// # use kumo_rune::{Button, Dropdown, DropdownItem, Theme, Ui};
+/// struct App { ui: Ui, open: bool, last: Option<String> }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), open: false, last: None };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Dropdown::new(&app.ui, "actions", "Actions", app.open)
+///     .item(DropdownItem::new("Rename").on_press(|s: &mut App| s.last = Some("Rename".into())))
+///     .item(DropdownItem::new("Delete"))
+///     .on_open_change(|s: &mut App, open| s.open = open)
+///     .build(Button::new("Actions"), k, &mut layer);
+/// ```
 pub struct Dropdown<'a> {
     ui: &'a Ui,
     key: String,
@@ -354,7 +370,7 @@ impl<'a> Dropdown<'a> {
         }
     }
 
-    /// Preferred side and alignment of the popup. Defaults to `BottomEnd`.
+    /// Sets the side and align together. Bottom end by default.
     pub fn placement(mut self, placement: Placement) -> Self {
         let (side, align) = placement.split();
         self.side = side;
@@ -362,7 +378,7 @@ impl<'a> Dropdown<'a> {
         self
     }
 
-    /// Preferred side of the trigger. Defaults to `Side::Bottom`.
+    /// The side the popup opens on. Bottom by default.
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
         self

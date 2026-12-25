@@ -24,6 +24,12 @@ pub enum ToolbarOrientation {
 }
 
 /// Buttons, links and fields joined in one bar.
+///
+/// ```
+/// # use kumo_rune::{Button, Theme, Toolbar};
+/// let k = Theme::light();
+/// let _ = Toolbar::new("Format").button(Button::new("Bold")).disabled(true).build(k);
+/// ```
 pub struct Toolbar<'a> {
     label: String,
     size: Size,
@@ -62,8 +68,8 @@ impl<'a> Toolbar<'a> {
         self
     }
 
-    /// Disables every control in the bar. The controls keep their look and stay in the focus order,
-    /// but they do not respond to presses.
+    /// Disables the buttons and fields the bar builds itself. They stay in the focus order and ignore
+    /// presses. Links, and elements you add with `control` or `fill`, are not disabled.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -75,6 +81,7 @@ impl<'a> Toolbar<'a> {
         self
     }
 
+    /// Adds a button to the end of the bar.
     pub fn button(mut self, button: Button) -> Self {
         self.tools.push(Tool::Button(button));
         self
@@ -86,11 +93,13 @@ impl<'a> Toolbar<'a> {
         self
     }
 
+    /// Adds a single-line field to the bar.
     pub fn input(mut self, input: Input<'a>) -> Self {
         self.tools.push(Tool::Input(input));
         self
     }
 
+    /// Adds an input group to the bar.
     pub fn input_group(mut self, group: InputGroup<'a>) -> Self {
         self.tools.push(Tool::InputGroup(group));
         self
