@@ -153,9 +153,6 @@ impl<'a> Dialog<'a> {
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) {
         let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
         let desktop = w >= 640.0;
-        if let Some(ui) = self.ui {
-            ui.mark_dialog_built(&self.key);
-        }
         let top = if desktop { 64.0 } else { 32.0 };
         let place = col().w_full().h_full().items_center().px(16.0).pt(top);
         if !self.open {
@@ -216,11 +213,9 @@ impl<'a> Dialog<'a> {
             k.line,
             SHADOW_DIALOG,
         );
-        let panel = if let Some(ui) = self.ui {
-            let (lens, key) = (Rc::clone(&ui.lens), self.key.clone());
-            panel.on_mount_handler(TxHandler::from_erased(move |mut s, _tx| lens(s.reborrow()).show_dialog(&key)))
-        } else {
-            panel
+        let panel = match self.ui {
+            Some(ui) => ui.watch_dialog(&self.key, panel),
+            None => panel,
         };
         let curve = Curve::tween_proportional(0.15, EASE);
         mount_with(
@@ -457,7 +452,6 @@ impl<'a> LayerDialog<'a> {
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) {
         let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
         let desktop = w >= 640.0;
-        self.ui.mark_dialog_built(&self.key);
         let place = col().w_full().h_full().items_center();
         let place = match self.align {
             _ if !desktop => place.justify_end(),
@@ -711,10 +705,7 @@ impl<'a> LayerDialog<'a> {
         let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
             lens(s.reborrow()).set_panel_rect(&key, rect);
         }));
-        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let card = card.on_mount_handler(TxHandler::from_erased(move |mut s, _tx| {
-            lens(s.reborrow()).show_dialog(&key);
-        }));
+        let card = self.ui.watch_dialog(&self.key, card);
         mount_with(
             dialog,
             card,
