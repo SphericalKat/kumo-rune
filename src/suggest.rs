@@ -8,6 +8,7 @@ use rune::{
 use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
 
 use crate::base::{SHADOW_LG, Size, browser_outline, glyph, ringed, row_fill, say, selection_color, still};
+use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
 use crate::select::SelectOption;
 use crate::type_::{BASE, SM, XS, weight};
@@ -286,7 +287,7 @@ struct Common<'a> {
     width: Option<f32>,
     field_label: Option<String>,
     description: Option<String>,
-    error: Option<String>,
+    error: Option<FieldError>,
     /// No surface around the field: the toolbar draws it.
     bare: bool,
 }
@@ -864,15 +865,15 @@ fn group_box(name: String, kids: Vec<El>, first: bool, kind: Kind, k: &Theme) ->
     g.child(label).children(kids)
 }
 
-fn wrap_field(label: Option<&str>, description: Option<&str>, error: Option<&str>, control: El, k: &Theme) -> El {
+fn wrap_field(label: Option<&str>, description: Option<&str>, error: Option<FieldError>, control: El, k: &Theme) -> El {
     match label {
         Some(name) => {
             let mut field = Field::new(name, control);
             if let Some(text) = description {
                 field = field.description(text);
             }
-            if let Some(text) = error {
-                field = field.error(Some(text));
+            if let Some(error) = error {
+                field = field.error(error);
             }
             field.build(k)
         }
@@ -1035,8 +1036,10 @@ impl<'a> Autocomplete<'a> {
         self
     }
 
-    pub fn error(mut self, text: impl Into<String>) -> Self {
-        self.body.error = Some(text.into());
+    /// Shows an error under the field and turns its ring red. Pass text, an [`El`] for rich content, or an
+    /// `Option` of either. An empty message shows nothing. Like Kumo, the message appears only with a label.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.body.error = error.into().present();
         self
     }
 
@@ -1117,9 +1120,10 @@ impl<'a> Autocomplete<'a> {
         self
     }
 
-    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+    pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) -> El {
         let state = self.body.state;
-        let invalid = self.body.invalid || self.body.error.is_some();
+        let error = self.body.error.take();
+        let invalid = self.body.invalid || error.is_some();
         let disabled = self.body.disabled;
         let items: Rc<[MenuItem]> = self.items.into();
         let selected: Rc<[bool]> = items.iter().map(|item| item.label == state.edit.text).collect();
@@ -1275,13 +1279,7 @@ impl<'a> Autocomplete<'a> {
         let width = self.body.width.unwrap_or(state.width);
         wire.build_popup(state, k, layer, &anchor, width, None, None, &anchor);
         let control = box_el;
-        wrap_field(
-            self.body.field_label.as_deref(),
-            self.body.description.as_deref(),
-            self.body.error.as_deref(),
-            control,
-            k,
-        )
+        wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, control, k)
     }
 }
 
@@ -1502,8 +1500,10 @@ impl<'a> Combobox<'a> {
         self
     }
 
-    pub fn error(mut self, text: impl Into<String>) -> Self {
-        self.body.error = Some(text.into());
+    /// Shows an error under the field and turns its ring red. Pass text, an [`El`] for rich content, or an
+    /// `Option` of either. An empty message shows nothing. Like Kumo, the message appears only with a label.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.body.error = error.into().present();
         self
     }
 
@@ -1660,7 +1660,8 @@ impl<'a> Combobox<'a> {
 
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) -> El {
         let state = self.body.state;
-        let invalid = self.body.invalid || self.body.error.is_some();
+        let error = self.body.error.take();
+        let invalid = self.body.invalid || error.is_some();
         let items_vec = std::mem::take(&mut self.items);
         let items: Rc<[MenuItem]> = items_vec.into();
         let current_idx = self.current.as_deref().and_then(|id| items.iter().position(|item| item.id == id));
@@ -1769,13 +1770,7 @@ impl<'a> Combobox<'a> {
         let trigger = wire.watch_visibility(trigger);
         let width = self.body.width.unwrap_or(state.width);
         wire.build_popup(state, k, layer, &anchor, width, self.search_placeholder.as_deref(), self.max_height, &anchor);
-        wrap_field(
-            self.body.field_label.as_deref(),
-            self.body.description.as_deref(),
-            self.body.error.as_deref(),
-            trigger,
-            k,
-        )
+        wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, trigger, k)
     }
 
     #[allow(clippy::too_many_arguments)]
