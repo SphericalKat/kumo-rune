@@ -5,7 +5,7 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use crate::base::{EASE, FAST, SHADOW_MD, Size, focus_ring, glyph, ringed, say, still};
+use crate::base::{EASE, FAST, SHADOW_MD, Size, browser_shift, focus_ring, glyph, ringed, say, still};
 use crate::type_::{MONO, XS};
 use crate::{Text, Theme, Ui, icons};
 
@@ -153,11 +153,13 @@ impl<'a> ClipboardText<'a> {
         } else {
             copy
         };
+        let shift = browser_shift(font) + if font.size == 13.0 { 1.0 } else { 0.0 };
         let words = say(
             if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() },
             font,
             k.text_default,
         )
+        .offset(0.0, shift)
         .truncate()
         .selectable(true)
         .grow(1.0)
