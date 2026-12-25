@@ -216,6 +216,9 @@ impl RadioGroup {
                     RadioAppearance::Card => card_row(&option, checked, i, count, &self, k),
                     RadioAppearance::List => list_row(&option, checked, &self, k),
                 };
+                // Kumo's segments are the exception: a press on a disabled one drops the focus.
+                let keeps = blocked && appearance != RadioAppearance::Segmented;
+                let visual = crate::base::keeps_focus(visual, keeps);
                 headless::RadioItem::new(i.to_string(), option.label).disabled(blocked).visual(visual)
             })
             .collect::<Vec<_>>();

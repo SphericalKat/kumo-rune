@@ -1,10 +1,15 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use rune::{Anim, BoolHandler, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx, el};
+use rune::{
+    Anim, BoolHandler, Curve, Easing, El, Image, ImageCache, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition,
+    Tx, el,
+};
 use rune_headless::Lens;
 
+use crate::artifacts::PatchMemory;
 use crate::chart::motion::Motion;
 use crate::dropdown;
 use crate::popup::{Bridge, PopupState};
@@ -55,6 +60,69 @@ pub struct Ui {
     pub(crate) now: f64,
     /// Per-chart layout size, hover target and running animation.
     pub(crate) charts: HashMap<String, ChartMemory>,
+    /// Decoded pictures for the Artifacts previews.
+    preview_images: PreviewImages,
+    /// Files whose size consent gate has been accepted.
+    preview_shown: HashSet<String>,
+    /// Open or closed JSON preview nodes, keyed by file path and node path.
+    preview_json: HashMap<String, bool>,
+    /// The width a table or a bar of the Artifacts block was given, by key.
+    measured_widths: HashMap<String, f32>,
+    /// Layout and open files of patch previews, keyed by file path.
+    preview_patches: HashMap<String, PatchMemory>,
+}
+
+/// Pictures decoded for previews, owned by the window's [`Ui`].
+pub(crate) struct PreviewImages {
+    cache: ImageCache,
+    pictures: RefCell<HashMap<String, Picture>>,
+}
+
+struct Picture {
+    image: Image,
+    drawn: bool,
+}
+
+impl PreviewImages {
+    fn new() -> PreviewImages {
+        PreviewImages { cache: ImageCache::new(Arc::new(|| {})), pictures: RefCell::new(HashMap::new()) }
+    }
+
+    /// Decodes raster bytes, or reuses the last decode for `key`.
+    pub(crate) fn raster(&self, key: &str, bytes: Arc<[u8]>) -> Image {
+        if let Some(picture) = self.pictures.borrow().get(key) {
+            return picture.image.clone();
+        }
+        let image = self.cache.load(bytes);
+        self.pictures.borrow_mut().insert(key.to_owned(), Picture { image: image.clone(), drawn: false });
+        image
+    }
+
+    /// Rasterizes SVG text at `size` points and `scale` device pixels per point.
+    pub(crate) fn svg(&self, key: &str, bytes: Arc<[u8]>, size: f32, scale: f32) -> Image {
+        if let Some(picture) = self.pictures.borrow().get(key) {
+            return picture.image.clone();
+        }
+        let image = self.cache.svg(bytes, size, scale);
+        self.pictures.borrow_mut().insert(key.to_owned(), Picture { image: image.clone(), drawn: false });
+        image
+    }
+
+    /// Marks the picture shown ready or failed, so the next poll stops asking for a repaint.
+    pub(crate) fn drawn(&self, key: &str) {
+        if let Some(picture) = self.pictures.borrow_mut().get_mut(key) {
+            picture.drawn = true;
+        }
+    }
+
+    /// True while a requested picture is still decoding. Keeps the frame loop awake until it lands.
+    fn pending(&self, tx: &mut Tx) -> bool {
+        let pending = self.pictures.borrow().values().any(|picture| !picture.drawn);
+        if pending {
+            tx.wake_after(std::time::Duration::ZERO);
+        }
+        pending
+    }
 }
 
 /// What a chart points at under the pointer.
@@ -553,6 +621,15 @@ struct DialogState {
     closing: HashMap<String, f64>,
     /// Dialogs whose mounted panel is showing.
     shown: HashSet<String>,
+    /// How each dialog opened last, until its closing period starts.
+    opened: HashMap<String, Opening>,
+}
+
+/// When a dialog's panel appeared, and the seconds and easing it opens with.
+struct Opening {
+    at: f64,
+    seconds: f32,
+    easing: rune::Easing,
 }
 
 impl Ui {
@@ -583,6 +660,11 @@ impl Ui {
             charts: HashMap::new(),
             menus: HashMap::new(),
             selects: HashMap::new(),
+            preview_images: PreviewImages::new(),
+            preview_shown: HashSet::new(),
+            preview_json: HashMap::new(),
+            measured_widths: HashMap::new(),
+            preview_patches: HashMap::new(),
         }
     }
 
@@ -597,6 +679,7 @@ impl Ui {
             changed = true;
         }
         changed |= toast::poll(self, clock, tx);
+        changed |= crate::code::poll(tx);
         if self.copied.as_ref().is_some_and(|(_, until)| *until <= clock) {
             self.copied = None;
             tx.animated();
@@ -669,6 +752,8 @@ impl Ui {
         }
         changed |= active;
         self.wake(tx);
+        let pending = self.preview_images.pending(tx);
+        changed |= pending;
         changed
     }
 
@@ -688,6 +773,13 @@ impl Ui {
     pub fn dismiss(&mut self, id: &str, tx: &mut Tx) {
         let clock = tx.clock();
         toast::dismiss(self, id, clock);
+    }
+
+    /// Moves focus into the toasts and back when you press F6. Call it from the app's `on_key_capture` hook.
+    ///
+    /// Returns whether it used the key. While no toast shows, F6 stays free for the app.
+    pub fn key_capture(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        toast::key_capture(self, ev, tx)
     }
 
     /// Copies `text` and shows the copied state for `seconds`.
@@ -908,13 +1000,15 @@ impl Ui {
         }
     }
 
-    /// Records that the panel of the dialog `key` is on screen, for as long as it is.
-    pub(crate) fn watch_dialog(&self, key: &str, panel: rune::El) -> rune::El {
+    /// Records that the panel of the dialog `key` is on screen, for as long as it is. It opens in `seconds`.
+    pub(crate) fn watch_dialog(&self, key: &str, panel: rune::El, seconds: f32, easing: rune::Easing) -> rune::El {
         let (lens, id) = (Rc::clone(&self.lens), key.to_owned());
         let (gone_lens, gone_id) = (Rc::clone(&self.lens), key.to_owned());
         panel
-            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, _| {
-                lens(s.reborrow()).dialogs.shown.insert(id.clone());
+            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                let dialogs = &mut lens(s.reborrow()).dialogs;
+                dialogs.shown.insert(id.clone());
+                dialogs.opened.insert(id.clone(), Opening { at: tx.clock(), seconds, easing });
             }))
             .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, _| {
                 gone_lens(s.reborrow()).dialogs.shown.remove(&gone_id);
@@ -927,14 +1021,21 @@ impl Ui {
     }
 
     /// Takes over from a dialog panel that has gone: starts its closing period and forgets the panel.
-    pub(crate) fn take_closing(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
-        self.dialogs.shown.remove(key);
+    ///
+    /// A panel that turns back before it is fully open needs only the share of `seconds` that it has opened by, as in a
+    /// browser.
+    fn take_closing(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
+        let share = self.dialogs.opened.remove(key).map_or(1.0, |o| {
+            let passed = (tx.clock() - o.at) as f32 / o.seconds;
+            o.easing.eval(passed.clamp(0.0, 1.0))
+        });
+        let seconds = seconds * f64::from(share);
         self.clear_dialog(key);
         self.begin_close(key, seconds, tx);
     }
 
     /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it holds the
-    /// focus, which goes back to the trigger when the panel is gone. With `blocks` it swallows presses too.
+    /// focus, which goes back to the trigger when the panel is gone. With `blocks` a cover swallows presses too.
     pub(crate) fn closing_shield(&self, key: &str, seconds: f64, blocks: bool, layer: &mut Vec<rune::El>) {
         if !self.dialogs.shown.contains(key) && !self.dialogs.closing.contains_key(key) {
             return;
@@ -950,18 +1051,26 @@ impl Ui {
                 lens(s.reborrow()).take_closing(&id, seconds, tx);
             }))
             .on_press(rune::TxHandler::any(|tx| tx.live_only()));
-        let place = if blocks {
-            shield.w_full().h_full().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        } else {
-            // Only its own empty box is closed to the pointer, so the page takes presses at once.
-            let host = format!("{key}-shield-host");
+        // The modal reaches only its own empty box: Escape goes to the dialog below at once, and so do presses.
+        let host = format!("{key}-shield-host");
+        layer.push(
             rune::col()
                 .key(host.clone())
                 .absolute(0.0, 0.0)
                 .size(0.0, 0.0)
-                .child(shield.size(0.0, 0.0).modal_scope(host))
-        };
-        layer.push(place);
+                .child(shield.size(0.0, 0.0).modal_scope(host)),
+        );
+        if blocks {
+            layer.push(
+                rune::el()
+                    .key(format!("{key}-cover"))
+                    .role("none")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .modal_exempt(true)
+                    .preserve_focus_on_press(true)
+                    .on_press(rune::TxHandler::any(|tx| tx.live_only())),
+            );
+        }
     }
 
     pub(crate) fn clear_dialog(&mut self, key: &str) {
@@ -1010,6 +1119,42 @@ impl Ui {
         } else {
             self.focused.remove(key);
         }
+    }
+
+    pub(crate) fn preview_images(&self) -> &PreviewImages {
+        &self.preview_images
+    }
+
+    pub(crate) fn preview_shown(&self, key: &str) -> bool {
+        self.preview_shown.contains(key)
+    }
+
+    pub(crate) fn show_preview(&mut self, key: &str) {
+        self.preview_shown.insert(key.to_owned());
+    }
+
+    pub(crate) fn json_open(&self, key: &str, default: bool) -> bool {
+        self.preview_json.get(key).copied().unwrap_or(default)
+    }
+
+    pub(crate) fn set_json_open(&mut self, key: &str, open: bool) {
+        self.preview_json.insert(key.to_owned(), open);
+    }
+
+    pub(crate) fn preview_patch(&self, key: &str) -> Option<&PatchMemory> {
+        self.preview_patches.get(key)
+    }
+
+    pub(crate) fn preview_patch_mut(&mut self, key: &str) -> &mut PatchMemory {
+        self.preview_patches.entry(key.to_owned()).or_default()
+    }
+
+    pub(crate) fn measured_width(&self, key: &str) -> Option<f32> {
+        self.measured_widths.get(key).copied()
+    }
+
+    pub(crate) fn set_measured_width(&mut self, key: &str, width: f32) {
+        self.measured_widths.insert(key.to_owned(), width);
     }
 
     fn wake(&self, tx: &mut Tx) {

@@ -3,7 +3,7 @@ use std::rc::Rc;
 use rune::{Cursor, EditLens, El, IntoPressHandler, LiveRegion, TextEdit, TxHandler, col, el, rich, row};
 use rune_headless::Lens;
 
-use crate::base::{Size, focus_ring, glyph, say, say_pretty, still};
+use crate::base::{Size, focus_ring, glyph, pressable_text, say, say_pretty, still};
 use crate::type_::{BASE, MD, MONO, XXL, weight};
 use crate::ui::lens;
 use crate::{Breadcrumbs, Button, Dialog, DialogSize, Input, Tabs, Theme, Ui, icons};
@@ -403,6 +403,6 @@ fn name_button(ui: &Ui, key: String, name: &str, k: &Theme) -> El {
         .hover_group()
         .cursor(Cursor::Pointer)
         .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy_for(&id, &text, 1.5, tx)))
-        .child(say(name, weight(MONO, 600.0), k.text_default).a11y_hidden())
+        .child(pressable_text(say(name, weight(MONO, 600.0), k.text_default).a11y_hidden(), k))
         .child(icon)
 }

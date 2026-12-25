@@ -1,11 +1,12 @@
+use rune::live::Property;
 use rune::{Color, Cursor, Curve, El, IntoPressHandler, TextStyle, el, row};
 
 use crate::Theme;
-use crate::base::{EASE, FAST, Wire, fade, glyph, say, wired};
+use crate::base::{EASE, FAST, Wire, fade, glyph, hover_ink, one_pixel, recolor, say, whole_pixels, wired};
 use crate::icons;
 use crate::type_::BASE;
 
-use super::{fading_outline, underline};
+use super::fading_outline;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkVariant {
@@ -114,18 +115,29 @@ impl Link {
         };
         let motion = Curve::tween_proportional(FAST, EASE);
         let em = self.style.size;
-        let line = |color: Color| underline(0..self.label.len(), em).color(color);
         let plain = self.variant == LinkVariant::Plain;
-        let hover_ink = fade(ink, 0.7);
+        let hover_color = fade(ink, 0.7);
         let body = self.content.or_else(|| {
             let words = say(self.label.clone(), self.style, ink).a11y_hidden();
             Some(if plain {
-                words.group_color(hover_ink).group_motion(motion, motion)
+                hover_ink(words, ink, hover_color, motion)
             } else {
-                let solid =
-                    say(self.label.clone(), self.style, Color::TRANSPARENT).text_decoration(line(ink)).a11y_hidden();
-                el().child(words.text_decoration(line(fade(ink, k.link_line))))
-                    .child(solid.absolute(0.0, 0.0).group_opacity(0.0, 1.0).group_motion(motion, motion))
+                let baseline = rune::text::measure_line_metrics(&self.label, self.style, None)
+                    .first()
+                    .map_or(em * 0.8, |line| line.baseline);
+                let thickness = whole_pixels(em * 0.0625);
+                let y = baseline + em * 0.15 - one_pixel();
+                let rule = |color: Color| {
+                    recolor(
+                        el().pin(Some(0.0), Some(y), Some(0.0), None).h(thickness).fill(color),
+                        Property::Fill,
+                        color,
+                        motion,
+                    )
+                };
+                let rest = rule(fade(ink, k.link_line));
+                let lit = rule(ink).group_opacity(0.0, 1.0).group_motion(motion, motion);
+                el().child(recolor(words, Property::TextColor, ink, motion)).child(rest).child(lit)
             })
         });
         let radius = if self.pill { 999.0 } else { 3.0 };
@@ -146,7 +158,11 @@ impl Link {
         if self.external {
             let i = if k.dark { &icons::EXTERNAL_DARK } else { &icons::EXTERNAL };
             let g = glyph(i, em, ink);
-            e = e.child(if plain { g.group_color(hover_ink).group_motion(motion, motion) } else { g });
+            e = e.child(if plain {
+                hover_ink(g, ink, hover_color, motion)
+            } else {
+                recolor(g, Property::TextColor, ink, motion)
+            });
         }
         wired(fading_outline(e, radius, ink, k), self.wire)
     }
