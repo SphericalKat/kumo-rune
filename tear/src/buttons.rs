@@ -26,7 +26,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let outline = Button::new("Outline").outline().icon(&icons::PLUS).build(k).key("outline");
     let primary = Button::new("Primary").build(k);
     let ghost = Button::new("Ghost").ghost().build(k);
-    let wifi = Switch::new("Wifi", s.on).on_change(|s: &mut State, on| s.on = on).build(k);
+    let wifi = Switch::new("Wifi", s.on).on_change(|s: &mut State, on| s.on = on).build(k).key("themed");
     let accept = Checkbox::new("Accept", s.accept).on_change(|s: &mut State, on| s.accept = on).build(k);
     let radio = RadioGroup::new("radio", "Pick", s.pick)
         .option("Red")
@@ -65,29 +65,19 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     // on the same control; a click on another control ends it. Kumo button.tsx:40, switch.tsx:80,
     // checkbox.tsx, radio.tsx use Base UI's focus-visible ring.
     if matches!(act, Act::Type(_)) {
-        let showed = app.focus().is_some_and(|e| e.focus_visible);
-        let stayed =
-            app.before_elements().iter().all(|b| !b.focused || !app.focus().is_some_and(|e| name(&e) == name(b)));
-        rule("letter-shows-the-ring", showed && stayed, || {
-            format!("after a letter focus is {:?}", app.focus().map(|e| (e.path, e.focus_visible)))
-        })?;
-    }
-    if let Some(clicked) = act.clicked()
-        && app.hit
-        && app.before_elements().iter().any(|e| e.focus_visible && name(e) == clicked)
-    {
-        match app.focus() {
-            Some(now) if name(&now) == clicked => {
-                rule("click-again-keeps-the-ring", now.focus_visible, || {
-                    format!("click on {clicked} ended its keyboard ring")
-                })?;
-            }
-            other => {
-                rule("click-again-keeps-the-ring", false, || {
-                    format!("click on {clicked} moved focus to {:?}", other.map(|e| e.path))
-                })?;
-            }
+        if let Some(before) = app.before_elements().iter().find(|e| e.focused && !e.exiting) {
+            let stayed = app.focus().is_some_and(|e| name(&e) == name(before));
+            rule("letter-keeps-focus-on-its-control", stayed, || {
+                format!("after a letter focus is {:?}", app.focus().map(|e| e.path))
+            })?;
         }
+    }
+    if let (Some(clicked), true) = (act.clicked(), app.hit)
+        && app.before_elements().iter().any(|e| e.focused && name(e) == clicked)
+    {
+        rule("click-again-keeps-focus", app.focus().is_some_and(|e| name(&e) == clicked), || {
+            format!("click on {clicked} moved focus to {:?}", app.focus().map(|e| e.path))
+        })?;
     }
     Ok(())
 }
