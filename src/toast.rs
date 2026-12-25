@@ -964,6 +964,9 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
         .on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| {
             let shift = ev.mods.shift;
             let from_region = tx.focused() == Some("kumo-toasts");
+            if ev.key == Key::Escape && from_region {
+                return true;
+            }
             let restore = ev.key == Key::Function(6) || (ev.key == Key::Tab && shift && from_region);
             if !restore {
                 return false;
