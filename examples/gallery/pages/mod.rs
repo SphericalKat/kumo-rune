@@ -3,7 +3,7 @@
 mod artifacts_data;
 
 use kumo_rune::Theme;
-use rune::El;
+use rune::{El, Tx};
 
 /// A title and the demo.
 pub type Demos = Vec<(&'static str, El)>;
@@ -35,8 +35,8 @@ pages! {
         badge "badge" "Badge",
         banner "banner" "Banner",
         breadcrumbs "breadcrumbs" "Breadcrumbs",
-        button_group "button-group" "Button Group",
         button "button" "Button",
+        button_group "button-group" "Button Group",
         checkbox "checkbox" "Checkbox",
         clipboard_text "clipboard-text" "Clipboard Text",
         cloudflare_logo "cloudflare-logo" "Cloudflare Logo",
@@ -81,6 +81,7 @@ pages! {
     }
     "Charts": {
         timeseries "timeseries" "Timeseries",
+        charts "charts" "Charts",
         sankey "sankey" "Sankey",
         maps "maps" "Maps",
         custom "custom" "Custom Chart",
@@ -91,4 +92,12 @@ pages! {
         delete_resource "delete-resource" "Delete Resource",
         artifacts "artifacts" "Artifacts",
     }
+}
+
+/// Runs the timers of the demos.
+pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
+    toast::poll(s, clock, tx)
+        | (s.page.as_deref() == Some("select") && select::poll(s, clock, tx))
+        | s.pages.command_palette.poll(clock)
+        | s.pages.maps.poll(clock, tx)
 }

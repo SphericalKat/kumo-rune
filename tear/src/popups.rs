@@ -42,7 +42,7 @@ fn page(children: Vec<El>, layer: Vec<El>) -> El {
 fn popups(s: &State, _: &mut Cx<State>) -> El {
     let k = Theme::of(false);
     let mut layer = Vec::new();
-    let menu = Dropdown::new("menu", "Menu", s.menu)
+    let menu = Dropdown::new(&s.ui, "menu", "Menu", s.menu)
         .item(DropdownItem::new("One").on_press(|s: &mut State| s.ran += 1))
         .item(DropdownItem::new("Two").disabled(true))
         .item(DropdownItem::new("Three").on_press(|s: &mut State| s.ran += 1))
@@ -51,8 +51,8 @@ fn popups(s: &State, _: &mut Cx<State>) -> El {
     let popover = Popover::new(&s.ui, "pop", s.popover)
         .title("Title")
         .content(Button::new("Inside").build(k))
-        .on_close(|s: &mut State| s.popover = false)
-        .build(Button::new("Popover").on_press(|s: &mut State| s.popover = !s.popover).build(k), k, &mut layer);
+        .on_open_change(|s: &mut State, open| s.popover = open)
+        .build(Button::new("Popover").build(k), k, &mut layer);
     let tip =
         Tooltip::new(&s.ui, "tip", "Add it").build(Button::icon_only(&icons::PLUS, "Add").build(k), k, &mut layer);
     page(vec![menu, popover, tip], layer)
@@ -102,7 +102,8 @@ fn dialogs(s: &State, _: &mut Cx<State>) -> El {
     let mut layer = Vec::new();
     let open = Button::new("Open").on_press(|s: &mut State| s.dialog = true).build(k);
     let mut inner = Vec::new();
-    let select = Select::new("version", "Version", &s.select, |s: &mut State| &mut s.select)
+    let select = Select::new(&s.ui, "version", &s.select, |s: &mut State| &mut s.select)
+        .name("Version")
         .option("a", "Alpha")
         .option("b", "Beta")
         .current(s.version.as_deref())
@@ -113,6 +114,7 @@ fn dialogs(s: &State, _: &mut Cx<State>) -> El {
         .body(row().gap(8.0).child(select).child(tip))
         .action(Button::new("Save").on_press(|s: &mut State| s.dialog = false))
         .on_close(|s: &mut State| s.dialog = false)
+        .ui(&s.ui)
         .build(k, &mut layer);
     layer.extend(inner);
     page(vec![open, Text::new("Page").build(k)], layer)
@@ -169,7 +171,7 @@ fn toast_page(s: &State, _: &mut Cx<State>) -> El {
         s.toasts += 1;
         s.ui.toast(Toast::new(format!("Toast {}", s.toasts)).seconds(Some(2.0)), tx);
     });
-    let copy = kumo_rune::ClipboardText::new(&s.ui, "clip", "hello").build(k);
+    let copy = kumo_rune::ClipboardText::new(&s.ui, "clip", "hello").build(k, &mut layer);
     toasts(&s.ui, k, &mut layer);
     page(vec![add.build(k), copy], layer)
 }

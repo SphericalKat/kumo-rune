@@ -28,6 +28,8 @@ pub struct Theme {
     pub control: Color,
     pub interact: Color,
     pub fill: Color,
+    /// The fill of a small control under the pointer.
+    pub fill_hover: Color,
     /// The 1-point ring around surfaces.
     pub line: Color,
     /// Quieter dividers.
@@ -66,6 +68,7 @@ pub struct Theme {
     pub badge_teal: Color,
     pub badge_blue: Color,
     pub badge_purple: Color,
+    pub badge_teal_subtle: Color,
     pub switch_on: Color,
     pub switch_on_ring: Color,
     pub switch_on_thumb: Color,
@@ -85,6 +88,12 @@ pub struct Theme {
     pub code_function: Color,
     pub code_parameter: Color,
     pub code_constant: Color,
+    pub code_string: Color,
+    pub code_comment: Color,
+    pub code_tag: Color,
+    pub code_jsx_punct: Color,
+    pub code_property: Color,
+    pub code_unit: Color,
     /// How much of the text colour a link underline keeps.
     pub link_line: f32,
 }
@@ -121,6 +130,7 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     control: Color::srgb(0xffffff),
     interact: oklch(0.87, 0.0, 0.0),
     fill: oklch(0.922, 0.0, 0.0),
+    fill_hover: oklch(0.965, 0.0, 0.0),
     line: oklcha(0.145, 0.0, 0.0, 0.1),
     hairline: oklch(0.935, 0.0, 0.0),
     focus: oklch(0.15, 0.0, 0.0),
@@ -155,6 +165,7 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     badge_teal: oklch(0.549, 0.096, 184.565),
     badge_blue: oklch(0.546, 0.245, 262.881),
     badge_purple: oklch(0.558, 0.288, 302.321),
+    badge_teal_subtle: oklch(0.437, 0.078, 188.216),
     switch_on: oklch(0.623, 0.214, 259.815),
     switch_on_ring: oklch(0.546, 0.245, 262.881),
     switch_on_thumb: Color::srgb(0xffffff),
@@ -174,6 +185,12 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     code_function: Color::srgb(0x6f42c1),
     code_parameter: Color::srgb(0xe36209),
     code_constant: Color::srgb(0x005cc5),
+    code_string: Color::srgb(0x032f62),
+    code_comment: Color::srgb(0x6a737d),
+    code_tag: Color::srgb(0x22863a),
+    code_jsx_punct: Color::srgb(0x24292e),
+    code_property: Color::srgb(0x005cc5),
+    code_unit: Color::srgb(0xd73a49),
     link_line: 0.35,
 });
 
@@ -189,6 +206,7 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     control: oklch(0.205, 0.0, 0.0),
     interact: oklch(0.371, 0.0, 0.0),
     fill: oklch(0.269, 0.0, 0.0),
+    fill_hover: oklch(0.371, 0.0, 0.0),
     line: oklch(0.32, 0.0, 0.0),
     hairline: oklch(0.269, 0.0, 0.0),
     focus: oklch(0.935, 0.0, 0.0),
@@ -223,6 +241,7 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     badge_teal: oklch(0.511, 0.096, 186.391),
     badge_blue: oklch(0.488, 0.243, 264.376),
     badge_purple: oklch(0.496, 0.265, 301.924),
+    badge_teal_subtle: oklch(0.91, 0.096, 180.426),
     switch_on: oklch(0.546, 0.245, 262.881),
     switch_on_ring: oklch(0.623, 0.214, 259.815),
     switch_on_thumb: oklch(0.809, 0.105, 251.813),
@@ -242,5 +261,11 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     code_function: Color::srgb(0xffc799),
     code_parameter: Color::srgb(0xffffff),
     code_constant: Color::srgb(0xffc799),
+    code_string: Color::srgb(0x99ffe4),
+    code_comment: Color::srgb_u8(0x8b, 0x8b, 0x8b).alpha(0x94 as f32 / 255.0),
+    code_tag: Color::srgb(0xffc799),
+    code_jsx_punct: Color::srgb(0xa0a0a0),
+    code_property: Color::srgb(0xffffff),
+    code_unit: Color::srgb(0xffc799),
     link_line: 0.65,
 });

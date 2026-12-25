@@ -1,11 +1,149 @@
-use kumo_rune::Theme;
-use rune::El;
+use kumo_rune::{Size, TableOfContents, Text, Theme};
+use rune::{El, ScrollGlide, ScrollSpec, Spring, Tx, col, el, row};
 
 use super::Demos;
 
 #[derive(Default)]
-pub struct State {}
+pub struct State {
+    interactive: usize,
+    scrollspy: usize,
+    clicked: Option<&'static str>,
+}
 
-pub fn demos(_: &crate::State, _: &'static Theme, _: &mut Vec<El>) -> Demos {
-    vec![]
+fn state(s: &mut crate::State) -> &mut State {
+    &mut s.pages.table_of_contents
+}
+
+fn idle(_: &mut crate::State) {}
+
+const HEADINGS: [&str; 5] = ["Introduction", "Installation", "Usage", "API Reference", "Examples"];
+const SPY: [&str; 4] = ["Overview", "Installation", "Usage", "API"];
+const SECTION: f32 = 161.94;
+const SECTION_HEIGHT: f32 = 137.94;
+
+fn wrapper(e: El) -> El {
+    el().w(192.0).child(e)
+}
+
+pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+    let page = &s.pages.table_of_contents;
+    let basic = wrapper(
+        HEADINGS
+            .iter()
+            .fold(TableOfContents::new("On this page"), |toc, heading| {
+                toc.item(*heading, *heading == "Usage", idle)
+            })
+            .build(k),
+    );
+    let spy = TableOfContents::new("On this page");
+    let spy = SPY.iter().enumerate().fold(spy, |toc, (i, title)| {
+        toc.item(*title, i == page.scrollspy, move |s: &mut crate::State, tx: &mut Tx| {
+            state(s).scrollspy = i;
+            let target = (16.0 + SECTION * i as f32 - 8.0).max(0.0);
+            tx.scroll_to_glide(
+                "toc-scrollspy-scroll",
+                0.0,
+                target,
+                ScrollGlide::new().spring(Spring::new(0.184, 0.0)),
+            );
+        })
+    });
+    let sections = SPY.iter().map(|title| {
+        let copy = format!("Scrollable placeholder copy for the {title} section. ").repeat(6);
+        col()
+            .w_full()
+            .child(Text::new(*title).size(Size::Sm).semibold().build(k).mb(8.0))
+            .child(Text::new(copy).size(Size::Sm).secondary().build(k).mb(24.0))
+    });
+    let spy_content = col()
+        .key("toc-scrollspy-scroll")
+        .grow(1.0)
+        .h(256.0)
+        .radius(8.0)
+        .border(1.0, k.hairline)
+        .padding(17.0)
+        .scroll(ScrollSpec::default())
+        .on_scroll_offset_state(|s: &mut crate::State, pos, tx| {
+            let offset = pos.offset[1];
+            let mut active = SPY.len() - 1;
+            for i in 0..SPY.len() {
+                if 16.0 + SECTION * i as f32 + SECTION_HEIGHT > offset {
+                    active = i;
+                    break;
+                }
+            }
+            let state = state(s);
+            if state.scrollspy != active {
+                state.scrollspy = active;
+            } else {
+                tx.live_only();
+            }
+        })
+        .children(sections)
+        .child(el().h(160.0));
+    let scrollspy = row()
+        .w_full()
+        .max_w(576.0)
+        .ml(0.5)
+        .gap(24.0)
+        .items_start()
+        .child(el().w(160.0).child(spy.build(k)))
+        .child(spy_content);
+    let interactive = wrapper(
+        HEADINGS
+            .iter()
+            .enumerate()
+            .fold(TableOfContents::new("On this page"), |toc, (i, heading)| {
+                toc.item(*heading, i == page.interactive, move |s: &mut crate::State| state(s).interactive = i)
+            })
+            .build(k),
+    );
+    let no_active = wrapper(
+        HEADINGS
+            .iter()
+            .fold(TableOfContents::new("On this page"), |toc, heading| toc.item(*heading, false, idle))
+            .build(k),
+    );
+    let group = wrapper(
+        TableOfContents::new("On this page")
+            .item("Overview", true, idle)
+            .group_link("Examples", false, idle, |g| {
+                g.item("Basic example", false, idle).item("Advanced example", false, idle)
+            })
+            .group("Getting Started", |g| {
+                g.item("Installation", false, idle).item("Configuration", false, idle)
+            })
+            .group_link("API", false, idle, |g| g.item("Props", false, idle).item("Events", false, idle))
+            .build(k),
+    );
+    let without_title = wrapper(
+        HEADINGS
+            .iter()
+            .take(3)
+            .fold(TableOfContents::without_title(), |toc, heading| {
+                toc.item(*heading, *heading == "Introduction", idle)
+            })
+            .build(k),
+    );
+    let render_toc = ["Introduction", "Installation", "Usage"].iter().fold(
+        TableOfContents::without_title(),
+        |toc, label| {
+            toc.item(*label, *label == "Introduction", move |s: &mut crate::State| {
+                state(s).clicked = Some(label)
+            })
+        },
+    );
+    let mut render = col().w(192.0).gap(12.0).child(render_toc.build(k));
+    if let Some(clicked) = page.clicked {
+        render = render.child(Text::new(format!("Clicked: {clicked}")).size(Size::Xs).secondary().build(k));
+    }
+    vec![
+        ("Basic", basic),
+        ("Scrollspy", scrollspy),
+        ("Interactive", interactive),
+        ("No Active Item", no_active),
+        ("Groups", group),
+        ("Without Title", without_title),
+        ("Custom Element", render),
+    ]
 }
