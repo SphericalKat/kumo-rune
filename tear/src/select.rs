@@ -117,16 +117,16 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         let disabled = app.at("fruit-option-2");
         rule("disabled-option-is-marked-off", disabled.is_some_and(|e| e.disabled), || "Date is enabled".into())?;
     }
-    if let Some(spot) = act.clicked().filter(|_| app.hit) {
+    if let Some(spot) = act.clicked() {
         if let Some(index) = spot.strip_prefix("fruit-option-").and_then(|n| n.parse::<usize>().ok()) {
             let (id, label, disabled) = FRUIT[index];
             if disabled {
                 rule(
                     "clicking-a-disabled-fruit-changes-nothing",
-                    s.single == before_single && s.changes == before_changes,
+                    s.single == before_single && s.changes == before_changes && s.single_open.is_open(),
                     || format!("clicked {label}, single went from {before_single:?} to {:?}", s.single),
                 )?;
-            } else {
+            } else if app.hit {
                 rule("clicking-a-fruit-chooses-it", s.single == Some(id) && s.last_choice == Some(id), || {
                     format!("clicked {label}, single is {:?}", s.single)
                 })?;
@@ -136,10 +136,12 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         if let Some(index) = spot.strip_prefix("toppings-option-").and_then(|n| n.parse::<usize>().ok()) {
             let id = ["r", "g", "b"][index];
             if id == "b" {
-                rule("clicking-a-disabled-topping-changes-nothing", s.toggles == before_toggles, || {
-                    format!("clicked disabled Blue, many is {:?}", s.many)
-                })?;
-            } else {
+                rule(
+                    "clicking-a-disabled-topping-changes-nothing",
+                    s.toggles == before_toggles && !s.many.contains(&"b") && s.many_open.is_open(),
+                    || format!("clicked disabled Blue, many is {:?}", s.many),
+                )?;
+            } else if app.hit {
                 let flipped = s.toggles == before_toggles + 1
                     && s.last_toggle == Some((id, !s.many.contains(&id), s.many.contains(&id)));
                 rule("clicking-a-topping-toggles-it", flipped, || {
@@ -154,12 +156,24 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             rule("escape-closes-the-single-list", !s.single_open.is_open(), || "the fruit list stays open".into())?;
             rule("escape-closes-the-many-list", !s.many_open.is_open(), || "the topping list stays open".into())?;
         }
-        if s.single_open.is_open() && key == "Enter" {
-            let closed = !s.single_open.is_open();
-            let was_disabled = app.had_focus("fruit-option-2");
-            rule("enter-on-a-disabled-option-does-nothing", !was_disabled || !closed, || {
-                "Enter closed the list from a disabled option".into()
-            })?;
+        if (key == "Enter" || key == "Space") && app.had_focus("fruit-option-2") && app.had("fruit-list") {
+            rule(
+                "single-disabled-option-key-does-nothing",
+                s.single == before_single && s.changes == before_changes && s.single_open.is_open(),
+                || format!("{key} on disabled Date changed single from {before_single:?} to {:?}", s.single),
+            )?;
+        }
+        if (key == "Enter" || key == "Space") && app.had_focus("toppings-option-2") && app.had("toppings-list") {
+            rule(
+                "many-disabled-option-key-does-nothing",
+                s.toggles == before_toggles && !s.many.contains(&"b") && s.many_open.is_open(),
+                || {
+                    format!(
+                        "{key} on disabled Blue changed toggles from {before_toggles} to {} and many {:?}",
+                        s.toggles, s.many
+                    )
+                },
+            )?;
         }
     }
     if let Act::Type(text) = act {
