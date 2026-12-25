@@ -1,6 +1,7 @@
 //! Location formatting, paths, time, bytes, fuzzy search and clone commands.
 
 use std::collections::{HashMap, HashSet};
+use std::net::Ipv6Addr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::types::{
@@ -303,29 +304,19 @@ pub fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-/// `remote` when it is an HTTPS URL, else `None`: it goes into commands people paste into a shell.
+/// `remote` when it is an HTTPS URL with a host and no user info, else `None`:
+/// it goes into commands people paste into a shell.
+///
+/// Hosts with non-ASCII characters are rejected.
 pub fn https_remote(remote: Option<&str>) -> Option<String> {
     let remote = remote?;
-    if remote.is_empty() || !has_https_scheme(remote) {
-        return None;
-    }
-    let rest = &remote[8..];
-    let first = rest.chars().next()?;
-    if matches!(first, '/' | '?' | '#') {
-        return None;
-    }
-    if remote.chars().any(|character| character == '\\' || character.is_whitespace() || character == '\u{feff}') {
-        return None;
-    }
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.is_empty() {
-        return None;
-    }
+    let authority = https_authority(remote)?;
     let (userinfo, host_port) = match authority.rsplit_once('@') {
-        Some((userinfo, host_port)) => (Some(userinfo), host_port),
-        None => (None, authority),
+        Some((userinfo, host_port)) => (userinfo, host_port),
+        None => ("", authority),
     };
-    if userinfo.is_some_and(|userinfo| !userinfo.is_empty()) {
+    let (user, password) = userinfo.split_once(':').unwrap_or((userinfo, ""));
+    if !user.is_empty() || !password.is_empty() {
         return None;
     }
     parse_authority(host_port)?;
@@ -334,8 +325,9 @@ pub fn https_remote(remote: Option<&str>) -> Option<String> {
 
 /// The default clone command. With a token, `git` puts it in a one-off header
 /// scoped to the remote's host; without one it reads `$ARTIFACTS_TOKEN`.
-pub fn default_clone_commands(input: &CloneInput) -> CloneCommands {
-    let origin = https_origin(&input.remote).unwrap_or_default();
+/// `None` when the remote is not a valid HTTPS address.
+pub fn default_clone_commands(input: &CloneInput) -> Option<CloneCommands> {
+    let origin = https_origin(&input.remote)?;
     let header = match &input.token {
         Some(token) => shell_quote(&format!("http.{origin}/.extraHeader=Authorization: Bearer {}", token.plaintext)),
         None => format!(
@@ -343,7 +335,7 @@ pub fn default_clone_commands(input: &CloneInput) -> CloneCommands {
             shell_quote(&format!("http.{origin}/.extraHeader=Authorization: Bearer "))
         ),
     };
-    CloneCommands { git: format!("git -c {header} clone {}", shell_quote(&input.remote)) }
+    Some(CloneCommands { git: format!("git -c {header} clone {}", shell_quote(&input.remote)) })
 }
 
 /// Highlight literal words and the letters that matched a filename abbreviation.
@@ -619,45 +611,43 @@ fn has_https_scheme(value: &str) -> bool {
     value.len() >= 8 && value.as_bytes()[..8].eq_ignore_ascii_case(b"https://")
 }
 
+/// The authority of an HTTPS remote: no whitespace or backslash, and a host
+/// after the scheme.
+fn https_authority(remote: &str) -> Option<&str> {
+    if !has_https_scheme(remote)
+        || remote.chars().any(|character| character == '\\' || character.is_whitespace() || character == '\u{feff}')
+    {
+        return None;
+    }
+    let rest = &remote[8..];
+    if matches!(rest.chars().next()?, '/' | '?' | '#') {
+        return None;
+    }
+    rest.split(['/', '?', '#']).next()
+}
+
 /// Validates an authority (`host[:port]`) and returns its normalized origin host.
 fn parse_authority(authority: &str) -> Option<String> {
-    if authority.is_empty() {
-        return None;
-    }
-    let (host, port) = if authority.starts_with('[') {
-        let end = authority.find(']')?;
-        let host = &authority[..=end];
-        let rest = &authority[end + 1..];
-        let port = if rest.is_empty() { None } else { Some(rest.strip_prefix(':')?) };
-        (host, port)
-    } else if let Some((host, port)) = authority.rsplit_once(':') {
-        if host.contains(':') {
-            return None;
-        }
-        (host, Some(port))
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        let (address, after) = rest.split_once(']')?;
+        let address: Ipv6Addr = address.parse().ok()?;
+        let port = if after.is_empty() { None } else { Some(after.strip_prefix(':')?) };
+        (format!("[{}]", format_ipv6(address)), port)
     } else {
-        (authority, None)
-    };
-    if host.is_empty() || host.contains('@') {
-        return None;
-    }
-    if !host.starts_with('[') {
-        let forbidden = |character: char| {
-            character.is_whitespace()
-                || matches!(
-                    character,
-                    '\\' | '<' | '>' | '"' | '`' | '{' | '}' | '|' | '^' | '/' | '?' | '#' | '@' | '[' | ']'
-                )
+        let (host, port) = match authority.rsplit_once(':') {
+            Some((host, _)) if host.contains(':') => return None,
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
         };
-        if host.chars().any(forbidden) {
+        let host = decode_host(host)?;
+        if host.is_empty() || !host.is_ascii() || host.chars().any(forbidden_host_char) {
             return None;
         }
-    }
-    let mut port_number = None;
-    if let Some(port) = port {
-        if port.is_empty() {
-            port_number = Some(None);
-        } else {
+        (host.to_ascii_lowercase(), port)
+    };
+    let port = match port {
+        None | Some("") => None,
+        Some(port) => {
             if !port.bytes().all(|byte| byte.is_ascii_digit()) {
                 return None;
             }
@@ -665,24 +655,54 @@ fn parse_authority(authority: &str) -> Option<String> {
             if number > 65_535 {
                 return None;
             }
-            port_number = Some(Some(number));
+            (number != 443).then_some(number)
+        }
+    };
+    Some(match port {
+        Some(number) => format!("{host}:{number}"),
+        None => host,
+    })
+}
+
+/// Decodes percent escapes in a host the way the URL parser does.
+fn decode_host(host: &str) -> Option<String> {
+    let bytes = host.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let high = hex_value(*bytes.get(index + 1)?)?;
+            let low = hex_value(*bytes.get(index + 2)?)?;
+            out.push(high << 4 | low);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
         }
     }
-    let host = host.to_ascii_lowercase();
-    let port_suffix = match port_number {
-        Some(Some(number)) if number != 443 => format!(":{number}"),
-        _ => String::new(),
-    };
-    Some(format!("{host}{port_suffix}"))
+    String::from_utf8(out).ok()
+}
+
+fn forbidden_host_char(character: char) -> bool {
+    character.is_control()
+        || character.is_whitespace()
+        || matches!(character, '\\' | '#' | '/' | ':' | '<' | '>' | '?' | '@' | '[' | ']' | '^' | '|' | '%')
+}
+
+/// Formats an IPv6 address as the URL standard does: lowercase hex groups,
+/// with the longest run of zero groups replaced by `::`.
+fn format_ipv6(address: Ipv6Addr) -> String {
+    match address.to_ipv4_mapped() {
+        Some(ipv4) => {
+            let value = u32::from(ipv4);
+            format!("::ffff:{:x}:{:x}", value >> 16, value & 0xffff)
+        }
+        None => address.to_string(),
+    }
 }
 
 fn https_origin(remote: &str) -> Option<String> {
-    if !has_https_scheme(remote) {
-        return None;
-    }
-    let rest = &remote[8..];
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = https_authority(remote)?;
     let host_port = authority.rsplit_once('@').map_or(authority, |(_, host_port)| host_port);
-    let host = parse_authority(host_port)?;
-    Some(format!("https://{host}"))
+    Some(format!("https://{}", parse_authority(host_port)?))
 }
