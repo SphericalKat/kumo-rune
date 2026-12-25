@@ -490,15 +490,15 @@ fn drag_handler(ctx: &SidebarContext) -> DragHandler {
             if opened.is_some() || new_width.is_some() {
                 tx.animated();
             }
-            if let Some(open) = opened {
-                if let Some(cb) = &open_cb {
-                    cb(open).call(s.reborrow(), tx);
-                }
+            if let Some(open) = opened
+                && let Some(cb) = &open_cb
+            {
+                cb(open).call(s.reborrow(), tx);
             }
-            if let Some(width) = new_width {
-                if let Some(cb) = &width_cb {
-                    cb(width).call(s, tx);
-                }
+            if let Some(width) = new_width
+                && let Some(cb) = &width_cb
+            {
+                cb(width).call(s, tx);
             }
         }
         Phase::Up => {
@@ -561,15 +561,15 @@ fn key_handler(ctx: &SidebarContext) -> KeyHandler {
         } else {
             return false;
         }
-        if let Some(open) = open_change {
-            if let Some(cb) = &open_cb {
-                cb(open).call(s.reborrow(), tx);
-            }
+        if let Some(open) = open_change
+            && let Some(cb) = &open_cb
+        {
+            cb(open).call(s.reborrow(), tx);
         }
-        if let Some(width) = width_change {
-            if let Some(cb) = &width_cb {
-                cb(width).call(s, tx);
-            }
+        if let Some(width) = width_change
+            && let Some(cb) = &width_cb
+        {
+            cb(width).call(s, tx);
         }
         true
     })
