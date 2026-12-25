@@ -13,7 +13,7 @@ use crate::ui::lens;
 use crate::{Field, Theme, icons};
 
 /// What someone typed into an [`Autocomplete`], a [`Combobox`] or a [`CommandPalette`], and whether its list is open.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct SuggestState {
     pub edit: TextEdit,
     open: bool,
@@ -22,6 +22,21 @@ pub struct SuggestState {
     all: bool,
     width: f32,
     search: TextEdit,
+    visible: bool,
+}
+
+impl Default for SuggestState {
+    fn default() -> SuggestState {
+        SuggestState {
+            edit: TextEdit::default(),
+            open: false,
+            active: None,
+            all: false,
+            width: 0.0,
+            search: TextEdit::default(),
+            visible: true,
+        }
+    }
 }
 
 impl SuggestState {
@@ -36,7 +51,13 @@ impl SuggestState {
 
     /// Opens a palette with an empty field.
     pub fn open(&mut self) {
-        *self = SuggestState { open: true, active: Some(0), width: self.width, ..SuggestState::default() };
+        *self = SuggestState {
+            open: true,
+            active: Some(0),
+            width: self.width,
+            visible: self.visible,
+            ..SuggestState::default()
+        };
     }
 
     pub fn close(&mut self) {
@@ -284,6 +305,11 @@ impl PopupWire {
         format!("{}-search", self.key)
     }
 
+    fn watch_visibility(&self, e: El) -> El {
+        let state = Rc::clone(&self.state);
+        e.on_visible_handler(BoolHandler::from_erased(move |s, on, _| (state)(s).visible = on))
+    }
+
     fn selected_pos(&self, state: &SuggestState) -> Option<usize> {
         let shown = state.matches_items(&self.items, self.popup_search);
         shown.iter().position(|&idx| self.selected.get(idx).copied().unwrap_or(false) && !self.items[idx].disabled)
@@ -292,8 +318,24 @@ impl PopupWire {
     fn close(&self, s: StateAccess<'_>) {
         let state = (self.state)(s);
         state.close();
-        if let Some(label) = self.restore.as_deref().filter(|label| *label != state.edit.text) {
-            state.edit.replace_text(label);
+        if self.kind == Kind::Combobox {
+            let label = self.restore.as_deref().unwrap_or("");
+            if label != state.edit.text {
+                state.edit.replace_text(label);
+            }
+        }
+    }
+
+    /// The row a combobox highlights when its list opens from the keyboard.
+    fn open_highlight(&self, state: &SuggestState, key: &Key) -> Option<usize> {
+        if let Some(pos) = self.selected_pos(state) {
+            return Some(pos);
+        }
+        let shown = state.matches_items(&self.items, self.popup_search);
+        let enabled: Vec<usize> = (0..shown.len()).filter(|&pos| !self.items[shown[pos]].disabled).collect();
+        match key {
+            Key::Up => enabled.last().copied(),
+            _ => enabled.first().copied(),
         }
     }
 
@@ -310,14 +352,18 @@ impl PopupWire {
         let at = state.active.and_then(|a| enabled.iter().position(|&p| p == a));
         let last = enabled.len() - 1;
         let next = match (key, at) {
-            (Key::Down, Some(k)) if k < last => enabled[k + 1],
-            (Key::Down, _) | (Key::Home, _) => enabled[0],
-            (Key::Up, Some(k)) if k > 0 => enabled[k - 1],
-            (Key::Up, _) | (Key::End, _) => enabled[last],
+            (Key::Down, Some(k)) if k < last => Some(enabled[k + 1]),
+            (Key::Down, Some(_)) => None,
+            (Key::Down, None) => Some(enabled[0]),
+            (Key::Up, Some(k)) if k > 0 => Some(enabled[k - 1]),
+            (Key::Up, Some(_)) => None,
+            (Key::Up, None) => Some(enabled[last]),
             _ => return false,
         };
-        state.active = Some(next);
-        tx.scroll_into_view_in(self.list_key(), self.row_key(shown[next]));
+        state.active = next;
+        if let Some(next) = next {
+            tx.scroll_into_view_in(self.list_key(), self.row_key(shown[next]));
+        }
         true
     }
 
@@ -491,8 +537,7 @@ impl PopupWire {
                     Key::Enter => keys.pick_active(s, tx),
                     Key::Tab => {
                         keys.close(s);
-                        tx.focus(trigger.clone(), false);
-                        return false;
+                        tx.focus(trigger.clone(), true);
                     }
                     key => return keys.step(s, key, tx),
                 }
@@ -520,7 +565,7 @@ impl PopupWire {
         max_height: Option<f32>,
         trigger_key: &str,
     ) {
-        if !state.open {
+        if !state.open || !state.visible {
             return;
         }
         let shown = state.matches_items(&self.items, self.popup_search);
@@ -792,6 +837,7 @@ impl<'a> Autocomplete<'a> {
         let field_key = format!("{}-field", self.key);
         let (typed, keys, blur, measure, change) =
             (wire.clone(), wire.clone(), wire.clone(), Rc::clone(&self.access), changed);
+        let changed_on_key = change.clone();
         let input = bare(&state.edit, font, k, &self.body.placeholder)
             .key(field_key)
             .color(if disabled { k.text_inactive } else { k.text_default })
@@ -799,6 +845,7 @@ impl<'a> Autocomplete<'a> {
             .disabled(disabled)
             .w_full()
             .h(h)
+            .select_all_on_focus(true)
             .pt(((h - font.line_px()) / 2.0).ceil())
             .pl(pad)
             .pr(pad)
@@ -822,26 +869,39 @@ impl<'a> Autocomplete<'a> {
                     Key::Escape => {
                         if state.open {
                             keys.close(s);
+                        } else if !state.edit.text.is_empty() {
+                            state.edit.clear();
+                            drop(state);
+                            if let Some(f) = &changed_on_key {
+                                f(s, "");
+                            }
                         }
                     }
                     Key::Down | Key::Up if !state.open => {
                         state.all = false;
                         state.active = None;
                         state.open = true;
-                        keys.step(s, &ev.key, tx);
                     }
-                    Key::Enter if state.open => keys.pick_active(s, tx),
+                    Key::Enter if state.open => {
+                        if state.active.is_some() {
+                            keys.pick_active(s, tx);
+                        } else {
+                            keys.close(s);
+                        }
+                    }
                     Key::Tab if state.open => keys.close(s),
-                    key if state.open => return keys.step(s, key, tx),
+                    Key::Down | Key::Up => return keys.step(s, &ev.key, tx),
                     _ => return false,
                 }
                 true
             }));
         let input = wire.bind_input(input, state);
-        let mut box_el = field_box(row(), k, radius, invalid)
-            .key(anchor.clone())
-            .on_layout_handler(LayoutHandler::from_erased(move |s, [_, _, w, _], _| (measure)(s).width = w))
-            .child(input.shrink());
+        let mut box_el = wire.watch_visibility(
+            field_box(row(), k, radius, invalid)
+                .key(anchor.clone())
+                .on_layout_handler(LayoutHandler::from_erased(move |s, [_, _, w, _], _| (measure)(s).width = w))
+                .child(input.shrink()),
+        );
         box_el = match self.body.width {
             Some(w) => box_el.w(w),
             None => box_el.w_full(),
@@ -1115,8 +1175,11 @@ impl<'a> Combobox<'a> {
                 }
                 {
                     let field = access(s.reborrow());
+                    let typed = !field.edit.text.is_empty();
                     field.edit.clear();
-                    field.active = None;
+                    if typed {
+                        field.close();
+                    }
                 }
                 if let Some(f) = &change_many {
                     f(s, &next);
@@ -1168,6 +1231,7 @@ impl<'a> Combobox<'a> {
                 self.build_multiple_trigger(&wire, state, k, &anchor, &field_key, invalid, &measure)
             }
         };
+        let trigger = wire.watch_visibility(trigger);
         let width = self.body.width.unwrap_or(state.width);
         wire.build_popup(state, k, layer, &anchor, width, self.search_placeholder.as_deref(), self.max_height, &anchor);
         wrap_field(
@@ -1204,6 +1268,7 @@ impl<'a> Combobox<'a> {
             .disabled(disabled)
             .w_full()
             .h(h)
+            .select_all_on_focus(true)
             .pt(((h - font.line_px()) / 2.0).ceil())
             .pl(pad)
             .pr(pr)
@@ -1227,12 +1292,11 @@ impl<'a> Combobox<'a> {
                     Key::Down | Key::Up if !state.open => {
                         state.all = true;
                         state.open = true;
-                        state.active = keys.selected_pos(state);
-                        keys.step(s, &ev.key, tx);
+                        state.active = keys.open_highlight(state, &ev.key);
                     }
                     Key::Enter if state.open => keys.pick_active(s, tx),
                     Key::Tab if state.open => keys.close(s),
-                    key if state.open => return keys.step(s, key, tx),
+                    Key::Down | Key::Up if state.open => return keys.step(s, &ev.key, tx),
                     _ => return false,
                 }
                 true
@@ -1394,15 +1458,14 @@ impl<'a> Combobox<'a> {
                 Key::Down | Key::Up if !state.open => {
                     state.all = true;
                     state.open = true;
-                    state.active = keys.selected_pos(state);
-                    keys.step(s, &ev.key, tx);
+                    state.active = keys.open_highlight(state, &ev.key);
                     if let Some(key) = &search_focus {
-                        tx.focus(key.clone(), false);
+                        tx.focus(key.clone(), true);
                     }
                 }
                 Key::Enter if state.open => keys.pick_active(s, tx),
                 Key::Text(t) if t == " " && state.open => keys.pick_active(s, tx),
-                key if state.open => return keys.step(s, key, tx),
+                Key::Down | Key::Up if state.open => return keys.step(s, &ev.key, tx),
                 _ => return false,
             }
             true
@@ -1476,15 +1539,14 @@ impl<'a> Combobox<'a> {
                 Key::Down | Key::Up if !state.open => {
                     state.all = true;
                     state.open = true;
-                    state.active = keys.selected_pos(state);
-                    keys.step(s, &ev.key, tx);
+                    state.active = keys.open_highlight(state, &ev.key);
                     if let Some(key) = &search_focus {
-                        tx.focus(key.clone(), false);
+                        tx.focus(key.clone(), true);
                     }
                 }
                 Key::Enter if state.open => keys.pick_active(s, tx),
                 Key::Text(t) if t == " " && state.open => keys.pick_active(s, tx),
-                key if state.open => return keys.step(s, key, tx),
+                Key::Down | Key::Up if state.open => return keys.step(s, &ev.key, tx),
                 _ => return false,
             }
             true
@@ -1529,6 +1591,7 @@ impl<'a> Combobox<'a> {
             .invalid(invalid)
             .disabled(disabled)
             .h(font.line_px() + 8.0)
+            .select_all_on_focus(true)
             .pt(4.0)
             .pl(8.0)
             .pr(8.0)
@@ -1546,20 +1609,20 @@ impl<'a> Combobox<'a> {
                     Key::Down | Key::Up if !state.open => {
                         state.all = true;
                         state.open = true;
-                        state.active = None;
-                        keys.step(s, &ev.key, tx);
+                        state.active = keys.open_highlight(state, &ev.key);
                     }
                     Key::Enter if state.open => keys.pick_active(s, tx),
                     Key::Tab if state.open => keys.close(s),
                     Key::Backspace if state.edit.text.is_empty() && !chosen_now.is_empty() => {
                         let next = chosen_now[..chosen_now.len() - 1].to_vec();
+                        state.active = None;
                         drop(state);
                         if let Some(f) = &change_many {
                             f(s, &next);
                         }
                         return true;
                     }
-                    key if state.open => return keys.step(s, key, tx),
+                    Key::Down | Key::Up if state.open => return keys.step(s, &ev.key, tx),
                     _ => return false,
                 }
                 true
