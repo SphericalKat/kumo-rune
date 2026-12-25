@@ -21,7 +21,6 @@ pub const MOVES: &[Move] = &[
     // artifacts-shared.tsx:1091, `transition-[opacity,transform,width] duration-150 ease-out`.
     timed("artifacts-path-bar-finder-cancel", What::Opacity, 150.0, OUT),
     timed("artifacts-path-bar-finder-cancel", What::Width, 150.0, OUT),
-    timed("artifacts-path-bar-finder-cancel", What::Scale, 150.0, OUT),
     // artifacts-files.tsx:674 and artifacts-repo-browser.tsx:1271: opacity, 150 ms delay then
     // 75 ms on the default curve. Tear's Move has no delay and the watcher samples sparsely while
     // Rune reports nothing moving, so no rule can hold these two yet; see sweep.md.

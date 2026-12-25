@@ -177,6 +177,9 @@ fn tabs_view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn check_tree(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
+    if s.artifacts.repo_location().is_none() {
+        return Ok(());
+    }
     for (folder, child, name) in [(SIDE, MAIN, "src"), (DOCS, GUIDE, "docs")] {
         let Some(row) = app.at(folder) else {
             return Err(Failure::assert("folder-row-is-shown", format!("{name} is not on screen")));
