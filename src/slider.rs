@@ -60,6 +60,7 @@ impl Slider {
         self
     }
 
+    /// The distance between values.
     pub fn step(mut self, step: f32) -> Self {
         self.step = step;
         self
@@ -77,6 +78,7 @@ impl Slider {
         self
     }
 
+    /// Stops dragging and dims the slider.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -106,6 +108,7 @@ impl Slider {
         self
     }
 
+    /// Draws the slider.
     pub fn build(self, k: &Theme) -> El {
         let small = matches!(self.size, Size::Xs | Size::Sm);
         let (h, outer, inner, font) = if small { (24.0, 6.0, 4.0, XS) } else { (32.0, 8.0, 6.0, SM) };
