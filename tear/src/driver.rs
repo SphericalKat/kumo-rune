@@ -86,6 +86,11 @@ impl<S> App<S> {
         &self.before
     }
 
+    /// The spot as it was before the last action.
+    pub fn had_element(&self, spot: &str) -> Option<ElementInfo> {
+        self.before.iter().find(|e| shows(e, spot)).cloned()
+    }
+
     /// Whether the spot had focus before the last action.
     pub fn had_focus(&self, spot: &str) -> bool {
         self.before.iter().any(|e| e.focused && shows(e, spot))

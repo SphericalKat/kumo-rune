@@ -4,6 +4,7 @@ mod driver;
 mod dropdown;
 mod fields;
 mod layers;
+mod pagination;
 mod popups;
 mod select;
 mod sensitive;
@@ -21,6 +22,7 @@ fn main() -> std::io::Result<()> {
         Box::new(popups::dialogs_model()),
         Box::new(toast::model()),
         Box::new(tabs::model()),
+        Box::new(pagination::model()),
         Box::new(dropdown::model()),
         Box::new(fields::typing_model()),
         Box::new(fields::picking_model()),
