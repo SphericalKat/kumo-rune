@@ -20,6 +20,18 @@ pub enum Token {
     Attribute,
     Property,
     Unit,
+    MarkdownText,
+    MarkdownHeading,
+    MarkdownCode,
+    MarkdownLink,
+    MarkdownLinkUrl,
+    MarkdownQuoteLinkUrl,
+    MarkdownList,
+    MarkdownQuote,
+    MarkdownRule,
+    MarkdownEscape,
+    MarkdownTitle,
+    MarkdownReference,
 }
 
 impl Token {
@@ -37,6 +49,66 @@ impl Token {
             Token::Attribute => k.code_function,
             Token::Property => k.code_property,
             Token::Unit => k.code_unit,
+            Token::MarkdownText => k.code_text,
+            Token::MarkdownHeading => k.code_constant,
+            Token::MarkdownCode => k.code_property,
+            Token::MarkdownLink => {
+                if k.dark {
+                    k.code_text
+                } else {
+                    k.code_string
+                }
+            }
+            Token::MarkdownLinkUrl => {
+                if k.dark {
+                    k.code_constant
+                } else {
+                    k.code_text
+                }
+            }
+            Token::MarkdownQuoteLinkUrl => {
+                if k.dark {
+                    k.code_constant
+                } else {
+                    k.code_tag
+                }
+            }
+            Token::MarkdownList => k.code_parameter,
+            Token::MarkdownQuote => {
+                if k.dark {
+                    k.code_text
+                } else {
+                    k.code_tag
+                }
+            }
+            Token::MarkdownRule => {
+                if k.dark {
+                    Color::srgb(0x65737e)
+                } else {
+                    k.code_constant
+                }
+            }
+            Token::MarkdownEscape => {
+                if k.dark {
+                    k.code_keyword
+                } else {
+                    k.code_constant
+                }
+            }
+            Token::MarkdownTitle => {
+                if k.dark {
+                    Color::srgb(0xa0a0a0)
+                } else {
+                    k.code_string
+                }
+            }
+            Token::MarkdownReference => {
+                if k.dark {
+                    k.code_constant
+                } else {
+                    k.code_string
+                }
+            }
         }
     }
 }
@@ -52,6 +124,7 @@ pub enum CodeLang {
     Jsonc,
     Bash,
     Css,
+    Markdown,
 }
 
 impl CodeLang {
@@ -66,6 +139,7 @@ impl CodeLang {
             "jsonc" => Some(CodeLang::Jsonc),
             "bash" | "sh" | "zsh" | "shell" => Some(CodeLang::Bash),
             "css" => Some(CodeLang::Css),
+            "markdown" | "md" => Some(CodeLang::Markdown),
             _ => None,
         }
     }
@@ -283,6 +357,7 @@ pub fn highlight(src: &str, lang: CodeLang) -> Vec<(std::ops::Range<usize>, Toke
         CodeLang::Json | CodeLang::Jsonc => lex_json(src, &mut out),
         CodeLang::Bash => lex_bash(src, &mut out),
         CodeLang::Css => lex_css(src, &mut out),
+        CodeLang::Markdown => lex_markdown(src, &mut out),
     }
     out.sort_by_key(|(r, _)| r.start);
     out
@@ -930,4 +1005,606 @@ fn lex_css(src: &str, out: &mut Vec<(std::ops::Range<usize>, Token)>) {
         }
         i += 1;
     }
+}
+
+/// Paints Markdown into one colour per character, then merges equal neighbours.
+fn lex_markdown(src: &str, out: &mut Vec<(std::ops::Range<usize>, Token)>) {
+    let chars: Vec<char> = src.chars().collect();
+    let mut offsets: Vec<usize> = src.char_indices().map(|(i, _)| i).collect();
+    offsets.push(src.len());
+    let count = chars.len();
+    let mut paint = vec![Token::MarkdownText; count];
+    let mut at = 0usize;
+    let mut fence: Option<(char, usize)> = None;
+    let mut prev_para = false;
+    while at < count {
+        let start = at;
+        let mut end = at;
+        while end < count && chars[end] != '\n' {
+            end += 1;
+        }
+        at = if end < count { end + 1 } else { count };
+        let line = &chars[start..end];
+        if let Some((fence_char, fence_len)) = fence {
+            if md_fence_close(line, fence_char, fence_len) {
+                fence = None;
+            }
+            prev_para = false;
+            continue;
+        }
+        if let Some(open) = md_fence_open(line) {
+            fence = Some(open);
+            prev_para = false;
+            continue;
+        }
+        md_paint_line(&mut paint, start, end, Token::MarkdownText);
+        if line.iter().all(|c| c.is_whitespace()) {
+            prev_para = false;
+            continue;
+        }
+        if md_atx(line) {
+            md_paint_line(&mut paint, start, end, Token::MarkdownHeading);
+            let mut view = MdLine { chars: line, paint: &mut paint, offset: start };
+            view.inline(0, line.len(), true, false, 0);
+            prev_para = false;
+            continue;
+        }
+        let quote_start = md_quote_start(line);
+        if let Some(after_marker) = quote_start {
+            md_paint_line(&mut paint, start, end, Token::MarkdownQuote);
+            let mut view = MdLine { chars: line, paint: &mut paint, offset: start };
+            view.inline(after_marker, line.len(), false, true, 0);
+            prev_para = false;
+            continue;
+        }
+        if prev_para && md_setext(line) {
+            md_paint_line(&mut paint, start, end, Token::MarkdownHeading);
+            prev_para = false;
+            continue;
+        }
+        if md_separator(line) {
+            md_paint_line(&mut paint, start, end, Token::MarkdownRule);
+            prev_para = false;
+            continue;
+        }
+        if let Some((marker_start, marker_end)) = md_list_marker(line) {
+            md_paint_line(&mut paint, start + marker_start, start + marker_end, Token::MarkdownList);
+            let mut view = MdLine { chars: line, paint: &mut paint, offset: start };
+            view.inline(marker_end, line.len(), false, false, 0);
+            prev_para = false;
+            continue;
+        }
+        let mut view = MdLine { chars: line, paint: &mut paint, offset: start };
+        view.inline(0, line.len(), false, false, 0);
+        prev_para = true;
+    }
+    let mut run = 0usize;
+    while run < count {
+        let token = paint[run];
+        let mut next = run + 1;
+        while next < count && paint[next] == token {
+            next += 1;
+        }
+        let start = offsets[run];
+        let end = offsets[next];
+        if start < end {
+            out.push((start..end, token));
+        }
+        run = next;
+    }
+}
+
+fn md_paint_line(paint: &mut [Token], start: usize, end: usize, token: Token) {
+    let end = end.min(paint.len());
+    if start >= end {
+        return;
+    }
+    for slot in &mut paint[start..end] {
+        *slot = token;
+    }
+}
+
+fn md_fence_open(line: &[char]) -> Option<(char, usize)> {
+    let mut p = 0usize;
+    while p < line.len() && line[p].is_whitespace() {
+        p += 1;
+    }
+    let ch = *line.get(p)?;
+    if ch != '`' && ch != '~' {
+        return None;
+    }
+    let mut q = p;
+    while q < line.len() && line[q] == ch {
+        q += 1;
+    }
+    let len = q - p;
+    if len < 3 {
+        return None;
+    }
+    if ch == '`' && line[q..].contains(&'`') {
+        return None;
+    }
+    Some((ch, len))
+}
+
+fn md_fence_close(line: &[char], ch: char, len: usize) -> bool {
+    let mut p = 0usize;
+    while p < line.len() && p < 3 && line[p] == ' ' {
+        p += 1;
+    }
+    if line.get(p) != Some(&ch) {
+        return false;
+    }
+    let mut q = p;
+    while q < line.len() && line[q] == ch {
+        q += 1;
+    }
+    q - p >= len && line[q..].iter().all(|c| c.is_whitespace())
+}
+
+fn md_atx(line: &[char]) -> bool {
+    let spaces = line.iter().take_while(|&&c| c == ' ').count();
+    if spaces > 3 || line.get(spaces) != Some(&'#') {
+        return false;
+    }
+    let mut q = spaces;
+    while q < line.len() && line[q] == '#' {
+        q += 1;
+    }
+    let hashes = q - spaces;
+    hashes <= 6 && matches!(line.get(q), Some(' ' | '\t'))
+}
+
+fn md_quote_start(line: &[char]) -> Option<usize> {
+    let spaces = line.iter().take_while(|&&c| c == ' ').count();
+    if spaces > 3 || line.get(spaces) != Some(&'>') {
+        return None;
+    }
+    Some(spaces + 1)
+}
+
+fn md_setext(line: &[char]) -> bool {
+    let ch = match line.first() {
+        Some('=') => '=',
+        Some('-') => '-',
+        _ => return false,
+    };
+    let run = line.iter().take_while(|&&c| c == ch).count();
+    run >= 3 && line[run..].iter().all(|c| c.is_whitespace())
+}
+
+fn md_separator(line: &[char]) -> bool {
+    let mut p = 0usize;
+    while p < line.len() && p < 3 && line[p] == ' ' {
+        p += 1;
+    }
+    let ch = match line.get(p) {
+        Some('-') => '-',
+        Some('*') => '*',
+        Some('_') => '_',
+        _ => return false,
+    };
+    let mut count = 0usize;
+    let mut j = p;
+    loop {
+        if line.get(j) == Some(&ch) {
+            j += 1;
+            count += 1;
+        } else {
+            break;
+        }
+        let before = j;
+        while j < line.len() && line[j] == ' ' && j - before < 2 {
+            j += 1;
+        }
+        if line.get(j) != Some(&ch) {
+            break;
+        }
+    }
+    count >= 3 && line[j..].iter().all(|c| *c == ' ' || *c == '\t')
+}
+
+fn md_list_marker(line: &[char]) -> Option<(usize, usize)> {
+    let p = line.iter().take_while(|&&c| c == ' ' || c == '\t').count();
+    let ch = *line.get(p)?;
+    if matches!(ch, '-' | '*' | '+') && matches!(line.get(p + 1), Some(' ' | '\t')) {
+        return Some((p, p + 1));
+    }
+    if ch.is_ascii_digit() {
+        let mut q = p;
+        while q < line.len() && line[q].is_ascii_digit() {
+            q += 1;
+        }
+        if matches!(line.get(q), Some('.' | ')')) && matches!(line.get(q + 1), Some(' ' | '\t')) {
+            return Some((p, q + 1));
+        }
+    }
+    None
+}
+
+struct MdLine<'a> {
+    chars: &'a [char],
+    paint: &'a mut [Token],
+    offset: usize,
+}
+
+impl MdLine<'_> {
+    fn paint(&mut self, start: usize, end: usize, token: Token) {
+        let low = self.offset.saturating_add(start);
+        let high = self.offset.saturating_add(end).min(self.paint.len());
+        if low < high {
+            for slot in &mut self.paint[low..high] {
+                *slot = token;
+            }
+        }
+    }
+
+    fn url_token(&self, heading: bool, quote: bool) -> Token {
+        if heading {
+            Token::MarkdownHeading
+        } else if quote {
+            Token::MarkdownQuoteLinkUrl
+        } else {
+            Token::MarkdownLinkUrl
+        }
+    }
+
+    fn inline(&mut self, from: usize, to: usize, heading: bool, quote: bool, depth: usize) {
+        let chars = self.chars;
+        let to = to.min(chars.len());
+        let mut i = from.min(to);
+        // Marks that nothing closes further on, so a long line is not searched again for each of them.
+        let mut unclosed: Vec<(char, usize)> = Vec::new();
+        while i < to {
+            let ch = chars[i];
+            if ch == '\\' && i + 1 < to && md_escapable(chars[i + 1]) {
+                self.paint(i, i + 2, Token::MarkdownEscape);
+                i += 2;
+                continue;
+            }
+            if ch == '!' && chars.get(i + 1) == Some(&'[') {
+                if let Some(close) = md_link(chars, i + 1, to) {
+                    self.paint(i + 2, close.label_end, Token::MarkdownLink);
+                    if let Some((start, end)) = close.destination {
+                        self.paint_destination(start, end, heading, quote, depth);
+                    }
+                    i = close.end;
+                    continue;
+                }
+            }
+            if ch == '[' {
+                if let Some(close) = md_link(chars, i, to) {
+                    self.paint(close.label_start, close.label_end, Token::MarkdownLink);
+                    if depth < 16 {
+                        self.inline(close.label_start, close.label_end, false, false, depth + 1);
+                    }
+                    if let Some((reference_start, reference_end)) = close.reference {
+                        self.paint(reference_start, reference_end, Token::MarkdownReference);
+                    }
+                    if let Some((dest_start, dest_end)) = close.destination {
+                        self.paint_destination(dest_start, dest_end, heading, quote, depth);
+                    }
+                    i = close.end;
+                    continue;
+                }
+            }
+            if ch == '`' {
+                let mut run = i;
+                while run < to && chars[run] == '`' {
+                    run += 1;
+                }
+                let ticks = run - i;
+                if let Some(close_end) = md_code_end(chars, run, to, ticks) {
+                    let token = if heading { Token::MarkdownHeading } else { Token::MarkdownCode };
+                    self.paint(i, close_end, token);
+                    i = close_end;
+                    continue;
+                }
+                i = run;
+                continue;
+            }
+            if ch == '<' {
+                if let Some((start, end)) = md_autolink(chars, i, to) {
+                    let token = self.url_token(heading, quote);
+                    self.paint(start, end, token);
+                    i = end + 1;
+                    continue;
+                }
+                if chars.get(i + 1) == Some(&'!') && chars.get(i + 2) == Some(&'-') && chars.get(i + 3) == Some(&'-') {
+                    let mut j = i + 4;
+                    let mut found = None;
+                    while j + 2 < to {
+                        if chars[j] == '-' && chars[j + 1] == '-' && chars[j + 2] == '>' {
+                            found = Some(j + 3);
+                            break;
+                        }
+                        j += 1;
+                    }
+                    let end = found.unwrap_or(to);
+                    self.paint(i, end, Token::Comment);
+                    i = end;
+                    continue;
+                }
+            }
+            if ch == '~' || ch == '*' || ch == '_' {
+                let mut run = i;
+                while run < to && chars[run] == ch {
+                    run += 1;
+                }
+                let count = run - i;
+                let width = if ch == '~' {
+                    if count < 2 { 0 } else { 2 }
+                } else if count >= 3 {
+                    3
+                } else {
+                    count
+                };
+                if width > 0 {
+                    let next = i + width;
+                    let opens = next < to
+                        && !chars[next].is_whitespace()
+                        && (ch != '_' || i == 0 || !chars[i - 1].is_alphanumeric());
+                    let mut close = None;
+                    if opens && !unclosed.contains(&(ch, width)) {
+                        close = md_close_delim(chars, next, to, ch, width);
+                        if close.is_none() {
+                            unclosed.push((ch, width));
+                        }
+                    }
+                    if let Some(close) = close {
+                        self.paint(i, close + width, Token::MarkdownText);
+                        if depth < 16 {
+                            self.inline(next, close, false, false, depth + 1);
+                        }
+                        i = close + width;
+                        continue;
+                    }
+                    i = run;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+    }
+
+    fn paint_destination(&mut self, start: usize, end: usize, heading: bool, quote: bool, depth: usize) {
+        let chars = self.chars;
+        let mut a = start.min(chars.len());
+        let mut b = end.min(chars.len());
+        while a < b && chars[a].is_whitespace() {
+            a += 1;
+        }
+        while b > a && chars[b - 1].is_whitespace() {
+            b -= 1;
+        }
+        if a >= b {
+            return;
+        }
+        let (url_start, url_end, rest) = if chars[a] == '<' {
+            match (a + 1..b).find(|&k| chars[k] == '>') {
+                Some(gt) => (a + 1, gt, gt + 1),
+                None => (a, b, b),
+            }
+        } else {
+            let mut e = a;
+            while e < b && !chars[e].is_whitespace() {
+                e += 1;
+            }
+            (a, e, e)
+        };
+        let token = self.url_token(heading, quote);
+        self.paint(url_start, url_end, token);
+        if depth >= 16 || rest >= b {
+            return;
+        }
+        let mut r = rest;
+        while r < b && chars[r].is_whitespace() {
+            r += 1;
+        }
+        if r < b {
+            let quote_char = match chars[r] {
+                '"' => Some('"'),
+                '\'' => Some('\''),
+                '(' => Some(')'),
+                _ => None,
+            };
+            if let Some(closing) = quote_char {
+                let mut j = r + 1;
+                while j < b && chars[j] != closing {
+                    j += 1;
+                }
+                if j < b {
+                    self.paint(r, j + 1, Token::MarkdownTitle);
+                }
+            }
+        }
+    }
+}
+
+struct MdClose {
+    label_start: usize,
+    label_end: usize,
+    end: usize,
+    destination: Option<(usize, usize)>,
+    reference: Option<(usize, usize)>,
+}
+
+fn md_link(chars: &[char], open: usize, to: usize) -> Option<MdClose> {
+    if chars.get(open) != Some(&'[') {
+        return None;
+    }
+    let limit = (open + 1024).min(to);
+    let label_end = md_bracket_end(chars, open, limit)?;
+    let label_start = open + 1;
+    let after = label_end + 1;
+    if chars.get(after) == Some(&'(') {
+        let close = md_paren_end(chars, after, limit)?;
+        return Some(MdClose {
+            label_start,
+            label_end,
+            end: close + 1,
+            destination: Some((after + 1, close)),
+            reference: None,
+        });
+    }
+    if chars.get(after) == Some(&'[') {
+        let reference_end = md_bracket_end(chars, after, limit)?;
+        return Some(MdClose {
+            label_start,
+            label_end,
+            end: reference_end + 1,
+            destination: None,
+            reference: Some((after + 1, reference_end)),
+        });
+    }
+    if after >= to {
+        return None;
+    }
+    let label = &chars[label_start..label_end];
+    if label.is_empty() || label.iter().any(|c| c.is_whitespace()) {
+        return None;
+    }
+    Some(MdClose { label_start, label_end, end: after, destination: None, reference: None })
+}
+
+fn md_bracket_end(chars: &[char], open: usize, to: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut i = open;
+    let to = to.min(chars.len());
+    while i < to {
+        match chars[i] {
+            '\\' => {
+                i += 2;
+                continue;
+            }
+            '[' => depth += 1,
+            ']' => {
+                if depth == 0 {
+                    return None;
+                }
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn md_paren_end(chars: &[char], open: usize, to: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut i = open;
+    let to = to.min(chars.len());
+    while i < to {
+        let c = chars[i];
+        if c == '\\' {
+            i += 2;
+            continue;
+        }
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '(' => depth += 1,
+            ')' => {
+                if depth == 0 {
+                    return None;
+                }
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn md_code_end(chars: &[char], from: usize, to: usize, ticks: usize) -> Option<usize> {
+    let mut j = from;
+    while j < to {
+        if chars[j] == '`' {
+            let mut k = j;
+            while k < to && chars[k] == '`' {
+                k += 1;
+            }
+            if k - j == ticks {
+                return Some(k);
+            }
+            j = k;
+            continue;
+        }
+        j += 1;
+    }
+    None
+}
+
+fn md_close_delim(chars: &[char], from: usize, to: usize, ch: char, count: usize) -> Option<usize> {
+    let mut j = from;
+    while j < to {
+        if chars[j] == '\\' {
+            j += 2;
+            continue;
+        }
+        if chars[j] == ch {
+            let mut k = j;
+            while k < to && chars[k] == ch {
+                k += 1;
+            }
+            if k - j == count && j > from && !chars[j - 1].is_whitespace() {
+                if ch != '_' || k == to || !chars[k].is_alphanumeric() {
+                    return Some(j);
+                }
+            }
+            j = k;
+            continue;
+        }
+        j += 1;
+    }
+    None
+}
+
+fn md_autolink(chars: &[char], open: usize, to: usize) -> Option<(usize, usize)> {
+    if chars.get(open) != Some(&'<') {
+        return None;
+    }
+    let mut close = open + 1;
+    while close < to && chars[close] != '>' {
+        if chars[close] == '<' || chars[close].is_whitespace() && !chars[open + 1..close].contains(&'@') {
+            return None;
+        }
+        close += 1;
+    }
+    if close >= to {
+        return None;
+    }
+    let content = &chars[open + 1..close];
+    if content.is_empty() {
+        return None;
+    }
+    let text: String = content.iter().collect();
+    let web = text.starts_with("http://") || text.starts_with("https://") || text.starts_with("ftp://");
+    let email = !web
+        && !text.chars().any(char::is_whitespace)
+        && text.chars().filter(|&c| c == '@').count() == 1
+        && text.split_once('@').is_some_and(|(user, host)| !user.is_empty() && host.contains('.'));
+    if web || email { Some((open + 1, close)) } else { None }
+}
+
+fn md_escapable(c: char) -> bool {
+    matches!(
+        c,
+        '\\' | '`' | '*' | '_' | '{' | '}' | '[' | ']' | '(' | ')' | '#' | '+' | '-' | '.' | '!' | '>' | '~' | '|'
+    )
 }
