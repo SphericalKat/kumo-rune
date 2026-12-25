@@ -78,11 +78,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         self
     }
 
-    pub(crate) fn children(
-        mut self,
-        create: Option<CreateRepoFn<S>>,
-        import: Option<CreateRepoFn<S>>,
-    ) -> Self {
+    pub(crate) fn children(mut self, create: Option<CreateRepoFn<S>>, import: Option<CreateRepoFn<S>>) -> Self {
         self.create_repo = create;
         self.import_repo = import;
         self
@@ -114,9 +110,8 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             _ => None,
         };
         let creating = create_location.is_some();
-        let start = create_location.map(|location| {
-            location.mode.unwrap_or(if can_create { CreateMode::Empty } else { CreateMode::Import })
-        });
+        let start = create_location
+            .map(|location| location.mode.unwrap_or(if can_create { CreateMode::Empty } else { CreateMode::Import }));
         let submit_available = match start {
             Some(CreateMode::Empty) => can_create,
             Some(CreateMode::Import) => can_import,
@@ -134,23 +129,20 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).refresh())
         };
 
-        if let Some(mode) = start {
-            if !submit_available {
-                let acc = Rc::clone(&access);
-                let back = Button::new(labels.back_to_repositories.clone())
-                    .variant(ButtonVariant::Secondary)
-                    .size(Size::Sm)
-                    .on_press(move |s: &mut S| {
-                        acc(s).navigate(None);
-                    })
-                    .build(k);
-                let card = ArtifactsEmpty::new(labels.action_unavailable.clone())
-                    .icon(glyph(&icons::WARNING, 32.0, k.text_default))
-                    .contents(back)
-                    .build(k);
-                let _ = mode;
-                return surface(card, k);
-            }
+        if start.is_some() && !submit_available {
+            let acc = Rc::clone(&access);
+            let back = Button::new(labels.back_to_repositories.clone())
+                .variant(ButtonVariant::Secondary)
+                .size(Size::Sm)
+                .on_press(move |s: &mut S| {
+                    acc(s).navigate(None);
+                })
+                .build(k);
+            let card = ArtifactsEmpty::new(labels.action_unavailable.clone())
+                .icon(glyph(&icons::WARNING, 32.0, k.text_default))
+                .contents(back)
+                .build(k);
+            return surface(card, k);
         }
 
         let repos = &data.repos;
@@ -160,14 +152,8 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         let partial = page.is_some_and(|page| page.partial);
         let has_more = page.is_some_and(|page| page.has_more);
         let total_count = page.and_then(|page| page.total_count);
-        let total = if partial {
-            0
-        } else {
-            total_count.unwrap_or(if has_more { 0 } else { visible.len() })
-        };
-        let can_page = has_more
-            && !visible.is_empty()
-            && total_count.is_none_or(|total| visible.len() < total);
+        let total = if partial { 0 } else { total_count.unwrap_or(if has_more { 0 } else { visible.len() }) };
+        let can_page = has_more && !visible.is_empty() && total_count.is_none_or(|total| visible.len() < total);
         let pending = !query.is_empty() && repos.data.is_none() && (repos.error.is_none() || repos.fetching);
         let empty = !partial
             && query.is_empty()
@@ -195,9 +181,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                     .level(2)
                     .child(say(labels.repositories.clone(), weight(BASE, 600.0), k.text_default).truncate());
                 if total > 0 {
-                    title = title.child(
-                        Badge::new(total.to_string(), BadgeVariant::Secondary).build(k).shrink_by(0.0),
-                    );
+                    title = title.child(Badge::new(total.to_string(), BadgeVariant::Secondary).build(k).shrink_by(0.0));
                 }
                 header = header.child(title);
                 header = header.child(el().grow(1.0));
@@ -255,13 +239,11 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                     let menu = Dropdown::new(menu_key.clone(), labels.new_repository.clone(), open)
                         .width(208.0)
                         .on_open_change(move |s: &mut S, open| acc_menu(s).new_repo_menu_open = open)
-                        .item(
-                            DropdownItem::new(labels.create_from_scratch.clone())
-                                .icon(&FILE_PLUS)
-                                .on_press(move |s: &mut S| {
-                                    acc_create(s).start_create(CreateMode::Empty);
-                                }),
-                        )
+                        .item(DropdownItem::new(labels.create_from_scratch.clone()).icon(&FILE_PLUS).on_press(
+                            move |s: &mut S| {
+                                acc_create(s).start_create(CreateMode::Empty);
+                            },
+                        ))
                         .item(
                             DropdownItem::new(labels.import_from_existing.clone())
                                 .icon(&icons::DOWNLOAD_SIMPLE)
@@ -271,7 +253,8 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         );
                     header = header.child(menu.build(trigger, k, layer));
                 } else {
-                    let label = if import_only { labels.import_repository.clone() } else { labels.new_repository.clone() };
+                    let label =
+                        if import_only { labels.import_repository.clone() } else { labels.new_repository.clone() };
                     let mode = if import_only { CreateMode::Import } else { CreateMode::Empty };
                     let acc = Rc::clone(&access);
                     let button = Button::new(label)
@@ -294,18 +277,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 CreateMode::Empty => self.create_repo.clone(),
                 CreateMode::Import => self.import_repo.clone(),
             };
-            create_dialog(
-                k,
-                layer,
-                &prefix,
-                labels,
-                state,
-                &access,
-                mode,
-                namespace,
-                keep_namespace,
-                submit,
-            );
+            create_dialog(k, layer, &prefix, labels, state, &access, mode, namespace, keep_namespace, submit);
         }
 
         if partial && !visible.is_empty() && repos.error.is_none() {
@@ -315,10 +287,8 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 .loading(repos.fetching)
                 .on_press(refresh.clone())
                 .build(k);
-            let banner = Banner::new(labels.partial_repositories.clone())
-                .variant(BannerVariant::Alert)
-                .action(retry)
-                .build(k);
+            let banner =
+                Banner::new(labels.partial_repositories.clone()).variant(BannerVariant::Alert).action(retry).build(k);
             card = card.child(col().w_full().padding(16.0).child(banner));
         }
         if let Some(banner) =
@@ -329,11 +299,8 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
 
         let body: El = if unavailable {
             let error = repos.error.as_ref().expect("error checked");
-            let title = if !query.is_empty() {
-                labels.search_failed.clone()
-            } else {
-                labels.load_repositories_failed.clone()
-            };
+            let title =
+                if !query.is_empty() { labels.search_failed.clone() } else { labels.load_repositories_failed.clone() };
             ArtifactsErrorState::new()
                 .title(title)
                 .error(error)
@@ -347,16 +314,10 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 .child(ArtifactsSkeletonRows::new(6, |index| repo_row_skeleton(index, k, compact)).build(k))
                 .build(k)
         } else if partial && visible.is_empty() {
-            let title = if !query.is_empty() {
-                labels.partial_search_title.clone()
-            } else {
-                labels.partial_list_title.clone()
-            };
-            let hint = if !query.is_empty() {
-                labels.partial_search_hint.clone()
-            } else {
-                labels.partial_list_hint.clone()
-            };
+            let title =
+                if !query.is_empty() { labels.partial_search_title.clone() } else { labels.partial_list_title.clone() };
+            let hint =
+                if !query.is_empty() { labels.partial_search_hint.clone() } else { labels.partial_list_hint.clone() };
             let retry = Button::new(labels.try_again.clone())
                 .variant(ButtonVariant::Secondary)
                 .size(Size::Sm)
@@ -378,8 +339,11 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             } else {
                 None
             };
-            let mut empty_state = ArtifactsEmpty::new(labels.no_repositories.clone())
-                .icon(glyph(&icons::BOOK_BOOKMARK, 32.0, k.text_default));
+            let mut empty_state = ArtifactsEmpty::new(labels.no_repositories.clone()).icon(glyph(
+                &icons::BOOK_BOOKMARK,
+                32.0,
+                k.text_default,
+            ));
             if let Some(description) = description {
                 empty_state = empty_state.description(description);
             }
@@ -424,16 +388,10 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             let mut list = list_classes(col()).key(format!("{prefix}-rows")).role("list").busy(pending);
             for (index, repo) in visible.iter().enumerate() {
                 let row_key = keys[index].clone();
-                let base = if index + 1 == count {
-                    row_last_classes(row(), k)
-                } else {
-                    row_classes(row(), k)
-                };
+                let base = if index + 1 == count { row_last_classes(row(), k) } else { row_classes(row(), k) };
                 let mut visual = interactive_row_classes(base, k);
                 let mut left = col().min_w(0.0).grow(1.0).gap(2.0).mr(if compact { 16.0 } else { 40.0 });
-                left = left.child(
-                    say(repo.name.clone(), weight(SM, 500.0), k.text_default).truncate().max_w(576.0),
-                );
+                left = left.child(say(repo.name.clone(), weight(SM, 500.0), k.text_default).truncate().max_w(576.0));
                 if let Some(description) = repo.description.as_deref().filter(|description| !description.is_empty()) {
                     left = left.child(say(description, XS, k.text_subtle).truncate().max_w(576.0));
                 }
@@ -453,16 +411,11 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                     acc(s).open_repo(namespace.clone(), name.clone());
                 });
                 let nav_keys = Rc::clone(&keys);
-                let row_el = headless::Button::new(visual)
-                    .on_press(pressed)
-                    .build()
-                    .key(row_key)
-                    .on_key(move |_s: &mut S, event: &KeyEvent, tx: &mut Tx| {
-                        on_row_key(event, nav_keys.as_slice(), index, tx)
-                    });
+                let row_el = headless::Button::new(visual).on_press(pressed).build().key(row_key).on_key(
+                    move |_s: &mut S, event: &KeyEvent, tx: &mut Tx| on_row_key(event, nav_keys.as_slice(), index, tx),
+                );
                 list = list.child(
-                    el()
-                        .key(format!("{}-{}", repo.namespace.as_deref().unwrap_or(""), repo.name))
+                    el().key(format!("{}-{}", repo.namespace.as_deref().unwrap_or(""), repo.name))
                         .role("listitem")
                         .position_in_set(index + 1, count)
                         .child(row_el),
@@ -498,11 +451,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         };
         let card_key = format!("{prefix}-view-{namespace_key}-{phase}-{status_key}");
         let focus_target = if !creating && status != ArtifactsStatus::Loading {
-            if visible.is_empty() {
-                Some(card_key.clone())
-            } else {
-                Some(format!("{prefix}-row-0"))
-            }
+            if visible.is_empty() { Some(card_key.clone()) } else { Some(format!("{prefix}-row-0")) }
         } else {
             None
         };
@@ -535,17 +484,9 @@ fn repo_row_skeleton(index: usize, k: &Theme, compact: bool) -> El {
     }
     let mut row = row_classes(row(), k).child(left);
     if !compact {
-        row = row.child(
-            ArtifactsSkeletonText::new(100.0).size(Size::Xs).delay(delay).build(k).w(80.0).shrink_by(0.0),
-        );
+        row = row.child(ArtifactsSkeletonText::new(100.0).size(Size::Xs).delay(delay).build(k).w(80.0).shrink_by(0.0));
     }
-    row.child(
-        ArtifactsSkeletonShape::new()
-            .size(14.0, 14.0)
-            .radius(4.0)
-            .delay(delay)
-            .build(k),
-    )
+    row.child(ArtifactsSkeletonShape::new().size(14.0, 14.0).radius(4.0).delay(delay).build(k))
 }
 
 #[expect(clippy::too_many_arguments, reason = "the create form reads the block's state and actions")]
@@ -569,15 +510,10 @@ fn create_dialog<S: 'static>(
     let name_error = (!name.is_empty() && !valid_name(&name)).then(|| labels.name_rule.clone());
     let remote = https_remote(Some(&url));
     let url_error = (!url.is_empty() && remote.is_none()).then(|| labels.source_url_rule.clone());
-    let can_submit = submit.is_some()
-        && !pending
-        && valid_name(&name)
-        && (mode == CreateMode::Empty || remote.is_some());
-    let title = if mode == CreateMode::Import {
-        labels.import_repository.clone()
-    } else {
-        labels.create_repository.clone()
-    };
+    let can_submit =
+        submit.is_some() && !pending && valid_name(&name) && (mode == CreateMode::Empty || remote.is_some());
+    let title =
+        if mode == CreateMode::Import { labels.import_repository.clone() } else { labels.create_repository.clone() };
 
     let close: TxHandler = {
         let access = Rc::clone(access);
@@ -606,10 +542,7 @@ fn create_dialog<S: 'static>(
                 )
             };
             let remote = https_remote(Some(&url));
-            if access(s).create_form.pending
-                || !valid_name(&name)
-                || (mode == CreateMode::Import && remote.is_none())
-            {
+            if access(s).create_form.pending || !valid_name(&name) || (mode == CreateMode::Import && remote.is_none()) {
                 return;
             }
             {
@@ -638,11 +571,8 @@ fn create_dialog<S: 'static>(
                 Err(cause) => {
                     let state = access(s);
                     state.create_form.pending = false;
-                    state.create_form.error = Some(
-                        cause
-                            .quota_message()
-                            .unwrap_or_else(|| labels.something_went_wrong.clone()),
-                    );
+                    state.create_form.error =
+                        Some(cause.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
                 }
             }
         })
@@ -661,11 +591,7 @@ fn create_dialog<S: 'static>(
             .on_edit(move |s: &mut S| &mut acc_edit(s).create_form.url)
             .with(move |e| e.required(true).on_submit_handler(submit_el))
             .build(k);
-        fields = fields.child(
-            Field::new(labels.source_url.clone(), url_input)
-                .error(url_error.clone())
-                .build(k),
-        );
+        fields = fields.child(Field::new(labels.source_url.clone(), url_input).error(url_error.clone()).build(k));
         let acc_edit = Rc::clone(access);
         let submit_el = submit_handler.clone();
         let branch_input = Input::new(&form.branch)
@@ -676,9 +602,7 @@ fn create_dialog<S: 'static>(
             .on_edit(move |s: &mut S| &mut acc_edit(s).create_form.branch)
             .with(move |e| e.on_submit_handler(submit_el))
             .build(k);
-        fields = fields.child(
-            Field::with_label(Label::new(labels.branch.clone()).optional(), branch_input).build(k),
-        );
+        fields = fields.child(Field::with_label(Label::new(labels.branch.clone()).optional(), branch_input).build(k));
     }
     {
         let acc_edit = Rc::clone(access);
@@ -690,18 +614,9 @@ fn create_dialog<S: 'static>(
             .disabled(pending)
             .invalid(name_error.is_some())
             .on_edit(move |s: &mut S| &mut acc_edit(s).create_form.name)
-            .with(move |e| {
-                e.max_len(NAME_MAX_LENGTH)
-                    .spellcheck(false)
-                    .required(true)
-                    .on_submit_handler(submit_el)
-            })
+            .with(move |e| e.max_len(NAME_MAX_LENGTH).spellcheck(false).required(true).on_submit_handler(submit_el))
             .build(k);
-        fields = fields.child(
-            Field::new(labels.name.clone(), name_input)
-                .error(name_error.clone())
-                .build(k),
-        );
+        fields = fields.child(Field::new(labels.name.clone(), name_input).error(name_error.clone()).build(k));
     }
     {
         let acc_edit = Rc::clone(access);
@@ -713,16 +628,12 @@ fn create_dialog<S: 'static>(
             .on_edit(move |s: &mut S| &mut acc_edit(s).create_form.description)
             .with(move |e| e.max_len(DESCRIPTION_MAX_LENGTH).on_submit_handler(submit_el))
             .build(k);
-        fields = fields.child(
-            Field::with_label(Label::new(labels.description.clone()).optional(), description_input).build(k),
-        );
+        fields = fields
+            .child(Field::with_label(Label::new(labels.description.clone()).optional(), description_input).build(k));
     }
     if let Some(error) = error {
-        let title = if mode == CreateMode::Import {
-            labels.import_failed.clone()
-        } else {
-            labels.create_failed.clone()
-        };
+        let title =
+            if mode == CreateMode::Import { labels.import_failed.clone() } else { labels.create_failed.clone() };
         fields = fields.child(Banner::new(title).description(error).variant(BannerVariant::Error).build(k));
     }
     let form_el = fields.key(format!("{prefix}-create-form"));
@@ -734,48 +645,16 @@ fn create_dialog<S: 'static>(
         .on_press(close.clone())
         .with(move |e| e.hover_fill(cancel_hover))
         .build(k);
-    let primary = Button::new(title.clone())
-        .primary()
-        .loading(pending)
-        .disabled(!can_submit)
-        .on_press(submit_handler)
-        .build(k);
-    let actions = row()
-        .w_full()
-        .shrink_by(0.0)
-        .items_center()
-        .justify_between()
-        .gap(8.0)
-        .pt(7.0)
-        .child(cancel)
-        .child(primary);
+    let primary =
+        Button::new(title.clone()).primary().loading(pending).disabled(!can_submit).on_press(submit_handler).build(k);
+    let actions =
+        row().w_full().shrink_by(0.0).items_center().justify_between().gap(8.0).pt(7.0).child(cancel).child(primary);
 
-    let words = col()
-        .shrink()
-        .child(say(title.clone(), weight(MD, 500.0), k.text_default).wrap().role("heading").level(2));
-    let head = row()
-        .w_full()
-        .items_start()
-        .justify_between()
-        .gap(16.0)
-        .px(18.0)
-        .py(16.0)
-        .child(words);
-    let body = col()
-        .w_full()
-        .shrink()
-        .pt(2.0)
-        .px(18.0)
-        .pb(18.0)
-        .scroll(ScrollSpec::default())
-        .child(form_el);
-    let page = col()
-        .w_full()
-        .shrink()
-        .radius(8.0)
-        .fill(k.base)
-        .child(head)
-        .child(body);
+    let words =
+        col().shrink().child(say(title.clone(), weight(MD, 500.0), k.text_default).wrap().role("heading").level(2));
+    let head = row().w_full().items_start().justify_between().gap(16.0).px(18.0).py(16.0).child(words);
+    let body = col().w_full().shrink().pt(2.0).px(18.0).pb(18.0).scroll(ScrollSpec::default()).child(form_el);
+    let page = col().w_full().shrink().radius(8.0).fill(k.base).child(head).child(body);
     let panel = col()
         .w_full()
         .max_w(448.0)
@@ -790,10 +669,7 @@ fn create_dialog<S: 'static>(
     let place = col().center().px(16.0).py(48.0);
     let from = Transition::offset(0.0, 8.0).combined(Transition::opacity());
     let curve = Curve::tween(POPUP, EASE);
-    let scrim = el()
-        .fill(k.recessed.alpha(0.8))
-        .transition(Transition::opacity())
-        .transition_motion(curve, curve);
+    let scrim = el().fill(k.recessed.alpha(0.8)).transition(Transition::opacity()).transition_motion(curve, curve);
     let dialog_key = format!("{prefix}-create-dialog");
     let dialog = headless::Dialog::new(dialog_key)
         .label(title)

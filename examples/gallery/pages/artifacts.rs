@@ -2,8 +2,8 @@
 
 use kumo_rune::artifacts::{
     Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsState, ChangeStatus, Commit, CommitDetail,
-    ErrorCode, FileContents, FileData, FileStatusLabels, Labels, ListResource, Location, Page, Person,
-    RefEntry, Refs, Repo, RepoLocation, Resource, Tab, Timestamp, TreeEntry, now_millis,
+    ErrorCode, FileContents, FileData, FileStatusLabels, Labels, ListResource, Location, Page, Person, RefEntry, Refs,
+    Repo, RepoLocation, Resource, Tab, Timestamp, TreeEntry, now_millis,
 };
 use kumo_rune::{Badge, BadgeVariant, Field, Select, SelectState, Size, Text, Theme};
 use rune::LayoutHandler;
@@ -95,9 +95,7 @@ impl Default for State {
             router: ArtifactsState::new(),
             composed: DemoScene {
                 api: DemoApi::new("acme-agents", DemoMode::Normal),
-                artifacts: ArtifactsState::at(Some(
-                    RepoLocation::new("agent-checkout-app").tab(Tab::Commits).into(),
-                )),
+                artifacts: ArtifactsState::at(Some(RepoLocation::new("agent-checkout-app").tab(Tab::Commits).into())),
                 pages: 1,
             },
             renderers: DemoScene {
@@ -160,13 +158,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // 1. Repository: the starter loaders inside one repository.
     let repo_options = ArtifactsOptions::default();
     let repo_data = starter_data(page.repository.location.as_ref(), "");
-    let repository = Artifacts::new(
-        &s.ui,
-        &page.repository,
-        &repo_data,
-        &repo_options,
-        |s: &mut crate::State| &mut state(s).repository,
-    )
+    let repository = Artifacts::new(&s.ui, &page.repository, &repo_data, &repo_options, |s: &mut crate::State| {
+        &mut state(s).repository
+    })
     .key("artifacts-repository")
     .width(width)
     .build(k, layer);
@@ -182,26 +176,21 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let state_demo = col().w_full().on_layout_handler(measure()).child(state_demo.min_h(520.0));
 
     // 4. Hash: two namespaces, a fork that adds a row, and a message.
-    let hash_options =
-        ArtifactsOptions { namespaces: vec!["alpha".into(), "beta".into()], can_fork: true, ..ArtifactsOptions::default() };
+    let hash_options = ArtifactsOptions {
+        namespaces: vec!["alpha".into(), "beta".into()],
+        can_fork: true,
+        ..ArtifactsOptions::default()
+    };
     let hash_data = hash_data(page);
-    let hash = Artifacts::new(
-        &s.ui,
-        &page.hash.artifacts,
-        &hash_data,
-        &hash_options,
-        |s: &mut crate::State| &mut state(s).hash.artifacts,
-    )
+    let hash = Artifacts::new(&s.ui, &page.hash.artifacts, &hash_data, &hash_options, |s: &mut crate::State| {
+        &mut state(s).hash.artifacts
+    })
     .key("artifacts-hash")
     .width(width)
     .on_fork_repo(|s: &mut crate::State, name, source| {
         let scene = &mut state(s).hash;
         scene.message = format!("Forked {} into {name}", source.repo);
-        scene.repos.push(Repo {
-            namespace: Some(source.namespace.clone()),
-            name: name.to_owned(),
-            ..Repo::default()
-        });
+        scene.repos.push(Repo { namespace: Some(source.namespace.clone()), name: name.to_owned(), ..Repo::default() });
         scene.artifacts.refresh();
         Ok(Repo { name: name.to_owned(), ..Repo::default() })
     })
@@ -227,17 +216,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     )
     .font(kumo_rune::type_::SM)
     .color(k.text_subtle);
-    let router = Artifacts::new(
-        &s.ui,
-        &page.router,
-        &router_data,
-        &router_options,
-        |s: &mut crate::State| &mut state(s).router,
-    )
-    .key("artifacts-router")
-    .width(width)
-    .build(k, layer)
-    .min_h(520.0);
+    let router =
+        Artifacts::new(&s.ui, &page.router, &router_data, &router_options, |s: &mut crate::State| &mut state(s).router)
+            .key("artifacts-router")
+            .width(width)
+            .build(k, layer)
+            .min_h(520.0);
     let router = col().w_full().gap(12.0).on_layout_handler(measure()).child(router_words).child(router);
 
     // 6. Composed: French labels and a custom layout with a sidebar.
@@ -323,21 +307,20 @@ fn load_states(page: &State, ui: &kumo_rune::Ui, k: &Theme, layer: &mut Vec<El>)
     let field = Field::new("Repository list", select).build(k);
     let data = load_data(page);
     let options = ArtifactsOptions { can_create: true, ..ArtifactsOptions::default() };
-    let artifacts = Artifacts::new(ui, &page.load.artifacts, &data, &options, |s: &mut crate::State| {
-        &mut state(s).load.artifacts
-    })
-    .key("artifacts-load")
-    .width(page.width)
-    .on_create_repo(|_s: &mut crate::State, input| {
-        Ok(Repo {
-            name: input.name.clone(),
-            namespace: (!input.namespace.is_empty()).then(|| input.namespace.clone()),
-            description: input.description.clone(),
-            ..Repo::default()
-        })
-    })
-    .build(k, layer)
-    .min_h(280.0);
+    let artifacts =
+        Artifacts::new(ui, &page.load.artifacts, &data, &options, |s: &mut crate::State| &mut state(s).load.artifacts)
+            .key("artifacts-load")
+            .width(page.width)
+            .on_create_repo(|_s: &mut crate::State, input| {
+                Ok(Repo {
+                    name: input.name.clone(),
+                    namespace: (!input.namespace.is_empty()).then(|| input.namespace.clone()),
+                    description: input.description.clone(),
+                    ..Repo::default()
+                })
+            })
+            .build(k, layer)
+            .min_h(280.0);
     col().w_full().gap(12.0).on_layout_handler(measure()).child(field).child(artifacts)
 }
 
@@ -358,9 +341,7 @@ fn load_data(page: &State) -> ArtifactsData {
             ]
             .into_iter()
             .filter(|(name, description, _)| {
-                query.is_empty()
-                    || name.to_lowercase().contains(&query)
-                    || description.to_lowercase().contains(&query)
+                query.is_empty() || name.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
             })
             .map(|(name, description, ago)| Repo {
                 name: name.into(),
@@ -409,11 +390,7 @@ fn starter_data(location: Option<&Location>, query: &str) -> ArtifactsData {
         return data;
     };
     let repo = &location.repo;
-    data.repo = Resource::ready(Repo {
-        name: repo.clone(),
-        default_branch: Some("main".into()),
-        ..Repo::default()
-    });
+    data.repo = Resource::ready(Repo { name: repo.clone(), default_branch: Some("main".into()), ..Repo::default() });
     data.refs = Resource::ready(Refs {
         default_branch: Some("main".into()),
         branches: vec![RefEntry { name: "main".into(), hash: STARTER_HASH.into() }],
@@ -425,13 +402,7 @@ fn starter_data(location: Option<&Location>, query: &str) -> ArtifactsData {
         ("README.md", "# First repository\n\nOpen [config.json](config.json)."),
         ("config.json", "{\n  \"theme\": \"light\"\n}"),
     ];
-    let path = location.file.clone().or_else(|| {
-        if location.path.is_empty() {
-            Some("README.md".into())
-        } else {
-            None
-        }
-    });
+    let path = location.file.clone().or_else(|| if location.path.is_empty() { Some("README.md".into()) } else { None });
     data.file = match path {
         Some(path) => match files.iter().find(|(name, _)| *name == path) {
             Some((_, contents)) => Resource::ready(FileData {
@@ -529,50 +500,49 @@ fn demo_artifacts<'a>(
     labels: Option<&'a Labels>,
     width: f32,
 ) -> Artifacts<'a, crate::State> {
-    let mut artifacts = Artifacts::new(ui, &scene.artifacts, data, options, move |s: &mut crate::State| {
-        &mut field(s).artifacts
-    })
-    .key(key)
-    .width(width)
-    .on_create_repo(move |s, input| {
-        let scene = field(s);
-        let repo = scene.api.create_repo(input)?;
-        scene.artifacts.refresh();
-        Ok(repo)
-    })
-    .on_import_repo(move |s, input| {
-        let scene = field(s);
-        let repo = scene.api.create_repo(input)?;
-        scene.artifacts.refresh();
-        Ok(repo)
-    })
-    .on_fork_repo(move |s, name, source| {
-        let scene = field(s);
-        let repo = scene.api.fork_repo(&source.repo, name, &source.namespace)?;
-        scene.artifacts.refresh();
-        Ok(repo)
-    })
-    .on_delete_repo(move |s, name, target| {
-        let scene = field(s);
-        let result = scene.api.delete_repo(name, &target.namespace);
-        scene.artifacts.refresh();
-        result
-    })
-    .on_create_token(move |s, scope, target| {
-        let scene = field(s);
-        let result = scene.api.create_token(&target.repo, scope, &target.namespace);
-        scene.artifacts.refresh();
-        result
-    })
-    .on_revoke_token(move |s, id, target| {
-        let scene = field(s);
-        let result = scene.api.revoke_token(&target.repo, id, &target.namespace);
-        scene.artifacts.refresh();
-        result
-    })
-    .on_load_more(move |s: &mut crate::State| {
-        field(s).pages += 1;
-    });
+    let mut artifacts =
+        Artifacts::new(ui, &scene.artifacts, data, options, move |s: &mut crate::State| &mut field(s).artifacts)
+            .key(key)
+            .width(width)
+            .on_create_repo(move |s, input| {
+                let scene = field(s);
+                let repo = scene.api.create_repo(input)?;
+                scene.artifacts.refresh();
+                Ok(repo)
+            })
+            .on_import_repo(move |s, input| {
+                let scene = field(s);
+                let repo = scene.api.create_repo(input)?;
+                scene.artifacts.refresh();
+                Ok(repo)
+            })
+            .on_fork_repo(move |s, name, source| {
+                let scene = field(s);
+                let repo = scene.api.fork_repo(&source.repo, name, &source.namespace)?;
+                scene.artifacts.refresh();
+                Ok(repo)
+            })
+            .on_delete_repo(move |s, name, target| {
+                let scene = field(s);
+                let result = scene.api.delete_repo(name, &target.namespace);
+                scene.artifacts.refresh();
+                result
+            })
+            .on_create_token(move |s, scope, target| {
+                let scene = field(s);
+                let result = scene.api.create_token(&target.repo, scope, &target.namespace);
+                scene.artifacts.refresh();
+                result
+            })
+            .on_revoke_token(move |s, id, target| {
+                let scene = field(s);
+                let result = scene.api.revoke_token(&target.repo, id, &target.namespace);
+                scene.artifacts.refresh();
+                result
+            })
+            .on_load_more(move |s: &mut crate::State| {
+                field(s).pages += 1;
+            });
     if let Some(labels) = labels {
         artifacts = artifacts.labels(labels);
     }
@@ -625,32 +595,16 @@ fn french_time_ago(ms: i64) -> String {
         return format!("il y a {minutes} min");
     }
     let hours = (minutes as f64 / 60.0).round() as i64;
-    if hours < 48 {
-        format!("il y a {hours} h")
-    } else {
-        format!("il y a {} j", (hours as f64 / 24.0).round() as i64)
-    }
+    if hours < 48 { format!("il y a {hours} h") } else { format!("il y a {} j", (hours as f64 / 24.0).round() as i64) }
 }
 
 fn composed_layout(page: &State, width: f32, k: &Theme) -> El {
     // The repository header, tabs, path bar, content and fork button are in the
     // browser and actions modules (another worker's files). The shell and sidebar
     // are laid out here so those parts drop into the left card.
-    let left = col()
-        .w_full()
-        .min_w(0.0)
-        .min_h(480.0)
-        .radius(8.0)
-        .fill(k.base)
-        .border(1.0, k.hairline)
-        .border_layout();
-    let tab = page
-        .composed
-        .artifacts
-        .location
-        .as_ref()
-        .and_then(Location::repo)
-        .map_or(Tab::Files, |location| location.tab);
+    let left = col().w_full().min_w(0.0).min_h(480.0).radius(8.0).fill(k.base).border(1.0, k.hairline).border_layout();
+    let tab =
+        page.composed.artifacts.location.as_ref().and_then(Location::repo).map_or(Tab::Files, |location| location.tab);
     let aside = col()
         .w_full()
         .gap(8.0)
@@ -660,12 +614,10 @@ fn composed_layout(page: &State, width: f32, k: &Theme) -> El {
         .border_layout()
         .padding(16.0)
         .child(Text::new("À propos").medium().build(k))
-        .child(Text::new("Une barre latérale à vous, dans le même contexte.").secondary().size(Size::Sm).wrap().build(k))
         .child(
-            row().flex_wrap().gap(8.0).child(
-                Badge::new(tab.as_str(), BadgeVariant::Secondary).build(k),
-            ),
-        );
+            Text::new("Une barre latérale à vous, dans le même contexte.").secondary().size(Size::Sm).wrap().build(k),
+        )
+        .child(row().flex_wrap().gap(8.0).child(Badge::new(tab.as_str(), BadgeVariant::Secondary).build(k)));
     if width >= 768.0 {
         row().w_full().items_start().gap(16.0).child(left.grow(1.0)).child(aside.w(256.0).shrink_by(0.0))
     } else {

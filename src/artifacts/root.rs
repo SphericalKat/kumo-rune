@@ -141,37 +141,55 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     }
 
     /// Creates a repository and returns the new one.
-    pub fn on_create_repo(mut self, action: impl Fn(&mut S, &CreateRepoInput) -> Result<Repo, ArtifactsError> + 'static) -> Self {
+    pub fn on_create_repo(
+        mut self,
+        action: impl Fn(&mut S, &CreateRepoInput) -> Result<Repo, ArtifactsError> + 'static,
+    ) -> Self {
         self.create_repo = Some(Rc::new(action));
         self
     }
 
     /// Imports a repository and returns the new one.
-    pub fn on_import_repo(mut self, action: impl Fn(&mut S, &CreateRepoInput) -> Result<Repo, ArtifactsError> + 'static) -> Self {
+    pub fn on_import_repo(
+        mut self,
+        action: impl Fn(&mut S, &CreateRepoInput) -> Result<Repo, ArtifactsError> + 'static,
+    ) -> Self {
         self.import_repo = Some(Rc::new(action));
         self
     }
 
     /// Forks `repo` into `name`.
-    pub fn on_fork_repo(mut self, action: impl Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError> + 'static) -> Self {
+    pub fn on_fork_repo(
+        mut self,
+        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<Repo, ArtifactsError> + 'static,
+    ) -> Self {
         self.fork_repo = Some(Rc::new(action));
         self
     }
 
     /// Deletes `repo`.
-    pub fn on_delete_repo(mut self, action: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static) -> Self {
+    pub fn on_delete_repo(
+        mut self,
+        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static,
+    ) -> Self {
         self.delete_repo = Some(Rc::new(action));
         self
     }
 
     /// Mints a clone token.
-    pub fn on_create_token(mut self, action: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError> + 'static) -> Self {
+    pub fn on_create_token(
+        mut self,
+        action: impl Fn(&mut S, TokenScope, &RepoTarget) -> Result<NewToken, ArtifactsError> + 'static,
+    ) -> Self {
         self.create_token = Some(Rc::new(action));
         self
     }
 
     /// Revokes a token.
-    pub fn on_revoke_token(mut self, action: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static) -> Self {
+    pub fn on_revoke_token(
+        mut self,
+        action: impl Fn(&mut S, &str, &RepoTarget) -> Result<(), ArtifactsError> + 'static,
+    ) -> Self {
         self.revoke_token = Some(Rc::new(action));
         self
     }
@@ -211,18 +229,12 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     load_more: self.load_more,
                 })
             }),
-            _ => ArtifactsRepoList::new(
-                self.state,
-                self.data,
-                self.options,
-                labels,
-                self.access,
-            )
-            .key(self.key)
-            .width(self.width)
-            .children(self.create_repo, self.import_repo)
-            .load_more(self.load_more)
-            .build(k, layer),
+            _ => ArtifactsRepoList::new(self.state, self.data, self.options, labels, self.access)
+                .key(self.key)
+                .width(self.width)
+                .children(self.create_repo, self.import_repo)
+                .load_more(self.load_more)
+                .build(k, layer),
         };
         root.child(content)
     }
@@ -233,7 +245,23 @@ impl<'a, S: 'static> Artifacts<'a, S> {
 /// Replace the body with `super::repo_browser::ArtifactsRepoBrowser::new(view).build(k, layer)`
 /// once that file exists. `view` already carries everything the browser needs.
 fn repository_browser<S: 'static>(view: RepoView<'_, S>) -> El {
-    let RepoView { ui: _, state: _, data: _, options: _, labels: _, access: _, key: _, width: _, arrived: _, create_repo: _, fork_repo: _, delete_repo: _, create_token: _, revoke_token: _, load_more: _ } = view;
+    let RepoView {
+        ui: _,
+        state: _,
+        data: _,
+        options: _,
+        labels: _,
+        access: _,
+        key: _,
+        width: _,
+        arrived: _,
+        create_repo: _,
+        fork_repo: _,
+        delete_repo: _,
+        create_token: _,
+        revoke_token: _,
+        load_more: _,
+    } = view;
     col()
 }
 
