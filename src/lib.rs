@@ -91,7 +91,27 @@ pub use ui::Ui;
 pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
     let page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     let watches = base::take_watches(&mut layer);
-    let layer = layer.into_iter().map(base::still).collect();
+    let mut layer: Vec<_> = layer.into_iter().map(base::still).collect();
+    if cfg!(target_arch = "wasm32") {
+        layer.push(first_fade());
+    }
     let root = rune_headless::root(page, base::order_layers(layer));
     watches.into_iter().fold(root, |root, watch| root.chain_on_pointer_move_local_handler(watch))
+}
+
+/// A see-through point that Rune draws as a group from the first frame on.
+///
+/// A browser takes a frame or two to accept what Rune needs for the first see-through group, and Rune draws that group
+/// opaque until then. Without this point, the first popup of a page shows finished for one frame before it fades in.
+fn first_fade() -> rune::El {
+    let dot = || rune::el().absolute(0.0, 0.0).size(1.0, 1.0).fill(rune::Color::BLACK.alpha(0.003));
+    rune::el()
+        .key("first-fade")
+        .absolute(0.0, 0.0)
+        .size(1.0, 1.0)
+        .inert()
+        .a11y_hidden()
+        .opacity(0.5)
+        .child(dot())
+        .child(dot())
 }
