@@ -19,22 +19,20 @@ use super::previews::{
     preview_byte_limit, previews,
 };
 use super::shared::{
-    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsFileListRetry, ArtifactsMatches, ArtifactsSkeleton,
-    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, DirectoryRows,
-    ResourceStateOptions, SKELETON_WIDTHS, MatchedText, copy_text, footer_classes, interactive_row_classes, is_copied,
-    list_classes, on_row_key, resource_state, row_classes, search_morph_input_key, search_morph_trigger_key,
-    stale_error, status_of,
+    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsFileListRetry, ArtifactsMatches,
+    ArtifactsSkeleton, ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus,
+    DirectoryRows, MatchedText, ResourceStateOptions, SKELETON_WIDTHS, copy_text, footer_classes,
+    interactive_row_classes, is_copied, list_classes, on_row_key, resource_state, row_classes, search_morph_input_key,
+    search_morph_trigger_key, stale_error, status_of,
 };
 use super::state::{ArtifactsState, ToolbarMode};
-use super::types::{
-    ArtifactsData, ArtifactsOptions, FileData, Location, RepoLocation, Tab, TreeEntry, TreeEntryType,
-};
+use super::types::{ArtifactsData, ArtifactsOptions, FileData, Location, RepoLocation, Tab, TreeEntry, TreeEntryType};
+use super::util::RepoState;
+use super::util::ResolvedLocation;
 use super::util::{
     base_name, count_lines, derive_repo_state, find_paths, find_readme, format_bytes, https_remote, join_path,
     parent_path, resolve_location, split_lines,
 };
-use super::util::ResolvedLocation;
-use super::util::RepoState;
 use crate::base::{
     EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, on, ringed, say, still,
     toward,
@@ -147,11 +145,7 @@ pub fn file_view(state: &ArtifactsState, data: &ArtifactsData, path: Option<&str
     let all = previews();
     let preview = file.as_ref().and_then(|file| {
         let found = find_preview_for_file(&all, file).cloned()?;
-        if large_text && size > preview_byte_limit(Some(&found)) {
-            None
-        } else {
-            Some(found)
-        }
+        if large_text && size > preview_byte_limit(Some(&found)) { None } else { Some(found) }
     });
     let resolved = state.repo_location().map(resolve_location);
     let plain = resolved.as_ref().is_some_and(|location| location.plain);
@@ -164,11 +158,7 @@ pub fn file_view(state: &ArtifactsState, data: &ArtifactsData, path: Option<&str
     };
     let alternate = match (&preview, kind) {
         (Some(preview), Some(FileKind::Text)) => Some(if view == Some(FileViewKind::Preview) {
-            AlternateAction {
-                icon: (&icons::CODE).into(),
-                label: labels.show_code.clone(),
-                next: FileViewKind::Code,
-            }
+            AlternateAction { icon: (&icons::CODE).into(), label: labels.show_code.clone(), next: FileViewKind::Code }
         } else {
             AlternateAction {
                 icon: (&icons::EYE).into(),
@@ -411,8 +401,11 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
         let view_key = format!("{prefix}-files-{}-{}-{}", location.git_ref, location.path, status_name(status));
         let mut first_row = None;
         let body = if repo_state.is_empty_repo {
-            let mut empty = ArtifactsEmpty::new(ctx.labels.empty_repository.clone())
-                .icon(glyph(&icons::TERMINAL, 32.0, k.text_default));
+            let mut empty = ArtifactsEmpty::new(ctx.labels.empty_repository.clone()).icon(glyph(
+                &icons::TERMINAL,
+                32.0,
+                k.text_default,
+            ));
             let can_clone = ctx.options.can_clone
                 && ctx.data.repo.data.as_ref().and_then(|repo| https_remote(repo.remote.as_deref())).is_some();
             if can_clone {
@@ -448,9 +441,7 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
             } else {
                 let entries = tree.data.as_deref().unwrap_or(&[]);
                 let mut body = col().w_full().min_w(0.0);
-                if let Some(banner) =
-                    stale_error(Some(tree), &title, Some(refresh.clone()), Some(ctx.labels), k)
-                {
+                if let Some(banner) = stale_error(Some(tree), &title, Some(refresh.clone()), Some(ctx.labels), k) {
                     body = body.child(banner);
                 }
                 if entries.is_empty() {
@@ -612,9 +603,12 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
             && data.is_none()
             && resource.error.as_ref().is_some_and(|error| {
                 error.code == Some(super::types::ErrorCode::IsDirectory)
-                    || ctx.data.paths.data.as_ref().is_some_and(|paths| {
-                        paths.iter().any(|entry| entry.starts_with(&format!("{path}/")))
-                    })
+                    || ctx
+                        .data
+                        .paths
+                        .data
+                        .as_ref()
+                        .is_some_and(|paths| paths.iter().any(|entry| entry.starts_with(&format!("{path}/"))))
             });
         let prefix = ctx.key.clone();
         let view_key = format!("{prefix}-file-{}-{}-{}", location.git_ref, path, status_name(status));
@@ -673,18 +667,18 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                 }
                 if ctx.width > 640.0 {
                     right = right.child(copy_path_button(&ctx, &path, k));
-                    if can_download(data) {
-                        if let Some(download) = &ctx.on_download {
-                            let download = Rc::clone(download);
-                            let file = data.clone();
-                            right = right.child(
-                                Button::icon_only(&icons::DOWNLOAD_SIMPLE, ctx.labels.download.clone())
-                                    .variant(ButtonVariant::Ghost)
-                                    .size(Size::Sm)
-                                    .on_press(move |s: &mut S| download(s, &file))
-                                    .build(k),
-                            );
-                        }
+                    if can_download(data)
+                        && let Some(download) = &ctx.on_download
+                    {
+                        let download = Rc::clone(download);
+                        let file = data.clone();
+                        right = right.child(
+                            Button::icon_only(&icons::DOWNLOAD_SIMPLE, ctx.labels.download.clone())
+                                .variant(ButtonVariant::Ghost)
+                                .size(Size::Sm)
+                                .on_press(move |s: &mut S| download(s, &file))
+                                .build(k),
+                        );
                     }
                 }
                 header = header.child(right);
@@ -731,18 +725,10 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                     );
                 }
                 Some(FileViewKind::Code) => {
-                    let shown: Vec<String> = if truncated {
-                        lines.iter().take(MAX_LINES).cloned().collect()
-                    } else {
-                        lines.clone()
-                    };
+                    let shown: Vec<String> =
+                        if truncated { lines.iter().take(MAX_LINES).cloned().collect() } else { lines.clone() };
                     let contents = if truncated { shown.join("\n") } else { data.file.contents.clone() };
-                    let input = super::types::RenderCodeInput {
-                        path: path.clone(),
-                        contents,
-                        lines: shown,
-                        truncated,
-                    };
+                    let input = super::types::RenderCodeInput { path: path.clone(), contents, lines: shown, truncated };
                     let code = ctx.code_view.build(&input, k);
                     let section = el()
                         .key(section_key.clone())
@@ -762,13 +748,11 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                     if truncated {
                         // The section is a fragment child; the footer sits below it.
                         parts.push(section);
-                        let mut footer = footer_classes(row(), k)
-                            .flex_wrap()
-                            .items_center()
-                            .gaps(4.0, 8.0)
-                            .child(
-                                say(ctx.labels.showing_lines(MAX_LINES, lines.len()), XS, k.text_subtle),
-                            );
+                        let mut footer = footer_classes(row(), k).flex_wrap().items_center().gaps(4.0, 8.0).child(say(
+                            ctx.labels.showing_lines(MAX_LINES, lines.len()),
+                            XS,
+                            k.text_subtle,
+                        ));
                         let mut actions = row().items_center().gap(8.0);
                         let access = Rc::clone(&ctx.access);
                         let key = show_key.clone();
@@ -782,19 +766,19 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                                 })
                                 .build(k),
                         );
-                        if can_download(data) {
-                            if let Some(download) = &ctx.on_download {
-                                let download = Rc::clone(download);
-                                let file = data.clone();
-                                actions = actions.child(
-                                    Button::new(ctx.labels.download.clone())
-                                        .variant(ButtonVariant::Ghost)
-                                        .size(Size::Sm)
-                                        .icon(&icons::DOWNLOAD_SIMPLE)
-                                        .on_press(move |s: &mut S| download(s, &file))
-                                        .build(k),
-                                );
-                            }
+                        if can_download(data)
+                            && let Some(download) = &ctx.on_download
+                        {
+                            let download = Rc::clone(download);
+                            let file = data.clone();
+                            actions = actions.child(
+                                Button::new(ctx.labels.download.clone())
+                                    .variant(ButtonVariant::Ghost)
+                                    .size(Size::Sm)
+                                    .icon(&icons::DOWNLOAD_SIMPLE)
+                                    .on_press(move |s: &mut S| download(s, &file))
+                                    .build(k),
+                            );
                         }
                         footer = footer.child(actions);
                         parts.push(footer);
@@ -804,7 +788,8 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                 }
             }
         }
-        let mut root = col().key(view_key).w_full().min_w(0.0).items_stretch().focusable(true).focus_ring(2.0, -2.0, k.brand);
+        let mut root =
+            col().key(view_key).w_full().min_w(0.0).items_stretch().focusable(true).focus_ring(2.0, -2.0, k.brand);
         if view_state.view == Some(FileViewKind::Preview) {
             root = root.role("region").label(ctx.labels.contents_of(&name)).tab_index(0);
         } else {
@@ -861,7 +846,11 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         labels: &'a Labels,
         access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
     ) -> ArtifactsFileControls<'a, S> {
-        ArtifactsFileControls { ctx: Ctx::new(ui, state, data, options, labels, access), children: Vec::new(), finder: None }
+        ArtifactsFileControls {
+            ctx: Ctx::new(ui, state, data, options, labels, access),
+            children: Vec::new(),
+            finder: None,
+        }
     }
 
     /// Gives this toolbar its own key prefix.
@@ -928,11 +917,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             .frame_motion(Anim::INSTANT)
             .motion(rune::Spring::NONE)
             .opacity(if finder_open { 0.0 } else { 1.0 })
-            .opacity_motion(if finder_open {
-                Anim::INSTANT
-            } else {
-                Curve::tween(0.075, EASE).delay(0.15)
-            });
+            .opacity_motion(if finder_open { Anim::INSTANT } else { Curve::tween(0.075, EASE).delay(0.15) });
         if finder_open {
             content = content.inert().a11y_hidden();
         }
@@ -971,11 +956,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         if let Some(finder) = self.finder {
             grid = grid.child(finder.justify_self(JustifySelf::End).grid_place(0, 1, 0, 1));
         }
-        let alternate = if ctx.state.toolbar_mode == ToolbarMode::Narrow {
-            view_state.alternate.clone()
-        } else {
-            None
-        };
+        let alternate = if ctx.state.toolbar_mode == ToolbarMode::Narrow { view_state.alternate.clone() } else { None };
         let mut outer = row().min_w(0.0).grow(1.0).shrink().items_center().gap(4.0).child(grid);
         if file.is_some() || pending.is_some() {
             outer = outer.child(file_actions(&ctx, file, alternate, k, layer));
@@ -1093,13 +1074,8 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
         let count = ctx.data.paths.data.as_ref().map_or(0, Vec::len);
         let complete = self.complete.unwrap_or_else(|| ctx.data.paths.data.is_some());
         let retrying = self.retrying.unwrap_or(ctx.data.paths.fetching);
-        let known: HashSet<&str> = ctx
-            .data
-            .paths
-            .data
-            .as_ref()
-            .map(|paths| paths.iter().map(String::as_str).collect())
-            .unwrap_or_default();
+        let known: HashSet<&str> =
+            ctx.data.paths.data.as_ref().map(|paths| paths.iter().map(String::as_str).collect()).unwrap_or_default();
         let recent: Vec<String> = ctx
             .state
             .recent_files
@@ -1113,9 +1089,8 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
         let prefix = ctx.key.clone();
         let mut body: Option<El> = None;
         if ctx.data.paths.is_loading() && !idle {
-            let skeleton = row().justify_center().px(16.0).py(24.0).child(
-                ArtifactsSkeletonText::new(100.0).build(k).w(192.0),
-            );
+            let skeleton =
+                row().justify_center().px(16.0).py(24.0).child(ArtifactsSkeletonText::new(100.0).build(k).w(192.0));
             body = resource_state(
                 Some(&ctx.data.paths),
                 ResourceStateOptions::new(ctx.labels.read_file_list_failed.clone())
@@ -1153,8 +1128,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             k,
                         );
                         list = list.child(
-                            el()
-                                .key(index.to_string())
+                            el().key(index.to_string())
                                 .role("listitem")
                                 .position_in_set(index + 1, recent.len())
                                 .child(item),
@@ -1162,11 +1136,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                     }
                     out = out.child(list);
                 }
-                let text = if complete {
-                    ctx.labels.file_count(count)
-                } else {
-                    ctx.labels.find_file_by_name.clone()
-                };
+                let text = if complete { ctx.labels.file_count(count) } else { ctx.labels.find_file_by_name.clone() };
                 out = out.child(
                     col()
                         .w_full()
@@ -1175,16 +1145,9 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                         .child(say(text, SM, k.text_subtle).wrap().align(rune::Align::Center).w_full()),
                 );
             } else {
-                let all_matches = find_paths(
-                    ctx.data.paths.data.as_deref().unwrap_or(&[]),
-                    &query_raw,
-                    &ctx.state.recent_files,
-                );
-                let limit = if ctx.state.finder_limit_query == query_raw {
-                    ctx.state.finder_limit.max(1)
-                } else {
-                    50
-                };
+                let all_matches =
+                    find_paths(ctx.data.paths.data.as_deref().unwrap_or(&[]), &query_raw, &ctx.state.recent_files);
+                let limit = if ctx.state.finder_limit_query == query_raw { ctx.state.finder_limit.max(1) } else { 50 };
                 let visible = all_matches.len().min(limit);
                 let keys: Rc<Vec<String>> = Rc::new((0..visible).map(|i| format!("match-row-{i}")).collect());
                 let match_list: Rc<Vec<String>> = Rc::new(all_matches);
@@ -1200,37 +1163,34 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let theme = *k;
                 let access = Rc::clone(&ctx.access);
                 let query_for_limit = query_raw.clone();
-                let matches = ArtifactsMatches::new(
-                    ctx.data.paths.data.as_deref(),
-                    &ctx.state.recent_files,
-                    query_raw.clone(),
-                )
-                .row(move |path| {
-                    let index = row_matches.iter().position(|item| item == path).unwrap_or(0);
-                    finder_row(
-                        path,
-                        index,
-                        &row_keys,
-                        &row_query,
-                        &row_labels,
-                        &row_access,
-                        &row_prefix,
-                        show_sidebar,
-                        index + 1 == row_total,
-                        &row_reveal,
-                        &theme,
-                    )
-                })
-                .limit(limit)
-                .complete(complete)
-                .folders_read(self.folders_read)
-                .walking(self.walking)
-                .labels(ctx.labels)
-                .on_show_more(move |s: &mut S, next: usize| {
-                    let state = access(s);
-                    state.finder_limit_query = query_for_limit.clone();
-                    state.finder_limit = next;
-                });
+                let matches =
+                    ArtifactsMatches::new(ctx.data.paths.data.as_deref(), &ctx.state.recent_files, query_raw.clone())
+                        .row(move |path| {
+                            let index = row_matches.iter().position(|item| item == path).unwrap_or(0);
+                            finder_row(
+                                path,
+                                index,
+                                &row_keys,
+                                &row_query,
+                                &row_labels,
+                                &row_access,
+                                &row_prefix,
+                                show_sidebar,
+                                index + 1 == row_total,
+                                &row_reveal,
+                                &theme,
+                            )
+                        })
+                        .limit(limit)
+                        .complete(complete)
+                        .folders_read(self.folders_read)
+                        .walking(self.walking)
+                        .labels(ctx.labels)
+                        .on_show_more(move |s: &mut S, next: usize| {
+                            let state = access(s);
+                            state.finder_limit_query = query_for_limit.clone();
+                            state.finder_limit = next;
+                        });
                 let matches = if let Some(keep) = self.keep_searching.clone() {
                     matches.on_keep_searching(keep)
                 } else {
@@ -1317,13 +1277,20 @@ fn file_view_skeleton(k: &Theme, toolbar: bool, readme: bool, width: f32) -> El 
     if toolbar && !(readme && width <= 640.0) {
         let mut header = section_title(k, false);
         header = header.child(
-            row().min_w(0.0).grow(1.0).shrink().items_center().gap(8.0).child(
-                ArtifactsSkeletonText::new(100.0).size(Size::Xs).build(k).w(96.0),
-            ),
+            row()
+                .min_w(0.0)
+                .grow(1.0)
+                .shrink()
+                .items_center()
+                .gap(8.0)
+                .child(ArtifactsSkeletonText::new(100.0).size(Size::Xs).build(k).w(96.0)),
         );
         if width > 640.0 {
             header = header.child(
-                row().shrink_by(0.0).items_center().gap(4.0)
+                row()
+                    .shrink_by(0.0)
+                    .items_center()
+                    .gap(4.0)
                     .child(ArtifactsSkeletonShape::new().size(26.0, 26.0).radius(6.0).build(k))
                     .child(ArtifactsSkeletonShape::new().size(26.0, 26.0).radius(6.0).build(k)),
             );
@@ -1333,15 +1300,19 @@ fn file_view_skeleton(k: &Theme, toolbar: bool, readme: bool, width: f32) -> El 
     let mut rows = col().w_full().py(10.0);
     for index in 0..12 {
         let delay = index as f64 * 0.05;
-        let mut line = row().h(20.0).items_center().gap(16.0).px(16.0).child(
-            ArtifactsSkeletonShape::new().size(12.0, 8.0).delay(delay).build(k),
-        );
+        let mut line = row()
+            .h(20.0)
+            .items_center()
+            .gap(16.0)
+            .px(16.0)
+            .child(ArtifactsSkeletonShape::new().size(12.0, 8.0).delay(delay).build(k));
         if index % 4 != 3 {
             let width = SKELETON_WIDTHS[index % SKELETON_WIDTHS.len()] * 0.8;
             line = line.child(
-                el().grow(1.0).shrink().min_w(0.0).child(
-                    ArtifactsSkeletonShape::new().width(width).delay(delay).build(k).h(8.0),
-                ),
+                el().grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .child(ArtifactsSkeletonShape::new().width(width).delay(delay).build(k).h(8.0)),
             );
         }
         rows = rows.child(line);
@@ -1377,17 +1348,15 @@ fn readme_section<S: 'static>(
         );
     }
     let Some(file) = state.data.as_ref() else {
-        let mut body = col().w_full().gap(8.0).px(24.0).py(20.0).child(
-            ArtifactsSkeletonText::new(40.0).size(Size::Base).build(k).w_full(),
-        );
-        for index in 0..4 {
-            let width = SKELETON_WIDTHS[index] + 25.0;
-            body = body.child(
-                ArtifactsSkeletonText::new(width)
-                    .delay(index as f64 * 0.08)
-                    .build(k)
-                    .w_full(),
-            );
+        let mut body = col()
+            .w_full()
+            .gap(8.0)
+            .px(24.0)
+            .py(20.0)
+            .child(ArtifactsSkeletonText::new(40.0).size(Size::Base).build(k).w_full());
+        for (index, base) in SKELETON_WIDTHS.iter().take(4).enumerate() {
+            let width = base + 25.0;
+            body = body.child(ArtifactsSkeletonText::new(width).delay(index as f64 * 0.08).build(k).w_full());
         }
         return Some(
             ArtifactsSkeleton::new()
@@ -1429,13 +1398,7 @@ fn readme_section<S: 'static>(
     )
 }
 
-fn entry_row<S: 'static>(
-    entry: &TreeEntry,
-    folder: &str,
-    labels: &Labels,
-    access: &Access<S>,
-    k: &Theme,
-) -> El {
+fn entry_row<S: 'static>(entry: &TreeEntry, folder: &str, labels: &Labels, access: &Access<S>, k: &Theme) -> El {
     let is_folder = entry.kind == TreeEntryType::Tree;
     let path = join_path(folder, &entry.name);
     let mut inner = row().min_w(0.0).items_center().gap(10.0);
@@ -1482,19 +1445,11 @@ fn copy_path_button<S: 'static>(ctx: &Ctx<'_, S>, path: &str, k: &Theme) -> El {
     let press = TxHandler::from_erased(move |mut s, tx| {
         copy_text(ui_lens(s.reborrow()), &key, &text, tx);
     });
-    Button::icon_only(icon, label)
-        .variant(ButtonVariant::Ghost)
-        .size(Size::Sm)
-        .on_press(press)
-        .build(k)
+    Button::icon_only(icon, label).variant(ButtonVariant::Ghost).size(Size::Sm).on_press(press).build(k)
 }
 
 fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: &Theme) -> El {
-    let count = if file.is_binary {
-        0
-    } else {
-        file.line_count.unwrap_or_else(|| count_lines(&file.file.contents))
-    };
+    let count = if file.is_binary { 0 } else { file.line_count.unwrap_or_else(|| count_lines(&file.file.contents)) };
     let action_h = if ctx.width >= 640.0 { 32.0 } else { 40.0 };
     let mut buttons = row().flex_wrap().justify_center().gap(8.0);
     let mut has_buttons = false;
@@ -1562,13 +1517,7 @@ fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: 
     outer
 }
 
-fn primary_trailing_button(
-    label: String,
-    icon: &'static Icon,
-    height: f32,
-    press: TxHandler,
-    k: &Theme,
-) -> El {
+fn primary_trailing_button(label: String, icon: &'static Icon, height: f32, press: TxHandler, k: &Theme) -> El {
     let tone = k.brand;
     let (top, start) = (toward(tone, 1.0, 0.3), toward(tone, 1.0, 0.15));
     let lit = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: top, inset: true };
@@ -1629,14 +1578,7 @@ fn view_tabs<S: 'static>(
         .inert()
         .a11y_hidden();
     let indicator = ringed(indicator, 1.0, k.line, SHADOW_SM);
-    let track = el()
-        .absolute(0.0, 0.0)
-        .w(total)
-        .h(26.0)
-        .radius(6.0)
-        .fill(k.recessed)
-        .inert()
-        .a11y_hidden();
+    let track = el().absolute(0.0, 0.0).w(total).h(26.0).radius(6.0).fill(k.recessed).inert().a11y_hidden();
     let change = {
         let access = Rc::clone(&access);
         let path = path.to_owned();
@@ -1662,28 +1604,11 @@ fn view_tabs<S: 'static>(
         .selected(selected)
         .activation(headless::TabActivation::Manual)
         .tabs(items)
-        .tablist(
-            row()
-                .h(34.0)
-                .items_center()
-                .gap(0.0)
-                .px(2.0)
-                .py(4.0)
-                .ml(-2.0)
-                .mt(-4.0)
-                .paint_order(2)
-                .w_fit(),
-        );
+        .tablist(row().h(34.0).items_center().gap(0.0).px(2.0).py(4.0).ml(-2.0).mt(-4.0).paint_order(2).w_fit());
     let mut tabs = tabs;
     tabs = tabs.on_select_handler(Rc::new(move |s, index, _, tx| change(index).call(s, tx)));
-    let mut outer = el()
-        .h(26.0)
-        .w(total)
-        .shrink_by(0.0)
-        .mr(4.0)
-        .child(track)
-        .child(indicator)
-        .child(tabs.build_tablist());
+    let mut outer =
+        el().h(26.0).w(total).shrink_by(0.0).mr(4.0).child(track).child(indicator).child(tabs.build_tablist());
     if inert {
         outer = outer.inert().a11y_hidden();
     }
@@ -1761,16 +1686,16 @@ fn file_actions<S: 'static>(
                 }),
             ));
         }
-        if can_download(file) {
-            if let Some(download) = &ctx.on_download {
-                let download = Rc::clone(download);
-                let data = file.clone();
-                items.push((
-                    (&icons::DOWNLOAD_SIMPLE).into(),
-                    labels.download.clone(),
-                    TxHandler::new(move |s: &mut S, _: &mut Tx| download(s, &data)),
-                ));
-            }
+        if can_download(file)
+            && let Some(download) = &ctx.on_download
+        {
+            let download = Rc::clone(download);
+            let data = file.clone();
+            items.push((
+                (&icons::DOWNLOAD_SIMPLE).into(),
+                labels.download.clone(),
+                TxHandler::new(move |s: &mut S, _: &mut Tx| download(s, &data)),
+            ));
         }
         let count = items.len();
         let mut rows = col().w_full().padding(6.0).role("group");
@@ -1780,16 +1705,10 @@ fn file_actions<S: 'static>(
             .pr(8.0)
             .py(8.0)
             .child(ArtifactsFileIcon::new(&file.path).size(14.0).build(k).absolute(8.0, 11.0))
-            .child(
-                say(base_name(&file.path), weight(SM.lh(20.0), 500.0), k.text_default)
-                    .wrap()
-                    .wrap_anywhere(),
-            )
+            .child(say(base_name(&file.path), weight(SM.lh(20.0), 500.0), k.text_default).wrap().wrap_anywhere())
             .child(say(file_details(file, labels), XS, k.text_subtle));
         header = header.key(format!("{menu_key}-label"));
-        rows = rows
-            .child(header)
-            .child(el().h(1.0).my(4.0).mx(-4.0).fill(k.hairline).role("separator"));
+        rows = rows.child(header).child(el().h(1.0).my(4.0).mx(-4.0).fill(k.hairline).role("separator"));
         for (at, (icon, label, press)) in items.into_iter().enumerate() {
             let visual = row()
                 .w_full()
@@ -1840,15 +1759,7 @@ fn finder_row<S: 'static>(
 ) -> El {
     let folder = parent_path(path);
     let name = base_name(path);
-    let mut visual = row()
-        .min_w(0.0)
-        .grow(1.0)
-        .shrink()
-        .items_center()
-        .gap(10.0)
-        .pl(16.0)
-        .pr(4.0)
-        .py(10.0);
+    let mut visual = row().min_w(0.0).grow(1.0).shrink().items_center().gap(10.0).pl(16.0).pr(4.0).py(10.0);
     if !last {
         visual = visual.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
     }
@@ -1875,15 +1786,7 @@ fn finder_row<S: 'static>(
                 .child(say("/", SM, k.text_subtle).shrink_by(0.0)),
         );
     }
-    text = text.child(
-        ArtifactsFileLabel::new(name)
-            .query(query)
-            .style(SM)
-            .build(k)
-            .min_w(0.0)
-            .grow(1.0)
-            .shrink(),
-    );
+    text = text.child(ArtifactsFileLabel::new(name).query(query).style(SM).build(k).min_w(0.0).grow(1.0).shrink());
     visual = visual.child(text);
     let acc = Rc::clone(access);
     let target = path.to_owned();
@@ -1925,19 +1828,17 @@ fn finder_row<S: 'static>(
         .hover_fill(k.tint)
         .child(el().absolute(0.0, 0.0).w_full().h_full().fill(Color::TRANSPARENT).group_fill(k.tint).inert())
         .child(row_button);
-    if reveal {
-        if let Some(reveal) = on_reveal {
-            let reveal = Rc::clone(reveal);
-            let target = path.to_owned();
-            item = item.child(
-                Button::icon_only(&TREE_STRUCTURE, labels.reveal_in_tree(path))
-                    .variant(ButtonVariant::Ghost)
-                    .size(Size::Sm)
-                    .on_press(move |s: &mut S| reveal(s, &target))
-                    .with(|e| e.group_opacity(0.0, 1.0).shrink_by(0.0))
-                    .build(k),
-            );
-        }
+    if reveal && let Some(reveal) = on_reveal {
+        let reveal = Rc::clone(reveal);
+        let target = path.to_owned();
+        item = item.child(
+            Button::icon_only(&TREE_STRUCTURE, labels.reveal_in_tree(path))
+                .variant(ButtonVariant::Ghost)
+                .size(Size::Sm)
+                .on_press(move |s: &mut S| reveal(s, &target))
+                .with(|e| e.group_opacity(0.0, 1.0).shrink_by(0.0))
+                .build(k),
+        );
     }
     item
 }

@@ -315,13 +315,12 @@ impl ArtifactsState {
     }
 
     fn sync_recent(&mut self) {
-        let target = match self.location.as_ref().and_then(Location::repo) {
-            Some(location) => Some((
+        let target = self.location.as_ref().and_then(Location::repo).map(|location| {
+            (
                 format!("{}\n{}\n{}", location.namespace.as_deref().unwrap_or(""), location.repo, location.git_ref),
                 location.file.clone().filter(|file| !file.is_empty()),
-            )),
-            None => None,
-        };
+            )
+        });
         let (key, file) = match target {
             Some((key, file)) => (key, file),
             None => (String::new(), None),
