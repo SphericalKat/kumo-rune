@@ -23,9 +23,10 @@ struct Tokens {
 }
 
 fn tokens(size: Size) -> Tokens {
+    let h = size.points();
     match size {
         Size::Xs => Tokens {
-            h: 20.0,
+            h,
             outer: 6.0,
             seam: 4.0,
             radius: 4.0,
@@ -38,7 +39,7 @@ fn tokens(size: Size) -> Tokens {
             suffix_pad: 6.0,
         },
         Size::Sm => Tokens {
-            h: 26.0,
+            h,
             outer: 8.0,
             seam: 6.0,
             radius: 6.0,
@@ -51,7 +52,7 @@ fn tokens(size: Size) -> Tokens {
             suffix_pad: 8.0,
         },
         Size::Base => Tokens {
-            h: 36.0,
+            h,
             outer: 12.0,
             seam: 8.0,
             radius: 8.0,
@@ -64,7 +65,7 @@ fn tokens(size: Size) -> Tokens {
             suffix_pad: 12.0,
         },
         Size::Lg => Tokens {
-            h: 40.0,
+            h,
             outer: 16.0,
             seam: 10.0,
             radius: 8.0,
@@ -115,6 +116,7 @@ pub struct InputGroup<'a> {
 }
 
 impl<'a> InputGroup<'a> {
+    /// A group bound to `edit`.
     pub fn new(edit: &'a TextEdit) -> InputGroup<'a> {
         InputGroup {
             edit,
@@ -137,6 +139,7 @@ impl<'a> InputGroup<'a> {
 
     field_setters!();
 
+    /// The control height and spacing.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -214,6 +217,7 @@ impl<'a> InputGroup<'a> {
         self
     }
 
+    /// Draws the group.
     pub fn build(self, k: &Theme) -> El {
         let t = tokens(self.size);
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
@@ -307,6 +311,15 @@ impl<'a> InputGroup<'a> {
                 .child(say(text, t.font, k.text_subtle).truncate().shrink().unselectable())
         });
 
+        let root_row =
+            || row().w_full().h(t.h).radius(t.radius).fill(k.control).items_center().gap(0.0).cursor(Cursor::Text);
+        let edge = if self.invalid {
+            k.danger
+        } else if focused {
+            k.focus_soft()
+        } else {
+            k.line
+        };
         let root = if hybrid {
             let mut zone = row()
                 .grow(1.0)
@@ -315,16 +328,7 @@ impl<'a> InputGroup<'a> {
                 .h(t.h)
                 .corners([t.radius, 0.0, 0.0, t.radius])
                 .fill(k.control)
-                .border(
-                    1.0,
-                    if self.invalid {
-                        k.danger
-                    } else if focused {
-                        k.focus_soft()
-                    } else {
-                        k.line
-                    },
-                )
+                .border(1.0, edge)
                 .border_layout()
                 .items_center()
                 .gap(0.0)
@@ -351,39 +355,21 @@ impl<'a> InputGroup<'a> {
                 }
                 None => zone,
             };
-            let mut root = row()
-                .w_full()
-                .h(t.h)
-                .radius(t.radius)
-                .fill(k.control)
-                .items_center()
-                .gap(0.0)
-                .cursor(Cursor::Text)
-                .child(zone);
+            let mut root = root_row().child(zone);
             let last = self.buttons.len() - 1;
             for (i, b) in self.buttons.into_iter().enumerate() {
                 root = root.child(direct_button(b, self.size, self.disabled, self.invalid, i == last, k));
             }
             root
         } else if individual {
-            let mut root =
-                row().w_full().h(t.h).radius(t.radius).fill(k.control).items_center().gap(0.0).cursor(Cursor::Text);
+            let mut root = root_row();
             let field_box = row()
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .h(t.h)
                 .corners([t.radius, 0.0, 0.0, 0.0])
-                .border(
-                    1.0,
-                    if self.invalid {
-                        k.danger
-                    } else if focused {
-                        k.focus_soft()
-                    } else {
-                        k.line
-                    },
-                )
+                .border(1.0, edge)
                 .border_layout()
                 .items_center()
                 .cursor(Cursor::Text);
@@ -402,8 +388,7 @@ impl<'a> InputGroup<'a> {
             }
             root
         } else {
-            let mut e =
-                row().w_full().h(t.h).radius(t.radius).fill(k.control).items_center().gap(0.0).cursor(Cursor::Text);
+            let mut e = root_row();
             let rest = if self.invalid { k.danger } else { k.line };
             e = still(ringed(e, 1.0, rest, &[]));
             if !self.invalid {
