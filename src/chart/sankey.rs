@@ -8,7 +8,7 @@ use rune::{
     text,
 };
 
-use crate::chart::color::ChartPalette;
+use crate::chart::color::{ChartPalette, TextColor};
 use crate::ui::{ChartHover, ChartTarget};
 use crate::{Theme, Ui};
 
@@ -97,7 +97,7 @@ pub enum NodeLabelLayout {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkColor {
     #[default]
-    Source,
+    Gradient,
     Gray,
 }
 
@@ -117,7 +117,7 @@ impl ChartTooltip {
 /// The item a Sankey tooltip describes.
 pub enum SankeyTooltipParams {
     Node { name: String, node: SankeyNode, color: Color },
-    Link { name: String, source: String, target: String, value: f64, source_color: Color, target_color: Color },
+    Link { name: String, source: String, target: String, value: f64 },
 }
 
 type Click = Rc<dyn Fn(StateAccess<'_>, usize)>;
@@ -166,7 +166,7 @@ impl<'a> SankeyChart<'a> {
             default_node_color: None,
             left: None,
             right: None,
-            link_color: LinkColor::Source,
+            link_color: LinkColor::Gradient,
             link_opacity: 0.5,
             is_dark_mode: None,
             on_node_click: None,
@@ -303,10 +303,10 @@ impl<'a> SankeyChart<'a> {
             return root;
         }
 
-        let mut chart = self.compute(width, k, dark, &raw_hover);
+        let mut chart = self.compute(width, k, &raw_hover);
         let hover = raw_hover.and_then(|h| chart.hit.hit(h.x, h.y).map(|target| ChartHover { target, x: h.x, y: h.y }));
         if hover != raw_hover {
-            chart = self.compute(width, k, dark, &hover);
+            chart = self.compute(width, k, &hover);
         }
         let tip_hover =
             raw_tip.and_then(|h| chart.hit.hit(h.x, h.y).map(|target| ChartHover { target, x: h.x, y: h.y }));
@@ -371,7 +371,7 @@ impl<'a> SankeyChart<'a> {
         if self.show_tooltip
             && let Some(hover) = tip_hover
             && let Some(tip) =
-                chart.tooltip(hover, dark, k, self.tooltip_formatter.as_deref(), &self.format_value, &self.nodes)
+                chart.tooltip(hover, k, self.tooltip_formatter.as_deref(), &self.format_value, &self.nodes)
         {
             root = root.child(tooltip_shell(tip.x, tip.y, tip.border, tip.content, k));
         }
@@ -456,7 +456,7 @@ impl<'a> SankeyChart<'a> {
         root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press)
     }
 
-    fn compute(&self, width: f32, k: &Theme, _dark: bool, hover: &Option<ChartHover>) -> Chart {
+    fn compute(&self, width: f32, k: &Theme, hover: &Option<ChartHover>) -> Chart {
         let height = self.height;
         let left = self.left.unwrap_or(width * 0.05) as f64;
         let right = self.right.unwrap_or(width * 0.20) as f64;
@@ -473,7 +473,7 @@ impl<'a> SankeyChart<'a> {
 
         let has_values = self.nodes.iter().any(|n| n.value.is_some());
         let show_values = self.show_node_values.unwrap_or(has_values);
-        let label_color = ChartPalette::text_primary(k);
+        let label_color = ChartPalette::text(TextColor::Primary, k);
         let node_colors: Vec<Color> = self
             .nodes
             .iter()
@@ -615,11 +615,11 @@ impl<'a> SankeyChart<'a> {
             let points = link_polygon(x1, y1, cpx1, y1, cpx2, y2, x2, y2, extent);
             let source_color = node_colors[edge.node1];
             let color = match self.link_color {
-                LinkColor::Source => source_color,
+                LinkColor::Gradient => source_color,
                 LinkColor::Gray => Color::srgb(0xd1d5db),
             };
             let base = match self.link_color {
-                LinkColor::Source => self.link_opacity,
+                LinkColor::Gradient => self.link_opacity,
                 LinkColor::Gray => 0.4,
             };
             let opacity = if hovered_edge == Some(ei) {
@@ -634,8 +634,11 @@ impl<'a> SankeyChart<'a> {
             hit_edges.push(HitEdge { points: hit_points, index: ei });
         }
 
-        let clip_x = min_x - 10.0;
-        let clip_w = (max_x - min_x) + 20.0;
+        let (clip_x, clip_w) = if min_x.is_finite() && max_x.is_finite() {
+            (min_x - 10.0, (max_x - min_x) + 20.0)
+        } else {
+            (0.0, width as f64)
+        };
         Chart { clip_x, clip_w, nodes, edges, labels, hit: Hit { nodes: hit_nodes, edges: hit_edges }, width, height }
     }
 }
@@ -720,11 +723,9 @@ struct Tip {
 }
 
 impl Chart {
-    #[allow(clippy::too_many_arguments)]
     fn tooltip(
         &self,
         hover: ChartHover,
-        _dark: bool,
         k: &Theme,
         formatter: Option<&dyn Fn(SankeyTooltipParams) -> Option<ChartTooltip>>,
         format_value: &Rc<dyn Fn(f64) -> String>,
@@ -746,8 +747,8 @@ impl Chart {
                 let edge = self.edges.get(index)?;
                 let source = nodes.get(edge.source)?.name.clone();
                 let target = nodes.get(edge.target)?.name.clone();
-                let source_color = self.nodes[edge.source].color;
-                let target_color = self.nodes[edge.target].color;
+                let source_color = self.nodes.get(edge.source)?.color;
+                let target_color = self.nodes.get(edge.target)?.color;
                 let value = edge.value;
                 if let Some(format) = formatter {
                     let tip = format(SankeyTooltipParams::Link {
@@ -755,8 +756,6 @@ impl Chart {
                         source,
                         target,
                         value,
-                        source_color,
-                        target_color,
                     })?;
                     (Color::TRANSPARENT, tip.content, tip.width, tip.height)
                 } else {
@@ -833,7 +832,7 @@ fn link_tooltip(
     let (fg, _) = tooltip_colors(k);
     let strong = arial(14.0, 700.0, 21.0);
     let normal = arial(14.0, 400.0, 21.0);
-    let secondary = ChartPalette::text_secondary(k);
+    let secondary = ChartPalette::text(TextColor::Secondary, k);
     let head = row()
         .items_center()
         .gap(6.0)
@@ -860,10 +859,20 @@ fn link_tooltip(
 
 /// Formats a number with commas, as `Number.toLocaleString` does.
 pub fn format_number(value: f64) -> String {
-    let rounded = value.round();
+    if !value.is_finite() {
+        return value.to_string();
+    }
+    let rounded = (value * 1000.0).round() / 1000.0;
     let negative = rounded < 0.0;
-    let mut n = rounded.abs() as u64;
+    let abs = rounded.abs();
+    let mut whole = abs.trunc() as u64;
+    let mut frac = ((abs - abs.trunc()) * 1000.0).round() as u32;
+    if frac >= 1000 {
+        whole += 1;
+        frac -= 1000;
+    }
     let mut parts = Vec::new();
+    let mut n = whole;
     loop {
         parts.push(n % 1000);
         n /= 1000;
@@ -872,7 +881,7 @@ pub fn format_number(value: f64) -> String {
         }
     }
     let mut out = String::new();
-    if negative {
+    if negative && (whole != 0 || frac != 0) {
         out.push('-');
     }
     for (i, part) in parts.iter().enumerate().rev() {
@@ -881,9 +890,17 @@ pub fn format_number(value: f64) -> String {
         } else {
             out.push_str(&part.to_string());
         }
-        if i > 0 {
+        if i != 0 {
             out.push(',');
         }
+    }
+    if frac != 0 {
+        let mut digits = format!("{frac:03}");
+        while digits.ends_with('0') {
+            digits.pop();
+        }
+        out.push('.');
+        out.push_str(&digits);
     }
     out
 }
@@ -927,11 +944,11 @@ fn sankey_layout(
 ) -> Layout {
     let top = height * 0.05;
     let bottom = height * 0.05;
-    let lw = width - right - left;
-    let lh = height - bottom - top;
+    let lw = (width - right - left).max(0.0);
+    let lh = (height - bottom - top).max(0.0);
     let n = nodes.len();
     let mut layout_nodes: Vec<NodeLayout> =
-        nodes.iter().map(|n| NodeLayout { x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, value: n.value.unwrap_or(0.0) }).collect();
+        nodes.iter().map(|n| NodeLayout { x: 0.0, y: 0.0, dx: node_width, dy: 0.0, value: 0.0 }).collect();
     let mut out_edges: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut in_edges: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut edges: Vec<EdgeLayout> = Vec::new();
@@ -940,20 +957,20 @@ fn sankey_layout(
             continue;
         }
         let index = edges.len();
-        edges.push(EdgeLayout { node1: link.source, node2: link.target, sy: 0.0, ty: 0.0, dy: 0.0, value: link.value });
+        let value = if link.value.is_finite() { link.value } else { 0.0 };
+        edges.push(EdgeLayout { node1: link.source, node2: link.target, sy: 0.0, ty: 0.0, dy: 0.0, value });
         out_edges[link.source].push(index);
         in_edges[link.target].push(index);
     }
     for i in 0..n {
         let out: f64 = out_edges[i].iter().map(|&e| edges[e].value).sum();
         let inc: f64 = in_edges[i].iter().map(|&e| edges[e].value).sum();
-        let raw = nodes[i].value.unwrap_or(0.0);
-        layout_nodes[i].value = out.max(inc).max(raw);
+        let raw = nodes[i].value.filter(|v| v.is_finite()).unwrap_or(0.0);
+        layout_nodes[i].value = out.max(inc).max(raw).max(0.0);
     }
     let iterations = if layout_nodes.iter().any(|n| n.value == 0.0) { 0 } else { 32 };
 
     // Node breadths: Kahn topological order, then justify sinks right.
-    let mut remain = vec![true; edges.len()];
     let mut indegree: Vec<usize> = in_edges.iter().map(|e| e.len()).collect();
     let mut zero: Vec<usize> = (0..n).filter(|&i| indegree[i] == 0).collect();
     let mut next: Vec<usize> = Vec::new();
@@ -962,11 +979,9 @@ fn sankey_layout(
     while !zero.is_empty() {
         for &node in &zero {
             depths[node] = x;
-            layout_nodes[node].dx = node_width;
             for &ei in &out_edges[node] {
-                remain[ei] = false;
                 let target = edges[ei].node2;
-                indegree[target] -= 1;
+                indegree[target] = indegree[target].saturating_sub(1);
                 if indegree[target] == 0 && !next.contains(&target) {
                     next.push(target);
                 }
@@ -1002,7 +1017,12 @@ fn sankey_layout(
     for ns in &breadth {
         let count = ns.len();
         let sum: f64 = ns.iter().map(|&i| layout_nodes[i].value).sum();
-        let ky = (lh - (count.saturating_sub(1)) as f64 * node_gap) / sum;
+        let ky = if sum > 0.0 && sum.is_finite() {
+            let ky = (lh - (count.saturating_sub(1)) as f64 * node_gap) / sum;
+            if ky.is_finite() { ky } else { 0.0 }
+        } else {
+            0.0
+        };
         if ky < min_ky {
             min_ky = ky;
         }
@@ -1059,7 +1079,7 @@ fn sankey_layout(
                         weight += e.value;
                     }
                     let mut y = sum / weight;
-                    if y.is_nan() {
+                    if !y.is_finite() {
                         y = out_edges[node].iter().map(|&ei| center(edges[ei].node2, &layout_nodes)).sum::<f64>()
                             / out_edges[node].len() as f64;
                     }
@@ -1079,7 +1099,7 @@ fn sankey_layout(
                         weight += e.value;
                     }
                     let mut y = sum / weight;
-                    if y.is_nan() {
+                    if !y.is_finite() {
                         y = in_edges[node].iter().map(|&ei| center(edges[ei].node1, &layout_nodes)).sum::<f64>()
                             / in_edges[node].len() as f64;
                     }

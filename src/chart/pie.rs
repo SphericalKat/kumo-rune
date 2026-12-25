@@ -14,6 +14,8 @@ use super::sankey::{
     ChartTooltip, arial, format_number, measure_text, tooltip_colors, tooltip_position, tooltip_shell,
 };
 
+const START_ANGLE: f64 = 1.5 * PI;
+
 /// One slice of a pie chart.
 #[derive(Clone, Debug)]
 pub struct PieSlice {
@@ -135,12 +137,12 @@ impl<'a> PieChart<'a> {
             return root;
         }
 
-        let chart = self.compute(width, k, &hover, progress);
+        let chart = self.compute(width, k, progress);
         let curve = Curve::tween(0.3, Easing::cubic(1.0 / 3.0, 1.0, 2.0 / 3.0, 1.0));
         let mut inner = el().absolute(0.0, 0.0).w(width).h(self.height);
         let origin_x = (chart.cx / width as f64) as f32;
-        let origin_y = (chart.cy / self.height as f64) as f32;
-        let scale = ((chart.r + 5.0) / chart.r) as f32;
+        let origin_y = if self.height > 0.0 { (chart.cy / self.height as f64) as f32 } else { 0.0 };
+        let scale = if chart.r > 0.0 { ((chart.r + 5.0) / chart.r) as f32 } else { 1.0 };
         let hovered = hover.as_ref().and_then(|h| match h.target {
             ChartTarget::Slice(index) => Some(index),
             _ => None,
@@ -233,30 +235,29 @@ impl<'a> PieChart<'a> {
         root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave)
     }
 
-    fn compute(&self, width: f32, k: &Theme, _hover: &Option<ChartHover>, progress: f64) -> PieChartGeometry {
-        let height = self.height;
-        let (w, h) = (width as f64, height as f64);
+    fn compute(&self, width: f32, k: &Theme, progress: f64) -> PieChartGeometry {
+        let (w, h) = (width as f64, self.height.max(0.0) as f64);
         let cx = w * 0.5;
         let cy = h * 0.5;
-        let r = h.min(w) * 0.5 * 0.5;
-        let r0 = 0.0;
-        let total: f64 = self.slices.iter().map(|s| s.value).sum();
-        let unit = if total != 0.0 {
+        let r = h.min(w) * 0.25;
+        let values: Vec<f64> =
+            self.slices.iter().map(|s| if s.value.is_finite() { s.value.max(0.0) } else { 0.0 }).collect();
+        let total: f64 = values.iter().sum();
+        let unit = if total > 0.0 {
             2.0 * PI / total
         } else if !self.slices.is_empty() {
             2.0 * PI / self.slices.len() as f64
         } else {
             0.0
         };
-        let start0 = 1.5 * PI;
-        let mut current = start0;
+        let mut current = START_ANGLE;
         let mut angles = Vec::with_capacity(self.slices.len());
-        for slice in &self.slices {
-            let angle = slice.value * unit;
+        for value in &values {
+            let angle = value * unit;
             angles.push((current, current + angle));
             current += angle;
         }
-        let base = angles.first().map_or(start0, |a| a.0);
+        let base = angles.first().map_or(START_ANGLE, |a| a.0);
         let colors: Vec<Color> = (0..self.slices.len()).map(|i| ChartPalette::color(i, k)).collect();
 
         let mut slices = Vec::with_capacity(self.slices.len());
@@ -264,7 +265,7 @@ impl<'a> PieChart<'a> {
             let (full_start, full_end) = angles[i];
             let start = base + (full_start - base) * progress;
             let end = base + (full_end - base) * progress;
-            let points = if end - start > 1e-6 { sector_points(cx, cy, r, r0, start, end) } else { Vec::new() };
+            let points = if end - start > 1e-6 { sector_points(cx, cy, r, start, end) } else { Vec::new() };
             slices.push(PieSliceGeometry { points, color: colors[i], line: None, label: None });
         }
 
@@ -275,10 +276,8 @@ impl<'a> PieChart<'a> {
                 slice.line = label.line;
             }
         }
-        let mut hit = HitPie { cx, cy, r, r0, start0, slices: Vec::new() };
-        for (i, (start, end)) in angles.iter().enumerate() {
-            hit.slices.push((*start, *end, i));
-        }
+        let hit_slices = angles.iter().enumerate().map(|(i, &(start, end))| (start, end, i)).collect();
+        let hit = HitPie { cx, cy, r, slices: hit_slices };
         PieChartGeometry { cx, cy, r, slices, hit }
     }
 
@@ -300,10 +299,8 @@ impl<'a> PieChart<'a> {
         let len2 = 30.0;
         let distance_to_line = 5.0;
         let bleed = if view_width.min(view_height) > 200.0 { 10.0 } else { 2.0 };
-        let mut layouts: Vec<LabelLayout> = Vec::new();
-        let mut results: Vec<SliceLabel> = (0..slices.len()).map(|_| SliceLabel::default()).collect();
-        for (i, slice) in slices.iter().enumerate() {
-            let (start, end) = angles[i];
+        let mut layouts: Vec<LabelLayout> = Vec::with_capacity(slices.len());
+        for (slice, &(start, end)) in slices.iter().zip(angles) {
             let mid = (start + end) / 2.0;
             let nx = mid.cos();
             let ny = mid.sin();
@@ -318,17 +315,15 @@ impl<'a> PieChart<'a> {
             let align_right = nx < 0.0;
             let width = measure_text(&slice.name, style) as f64;
             layouts.push(LabelLayout {
-                index: i,
                 text: slice.name.clone(),
                 anchor_x: text_x,
                 anchor_y: text_y,
                 align_right,
                 width,
-                rect_x: text_x - if align_right { width } else { 0.0 },
                 rect_y: text_y - 6.0 - 1.0,
                 rect_w: width,
                 rect_h: 14.0,
-                line_points: Some([[x1, y1], [x2, y2], [x3, y3]]),
+                line_points: [[x1, y1], [x2, y2], [x3, y3]],
                 unconstrained_width: width,
                 target_width: 0.0,
                 len,
@@ -352,48 +347,31 @@ impl<'a> PieChart<'a> {
                 right.push(i);
             }
         }
-        let mut rightmost = f64::NEG_INFINITY;
-        let mut leftmost = f64::INFINITY;
-        for layout in &layouts {
-            if layout.anchor_x < cx {
-                leftmost = leftmost.min(layout.anchor_x);
-            } else {
-                rightmost = rightmost.max(layout.anchor_x);
-            }
-        }
-        let mut adjusted_right = shift_on_y(&mut right, &mut layouts, 0.0, view_height);
-        let mut adjusted_left = shift_on_y(&mut left, &mut layouts, 0.0, view_height);
-        if adjusted_right {
+        if shift_on_y(&mut right, &mut layouts) {
             recalc_x(&right, &mut layouts, cx, cy, r, 1.0, style);
-            adjusted_right = false;
         }
-        let _ = adjusted_right;
-        if adjusted_left {
+        if shift_on_y(&mut left, &mut layouts) {
             recalc_x(&left, &mut layouts, cx, cy, r, -1.0, style);
-            adjusted_left = false;
         }
-        let _ = adjusted_left;
-        let _ = (rightmost, leftmost);
-        // final line geometry
+        let mut results = Vec::with_capacity(layouts.len());
         for layout in &mut layouts {
-            if let Some(points) = &mut layout.line_points {
-                let sign = if layout.anchor_x < cx { -1.0 } else { 1.0 };
-                let x2 = points[1][0];
-                let x3 = layout.anchor_x - sign * distance_to_line;
-                points[1] = [x2, layout.anchor_y];
-                points[2] = [x3, layout.anchor_y];
-                let label_x = if layout.align_right { layout.anchor_x - layout.width } else { layout.anchor_x };
-                results[layout.index] = SliceLabel {
-                    label: Some(PieLabel {
-                        words: layout.text.clone(),
-                        style,
-                        color: label_color,
-                        x: label_x as f32,
-                        y: (layout.anchor_y - 6.0) as f32,
-                    }),
-                    line: Some(points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()),
-                };
-            }
+            let points = &mut layout.line_points;
+            let sign = if layout.anchor_x < cx { -1.0 } else { 1.0 };
+            let x2 = points[1][0];
+            let x3 = layout.anchor_x - sign * distance_to_line;
+            points[1] = [x2, layout.anchor_y];
+            points[2] = [x3, layout.anchor_y];
+            let label_x = if layout.align_right { layout.anchor_x - layout.width } else { layout.anchor_x };
+            results.push(SliceLabel {
+                label: Some(PieLabel {
+                    words: layout.text.clone(),
+                    style,
+                    color: label_color,
+                    x: label_x as f32,
+                    y: (layout.anchor_y - 6.0) as f32,
+                }),
+                line: Some(points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()),
+            });
         }
         results
     }
@@ -403,7 +381,7 @@ fn cubic_in_out(t: f64) -> f64 {
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
 }
 
-fn sector_points(cx: f64, cy: f64, r: f64, r0: f64, start: f64, end: f64) -> Vec<[f32; 2]> {
+fn sector_points(cx: f64, cy: f64, r: f64, start: f64, end: f64) -> Vec<[f32; 2]> {
     let sweep = end - start;
     let steps = ((sweep.abs() / (PI / 180.0 * 0.5)).ceil() as usize).clamp(2, 2048);
     let mut points = Vec::with_capacity(steps + 2);
@@ -411,18 +389,12 @@ fn sector_points(cx: f64, cy: f64, r: f64, r0: f64, start: f64, end: f64) -> Vec
         let a = start + sweep * (i as f64 / steps as f64);
         points.push([(cx + a.cos() * r) as f32, (cy + a.sin() * r) as f32]);
     }
-    if r0 > 0.0 {
-        for i in (0..=steps).rev() {
-            let a = start + sweep * (i as f64 / steps as f64);
-            points.push([(cx + a.cos() * r0) as f32, (cy + a.sin() * r0) as f32]);
-        }
-    } else if sweep.abs() < 2.0 * PI - 1e-4 {
+    if sweep.abs() < 2.0 * PI - 1e-4 {
         points.push([cx as f32, cy as f32]);
     }
     points
 }
 
-#[derive(Default)]
 struct SliceLabel {
     label: Option<PieLabel>,
     line: Option<Vec<[f32; 2]>>,
@@ -455,24 +427,25 @@ struct HitPie {
     cx: f64,
     cy: f64,
     r: f64,
-    r0: f64,
-    start0: f64,
     slices: Vec<(f64, f64, usize)>,
 }
 
 impl HitPie {
     fn hit(&self, x: f32, y: f32) -> Option<usize> {
+        if self.r <= 0.0 || !self.r.is_finite() {
+            return None;
+        }
         let dx = x as f64 - self.cx;
         let dy = y as f64 - self.cy;
         let dist = (dx * dx + dy * dy).sqrt();
-        if dist > self.r || dist < self.r0 {
+        if dist > self.r {
             return None;
         }
         let mut angle = dy.atan2(dx);
         if angle < 0.0 {
             angle += 2.0 * PI;
         }
-        let start0 = self.start0 % (2.0 * PI);
+        let start0 = START_ANGLE % (2.0 * PI);
         if angle < start0 {
             angle += 2.0 * PI;
         }
@@ -499,8 +472,10 @@ impl PieChartGeometry {
     ) -> Option<(f32, f32, Color, El)> {
         let slice = slices.get(index)?;
         let color = self.slices.get(index)?.color;
-        let total: f64 = slices.iter().map(|s| s.value).sum();
-        let percent = if total != 0.0 { slice.value / total * 100.0 } else { 0.0 };
+        let total: f64 = slices.iter().map(|s| s.value).filter(|v| v.is_finite()).sum();
+        let percent =
+            if total != 0.0 && slice.value.is_finite() { slice.value / total * 100.0 } else { 0.0 };
+        let percent = if percent.is_finite() { percent } else { 0.0 };
         let (content, w, h) = if let Some(format) = formatter {
             let tip = format(PieTooltipParams { name: slice.name.clone(), value: slice.value, percent, color })?;
             (tip.content, tip.width, tip.height)
@@ -527,17 +502,15 @@ fn default_tooltip(name: &str, value: f64, color: Color, k: &Theme) -> (El, f32,
 }
 
 struct LabelLayout {
-    index: usize,
     text: String,
     anchor_x: f64,
     anchor_y: f64,
     align_right: bool,
     width: f64,
-    rect_x: f64,
     rect_y: f64,
     rect_w: f64,
     rect_h: f64,
-    line_points: Option<[[f64; 2]; 3]>,
+    line_points: [[f64; 2]; 3],
     unconstrained_width: f64,
     target_width: f64,
     len: f64,
@@ -549,10 +522,10 @@ fn constrain(layout: &mut LabelLayout, available: f64, force: bool, style: TextS
     if available < old || force {
         let new_width = if available < old {
             available
-        } else if force {
-            if available > layout.unconstrained_width { f64::INFINITY } else { available }
-        } else {
+        } else if available > layout.unconstrained_width {
             f64::INFINITY
+        } else {
+            available
         };
         if new_width.is_finite() {
             let truncated = truncate_text(&layout.text, new_width, style);
@@ -560,7 +533,6 @@ fn constrain(layout: &mut LabelLayout, available: f64, force: bool, style: TextS
             layout.text = truncated;
             layout.width = w;
             layout.rect_w = w;
-            layout.rect_x = layout.anchor_x - if layout.align_right { w } else { 0.0 };
             layout.rect_y = layout.anchor_y - 7.0;
             layout.rect_h = 14.0;
         }
@@ -572,7 +544,6 @@ fn truncate_text(text: &str, width: f64, style: TextStyle) -> String {
     let ellipsis_width = measure_text("...", style) as f64;
     let (ellipsis, ellipsis_width) = if ellipsis_width > container { ("", 0.0) } else { ("...", ellipsis_width) };
     let content = container - ellipsis_width;
-    let _asc = measure_text("a", style) as f64;
     let cn = measure_text("国", style) as f64;
     let mut line: Vec<char> = text.chars().collect();
     let mut mut_width = measure_text(text, style) as f64;
@@ -607,9 +578,8 @@ fn truncate_text(text: &str, width: f64, style: TextStyle) -> String {
     }
 }
 
-fn shift_on_y(items: &mut [usize], layouts: &mut [LabelLayout], min_bound: f64, max_bound: f64) -> bool {
-    let len = items.len();
-    if len < 2 {
+fn shift_on_y(items: &mut [usize], layouts: &mut [LabelLayout]) -> bool {
+    if items.len() < 2 {
         return false;
     }
     items.sort_by(|&a, &b| layouts[a].rect_y.total_cmp(&layouts[b].rect_y));
@@ -624,11 +594,6 @@ fn shift_on_y(items: &mut [usize], layouts: &mut [LabelLayout], min_bound: f64, 
         }
         last_pos = layouts[i].rect_y + layouts[i].rect_h;
     }
-    let first = items[0];
-    let last = *items.last().unwrap();
-    let min_gap = layouts[first].rect_y - min_bound;
-    let max_gap = max_bound - layouts[last].rect_y - layouts[last].rect_h;
-    let _ = (min_gap, max_gap);
     adjusted
 }
 
@@ -647,7 +612,7 @@ fn recalc_x(items: &[usize], layouts: &mut [LabelLayout], cx: f64, cy: f64, r: f
         }
     }
     for (is_bottom, semi) in [(false, top), (true, bottom)] {
-        if semi.r_b.is_nan() {
+        if !semi.r_b.is_finite() || semi.r_b <= 0.0 {
             continue;
         }
         let r_b2 = semi.r_b * semi.r_b;

@@ -1,6 +1,6 @@
 use kumo_rune::{
     ChartPalette, ChartTooltip, NodeLabelLayout, SankeyChart, SankeyLink, SankeyNode, SankeyTooltipParams, Theme,
-    TooltipValue,
+    TooltipValue, format_number,
 };
 use rune::{Color, El, Family, TextStyle, col, row, text};
 
@@ -82,35 +82,6 @@ fn say(words: String, style: TextStyle, color: Color) -> El {
     let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
     let shift = browser - ((line - up - down) / 2.0 + up);
     text(words).font(style).color(color).offset(0.0, shift)
-}
-
-fn chart_number(value: f64) -> String {
-    let rounded = value.round();
-    let negative = rounded < 0.0;
-    let mut n = rounded.abs() as u64;
-    let mut parts = Vec::new();
-    loop {
-        parts.push(n % 1000);
-        n /= 1000;
-        if n == 0 {
-            break;
-        }
-    }
-    let mut out = String::new();
-    if negative {
-        out.push('-');
-    }
-    for (i, part) in parts.iter().enumerate().rev() {
-        if i + 1 != parts.len() {
-            out.push_str(&format!("{part:03}"));
-        } else {
-            out.push_str(&part.to_string());
-        }
-        if i > 0 {
-            out.push(',');
-        }
-    }
-    out
 }
 
 const SOURCE_NAMES: [&str; 3] = ["Users", "Networks", "Devices"];
@@ -199,7 +170,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 let mut height = 21.0 + 4.0;
                 for (key, val) in &node.tooltip_data {
                     let formatted = match val {
-                        TooltipValue::Number(n) => chart_number(*n),
+                        TooltipValue::Number(n) => format_number(*n),
                         TooltipValue::Text(s) => s.clone(),
                     };
                     width = width.max(measure(key, normal) + 16.0 + measure(&formatted, strong));
@@ -216,7 +187,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 Some(ChartTooltip::new(content, width + 22.0, height + 22.0))
             }
             SankeyTooltipParams::Link { source, target, value, .. } => {
-                let formatted = chart_number(value);
+                let formatted = format_number(value);
                 let head = format!("{source} → {target}: ");
                 let width = measure(&head, normal) + measure(&formatted, strong);
                 let content = row()

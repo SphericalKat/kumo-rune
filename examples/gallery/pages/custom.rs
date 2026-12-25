@@ -1,4 +1,4 @@
-use kumo_rune::{ChartPalette, PieChart, PieSlice, Theme};
+use kumo_rune::{PieChart, PieSlice, Theme};
 use rune::El;
 
 use super::Demos;
@@ -25,6 +25,5 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     ];
     let custom = PieChart::new(&s.ui, "pie-1", custom_slices).height(400.0).animation_duration(1000.0).build(k);
 
-    let _ = ChartPalette::color(0, k);
     vec![("Pie Chart", pie), ("Custom Tooltip Chart", custom)]
 }
