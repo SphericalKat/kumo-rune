@@ -1409,7 +1409,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             if let Some(f) = &open_change_close {
                 f(false).call(s.reborrow(), tx);
             }
-            let ring = tx.focus_visible();
+            let ring = tx.by_keys();
             tx.focus(trigger_key_close.clone(), ring);
         });
         let cancel_press = {
