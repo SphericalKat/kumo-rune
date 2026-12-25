@@ -35,7 +35,8 @@ pub const MOVES: &[Move] = &[
     timed("link", What::Border, 100.0, DEFAULT),
     // clipboard-text.tsx:317, :326, :336, `transition-all duration-200`
     timed("clip-copy", What::Fill, 200.0, DEFAULT),
-    timed("clip-copy", What::Border, 200.0, DEFAULT),
+    // Its left border is a line of its own in ours.
+    timed("clip-copy/#1", What::Fill, 200.0, DEFAULT),
     timed("clip-copy-icon", What::Opacity, 200.0, DEFAULT),
     timed("clip-copy-icon", What::Y, 200.0, DEFAULT),
     timed("clip-copy-icon-glyph", What::TextColor, 200.0, DEFAULT),
@@ -45,8 +46,7 @@ pub const MOVES: &[Move] = &[
     // date-picker.tsx:77, `transition-colors` of a day
     timed("date-day-*", What::Fill, 100.0, DEFAULT),
     timed("date-day-*", What::Border, 100.0, DEFAULT),
-    timed("date-day-*/#0", What::Opacity, 100.0, DEFAULT),
-    timed("date-day-*/#1", What::TextColor, 100.0, DEFAULT),
+    timed("date-day-*/*", What::TextColor, 100.0, DEFAULT),
     // the same class on the days that cannot be chosen, which have no key in ours
     timed("date-tab-*/#0/*/*/#0/#1", What::TextColor, 100.0, DEFAULT),
     // kumo-binding.css:391 and :434 to :510, `rdp-slide_*` and `rdp-fade_*`

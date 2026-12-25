@@ -15,15 +15,15 @@ pub const MOVES: &[Move] = &[
     popup("kit-root/menu-sub-*", What::Opacity, Keys::Either, shown),
     popup("kit-root/menu-sub-*", What::Scale, Keys::Either, scale_95),
     // dropdown.tsx:518, the highlight of a checkbox item, `transition-colors`
-    timed("menu-content-item-*/#0", What::Opacity, 100.0, DEFAULT),
     timed("menu-content-item-6", What::Fill, 100.0, DEFAULT),
+    timed("menu-content-item-6/*", What::TextColor, 100.0, DEFAULT),
     // command-palette.tsx:373, :514, the items, `transition-colors`
-    timed("cmd-option-*", What::Fill, 100.0, DEFAULT),
-    timed("cmd-option-*", What::Border, 100.0, DEFAULT),
-    timed("cmd-option-*", What::TextColor, 100.0, DEFAULT),
-    timed("cmd-option-*/#0", What::TextColor, 100.0, DEFAULT),
+    timed("cmd-row-*", What::Fill, 100.0, DEFAULT),
+    timed("cmd-row-*/#1/#0", What::TextColor, 100.0, DEFAULT),
     // dialog.tsx:255 and command-palette.tsx:178, `transition-all duration-150` of the backdrop
     timed("dialog-scrim", What::Fill, 150.0, DEFAULT),
+    timed("inner-scrim", What::Fill, 150.0, DEFAULT),
+    timed("del-scrim", What::Fill, 150.0, DEFAULT),
     timed("cmd-scrim", What::Fill, 150.0, DEFAULT),
     // dialog.tsx:149, `duration-150`, `scale-90`, and dialog.tsx:255 for the backdrop
     popup("dialog-dialog", What::Opacity, Keys::Same, shown),
@@ -40,8 +40,7 @@ pub const MOVES: &[Move] = &[
     popup("cmd-dialog", What::Opacity, Keys::Same, shown),
     popup("cmd-dialog", What::Scale, Keys::Same, scale_90),
     popup("cmd-scrim", What::Opacity, Keys::Same, |_, _, there| if there { 0.8 } else { 0.0 }),
-    // command-palette.tsx:373, :514 row `transition-colors`, :559 arrow `transition-opacity`; default 100 ms
-    timed("cmd-option-*/*", What::Opacity, 100.0, DEFAULT),
+    // No model shows a result item, whose arrow fades, command-palette.tsx:559.
     // layer-dialog.tsx:310, :332. The window is under 640 points wide, so this is the phone sheet.
     Move {
         at: "outer-scrim",
