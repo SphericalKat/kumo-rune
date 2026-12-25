@@ -91,7 +91,7 @@ pub use ui::Ui;
 pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
     let page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     let watches = base::take_watches(&mut layer);
-    let mut layer: Vec<_> = layer.into_iter().map(base::still).collect();
+    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(e).motion(rune::Spring::NONE)).collect();
     if cfg!(target_arch = "wasm32") {
         layer.push(first_fade());
     }

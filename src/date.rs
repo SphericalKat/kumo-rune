@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, StateAccess,
+    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, Spring, StateAccess,
     Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{CalendarDay, CalendarMonth, DateRange, DateValue, Lens, MonthGrid, Weekday};
 
-use crate::base::{SHADOW_LG, focus_ring, glyph, ringed, say, still};
+use crate::base::{EASE, FAST, SHADOW_LG, focus_ring, glyph, ringed, say, still};
 use crate::type_::{BASE, XS, tabular, weight};
 use crate::ui::lens;
 use crate::{Theme, icons};
@@ -863,7 +863,14 @@ impl DatePicker {
             months = months.child(self.menu(&ctx, &st, pane, kind, k));
         }
 
-        let mut root = col().key(ctx.key.clone()).w_fit().radius(12.0).fill(k.base).unselectable().instant_changes();
+        let mut root = col()
+            .key(ctx.key.clone())
+            .w_fit()
+            .radius(12.0)
+            .fill(k.base)
+            .unselectable()
+            .instant_changes()
+            .motion(Spring::NONE);
         if self.pad > 0.0 {
             root = root.padding(self.pad);
         }
@@ -1190,9 +1197,7 @@ fn day_cell(
     let today = ctx.today == Some(date);
     let filled = selected && !middle;
     let bold = today && !selected && !outside;
-    let ink = if filled {
-        k.text_inverse
-    } else if off {
+    let ink = if off {
         k.text_inactive
     } else if middle {
         k.text_default
@@ -1211,15 +1216,32 @@ fn day_cell(
     } else {
         [6.0; 4]
     };
+    // Kumo fades the colours of a day. Rune moves a colour by a spring only, so both looks lie over each other.
+    let fade = Curve::tween_proportional(FAST, EASE);
+    let shown = |look: El, on: bool| {
+        look.inert().a11y_hidden().animated_changes().opacity(if on { 1.0 } else { 0.0 }).opacity_motion(fade)
+    };
     let mut button = still(row())
         .size(CELL, CELL)
         .center()
         .corners(btn_corners)
-        .fill(if filled { k.contrast } else { Color::TRANSPARENT })
-        .child(say(date.day().to_string(), font, ink).a11y_hidden());
-    let hover = if filled {
-        Some(k.contrast)
-    } else if off {
+        .fill(Color::TRANSPARENT)
+        .hover_motion(fade, fade)
+        .child(shown(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(btn_corners).fill(k.contrast),
+            filled,
+        ))
+        .child(shown(say(date.day().to_string(), font, ink), !filled))
+        .child(shown(
+            row().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(say(
+                date.day().to_string(),
+                font,
+                k.text_inverse,
+            )),
+            filled,
+        ));
+    // The look of a selected day covers this, so the fill under it stays that of a plain day.
+    let hover = if off {
         None
     } else if middle {
         Some(k.interact)
