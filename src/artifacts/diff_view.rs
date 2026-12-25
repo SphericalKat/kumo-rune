@@ -1,5 +1,6 @@
 //! Diff line rendering, toolbar, list and browser.
 
+use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -421,17 +422,17 @@ impl HighlightSide {
     }
 }
 
-struct HighlightCtx<'a> {
+struct HighlightCtx {
     lang: Option<&'static str>,
-    highlighter: Option<&'a Highlighter>,
+    highlighter: Option<Highlighter>,
     old: Option<HighlightSide>,
     new: Option<HighlightSide>,
 }
 
-impl HighlightCtx<'_> {
+impl HighlightCtx {
     fn tokens_for(&mut self, line: &DiffLine) -> Vec<(Range<usize>, Token)> {
         let Some(lang) = self.lang else { return Vec::new() };
-        let Some(highlighter) = self.highlighter else { return Vec::new() };
+        let Some(highlighter) = self.highlighter.as_ref() else { return Vec::new() };
         let highlighter = Rc::clone(highlighter);
         let found = match line.kind {
             DiffLineType::Del => line.old_number.and_then(|n| self.old.as_mut()?.locate(lang, n, &highlighter)),
@@ -447,18 +448,10 @@ impl HighlightCtx<'_> {
     }
 }
 
-struct RowCtx<'a> {
+struct RowCtx {
     digits: usize,
-    labels: &'a Labels,
-    highlight: HighlightCtx<'a>,
-}
-
-fn line_added_cue(labels: &Labels) -> String {
-    labels.line_added.clone()
-}
-
-fn line_removed_cue(labels: &Labels) -> String {
-    labels.line_removed.clone()
+    labels: Labels,
+    highlight: HighlightCtx,
 }
 
 /// Renders one file's diff lines: split or unified rows, gap controls and word highlights.
@@ -583,21 +576,22 @@ impl<'a> ArtifactsDiffLines<'a> {
         } else {
             (None, None)
         };
-        let mut ctx = RowCtx {
+        let ctx = Rc::new(RefCell::new(RowCtx {
             digits,
-            labels,
+            labels: labels.clone(),
             highlight: HighlightCtx {
                 lang,
-                highlighter: self.highlighter.as_ref(),
+                highlighter: self.highlighter.clone(),
                 old: sides.0,
                 new: sides.1,
             },
-        };
+        }));
+        let rows = Rc::new(rows);
         let virtual_rows = rows.len() > VIRTUALIZE_ROWS;
         let body = if input.mode == DiffMode::Split {
-            split_body(&rows, virtual_rows, &mut ctx, &self.on_expand, name.clone(), k)
+            split_body(Rc::clone(&rows), virtual_rows, Rc::clone(&ctx), self.on_expand.clone(), name.clone(), k)
         } else {
-            unified_body(&rows, virtual_rows, &mut ctx, &self.on_expand, name.clone(), k)
+            unified_body(rows, virtual_rows, ctx, self.on_expand.clone(), name.clone(), k)
         };
         let mut out = col().w_full();
         if approximate {
@@ -636,21 +630,51 @@ fn note_block(text: &str, k: &Theme) -> El {
 }
 
 fn split_body(
-    rows: &[DiffRow],
+    rows: Rc<Vec<DiffRow>>,
     virtual_rows: bool,
-    ctx: &mut RowCtx,
-    on_expand: &Option<On<(usize, ExpandDirection)>>,
+    ctx: Rc<RefCell<RowCtx>>,
+    on_expand: Option<On<(usize, ExpandDirection)>>,
     name: String,
     k: &Theme,
 ) -> El {
-    let build_side = |side: &'static str, rows: &[DiffRow], ctx: &mut RowCtx, k: &Theme| {
-        let mut inner = col().w_fit().min_w_frac(1.0);
-        for row in rows {
-            inner = inner.child(split_half(row, side, ctx, on_expand, k));
-        }
+    let build_side = |side: &'static str, k: &Theme| {
+        let inner = if virtual_rows {
+            let heights = Rc::clone(&rows);
+            let side_rows = Rc::clone(&rows);
+            let side_ctx = Rc::clone(&ctx);
+            let side_expand = on_expand.clone();
+            let theme = *k;
+            col()
+                .w_fit()
+                .min_w_frac(1.0)
+                .growth(GrowthSpec::default())
+                .virtual_rows_erased(
+                    rows.len(),
+                    LINE_HEIGHT,
+                    move |_, i| std::borrow::Cow::Owned(format!("{side}-{i}")),
+                    move |_, i| {
+                        let mut ctx = side_ctx.borrow_mut();
+                        split_half(&side_rows[i], side, &mut ctx, &side_expand, &theme)
+                    },
+                )
+                .virtual_row_heights_erased(move |_, i| {
+                    if matches!(heights[i], DiffRow::Gap { .. }) { GAP_HEIGHT } else { LINE_HEIGHT }
+                })
+        } else {
+            let mut inner = col().w_fit().min_w_frac(1.0);
+            for row in rows.iter() {
+                inner = inner.child(split_half(row, side, &mut ctx.borrow_mut(), &on_expand, k));
+            }
+            inner
+        };
+        let label = if side == "old" {
+            ctx.borrow().labels.diff_old_side(&name)
+        } else {
+            ctx.borrow().labels.diff_new_side(&name)
+        };
         let mut view = el()
             .role("group")
-            .label(if side == "old" { ctx.labels.diff_old_side(&name) } else { ctx.labels.diff_new_side(&name) })
+            .label(label)
             .tab_index(0)
             .min_w(0.0)
             .scroll_x()
@@ -660,17 +684,16 @@ fn split_body(
         }
         view.child(inner)
     };
-    let old = build_side("old", rows, ctx, k);
-    let new = build_side("new", rows, ctx, k);
+    let old = build_side("old", k);
+    let new = build_side("new", k);
     let grid = el()
         .w_full()
         .grid_columns(&[rune::GridTrack::fr(1.0), rune::GridTrack::fr(1.0)])
         .child(old)
         .child(new);
-    let _ = virtual_rows;
     el()
         .role("group")
-        .label(ctx.labels.changes_to(&name))
+        .label(ctx.borrow().labels.changes_to(&name))
         .tab_index(0)
         .w_full()
         .scroll_x()
@@ -679,21 +702,44 @@ fn split_body(
 }
 
 fn unified_body(
-    rows: &[DiffRow],
+    rows: Rc<Vec<DiffRow>>,
     virtual_rows: bool,
-    ctx: &mut RowCtx,
-    on_expand: &Option<On<(usize, ExpandDirection)>>,
+    ctx: Rc<RefCell<RowCtx>>,
+    on_expand: Option<On<(usize, ExpandDirection)>>,
     name: String,
     k: &Theme,
 ) -> El {
-    let mut inner = col().w_fit().min_w_frac(1.0);
-    for row in rows {
-        inner = inner.child(unified_row(row, ctx, on_expand, k));
-    }
-    let _ = virtual_rows;
+    let inner = if virtual_rows {
+        let heights = Rc::clone(&rows);
+        let row_list = Rc::clone(&rows);
+        let row_ctx = Rc::clone(&ctx);
+        let theme = *k;
+        col()
+            .w_fit()
+            .min_w_frac(1.0)
+            .growth(GrowthSpec::default())
+            .virtual_rows_erased(
+                rows.len(),
+                LINE_HEIGHT,
+                move |_, i| std::borrow::Cow::Owned(format!("line-{i}")),
+                move |_, i| {
+                    let mut ctx = row_ctx.borrow_mut();
+                    unified_row(&row_list[i], &mut ctx, &on_expand, &theme)
+                },
+            )
+            .virtual_row_heights_erased(move |_, i| {
+                if matches!(heights[i], DiffRow::Gap { .. }) { GAP_HEIGHT } else { LINE_HEIGHT }
+            })
+    } else {
+        let mut inner = col().w_fit().min_w_frac(1.0);
+        for row in rows.iter() {
+            inner = inner.child(unified_row(row, &mut ctx.borrow_mut(), &on_expand, k));
+        }
+        inner
+    };
     el()
         .role("group")
-        .label(ctx.labels.changes_to(&name))
+        .label(ctx.borrow().labels.changes_to(&name))
         .tab_index(0)
         .w_full()
         .scroll_x()
@@ -862,8 +908,6 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
             text = text.spans(spans).span_radius(2.0);
         }
     }
-    let _ = line_added_cue(ctx.labels);
-    let _ = line_removed_cue(ctx.labels);
     row().pr(16.0).h_full().items_center().child(text)
 }
 
