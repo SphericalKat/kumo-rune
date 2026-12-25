@@ -341,6 +341,9 @@ impl Button {
 
         let drop: &[Shadow] = if self.joined.is_some() { &[] } else { SHADOW_XS };
         let ring = |e: El, color: Color| if self.ringless { e } else { ringed(e, 1.0, color, drop) };
+        // For a border that `hover_edge` draws: a second one under it would darken both.
+        let shade =
+            |e: El| if self.ringless { e } else { drop.iter().fold(e.shadow_outside(), |e, s| e.box_shadow(*s)) };
         let emphasis = matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive);
         let tone = match self.variant {
             ButtonVariant::Primary => Some(self.tone.unwrap_or(k.brand)),
@@ -371,7 +374,7 @@ impl Button {
             ButtonVariant::SecondaryDestructive => {
                 let edge = hover_edge(k.line, fade(k.danger, 0.3), corners);
                 hover_ring_edge = Some(edge);
-                ring(e.fill(k.base), k.line)
+                shade(e.fill(k.base))
             }
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
@@ -380,11 +383,11 @@ impl Button {
                     let line = fade(accent, 0.5);
                     let edge = hover_edge(line, line, corners);
                     hover_ring_edge = Some(edge);
-                    ring(e, line).hover_fill(fade(accent, 0.1))
+                    shade(e).hover_fill(fade(accent, 0.1))
                 } else {
                     let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
                     hover_ring_edge = Some(edge);
-                    ring(e, k.line)
+                    shade(e)
                 }
             }
         };
