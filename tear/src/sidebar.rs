@@ -1,10 +1,11 @@
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use kumo_rune::{
     Button, Sidebar, SidebarClose, SidebarCollapsible, SidebarConfig, SidebarContent, SidebarHeader, SidebarMenu,
     SidebarMenuButton, SidebarMenuCollapsible, SidebarMenuItem, SidebarState, SidebarTrigger, Text, Theme, Ui,
 };
-use rune::{Cx, El, Live, Tx, el, row};
+use rune::{Cx, El, Tx, el, row};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
@@ -35,9 +36,8 @@ struct Pending {
 #[derive(Default)]
 struct Log {
     samples: Vec<Sample>,
-    /// The last offset seen, and the row position that measures an offset of zero.
+    /// The last offset the viewport reported.
     last_y: f32,
-    y0: Option<f32>,
     pending: Option<Pending>,
 }
 
@@ -58,7 +58,8 @@ pub struct State {
     phone: bool,
     lower: bool,
     turning: bool,
-    track: Live<[f32; 4]>,
+    /// The offset the viewport reported last, filled by a read that lands a frame later.
+    seen: Rc<Cell<Option<f32>>>,
     log: RefCell<Log>,
     before: Cell<Before>,
 }
@@ -71,7 +72,7 @@ fn init() -> State {
         phone: false,
         lower: false,
         turning: false,
-        track: Live::new([0.0; 4]),
+        seen: Rc::default(),
         log: RefCell::new(Log::default()),
         before: Cell::new(Before {
             open: true,
@@ -95,18 +96,21 @@ fn note(s: &State) {
     });
 }
 
+/// The sidebar is on screen: the desktop one, or the phone panel while it is open.
+fn visible(s: &State) -> bool {
+    !s.phone || s.side.is_open_mobile()
+}
+
 fn current_offset(s: &State) -> f32 {
-    let log = s.log.borrow();
-    log.y0.map_or(log.last_y, |y0| y0 - s.track.get()[1])
+    s.log.borrow().last_y
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let moving = s.ui.poll(clock, tx);
-    let rect = s.track.get();
-    if !s.phone && rect[2] > 1.0 {
+    let seen = Rc::clone(&s.seen);
+    tx.read_scroll_offset_erased("side-viewport", move |_, pos, _| seen.set(pos.map(|p| p.offset[1])));
+    if let Some(y) = s.seen.get() {
         let mut log = s.log.borrow_mut();
-        let y0 = *log.y0.get_or_insert(rect[1]);
-        let y = y0 - rect[1];
         if log.pending.is_some() && (log.last_y - y).abs() > 0.01 {
             log.samples.push(Sample { t: clock, y });
         }
@@ -119,6 +123,9 @@ fn scroll_button(label: &'static str, id: &'static str, target: Target, k: &Them
     Button::new(label)
         .on_press(move |s: &mut State| {
             s.side.scroll_to_item(id);
+            if !visible(s) {
+                return;
+            }
             let start = current_offset(s);
             let mut log = s.log.borrow_mut();
             match &mut log.pending {
@@ -153,7 +160,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     menu = menu.child(
         SidebarMenuItem::new(&ctx)
             .item_id("middle")
-            .child(el().w_full().h(21.0).drawn_rect_into(&s.track).child(Text::new("Row 13").build(k)))
+            .child(el().w_full().h(21.0).child(Text::new("Row 13").build(k)))
             .build(k),
     );
     let lower = SidebarMenuCollapsible::new(&s.ui, &ctx, "lower", s.lower)
@@ -205,7 +212,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .flex_wrap()
         .items_start()
         .child(SidebarTrigger::new(&ctx).build(k))
-        .child(Button::new("Phone").on_press(|s: &mut State| s.phone = !s.phone).build(k))
+        .child(
+            Button::new("Phone")
+                .on_press(|s: &mut State| {
+                    s.phone = !s.phone;
+                    s.log.borrow_mut().pending = None;
+                })
+                .build(k),
+        )
         .child(Text::new("Main").build(k))
         .child(scroll_button("Scroll top", "top", Target::Top, k))
         .child(scroll_button("Scroll middle", "middle", Target::Middle, k))
@@ -382,6 +396,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
 
 fn check_scroll(app: &App<State>, s: &State) -> Result<(), Failure> {
     let mut log = s.log.borrow_mut();
+    if !visible(s) {
+        log.pending = None;
+    }
     if log.pending.is_none() {
         log.samples.clear();
         return Ok(());
