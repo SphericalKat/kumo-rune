@@ -2,9 +2,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{BoolHandler, ScrollGlide, Spring, StateAccess, Tx};
+use rune::{Anim, BoolHandler, Curve, Easing, El, ScrollGlide, Spring, StateAccess, Tx};
 use rune_headless::Lens;
 
+use crate::chart::motion::Motion;
 use crate::popup::PopupState;
 use crate::toast::{self, ClipboardToast, Toast};
 
@@ -108,32 +109,89 @@ pub(crate) struct ChartMemory {
     pub width: f32,
     pub height: f32,
     pub origin: [f32; 2],
-    pub started: Option<f64>,
-    pub duration: f64,
-    pub until: f64,
+    /// When the entrance began, how long it takes, and when the chart stops redrawing for it.
+    pub started: Cell<Option<f64>>,
+    pub duration: Cell<f64>,
+    pub until: Cell<f64>,
+    /// The colour scheme of the last build. ECharts plays the entrance again when it changes.
+    pub dark: Cell<Option<bool>>,
     pub hover: Option<ChartHover>,
     /// The tooltip's target and pointer position, and when it hides.
     pub tip: Option<ChartHover>,
     pub hide_at: f64,
-    /// When the current map hover began, and the target that just left.
-    pub hover_since: f64,
-    pub hover_prev: Option<(usize, f64)>,
+    pub tip_shown: bool,
+    /// Whether the tooltip glides to its next place, as ECharts' does unless it was hidden for half a second.
+    pub tip_glide: bool,
+    pub tip_hidden_at: f64,
     /// Map roam offset and zoom factor.
     pub pan: [f32; 2],
     pub zoom: f32,
     pub last_pointer: Option<[f32; 2]>,
     /// The start and end of a time-series range drag, in local points.
     pub brush: Option<[f32; 2]>,
-    /// The time-series drawing pose, the previous pose it moves from, and when the move began.
-    pub pose_ok: Cell<bool>,
-    pub pose_from: Cell<[f32; 8]>,
-    pub pose_to: Cell<[f32; 8]>,
-    pub pose_at: Cell<f64>,
-    pub pose_until: Cell<f64>,
-    /// The time-series series under the pointer, when emphasis began, and the one fading out.
-    pub emph: Option<usize>,
-    pub emph_at: f64,
-    pub emph_left: Option<(usize, f64)>,
+    /// Colour, opacity and size changes between hover states.
+    pub motion: Motion,
+    /// Where a time series maps its data, and the move to a new mapping.
+    pub glide: crate::chart::timeseries::Glide,
+    /// The series and point under the pointer in a time series, and the point of the lifted bar.
+    pub focus: Option<(usize, usize)>,
+    pub lifted_bar: Option<usize>,
+}
+
+impl ChartMemory {
+    /// Starts the entrance unless it already began.
+    pub(crate) fn enter(&self, clock: f64, seconds: f64) {
+        if self.started.get().is_none() {
+            self.duration.set(seconds);
+            self.restart(clock);
+        }
+    }
+
+    /// Points the tooltip at `next`, or hides it 100 ms later as ECharts does.
+    pub(crate) fn point_tip(&mut self, next: Option<ChartHover>, tx: &mut Tx) {
+        let clock = tx.clock();
+        if next.is_some() {
+            self.tip_glide = self.tip_shown || (self.tip.is_some() && clock - self.tip_hidden_at < 0.5);
+            self.tip = next;
+            self.tip_shown = true;
+            self.hide_at = 0.0;
+        } else if self.tip_shown && self.hide_at == 0.0 {
+            self.hide_at = clock + 0.1;
+            tx.wake_at(self.hide_at);
+        }
+    }
+
+    /// Gives a tooltip ECharts' motion: it glides to `x`, `y` in 400 ms and fades in 200 ms.
+    pub(crate) fn float(&self, tip: El, x: f32, y: f32) -> El {
+        let curve = |seconds| Curve::tween(seconds, Easing::cubic(0.23, 1.0, 0.32, 1.0));
+        let tip = tip
+            .key("tooltip")
+            .absolute(0.0, 0.0)
+            .offset(x.round(), y.round())
+            .opacity(if self.tip_shown { 1.0 } else { 0.0 })
+            .animated_changes()
+            .frame_motion(Anim::INSTANT)
+            .opacity_motion(curve(0.2));
+        if self.tip_glide { tip.offset_motion(curve(0.4)) } else { tip.offset_motion(Anim::INSTANT) }
+    }
+
+    pub(crate) fn restart(&self, clock: f64) {
+        self.started.set(Some(clock));
+        self.until.set(clock + self.duration.get());
+    }
+
+    /// How far the entrance is, from 0 to 1. A change of colour scheme plays it again.
+    pub(crate) fn entrance(&self, dark: bool, now: f64) -> f32 {
+        if self.dark.replace(Some(dark)).is_some_and(|old| old != dark) && self.started.get().is_some() {
+            self.restart(now);
+            self.motion.clear();
+        }
+        match self.started.get() {
+            Some(start) if self.duration.get() > 0.0 => ((now - start) / self.duration.get()).clamp(0.0, 1.0) as f32,
+            Some(_) => 1.0,
+            None => 0.0,
+        }
+    }
 }
 
 /// The focused child of a button group or toolbar, remembered in [`Ui`] by key.
@@ -306,16 +364,17 @@ impl Ui {
         let mut active = false;
         let mut wake_tip: Option<f64> = None;
         for chart in self.charts.values_mut() {
-            if chart.until > clock || chart.pose_until.get() > clock {
+            if chart.motion.step(clock) | chart.glide.step(clock) | (chart.until.get() > clock) {
                 active = true;
-            } else if chart.until > 0.0 {
-                chart.until = 0.0;
+            } else if chart.until.get() > 0.0 {
+                chart.until.set(0.0);
                 changed = true;
             }
             if chart.hide_at > 0.0 {
                 if chart.hide_at <= clock {
                     chart.hide_at = 0.0;
-                    chart.tip = None;
+                    chart.tip_shown = false;
+                    chart.tip_hidden_at = clock;
                     changed = true;
                 } else {
                     wake_tip = Some(wake_tip.map_or(chart.hide_at, |w: f64| w.min(chart.hide_at)));
@@ -325,10 +384,11 @@ impl Ui {
         if let Some(due) = wake_tip {
             tx.wake_at(due);
         }
-        if active {
-            changed = true;
+        // The view builds after this poll and may start chart motion, so look again on the next frame.
+        if active || (!self.charts.is_empty() && tx.input_waiting()) {
             tx.wake_after(std::time::Duration::ZERO);
         }
+        changed |= active;
         let mut due = Vec::new();
         let mut i = 0;
         while i < self.scrolls.len() {

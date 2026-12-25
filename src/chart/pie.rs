@@ -4,9 +4,10 @@ use std::f64::consts::PI;
 use std::rc::Rc;
 
 use rune::el::handlers::{BoolHandler, LayoutHandler};
-use rune::{Color, Curve, Easing, El, LineCap, PointerHandler, Shape, TextStyle, el, row, text};
+use rune::{Color, El, LineCap, PointerHandler, Shape, TextStyle, el, row, text};
 
 use crate::chart::color::ChartPalette;
+use crate::chart::motion::{Channel, Ease, lift};
 use crate::ui::{ChartHover, ChartTarget};
 use crate::{Theme, Ui};
 
@@ -15,6 +16,8 @@ use super::sankey::{
 };
 
 const START_ANGLE: f64 = 1.5 * PI;
+/// How far the slice under the pointer grows.
+const HOVER_GROWTH: f64 = 5.0;
 
 /// One slice of a pie chart.
 #[derive(Clone, Debug)]
@@ -103,15 +106,7 @@ impl<'a> PieChart<'a> {
         let now = ui.now;
         let hover = mem.and_then(|m| m.hover);
         let tip_hover = mem.and_then(|m| m.tip);
-        let elapsed = match mem {
-            Some(m) => match m.started {
-                Some(start) if m.duration > 0.0 => ((now - start) / m.duration).clamp(0.0, 1.0),
-                Some(_) => 1.0,
-                None => 0.0,
-            },
-            None => 1.0,
-        };
-        let progress = cubic_in_out(elapsed);
+        let progress = Ease::CubicInOut.at(mem.map_or(0.0, |m| m.entrance(dark, now)));
         let duration = (self.animation_duration / 1000.0) as f64;
 
         let lens = Rc::clone(&ui.lens);
@@ -125,11 +120,7 @@ impl<'a> PieChart<'a> {
             if (memory.width - rect[2]).abs() > 0.01 {
                 memory.width = rect[2];
             }
-            if memory.started.is_none() {
-                memory.started = Some(clock);
-                memory.duration = duration;
-                memory.until = clock + duration;
-            }
+            memory.enter(clock, duration);
         });
 
         let mut root = el().key(key.clone()).w_full().h(self.height).pixel_snap(false).on_layout_handler(layout);
@@ -137,32 +128,32 @@ impl<'a> PieChart<'a> {
             return root;
         }
 
-        let chart = self.compute(width, k, progress);
-        let curve = Curve::tween(0.3, Easing::cubic(1.0 / 3.0, 1.0, 2.0 / 3.0, 1.0));
-        let mut inner = el().absolute(0.0, 0.0).w(width).h(self.height);
-        let origin_x = (chart.cx / width as f64) as f32;
-        let origin_y = if self.height > 0.0 { (chart.cy / self.height as f64) as f32 } else { 0.0 };
-        let scale = if chart.r > 0.0 { ((chart.r + 5.0) / chart.r) as f32 } else { 1.0 };
         let hovered = hover.as_ref().and_then(|h| match h.target {
             ChartTarget::Slice(index) => Some(index),
             _ => None,
         });
+        let states: Vec<f32> = (0..self.slices.len())
+            .map(|i| {
+                let to = if hovered == Some(i) { 1.0 } else { 0.0 };
+                mem.map_or(to, |m| {
+                    m.motion.fit(self.slices.len());
+                    m.motion.state(Channel::Lift, i, to, now)
+                })
+            })
+            .collect();
+        let chart = self.compute(width, k, progress as f64, &states);
+        let mut inner = el().absolute(0.0, 0.0).w(width).h(self.height);
         for (index, slice) in chart.slices.iter().enumerate() {
             if slice.points.is_empty() {
                 continue;
             }
-            let shape = Shape::new().fill(slice.points.clone(), slice.color);
-            let is_hovered = hovered == Some(index);
+            let shape = Shape::new().fill(slice.points.clone(), lift(slice.color, states[index]));
             inner = inner.child(
-                el().absolute(0.0, 0.0)
-                    .w(width)
-                    .h(self.height)
-                    .shape(shape)
-                    .origin(origin_x, origin_y)
-                    .scale(if is_hovered { scale } else { 1.0 })
-                    .animated_changes()
-                    .scale_motion(curve)
-                    .paint_order(if is_hovered { 1 } else { 0 }),
+                el().absolute(0.0, 0.0).w(width).h(self.height).shape(shape).paint_order(if hovered == Some(index) {
+                    1
+                } else {
+                    0
+                }),
             );
         }
         for slice in &chart.slices {
@@ -177,6 +168,7 @@ impl<'a> PieChart<'a> {
                     text(label.words.clone())
                         .font(label.style)
                         .color(label.color)
+                        .opacity(progress)
                         .absolute(label.x, label.y)
                         .a11y_hidden(),
                 );
@@ -186,12 +178,13 @@ impl<'a> PieChart<'a> {
         root = root.child(clipped);
 
         if self.show_tooltip
+            && let Some(memory) = mem
             && let Some(hover) = tip_hover
             && let ChartTarget::Slice(index) = hover.target
             && let Some((x, y, border, content)) =
                 chart.tooltip(index, hover, k, self.tooltip_formatter.as_deref(), &self.slices, self.height, width)
         {
-            root = root.child(tooltip_shell(x, y, border, content, k));
+            root = root.child(memory.float(tooltip_shell(border, content, k), x, y));
         }
 
         let geometry = Rc::new(chart.hit);
@@ -209,13 +202,7 @@ impl<'a> PieChart<'a> {
             if !show_tooltip {
                 return;
             }
-            if let Some(next) = next {
-                memory.tip = Some(next);
-                memory.hide_at = 0.0;
-            } else if memory.tip.is_some() && memory.hide_at == 0.0 {
-                memory.hide_at = tx.clock() + 0.1;
-                tx.wake_at(memory.hide_at);
-            }
+            memory.point_tip(next, tx);
         });
         let leave_key = key.clone();
         let lens = Rc::clone(&ui.lens);
@@ -226,16 +213,15 @@ impl<'a> PieChart<'a> {
             let ui = lens(s.reborrow());
             if let Some(memory) = ui.charts.get_mut(&leave_key) {
                 memory.hover = None;
-                if show_tooltip && memory.tip.is_some() && memory.hide_at == 0.0 {
-                    memory.hide_at = tx.clock() + 0.1;
-                    tx.wake_at(memory.hide_at);
+                if show_tooltip {
+                    memory.point_tip(None, tx);
                 }
             }
         });
         root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave)
     }
 
-    fn compute(&self, width: f32, k: &Theme, progress: f64) -> PieChartGeometry {
+    fn compute(&self, width: f32, k: &Theme, progress: f64, states: &[f32]) -> PieChartGeometry {
         let (w, h) = (width as f64, self.height.max(0.0) as f64);
         let cx = w * 0.5;
         let cy = h * 0.5;
@@ -264,7 +250,11 @@ impl<'a> PieChart<'a> {
             let (full_start, full_end) = angles[i];
             let start = base + (full_start - base) * progress;
             let end = base + (full_end - base) * progress;
-            let points = if end - start > 1e-6 { sector_points(cx, cy, r, start, end) } else { Vec::new() };
+            let points = if end - start > 1e-6 {
+                sector_points(cx, cy, r + HOVER_GROWTH * states[i] as f64, start, end)
+            } else {
+                Vec::new()
+            };
             slices.push(PieSliceGeometry { points, color: colors[i], line: None, label: None });
         }
 
@@ -379,10 +369,6 @@ impl<'a> PieChart<'a> {
 /// The value as drawn: finite and not negative.
 fn finite_non_negative(value: f64) -> f64 {
     if value.is_finite() { value.max(0.0) } else { 0.0 }
-}
-
-fn cubic_in_out(t: f64) -> f64 {
-    if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
 }
 
 fn sector_points(cx: f64, cy: f64, r: f64, start: f64, end: f64) -> Vec<[f32; 2]> {

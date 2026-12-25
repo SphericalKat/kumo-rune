@@ -5,6 +5,7 @@ pub mod geo;
 mod globe;
 pub mod legend;
 mod maps;
+pub(crate) mod motion;
 mod pie;
 mod sankey;
 pub mod timeseries;

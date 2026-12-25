@@ -11,11 +11,11 @@ use rune::{
 use crate::base::{On, on};
 use crate::chart::color::ChartPalette;
 use crate::chart::geo::{GeoView, MapGeoJson, MapProjection, circle_points, contains, projected_aspect};
+use crate::chart::motion::{Channel, Ease, lift};
 use crate::ui::{ChartHover, ChartMemory, ChartTarget};
 use crate::{Theme, Ui};
 
 const ENTER_SECONDS: f64 = 0.5;
-const HOVER_SECONDS: f64 = 0.3;
 const MAX_ZOOM_FACTOR: f32 = 8.0;
 
 /// The content of a map tooltip.
@@ -282,11 +282,7 @@ impl<'a, T> BubbleMap<'a, T> {
         let now = ui.now;
         let hover = mem.and_then(|m| m.hover);
         let hover_index = hover.and_then(|h| h.bubble());
-        let hover_since = mem.map_or(0.0, |m| m.hover_since);
-        let hover_prev = mem.and_then(|m| m.hover_prev);
-        let started = mem.and_then(|m| m.started);
-        let duration = mem.map_or(ENTER_SECONDS, |m| m.duration);
-        let entrance = started.map_or(0.0, |s| ((now - s) / duration).clamp(0.0, 1.0)) as f32;
+        let entrance = Ease::CubicInOut.at(mem.map_or(0.0, |m| m.entrance(dark, now)));
         let pan = mem.map_or([0.0, 0.0], |m| m.pan);
         let zoom_extra = mem.map_or(1.0, zoom_factor);
         let aspect = self
@@ -334,11 +330,7 @@ impl<'a, T> BubbleMap<'a, T> {
                 memory.width = rect[2];
                 memory.height = rect[3];
             }
-            if memory.started.is_none() {
-                memory.started = Some(clock);
-                memory.duration = ENTER_SECONDS;
-                memory.until = clock + ENTER_SECONDS;
-            }
+            memory.enter(clock, ENTER_SECONDS);
         });
 
         let mut root = el().key(key.clone()).w_full().pixel_snap(false).on_layout_handler(layout);
@@ -356,19 +348,34 @@ impl<'a, T> BubbleMap<'a, T> {
         let center = self.center;
         let zoom = self.zoom;
         let shape_points = points.clone();
+        let states: Vec<f32> = (0..points.len())
+            .map(|i| {
+                let to = if hover_index == Some(i) { 1.0 } else { 0.0 };
+                mem.map_or(to, |m| {
+                    m.motion.fit(points.len());
+                    m.motion.state(Channel::Lift, i, to, now)
+                })
+            })
+            .collect();
         let shape = move |[w, h]: [f32; 2], _: f32| {
             let view = map_view(projection.as_ref(), [w, h], center, zoom, pan, zoom_extra);
             let mut shape = Shape::new();
             shape = draw_land(shape, &geo, &view, area);
-            for (i, point) in shape_points.iter().enumerate() {
-                let (scale, alpha) = bubble_state(i, entrance, hover_index, hover_since, hover_prev, now);
-                let radius = point.radius * scale;
+            // The bubble under the pointer lies over the others.
+            let mut order: Vec<usize> = (0..shape_points.len()).collect();
+            order.sort_by_key(|&i| hover_index == Some(i));
+            for i in order {
+                let point = &shape_points[i];
+                let state = states[i];
+                let radius = point.radius * entrance * (1.0 + 0.2 * state);
+                let alpha = entrance * (0.8 + 0.2 * state);
+                let fill = lift(point.color, state);
                 if radius <= 0.0 || alpha <= 0.0 {
                     continue;
                 }
                 let [cx, cy] = view.point([point.lng, point.lat]);
                 let circle = circle_points(cx, cy, radius, 64);
-                shape = shape.fill(circle.clone(), point.color.alpha(point.color.a * alpha));
+                shape = shape.fill(circle.clone(), fill.alpha(fill.a * alpha));
                 if point.border_width > 0.0 && point.border_color.a > 0.0 {
                     let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Round);
                     shape = shape.stroke_styled(
@@ -385,10 +392,11 @@ impl<'a, T> BubbleMap<'a, T> {
         root = root.child(el().absolute(0.0, 0.0).w_full().h_full().clip_rounded(0.0).shape_with(shape));
 
         if self.show_tooltip
-            && let Some(index) = hover_index
+            && let Some(memory) = mem
+            && let Some(tip) = memory.tip
+            && let Some(index) = tip.bubble()
             && let Some(point) = points.get(index)
             && let Some(row) = self.data.get(index)
-            && let Some(tip) = &hover
         {
             let content = if let Some(format) = &self.tooltip_formatter {
                 format(row)
@@ -397,7 +405,7 @@ impl<'a, T> BubbleMap<'a, T> {
                 tip.detail = Some((self.value_format)(point.value));
                 tip
             };
-            root = root.child(tooltip_el(content, [tip.x, tip.y], [width.floor(), height.floor()], k));
+            root = root.child(tooltip_el(content, memory, [tip.x, tip.y], [width.floor(), height.floor()], k));
         }
 
         let hits: Rc<Vec<BubbleHit>> =
@@ -411,7 +419,6 @@ impl<'a, T> BubbleMap<'a, T> {
         let hover_cb = self.on_bubble_hover.clone();
         let pointer_hits = Rc::clone(&hits);
         let pointer = PointerHandler::from_erased(move |mut s, p: PointerEvent, tx: &mut Tx| {
-            let clock = tx.clock();
             let target = {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
@@ -444,14 +451,8 @@ impl<'a, T> BubbleMap<'a, T> {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
                 old = memory.hover.and_then(|h| h.bubble());
-                if old != target {
-                    if let Some(index) = old {
-                        memory.hover_prev = Some((index, clock));
-                    }
-                    memory.hover_since = clock;
-                    memory.until = memory.until.max(clock + HOVER_SECONDS);
-                }
                 memory.hover = target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y });
+                memory.point_tip(memory.hover, tx);
             }
             if old != target
                 && let Some(cb) = &hover_cb
@@ -466,19 +467,14 @@ impl<'a, T> BubbleMap<'a, T> {
             if inside {
                 return;
             }
-            let clock = tx.clock();
             let old;
             {
                 let ui = lens(s.reborrow());
                 if let Some(memory) = ui.charts.get_mut(&leave_key) {
                     memory.last_pointer = None;
                     old = memory.hover.and_then(|h| h.bubble());
-                    if old.is_some() {
-                        memory.hover_prev = old.map(|index| (index, clock));
-                        memory.hover_since = clock;
-                        memory.until = memory.until.max(clock + HOVER_SECONDS);
-                    }
                     memory.hover = None;
+                    memory.point_tip(None, tx);
                 } else {
                     old = None;
                 }
@@ -516,10 +512,10 @@ impl<'a, T> BubbleMap<'a, T> {
             let wheel_key = key.clone();
             let lens = Rc::clone(&ui.lens);
             let base_zoom = self.zoom;
-            let wheel = WheelHandler::from_erased(move |mut s, ev: WheelEvent, tx: &mut Tx| {
+            let wheel = WheelHandler::from_erased(move |mut s, ev: WheelEvent, _: &mut Tx| {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(wheel_key.clone()).or_default();
-                wheel_zoom(memory, &ev, base_zoom, tx.clock())
+                wheel_zoom(memory, &ev, base_zoom)
             });
             root = root.on_wheel_handler(wheel);
         }
@@ -743,8 +739,6 @@ impl<'a, T> ChoroplethMap<'a, T> {
         let now = ui.now;
         let hover = mem.and_then(|m| m.hover);
         let hover_index = hover.and_then(|h| h.bubble());
-        let hover_since = mem.map_or(0.0, |m| m.hover_since);
-        let hover_prev = mem.and_then(|m| m.hover_prev);
         let pan = mem.map_or([0.0, 0.0], |m| m.pan);
         let zoom_extra = mem.map_or(1.0, zoom_factor);
         let aspect = self
@@ -796,6 +790,15 @@ impl<'a, T> ChoroplethMap<'a, T> {
         let shape_rows = feature_row.clone();
         let shape_colors = colors.clone();
         let shape_values = values.clone();
+        let opacities: Vec<f32> = (0..geo.features.len())
+            .map(|i| {
+                let to = if hover_index.is_some_and(|h| h != i) { 0.45 } else { 1.0 };
+                mem.map_or(to, |m| {
+                    m.motion.fit(geo.features.len());
+                    m.motion.state(Channel::Opacity, i, to, now)
+                })
+            })
+            .collect();
         let shape = move |[w, h]: [f32; 2], _: f32| {
             let view = map_view(projection.as_ref(), [w, h], center, zoom, pan, zoom_extra);
             let mut shape = Shape::new();
@@ -804,7 +807,7 @@ impl<'a, T> ChoroplethMap<'a, T> {
                     Some(&value) => scale_color(&shape_colors, value, resolved_min, resolved_max),
                     None => no_data,
                 };
-                let opacity = region_opacity(index, hover_index, hover_since, hover_prev, now);
+                let opacity = opacities[index];
                 let path = region_path(&view, feature);
                 shape = shape.fill_path_with(&path, FillRule::NonZero, fill.alpha(fill.a * opacity));
             }
@@ -813,8 +816,9 @@ impl<'a, T> ChoroplethMap<'a, T> {
         root = root.child(el().absolute(0.0, 0.0).w_full().h_full().clip_rounded(0.0).shape_with(shape));
 
         if self.show_tooltip
-            && let Some(index) = hover_index
-            && let Some(tip) = hover
+            && let Some(memory) = mem
+            && let Some(tip) = memory.tip
+            && let Some(index) = tip.bubble()
             && let Some(&Some(row)) = feature_row.get(index)
             && let (Some(row), Some(name), Some(&value)) = (self.data.get(row), names.get(row), values.get(row))
         {
@@ -823,7 +827,7 @@ impl<'a, T> ChoroplethMap<'a, T> {
             } else {
                 MapTooltip::new(name.clone()).detail((self.value_format)(value))
             };
-            root = root.child(tooltip_el(content, [tip.x, tip.y], [width.floor(), height.floor()], k));
+            root = root.child(tooltip_el(content, memory, [tip.x, tip.y], [width.floor(), height.floor()], k));
         }
 
         if self.show_legend {
@@ -863,7 +867,6 @@ impl<'a, T> ChoroplethMap<'a, T> {
         let roam = self.roam;
         let hover_cb = self.on_region_hover.clone();
         let pointer = PointerHandler::from_erased(move |mut s, p: PointerEvent, tx: &mut Tx| {
-            let clock = tx.clock();
             let (target, old_target) = {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
@@ -889,14 +892,9 @@ impl<'a, T> ChoroplethMap<'a, T> {
                     );
                     hit_region(&geo_hit, &view, [p.x, p.y])
                 };
-                if old != target {
-                    if let Some(index) = old {
-                        memory.hover_prev = Some((index, clock));
-                    }
-                    memory.hover_since = clock;
-                    memory.until = memory.until.max(clock + HOVER_SECONDS);
-                }
                 memory.hover = target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y });
+                let on_data = target.is_some_and(|index| rows_hit.get(index).is_some_and(Option::is_some));
+                memory.point_tip(memory.hover.filter(|_| on_data), tx);
                 (target, old)
             };
             if old_target != target {
@@ -917,7 +915,6 @@ impl<'a, T> ChoroplethMap<'a, T> {
             if inside {
                 return;
             }
-            let clock = tx.clock();
             let old_row;
             {
                 let ui = lens(s.reborrow());
@@ -925,12 +922,8 @@ impl<'a, T> ChoroplethMap<'a, T> {
                     memory.last_pointer = None;
                     let old = memory.hover.and_then(|h| h.bubble());
                     old_row = old.and_then(|index| leave_rows.get(index).copied().flatten());
-                    if let Some(index) = old {
-                        memory.hover_prev = Some((index, clock));
-                        memory.hover_since = clock;
-                        memory.until = memory.until.max(clock + HOVER_SECONDS);
-                    }
                     memory.hover = None;
+                    memory.point_tip(None, tx);
                 } else {
                     old_row = None;
                 }
@@ -969,10 +962,10 @@ impl<'a, T> ChoroplethMap<'a, T> {
             let wheel_key = key.clone();
             let lens = Rc::clone(&ui.lens);
             let base_zoom = self.zoom;
-            let wheel = WheelHandler::from_erased(move |mut s, ev: WheelEvent, tx: &mut Tx| {
+            let wheel = WheelHandler::from_erased(move |mut s, ev: WheelEvent, _: &mut Tx| {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(wheel_key.clone()).or_default();
-                wheel_zoom(memory, &ev, base_zoom, tx.clock())
+                wheel_zoom(memory, &ev, base_zoom)
             });
             root = root.on_wheel_handler(wheel);
         }
@@ -995,7 +988,7 @@ fn map_view(
     GeoView::new(projection, [size[0].floor(), size[1].floor()], center, zoom, (pan, zoom_extra))
 }
 
-fn wheel_zoom(memory: &mut ChartMemory, ev: &WheelEvent, base_zoom: f32, now: f64) -> bool {
+fn wheel_zoom(memory: &mut ChartMemory, ev: &WheelEvent, base_zoom: f32) -> bool {
     if ev.dy == 0.0 {
         return false;
     }
@@ -1009,65 +1002,7 @@ fn wheel_zoom(memory: &mut ChartMemory, ev: &WheelEvent, base_zoom: f32, now: f6
     memory.pan[1] = ev.y - cy - (ev.y - cy - memory.pan[1]) * ratio;
     memory.zoom = next;
     memory.hover = None;
-    memory.until = memory.until.max(now);
     true
-}
-
-fn cubic_out(t: f32) -> f32 {
-    let u = 1.0 - t.clamp(0.0, 1.0);
-    1.0 - u * u * u
-}
-
-fn cubic_in_out(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
-}
-
-fn bubble_state(
-    index: usize,
-    entrance: f32,
-    hover: Option<usize>,
-    hover_since: f64,
-    prev: Option<(usize, f64)>,
-    now: f64,
-) -> (f32, f32) {
-    let ease_in = cubic_in_out(entrance);
-    let (scale, opacity) = if hover == Some(index) {
-        let t = cubic_out(((now - hover_since) / HOVER_SECONDS).clamp(0.0, 1.0) as f32);
-        (1.0 + 0.2 * t, 0.8 + 0.2 * t)
-    } else if let Some((_, since)) = prev.filter(|(i, _)| *i == index) {
-        let t = cubic_out(((now - since) / HOVER_SECONDS).clamp(0.0, 1.0) as f32);
-        (1.2 - 0.2 * t, 1.0 - 0.2 * t)
-    } else {
-        (1.0, 0.8)
-    };
-    (ease_in * scale, ease_in * opacity)
-}
-
-fn region_opacity(index: usize, hover: Option<usize>, hover_since: f64, prev: Option<(usize, f64)>, now: f64) -> f32 {
-    let Some(hovered) = hover else {
-        return match prev {
-            Some((prev_index, since)) if prev_index != index => {
-                let t = cubic_out(((now - since) / HOVER_SECONDS).clamp(0.0, 1.0) as f32);
-                0.45 + 0.55 * t
-            }
-            _ => 1.0,
-        };
-    };
-    if hovered == index {
-        return if prev.is_some_and(|(i, _)| i != hovered) {
-            let t = cubic_out(((now - hover_since) / HOVER_SECONDS).clamp(0.0, 1.0) as f32);
-            0.45 + 0.55 * t
-        } else {
-            1.0
-        };
-    }
-    let t = cubic_out(((now - hover_since) / HOVER_SECONDS).clamp(0.0, 1.0) as f32);
-    match prev {
-        Some((prev_index, _)) if prev_index == index => 1.0 - 0.55 * t,
-        Some(_) => 0.45,
-        None => 1.0 - 0.55 * t,
-    }
 }
 
 fn region_path(view: &GeoView, feature: &crate::MapFeature) -> Path {
@@ -1162,7 +1097,7 @@ pub(crate) fn measure_text(words: &str, style: TextStyle) -> f32 {
     rune::text::measure(words, &[], style, None).0
 }
 
-fn tooltip_el(tip: MapTooltip, pointer: [f32; 2], view: [f32; 2], k: &Theme) -> El {
+fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f32; 2], k: &Theme) -> El {
     let title_style = arial(if tip.inline { 12.0 } else { 13.0 }, 700.0, 20.0);
     let detail_style = arial(if tip.inline { 12.0 } else { 13.0 }, 400.0, 20.0);
     let title_w = tip.title.as_deref().map_or(0.0, |s| measure_text(s, title_style));
@@ -1197,7 +1132,7 @@ fn tooltip_el(tip: MapTooltip, pointer: [f32; 2], view: [f32; 2], k: &Theme) -> 
     let x = if pointer[0] + width + 20.0 + 2.0 > view[0] { pointer[0] - width - 20.0 } else { pointer[0] + 20.0 };
     let y = if pointer[1] + height + 20.0 > view[1] { pointer[1] - height - 20.0 } else { pointer[1] + 20.0 };
     let shadow = Shadow { x: 1.0, y: 2.0, blur: 10.0, spread: 0.0, color: Color::BLACK.alpha(0.2), inset: false };
-    el().absolute(x.round(), y.round())
+    let shell = el()
         .padding(8.0)
         .border(1.0, k.line)
         .border_layout()
@@ -1206,7 +1141,8 @@ fn tooltip_el(tip: MapTooltip, pointer: [f32; 2], view: [f32; 2], k: &Theme) -> 
         .box_shadow(shadow)
         .inert()
         .a11y_hidden()
-        .child(content)
+        .child(content);
+    memory.float(shell, x, y)
 }
 
 /// Formats a number with commas, as `Number.toLocaleString` does.

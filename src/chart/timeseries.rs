@@ -1,5 +1,6 @@
 //! The time-series chart: line and stacked bar charts drawn with Rune shapes.
 
+use std::cell::{Cell, RefCell};
 use std::f32::consts::PI;
 use std::rc::Rc;
 
@@ -10,9 +11,14 @@ use rune::{
 
 use crate::base::{On, SHADOW_MD, on, say};
 use crate::chart::color::{ChartPalette, TextColor};
+use crate::chart::motion::{Channel, Ease, lift};
 use crate::type_::{XS, weight};
 use crate::ui::ChartHover;
 use crate::{Theme, Ui};
+
+/// How long a series takes to draw itself, and to move to a new scale, in seconds.
+const ENTER_SECONDS: f64 = 1.0;
+const UPDATE_SECONDS: f64 = 0.5;
 
 fn label_style(bold: bool) -> TextStyle {
     crate::chart::maps::arial(12.0, if bold { 700.0 } else { 400.0 }, 12.0)
@@ -363,20 +369,15 @@ impl<'a> TimeseriesChart<'a> {
         let now = ui.now;
         let height = self.height;
         let loaded = ui.charts.get(&key);
-        let started = loaded.and_then(|m| m.started);
         let width = loaded.map_or(0.0, |m| m.width);
         let origin = loaded.map_or([0.0, 0.0], |m| m.origin);
         let hover = loaded.and_then(|m| m.hover);
         let brush = loaded.and_then(|m| m.brush);
-        let emph = loaded.and_then(|m| m.emph);
-        let emph_at = loaded.map_or(0.0, |m| m.emph_at);
-        let emph_left = loaded.and_then(|m| m.emph_left);
 
         if self.loading {
             return self.build_loading(k, &key, &lens, now);
         }
 
-        let progress = started.map_or(0.0, |s| ((now - s) / 1.0).clamp(0.0, 1.0)) as f32;
         let visible = self.visible();
         let axis_text = ChartPalette::text(TextColor::Primary, k);
         let axis_line = if k.dark { Color::srgb(0xCBCBCE) } else { Color::srgb(0x54555A) };
@@ -386,48 +387,47 @@ impl<'a> TimeseriesChart<'a> {
 
         let layout =
             Layout::new(&self, &visible, width, height, axis_text, axis_line, grid_line, marker_label_bg, k.dark);
-        let cur_pose = [
-            layout.grid.x,
-            layout.grid.y,
-            layout.grid.w,
-            layout.grid.h,
-            layout.y_min as f32,
-            layout.y_max as f32,
-            0.0,
-            0.0,
-        ];
-        let mut prev_pose: Option<([f32; 8], f32)> = None;
-        if let Some(mem) = ui.charts.get(&key) {
-            if !mem.pose_ok.get() {
-                mem.pose_ok.set(true);
-                mem.pose_from.set(cur_pose);
-                mem.pose_to.set(cur_pose);
-                mem.pose_at.set(now);
-            } else if mem.pose_to.get() != cur_pose {
-                let old = mem.pose_to.get();
-                let from = if mem.pose_until.get() > now && mem.pose_from.get() != old {
-                    // Start again from the pose on screen.
-                    let t = ((now - mem.pose_at.get()) / 0.5).clamp(0.0, 1.0) as f32;
-                    let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
-                    std::array::from_fn(|i| mem.pose_from.get()[i] + (old[i] - mem.pose_from.get()[i]) * e)
-                } else {
-                    old
-                };
-                mem.pose_from.set(from);
-                mem.pose_to.set(cur_pose);
-                mem.pose_at.set(now);
-                mem.pose_until.set(now + 0.5);
+        let highlight = self.highlighted.as_ref().and_then(|name| self.data.iter().position(|s| s.name == *name));
+        let focused = loaded.and_then(|m| m.focus).map(|f| f.0).or(highlight);
+        let on_axis = hover.is_some_and(|h| matches!(h.target, crate::ui::ChartTarget::Axis));
+        let marker = hover.and_then(|h| match h.target {
+            crate::ui::ChartTarget::Marker(index) => Some(index),
+            _ => None,
+        });
+        let mut looks: Vec<SeriesLook> = Vec::new();
+        if let Some(mem) = loaded {
+            if mem.until.get().is_infinite() {
+                // The loading state just ended.
+                mem.duration.set(ENTER_SECONDS);
+                mem.restart(now);
             }
-            let until = mem.pose_until.get();
-            if until > now {
-                let t = ((now - mem.pose_at.get()) / 0.5).clamp(0.0, 1.0) as f32;
-                let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
-                prev_pose = Some((mem.pose_from.get(), e));
-            }
+            mem.entrance(k.dark, now);
+            let to = Mapping::new(&layout);
+            let views = mem.glide.step_to(to, [width, height], &visible, mem.started.get(), now);
+            let dimmed =
+                |i: usize| focused.is_some_and(|f| f != i) || (highlight.is_none() && self.highlighted.is_some());
+            looks.extend(views.into_iter().enumerate().map(|(i, (mapping, progress))| {
+                let line = self.kind == ChartKind::Line;
+                let lifted = line && !dimmed(i) && (on_axis || focused == Some(i));
+                let bars = if line { 0 } else { self.data[i].data.len() };
+                let lifted_bar = mem.lifted_bar.filter(|_| mem.focus.is_some_and(|f| f.0 == i));
+                SeriesLook {
+                    mapping,
+                    progress,
+                    opacity: mem.motion.state(Channel::Opacity, i, if dimmed(i) { 0.1 } else { 1.0 }, now),
+                    dimmed: dimmed(i),
+                    lift: mem.motion.state(Channel::Lift, i, if lifted { 1.0 } else { 0.0 }, now),
+                    bar_lifts: (0..bars)
+                        .map(|bar| {
+                            let to = if lifted_bar == Some(bar) { 1.0 } else { 0.0 };
+                            mem.motion.state(Channel::Lift, (i + 1) << 24 | bar, to, now)
+                        })
+                        .collect(),
+                }
+            }));
         }
         let layout = Rc::new(layout);
         let brush_active = self.on_time_range_change.is_some();
-        let highlighted = self.highlighted.clone();
         let follow = self.tooltip_follow;
         let boundary = self.tooltip_boundary;
         let axis_hover = hover.filter(|h| matches!(h.target, crate::ui::ChartTarget::Axis));
@@ -456,15 +456,11 @@ impl<'a> TimeseriesChart<'a> {
                     axis_line: l.axis_line,
                     marker_label_bg: l.marker_label_bg,
                     dark: l.dark,
-                    progress,
-                    highlighted: highlighted.as_deref(),
+                    looks: &looks,
+                    focused,
                     hover: axis_hover,
+                    marker,
                     brush: brush.filter(|_| brush_active),
-                    now,
-                    emph,
-                    emph_at,
-                    emph_left,
-                    prev: prev_pose,
                 },
             );
             s
@@ -502,11 +498,7 @@ impl<'a> TimeseriesChart<'a> {
                     c.width = w;
                     c.height = h;
                 }
-                if c.started.is_none() {
-                    c.started = Some(clock);
-                    c.duration = 1.0;
-                    c.until = clock + 1.0;
-                }
+                c.enter(clock, ENTER_SECONDS);
             },
         ));
 
@@ -519,15 +511,14 @@ impl<'a> TimeseriesChart<'a> {
         let markers_hover = self.markers.clone();
         let kind_hover = self.kind;
         root = root.on_pointer_move_local_handler(PointerHandler::from_erased(
-            move |mut s: StateAccess<'_>, ev: PointerEvent, tx: &mut Tx| {
+            move |mut s: StateAccess<'_>, ev: PointerEvent, _: &mut Tx| {
                 let ui = lens_hover(s.reborrow());
-                let clock = tx.clock();
                 let c = ui.charts.entry(key_hover.clone()).or_default();
                 let m = nearest_marker(&lh, &markers_hover, ev.x, ev.y);
                 let g = lh.grid;
-                let inside = ev.x >= g.x && ev.x <= g.right() && ev.y >= g.y && ev.y <= g.bottom();
+                let inside = g.contains(ev.x, ev.y);
                 if m.is_none() && !inside {
-                    set_emphasis(c, None, clock);
+                    set_focus(c, None);
                     c.hover = None;
                     return;
                 }
@@ -540,22 +531,20 @@ impl<'a> TimeseriesChart<'a> {
                     c.brush = Some([b[0], ev.x]);
                 }
                 let next = if matches!(target, crate::ui::ChartTarget::Axis) {
-                    emphasis_at(kind_hover, &lh, &data_hover, &vis_hover, ev.x, ev.y)
+                    focus_at(kind_hover, &lh, &data_hover, &vis_hover, ev.x, ev.y)
                 } else {
                     None
                 };
-                set_emphasis(c, next, clock);
-                let _ = &mut s;
+                set_focus(c, next);
             },
         ));
         let lens_leave = Rc::clone(&lens);
         let key_leave = key.clone();
-        root = root.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
+        root = root.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
             if !on {
                 let ui = lens_leave(s.reborrow());
-                let clock = tx.clock();
                 let c = ui.charts.entry(key_leave.clone()).or_default();
-                set_emphasis(c, None, clock);
+                set_focus(c, None);
                 c.hover = None;
             }
         }));
@@ -571,29 +560,32 @@ impl<'a> TimeseriesChart<'a> {
                     let mut done: Option<(f64, f64)> = None;
                     {
                         let ui = lens_drag(s.reborrow());
-                        let clock = tx.clock();
                         let c = ui.charts.entry(key_drag.clone()).or_default();
-                        let hover = ChartHover { target: crate::ui::ChartTarget::Axis, x: drag.x, y: drag.y };
+                        let hover = lc2.grid.contains(drag.x, drag.y).then_some(ChartHover {
+                            target: crate::ui::ChartTarget::Axis,
+                            x: drag.x,
+                            y: drag.y,
+                        });
                         match drag.phase {
                             rune::Phase::Down => {
                                 c.brush = Some([drag.x, drag.x]);
-                                c.hover = Some(hover);
+                                c.hover = hover;
                             }
                             rune::Phase::Move => {
                                 if let Some(b) = c.brush {
                                     c.brush = Some([b[0], drag.x]);
                                 }
-                                c.hover = Some(hover);
+                                c.hover = hover;
                             }
                             rune::Phase::Up => {
                                 if let Some([a, b]) = c.brush {
                                     c.brush = None;
                                     done = Some(lc2.times_at(a.min(b), a.max(b)));
                                 }
-                                c.hover = Some(hover);
+                                c.hover = None;
                             }
                         }
-                        set_emphasis(c, None, clock);
+                        set_focus(c, None);
                     }
                     if let (Some((from, to)), Some(range)) = (done, &range2) {
                         range((from, to)).call(s, tx);
@@ -610,7 +602,7 @@ impl<'a> TimeseriesChart<'a> {
         let dark = k.dark;
         let bar = self.kind == ChartKind::Bar;
         let height = self.height;
-        let started = self.ui.charts.get(key).and_then(|m| m.started);
+        let started = self.ui.charts.get(key).and_then(|m| m.started.get());
         let phase = started.map_or(0.0, |s| ((((now - s) % 1.8) + 1.8) % 1.8) as f32 / 1.8);
         let shape =
             move |[w, h]: [f32; 2], _scale: f32| -> rune::Shape { loading_shape(w, h, bar, color, dark, phase) };
@@ -632,37 +624,35 @@ impl<'a> TimeseriesChart<'a> {
                     c.origin = [x, y];
                     c.width = w;
                     c.height = h;
-                    if c.started.is_none() {
-                        c.started = Some(clock);
-                        c.duration = 1.8;
-                        c.until = f64::INFINITY;
-                    }
+                    c.enter(clock, f64::INFINITY);
                 },
             ))
     }
 }
 
-fn set_emphasis(c: &mut crate::ui::ChartMemory, next: Option<usize>, clock: f64) {
-    if c.emph != next {
-        if let Some(old) = c.emph {
-            c.emph_left = Some((old, clock));
-        }
-        c.emph = next;
-        c.emph_at = clock;
-        c.until = c.until.max(clock + 0.3);
+/// Records the series and point under the pointer.
+///
+/// ECharts lifts the bar under the pointer, except when the pointer came straight from another series.
+fn set_focus(c: &mut crate::ui::ChartMemory, next: Option<(usize, usize)>) {
+    if c.focus == next {
+        return;
     }
+    let crossed = c.focus.zip(next).is_some_and(|(old, new)| old.0 != new.0);
+    c.lifted_bar = next.filter(|_| !crossed).map(|n| n.1);
+    c.focus = next;
 }
 
-fn emphasis_at(
+/// The series and point under the pointer. A line has no points of its own, so its point is 0.
+fn focus_at(
     kind: ChartKind,
     l: &Layout,
     data: &[TimeseriesData],
     visible: &[bool],
     x: f32,
     y: f32,
-) -> Option<usize> {
+) -> Option<(usize, usize)> {
     let grid = l.grid;
-    if x < grid.x || x > grid.right() || y < grid.y || y > grid.bottom() {
+    if !grid.contains(x, y) {
         return None;
     }
     match kind {
@@ -689,7 +679,7 @@ fn emphasis_at(
                     }
                 }
             }
-            best.map(|(_, i)| i)
+            best.map(|(_, i)| (i, 0))
         }
         ChartKind::Bar => {
             let band = l.band?;
@@ -712,7 +702,7 @@ fn emphasis_at(
                 let Some(p) = series.data.get(idx) else { continue };
                 let next = stack + p[1];
                 if v <= next.max(stack) && v >= next.min(stack) {
-                    return Some(i);
+                    return Some((i, idx));
                 }
                 stack = next;
             }
@@ -737,6 +727,9 @@ impl Rect {
     }
     fn bottom(self) -> f32 {
         self.y + self.h
+    }
+    fn contains(self, x: f32, y: f32) -> bool {
+        x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
     }
 }
 
@@ -1194,32 +1187,133 @@ struct DrawOpts<'a> {
     axis_line: Color,
     marker_label_bg: Color,
     dark: bool,
-    progress: f32,
-    highlighted: Option<&'a str>,
+    looks: &'a [SeriesLook],
+    focused: Option<usize>,
     hover: Option<ChartHover>,
+    /// The marker cluster under the pointer.
+    marker: Option<usize>,
     brush: Option<[f32; 2]>,
-    now: f64,
-    emph: Option<usize>,
-    emph_at: f64,
-    emph_left: Option<(usize, f64)>,
-    prev: Option<([f32; 8], f32)>,
 }
 
-fn series_alpha(o: &DrawOpts, i: usize, name: &str) -> f32 {
-    let mut a = if o.highlighted.is_some_and(|n| n != name) { 0.1 } else { 1.0 };
-    let ease = |t: f32| 1.0 - (1.0 - t).powi(3);
-    if let Some(e) = o.emph {
-        if i != e {
-            let t = (((o.now - o.emph_at) / 0.3).clamp(0.0, 1.0)) as f32;
-            a *= 1.0 - 0.9 * ease(t);
-        }
-    } else if let Some((e, since)) = o.emph_left
-        && i != e
-    {
-        let t = (((o.now - since) / 0.3).clamp(0.0, 1.0)) as f32;
-        a *= 0.1 + 0.9 * ease(t);
+/// How one series looks at this moment.
+struct SeriesLook {
+    mapping: Mapping,
+    /// How far the series has been revealed.
+    progress: f32,
+    opacity: f32,
+    dimmed: bool,
+    lift: f32,
+    bar_lifts: Vec<f32>,
+}
+
+/// Straight-line maps from data to points: `x = x[0] + x[1] * time`, and the same for `y`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Mapping {
+    x: [f64; 2],
+    y: [f64; 2],
+}
+
+impl Mapping {
+    fn new(l: &Layout) -> Mapping {
+        let (g, band) = (l.grid, l.band.unwrap_or(0.0));
+        let x1 = (g.w - band).max(0.0) as f64 / (l.x_extent[1] - l.x_extent[0]).max(f64::EPSILON);
+        let y1 = -(g.h as f64) / (l.y_max - l.y_min).max(f64::EPSILON);
+        Mapping { x: [(g.x + band / 2.0) as f64 - l.x_extent[0] * x1, x1], y: [g.bottom() as f64 - l.y_min * y1, y1] }
     }
-    a
+
+    fn mix(self, to: Mapping, t: f64) -> Mapping {
+        let mix = |a: [f64; 2], b: [f64; 2]| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        Mapping { x: mix(self.x, to.x), y: mix(self.y, to.y) }
+    }
+
+    fn y(self, v: f64) -> f32 {
+        (self.y[0] + self.y[1] * v) as f32
+    }
+
+    fn point(self, p: [f64; 2]) -> [f32; 2] {
+        [(self.x[0] + self.x[1] * p[0]) as f32, self.y(p[1])]
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Move {
+    size: [f32; 2],
+    from: Mapping,
+    to: Mapping,
+    at: f64,
+}
+
+impl Move {
+    fn now(&self, now: f64) -> Mapping {
+        let t = Ease::CubicInOut.at(((now - self.at) / UPDATE_SECONDS) as f32);
+        if t >= 1.0 { self.to } else { self.from.mix(self.to, t as f64) }
+    }
+}
+
+/// Moves the series to a new scale, and reveals the ones that return.
+#[derive(Default)]
+pub(crate) struct Glide {
+    scale: Cell<Option<Move>>,
+    /// When each series began to show.
+    shown: RefCell<Vec<Option<f64>>>,
+    until: Cell<f64>,
+}
+
+impl Glide {
+    /// The mapping and the revealed share of every series at `now`.
+    fn step_to(
+        &self,
+        to: Mapping,
+        size: [f32; 2],
+        visible: &[bool],
+        started: Option<f64>,
+        now: f64,
+    ) -> Vec<(Mapping, f32)> {
+        let scale = match self.scale.get() {
+            Some(old) if old.size == size && old.to == to => old,
+            Some(old) if old.size == size => {
+                self.until.set(self.until.get().max(now + UPDATE_SECONDS));
+                Move { size, from: old.now(now), to, at: now }
+            }
+            _ => Move { size, from: to, to, at: now - UPDATE_SECONDS },
+        };
+        self.scale.set(Some(scale));
+        let Some(started) = started else { return visible.iter().map(|_| (to, 0.0)).collect() };
+        let mut shown = self.shown.borrow_mut();
+        let first = shown.is_empty();
+        shown.resize(visible.len(), None);
+        let current = scale.now(now);
+        visible
+            .iter()
+            .zip(shown.iter_mut())
+            .map(|(visible, shown)| {
+                if !visible {
+                    *shown = None;
+                    return (to, 0.0);
+                }
+                let at = match *shown {
+                    Some(at) => at.max(started),
+                    None if first => started,
+                    None => {
+                        self.until.set(self.until.get().max(now + ENTER_SECONDS));
+                        now
+                    }
+                };
+                *shown = Some(at);
+                let mapping = if at >= scale.at { to } else { current };
+                (mapping, ((now - at) / ENTER_SECONDS).clamp(0.0, 1.0) as f32)
+            })
+            .collect()
+    }
+
+    /// Whether the chart must be drawn again at `clock`, including once more after its motion ends.
+    pub(crate) fn step(&self, clock: f64) -> bool {
+        let until = self.until.get();
+        if until > 0.0 && until <= clock {
+            self.until.set(0.0);
+        }
+        until > 0.0
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1265,13 +1359,16 @@ fn draw_chart(
     }
 
     // Areas first.
-    let clip_right = grid.x - 1.0 + ((grid.w + 2.0).ceil()) * o.progress;
-    let line_progress = o.progress;
-    for (i, series) in data.iter().enumerate() {
+    let clip_right = |look: &SeriesLook| grid.x - 1.0 + (grid.w + 2.0).ceil() * look.progress;
+    // A focused series lies over the others.
+    let mut order: Vec<usize> = (0..data.len()).collect();
+    order.sort_by_key(|&i| o.focused == Some(i));
+    for &i in &order {
+        let series = &data[i];
         if !visible.get(i).copied().unwrap_or(true) {
             continue;
         }
-        let dim = series_alpha(o, i, &series.name);
+        let Some(look) = o.looks.get(i) else { continue };
         if o.kind == ChartKind::Line && o.gradient {
             let before: Vec<[f64; 2]> = match l.incomplete_before {
                 Some(at) => series.data.iter().copied().filter(|p| p[0] <= at).collect(),
@@ -1282,16 +1379,15 @@ fn draw_chart(
                 None => Vec::new(),
             };
             let complete = complete_points(&series.data, &before, &after);
-            let pts = screen_points(l, &complete, o);
-            let mut_alpha = dim;
-            draw_area(s, l, &pts, series.color, mut_alpha, clip_right);
+            let pts = screen_points(&complete, look);
+            draw_area(s, l, &pts, series.color, look.opacity, clip_right(look));
             if !before.is_empty() {
-                let pts = screen_points(l, &before, o);
-                draw_area(s, l, &pts, series.color, mut_alpha, clip_right);
+                let pts = screen_points(&before, look);
+                draw_area(s, l, &pts, series.color, look.opacity, clip_right(look));
             }
             if !after.is_empty() {
-                let pts = screen_points(l, &after, o);
-                draw_area(s, l, &pts, series.color, mut_alpha, clip_right);
+                let pts = screen_points(&after, look);
+                draw_area(s, l, &pts, series.color, look.opacity, clip_right(look));
             }
         }
     }
@@ -1325,13 +1421,14 @@ fn draw_chart(
     if o.kind == ChartKind::Bar {
         draw_bars(s, l, data, visible, o);
     } else {
-        let clip_right = grid.x - 1.0 + ((grid.w + 2.0).ceil()) * line_progress;
-        for (i, series) in data.iter().enumerate() {
+        for &i in &order {
+            let series = &data[i];
             if !visible.get(i).copied().unwrap_or(true) {
                 continue;
             }
-            let dim = series_alpha(o, i, &series.name);
-            let color = series.color.alpha(dim);
+            let Some(look) = o.looks.get(i) else { continue };
+            let color = lift(series.color, look.lift).alpha(look.opacity);
+            let clip_right = clip_right(look);
             let before: Vec<[f64; 2]> = match l.incomplete_before {
                 Some(at) => series.data.iter().copied().filter(|p| p[0] <= at).collect(),
                 None => Vec::new(),
@@ -1341,12 +1438,12 @@ fn draw_chart(
                 None => Vec::new(),
             };
             let complete = complete_points(&series.data, &before, &after);
-            draw_line(s, l, &complete, color, clip_right, None, o);
+            draw_line(s, &complete, color, clip_right, None, look);
             if !before.is_empty() {
-                draw_line(s, l, &before, color, clip_right, Some([4.0, 2.0]), o);
+                draw_line(s, &before, color, clip_right, Some([4.0, 2.0]), look);
             }
             if !after.is_empty() {
-                draw_line(s, l, &after, color, clip_right, Some([4.0, 2.0]), o);
+                draw_line(s, &after, color, clip_right, Some([4.0, 2.0]), look);
             }
         }
     }
@@ -1366,7 +1463,8 @@ fn draw_chart(
     // Marker lines.
     for (idx, c) in l.marker_clusters.iter().enumerate() {
         let x = l.marker_label_y[idx];
-        let color = c.color.unwrap_or(o.axis_text);
+        let hovered = o.marker == Some(idx);
+        let color = lift(c.color.unwrap_or(o.axis_text), if hovered { 1.0 } else { 0.0 });
         let dash = match c.line_style {
             MarkerLineStyle::Solid => None,
             MarkerLineStyle::Dashed => Some([4.0, 2.0]),
@@ -1376,7 +1474,7 @@ fn draw_chart(
         s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
             points: vec![[x, grid.bottom()], [x, grid.y]],
             closed: false,
-            width: 1.0,
+            width: if hovered { 2.0 } else { 1.0 },
             style: st,
             color,
         })));
@@ -1409,8 +1507,8 @@ fn draw_chart(
                 if let Some((t, v)) = find_nearest(&series.data, ts) {
                     let cx = l.map_x(t);
                     let cy = l.map_y(v);
-                    let dim = series_alpha(o, i, &series.name);
-                    let color = series.color.alpha(dim);
+                    let dimmed = o.looks.get(i).is_some_and(|look| look.dimmed);
+                    let color = series.color.alpha(if dimmed { 0.1 } else { 1.0 });
                     circle(s, cx, cy, 3.3, color, o.dark);
                 }
             }
@@ -1448,19 +1546,8 @@ fn complete_points(data: &[[f64; 2]], before: &[[f64; 2]], after: &[[f64; 2]]) -
     if end <= start { Vec::new() } else { data[start..end].to_vec() }
 }
 
-fn screen_points(l: &Layout, pts: &[[f64; 2]], o: &DrawOpts) -> Vec<[f32; 2]> {
-    let cur: Vec<[f32; 2]> = pts.iter().map(|p| [l.map_x(p[0]), l.map_y(p[1])]).collect();
-    let Some((old, t)) = o.prev else { return cur };
-    let old_grid = Rect { x: old[0], y: old[1], w: old[2], h: old[3] };
-    let span = ((old[5] - old[4]) as f64).max(f64::EPSILON);
-    pts.iter()
-        .zip(cur)
-        .map(|(p, c)| {
-            let ox = map_x(&old_grid, l.band, l.x_extent, p[0]);
-            let oy = old_grid.y + old_grid.h * (1.0 - (((p[1] - old[4] as f64) / span).clamp(0.0, 1.0)) as f32);
-            [ox + (c[0] - ox) * t, oy + (c[1] - oy) * t]
-        })
-        .collect()
+fn screen_points(pts: &[[f64; 2]], look: &SeriesLook) -> Vec<[f32; 2]> {
+    pts.iter().map(|p| look.mapping.point(*p)).collect()
 }
 
 fn clip_line_x(pts: &[[f32; 2]], right: f32) -> Vec<[f32; 2]> {
@@ -1520,14 +1607,13 @@ fn draw_area(s: &mut rune::Shape, l: &Layout, pts: &[[f32; 2]], color: Color, di
 
 fn draw_line(
     s: &mut rune::Shape,
-    l: &Layout,
     data: &[[f64; 2]],
     color: Color,
     clip_right: f32,
     dash: Option<[f32; 2]>,
-    o: &DrawOpts,
+    look: &SeriesLook,
 ) {
-    let pts = screen_points(l, data, o);
+    let pts = screen_points(data, look);
     let pts = clip_line_x(&pts, clip_right);
     if pts.len() < 2 {
         return;
@@ -1549,8 +1635,6 @@ fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: 
     let grid = l.grid;
     let Some(band) = l.band else { return };
     let n = (grid.w / band).round().max(1.0) as usize;
-    let t = o.progress.clamp(0.0, 1.0);
-    let ease = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
     let bar_w = band * 0.69;
     let gap = (band - bar_w) / 2.0;
     for idx in 0..n {
@@ -1561,17 +1645,18 @@ fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: 
             }
             let Some(p) = series.data.get(idx) else { continue };
             let value = p[1];
-            let base_y = l.map_y(stack);
+            let Some(look) = o.looks.get(i) else { continue };
+            let base_y = look.mapping.y(stack);
             stack += value;
-            let end_y = l.map_y(stack);
+            let end_y = look.mapping.y(stack);
             let full = (base_y - end_y).abs();
-            let height = full * ease;
+            let height = full * Ease::CubicInOut.at(look.progress);
             if height <= 0.0 {
                 continue;
             }
             let top = if value >= 0.0 { base_y - height } else { base_y };
-            let dim = series_alpha(o, i, &series.name);
-            let color = series.color.alpha(dim);
+            let lifted = look.bar_lifts.get(idx).copied().unwrap_or(0.0);
+            let color = lift(series.color, lifted).alpha(look.opacity);
             let x = grid.x + idx as f32 * band + gap;
             s.ops.push(rune::shape::Op::Rect { rect: [x, top, bar_w, height], radius: 0.0, color });
         }
