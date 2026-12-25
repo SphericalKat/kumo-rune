@@ -684,7 +684,11 @@ impl<'a> LayerDialog<'a> {
                     let sheet = lens(s).sheet_mut(&key);
                     match d.phase {
                         Phase::Down if d.touch() || on_rim(d) => sheet.grab(),
-                        Phase::Move if sheet.swiping => sheet.pull(d.dy, tx.clock()),
+                        Phase::Move if sheet.swiping => {
+                            sheet.pull(d.dy, tx.clock());
+                            // The release can come in the same frame, and must still animate.
+                            tx.animated();
+                        }
                         Phase::Up if sheet.swiping => {
                             sheet.release(d.h, tx.clock());
                             tx.animated();
