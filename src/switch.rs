@@ -1,8 +1,9 @@
+use rune::live::Property;
 use rune::{Color, Cursor, Curve, El, Shadow, Spring, TextStyle, col, el, row, row_reverse};
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{EASE_OUT, On, POPUP, Size, fade_fill, keyboard_rings, on, say, say_pretty, still};
+use crate::base::{EASE_OUT, On, POPUP, Size, keyboard_rings, on, recolor, say, say_pretty, still};
 use crate::field::Label;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
@@ -324,16 +325,18 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
         (true, false) => k.hairline,
     };
     let slide = Curve::tween_proportional(POPUP, EASE_OUT);
-    let knob = el()
-        .key("thumb")
-        .size(h, h)
-        .absolute(if on { h } else { 0.0 }, 0.0)
-        .radius(5.0)
-        .continuous_corners()
-        .frame_motion(slide)
-        .box_shadow(Shadow { blur: 1.0, spread: 0.5, color: k.shadow_edge, ..Shadow::default() })
-        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: k.shadow_drop, ..Shadow::default() });
-    let knob = fade_fill(knob, thumb_off, thumb_on, on, 5.0, slide);
+    let edge = Shadow { blur: 1.0, spread: 0.5, color: k.shadow_edge, ..Shadow::default() };
+    let drop = Shadow { y: 1.0, blur: 2.0, color: k.shadow_drop, ..Shadow::default() };
+    let round = |e: El, shadow: Shadow| {
+        let e = e.radius(5.0).continuous_corners().animated_changes().box_shadow(shadow);
+        recolor(e, Property::Shadow, shadow.color, slide)
+    };
+    // Rune moves the colour of an element's first shadow only, so each shadow has its own element.
+    let face = round(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert(), edge);
+    let face_color = if on { thumb_on } else { thumb_off };
+    let face = recolor(face.fill(face_color), Property::Fill, face_color, slide);
+    let knob = round(el().key("thumb").size(h, h).absolute(if on { h } else { 0.0 }, 0.0).frame_motion(slide), drop)
+        .child(face);
     let ring_el = el()
         .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
         .radius(6.0)
@@ -347,7 +350,8 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
         } else {
             Cursor::Pointer
         });
-    track_el = fade_fill(track_el, track_off, track_on, on, 5.0, slide).child(ring_el).child(knob);
+    let track = if on { track_on } else { track_off };
+    track_el = recolor(track_el.fill(track), Property::Fill, track, slide).child(ring_el).child(knob);
     if in_group {
         track_el = track_el.child(focus_ring(1.0, k.focus_soft()).focus_ring_always());
     }

@@ -1,8 +1,10 @@
+use rune::live::Property;
 use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
 use crate::base::{
-    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, ringed, say, still, toward, wired,
+    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, recolor, ringed, say, still,
+    toward, wired,
 };
 use crate::loader::spinner;
 use crate::popup::Tooltip;
@@ -402,7 +404,9 @@ impl Button {
         };
         // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
         let colors = Curve::tween_proportional(FAST, EASE);
-        let hover_ink = self.variant == ButtonVariant::Outline && !off && self.accent.is_none();
+        // The keys keep the icon and the label when a disabled button loses its hover ring.
+        let outline = self.variant == ButtonVariant::Outline;
+        let hover_ink = outline && !off && self.accent.is_none();
         let mut content = Vec::new();
         if self.loading && !self.refresh {
             content.push(spinner(if self.size == Size::Lg { 16.0 } else { 14.0 }, ink));
@@ -414,6 +418,9 @@ impl Button {
             if hover_ink {
                 g = g.group_color(k.text_strong).group_motion(colors, colors);
             }
+            if outline {
+                g = recolor(g.key("icon"), Property::TextColor, ink, colors);
+            }
             if let Some(sequence) = self.icon_sequence {
                 g = g.sequence(sequence);
             }
@@ -422,6 +429,7 @@ impl Button {
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
             let words = if hover_ink { words.group_color(k.text_strong).group_motion(colors, colors) } else { words };
+            let words = if outline { recolor(words.key("label"), Property::TextColor, ink, colors) } else { words };
             content.push(words);
         }
         if emphasis {

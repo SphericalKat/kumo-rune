@@ -1,11 +1,13 @@
+use std::cell::RefCell;
 use std::f32::consts::PI;
 use std::rc::Rc;
 
+use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, Shadow, TextStyle,
-    Transition, Tx, TxHandler, el, icon, text,
+    Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, Shadow, Spring, TextStyle,
+    Transition, Tx, TxHandler, icon, text,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use crate::Theme;
@@ -186,21 +188,30 @@ pub(crate) fn keyboard_rings(ring: El) -> [El; 2] {
     [ring.clone(), ring.focus_ring_always().live_opacity(&*KEYED)]
 }
 
-/// Two colours of one state, crossfaded: `off` fills `e`, `on` fades over it with `motion`.
+/// Lands colours at once in `e` and below, as CSS does without a `transition`. `instant_changes` leaves their spring on.
 ///
-/// Rune moves a fill by a spring only, so a CSS duration and curve need a second layer.
-pub(crate) fn fade_fill(e: El, off: Color, on: Color, lit: bool, radius: f32, motion: Anim) -> El {
-    let cover = el()
-        .key("on")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(radius)
-        .continuous_corners()
-        .fill(on)
-        .opacity(if lit { 1.0 } else { 0.0 })
-        .animated_changes()
-        .opacity_motion(motion)
-        .inert();
-    e.fill(off).child(cover)
+/// An element with a motion of its own keeps it, and so does everything inside [`El::animated_changes`].
+pub(crate) fn colors_at_once(mut e: El) -> El {
+    if e.cold.rare_get().is_some_and(|r| r.animated_changes) {
+        return e;
+    }
+    e.children = std::mem::take(&mut e.children).into_iter().map(colors_at_once).collect();
+    if e.cold.rare_get().is_none_or(|r| r.motion.is_none()) { e.motion(Spring::NONE) } else { e }
+}
+
+/// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.
+///
+/// On its own Rune moves a colour by a spring only. A live value takes any curve but holds one colour, so each colour
+/// gets a value of its own, and an element that changes its colour changes the value it follows.
+pub(crate) fn recolor(mut e: El, part: Property, color: Color, motion: Anim) -> El {
+    thread_local!(static COLORS: RefCell<HashMap<[u32; 4], Live<Color>>> = RefCell::default());
+    let bits = [color.r, color.g, color.b, color.a].map(f32::to_bits);
+    let live = COLORS.with_borrow_mut(|c| c.entry(bits).or_insert_with(|| Live::new(color)).clone());
+    let mut bound = Bound::new(live.smooth_with(motion), part);
+    // Without this the element jumps to a value it has not followed before.
+    bound.mark_pending_set();
+    e.bind_live(bound);
+    e
 }
 
 /// A callback that takes one value, with the app's state type erased.

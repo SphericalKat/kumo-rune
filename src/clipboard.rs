@@ -1,11 +1,14 @@
 use std::rc::Rc;
 
+use rune::live::Property;
 use rune::{
     BoolHandler, Cursor, Curve, El, IntoPressHandler, KeyEvent, KeyHandler, LiveRegion, Side, Transition, TxHandler,
     el, row,
 };
 
-use crate::base::{EASE, FAST, Size, browser_shift, focus_ring, glyph, is_chord, keyboard_rings, ringed, say, still};
+use crate::base::{
+    EASE, FAST, Size, browser_shift, focus_ring, glyph, is_chord, keyboard_rings, recolor, ringed, say, still,
+};
 use crate::type_::{MONO, XS};
 use crate::{Text, Theme, Ui, icons};
 
@@ -99,7 +102,12 @@ impl<'a> ClipboardText<'a> {
                 .transition_motion(slide, slide)
                 .animated_changes()
                 .inert()
-                .child(glyph(icon, icon_size, k.text_default).key(format!("{key}-glyph")))
+                .child(recolor(
+                    glyph(icon, icon_size, k.text_default).key(format!("{key}-glyph")),
+                    Property::TextColor,
+                    k.text_default,
+                    slide,
+                ))
         };
         let anchor = format!("{}-copy", self.key);
         let (lens, id, anchor_id) = (Rc::clone(&self.ui.lens), self.key.clone(), anchor.clone());
@@ -151,6 +159,7 @@ impl<'a> ClipboardText<'a> {
                     .inert()
                     .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
             ));
+        let copy = recolor(copy, Property::Border, k.line, slide);
         let copy = if let Some((tip_text, _, side)) = &tip_cfg {
             crate::popup::Tooltip::new(self.ui, &tooltip_key, tip_text)
                 .side(*side)
