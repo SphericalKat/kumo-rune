@@ -19,14 +19,13 @@ fn variant() -> usize {
 pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let v = variant();
     let open = s.pages.layer_order.open;
-    let trigger = Button::new("Open dialog")
-        .on_press(|s: &mut crate::State| page(s).open = true)
-        .build(k);
+    let trigger = Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).open = true).build(k);
     let plain_dialog = |layer: &mut Vec<El>| {
         Dialog::new("proof-dialog", "Proof Dialog", open)
             .text("A tooltip on the page stays under this dialog and its scrim.")
             .on_close(|s: &mut crate::State| page(s).open = false)
-            .ui(&s.ui).viewport(width, height)
+            .ui(&s.ui)
+            .viewport(width, height)
             .build(k, layer);
     };
     let body = match v {
@@ -48,10 +47,11 @@ pub fn demos(s: &crate::State, width: f32, height: f32, k: &'static Theme, layer
         2 | 3 => {
             let target = Button::new("Pop target").build(k);
             let make_pop = |layer: &mut Vec<El>| {
-                Popover::new(&s.ui, "page-pop", true)
-                    .title("Popover Title")
-                    .description("This is a popover.")
-                    .build(target.clone(), k, layer)
+                Popover::new(&s.ui, "page-pop", true).title("Popover Title").description("This is a popover.").build(
+                    target.clone(),
+                    k,
+                    layer,
+                )
             };
             let pop_el = if v == 2 {
                 let pop_el = make_pop(layer);

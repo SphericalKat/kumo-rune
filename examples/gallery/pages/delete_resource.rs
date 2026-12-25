@@ -3,24 +3,13 @@ use rune::El;
 
 use super::Demos;
 
+#[derive(Default)]
 pub struct State {
     basic: DeleteFlow,
     worker: DeleteFlow,
     error: DeleteFlow,
     deleting: [bool; 3],
     error_msg: String,
-}
-
-impl Default for State {
-    fn default() -> State {
-        State {
-            basic: DeleteFlow::default(),
-            worker: DeleteFlow::default(),
-            error: DeleteFlow::default(),
-            deleting: [false; 3],
-            error_msg: String::new(),
-        }
-    }
 }
 
 fn page(s: &mut crate::State) -> &mut State {

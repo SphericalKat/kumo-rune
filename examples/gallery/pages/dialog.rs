@@ -136,7 +136,7 @@ fn sizes_content(label: &str, size: &str, width: &str, close: TxHandler, k: &The
     let content = format!("This {code} dialog should stay at {width} wide regardless of the content below.");
     let range = (before.len(), before.len() + code.len());
     let desc = rich_text(&content, &[range], k);
-    let widths = [130.046875, 83.515625, 82.4375, 74.4375, 83.125, 113.6875];
+    let widths = [130.05, 83.52, 82.44, 74.44, 83.13, 113.69];
     let th = |text: &str, i: usize| {
         row()
             .w(widths[i])

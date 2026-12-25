@@ -641,7 +641,7 @@ fn build_rows(
                     if !item.disabled {
                         e = bind_hover(e, ctx.lens, ctx.top_key, &id, false);
                         let press = item.press.clone();
-                        e = e.on_press(TxHandler::from_erased(move |mut s, tx| {
+                        e = e.on_press(TxHandler::from_erased(move |s, tx| {
                             if let Some(p) = &press {
                                 p.call(s, tx);
                             }

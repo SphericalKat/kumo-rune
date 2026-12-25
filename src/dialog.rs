@@ -198,7 +198,16 @@ impl<'a> Dialog<'a> {
         }
         let view = col().w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
         let mut panel = ringed(
-            col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(focus_anchor()).child(view),
+            col()
+                .w_full()
+                .max_w(max_w)
+                .shrink()
+                .min_h(0.0)
+                .max_h(cap_h)
+                .radius(12.0)
+                .fill(k.base)
+                .child(focus_anchor())
+                .child(view),
             1.0,
             k.line,
             SHADOW_DIALOG,
@@ -556,12 +565,9 @@ impl<'a> LayerDialog<'a> {
             let track = (viewport - 14.0).max(1.0);
             let thumb = (track * viewport / (viewport + max)).max(1.0).min(track);
             let y = 7.0 + (offset / max).clamp(0.0, 1.0) * (track - thumb);
-            let bar = el()
-                .pin(None, Some(0.0), Some(0.0), Some(0.0))
-                .w(8.0)
-                .inert()
-                .a11y_hidden()
-                .child(el().pin(None, Some(y), Some(2.0), None).w(6.0).h(thumb).radius(3.0).fill(k.contrast.alpha(0.1)));
+            let bar = el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(8.0).inert().a11y_hidden().child(
+                el().pin(None, Some(y), Some(2.0), None).w(6.0).h(thumb).radius(3.0).fill(k.contrast.alpha(0.1)),
+            );
             body_view = body_view.child(bar);
         }
         let mut primary = ringed(
@@ -639,26 +645,28 @@ impl<'a> LayerDialog<'a> {
         if let Some(actions) = card_actions {
             card = card.child(actions);
         }
-        if !desktop && !self.alert && !self.dismiss_disabled {
-            if let Some(close_handler) = close.clone() {
-                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-                card = card.offset(0.0, drag_y).offset_motion(Anim::INSTANT).on_drag_handler(DragHandler::from_erased(
-                    move |mut s, d: &mut Drag, tx: &mut Tx| {
-                        let ui = lens(s.reborrow());
-                        match d.phase {
-                            Phase::Down => ui.set_sheet_drag(&key, 0.0),
-                            Phase::Move => ui.set_sheet_drag(&key, d.dy.max(0.0)),
-                            Phase::Up => {
-                                let dismiss = d.dy.max(0.0) > 40.0;
-                                ui.set_sheet_drag(&key, 0.0);
-                                if dismiss {
-                                    close_handler.call(s, tx);
-                                }
+        if !desktop
+            && !self.alert
+            && !self.dismiss_disabled
+            && let Some(close_handler) = close.clone()
+        {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            card = card.offset(0.0, drag_y).offset_motion(Anim::INSTANT).on_drag_handler(DragHandler::from_erased(
+                move |mut s, d: &mut Drag, tx: &mut Tx| {
+                    let ui = lens(s.reborrow());
+                    match d.phase {
+                        Phase::Down => ui.set_sheet_drag(&key, 0.0),
+                        Phase::Move => ui.set_sheet_drag(&key, d.dy.max(0.0)),
+                        Phase::Up => {
+                            let dismiss = d.dy.max(0.0) > 40.0;
+                            ui.set_sheet_drag(&key, 0.0);
+                            if dismiss {
+                                close_handler.call(s, tx);
                             }
                         }
-                    },
-                ));
-            }
+                    }
+                },
+            ));
         }
         let mut dialog = headless::Dialog::new(self.key.clone()).label(self.title.clone()).open(true);
         if self.alert {
@@ -735,8 +743,7 @@ fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut
 }
 
 fn focus_anchor() -> El {
-    el()
-        .pin(Some(0.0), Some(0.0), None, None)
+    el().pin(Some(0.0), Some(0.0), None, None)
         .size(1.0, 1.0)
         .role("none")
         .focusable(true)
@@ -776,12 +783,7 @@ fn mount_with(
     }
     let start = layer.len();
     dialog
-        .content(
-            panel
-                .transition(from)
-                .transition_motion(enter, exit)
-                .transition_opacity_motion(enter, exit),
-        )
+        .content(panel.transition(from).transition_motion(enter, exit).transition_opacity_motion(enter, exit))
         .scrim(scrim)
         .layer_box(place)
         .build(layer);

@@ -319,10 +319,9 @@ impl Ui {
     }
 
     pub(crate) fn set_scroll_pos(&mut self, key: &str, pos: [f32; 3]) {
-        let same = self
-            .scroll
-            .get(key)
-            .is_some_and(|old| (old[0] - pos[0]).abs() < 0.01 && (old[1] - pos[1]).abs() < 0.01 && (old[2] - pos[2]).abs() < 0.01);
+        let same = self.scroll.get(key).is_some_and(|old| {
+            (old[0] - pos[0]).abs() < 0.01 && (old[1] - pos[1]).abs() < 0.01 && (old[2] - pos[2]).abs() < 0.01
+        });
         if !same {
             self.scroll.insert(key.to_owned(), pos);
         }
