@@ -329,7 +329,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .on_change(|s, id| state(s).language = id.to_owned())
     .build(k, layer);
 
-    let paragraph = |text: &str| Text::new(text).size(Size::Lg).line_height(20.0).build(k);
+    let paragraph = |text: &str| Text::new(text).size(Size::Lg).line_height(20.0).build(k).offset(0.0, 1.0);
     let loading = Select::new(&s.ui, "select-loading", &page.open[18], |s: &mut crate::State| {
         &mut state(s).open[18]
     })
@@ -414,8 +414,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .items_center()
                 .justify_between()
                 .gap(8.0)
-                .child(Text::new(*name).build(k))
-                .child(Text::new(*title).secondary().build(k)),
+                .child(Text::new(*name).tracking(-0.16).build(k))
+                .child(Text::new(*title).secondary().tracking(-0.16).build(k)),
         )
     }))
     .on_change(|s, id| state(s).author = Some(id.to_owned()))

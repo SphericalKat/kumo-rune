@@ -42,6 +42,8 @@ pub(crate) struct SelectMem {
     pub typing_at: f64,
     pub anchor: Option<[f32; 4]>,
     pub pointer_focus: bool,
+    pub keyboard_focus: bool,
+    pub force_ring: bool,
 }
 
 /// Where a popup landed beside its trigger.

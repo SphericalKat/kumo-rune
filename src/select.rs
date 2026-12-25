@@ -117,6 +117,7 @@ impl Wiring {
             mem.highlight = highlight;
             mem.opened_by_key = by_key;
             mem.typing.clear();
+            mem.force_ring = false;
         });
     }
 
@@ -146,7 +147,7 @@ impl Wiring {
         self.open_state(s, highlight, true);
     }
 
-    fn choose_option(&self, mut s: StateAccess<'_>, i: usize, tx: &mut Tx) {
+    fn choose_option(&self, mut s: StateAccess<'_>, i: usize, tx: &mut Tx, by_key: bool) {
         let Some(opt) = self.opts.get(i) else { return };
         if opt.disabled {
             return;
@@ -162,6 +163,7 @@ impl Wiring {
                 toggle(s, &id, tx);
             }
         } else {
+            self.set_mem(s.reborrow(), |mem| mem.force_ring = by_key);
             self.close(s.reborrow());
             if let Some(choose) = &self.choose {
                 choose(s, &id, tx);
@@ -169,11 +171,11 @@ impl Wiring {
         }
     }
 
-    fn activate(&self, mut s: StateAccess<'_>, tx: &mut Tx) {
+    fn activate(&self, mut s: StateAccess<'_>, tx: &mut Tx, by_key: bool) {
         let current = self.highlight(s.reborrow());
         let target = current.or_else(|| self.opts.iter().position(|o| !o.disabled));
         if let Some(i) = target {
-            self.choose_option(s, i, tx);
+            self.choose_option(s, i, tx, by_key);
         }
     }
 
@@ -312,23 +314,25 @@ impl Wiring {
         }
     }
 
-    fn surface_key(&self, s: StateAccess<'_>, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    fn surface_key(&self, mut s: StateAccess<'_>, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let mods = ev.mods;
         match &ev.key {
             Key::Escape if mods == Mods::default() => {
+                self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
                 self.close(s);
                 true
             }
             Key::Tab => {
+                self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
                 self.close(s);
                 true
             }
             Key::Enter => {
-                self.activate(s, tx);
+                self.activate(s, tx, true);
                 true
             }
             Key::Text(t) if t == " " => {
-                self.activate(s, tx);
+                self.activate(s, tx, true);
                 true
             }
             Key::Down | Key::Up | Key::Home | Key::End | Key::PageUp | Key::PageDown if mods == Mods::default() => {
@@ -562,6 +566,8 @@ impl<'a> Select<'a> {
         let open = self.state.is_open() && !off;
         let remembered = self.ui.selects.get(&key).cloned();
         let pointer_focus = remembered.as_ref().is_some_and(|m| m.pointer_focus) && !off;
+        let keyboard_focus = remembered.as_ref().is_some_and(|m| m.keyboard_focus) && !off;
+        let initial_ring = remembered.as_ref().is_some_and(|m| m.keyboard_focus || m.opened_by_key);
         let highlight = if open {
             match &remembered {
                 Some(m) if m.active => m.highlight,
@@ -665,26 +671,44 @@ impl<'a> Select<'a> {
         }
         trigger = trigger.child(glyph(&icons::CARET_UP_DOWN, chevron, k.text_subtle));
         trigger = trigger.focus_ring(2.0, -2.0, if invalid { k.danger } else { k.brand });
+        if keyboard_focus {
+            trigger = trigger.focus_ring_always();
+        }
         trigger = ringed(trigger, 1.0, ring_color, SHADOW_XS);
         if off {
             trigger = trigger.focusable(false).disabled(true);
         } else {
-            trigger = trigger.hover_fill(k.tint).focusable(true);
+            trigger = trigger.hover_fill(k.tint).focusable(true).press_on_down();
             let press = wiring.clone();
             trigger = trigger.on_press(TxHandler::from_erased(move |mut s, _tx| {
                 if (press.state)(s.reborrow()).is_open() {
                     press.close(s);
                 } else {
                     let hl = press.selected_index();
-                    press.open_state(s, hl, false);
+                    let ring = (press.ui)(s.reborrow())
+                        .selects
+                        .get(&press.key)
+                        .is_some_and(|mem| mem.keyboard_focus);
+                    press.open_state(s, hl, ring);
                 }
             }));
             let keys = wiring.clone();
             trigger = trigger.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.trigger_key(s, ev, tx)));
             let focus = wiring.clone();
             trigger = trigger.on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
-                let value = on && !tx.focus_visible();
-                focus.set_mem(s.reborrow(), |mem| mem.pointer_focus = value);
+                let force = (focus.ui)(s.reborrow())
+                    .selects
+                    .get(&focus.key)
+                    .is_some_and(|mem| mem.force_ring);
+                let keyboard = on && (tx.focus_visible() || force);
+                let pointer = on && !keyboard;
+                focus.set_mem(s.reborrow(), |mem| {
+                    mem.pointer_focus = pointer;
+                    mem.keyboard_focus = keyboard;
+                    if on {
+                        mem.force_ring = false;
+                    }
+                });
             }));
         }
         let measure = wiring.clone();
@@ -736,6 +760,8 @@ impl<'a> Select<'a> {
 
         let panel_key = content_key(&key);
         let list_key = wiring.list_key();
+        let popup_base = BASE.tracking(-0.16);
+        let popup_small = SM.tracking(-0.16);
         let count = self.options.len();
         let mut rows = col().w_full();
         let mut group_name: Option<String> = None;
@@ -753,7 +779,7 @@ impl<'a> Select<'a> {
                     let heading = row()
                         .px(14.0)
                         .py(6.0)
-                        .child(say(name.clone(), weight(SM, 600.0), k.text_subtle).a11y_hidden());
+                        .child(say(name.clone(), weight(popup_small, 600.0), k.text_subtle).a11y_hidden());
                     group_el = Some(col().w_full().role("group").child(heading));
                 }
             } else if opt.separator_before {
@@ -781,7 +807,7 @@ impl<'a> Select<'a> {
                 .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer });
             let content = match opt.content {
                 Some(content) => content.a11y_hidden(),
-                None => say(opt.label.clone(), BASE, k.text_default).a11y_hidden().grow(1.0).shrink(),
+                None => say(opt.label.clone(), popup_base, k.text_default).a11y_hidden().grow(1.0).shrink(),
             };
             line = line.child(content);
             if is_selected {
@@ -798,6 +824,7 @@ impl<'a> Select<'a> {
                 .aria_disabled(disabled)
                 .position_in_set(i + 1, count)
                 .focusable(true)
+                .tab_index(-1)
                 .focus_ring(2.0, -2.0, k.brand);
             if disabled {
                 line = line
@@ -806,7 +833,7 @@ impl<'a> Select<'a> {
             } else {
                 let press = wiring.clone();
                 line = line.on_press(TxHandler::from_erased(move |mut s, tx| {
-                    press.choose_option(s.reborrow(), i, tx);
+                    press.choose_option(s.reborrow(), i, tx, false);
                 }));
                 let hover = wiring.clone();
                 let row_key = wiring.option_key(i);
@@ -833,6 +860,9 @@ impl<'a> Select<'a> {
             }));
             if highlight == Some(i) && open {
                 line = line.autofocus();
+                if initial_ring {
+                    line = line.focus_ring_always();
+                }
             }
             if let Some(el) = group_el.take() {
                 group_el = Some(el.child(line));
@@ -853,7 +883,7 @@ impl<'a> Select<'a> {
             .key(list_key.clone())
             .child(rows);
         let mut surface = ringed(
-            col().w_full().shrink().min_h(0.0).radius(8.0).fill(k.base).py(6.0),
+            col().shrink().min_h(0.0).radius(8.0).fill(k.base).py(6.0),
             1.0,
             k.line,
             SHADOW_LG,
@@ -865,6 +895,8 @@ impl<'a> Select<'a> {
         .focusable(true)
         .no_focus_ring()
         .multiselectable(self.multiple)
+        .instant_entrances()
+        .child_exit(Transition::none())
         .transition(Transition::none())
         .on_hover_change_any(|_, _| {})
         .child(list);
