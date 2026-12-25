@@ -231,6 +231,7 @@ struct PopupWire {
     kind: Kind,
     name: String,
     empty: String,
+    empty_content: Option<El>,
     popup_search: bool,
     restore: Option<Rc<str>>,
 }
@@ -558,11 +559,11 @@ impl PopupWire {
         }
         if self.kind == Kind::Combobox && shown.is_empty() {
             let style = TextStyle { size: 14.8, ..BASE.lh(16.0) };
-            popup = popup.child(row().mx(6.0).px(16.0).py(8.0).role("status").child(say(
-                self.empty.clone(),
-                style,
-                k.text_subtle,
-            )));
+            let body = match &self.empty_content {
+                Some(content) => content.clone(),
+                None => say(self.empty.clone(), style, k.text_subtle),
+            };
+            popup = popup.child(row().mx(6.0).px(16.0).py(8.0).role("status").child(body));
         }
         let rows = self.render_rows(&shown, state.active, k);
         let reveal_state = Rc::clone(&self.state);
@@ -815,6 +816,7 @@ impl<'a> Autocomplete<'a> {
             kind: Kind::Autocomplete,
             name: self.body.name.clone(),
             empty: String::new(),
+            empty_content: None,
             popup_search: false,
             restore: None,
         };
@@ -921,6 +923,7 @@ pub struct Combobox<'a> {
     input_side_top: bool,
     search_placeholder: Option<String>,
     empty: String,
+    empty_content: Option<El>,
     max_height: Option<f32>,
     choose: Option<Change>,
     choose_many: Option<ManyChange>,
@@ -961,6 +964,7 @@ impl<'a> Combobox<'a> {
             input_side_top: false,
             search_placeholder: None,
             empty: "No labels found.".into(),
+            empty_content: None,
             max_height: None,
             choose: None,
             choose_many: None,
@@ -1096,6 +1100,13 @@ impl<'a> Combobox<'a> {
     /// The text shown when no option matches.
     pub fn empty(mut self, text: impl Into<String>) -> Self {
         self.empty = text.into();
+        self.empty_content = None;
+        self
+    }
+
+    /// Your own content shown when no option matches, in place of [`empty`](Self::empty) text.
+    pub fn empty_content(mut self, content: El) -> Self {
+        self.empty_content = Some(content);
         self
     }
 
@@ -1237,6 +1248,7 @@ impl<'a> Combobox<'a> {
             kind: Kind::Combobox,
             name: self.body.name.clone(),
             empty: self.empty.clone(),
+            empty_content: self.empty_content.clone(),
             popup_search: self.search_placeholder.is_some(),
             restore,
         };

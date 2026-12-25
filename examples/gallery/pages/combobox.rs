@@ -1,5 +1,5 @@
 use kumo_rune::{Button, Combobox, SelectOption, SuggestState, Theme, say, type_};
-use rune::{El, el, row};
+use rune::{El, TextStyle, el, row};
 
 use super::Demos;
 
@@ -183,6 +183,7 @@ pub struct State {
     disabled_input: SuggestState,
     disabled_value: SuggestState,
     rows: SuggestState,
+    empty_content: SuggestState,
 }
 
 impl Default for State {
@@ -219,6 +220,7 @@ impl Default for State {
             disabled_input: SuggestState::new("Apple"),
             disabled_value: SuggestState::default(),
             rows: SuggestState::default(),
+            empty_content: SuggestState::default(),
         }
     }
 }
@@ -250,6 +252,15 @@ fn fruit_rows(k: &Theme) -> Vec<SelectOption> {
         SelectOption::new("banana", "Banana").disabled(true),
         rich("blackberry", "Blackberry"),
     ]
+}
+
+/// Own empty-state content: a tint square followed by a line in the small subtle style.
+fn empty_fruit(k: &Theme) -> El {
+    row()
+        .items_center()
+        .gap(8.0)
+        .child(el().size(16.0, 16.0).radius(4.0).fill(k.tint))
+        .child(say("No matching fruit", TextStyle { size: 14.8, ..type_::BASE.lh(16.0) }, k.text_subtle))
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
@@ -465,6 +476,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .options(fruit_rows(k))
         .build(k, layer);
 
+    let empty_content = Combobox::new("cb-empty-content", "Fruit", &page.empty_content, |s: &mut crate::State| {
+        &mut state(s).empty_content
+    })
+    .placeholder("Please select")
+    .options(FRUITS)
+    .empty_content(empty_fruit(k))
+    .build(k, layer);
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -480,5 +499,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Disabled Items", disabled_items),
         ("Error State", error),
         ("Own Row Content and Disabled", rows),
+        ("Empty State with Own Content", empty_content),
     ]
 }
