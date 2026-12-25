@@ -18,9 +18,11 @@ mod nav;
 mod palette;
 mod popup;
 mod select;
+mod sensitive;
 mod sidebar;
 mod slider;
 mod suggest;
+mod tags;
 mod theme;
 mod toast;
 pub mod type_;
@@ -38,9 +40,9 @@ pub use display::{
     GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text, Token, kbd, surface,
 };
 pub use field::{Field, Label};
-pub use input::{
-    Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, Toolbar, pressable, search_input,
-};
+pub use input::{Input, InputArea, InputGroup, Toolbar, pressable, search_input};
+pub use sensitive::SensitiveInput;
+pub use tags::{TagInput, TagInputState};
 pub use loader::{Loader, SkeletonLine};
 pub use nav::{Collapsible, PageState, Pagination, Tabs};
 pub use popup::{Dropdown, DropdownItem, Popover, Select, Tooltip};

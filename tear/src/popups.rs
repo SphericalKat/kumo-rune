@@ -169,7 +169,7 @@ fn toast_page(s: &State, _: &mut Cx<State>) -> El {
         s.toasts += 1;
         s.ui.toast(Toast::new(format!("Toast {}", s.toasts)).seconds(Some(2.0)), tx);
     });
-    let copy = kumo_rune::ClipboardText::new(&s.ui, "clip", "hello").build(k);
+    let copy = kumo_rune::ClipboardText::new(&s.ui, "clip", "hello").build(k, &mut layer);
     toasts(&s.ui, k, &mut layer);
     page(vec![add.build(k), copy], layer)
 }

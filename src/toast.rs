@@ -1,11 +1,12 @@
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Curve, Easing, Edge, El, IntoPressHandler, LiveRegion, Transition, TxHandler, col, el, row,
+    Align, Beat, BoolHandler, Color, Curve, Easing, Edge, El, IntoPressHandler, LiveRegion, Sequence, Transition,
+    TxHandler, col, el, row,
 };
 
 use crate::base::{SHADOW_LG, Size, fade, glyph, ringed, say};
-use crate::type_::{BASE, MD, weight};
+use crate::type_::{BASE, MD, XS, weight};
 use crate::{Button, Theme, Ui, icons};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,6 +70,12 @@ impl Toast {
 }
 
 const GAP: f32 = 12.0;
+const BUMP_EASE: Easing = Easing::cubic(0.34, 1.56, 0.64, 1.0);
+const BUMP: &[Beat] = &[
+    Beat::new(0.0),
+    Beat::new(0.1225).scale(1.04).easing(BUMP_EASE),
+    Beat::new(0.35).scale(1.0).easing(BUMP_EASE),
+];
 
 /// Draws the toasts of `ui` over the window, in the bottom right corner.
 pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
@@ -116,6 +123,29 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
         .items_end()
         .child(stack);
     layer.push(view);
+    for toast in &ui.clipboard {
+        let mut panel = ringed(
+            row()
+                .items_center()
+                .px(12.0)
+                .py(6.0)
+                .radius(6.0)
+                .fill(k.base)
+                .child(say(toast.text.clone(), XS, k.text_default)),
+            1.0,
+            k.line,
+            SHADOW_LG,
+        );
+        if toast.bumps > 0 {
+            panel = panel.sequence(Sequence::new(BUMP));
+        }
+        layer.push(
+            panel
+                .key(format!("clipboard-toast-{}-{}", toast.anchor, toast.bumps))
+                .anchored(toast.anchor.clone(), toast.side, Align::Center, 8.0)
+                .inert(),
+        );
+    }
 }
 
 fn card(item: &ToastItem, ui: &Ui, folded: bool, k: &Theme) -> El {

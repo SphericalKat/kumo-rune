@@ -49,6 +49,7 @@ pub struct Field {
     control: El,
     description: Option<String>,
     error: Option<String>,
+    fit: bool,
 }
 
 impl Field {
@@ -57,7 +58,7 @@ impl Field {
     }
 
     pub fn with_label(label: Label, control: El) -> Field {
-        Field { label, control, description: None, error: None }
+        Field { label, control, description: None, error: None, fit: false }
     }
 
     pub fn description(mut self, text: impl Into<String>) -> Self {
@@ -71,6 +72,12 @@ impl Field {
         self
     }
 
+    /// Fits the content instead of filling the parent's width.
+    pub(crate) fn fit(mut self) -> Self {
+        self.fit = true;
+        self
+    }
+
     pub fn build(self, k: &Theme) -> El {
         let small = SM.lh(13.0 * 1.375);
         let under = match (self.error, self.description) {
@@ -78,6 +85,8 @@ impl Field {
             (None, Some(text)) => Some(say(text, small, k.text_subtle).wrap()),
             (None, None) => None,
         };
-        col().w_full().gap(8.0).child(self.label.build(k)).child(self.control).children(under)
+        let e = col().gap(8.0);
+        let e = if self.fit { e } else { e.w_full() };
+        e.child(self.label.build(k)).child(self.control).children(under)
     }
 }

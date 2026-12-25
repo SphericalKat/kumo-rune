@@ -1,0 +1,303 @@
+use rune::{
+    Anim, BoolHandler, Color, Cursor, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion, TextEdit,
+    TxHandler, el, row,
+};
+
+use crate::base::{EASE, FAST, On, Size, Wire, glyph, on, ringed, say, wired};
+use crate::input::{bare, metrics};
+use crate::type_::XS;
+use crate::{Field, Theme, Ui, icons};
+
+const COPIED_SECS: f64 = 2.0;
+
+/// A field that hides its value until someone selects it.
+pub struct SensitiveInput<'a> {
+    ui: &'a Ui,
+    key: String,
+    edit: &'a TextEdit,
+    revealed: bool,
+    label: Option<String>,
+    size: Size,
+    invalid: bool,
+    disabled: bool,
+    read_only: bool,
+    description: Option<String>,
+    error: Option<String>,
+    reveal: Option<On<bool>>,
+    on_copy: Option<TxHandler>,
+    wire: Vec<Wire>,
+}
+
+impl<'a> SensitiveInput<'a> {
+    /// `key` must be unique in the window.
+    pub fn new(ui: &'a Ui, key: impl Into<String>, edit: &'a TextEdit, revealed: bool) -> SensitiveInput<'a> {
+        SensitiveInput {
+            ui,
+            key: key.into(),
+            edit,
+            revealed,
+            label: None,
+            size: Size::Base,
+            invalid: false,
+            disabled: false,
+            read_only: false,
+            description: None,
+            error: None,
+            reveal: None,
+            on_copy: None,
+            wire: Vec::new(),
+        }
+    }
+
+    /// The name screen readers read, and the label above the field.
+    pub fn label(mut self, text: impl Into<String>) -> Self {
+        self.label = Some(text.into());
+        self
+    }
+
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    pub fn description(mut self, text: impl Into<String>) -> Self {
+        self.description = Some(text.into());
+        self
+    }
+
+    pub fn error(mut self, text: impl Into<String>) -> Self {
+        self.error = Some(text.into());
+        self
+    }
+
+    pub fn on_reveal<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.reveal = Some(on(f));
+        self
+    }
+
+    pub fn on_copy<M>(mut self, f: impl IntoPressHandler<M>) -> Self {
+        self.on_copy = Some(f.into_tx_handler());
+        self
+    }
+
+    pub fn on_edit<S: 'static>(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
+        self.wire.push(Box::new(move |e| e.on_edit(f)));
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let (h, pad, _, radius, font) = metrics(self.size);
+        let (pr, icon_size, natural) = match self.size {
+            Size::Xs => (20.0, 12.0, 165.0),
+            Size::Sm => (24.0, 12.0, 169.0),
+            Size::Base => (32.0, 16.0, 198.0),
+            Size::Lg => (40.0, 16.0, 206.0),
+        };
+        let aria = self.label.clone().unwrap_or_else(|| "Sensitive value".into());
+        let invalid = self.invalid || self.error.is_some();
+        let has_value = !self.edit.text.is_empty();
+        let masked = has_value && !self.revealed;
+        let toggle = |to: bool| self.reveal.as_ref().map(|f| f(to));
+        let hide = toggle(false);
+        let hide_to_mask = hide.clone().map(|hide| {
+            let key = self.key.clone();
+            TxHandler::from_erased(move |s, tx| {
+                hide.call(s, tx);
+                if has_value {
+                    let ring = tx.focus_visible();
+                    tx.focus_in(key.clone(), "mask", ring);
+                }
+            })
+        });
+
+        let mut container = ringed(
+            row()
+                .key(self.key.clone())
+                .h(h)
+                .px(pad)
+                .items_center()
+                .radius(radius)
+                .fill(k.control),
+            1.0,
+            if invalid { k.danger } else { k.line },
+            &[],
+        )
+        .focus_within_flat()
+        .focus_within_ring(2.0, 0.0, k.focus)
+        .hover_group();
+        if masked && !self.disabled {
+            container = container.cursor(Cursor::Pointer);
+        } else if self.disabled {
+            container = container.cursor(Cursor::NotAllowed);
+        }
+        if self.revealed && has_value {
+            let (left, away) = (hide.clone(), hide.clone());
+            if let (Some(left), Some(away)) = (left, away) {
+                container = container
+                    .on_focus_within_change_handler(BoolHandler::from_erased(move |s, inside, tx| {
+                        if !inside {
+                            left.call(s, tx);
+                        }
+                    }))
+                    .on_focus_lost_handler(away);
+            }
+        }
+
+        if masked {
+            let mut mask = row()
+                .key("mask")
+                .pin(Some(0.0), Some(0.0), Some(pr), Some(0.0))
+                .items_center()
+                .px(pad)
+                .unselectable()
+                .focus_ring(0.0, 0.0, Color::TRANSPARENT)
+                .role("button")
+                .label(format!("{aria}, masked."))
+                .aria_disabled(self.disabled)
+                .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer });
+            if !self.disabled {
+                let show = toggle(true);
+                let (key, read_only) = (self.key.clone(), self.read_only);
+                mask = mask
+                    .focusable(true)
+                    .press_on_return()
+                    .hover_group()
+                    .hover_motion(Anim::INSTANT, Anim::INSTANT)
+                    .on_press(TxHandler::from_erased(move |s, tx| {
+                        if let Some(show) = &show {
+                            show.call(s, tx);
+                        }
+                        if !read_only {
+                            tx.focus_in(key.clone(), "value", false);
+                        }
+                    }));
+            }
+            let mut bullet = say("••••••••", font, k.text_default).a11y_hidden();
+            let mut reveal_word = None;
+            if !self.disabled {
+                bullet = bullet
+                    .group_opacity(1.0, 0.0)
+                    .group_motion(Anim::INSTANT, Anim::INSTANT)
+                    .group_focus_within(self.key.clone());
+                reveal_word = Some(
+                    say("Click to reveal", font, k.text_subtle)
+                        .absolute(0.0, 0.0)
+                        .a11y_hidden()
+                        .group_opacity(0.0, 1.0)
+                        .group_motion(Anim::INSTANT, Anim::INSTANT)
+                        .group_focus_within(self.key.clone()),
+                );
+            }
+            mask = mask.child(el().child(bullet).children(reveal_word));
+            container = container.child(row().w(natural).grow(1.0).shrink()).child(mask);
+        } else {
+            let ink = if self.disabled { k.text_subtle } else { k.text_default };
+            let mut field = bare(self.edit, font, k, "")
+                .key("value")
+                .label(aria.clone())
+                .color(ink)
+                .w(natural)
+                .grow(1.0)
+                .shrink()
+                .pr(pr)
+                .disabled(self.disabled)
+                .read_only(self.read_only);
+            if !self.revealed {
+                if let Some(show) = toggle(true) {
+                    field = field.on_input_change_handler(show);
+                }
+            } else if let Some(hide) = hide_to_mask {
+                field = field.on_input_key_handler(KeyHandler::from_erased(move |s, ev: &KeyEvent, tx| {
+                    let escape = ev.key == Key::Escape;
+                    if escape {
+                        hide.call(s, tx);
+                    }
+                    escape
+                }));
+            }
+            container = container.child(wired(field, self.wire));
+        }
+
+        if self.revealed && !self.disabled {
+            let mut eye = row()
+                .key("toggle")
+                .role("button")
+                .label("Hide value")
+                .focusable(true)
+                .press_on_return()
+                .radius(4.0)
+                .focus_ring(2.0, 0.0, k.brand)
+                .hover_group()
+                .hover_motion(Anim::INSTANT, Anim::INSTANT)
+                .cursor(Cursor::Pointer)
+                .pin(None, Some((h - icon_size) / 2.0), Some(pad), None)
+                .size(icon_size, icon_size)
+                .child(glyph(&icons::EYE_SLASH, icon_size, k.text_subtle).group_color(k.text_default));
+            if let Some(hide) = hide.clone() {
+                eye = eye.on_press(hide);
+            }
+            container = container.child(eye);
+        }
+
+        if has_value && !self.disabled {
+            let done = self.ui.is_copied(&self.key);
+            let (lens, id, value) = (std::rc::Rc::clone(&self.ui.lens), self.key.clone(), self.edit.text.clone());
+            let then = self.on_copy;
+            let rest = if self.edit.focused { 1.0 } else { 0.0015 };
+            let motion = rune::Curve::tween(FAST, EASE);
+            let copy = row()
+                .key("copy")
+                .role("button")
+                .label(if done { "Copied" } else { "Copy to clipboard" })
+                .live_region(LiveRegion::Polite)
+                .focusable(true)
+                .press_on_return()
+                .pin(None, Some(-21.0), Some(8.0), None)
+                .animated_changes()
+                .group_opacity(rest, 1.0)
+                .group_motion(motion, motion)
+                .group_focus_within(self.key.clone())
+                .px(8.0)
+                .py(2.0)
+                .corners([6.0, 6.0, 0.0, 0.0])
+                .fill(k.brand)
+                .hover_brightness(1.2)
+                .focus_ring(2.0, 0.0, k.brand)
+                .cursor(Cursor::Pointer)
+                .on_press(TxHandler::from_erased(move |mut s, tx| {
+                    lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);
+                    if let Some(then) = &then {
+                        then.call(s, tx);
+                    }
+                }))
+                .child(say(if done { "Copied" } else { "Copy" }, XS, Color::WHITE));
+            container = container.child(copy);
+        }
+
+        match self.label {
+            Some(label) => {
+                let field = Field::new(label, container).error(self.error).fit();
+                match self.description {
+                    Some(text) => field.description(text).build(k),
+                    None => field.build(k),
+                }
+            }
+            None => container,
+        }
+    }
+}

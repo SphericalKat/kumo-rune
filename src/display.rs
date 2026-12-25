@@ -73,6 +73,18 @@ impl Text {
         self
     }
 
+    /// Weight 700.
+    pub fn bold(mut self) -> Self {
+        self.style.weight = 700.0;
+        self
+    }
+
+    /// Replaces the font style, such as a size the builder doesn't offer.
+    pub fn font(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
     /// Quieter text.
     pub fn secondary(mut self) -> Self {
         self.ink = Ink::Subtle;

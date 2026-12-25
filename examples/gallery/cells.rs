@@ -304,7 +304,7 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             ),
         ),
         ("Breadcrumbs", Breadcrumbs::new().link("Home", idle).link("Docs", idle).page("Page").build(k)),
-        ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k)),
+        ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k, layer)),
         ("CommandPalette", {
             CommandPalette::new("commands", &s.palette, |s: &mut State| &mut s.palette)
                 .group("Commands")

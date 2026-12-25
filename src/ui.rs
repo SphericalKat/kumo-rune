@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rune::{StateAccess, Tx};
 use rune_headless::Lens;
@@ -26,8 +26,24 @@ pub struct Ui {
     pub(crate) toasts: Vec<ToastItem>,
     pub(crate) toast_count: u64,
     pub(crate) toasts_open: bool,
+    /// Tooltips waiting out their hover delay, and when each opens.
+    pub(crate) tip_at: Option<(String, f64)>,
+    /// Clipboard toasts anchored to their copy button.
+    pub(crate) clipboard: Vec<ClipboardToast>,
+    /// Masked clipboard texts showing their value.
+    pub(crate) revealed: HashSet<String>,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+}
+
+/// A short message that shows beside a copy button after a copy.
+#[derive(Clone, Debug)]
+pub(crate) struct ClipboardToast {
+    pub anchor: String,
+    pub text: String,
+    pub side: rune::Side,
+    pub due: f64,
+    pub bumps: u32,
 }
 
 /// Where a popup landed beside its trigger.
@@ -51,6 +67,9 @@ impl Ui {
             toasts: Vec::new(),
             toast_count: 0,
             toasts_open: false,
+            tip_at: None,
+            clipboard: Vec::new(),
+            revealed: HashSet::new(),
             folding: HashMap::new(),
         }
     }
@@ -66,6 +85,15 @@ impl Ui {
             self.copied = None;
             changed = true;
         }
+        if self.tip_at.as_ref().is_some_and(|(_, due)| *due <= clock) {
+            if let Some((key, _)) = self.tip_at.take() {
+                self.tip = Some((key, false));
+                changed = true;
+            }
+        }
+        let clipboard = self.clipboard.len();
+        self.clipboard.retain(|t| t.due > clock);
+        changed |= self.clipboard.len() != clipboard;
         let folds = self.folding.len();
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
@@ -103,9 +131,99 @@ impl Ui {
     }
 
     pub(crate) fn copy(&mut self, key: &str, text: &str, tx: &mut Tx) {
+        self.copy_for(key, text, COPIED_SECS, tx);
+    }
+
+    /// Copies `text` and keeps the copied state on `key` for `seconds`.
+    pub(crate) fn copy_for(&mut self, key: &str, text: &str, seconds: f64, tx: &mut Tx) {
         tx.copy(text);
-        self.copied = Some((key.to_owned(), tx.clock() + COPIED_SECS));
+        self.copied = Some((key.to_owned(), tx.clock() + seconds));
         self.wake(tx);
+    }
+
+    /// Copies `text`, marks `key` copied, and shows an anchored toast beside `anchor`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn copy_toast(
+        &mut self,
+        key: &str,
+        anchor: &str,
+        text: &str,
+        copied_text: &str,
+        side: rune::Side,
+        seconds: f64,
+        tx: &mut Tx,
+    ) {
+        tx.copy(text);
+        let due = tx.clock() + seconds;
+        self.copied = Some((key.to_owned(), due));
+        if let Some(toast) = self.clipboard.iter_mut().find(|t| t.anchor == anchor) {
+            toast.text = copied_text.to_owned();
+            toast.side = side;
+            toast.due = due;
+            toast.bumps += 1;
+        } else {
+            self.clipboard.push(ClipboardToast {
+                anchor: anchor.to_owned(),
+                text: copied_text.to_owned(),
+                side,
+                due,
+                bumps: 0,
+            });
+        }
+        self.wake(tx);
+    }
+
+    pub(crate) fn is_revealed(&self, key: &str) -> bool {
+        self.revealed.contains(key)
+    }
+
+    pub(crate) fn toggle_revealed(&mut self, key: &str) {
+        if !self.revealed.remove(key) {
+            self.revealed.insert(key.to_owned());
+        }
+    }
+
+    /// A pointer entered or left a clipboard button's tooltip trigger.
+    pub(crate) fn tip_hover(&mut self, key: &str, on: bool, tx: &mut Tx) {
+        if on {
+            if self.tip.as_ref().is_some_and(|(k, _)| k == key) {
+                return;
+            }
+            self.tip_at = Some((key.to_owned(), tx.clock() + 0.6));
+            self.wake(tx);
+        } else {
+            if self.tip_at.as_ref().is_some_and(|(k, _)| k == key) {
+                self.tip_at = None;
+            }
+            if self.tip.as_ref().is_some_and(|(k, _)| k == key) {
+                self.tip = None;
+            }
+        }
+    }
+
+    /// Keyboard focus entered or left a clipboard button's tooltip trigger.
+    pub(crate) fn tip_focus(&mut self, key: &str, on: bool) {
+        if on {
+            self.tip_at = None;
+            self.tip = Some((key.to_owned(), true));
+        } else {
+            if self.tip_at.as_ref().is_some_and(|(k, _)| k == key) {
+                self.tip_at = None;
+            }
+            if self.tip.as_ref().is_some_and(|(k, _)| k == key) {
+                self.tip = None;
+            }
+        }
+    }
+
+    /// Hides the tooltip for `key`, as disabling it does.
+    pub(crate) fn hide_tip(&mut self, key: &str) {
+        if self.tip_at.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tip_at = None;
+        }
+        if self.tip.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tip = None;
+        }
     }
 
     pub(crate) fn is_copied(&self, key: &str) -> bool {
@@ -128,7 +246,13 @@ impl Ui {
 
     fn wake(&self, tx: &mut Tx) {
         let toasts = self.toasts.iter().filter(|_| !self.toasts_open).filter_map(|t| t.due);
-        let rest = self.copied.iter().map(|c| c.1).chain(self.folding.values().copied());
+        let rest = self
+            .copied
+            .iter()
+            .map(|c| c.1)
+            .chain(self.folding.values().copied())
+            .chain(self.clipboard.iter().map(|t| t.due))
+            .chain(self.tip_at.iter().map(|(_, due)| *due));
         if let Some(due) = toasts.chain(rest).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }
