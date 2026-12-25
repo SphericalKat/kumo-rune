@@ -438,7 +438,11 @@ fn subsequence(name: &[char], word: &[char], positions: Option<&mut HashSet<usiz
     true
 }
 
-/// Repository names: a letter or digit, then letters, digits, `.`, `_` or `-`.
+/// The pattern for repository names, for documentation and messages.
+pub const NAME_PATTERN: &str = r"^[A-Za-z0-9][A-Za-z0-9._-]*$";
+
+/// True when `name` matches [`NAME_PATTERN`]: a letter or digit, then letters,
+/// digits, `.`, `_` or `-`.
 pub fn valid_name(name: &str) -> bool {
     let mut characters = name.chars();
     let Some(first) = characters.next() else {
