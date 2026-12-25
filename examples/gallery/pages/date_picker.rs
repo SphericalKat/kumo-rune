@@ -1,5 +1,5 @@
 use kumo_rune::{
-    Button, ButtonVariant, CalendarLabels, CaptionLayout, DatePicker, DatePickerState, DateRange, DateValue, Popover, Size, Text, Theme,
+    Button, ButtonVariant, CaptionLayout, DateLabels, DatePicker, DatePickerState, DateRange, DateValue, Popover, Size, Text, Theme,
     icons,
 };
 use rune::{Color, Cursor, El, col, el, row};
@@ -156,18 +156,15 @@ fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
         .child(el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(1.0).fill(k.hairline).inert())
 }
 
-/// The calendar's words in German. Every other word keeps its English default.
-fn german_labels() -> CalendarLabels {
-    CalendarLabels {
-        months: [
+/// The calendar's words in German. Every other word keeps Rune's English default.
+fn german_labels() -> DateLabels {
+    DateLabels::new()
+        .months([
             "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November",
             "Dezember",
-        ]
-        .map(str::to_owned),
-        weekdays: ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"].map(str::to_owned),
-        weekdays_short: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"].map(str::to_owned),
-        ..CalendarLabels::default()
-    }
+        ])
+        .weekdays_full(["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"])
+        .weekdays_short(["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"])
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {

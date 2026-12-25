@@ -6,7 +6,8 @@ use rune::{
     StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
-    CalendarDay, CalendarMonth, DateRange, DateValue, FloatingPlacement, Lens, MonthGrid, Placement, Weekday,
+    CalendarDay, CalendarMonth, CalendarNavAction, DateLabels, DateRange, DateSegment, DateValue, FloatingPlacement,
+    Lens, MonthGrid, Placement, Weekday,
 };
 
 use crate::base::{EASE, FAST, SHADOW_LG, focus_ring, glyph, hover_wash, recolor, ringed, say, still};
@@ -21,99 +22,28 @@ const MONTH_GAP: f32 = 16.0;
 /// The easing react-day-picker uses for its month and caption change: CSS `ease-out`.
 const SLIDE_EASE: Easing = Easing::cubic(0.0, 0.0, 0.58, 1.0);
 
-/// The words the calendar shows and reads out. English by default.
-///
-/// Patterns such as [`CalendarLabels::caption`] use `{month}`, `{year}`, `{weekday}` and `{day}`.
+/// The week-number words that [`DateLabels`] does not hold. English by default.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CalendarLabels {
-    /// Full month names, January first.
-    pub months: [String; 12],
-    /// Full weekday names, Sunday first.
-    pub weekdays: [String; 7],
-    /// Short weekday headers, Sunday first.
-    pub weekdays_short: [String; 7],
-    /// The caption over each month, such as `December 2026`.
-    pub caption: String,
-    /// The accessible name of a day, such as `Wednesday, December 23, 2026`.
-    pub day: String,
-    /// The accessible name of the previous month button.
-    pub previous_month: String,
-    /// The accessible name of the next month button.
-    pub next_month: String,
-    /// The accessible name of the month dropdown.
-    pub month_dropdown: String,
-    /// The accessible name of the year dropdown.
-    pub year_dropdown: String,
-    /// The header of the week number column.
-    pub week_number_header: String,
+pub struct WeekNumberLabels {
+    /// The header over the week-number column, such as `Week Number`.
+    pub header: String,
     /// The word before a week number, such as `Week 51`.
-    pub week: String,
+    pub word: String,
 }
 
-impl Default for CalendarLabels {
+impl Default for WeekNumberLabels {
     fn default() -> Self {
-        CalendarLabels {
-            months: [
-                "January",
-                "February",
-                "March",
-                "April",
-                "May",
-                "June",
-                "July",
-                "August",
-                "September",
-                "October",
-                "November",
-                "December",
-            ]
-            .map(str::to_owned),
-            weekdays: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(str::to_owned),
-            weekdays_short: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map(str::to_owned),
-            caption: "{month} {year}".to_owned(),
-            day: "{weekday}, {month} {day}, {year}".to_owned(),
-            previous_month: "Go to the Previous Month".to_owned(),
-            next_month: "Go to the Next Month".to_owned(),
-            month_dropdown: "Choose the Month".to_owned(),
-            year_dropdown: "Choose the Year".to_owned(),
-            week_number_header: "Week Number".to_owned(),
-            week: "Week".to_owned(),
-        }
+        WeekNumberLabels { header: "Week Number".to_owned(), word: "Week".to_owned() }
     }
 }
 
-impl CalendarLabels {
-    fn month_name(&self, month: u8) -> &str {
-        self.months[usize::from(month.clamp(1, 12)) - 1].as_str()
-    }
-
-    fn weekday_name(&self, day: Weekday) -> &str {
-        self.weekdays[usize::from(day.num_days_from_sunday())].as_str()
-    }
-
-    fn weekday_short(&self, day: Weekday) -> &str {
-        self.weekdays_short[usize::from(day.num_days_from_sunday())].as_str()
-    }
-
-    fn caption_of(&self, month: CalendarMonth) -> String {
-        fill(&self.caption, &[("{month}", self.month_name(month.month)), ("{year}", &format!("{:04}", month.year))])
-    }
-
-    fn day_of(&self, date: DateValue) -> String {
-        fill(
-            &self.day,
-            &[
-                ("{weekday}", self.weekday_name(date.weekday())),
-                ("{month}", self.month_name(date.month())),
-                ("{day}", &date.day().to_string()),
-                ("{year}", &format!("{:04}", date.year())),
-            ],
-        )
-    }
-}
-
-fn fill(pattern: &str, values: &[(&str, &str)]) -> String {
-    values.iter().fold(pattern.to_owned(), |text, (key, value)| text.replace(key, value))
+/// The calendar's English words. They match Kumo's own button names.
+fn default_labels() -> DateLabels {
+    DateLabels::new()
+        .prev_month("Go to the Previous Month")
+        .next_month("Go to the Next Month")
+        .month("Choose the Month")
+        .year("Choose the Year")
 }
 
 /// How many dates someone chooses.
@@ -461,7 +391,8 @@ struct Ctx {
     end_month: Option<CalendarMonth>,
     today: Option<DateValue>,
     week_start: Weekday,
-    labels: CalendarLabels,
+    labels: DateLabels,
+    week_labels: WeekNumberLabels,
     key: String,
 }
 
@@ -734,7 +665,8 @@ impl DatePicker {
                 end_month: None,
                 today: None,
                 week_start: Weekday::Sunday,
-                labels: CalendarLabels::default(),
+                labels: default_labels(),
+                week_labels: WeekNumberLabels::default(),
                 key,
             },
             state: state.clone(),
@@ -763,9 +695,16 @@ impl DatePicker {
         self
     }
 
-    /// The words of the calendar, such as the month names and the button labels.
-    pub fn labels(mut self, labels: CalendarLabels) -> Self {
+    /// The calendar's words: month and weekday names, the month title, the day labels, and the
+    /// names of the buttons and dropdowns. English by default, as Kumo names them.
+    pub fn labels(mut self, labels: DateLabels) -> Self {
         self.ctx.labels = labels;
+        self
+    }
+
+    /// The header over the week-number column and the word before each week number.
+    pub fn week_number_labels(mut self, labels: WeekNumberLabels) -> Self {
+        self.ctx.week_labels = labels;
         self
     }
 
@@ -1137,7 +1076,7 @@ impl DatePicker {
         line = if around { line.justify_center().px(CELL) } else { line.px(2.0) };
         if !dropdowns {
             return line.child(
-                say(ctx.labels.caption_of(month), weight(BASE, 500.0), k.text_default)
+                say(ctx.labels.month_title(month), weight(BASE, 500.0), k.text_default)
                     .role("status")
                     .live_region(LiveRegion::Polite),
             );
@@ -1169,7 +1108,7 @@ impl DatePicker {
                     .role("columnheader")
                     .row_index(1)
                     .column_index(1)
-                    .label(self.ctx.labels.week_number_header.clone()),
+                    .label(self.ctx.week_labels.header.clone()),
             );
         }
         for (col, wd) in grid.weekdays.into_iter().enumerate() {
@@ -1181,7 +1120,7 @@ impl DatePicker {
                     .role("columnheader")
                     .row_index(1)
                     .column_index(col + 2 + usize::from(week_numbers))
-                    .label(self.ctx.labels.weekday_name(wd).to_owned())
+                    .label(self.ctx.labels.weekday_full(wd).to_owned())
                     .child(say(name, XS, k.text_subtle).a11y_hidden()),
             );
         }
@@ -1202,7 +1141,7 @@ impl DatePicker {
         let mut table = col()
             .w_full()
             .role("grid")
-            .label(self.ctx.labels.caption_of(month))
+            .label(self.ctx.labels.month_title(month))
             .multiselectable(st.mode != DateMode::Single)
             .row_count(rows + 1)
             .column_count(7 + usize::from(week_numbers));
@@ -1216,7 +1155,7 @@ impl DatePicker {
                         .h(CELL)
                         .center()
                         .role("rowheader")
-                        .label(format!("{} {number}", self.ctx.labels.week))
+                        .label(format!("{} {number}", self.ctx.week_labels.word))
                         .row_index(w + 2)
                         .column_index(1)
                         .child(say(format!("{number:02}"), XS, k.text_subtle)),
@@ -1332,7 +1271,7 @@ fn options_for(
     view: CalendarMonth,
     start: Option<CalendarMonth>,
     end: Option<CalendarMonth>,
-    labels: &CalendarLabels,
+    labels: &DateLabels,
 ) -> Vec<(String, CalendarMonth)> {
     let mut all = Vec::new();
     if kind == 0 {
@@ -1392,7 +1331,7 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
         .pr(4.0)
         .radius(6.0)
         .role("button")
-        .label(if kind == 0 { ctx.labels.month_dropdown.clone() } else { ctx.labels.year_dropdown.clone() })
+        .label(ctx.labels.date_segment_label(if kind == 0 { DateSegment::Month } else { DateSegment::Year }).to_owned())
         .focusable(true)
         .focus_ring(2.0, 0.0, k.brand)
         .press_on_return()
@@ -1425,7 +1364,8 @@ fn nav_button(ctx: &Ctx, view: CalendarMonth, next: bool, k: &Theme) -> El {
     let enabled = if next { ctx.can_next(view) } else { ctx.can_prev(view) };
     let step = if ctx.paged { ctx.months as i32 } else { 1 };
     let delta = if next { step } else { -step };
-    let label = if next { ctx.labels.next_month.clone() } else { ctx.labels.previous_month.clone() };
+    let action = if next { CalendarNavAction::NextMonth } else { CalendarNavAction::PrevMonth };
+    let label = ctx.labels.nav_label(action).to_owned();
     let mut b = still(row()).size(CELL, CELL).center().radius(6.0).role("button").label(label).child(glyph(
         if next { &icons::CARET_RIGHT } else { &icons::CARET_LEFT },
         16.0,
@@ -1520,7 +1460,7 @@ fn day_cell(
     if hover.is_some() {
         button = button.hover_group_pointer();
     }
-    let label = ctx.labels.day_of(date);
+    let label = ctx.labels.day_label(date);
     if off {
         button = button.role("button").label(label).aria_disabled(true).disabled(true).cursor(Cursor::NotAllowed);
     } else {
