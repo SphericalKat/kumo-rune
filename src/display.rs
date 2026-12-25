@@ -7,8 +7,8 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, POPUP, SHADOW_MD, SHADOW_SM, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, oklab_gradient,
-    ringed, say, still, wired,
+    EASE, EASE_OUT, FAST, POPUP, SHADOW_MD, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, oklab_gradient, ringed,
+    say, still, wired,
 };
 use crate::type_::{BASE, LG, MD, MONO, MONO_LG, SM, XL, XS, XXL, tabular, weight};
 use crate::{Theme, Ui, icons};
