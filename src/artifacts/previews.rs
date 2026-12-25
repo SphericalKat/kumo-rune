@@ -404,7 +404,7 @@ fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
 
 fn render_svg(input: &PreviewInput) -> Result<El, PreviewError> {
     let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
-    let images = ui.preview_images();
+    let images = ui.artifacts.images();
     let key = format!("svg:{}:{}", input.path, input.text.len());
     let bytes: std::sync::Arc<[u8]> = std::sync::Arc::from(input.text.as_bytes());
     let image = images.svg(&key, bytes, 480.0, 2.0);
@@ -413,7 +413,7 @@ fn render_svg(input: &PreviewInput) -> Result<El, PreviewError> {
 
 fn render_image(input: &PreviewInput) -> Result<El, PreviewError> {
     let ui = input.ui.ok_or_else(|| PreviewError::new("Image cache unavailable"))?;
-    let images = ui.preview_images();
+    let images = ui.artifacts.images();
     let url = input.url.ok_or_else(|| PreviewError::new("Image URL unavailable"))?;
     let bytes = data_url_bytes(url).ok_or_else(|| PreviewError::new("Only data URLs can be drawn"))?;
     let key = format!("raster:{}:{}", input.path, bytes.len());
@@ -422,7 +422,7 @@ fn render_image(input: &PreviewInput) -> Result<El, PreviewError> {
 }
 
 fn picture(
-    images: &crate::ui::PreviewImages,
+    images: &crate::artifacts::PreviewImages,
     key: &str,
     image: &Image,
     name: &str,
@@ -565,11 +565,11 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
     input.text.hash(&mut hasher);
     let key = format!("{}:{:x}", input.path, hasher.finish());
     let empty = PatchMemory::default();
-    let memory = ui.preview_patch(&key).unwrap_or(&empty);
+    let memory = ui.artifacts.preview_patch(&key).unwrap_or(&empty);
     let expanded = memory.expanded.clone().unwrap_or_else(|| initially_expanded(&files));
     let patch: Lens<PatchMemory> = {
         let lens = Rc::clone(&ui.lens);
-        Rc::new(move |s| lens(s).preview_patch_mut(&key))
+        Rc::new(move |s| lens(s).artifacts.preview_patch_mut(&key))
     };
     let diff: Lens<DiffViewState> = {
         let patch = Rc::clone(&patch);
@@ -1156,7 +1156,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
     let entries = value.entries();
     let shown = &entries[..entries.len().min(MAX_JSON_ENTRIES)];
     let memory_key = format!("{}:{}", input.path, key_path);
-    let open = input.ui.map_or(depth < 2, |ui| ui.json_open(&memory_key, depth < 2));
+    let open = input.ui.map_or(depth < 2, |ui| ui.artifacts.json_open(&memory_key, depth < 2));
     let mut content = String::new();
     let mut spans = Vec::new();
     if let Some(label) = &label {
@@ -1186,7 +1186,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
         let lens = Rc::clone(&ui.lens);
         let key = memory_key.clone();
         summary = summary.on_press(TxHandler::from_erased(move |s, _tx| {
-            lens(s).set_json_open(&key, !open);
+            lens(s).artifacts.set_json_open(&key, !open);
         }));
     }
     let summary = summary.child(marker).child(el().min_w(0.0).grow(1.0).shrink().child(summary_text));
@@ -1491,14 +1491,14 @@ impl<'a> PreviewSlot<'a> {
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
         let consent_key = format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path);
-        let shown = ui.is_some_and(|ui| ui.preview_shown(&consent_key));
+        let shown = ui.is_some_and(|ui| ui.artifacts.preview_shown(&consent_key));
         if size > preview_byte_limit(preview) && !shown {
             let mut button = Button::new(labels.show_anyway.clone()).size(Size::Sm);
             if let Some(ui) = ui {
                 let lens = Rc::clone(&ui.lens);
                 let key = consent_key.clone();
                 button = button.on_press(TxHandler::from_erased(move |s, _tx| {
-                    lens(s).show_preview(&key);
+                    lens(s).artifacts.show_preview(&key);
                 }));
             }
             return ArtifactsEmpty::new(labels.too_large_to_preview(&format_bytes(size)))

@@ -14,6 +14,7 @@ mod files;
 mod glyphs;
 mod labels;
 mod markdown;
+mod memory;
 mod previews;
 mod refs;
 mod repo_browser;
@@ -39,7 +40,7 @@ pub use file_tree::{
 };
 pub use labels::{FileStatusLabels, Labels, TokenStateLabels};
 pub use markdown::ArtifactsMarkdown;
-pub(crate) use previews::PatchMemory;
+pub(crate) use memory::{ArtifactsMemory, PreviewImages};
 pub use previews::{
     ArtifactsPreview, ArtifactsPreviewMatch, Builtins, PreviewError, PreviewInput, PreviewNeeds, PreviewRender,
     PreviewState, PreviewTest, builtins, previews,

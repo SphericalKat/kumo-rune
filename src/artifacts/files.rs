@@ -983,10 +983,10 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
                 .key(cell.clone())
                 .on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
                     let ui = lens(s);
-                    if ui.measured_width(&cell).is_some_and(|known| (known - rect[2]).abs() < 0.01) {
+                    if ui.artifacts.measured_width(&cell).is_some_and(|known| (known - rect[2]).abs() < 0.01) {
                         tx.live_only();
                     } else {
-                        ui.set_measured_width(&cell, rect[2]);
+                        ui.artifacts.set_measured_width(&cell, rect[2]);
                         // An open field follows its cell; only opening and closing animate.
                         tx.instant();
                     }
