@@ -1786,14 +1786,16 @@ fn build_tooltip(
         content = content.child(section);
     }
     if let Some(footer) = &chart.tooltip_footer {
-        est_w = est_w.max(inter_width(footer, 400));
+        est_w = est_w.max(inter_width(footer, 400) + 3.0);
         est_h += 20.0;
         content = content.child(say(footer.clone(), XS, k.text_subtle).mt(4.0));
     }
     let _ = is_marker;
-    let width = (est_w + 16.0).clamp(150.0, 320.0);
+    let width = if is_marker { (est_w + 20.0).clamp(150.0, 320.0) } else { (est_w + 18.0).clamp(150.0, 320.0) };
     let height = est_h;
     let (x, y) = tooltip_pos(h, width, height, origin, viewport, boundary, follow);
+    let x = (origin[0] + x).floor() - origin[0];
+    let y = (origin[1] + y).floor() - origin[1];
     let mut tip = col()
         .absolute(x, y)
         .w(width)
