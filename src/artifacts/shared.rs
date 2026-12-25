@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use rune::{
     Anim, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, GrowthSpec, IconSource,
-    IntoPressHandler, Key, KeyEvent, KeyHandler, MiddleTruncate, Span, Spring, StateAccess, StateRef,
+    IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, Span, Spring, StateAccess, StateRef,
     TextDecoration, TextEdit, TextStyle, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
@@ -14,7 +14,7 @@ use rune_headless as headless;
 use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
-use crate::base::{EASE_OUT, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, still};
+use crate::base::{EASE, EASE_OUT, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, still};
 use crate::input::{InputGroup, bare};
 use crate::loader::{SkeletonLine, spinner};
 use crate::type_::{BASE, LG, SM, XS, weight};
@@ -22,6 +22,10 @@ use crate::{Button, ButtonVariant, Loader, Theme, Ui, icons};
 
 /// The root key of the Artifacts block, used to keep scrolling inside the block.
 pub const ARTIFACTS_ROOT_KEY: &str = "artifacts-root";
+
+type EntryRender = Rc<dyn Fn(&TreeEntry) -> El>;
+type MatchRow = Rc<dyn Fn(&str) -> El>;
+type CloseHandler = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
 
 /// The copy-feedback duration in seconds.
 pub const COPY_FEEDBACK_SECS: f64 = 1.6;
@@ -81,7 +85,7 @@ pub fn header_classes(e: El, k: &Theme) -> El {
         .py(12.0)
 }
 
-/// Applies the shared title row layout; style its text as 16-point semibold in `text_default`.
+/// Applies the shared title row layout; style its text as 14-point semibold in `text_default`.
 pub fn title_classes(e: El) -> El {
     e.min_w(0.0).items_center().gap(8.0)
 }
@@ -154,14 +158,7 @@ pub struct MatchedText {
 impl MatchedText {
     /// `text` is the full text; `query` marks its matches.
     pub fn new(text: impl Into<String>, query: impl Into<String>) -> MatchedText {
-        MatchedText {
-            text: text.into(),
-            query: query.into(),
-            filename: false,
-            short: None,
-            style: BASE,
-            ink: None,
-        }
+        MatchedText { text: text.into(), query: query.into(), filename: false, short: None, style: BASE, ink: None }
     }
 
     /// Also marks abbreviation matches inside the filename.
@@ -201,9 +198,7 @@ impl MatchedText {
         let visible_len = chars.len();
         let text_len = self.text.chars().count();
         let split = match short {
-            Some(short) => short
-                .find('…')
-                .map_or(-1isize, |at| short_prefix_chars(short, at) as isize),
+            Some(short) => short.find('…').map_or(-1isize, |at| short_prefix_chars(short, at) as isize),
             None => -1,
         };
         let mut offsets = Vec::with_capacity(visible_len + 1);
@@ -235,9 +230,7 @@ impl MatchedText {
             if next != marked || i == visible_len {
                 if marked && start < i {
                     let range = offsets[start]..offsets[i];
-                    spans.push(
-                        Span::new(range.start, range.end).color(k.text_strong).bg(k.warning_tint, 0.0),
-                    );
+                    spans.push(Span::new(range.start, range.end).color(k.text_strong).bg(k.warning_tint, 0.0));
                     decorations.push(TextDecoration::underline(range).color(k.brand).offset(2.0));
                 }
                 start = i;
@@ -502,11 +495,7 @@ impl<'a> ArtifactsSkeleton<'a> {
     /// Builds the busy wrapper.
     pub fn build(self, _k: &Theme) -> El {
         let label = self.label.unwrap_or_else(|| labels_or(self.labels).loading.clone());
-        col()
-            .role("status")
-            .label(label)
-            .busy(true)
-            .child(col().a11y_hidden().children(self.children))
+        col().role("status").label(label).busy(true).child(col().a11y_hidden().children(self.children))
     }
 }
 
@@ -531,11 +520,7 @@ impl ArtifactsSkeletonRows {
     pub fn build(self, _k: &Theme) -> El {
         let total = self.rows.len();
         let items = self.rows.into_iter().enumerate().map(|(index, row)| {
-            let row = if index + 1 == total {
-                row.border_sides([0.0; 4], Color::TRANSPARENT)
-            } else {
-                row
-            };
+            let row = if index + 1 == total { row.border_sides([0.0; 4], Color::TRANSPARENT) } else { row };
             el().key(index.to_string()).role("listitem").position_in_set(index + 1, total).child(row)
         });
         list_classes(col()).role("list").children(items)
@@ -581,20 +566,10 @@ impl ArtifactsEmpty {
         } else {
             say(self.title, BASE, k.text_subtle)
         };
-        let heading = heading
-            .role("heading")
-            .level(2)
-            .align(rune::Align::Center)
-            .wrap()
-            .wrap_anywhere();
+        let heading = heading.role("heading").level(2).align(rune::Align::Center).wrap().wrap_anywhere();
         let mut words = col().items_center().gap(10.0).child(heading);
         if let Some(description) = self.description {
-            words = words.child(
-                say(description, BASE, k.text_subtle)
-                    .wrap()
-                    .align(rune::Align::Center)
-                    .max_w(560.0),
-            );
+            words = words.child(say(description, BASE, k.text_subtle).wrap().align(rune::Align::Center).max_w(560.0));
         }
         col()
             .w_full()
@@ -621,14 +596,7 @@ pub struct ArtifactsErrorState<'a> {
 impl<'a> ArtifactsErrorState<'a> {
     /// Starts with the default error copy.
     pub fn new() -> ArtifactsErrorState<'a> {
-        ArtifactsErrorState {
-            title: None,
-            error: None,
-            retry: None,
-            retrying: false,
-            actions: None,
-            labels: None,
-        }
+        ArtifactsErrorState { title: None, error: None, retry: None, retrying: false, actions: None, labels: None }
     }
 
     /// What failed, as the user would say it.
@@ -714,9 +682,8 @@ impl<'a> ArtifactsErrorState<'a> {
         } else {
             None
         };
-        let mut empty = ArtifactsEmpty::new(title)
-            .icon(glyph(&icons::WARNING, 32.0, k.text_default))
-            .description(description);
+        let mut empty =
+            ArtifactsEmpty::new(title).icon(glyph(&icons::WARNING, 32.0, k.text_default)).description(description);
         if let Some(contents) = contents {
             empty = empty.contents(contents);
         }
@@ -785,23 +752,15 @@ impl<'a> ArtifactsErrorBanner<'a> {
             self.title.unwrap_or_else(|| labels.something_went_wrong.clone())
         };
         let text_style = SM.lh(17.875);
-        let mut words = row()
-            .min_w(0.0)
-            .flex_wrap()
-            .items_baseline()
-            .gaps(0.0, 6.0)
-            .child(say(title, weight(text_style, 500.0), k.text_danger));
+        let mut words = row().min_w(0.0).flex_wrap().items_baseline().gaps(0.0, 6.0).child(say(
+            title,
+            weight(text_style, 500.0),
+            k.text_danger,
+        ));
         if let Some(quota) = quota {
             words = words.child(say(quota, text_style, k.text_danger));
         }
-        let mut inner = row()
-            .min_w(0.0)
-            .grow(1.0)
-            .shrink()
-            .items_center()
-            .justify_between()
-            .gap(8.0)
-            .child(words);
+        let mut inner = row().min_w(0.0).grow(1.0).shrink().items_center().justify_between().gap(8.0).child(words);
         if let Some(retry) = self.retry {
             inner = inner.child(banner_action(&labels.try_again, self.retrying, retry, k));
         }
@@ -814,13 +773,11 @@ impl<'a> ArtifactsErrorBanner<'a> {
             .px(12.0)
             .py(8.0)
             .fill(k.danger_tint)
-            .child(
-                row()
-                    .shrink()
-                    .items_center()
-                    .h(16.25)
-                    .child(glyph(&icons::WARNING_CIRCLE_FILL, 13.0, k.text_danger)),
-            )
+            .child(row().shrink().items_center().h(16.25).child(glyph(
+                &icons::WARNING_CIRCLE_FILL,
+                13.0,
+                k.text_danger,
+            )))
             .child(inner);
         col().w_full().padding(16.0).child(banner)
     }
@@ -873,20 +830,13 @@ impl<'a> ResourceStateOptions<'a> {
 }
 
 /// Shows a resource's loading or error state, or `None` once it has data.
-pub fn resource_state<T>(
-    resource: Option<&Resource<T>>,
-    options: ResourceStateOptions<'_>,
-    k: &Theme,
-) -> Option<El> {
+pub fn resource_state<T>(resource: Option<&Resource<T>>, options: ResourceStateOptions<'_>, k: &Theme) -> Option<El> {
     if let Some(resource) = resource {
         if resource.data.is_some() {
             return None;
         }
         if let Some(error) = &resource.error {
-            let mut state = ArtifactsErrorState::new()
-                .title(options.title)
-                .error(error)
-                .retrying(resource.fetching);
+            let mut state = ArtifactsErrorState::new().title(options.title).error(error).retrying(resource.fetching);
             if let Some(labels) = options.labels {
                 state = state.labels(labels);
             }
@@ -924,15 +874,9 @@ pub fn stale_error<T>(
     labels: Option<&Labels>,
     k: &Theme,
 ) -> Option<El> {
-    let resource = resource?;
-    if resource.data.is_none() {
-        return None;
-    }
+    let resource = resource.filter(|resource| resource.data.is_some())?;
     let error = resource.error.as_ref()?;
-    let mut banner = ArtifactsErrorBanner::new()
-        .title(title)
-        .error(error)
-        .retrying(resource.fetching);
+    let mut banner = ArtifactsErrorBanner::new().title(title).error(error).retrying(resource.fetching);
     if let Some(labels) = labels {
         banner = banner.labels(labels);
     }
@@ -958,10 +902,7 @@ pub fn stale_list_error<T>(
     if list.failed == Some(LoadFailure::More) {
         return None;
     }
-    let mut banner = ArtifactsErrorBanner::new()
-        .title(title)
-        .error(error)
-        .retrying(list.fetching);
+    let mut banner = ArtifactsErrorBanner::new().title(title).error(error).retrying(list.fetching);
     if let Some(labels) = labels {
         banner = banner.labels(labels);
     }
@@ -1060,10 +1001,11 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
             .size(Size::Sm)
             .disabled(self.disabled)
             .loading(fetching);
-        if failed_more && !fetching {
-            if let Some(icon) = self.retry_icon {
-                button = button.icon(icon);
-            }
+        if failed_more
+            && !fetching
+            && let Some(icon) = self.retry_icon
+        {
+            button = button.icon(icon);
         }
         let handler = if failed_more { self.retry } else { self.load_more };
         if let Some(handler) = handler {
@@ -1094,7 +1036,7 @@ pub fn on_row_key<K: AsRef<str>>(event: &KeyEvent, rows: &[K], current: usize, t
 /// A folder's entries as rows, windowed above 25 entries and navigable with the arrow keys.
 pub struct DirectoryRows<'a> {
     entries: &'a [TreeEntry],
-    render: Option<Rc<dyn Fn(&TreeEntry) -> El>>,
+    render: Option<EntryRender>,
     current: Option<String>,
     key: Option<String>,
     row_height: f32,
@@ -1144,40 +1086,28 @@ impl<'a> DirectoryRows<'a> {
             let nav = Rc::clone(&entries);
             let render = Rc::clone(&render);
             let prefix = list_key.clone();
-            list_classes(col())
-                .key(list_key.clone())
-                .role("list")
-                .growth(GrowthSpec::default())
-                .virtual_rows_erased(
-                    count,
-                    self.row_height,
-                    move |_: StateRef<'_>, index| Cow::Owned(keys[index].name.clone()),
-                    move |_: StateRef<'_>, index| {
-                        directory_row(&rows[index], index, count, &prefix, Rc::clone(&nav), &render)
-                    },
-                )
+            list_classes(col()).key(list_key.clone()).role("list").growth(GrowthSpec::default()).virtual_rows_erased(
+                count,
+                self.row_height,
+                move |_: StateRef<'_>, index| Cow::Owned(keys[index].name.clone()),
+                move |_: StateRef<'_>, index| {
+                    directory_row(&rows[index], index, count, &prefix, Rc::clone(&nav), &render, true)
+                },
+            )
         } else {
             let mut list = list_classes(col()).key(list_key.clone()).role("list");
             for (index, entry) in entries.iter().enumerate() {
-                list = list.child(directory_row(
-                    entry,
-                    index,
-                    count,
-                    &list_key,
-                    Rc::clone(&entries),
-                    &render,
-                ));
+                list = list.child(directory_row(entry, index, count, &list_key, Rc::clone(&entries), &render, false));
             }
             list
         };
-        if windowed {
-            if let Some(current) = current {
-                if let Some(index) = entries.iter().position(|entry| entry.name == current) {
-                    let scope = list_key.clone();
-                    let row_key = entries[index].name.clone();
-                    list = list.on_mount_any(move |tx| tx.scroll_into_view_in(scope.clone(), row_key.clone()));
-                }
-            }
+        if windowed
+            && let Some(current) = current
+            && let Some(index) = entries.iter().position(|entry| entry.name == current)
+        {
+            let scope = list_key.clone();
+            let row_key = entries[index].name.clone();
+            list = list.on_mount_any(move |tx| tx.scroll_into_view_in(scope.clone(), row_key.clone()));
         }
         list
     }
@@ -1284,15 +1214,7 @@ impl<'a> ArtifactsSheetSearch<'a> {
                 e
             })
             .build(k);
-        col()
-            .w_full()
-            .sticky_top(0.0)
-            .paint_order(10)
-            .mx(-16.0)
-            .fill(k.base)
-            .px(16.0)
-            .pb(8.0)
-            .child(group)
+        col().w_full().sticky_top(0.0).paint_order(10).mx(-16.0).fill(k.base).px(16.0).pb(8.0).child(group)
     }
 }
 
@@ -1413,22 +1335,21 @@ impl<'a> ArtifactsSearchMorph<'a> {
         let input_key = search_morph_input_key(&key);
         let curve = morph_curve();
         let quick = Curve::tween(0.15, EASE_OUT);
+        let input_curve = Curve::tween(0.15, EASE);
         let open = self.open;
         let disabled = self.disabled;
         let open_change_trigger = self.open_change.clone();
         let input_key_trigger = input_key.clone();
         let press_trigger = TxHandler::from_erased(move |mut s, tx| {
-            if !open {
-                if let Some(f) = &open_change_trigger {
-                    f(true).call(s.reborrow(), tx);
-                }
+            if !open && let Some(f) = &open_change_trigger {
+                f(true).call(s.reborrow(), tx);
             }
             tx.focus(input_key_trigger.clone(), false);
         });
         let open_change_close = self.open_change;
         let lens_close = self.lens.clone();
         let trigger_key_close = trigger_key.clone();
-        let close: Rc<dyn Fn(StateAccess<'_>, &mut Tx)> = Rc::new(move |mut s, tx| {
+        let close: CloseHandler = Rc::new(move |mut s, tx| {
             if let Some(lens) = &lens_close {
                 lens.call(s.reborrow()).replace_text("");
             }
@@ -1465,6 +1386,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
         let size = if open { 16.0 } else { 26.0 };
         let trigger_body = still(row())
             .key(trigger_key.clone())
+            .preserve_focus_on_press(true)
             .size(size, size)
             .items_center()
             .justify_center()
@@ -1474,10 +1396,8 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .cursor(if open { Cursor::Default } else { Cursor::Pointer })
             .no_focus_ring()
             .child(icon);
-        let mut trigger = headless::Button::new(trigger_body)
-            .label(self.label.clone())
-            .expanded(open)
-            .disabled(disabled);
+        let mut trigger =
+            headless::Button::new(trigger_body).label(self.label.clone()).expanded(open).disabled(disabled);
         if !disabled {
             trigger = trigger.on_press(press_trigger);
         }
@@ -1487,6 +1407,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
         }
 
         let placeholder = self.placeholder.unwrap_or_default();
+        let input_key_for_layout = input_key.clone();
         let mut input = bare(self.edit, XS, k, &placeholder)
             .key(input_key)
             .label(self.label.clone())
@@ -1498,9 +1419,21 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .busy(self.busy)
             .ml(if open { 6.0 } else { 0.0 })
             .opacity(if open { 1.0 } else { 0.0 })
-            .opacity_motion(quick)
+            .opacity_motion(input_curve)
             .frame_motion(Anim::INSTANT)
             .on_input_key_handler(input_key_handler);
+        if open {
+            let focus_key = input_key_for_layout;
+            let focus_lens = self.lens.clone();
+            input = input.on_layout_handler(LayoutHandler::from_erased(move |mut s, [_, _, width, _], tx| {
+                if width > 1.0 {
+                    let focused = focus_lens.as_ref().is_some_and(|lens| lens.call(s.reborrow()).focused);
+                    if !focused {
+                        tx.focus(focus_key.clone(), false);
+                    }
+                }
+            }));
+        }
         if let Some(lens) = self.lens {
             input = input.on_edit_handler(lens);
         }
@@ -1510,8 +1443,12 @@ impl<'a> ArtifactsSearchMorph<'a> {
             input = input.w(0.0).grow(0.0).inert().a11y_hidden();
         }
 
-        let cancel_body = still(row())
-            .h(20.0)
+        let cancel_body = row()
+            .key(format!("{key}-cancel"))
+            .preserve_focus_on_press(true)
+            .motion(Spring::NONE)
+            .frame_motion(Anim::INSTANT)
+            .h(if open { 20.0 } else { 12.0 })
             .w(if open { 20.0 } else { 0.0 })
             .animated_width(if open { 20.0 } else { 0.0 }, quick)
             .ml(if open { 2.0 } else { 0.0 })
@@ -1519,15 +1456,14 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .justify_center()
             .radius(4.0)
             .scale(if open { 1.0 } else { 0.75 })
-            .scale_motion(quick)
+            .scale_motion(Anim::INSTANT)
             .opacity(if open { 1.0 } else { 0.0 })
             .opacity_motion(quick)
             .hover_fill(if open { k.tint } else { Color::TRANSPARENT })
             .hover_group_pointer()
             .child(glyph(&icons::X, 12.0, k.text_subtle).group_color(k.text_default));
-        let mut cancel = headless::Button::new(focus_ring(cancel_body, k))
-            .label(self.cancel_label)
-            .disabled(!open || disabled);
+        let mut cancel =
+            headless::Button::new(focus_ring(cancel_body, k)).label(self.cancel_label).disabled(!open || disabled);
         if open && !disabled {
             cancel = cancel.on_press(cancel_press);
         }
@@ -1536,7 +1472,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             cancel = cancel.a11y_hidden().inert();
         }
 
-        let mut container = still(row())
+        let mut container = row()
             .key(key)
             .h(26.0)
             .shrink()
@@ -1548,15 +1484,13 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .pl(if open { 8.0 } else { 0.0 })
             .pr(if open { 2.0 } else { 0.0 })
             .animated_changes()
-            .frame_motion(curve)
             .motion(Spring::new(0.2, 0.0));
-        container = if open {
-            match self.open_width {
-                OpenWidth::Points(points) => container.w(points),
-                OpenWidth::Fill => container.grow(1.0).shrink().min_w(0.0),
+        container = match self.open_width {
+            OpenWidth::Points(points) if open => {
+                container.frame_motion(Anim::INSTANT).w(points).animated_width(points, curve)
             }
-        } else {
-            container.w(26.0).justify_center()
+            OpenWidth::Fill if open => container.grow(1.0).shrink().min_w(0.0).frame_motion(curve),
+            _ => container.w(26.0).justify_center().frame_motion(Anim::INSTANT).animated_width(26.0, curve),
         };
         container = ringed(container, 1.0, if open { k.line } else { Color::TRANSPARENT }, &[]);
         container = if open {
@@ -1641,7 +1575,7 @@ pub struct ArtifactsMatches<'a> {
     paths: Option<&'a [String]>,
     recent: &'a [String],
     query: String,
-    row: Option<Rc<dyn Fn(&str) -> El>>,
+    row: Option<MatchRow>,
     limit: usize,
     show_more: Option<crate::base::On<usize>>,
     complete: bool,
@@ -1727,19 +1661,18 @@ impl<'a> ArtifactsMatches<'a> {
             } else {
                 labels.no_match_in_folders(self.folders_read)
             };
-            let mut empty =
-                ArtifactsEmpty::new(title).icon(glyph(&icons::MAGNIFYING_GLASS, 32.0, k.text_default));
-            if !self.complete {
-                if let Some(keep) = self.keep_searching {
-                    empty = empty.contents(
-                        Button::new(labels.keep_searching.clone())
-                            .variant(ButtonVariant::Secondary)
-                            .size(Size::Sm)
-                            .loading(self.walking)
-                            .on_press(keep)
-                            .build(k),
-                    );
-                }
+            let mut empty = ArtifactsEmpty::new(title).icon(glyph(&icons::MAGNIFYING_GLASS, 32.0, k.text_default));
+            if !self.complete
+                && let Some(keep) = self.keep_searching
+            {
+                empty = empty.contents(
+                    Button::new(labels.keep_searching.clone())
+                        .variant(ButtonVariant::Secondary)
+                        .size(Size::Sm)
+                        .loading(self.walking)
+                        .on_press(keep)
+                        .build(k),
+                );
             }
             return empty.build(k);
         }
@@ -1754,7 +1687,7 @@ impl<'a> ArtifactsMatches<'a> {
             list = list.child(
                 el().key(index.to_string())
                     .role("listitem")
-                    .position_in_set(index + 1, matches.len())
+                    .position_in_set(index + 1, count)
                     .on_key_any(move |event, tx| {
                         let next = match event.key {
                             Key::Home => 0,
@@ -1770,33 +1703,34 @@ impl<'a> ArtifactsMatches<'a> {
             );
         }
         let mut footer = footer_classes(row(), k).flex_wrap().items_center().gap(12.0);
-        footer = footer.child(
-            el().role("status")
-                .child(say(labels.match_count(visible.len(), matches.len()), XS, k.text_subtle)),
-        );
-        if visible.len() < matches.len() {
-            if let Some(show_more) = self.show_more {
-                let next = limit + 50;
-                footer = footer.child(
-                    Button::new(labels.show_more.clone())
-                        .variant(ButtonVariant::Secondary)
-                        .size(Size::Sm)
-                        .on_press(show_more(next))
-                        .build(k),
-                );
-            }
+        footer = footer.child(el().role("status").child(say(
+            labels.match_count(visible.len(), matches.len()),
+            XS,
+            k.text_subtle,
+        )));
+        if visible.len() < matches.len()
+            && let Some(show_more) = self.show_more
+        {
+            let next = limit + 50;
+            footer = footer.child(
+                Button::new(labels.show_more.clone())
+                    .variant(ButtonVariant::Secondary)
+                    .size(Size::Sm)
+                    .on_press(show_more(next))
+                    .build(k),
+            );
         }
-        if !self.complete {
-            if let Some(keep) = self.keep_searching {
-                footer = footer.child(
-                    Button::new(labels.keep_searching.clone())
-                        .variant(ButtonVariant::Secondary)
-                        .size(Size::Sm)
-                        .loading(self.walking)
-                        .on_press(keep)
-                        .build(k),
-                );
-            }
+        if !self.complete
+            && let Some(keep) = self.keep_searching
+        {
+            footer = footer.child(
+                Button::new(labels.keep_searching.clone())
+                    .variant(ButtonVariant::Secondary)
+                    .size(Size::Sm)
+                    .loading(self.walking)
+                    .on_press(keep)
+                    .build(k),
+            );
         }
         col().w_full().child(list).child(footer)
     }
@@ -1812,7 +1746,7 @@ pub fn scroll_into_container(tx: &mut Tx, key: &str) {
     tx.scroll_into_view_in(ARTIFACTS_ROOT_KEY, key);
 }
 
-fn labels_or<'a>(labels: Option<&'a Labels>) -> &'a Labels {
+fn labels_or(labels: Option<&Labels>) -> &Labels {
     labels.unwrap_or(&DEFAULT_LABELS)
 }
 
@@ -1821,18 +1755,8 @@ fn morph_curve() -> Curve {
 }
 
 fn row_frame(e: El, k: &Theme, divider: bool) -> El {
-    let e = still(e)
-        .w_full()
-        .min_w(0.0)
-        .items_center()
-        .gap(10.0)
-        .px(16.0)
-        .py(10.0);
-    if divider {
-        e.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout()
-    } else {
-        e
-    }
+    let e = still(e).w_full().min_w(0.0).items_center().gap(10.0).px(16.0).py(10.0);
+    if divider { e.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout() } else { e }
 }
 
 fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Theme) -> El {
@@ -1850,14 +1774,12 @@ fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Theme) -> El 
     if loading {
         body = body.child(spinner(12.0, k.text_danger));
     }
-    body = body
-        .child(say(label.to_owned(), weight(XS, 500.0), k.text_danger).a11y_hidden())
-        .cursor(if loading { Cursor::NotAllowed } else { Cursor::Pointer });
-    let edge_el = el()
-        .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-        .corners([5.0; 4])
-        .border(1.0, edge)
-        .inert();
+    body = body.child(say(label.to_owned(), weight(XS, 500.0), k.text_danger).a11y_hidden()).cursor(if loading {
+        Cursor::NotAllowed
+    } else {
+        Cursor::Pointer
+    });
+    let edge_el = el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0)).corners([5.0; 4]).border(1.0, edge).inert();
     let body = ringed(body, 0.0, Color::TRANSPARENT, SHADOW_XS).child(edge_el);
     let mut button = headless::Button::new(focus_ring(body, k)).label(label).disabled(loading);
     if !loading {
@@ -1873,18 +1795,18 @@ fn filename_tail(name: &str) -> usize {
         return 0;
     }
     let dot = chars.iter().rposition(|&ch| ch == '.').filter(|&dot| dot > 0);
-    let compound = dot.and_then(|dot| {
-        dot.checked_sub(1).and_then(|before| chars[..before].iter().rposition(|&ch| ch == '.'))
-    });
+    let compound =
+        dot.and_then(|dot| dot.checked_sub(1).and_then(|before| chars[..before].iter().rposition(|&ch| ch == '.')));
     if dot.is_none() {
         let tail = ((end as f32) * 0.6).round().max(1.0).min((end - 1) as f32) as usize;
         return tail.clamp(1, end - 1);
     }
     let mut suffix = dot.unwrap_or(end);
-    if let (Some(dot), Some(compound)) = (dot, compound) {
-        if compound > 0 && dot - compound <= 8 {
-            suffix = compound;
-        }
+    if let (Some(dot), Some(compound)) = (dot, compound)
+        && compound > 0
+        && dot - compound <= 8
+    {
+        suffix = compound;
     }
     if suffix > 1 {
         suffix -= 1;
@@ -1940,12 +1862,15 @@ fn directory_row(
     list_key: &str,
     entries: Rc<Vec<TreeEntry>>,
     render: &Rc<dyn Fn(&TreeEntry) -> El>,
+    windowed: bool,
 ) -> El {
     let row = render(entry).key(format!("{list_key}-row-{index}"));
     let scope = list_key.to_owned();
-    let wrapper = el().key(entry.name.clone()).role("listitem").position_in_set(index + 1, count).on_key_any(
-        move |event, tx| directory_key(event, &entries, index, count, &scope, tx),
-    );
+    let wrapper = el()
+        .key(entry.name.clone())
+        .role("listitem")
+        .position_in_set(index + 1, count)
+        .on_key_any(move |event, tx| directory_key(event, &entries, index, count, &scope, windowed, tx));
     wrapper.child(row)
 }
 
@@ -1955,6 +1880,7 @@ fn directory_key(
     index: usize,
     count: usize,
     list_key: &str,
+    windowed: bool,
     tx: &mut Tx,
 ) -> bool {
     if !matches!(event.key, Key::Down | Key::Up | Key::Home | Key::End) {
@@ -1966,14 +1892,14 @@ fn directory_key(
         Key::End => count as isize - 1,
         _ => index as isize + step,
     };
-    while dest >= 0
-        && (dest as usize) < count
-        && entries[dest as usize].kind == TreeEntryType::Gitlink
-    {
+    while dest >= 0 && (dest as usize) < count && entries[dest as usize].kind == TreeEntryType::Gitlink {
         dest += step;
     }
     if dest < 0 || dest as usize >= count || dest as usize == index {
         return false;
+    }
+    if windowed {
+        tx.scroll_into_view_in(list_key.to_owned(), entries[dest as usize].name.clone());
     }
     tx.focus(format!("{list_key}-row-{dest}"), true);
     true
