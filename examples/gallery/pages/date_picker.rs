@@ -33,6 +33,7 @@ pub struct State {
     presets_open: bool,
     disabled: DatePickerState,
     week: DatePickerState,
+    no_weekdays: DatePickerState,
 }
 
 impl Default for State {
@@ -52,6 +53,7 @@ impl Default for State {
             presets_open: false,
             disabled: DatePickerState::with_multiple_focus(Vec::new(), TODAY),
             week: DatePickerState::with_focus(None, TODAY),
+            no_weekdays: DatePickerState::with_focus(None, TODAY),
         }
     }
 }
@@ -297,6 +299,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .build(k);
 
+    let no_weekdays = DatePicker::new("dp-no-weekdays", &page.no_weekdays, |s: &mut crate::State| {
+        &mut state(s).no_weekdays
+    })
+    .today(TODAY)
+    .hide_weekdays(true)
+    .pad(12.0)
+    .build(k);
+
     vec![
         ("Single Date Selection", single_a),
         ("Single Date Selection", single_b),
@@ -309,5 +319,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Date Range with Presets", presets),
         ("Disabled Dates with Usage Limits", disabled),
         ("Week Starts on Monday", week),
+        ("Hidden Weekday Names", no_weekdays),
     ]
 }

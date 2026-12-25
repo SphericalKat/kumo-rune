@@ -309,12 +309,13 @@ fn rows_for(month: CalendarMonth, fixed_weeks: bool, week_start: Weekday) -> usi
     rows.max(1)
 }
 
-fn grid_height(rows: usize) -> f32 {
-    20.0 + rows as f32 * 40.0
+/// Where the day rows start, below the caption and, when shown, the weekday names.
+fn grid_top(weekdays: bool) -> f32 {
+    if weekdays { 64.0 } else { 44.0 }
 }
 
-fn pane_height(rows: usize) -> f32 {
-    44.0 + grid_height(rows)
+fn pane_height(rows: usize, weekdays: bool) -> f32 {
+    grid_top(weekdays) + rows as f32 * 40.0
 }
 
 fn start_of_week(date: DateValue, week_start: Weekday) -> DateValue {
@@ -599,6 +600,7 @@ pub struct DatePicker {
     fixed_weeks: bool,
     week_numbers: bool,
     pad: f32,
+    hide_weekdays: bool,
 }
 
 impl DatePicker {
@@ -636,6 +638,7 @@ impl DatePicker {
             fixed_weeks: false,
             week_numbers: false,
             pad: 0.0,
+            hide_weekdays: false,
         }
     }
 
@@ -722,6 +725,12 @@ impl DatePicker {
         self
     }
 
+    /// Hides the weekday names above the days.
+    pub fn hide_weekdays(mut self, hide: bool) -> Self {
+        self.hide_weekdays = hide;
+        self
+    }
+
     /// Content under the calendar.
     pub fn footer(mut self, footer: El) -> Self {
         self.footer = Some(footer);
@@ -795,7 +804,8 @@ impl DatePicker {
 
         for (i, month) in visible.iter().copied().enumerate() {
             let rows = rows_for(month, self.fixed_weeks, ctx.week_start);
-            let mut pane = col().key(format!("{}-pane-{}", ctx.key, i)).w(pane_w).h(pane_height(rows));
+            let mut pane =
+                col().key(format!("{}-pane-{}", ctx.key, i)).w(pane_w).h(pane_height(rows, !self.hide_weekdays));
 
             let cap_key = format!("{}-cap-{}-{}", ctx.key, st.stamp, i);
             let mut caption = el()
@@ -851,16 +861,22 @@ impl DatePicker {
                     );
                 }
             }
-            pane = pane.child(
-                el().key(format!("{}-weekdays-{}", ctx.key, i))
-                    .absolute(0.0, 44.0)
-                    .w(pane_w)
-                    .h(20.0)
-                    .child(self.weekdays(self.week_numbers, k)),
-            );
+            if !self.hide_weekdays {
+                pane = pane.child(
+                    el().key(format!("{}-weekdays-{}", ctx.key, i))
+                        .absolute(0.0, 44.0)
+                        .w(pane_w)
+                        .h(20.0)
+                        .child(self.weekdays(self.week_numbers, k)),
+                );
+            }
             let body_h = rows as f32 * 40.0;
-            let mut area =
-                el().key(format!("{}-gridarea-{}", ctx.key, i)).absolute(0.0, 64.0).w(pane_w).h(body_h).clip_y();
+            let mut area = el()
+                .key(format!("{}-gridarea-{}", ctx.key, i))
+                .absolute(0.0, grid_top(!self.hide_weekdays))
+                .w(pane_w)
+                .h(body_h)
+                .clip_y();
             let mut clip = el().key(format!("{}-gridclip-{}", ctx.key, i)).w(pane_w).h(body_h).clip_x();
             let mut table = el()
                 .key(format!("{}-tab-{}-{}", ctx.key, st.stamp, i))
