@@ -16,6 +16,18 @@ pub enum Size {
     Lg,
 }
 
+impl Size {
+    /// The control height in points.
+    pub(crate) const fn points(self) -> f32 {
+        match self {
+            Size::Xs => 20.0,
+            Size::Sm => 26.0,
+            Size::Base => 36.0,
+            Size::Lg => 40.0,
+        }
+    }
+}
+
 pub(crate) const EASE: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
 pub(crate) const EASE_OUT: Easing = Easing::cubic(0.0, 0.0, 0.2, 1.0);
 pub(crate) const FAST: f32 = 0.1;
