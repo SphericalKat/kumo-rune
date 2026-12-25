@@ -2,8 +2,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::{
-    Align, Beat, BoolHandler, Color, Cursor, Curve, Drag, DragHandler, Easing, Edge, El, IntoPressHandler,
-    LayoutHandler, LiveRegion, Sequence, Transition, Tx, TxHandler, col, el, row,
+    Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, LayoutHandler, LiveRegion,
+    Sequence, Transition, Tx, TxHandler, col, el, row,
 };
 
 use crate::base::{SHADOW_LG, Size, fade, glyph, ringed, say};
@@ -481,21 +481,21 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     let mut active_index = 0usize;
     let mut offset_y = 0.0f32;
     let mut meta = Vec::with_capacity(count);
-    for (dom, t) in ui.toasts.items.iter().enumerate() {
+    for t in &ui.toasts.items {
         if t.ending {
-            meta.push((dom, visible_index, offset_y, false, dom as i32));
+            meta.push((visible_index, offset_y, false, visible_index as i32));
             continue;
         }
         let limited = active_index >= 3;
         active_index += 1;
-        meta.push((dom, visible_index, offset_y, limited, visible_index as i32));
+        meta.push((visible_index, offset_y, limited, visible_index as i32));
         visible_index += 1;
         offset_y += t.natural_h.max(0.0);
     }
 
     let mut active_anim = false;
     for (i, t) in ui.toasts.items.iter_mut().enumerate() {
-        let (dom, vis_idx, off_y, limited, idx_var) = meta[i];
+        let (vis_idx, off_y, limited, idx_var) = meta[i];
         let own_h = t.natural_h.max(0.0);
         let idx = idx_var as f32;
         let (tx_x, tx_y, tx_s, tx_o, tx_h, tx_c);
@@ -555,7 +555,6 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             t.content_inert = inert;
             changed = true;
         }
-        let _ = dom;
 
         if !t.measured {
             t.vis_opacity = 0.0;
@@ -664,7 +663,7 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-pub(crate) fn start_drag(ui: &mut Ui, key: &str, clock: f64) {
+pub(crate) fn start_drag(ui: &mut Ui, key: &str) {
     if let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == key && !t.ending)
         && t.drag.is_none()
     {
@@ -680,7 +679,6 @@ pub(crate) fn start_drag(ui: &mut Ui, key: &str, clock: f64) {
             max_disp: 0.0,
             cancelled: false,
         });
-        let _ = clock;
         ui.toasts.hover = true;
         ui.toasts.leave_pending = false;
         ui.toasts.dirty = true;
@@ -1075,7 +1073,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .on_drag_handler(DragHandler::from_erased(move |mut s, drag, tx| {
             let clock = tx.clock();
             match drag.phase {
-                rune::Phase::Down => start_drag(lens_drag(s.reborrow()), &drag_key, clock),
+                rune::Phase::Down => start_drag(lens_drag(s.reborrow()), &drag_key),
                 rune::Phase::Move => move_drag(lens_drag(s.reborrow()), &drag_key, drag),
                 rune::Phase::Up => end_drag(lens_drag(s.reborrow()), &drag_key, clock),
             }
@@ -1088,7 +1086,6 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
     if item.limited || item.vis_opacity <= 0.001 {
         root = root.inert();
     }
-    let _ = Cursor::Pointer;
     root
 }
 

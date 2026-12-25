@@ -7,7 +7,7 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, SHADOW_XS, Size, fade, glyph, on, ringed, say, still};
+use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, glyph, on, ringed, say, still};
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 use crate::{Button, Theme, icons};
@@ -217,6 +217,21 @@ fn centered(side: Side, align: rune::Align) -> Placement {
     Placement::from_parts(side, align)
 }
 
+/// Hides a popup while its trigger is out of view, and forgets its open state when it leaves.
+fn scrolled_away(ui: &Ui, key: &str, tooltip: bool) -> BoolHandler {
+    let (lens, key) = (Rc::clone(&ui.lens), key.to_owned());
+    BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+        let ui = lens(s);
+        ui.set_visible(&key, on);
+        if !on && tooltip {
+            ui.popups.tip_hide(&key, tx);
+        } else if !on {
+            ui.popups.pop_hover_clear(&key);
+        }
+        tx.instant();
+    })
+}
+
 /// A name or a hint that shows while the pointer rests on a control, or while the keyboard focuses it.
 pub struct Tooltip<'a> {
     ui: &'a Ui,
@@ -366,21 +381,7 @@ impl<'a> Tooltip<'a> {
             };
             trigger = trigger.chain_on_escape_handler(escape);
         }
-        let visibility = {
-            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
-                let ui = lens(s);
-                if on {
-                    ui.set_visible(&key, true);
-                    tx.instant();
-                } else {
-                    ui.set_visible(&key, false);
-                    ui.popups.tip_hide(&key, tx);
-                    tx.instant();
-                }
-            })
-        };
-        trigger = trigger.on_visible_handler(visibility);
+        trigger = trigger.on_visible_handler(scrolled_away(self.ui, &self.key, true));
         let placed_side = self.ui.popups.side(&self.key, self.side);
         let (pad_x, pad_y) = self.pad;
         let content = open.then(|| {
@@ -588,20 +589,7 @@ impl<'a> Popover<'a> {
                 handler.call(s, tx);
             }));
         }
-        let visibility = {
-            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
-                let ui = lens(s);
-                if on {
-                    ui.set_visible(&key, true);
-                } else {
-                    ui.set_visible(&key, false);
-                    ui.popups.pop_hover_clear(&key);
-                }
-                tx.instant();
-            })
-        };
-        trigger = trigger.on_visible_handler(visibility);
+        trigger = trigger.on_visible_handler(scrolled_away(self.ui, &self.key, false));
         if let Some(delay) = self.hover_delay {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             trigger = trigger.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {

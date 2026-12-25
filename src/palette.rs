@@ -538,10 +538,6 @@ impl<'a> CommandPalettePanel<'a> {
 
     /// The panel, without the dialog around it.
     pub fn build(self, k: &Theme) -> El {
-        self.build_panel(k)
-    }
-
-    fn build_panel(self, k: &Theme) -> El {
         let CommandPalettePanel {
             key,
             state,
@@ -1000,8 +996,7 @@ impl<'a> CommandPalette<'a> {
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let key = self.panel.key.clone();
         let open = self.panel.state.open;
-        let panel =
-            open.then(|| ringed(self.panel.build_panel(k).max_h_frac(0.6).max_w(672.0), 1.0, k.line, SHADOW_XS));
+        let panel = open.then(|| ringed(self.panel.build(k).max_h_frac(0.6).max_w(672.0), 1.0, k.line, SHADOW_XS));
         mount_dialog(key, panel, self.close, None, k, layer);
     }
 }
