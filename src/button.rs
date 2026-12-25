@@ -360,13 +360,14 @@ impl Button {
                 let base = ring(e.fill(toward(tone, 1.0, 0.3)), ring_color);
                 let gradient =
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).inert().a11y_hidden();
-                let rest = oklab_gradient(gradient.fill(tone), start, tone);
+                let rest = oklab_gradient(gradient.fill(tone), start, tone).box_shadow(lit);
                 let hovered = oklab_gradient(
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).inert().a11y_hidden(),
                     top,
                     tone,
-                );
-                base.box_shadow(lit).hover_group_pointer().child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
+                )
+                .box_shadow(lit);
+                base.hover_group_pointer().child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
             }
             ButtonVariant::Secondary if off => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::Secondary => ring(e.fill(k.base).hover_fill(k.tint), k.line),
