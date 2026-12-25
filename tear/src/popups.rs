@@ -218,7 +218,7 @@ fn check_dialogs(app: &App<State>, act: &Act) -> Result<(), Failure> {
             rule("page-behind-an-open-dialog-does-not-press", s.page_clicks == before_page_clicks, || {
                 format!("page clicks went {before_page_clicks} to {}", s.page_clicks)
             })?;
-        } else if app.had("Page") && !s.dialog && s.closed_at.get().is_some_and(|at| app.clock() - at >= 0.2) {
+        } else if app.had("Page") && !s.dialog && s.closed_at.get().is_some_and(|at| s.action_at.get() - at >= 0.2) {
             rule("page-click-after-close-reaches-button", s.page_clicks == before_page_clicks + 1, || {
                 format!("page clicks stayed {before_page_clicks} 200 ms after the dialog closed")
             })?;
