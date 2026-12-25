@@ -343,20 +343,32 @@ impl<'a> InlineCopyText<'a> {
     pub fn build(self, k: &Theme) -> El {
         let done = self.ui.is_copied(&self.key);
         let key = self.key.clone();
+        let lit = self.ui.inline_hover.as_deref() == Some(self.key.as_str())
+            || self.ui.inline_focus.as_ref().is_some_and(|(k, visible)| k == &self.key && *visible);
         let words = match self.content {
             Some(e) => e,
-            None if self.quiet => {
-                let words = self.text.build(k).truncate().group_color(k.text_default).group_focus_within(key.clone());
-                if self.in_group { words.hover_group() } else { words }
-            }
+            None if self.quiet && self.in_group => say(self.value.clone(), MONO, if lit { k.text_default } else { k.text_subtle })
+                .offset(0.0, browser_shift(MONO) + 1.0)
+                .truncate(),
+            None if self.quiet => self
+                .text
+                .build(k)
+                .truncate()
+                .offset(0.0, browser_shift(MONO) + 1.0)
+                .group_color(k.text_default)
+                .group_focus_within(key.clone()),
             None => self.text.build(k).truncate(),
         };
         let fade = Curve::tween(FAST, EASE);
+        let icon_key = format!("{}-icon", self.key);
+        let pointer_focused =
+            self.ui.inline_focus.as_ref().is_some_and(|(k, visible)| k == &self.key && !visible);
         let icon = if done {
-            glyph(&icons::CHECK, 14.0, k.text_default)
+            glyph(&icons::CHECK, 14.0, k.text_default).key(icon_key)
         } else {
             glyph(&icons::COPY_SIMPLE, 14.0, k.text_default)
-                .group_opacity(0.0, 1.0)
+                .key(icon_key)
+                .group_opacity(if self.in_group && pointer_focused { 1.0 } else { 0.0 }, 1.0)
                 .group_motion(fade, fade)
                 .group_focus_within(key.clone())
         };
@@ -385,7 +397,18 @@ impl<'a> InlineCopyText<'a> {
             }));
         // In a group, the row lights the icon and the text lights itself.
         if self.in_group {
-            e = e.child(words).child(icon);
+            let (hover_lens, hover_key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let (focus_lens, focus_key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            e = e
+                .on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+                    hover_lens(s.reborrow()).set_inline_hover(&hover_key, on);
+                }))
+                .on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
+                    let visible = on && tx.focus_visible();
+                    focus_lens(s.reborrow()).set_inline_focus(&focus_key, on, visible);
+                }))
+                .child(words)
+                .child(icon);
         } else {
             e = e.hover_group().child(words).child(icon);
         }

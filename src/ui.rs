@@ -32,6 +32,10 @@ pub struct Ui {
     pub(crate) clipboard: Vec<ClipboardToast>,
     /// Masked clipboard texts showing their value.
     pub(crate) revealed: HashSet<String>,
+    /// The inline copy control under the pointer.
+    pub(crate) inline_hover: Option<String>,
+    /// The inline copy control with focus, and whether the keyboard put it there.
+    pub(crate) inline_focus: Option<(String, bool)>,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
 }
@@ -70,6 +74,8 @@ impl Ui {
             tip_at: None,
             clipboard: Vec::new(),
             revealed: HashSet::new(),
+            inline_hover: None,
+            inline_focus: None,
             folding: HashMap::new(),
         }
     }
@@ -172,6 +178,22 @@ impl Ui {
             });
         }
         self.wake(tx);
+    }
+
+    pub(crate) fn set_inline_hover(&mut self, key: &str, on: bool) {
+        if on {
+            self.inline_hover = Some(key.to_owned());
+        } else if self.inline_hover.as_deref() == Some(key) {
+            self.inline_hover = None;
+        }
+    }
+
+    pub(crate) fn set_inline_focus(&mut self, key: &str, on: bool, visible: bool) {
+        if on {
+            self.inline_focus = Some((key.to_owned(), visible));
+        } else if self.inline_focus.as_ref().is_some_and(|(k, _)| k == key) {
+            self.inline_focus = None;
+        }
     }
 
     pub(crate) fn is_revealed(&self, key: &str) -> bool {
