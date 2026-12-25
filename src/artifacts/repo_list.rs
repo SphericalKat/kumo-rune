@@ -429,7 +429,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         if page.is_some() {
             let mut footer = ArtifactsListFooter::new(Some(repos), labels.load_more_repositories_failed.clone())
                 .labels(labels)
-                .stop(FocusStop::new(&self.state, lens_of(&access), format!("{prefix}-load-anchor")));
+                .stop(FocusStop::new(self.state, lens_of(&access), format!("{prefix}-load-anchor")));
             footer = footer.on_retry(refresh.clone());
             if let Some(load_more) = self.load_more.clone() {
                 footer = footer.on_load_more(load_more);
