@@ -1,6 +1,6 @@
 use std::f32::consts::FRAC_PI_2;
 
-use rune::{Color, Easing, El, Icon, LoopSpec, col, el, icon, row};
+use rune::{Beat, Color, Easing, El, Icon, LoopSpec, Sequence, col, el, icon, row};
 
 use crate::Theme;
 use crate::base::Size;
@@ -64,6 +64,8 @@ impl Default for Loader {
         Self::new()
     }
 }
+
+const HIDDEN: &[Beat] = &[Beat::new(0.0).opacity(0.0), Beat::new(1.0e9).opacity(0.0)];
 
 /// How a [`SkeletonLine`] looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -204,17 +206,23 @@ impl SkeletonLine {
             SkeletonVariant::Default => {
                 let ink = if k.dark { Color::WHITE } else { Color::BLACK };
                 let peak = if k.dark { 0.05 } else { 0.08 };
-                let shine = el()
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .linear_gradient(FRAC_PI_2, [(0.0, ink.alpha(0.0)), (0.5, ink.alpha(peak)), (1.0, ink.alpha(0.0))])
-                    .looping(sweep);
+                let shine = || {
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).linear_gradient(
+                        FRAC_PI_2,
+                        [(0.0, ink.alpha(0.0)), (0.5, ink.alpha(peak)), (1.0, ink.alpha(0.0))],
+                    )
+                };
+                // Until its delay ends, a CSS animation leaves the shine at rest in the middle.
+                let waiting = (delay > 0.0)
+                    .then(|| shine().looping(LoopSpec::sequence(Sequence::new(HIDDEN).delay(delay).release())));
                 with_width(el())
                     .h(self.height)
                     .radius(2.0)
                     .clip_rounded(2.0)
                     .fill(k.skeleton)
                     .a11y_hidden()
-                    .child(shine)
+                    .children(waiting)
+                    .child(shine().looping(sweep))
             }
             SkeletonVariant::Sketch => {
                 let fill = el()

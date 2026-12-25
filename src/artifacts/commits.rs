@@ -4,8 +4,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use rune::{
-    Anim, Color, Cursor, Curve, El, IntoPressHandler, JustifySelf, MiddleTruncate, Pixels, SurfaceFit, TextDecoration,
-    TextStyle, Transition, Tx, TxHandler, col, el, row,
+    Anim, Beat, Color, Cursor, El, IntoPressHandler, JustifySelf, LoopSpec, MiddleTruncate, Pixels, Sequence,
+    SurfaceFit, TextDecoration, TextStyle, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
@@ -783,13 +783,15 @@ fn avatar_view(
                 .radius(4.0)
                 .clip_rounded(4.0)
                 .pixels_fit(&pixels, SurfaceFit::Fill)
-                .transition(Transition::opacity())
-                .transition_motion(Curve::tween_proportional(0.15, EASE), Curve::tween_proportional(0.15, EASE)),
+                // A photo arrives with data, not with a press, and Rune plays entrances only after a press.
+                .looping(LoopSpec::sequence(Sequence::new(PHOTO_FADE))),
         );
     }
     let e = ringed(e, 1.0, k.line, &[]);
     if decorative { e.a11y_hidden() } else { e.role("img").label(author.name.clone()) }
 }
+
+const PHOTO_FADE: &[Beat] = &[Beat::new(0.0).opacity(0.0).easing(EASE), Beat::new(0.15).opacity(1.0).easing(EASE)];
 
 /// Two letters fit from 24 points; smaller avatars show one, and the colour tells people apart.
 fn initials_of(name: &str, size: f32) -> String {
