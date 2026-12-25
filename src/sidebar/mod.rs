@@ -598,8 +598,7 @@ impl<'a> Sidebar<'a> {
         let mut mut_wrapper = wrapper;
         // The scroll request is performed after layout, when the target item has a rectangle.
         if let Some((id, align, only_hidden)) = &self.state.pending_scroll {
-            let (access, item, align, _only_hidden) =
-                (self.access.clone(), ctx.item_key(id), *align, *only_hidden);
+            let (access, item, align, _only_hidden) = (self.access.clone(), ctx.item_key(id), *align, *only_hidden);
             let viewport = ctx.viewport_key();
             mut_wrapper = mut_wrapper.on_layout_handler(rune::LayoutHandler::from_erased(
                 move |mut s, _rect: [f32; 4], tx: &mut Tx| {
@@ -622,20 +621,14 @@ impl<'a> Sidebar<'a> {
                                 let item_h = ir[3];
                                 let vp_h = vr[3];
                                 let desired = match align {
-                                    SidebarScrollAlign::Center => {
-                                        item_top - ((vp_h - item_h) / 2.0).max(0.0)
-                                    }
+                                    SidebarScrollAlign::Center => item_top - ((vp_h - item_h) / 2.0).max(0.0),
                                     SidebarScrollAlign::Start => item_top,
                                     SidebarScrollAlign::End => item_top + item_h - vp_h,
                                     SidebarScrollAlign::Auto => {
                                         if item_top >= offset && item_top + item_h <= offset + vp_h {
                                             return;
                                         }
-                                        if item_top < offset {
-                                            item_top
-                                        } else {
-                                            item_top + item_h - vp_h
-                                        }
+                                        if item_top < offset { item_top } else { item_top + item_h - vp_h }
                                     }
                                 };
                                 let target = desired.clamp(0.0, max);
@@ -643,8 +636,12 @@ impl<'a> Sidebar<'a> {
                                     return;
                                 }
                                 let distance = (target - offset).abs();
-                                let duration = (0.06 + 0.00075 * distance).clamp(0.05, 0.6);
-                                tx.scroll_to_with(vp3, 0.0, target, Spring::new(duration, 0.2));
+                                // Chrome's smooth scroll eases out over about 0.3 s for 500 pt. Rune glides scroll
+                                // views on a spring only, so an overdamped spring approximates it: 0.05 bounce under
+                                // critical, checked against Chrome's frame trace for 23, 373 and 501 pt.
+                                let duration = (0.00055 * distance + 0.005).clamp(0.015, 0.45);
+                                tx.animated();
+                                tx.scroll_to_with(vp3, 0.0, target, Spring::new(duration, -0.05));
                             });
                         });
                     });
