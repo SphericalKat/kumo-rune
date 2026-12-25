@@ -1,50 +1,74 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, StateAccess, TextEdit, TxHandler, col, el, row,
+    Anim, AnimExt, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler,
+    OverscrollBehavior, ScrollPos, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
-use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, on, ringed, say, still};
+use crate::base::{
+    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, oklab_stops, on, ringed, say, still,
+};
 use crate::input::bare;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Button, Theme, Ui, icons};
 
+struct TabEntry {
+    label: String,
+    content: Option<El>,
+    disabled: bool,
+}
+
 /// A row of pages, one of them open.
-pub struct Tabs {
+pub struct Tabs<'a> {
+    ui: &'a Ui,
     key: String,
     label: String,
     selected: usize,
-    tabs: Vec<(String, bool)>,
+    tabs: Vec<TabEntry>,
     size: Size,
     underline: bool,
+    activate_on_focus: bool,
     change: Option<On<usize>>,
+    scroll_start: String,
+    scroll_end: String,
 }
 
-impl Tabs {
+impl<'a> Tabs<'a> {
     /// Screen readers read `label` as the row's name.
-    pub fn new(key: impl Into<String>, label: impl Into<String>, selected: usize) -> Tabs {
+    pub fn new(ui: &'a Ui, key: impl Into<String>, label: impl Into<String>, selected: usize) -> Tabs<'a> {
         Tabs {
+            ui,
             key: key.into(),
             label: label.into(),
             selected,
             tabs: Vec::new(),
             size: Size::Base,
             underline: false,
+            activate_on_focus: false,
             change: None,
+            scroll_start: "Scroll tabs left".into(),
+            scroll_end: "Scroll tabs right".into(),
         }
     }
 
     pub fn tab(mut self, label: impl Into<String>) -> Self {
-        self.tabs.push((label.into(), false));
+        let label = label.into();
+        self.tabs.push(TabEntry { label, content: None, disabled: false });
+        self
+    }
+
+    /// A tab whose visible content is any element, such as an icon and a badge. Screen readers read `label`.
+    pub fn tab_with(mut self, label: impl Into<String>, content: El) -> Self {
+        self.tabs.push(TabEntry { label: label.into(), content: Some(content), disabled: false });
         self
     }
 
     /// Turns off the tab added last.
     pub fn disabled(mut self) -> Self {
         if let Some(tab) = self.tabs.last_mut() {
-            tab.1 = true;
+            tab.disabled = true;
         }
         self
     }
@@ -61,25 +85,53 @@ impl Tabs {
         self
     }
 
+    /// Arrow keys open the tab they move to, instead of only moving focus.
+    pub fn activate_on_focus(mut self, on: bool) -> Self {
+        self.activate_on_focus = on;
+        self
+    }
+
+    /// Screen reader names for the two overflow buttons.
+    pub fn scroll_labels(mut self, start: impl Into<String>, end: impl Into<String>) -> Self {
+        self.scroll_start = start.into();
+        self.scroll_end = end.into();
+        self
+    }
+
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.change = Some(on(f));
         self
     }
 
     pub fn build(self, k: &Theme) -> El {
+        if self.tabs.is_empty() {
+            return el();
+        }
         let small = matches!(self.size, Size::Xs | Size::Sm);
         let font = weight(if small { XS } else { BASE }, 500.0);
-        let (h, pad, radius, gap) = match (self.underline, small) {
-            (false, false) => (36.0, 10.0, 8.0, 0.0),
-            (false, true) => (26.0, 8.0, 6.0, 0.0),
-            (true, false) => (21.0, 8.0, 4.0, 16.0),
-            (true, true) => (17.0, 6.0, 4.0, 16.0),
+        let (h, pad, radius, gap, root_h) = match (self.underline, small) {
+            (false, false) => (36.0, 10.0, 8.0, 0.0, 36.0),
+            (false, true) => (26.0, 8.0, 6.0, 0.0, 26.0),
+            (true, false) => (24.0, 8.0, 4.0, 16.0, 30.0),
+            (true, true) => (20.0, 6.0, 4.0, 16.0, 26.0),
         };
+        let scroll = self.ui.tabs.get(&self.key).cloned().unwrap_or_default();
+        let (overflow, can_start, can_end) = (scroll.overflowing, scroll.start, scroll.end);
         let slide = Curve::tween(0.2, EASE);
-        // The mark slides under every label, so it lives in a copy of the row below the tabs.
-        let mut marks = row().absolute(0.0, 0.0).h_full().gap(gap).inert().a11y_hidden();
-        for (i, (label, _)) in self.tabs.iter().enumerate() {
-            let mut slot = row().h_full().px(pad).child(say(label.clone(), font, Color::TRANSPARENT));
+        let list_key = format!("{}-list", self.key);
+        let marks_h = if self.underline { root_h - 1.0 } else { h };
+        let mut marks = row()
+            .pin(Some(0.0), Some(0.0), Some(0.0), if self.underline { None } else { Some(0.0) })
+            .h(marks_h)
+            .gap(gap)
+            .inert()
+            .a11y_hidden();
+        for (i, tab) in self.tabs.iter().enumerate() {
+            let ghost = match &tab.content {
+                Some(content) => content.clone().inert().a11y_hidden().layer_opacity(0.0),
+                None => say(tab.label.clone(), font, Color::TRANSPARENT),
+            };
+            let mut slot = row().h(marks_h).px(pad).child(ghost);
             if i == self.selected {
                 let mark = if self.underline {
                     el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(2.0).fill(k.brand)
@@ -87,11 +139,18 @@ impl Tabs {
                     let mark = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(k.base);
                     ringed(mark, 1.0, k.line, SHADOW_SM)
                 };
-                slot = slot.child(mark.matched(format!("{}-mark", self.key)).matched_in_place().matched_motion(slide));
+                slot = slot.child(
+                    mark.key(format!("{}-mark", self.key))
+                        .matched(format!("{}-mark", self.key))
+                        .matched_in_place()
+                        .matched_motion(slide),
+                );
             }
             marks = marks.child(slot);
         }
-        let items = self.tabs.into_iter().enumerate().map(|(i, (label, off))| {
+        let ui_lens = Rc::clone(&self.ui.lens);
+        let st_key = self.key.clone();
+        let items = self.tabs.into_iter().enumerate().map(|(i, tab)| {
             let ink = if i == self.selected { k.text_default } else { k.text_subtle };
             let mut e = still(row())
                 .h(h)
@@ -99,34 +158,259 @@ impl Tabs {
                 .px(pad)
                 .radius(radius)
                 .unselectable()
-                .cursor(if off { Cursor::NotAllowed } else { Cursor::Pointer })
-                .child(say(label.clone(), font, ink).a11y_hidden().group_color(if off { ink } else { k.text_default }))
+                .cursor(if tab.disabled { Cursor::NotAllowed } else { Cursor::Pointer })
                 .hover_group_pointer();
+            e = match tab.content {
+                Some(content) => e.child(content.a11y_hidden()),
+                None => e.child(
+                    say(tab.label.clone(), font, ink)
+                        .a11y_hidden()
+                        .group_color(if tab.disabled { ink } else { k.text_default }),
+                ),
+            };
             e = if self.underline {
-                e.focus_ring(2.0, 0.0, k.brand).hover_fill(if off { Color::TRANSPARENT } else { k.tint })
+                e.focus_ring(2.0, 0.0, k.brand).hover_fill(if tab.disabled { Color::TRANSPARENT } else { k.tint })
             } else {
                 e.focus_ring(2.0, -2.0, k.brand)
             };
-            let e = if off { e.layer_opacity(0.5) } else { e };
-            headless::TabItem::new(i.to_string(), label).disabled(off).trigger(e)
+            if tab.disabled {
+                e = e.layer_opacity(0.5);
+            }
+            let ui_lens = Rc::clone(&ui_lens);
+            let st_key = st_key.clone();
+            e = e.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, tx| {
+                let width = rect[2];
+                let ui = ui_lens(s.reborrow());
+                let state = ui.tabs.entry(st_key.clone()).or_default();
+                if state.widths.len() <= i {
+                    state.widths.resize(i + 1, 0.0);
+                }
+                if (state.widths[i] - width).abs() > 0.01 {
+                    state.widths[i] = width;
+                } else {
+                    tx.live_only();
+                }
+            }));
+            headless::TabItem::new(i.to_string(), tab.label).disabled(tab.disabled).trigger(e)
         });
-        let mut tabs = headless::Tabs::new(self.key)
+        let mut tabs = headless::Tabs::new(self.key.clone())
             .label(self.label)
             .selected(self.selected)
-            .activation(headless::TabActivation::Manual)
+            .activation(if self.activate_on_focus {
+                headless::TabActivation::Automatic
+            } else {
+                headless::TabActivation::Manual
+            })
             .tabs(items)
-            .tablist(row().gap(gap));
-        if let Some(f) = self.change {
-            tabs = tabs.on_select_handler(Rc::new(move |s, i, _, tx| f(i).call(s, tx)));
-        }
+            .tablist(row().gap(gap).h(h).w_fit());
+        let (change, ui_lens, st_key, view_key) =
+            (self.change, Rc::clone(&self.ui.lens), self.key.clone(), list_key.clone());
+        let (underline, gap) = (self.underline, gap);
+        tabs = tabs.on_select_handler(Rc::new(move |mut s, i, _, tx| {
+            let target = {
+                let ui = ui_lens(s.reborrow());
+                ui.tabs.get(&st_key).and_then(|state| {
+                    let pad = if underline { 0.0 } else { 2.0 };
+                    tab_scroll_target(state.viewport, &state.widths, state.offset, i, pad, gap)
+                })
+            };
+            if let Some(target) = target {
+                ui_lens(s.reborrow()).scroll_later(view_key.clone(), target, SCROLL_SPRING, tx);
+            }
+            if let Some(f) = &change {
+                f(i).call(s.reborrow(), tx);
+            }
+        }));
         let list = tabs.build_tablist();
+        let content = row().w_fit().h(marks_h).items_start().child(marks).child(list);
+        let mut view = row()
+            .key(list_key.clone())
+            .scroll_x()
+            .shrink()
+            .scroll_margin(48.0)
+            .scroll_mouse_drag(true)
+            .overscroll_behavior_x(OverscrollBehavior::Contain)
+            .cursor(if overflow { Cursor::Grab } else { Cursor::Default });
         if self.underline {
-            let bar = row().w_full().h(if small { 26.0 } else { 30.0 });
-            return bar.child(marks).child(list).border_sides([0.0, 0.0, 1.0, 0.0], k.hairline);
+            view = view.h(root_h - 1.0);
+        } else {
+            view = view.h(h + 8.0).my(-4.0).mx(-2.0).px(2.0).py(4.0);
+        }
+        let ui_lens = Rc::clone(&self.ui.lens);
+        let st_key = self.key.clone();
+        view = view.on_scroll_offset_handler(move |mut s: StateAccess, pos: ScrollPos, tx: &mut Tx| {
+            let (offset, max, viewport) = (pos.offset[0], pos.max[0], pos.viewport[0]);
+            let overflowing = max > 1.0;
+            let start = offset > 1.0;
+            let end = max - offset > 1.0;
+            let ui = ui_lens(s.reborrow());
+            let same = ui.tabs.get(&st_key).is_some_and(|state| {
+                state.overflowing == overflowing
+                    && state.start == start
+                    && state.end == end
+                    && (state.offset - offset).abs() <= 0.01
+                    && (state.max - max).abs() <= 0.01
+                    && (state.viewport - viewport).abs() <= 0.01
+            });
+            if same {
+                tx.live_only();
+            } else {
+                let flags = ui
+                    .tabs
+                    .get(&st_key)
+                    .is_some_and(|state| state.overflowing != overflowing || state.start != start || state.end != end);
+                if flags {
+                    tx.animated();
+                }
+                let state = ui.tabs.entry(st_key.clone()).or_default();
+                state.overflowing = overflowing;
+                state.start = start;
+                state.end = end;
+                state.offset = offset;
+                state.max = max;
+                state.viewport = viewport;
+            }
+        });
+        if overflow {
+            let left = scroll.offset.clamp(0.0, 48.0);
+            let right = (scroll.max - scroll.offset).clamp(0.0, 48.0);
+            view = view.clip_fade_x_linear(left, right);
+        }
+        let view = view.child(content);
+        if self.underline {
+            let bar = row().w_fit().h(root_h);
+            return bar.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).child(view);
         }
         let bar = row().w_fit().h(h).radius(radius).fill(k.recessed);
-        ringed(bar, 1.0, fade(k.hairline, 0.7), &[]).child(marks).child(list)
+        let mut root = ringed(bar, 1.0, fade(k.hairline, 0.7), &[]).child(view);
+        for left in [true, false] {
+            root = root.child(scroll_button(
+                &self.ui,
+                &self.key,
+                &list_key,
+                left,
+                if left { can_start } else { can_end },
+                if left { &self.scroll_start } else { &self.scroll_end },
+                small,
+                h,
+                radius,
+                k,
+            ));
+        }
+        root
     }
+}
+
+const SCROLL_SPRING: rune::Spring = rune::Spring::new(0.184, 0.0);
+
+fn tabs_scroll_size(viewport: f32, widths: &[f32]) -> f32 {
+    let container = viewport.round();
+    let mut total = 0.0;
+    for width in widths {
+        let width = width.round();
+        if total + width > container {
+            return if total > 0.0 { total } else { container };
+        }
+        total += width;
+    }
+    (container * 0.8).floor().max(80.0)
+}
+
+fn tab_scroll_target(viewport: f32, widths: &[f32], offset: f32, i: usize, pad: f32, gap: f32) -> Option<f32> {
+    let tab_width = *widths.get(i)?;
+    let before: f32 = widths[..i].iter().sum();
+    let left = pad + before + gap * i as f32 - offset;
+    let right = left + tab_width;
+    let max_pad = ((viewport - tab_width) / 2.0).max(0.0);
+    let pad_left = 48.0f32.min(max_pad);
+    let pad_right = 48.0f32.min(max_pad);
+    let delta = if left < pad_left {
+        left - pad_left
+    } else if right > viewport - pad_right {
+        right - (viewport - pad_right)
+    } else {
+        0.0
+    };
+    (delta.abs() >= 1.0).then_some(offset + delta)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scroll_button(
+    ui: &Ui,
+    key: &str,
+    list_key: &str,
+    left: bool,
+    visible: bool,
+    label: &str,
+    small: bool,
+    h: f32,
+    radius: f32,
+    k: &Theme,
+) -> El {
+    let (width, span, inner_radius) = if small { (32.0, 20.0, 4.0) } else { (40.0, 24.0, 6.0) };
+    let ckey = format!("{key}-scroll-{}", if left { "start" } else { "end" });
+    let stops = [
+        (0.0, k.recessed),
+        (0.5, fade(k.recessed, 0.95)),
+        (1.0, fade(k.recessed, 0.0)),
+    ];
+    let angle = if left { std::f32::consts::FRAC_PI_2 } else { -std::f32::consts::FRAC_PI_2 };
+    let ui_lens = Rc::clone(&ui.lens);
+    let st_key = key.to_owned();
+    let view_key = list_key.to_owned();
+    let mut button = row()
+        .key(ckey.clone())
+        .pin(if left { Some(0.0) } else { None }, Some(0.0), if left { None } else { Some(0.0) }, Some(0.0))
+        .w(width)
+        .h(h)
+        .radius(radius)
+        .items_center()
+        .linear_gradient(angle, oklab_stops(&stops))
+        .animated_changes()
+        .opacity(if visible { 1.0 } else { 0.0 })
+        .opacity_motion(Curve::tween(0.15, EASE))
+        .role("button")
+        .label(label)
+        .focusable(visible)
+        .press_on_return()
+        .cursor(Cursor::Pointer)
+        .on_press(TxHandler::from_erased(move |mut s, tx| {
+            let ui = ui_lens(s.reborrow());
+            let (viewport, widths, offset) = ui
+                .tabs
+                .get(&st_key)
+                .map(|state| (state.viewport, state.widths.clone(), state.offset))
+                .unwrap_or_default();
+            let distance = tabs_scroll_size(viewport, &widths);
+            let target = if left { (offset - distance).max(0.0) } else { offset + distance };
+            ui.scroll_later(view_key.clone(), target, SCROLL_SPRING, tx);
+        }));
+    if left {
+        button = button.justify_start();
+    } else {
+        button = button.justify_end();
+    }
+    if !visible {
+        button = button.a11y_hidden();
+    }
+    let color_motion = Curve::tween(FAST, EASE);
+    let icon = glyph(
+        if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT },
+        14.0,
+        k.text_subtle,
+    )
+    .group_color(k.text_default)
+    .group_motion(color_motion, color_motion);
+    let inner = row()
+        .size(span, span)
+        .radius(inner_radius)
+        .items_center()
+        .justify_center()
+        .hover_group_pointer()
+        .focus_ring_for(ckey, 2.0, 0.0, k.brand)
+        .child(icon);
+    let inner = if left { inner.ml(4.0) } else { inner.mr(4.0) };
+    button.child(inner)
 }
 
 /// The open page of a [`Pagination`] and the number being typed.

@@ -337,3 +337,13 @@ pub(crate) const CRUMB: Icon = Icon::svg(
     "crumb",
     r##"<svg viewBox="0 0 24 24" fill="none"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M10.75 8.75L14.25 12L10.75 15.25"/></svg>"##,
 );
+/// The chevron on a tab strip's start scroll button.
+pub(crate) const SCROLL_LEFT: Icon = Icon::svg(
+    "scroll_left",
+    r##"<svg viewBox="0 0 16 16" fill="none"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.25 4.25L5.75 8L9.25 11.75"/></svg>"##,
+);
+/// The chevron on a tab strip's end scroll button.
+pub(crate) const SCROLL_RIGHT: Icon = Icon::svg(
+    "scroll_right",
+    r##"<svg viewBox="0 0 16 16" fill="none"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.75 4.25L10.25 8L6.75 11.75"/></svg>"##,
+);

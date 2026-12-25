@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use rune::{StateAccess, Tx};
+use rune::{ScrollGlide, Spring, StateAccess, Tx};
 use rune_headless::Lens;
 
 use crate::toast::{Toast, ToastItem};
@@ -28,6 +28,29 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// Scroll position and tab widths of each tab strip.
+    pub(crate) tabs: HashMap<String, TabScroll>,
+    /// Scroll glides that start after a short delay, as a browser's smooth scroll does.
+    scrolls: Vec<PendingScroll>,
+}
+
+pub(crate) struct PendingScroll {
+    due: f64,
+    key: String,
+    x: f32,
+    spring: Spring,
+}
+
+/// How far a tab strip is scrolled, and the width of each tab.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TabScroll {
+    pub overflowing: bool,
+    pub start: bool,
+    pub end: bool,
+    pub offset: f32,
+    pub max: f32,
+    pub viewport: f32,
+    pub widths: Vec<f32>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -52,6 +75,8 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            tabs: HashMap::new(),
+            scrolls: Vec::new(),
         }
     }
 
@@ -69,8 +94,26 @@ impl Ui {
         let folds = self.folding.len();
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
+        let mut due = Vec::new();
+        let mut i = 0;
+        while i < self.scrolls.len() {
+            if self.scrolls[i].due <= clock {
+                due.push(self.scrolls.remove(i));
+            } else {
+                i += 1;
+            }
+        }
+        for scroll in due {
+            tx.scroll_to_glide(scroll.key, scroll.x, 0.0, ScrollGlide::new().spring(scroll.spring));
+        }
         self.wake(tx);
         changed
+    }
+
+    /// Starts a horizontal scroll glide after 30 ms, as a browser's smooth scroll does.
+    pub(crate) fn scroll_later(&mut self, key: String, x: f32, spring: Spring, tx: &mut Tx) {
+        self.scrolls.push(PendingScroll { due: tx.clock() + 0.045, key, x, spring });
+        self.wake(tx);
     }
 
     /// Shows a toast. The three newest show at once.
@@ -129,7 +172,8 @@ impl Ui {
     fn wake(&self, tx: &mut Tx) {
         let toasts = self.toasts.iter().filter(|_| !self.toasts_open).filter_map(|t| t.due);
         let rest = self.copied.iter().map(|c| c.1).chain(self.folding.values().copied());
-        if let Some(due) = toasts.chain(rest).min_by(f64::total_cmp) {
+        let scrolls = self.scrolls.iter().map(|s| s.due);
+        if let Some(due) = toasts.chain(rest).chain(scrolls).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }
     }

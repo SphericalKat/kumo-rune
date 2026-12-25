@@ -67,6 +67,12 @@ impl Text {
         self
     }
 
+    /// A text style of your own, such as a smaller size or another line height.
+    pub fn font(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
     /// Weight 500.
     pub fn medium(mut self) -> Self {
         self.style.weight = 500.0;

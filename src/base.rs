@@ -83,6 +83,23 @@ pub(crate) fn oklab_gradient(e: El, top: Color, bottom: Color) -> El {
     e.linear_gradient(PI, stops)
 }
 
+/// Stops interpolated in OKLab between each pair of `(position, colour)` stops.
+pub(crate) fn oklab_stops(stops: &[(f32, Color)]) -> Vec<(f32, Color)> {
+    let mut out = Vec::new();
+    for pair in stops.windows(2) {
+        let ((t0, c0), (t1, c1)) = (pair[0], pair[1]);
+        let (a, b) = (c0.to_oklab(), c1.to_oklab());
+        for i in 0..8 {
+            let f = i as f32 / 8.0;
+            out.push((t0 + (t1 - t0) * f, Color::from_oklab(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * f))));
+        }
+    }
+    if let Some(&(t, c)) = stops.last() {
+        out.push((t, c));
+    }
+    out
+}
+
 /// CSS `color-mix(in oklch, color, white|black <amount>)`: the hue stays, lightness and chroma move.
 pub(crate) fn toward(color: Color, lightness: f32, amount: f32) -> Color {
     let [l, a, b, alpha] = color.to_oklab();

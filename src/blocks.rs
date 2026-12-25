@@ -10,17 +10,17 @@ use crate::ui::lens;
 use crate::{Banner, BannerVariant, Breadcrumbs, Button, DialogSize, Input, Tabs, Theme, Ui, icons};
 
 /// The top of a page: where it is, what it is, and its tabs.
-pub struct PageHeader {
+pub struct PageHeader<'a> {
     breadcrumbs: Breadcrumbs,
     title: Option<String>,
     description: Option<String>,
-    tabs: Option<Tabs>,
+    tabs: Option<Tabs<'a>>,
     actions: Vec<El>,
     gap: f32,
 }
 
-impl PageHeader {
-    pub fn new(breadcrumbs: Breadcrumbs) -> PageHeader {
+impl<'a> PageHeader<'a> {
+    pub fn new(breadcrumbs: Breadcrumbs) -> PageHeader<'a> {
         PageHeader { breadcrumbs, title: None, description: None, tabs: None, actions: Vec::new(), gap: 8.0 }
     }
 
@@ -34,7 +34,7 @@ impl PageHeader {
         self
     }
 
-    pub fn tabs(mut self, tabs: Tabs) -> Self {
+    pub fn tabs(mut self, tabs: Tabs<'a>) -> Self {
         self.tabs = Some(tabs);
         self
     }
