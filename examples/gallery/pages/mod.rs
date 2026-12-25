@@ -1,7 +1,7 @@
 //! One page for each component, with the demos of Kumo's documentation in the same order.
 
 use kumo_rune::Theme;
-use rune::El;
+use rune::{El, Tx};
 
 /// A title and the demo.
 pub type Demos = Vec<(&'static str, El)>;
@@ -22,6 +22,13 @@ macro_rules! pages {
             match slug {
                 $($($slug => $module::demos(s, k, layer),)*)*
                 _ => vec![],
+            }
+        }
+
+        pub fn poll(slug: &str, s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
+            match slug {
+                "select" => select::poll(s, clock, tx),
+                _ => false,
             }
         }
     };

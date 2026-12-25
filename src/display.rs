@@ -67,6 +67,12 @@ impl Text {
         self
     }
 
+    /// Sets the line box height in points.
+    pub fn line_height(mut self, points: f32) -> Self {
+        self.style = self.style.lh(points);
+        self
+    }
+
     /// Weight 500.
     pub fn medium(mut self) -> Self {
         self.style.weight = 500.0;

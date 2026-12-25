@@ -94,6 +94,9 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         );
         changed = true;
     }
+    if let Some(slug) = s.page.clone() {
+        changed |= pages::poll(&slug, s, clock, tx);
+    }
     s.ui.poll(clock, tx) || changed
 }
 
