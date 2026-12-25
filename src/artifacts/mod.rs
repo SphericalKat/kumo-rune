@@ -30,6 +30,7 @@ pub use code::Highlighter;
 pub use commits::AvatarPhotos;
 pub use file_tree::FileTreeIndex;
 pub use labels::{FileStatusLabels, Labels, TokenStateLabels};
+pub use markdown::ArtifactsMarkdown;
 pub(crate) use previews::PatchMemory;
 pub use previews::{
     ArtifactsPreview, ArtifactsPreviewMatch, Builtins, PreviewError, PreviewInput, PreviewNeeds, PreviewRender,
