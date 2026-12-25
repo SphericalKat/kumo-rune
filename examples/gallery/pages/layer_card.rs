@@ -1,5 +1,5 @@
-use kumo_rune::{Badge, BadgeVariant, Button, Input, LayerCard, Size, Tabs, Text, Theme, icons};
-use rune::{Align, El, GridTrack, TextEdit, col, el, row};
+use kumo_rune::{Badge, BadgeVariant, Button, Input, LayerCard, Size, Tabs, Text, Theme, icons, say, type_};
+use rune::{Align, El, GridTrack, TextStyle, TextEdit, col, el, row};
 
 use super::Demos;
 
@@ -26,7 +26,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .w_full()
             .items_center()
             .justify_between()
-            .child(Text::new("Next Steps").bold().secondary().build(k))
+            .child(say("Next Steps", TextStyle { weight: 500.0, ..type_::BASE }, k.text_subtle).wrap())
             .child(
                 Button::icon_only(&icons::ARROW_RIGHT, "Go to next steps")
                     .ghost()
@@ -34,7 +34,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                     .icon_size(16.0)
                     .build(k),
             ),
-        Text::new("Get started with Kumo").build(k),
+        say("Get started with Kumo", type_::BASE, k.text_default).wrap(),
     )
     .build(k);
     let basic = LayerCard::new(
