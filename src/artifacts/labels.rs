@@ -22,9 +22,10 @@ pub struct TokenStateLabels {
 
 /// Every string the Artifacts block shows.
 ///
-/// Change fields or replace methods to translate the block. The fields are
-/// public so one demo can override some labels without building a new struct.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Change fields or replace a formatter to translate the block. Every field is
+/// public, so one demo can override some labels without building a new struct.
+/// Formatter fields take a function pointer or a non-capturing closure.
+#[derive(Clone, Debug)]
 pub struct Labels {
     // Shared
     pub loading: String,
@@ -239,6 +240,60 @@ pub struct Labels {
     pub revoke_token: String,
     pub keep: String,
     pub revoke_failed: String,
+
+    // Formatters
+    pub match_count: fn(usize, usize) -> String,
+    pub time_ago: fn(i64) -> String,
+    pub no_repository_matches: fn(&str) -> String,
+    pub pushed: fn(&str) -> String,
+    pub open_failed: fn(&str) -> String,
+    pub fork_title: fn(&str) -> String,
+    pub copy_to_clipboard: fn(&str) -> String,
+    pub delete_label: fn(&str) -> String,
+    pub clone_title: fn(&str) -> String,
+    pub clone_description: fn(TokenScope) -> String,
+    pub copy_row: fn(&str) -> String,
+    pub copied_until: fn(&str) -> String,
+    pub ref_button: fn(&str) -> String,
+    pub files_button: fn(&str) -> String,
+    pub file_sheet_description: fn(&str, usize) -> String,
+    pub open_folder_failed: fn(&str) -> String,
+    pub open_file_failed: fn(&str) -> String,
+    pub lines: fn(usize) -> String,
+    pub contents_of: fn(&str) -> String,
+    pub showing_rows: fn(usize, usize) -> String,
+    pub json_entries: fn(usize, bool) -> String,
+    pub showing_json_entries: fn(usize, usize, bool) -> String,
+    pub hidden_entries: fn(usize) -> String,
+    pub more_json_entries: fn(usize) -> String,
+    pub showing_lines: fn(usize, usize) -> String,
+    pub show_all_lines: fn(usize) -> String,
+    pub pdf_limit: fn(u64, Option<&str>) -> String,
+    pub too_large_to_preview: fn(&str) -> String,
+    pub readme_failed: fn(&str) -> String,
+    pub reveal_in_tree: fn(&str) -> String,
+    pub file_count: fn(usize) -> String,
+    pub no_file_matches: fn(&str) -> String,
+    pub no_match_in_folders: fn(usize) -> String,
+    pub committed: fn(&str) -> String,
+    pub browse_files_at: fn(&str) -> String,
+    pub files_changed: fn(usize) -> String,
+    pub files_changed_at_least: fn(usize) -> String,
+    pub changes_to: fn(&str) -> String,
+    pub diff_old_side: fn(&str) -> String,
+    pub diff_new_side: fn(&str) -> String,
+    pub diff_stats: fn(usize, usize) -> String,
+    pub renamed_from: fn(&str) -> String,
+    pub hidden_lines: fn(usize) -> String,
+    pub diff_mode_only: fn(&str, &str) -> String,
+    pub diff_truncated: fn(usize, Option<usize>) -> String,
+    pub commits_ahead: fn(usize) -> String,
+    pub token_scope: fn(TokenScope) -> String,
+    pub created: fn(&str) -> String,
+    pub expires: fn(&str) -> String,
+    pub expired: fn(&str) -> String,
+    pub token_actions_for: fn(&str) -> String,
+    pub revoke_token_for: fn(&str) -> String,
 }
 
 impl Default for Labels {
@@ -471,246 +526,332 @@ impl Default for Labels {
             revoke_token: "Revoke token".into(),
             keep: "Keep".into(),
             revoke_failed: "Couldn’t revoke the token".into(),
+            // Formatters
+            match_count: |shown: usize, total: usize| {
+                format!("{shown} of {total}{}", if total == 1 { " match" } else { " matches" })
+            },
+            time_ago: |ms: i64| util::time_ago_ms(ms, util::now_millis()),
+            no_repository_matches: |query: &str| format!("No repositories match “{query}”"),
+            pushed: |ago: &str| format!("Pushed {ago}"),
+            open_failed: |repo: &str| format!("Couldn’t open {repo}"),
+            fork_title: |repo: &str| format!("Fork {repo}"),
+            copy_to_clipboard: |name: &str| format!("Copy {name} to clipboard"),
+            delete_label: |repo: &str| format!("Delete {repo}"),
+            clone_title: |repo: &str| format!("Clone {repo}"),
+            clone_description: |scope: TokenScope| match scope {
+                TokenScope::Write => "Copying creates a temporary read\u{2011}write token for this repository.".into(),
+                TokenScope::Read => "Copying creates a temporary read\u{2011}only token for this repository.".into(),
+            },
+            copy_row: |name: &str| format!("Copy {name}"),
+            copied_until: |time: &str| format!("Copied · works until {time}"),
+            ref_button: |git_ref: &str| format!("Branch or tag: {git_ref}"),
+            files_button: |path: &str| format!("Files: {path}"),
+            file_sheet_description: |git_ref: &str, count: usize| {
+                format!("{git_ref} · {} file{}", format_count(count), if count == 1 { "" } else { "s" })
+            },
+            open_folder_failed: |path: &str| format!("Couldn’t open {path}"),
+            open_file_failed: |name: &str| format!("Couldn’t open {name}"),
+            lines: |count: usize| format!("{} line{}", format_count(count), if count == 1 { "" } else { "s" }),
+            contents_of: |name: &str| format!("Contents of {name}"),
+            showing_rows: |shown: usize, total: usize| {
+                format!("Showing the first {} of {} rows", format_count(shown), format_count(total))
+            },
+            json_entries: |count: usize, list: bool| {
+                let noun = if list {
+                    if count == 1 { "item" } else { "items" }
+                } else if count == 1 {
+                    "key"
+                } else {
+                    "keys"
+                };
+                format!("{} {noun}", format_count(count))
+            },
+            showing_json_entries: |shown: usize, total: usize, list: bool| {
+                format!(
+                    "Showing the first {} of {} {}",
+                    format_count(shown),
+                    format_count(total),
+                    if list { "items" } else { "keys" }
+                )
+            },
+            hidden_entries: |count: usize| format!("{} entries hidden across groups", format_count(count)),
+            more_json_entries: |count: usize| format!("{} more", format_count(count)),
+            showing_lines: |shown: usize, total: usize| {
+                format!("Showing the first {} of {} lines.", format_count(shown), format_count(total))
+            },
+            show_all_lines: |count: usize| format!("Show all {} lines", format_count(count)),
+            pdf_limit: |limit: u64, size: Option<&str>| match size {
+                Some(size) => format!("This PDF is {size}. The limit is {limit} MB."),
+                None => format!("This PDF exceeds the {limit} MB preview limit."),
+            },
+            too_large_to_preview: |size: &str| format!("This file is too large to preview ({size})."),
+            readme_failed: |name: &str| format!("Couldn’t load {name}"),
+            reveal_in_tree: |path: &str| format!("Reveal {path} in file tree"),
+            file_count: |count: usize| {
+                format!("{count} file{}. Type part of a name.", if count == 1 { "" } else { "s" })
+            },
+            no_file_matches: |query: &str| format!("No file matches “{query}”"),
+            no_match_in_folders: |count: usize| {
+                format!(
+                    "No match in the {} {} read so far",
+                    format_count(count),
+                    if count == 1 { "folder" } else { "folders" }
+                )
+            },
+            committed: |ago: &str| format!("committed {ago}"),
+            browse_files_at: |hash: &str| format!("Browse files at {hash}"),
+            files_changed: |count: usize| {
+                format!("{} file{} changed", format_count(count), if count == 1 { "" } else { "s" })
+            },
+            files_changed_at_least: |count: usize| format!("{}+ files changed", format_count(count)),
+            changes_to: |name: &str| format!("Changes to {name}"),
+            diff_old_side: |name: &str| format!("{name} before"),
+            diff_new_side: |name: &str| format!("{name} after"),
+            diff_stats: |additions: usize, deletions: usize| {
+                format!(
+                    "{} addition{}, {} deletion{}",
+                    format_count(additions),
+                    if additions == 1 { "" } else { "s" },
+                    format_count(deletions),
+                    if deletions == 1 { "" } else { "s" }
+                )
+            },
+            renamed_from: |path: &str| format!("Renamed from {path}"),
+            hidden_lines: |count: usize| {
+                format!("{} hidden line{}", format_count(count), if count == 1 { "" } else { "s" })
+            },
+            diff_mode_only: |from: &str, to: &str| format!("File mode changed from {from} to {to}."),
+            diff_truncated: |shown: usize, omitted: Option<usize>| match omitted {
+                Some(omitted) if omitted != 0 => format!(
+                    "Showing {} changed files. {} more were left out.",
+                    format_count(shown),
+                    format_count(omitted)
+                ),
+                _ => format!("Showing the first {} changed files. More were left out.", format_count(shown)),
+            },
+            commits_ahead: |count: usize| {
+                format!("{} commit{}", format_count(count), if count == 1 { "" } else { "s" })
+            },
+            token_scope: |scope: TokenScope| match scope {
+                TokenScope::Write => "Read-write".into(),
+                TokenScope::Read => "Read-only".into(),
+            },
+            created: |ago: &str| format!("Created {ago}"),
+            expires: |date: &str| format!("Expires {date}"),
+            expired: |ago: &str| format!("Expired {ago}"),
+            token_actions_for: |id: &str| format!("Actions for token {id}"),
+            revoke_token_for: |id: &str| format!("Revoke token {id}"),
         }
     }
 }
 
 impl Labels {
     pub fn match_count(&self, shown: usize, total: usize) -> String {
-        format!("{shown} of {total}{}", if total == 1 { " match" } else { " matches" })
+        (self.match_count)(shown, total)
     }
 
-    /// How long ago a time in Unix milliseconds was.
     pub fn time_ago(&self, ms: i64) -> String {
-        util::time_ago_ms(ms, util::now_millis())
+        (self.time_ago)(ms)
     }
 
     pub fn no_repository_matches(&self, query: &str) -> String {
-        format!("No repositories match “{query}”")
+        (self.no_repository_matches)(query)
     }
 
     pub fn pushed(&self, ago: &str) -> String {
-        format!("Pushed {ago}")
+        (self.pushed)(ago)
     }
 
     pub fn open_failed(&self, repo: &str) -> String {
-        format!("Couldn’t open {repo}")
+        (self.open_failed)(repo)
     }
 
     pub fn fork_title(&self, repo: &str) -> String {
-        format!("Fork {repo}")
+        (self.fork_title)(repo)
     }
 
     pub fn copy_to_clipboard(&self, name: &str) -> String {
-        format!("Copy {name} to clipboard")
+        (self.copy_to_clipboard)(name)
     }
 
     pub fn delete_label(&self, repo: &str) -> String {
-        format!("Delete {repo}")
+        (self.delete_label)(repo)
     }
 
     pub fn clone_title(&self, repo: &str) -> String {
-        format!("Clone {repo}")
+        (self.clone_title)(repo)
     }
 
     pub fn clone_description(&self, scope: TokenScope) -> String {
-        match scope {
-            TokenScope::Write => "Copying creates a temporary read\u{2011}write token for this repository.".into(),
-            TokenScope::Read => "Copying creates a temporary read\u{2011}only token for this repository.".into(),
-        }
+        (self.clone_description)(scope)
     }
 
     pub fn copy_row(&self, name: &str) -> String {
-        format!("Copy {name}")
+        (self.copy_row)(name)
     }
 
     pub fn copied_until(&self, time: &str) -> String {
-        format!("Copied · works until {time}")
+        (self.copied_until)(time)
     }
 
     pub fn ref_button(&self, git_ref: &str) -> String {
-        format!("Branch or tag: {git_ref}")
+        (self.ref_button)(git_ref)
     }
 
     pub fn files_button(&self, path: &str) -> String {
-        format!("Files: {path}")
+        (self.files_button)(path)
     }
 
     pub fn file_sheet_description(&self, git_ref: &str, count: usize) -> String {
-        format!("{git_ref} · {} file{}", format_count(count), if count == 1 { "" } else { "s" })
+        (self.file_sheet_description)(git_ref, count)
     }
 
     pub fn open_folder_failed(&self, path: &str) -> String {
-        format!("Couldn’t open {path}")
+        (self.open_folder_failed)(path)
+    }
+
+    pub fn open_file_failed(&self, name: &str) -> String {
+        (self.open_file_failed)(name)
     }
 
     pub fn lines(&self, count: usize) -> String {
-        format!("{} line{}", format_count(count), if count == 1 { "" } else { "s" })
+        (self.lines)(count)
     }
 
     pub fn contents_of(&self, name: &str) -> String {
-        format!("Contents of {name}")
+        (self.contents_of)(name)
     }
 
     pub fn showing_rows(&self, shown: usize, total: usize) -> String {
-        format!("Showing the first {} of {} rows", format_count(shown), format_count(total))
+        (self.showing_rows)(shown, total)
     }
 
     pub fn json_entries(&self, count: usize, list: bool) -> String {
-        let noun = if list {
-            if count == 1 { "item" } else { "items" }
-        } else if count == 1 {
-            "key"
-        } else {
-            "keys"
-        };
-        format!("{} {noun}", format_count(count))
+        (self.json_entries)(count, list)
     }
 
     pub fn showing_json_entries(&self, shown: usize, total: usize, list: bool) -> String {
-        format!(
-            "Showing the first {} of {} {}",
-            format_count(shown),
-            format_count(total),
-            if list { "items" } else { "keys" }
-        )
+        (self.showing_json_entries)(shown, total, list)
     }
 
     pub fn hidden_entries(&self, count: usize) -> String {
-        format!("{} entries hidden across groups", format_count(count))
+        (self.hidden_entries)(count)
     }
 
     pub fn more_json_entries(&self, count: usize) -> String {
-        format!("{} more", format_count(count))
+        (self.more_json_entries)(count)
     }
 
     pub fn showing_lines(&self, shown: usize, total: usize) -> String {
-        format!("Showing the first {} of {} lines.", format_count(shown), format_count(total))
+        (self.showing_lines)(shown, total)
     }
 
     pub fn show_all_lines(&self, count: usize) -> String {
-        format!("Show all {} lines", format_count(count))
+        (self.show_all_lines)(count)
     }
 
     pub fn pdf_limit(&self, limit: u64, size: Option<&str>) -> String {
-        match size {
-            Some(size) => format!("This PDF is {size}. The limit is {limit} MB."),
-            None => format!("This PDF exceeds the {limit} MB preview limit."),
-        }
+        (self.pdf_limit)(limit, size)
     }
 
     pub fn too_large_to_preview(&self, size: &str) -> String {
-        format!("This file is too large to preview ({size}).")
+        (self.too_large_to_preview)(size)
     }
 
     pub fn readme_failed(&self, name: &str) -> String {
-        format!("Couldn’t load {name}")
+        (self.readme_failed)(name)
     }
 
     pub fn reveal_in_tree(&self, path: &str) -> String {
-        format!("Reveal {path} in file tree")
+        (self.reveal_in_tree)(path)
     }
 
     pub fn file_count(&self, count: usize) -> String {
-        format!("{count} file{}. Type part of a name.", if count == 1 { "" } else { "s" })
+        (self.file_count)(count)
     }
 
     pub fn no_file_matches(&self, query: &str) -> String {
-        format!("No file matches “{query}”")
+        (self.no_file_matches)(query)
     }
 
     pub fn no_match_in_folders(&self, count: usize) -> String {
-        format!("No match in the {} {} read so far", format_count(count), if count == 1 { "folder" } else { "folders" })
+        (self.no_match_in_folders)(count)
     }
 
     pub fn committed(&self, ago: &str) -> String {
-        format!("committed {ago}")
+        (self.committed)(ago)
     }
 
     pub fn browse_files_at(&self, hash: &str) -> String {
-        format!("Browse files at {hash}")
+        (self.browse_files_at)(hash)
     }
 
     pub fn files_changed(&self, count: usize) -> String {
-        format!("{} file{} changed", format_count(count), if count == 1 { "" } else { "s" })
+        (self.files_changed)(count)
     }
 
     pub fn files_changed_at_least(&self, count: usize) -> String {
-        format!("{}+ files changed", format_count(count))
+        (self.files_changed_at_least)(count)
     }
 
     pub fn changes_to(&self, name: &str) -> String {
-        format!("Changes to {name}")
+        (self.changes_to)(name)
     }
 
     pub fn diff_old_side(&self, name: &str) -> String {
-        format!("{name} before")
+        (self.diff_old_side)(name)
     }
 
     pub fn diff_new_side(&self, name: &str) -> String {
-        format!("{name} after")
+        (self.diff_new_side)(name)
     }
 
     pub fn diff_stats(&self, additions: usize, deletions: usize) -> String {
-        format!(
-            "{} addition{}, {} deletion{}",
-            format_count(additions),
-            if additions == 1 { "" } else { "s" },
-            format_count(deletions),
-            if deletions == 1 { "" } else { "s" }
-        )
+        (self.diff_stats)(additions, deletions)
     }
 
     pub fn renamed_from(&self, path: &str) -> String {
-        format!("Renamed from {path}")
+        (self.renamed_from)(path)
     }
 
     pub fn hidden_lines(&self, count: usize) -> String {
-        format!("{} hidden line{}", format_count(count), if count == 1 { "" } else { "s" })
+        (self.hidden_lines)(count)
     }
 
     pub fn diff_mode_only(&self, from: &str, to: &str) -> String {
-        format!("File mode changed from {from} to {to}.")
+        (self.diff_mode_only)(from, to)
     }
 
     pub fn diff_truncated(&self, shown: usize, omitted: Option<usize>) -> String {
-        match omitted {
-            Some(omitted) if omitted != 0 => {
-                format!("Showing {} changed files. {} more were left out.", format_count(shown), format_count(omitted))
-            }
-            _ => format!("Showing the first {} changed files. More were left out.", format_count(shown)),
-        }
+        (self.diff_truncated)(shown, omitted)
     }
 
     pub fn commits_ahead(&self, count: usize) -> String {
-        format!("{} commit{}", format_count(count), if count == 1 { "" } else { "s" })
+        (self.commits_ahead)(count)
     }
 
     pub fn token_scope(&self, scope: TokenScope) -> String {
-        match scope {
-            TokenScope::Write => "Read-write".into(),
-            TokenScope::Read => "Read-only".into(),
-        }
+        (self.token_scope)(scope)
     }
 
     pub fn created(&self, ago: &str) -> String {
-        format!("Created {ago}")
+        (self.created)(ago)
     }
 
     pub fn expires(&self, date: &str) -> String {
-        format!("Expires {date}")
+        (self.expires)(date)
     }
 
     pub fn expired(&self, ago: &str) -> String {
-        format!("Expired {ago}")
+        (self.expired)(ago)
     }
 
     pub fn token_actions_for(&self, id: &str) -> String {
-        format!("Actions for token {id}")
+        (self.token_actions_for)(id)
     }
 
     pub fn revoke_token_for(&self, id: &str) -> String {
-        format!("Revoke token {id}")
+        (self.revoke_token_for)(id)
     }
 }
 
