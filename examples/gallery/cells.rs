@@ -426,8 +426,8 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
 fn table(k: &'static Theme) -> Cells {
     let worker = |name: &str, dot| {
         let label = if dot == StatusDot::Success { "Active" } else { "Paused" };
-        // A browser sets the badge on the baseline of an 18.57 line, which makes the line 20.5 high.
-        [Text::new(name).size(Size::Sm).build(k), col().h(20.5).child(Badge::dot(label, dot).build(k))]
+        // A browser sets the badge on the baseline of an 18.57 line. The line gets 20.5 high, with the badge at its end.
+        [Text::new(name).size(Size::Sm).build(k), col().h(20.5).pt(0.5).child(Badge::dot(label, dot).build(k))]
     };
     vec![
         (
