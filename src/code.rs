@@ -13,7 +13,7 @@ use crate::type_::MONO;
 use crate::{Button, Theme, Ui};
 
 /// The coloured byte ranges of a highlighted block, shared with the cache.
-type ColouredRuns = Rc<[(Range<usize>, Color)]>;
+type ColoredRuns = Rc<[(Range<usize>, Color)]>;
 
 /// The kinds of token that [`Code`] colours by hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -332,7 +332,7 @@ pub(crate) fn poll(tx: &mut Tx) -> bool {
 
 /// The coloured byte ranges of `code` as `lang` lexes it, for the theme `k`. Returns `None` while
 /// the highlighter is not ready, so the caller shows plain text.
-pub(crate) fn highlight_colors(code: &str, lang: CodeLang, k: &Theme) -> Option<ColouredRuns> {
+pub(crate) fn highlight_colors(code: &str, lang: CodeLang, k: &Theme) -> Option<ColoredRuns> {
     if let Some(runs) = CACHE.with_borrow(|cache| cache.lookup(lang, k.dark, code)) {
         return Some(runs);
     }
@@ -344,8 +344,8 @@ pub(crate) fn highlight_colors(code: &str, lang: CodeLang, k: &Theme) -> Option<
         return None;
     }
     let (tokens, _) = HIGHLIGHTER.with_borrow_mut(|highlighter| highlighter.highlight_checked(rune_lang(lang), code));
-    let colours = token_colours(lang, k.dark);
-    let runs: ColouredRuns = tokens.into_iter().map(|(range, token)| (range, colours[token.index()])).collect();
+    let colors = token_colors(lang, k.dark);
+    let runs: ColoredRuns = tokens.into_iter().map(|(range, token)| (range, colors[token.index()])).collect();
     CACHE.with_borrow_mut(|cache| cache.store(lang, k.dark, code, Rc::clone(&runs)));
     Some(runs)
 }
@@ -487,7 +487,7 @@ fn language_colors(lang: CodeLang) -> &'static [(&'static str, u32, u32)] {
 }
 
 /// The colour of each token type of `lang`, indexed by [`rune_highlights::Token::index`].
-fn token_colours(lang: CodeLang, dark: bool) -> Vec<Color> {
+fn token_colors(lang: CodeLang, dark: bool) -> Vec<Color> {
     rune_highlights::Token::all()
         .map(|token| {
             let name = token.name();
@@ -541,18 +541,18 @@ struct CacheEntry {
     lang: CodeLang,
     dark: bool,
     code: String,
-    runs: ColouredRuns,
+    runs: ColoredRuns,
 }
 
 impl Cache {
-    fn lookup(&self, lang: CodeLang, dark: bool, code: &str) -> Option<ColouredRuns> {
+    fn lookup(&self, lang: CodeLang, dark: bool, code: &str) -> Option<ColoredRuns> {
         self.entries
             .iter()
             .find(|entry| entry.lang == lang && entry.dark == dark && entry.code == code)
             .map(|entry| Rc::clone(&entry.runs))
     }
 
-    fn store(&mut self, lang: CodeLang, dark: bool, code: &str, runs: ColouredRuns) {
+    fn store(&mut self, lang: CodeLang, dark: bool, code: &str, runs: ColoredRuns) {
         if code.len() > CACHE_BYTES {
             return;
         }
