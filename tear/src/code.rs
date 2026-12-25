@@ -90,7 +90,8 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 format!("copy button opacity {opacity:.2} at {found:?}")
             })?;
         }
-        if spot.as_str() == "Away" {
+        if spot.as_str() == "Away" && !app.had_focus("Copy") && !app.is_focused("Copy") {
+            // Under keyboard focus the copy button stays visible (DECISIONS.md, "Code copy button").
             let found = copy_opacity(app);
             let opacity = found.as_ref().map_or(0.0, |f| f.0);
             rule("copy-button-hides-when-the-pointer-leaves", opacity < 0.05, || {
