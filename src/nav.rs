@@ -1021,6 +1021,8 @@ pub struct Collapsible<'a> {
     content: El,
     trigger: Option<El>,
     toggle: Option<On<bool>>,
+    disabled: bool,
+    plain: bool,
 }
 
 impl<'a> Collapsible<'a> {
@@ -1032,13 +1034,35 @@ impl<'a> Collapsible<'a> {
         content: El,
         open: bool,
     ) -> Collapsible<'a> {
-        Collapsible { ui, key: key.into(), title: title.into(), open, content, trigger: None, toggle: None }
+        Collapsible {
+            ui,
+            key: key.into(),
+            title: title.into(),
+            open,
+            content,
+            trigger: None,
+            toggle: None,
+            disabled: false,
+            plain: false,
+        }
     }
 
-    /// Replaces the title and its caret with an element of your own. The content then opens at once and has no line
-    /// beside it.
+    /// Replaces the title and its caret with an element of your own. The default panel keeps its line and animation;
+    /// call [`Collapsible::plain_panel`] to draw the content as it is.
     pub fn trigger(mut self, trigger: El) -> Self {
         self.trigger = Some(trigger);
+        self
+    }
+
+    /// Stops the trigger from folding the content. The panel keeps its appearance.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Draws the content without the default panel's line, padding and animation.
+    pub fn plain_panel(mut self) -> Self {
+        self.plain = true;
         self
     }
 
@@ -1049,7 +1073,6 @@ impl<'a> Collapsible<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let curve = Curve::tween_proportional(FAST, EASE_OUT);
-        let custom = self.trigger.is_some();
         let trigger = self.trigger.unwrap_or_else(|| {
             let caret = glyph(&icons::CARET_DOWN_BOLD, 12.0, k.text_default)
                 .mx(2.0)
@@ -1073,11 +1096,14 @@ impl<'a> Collapsible<'a> {
                 .children(keyboard_rings(ring))
                 .no_focus_ring()
         });
-        let mut fold = headless::Disclosure::new(self.key.clone(), self.open).label(self.title).trigger(trigger);
+        let mut fold = headless::Disclosure::new(self.key.clone(), self.open)
+            .label(self.title)
+            .trigger(trigger)
+            .disabled(self.disabled);
         if let Some(toggle) = self.toggle {
             fold = fold.on_toggle_handler(toggle(!self.open));
         }
-        if custom {
+        if self.plain {
             let content = self.open.then_some(self.content);
             return col().w_full().items_start().child(fold.build()).children(content);
         }

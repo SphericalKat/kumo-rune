@@ -16,6 +16,26 @@ const THUMB: f32 = 16.0;
 
 type Change = Rc<dyn Fn(StateAccess<'_>, f32, f32)>;
 
+/// Where a thumb sits when its value is at an end of the track.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ThumbAlignment {
+    /// The middle of the thumb sits on the end of the track, so half of it hangs past the end.
+    Center,
+    /// The whole thumb stays on the track. This is the default.
+    Edge,
+}
+
+/// What happens when you drag a thumb of a range into the other thumb.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ThumbCollision {
+    /// The thumb you drag pushes the other thumb along. This is the default.
+    Push,
+    /// The two thumbs trade places, and the thumb under the pointer keeps moving.
+    Swap,
+    /// The thumb you drag stops at the other thumb.
+    None,
+}
+
 /// A number, or a range between two numbers, on a track.
 pub struct Slider {
     key: String,
@@ -25,12 +45,17 @@ pub struct Slider {
     min: f32,
     max: f32,
     step: f32,
+    min_steps: f32,
+    large_step: f32,
+    alignment: ThumbAlignment,
+    collision: ThumbCollision,
     width: Option<f32>,
     size: Size,
     disabled: bool,
     format: Rc<dyn Fn(f32) -> String>,
     aria_label: Option<Rc<dyn Fn(usize) -> String>>,
     change: Option<Change>,
+    committed: Option<Change>,
 }
 
 impl Slider {
@@ -44,12 +69,17 @@ impl Slider {
             min: 0.0,
             max: 100.0,
             step: 1.0,
+            min_steps: 0.0,
+            large_step: LARGE_STEP,
+            alignment: ThumbAlignment::Edge,
+            collision: ThumbCollision::Push,
             width: None,
             size: Size::Base,
             disabled: false,
             format: Rc::new(|v| v.to_string()),
             aria_label: None,
             change: None,
+            committed: None,
         }
     }
 
@@ -67,6 +97,30 @@ impl Slider {
     /// The distance between values.
     pub fn step(mut self, step: f32) -> Self {
         self.step = step;
+        self
+    }
+
+    /// The fewest steps that two thumbs of a range keep apart. Zero lets them touch.
+    pub fn min_steps_between_values(mut self, steps: f32) -> Self {
+        self.min_steps = steps;
+        self
+    }
+
+    /// The jump that Page Up, Page Down, and Shift with an arrow key make. An arrow key moves by one `step`.
+    pub fn large_step(mut self, step: f32) -> Self {
+        self.large_step = step;
+        self
+    }
+
+    /// Where a thumb sits at the ends of the track. `Center` puts the middle of the thumb on the end.
+    pub fn thumb_alignment(mut self, alignment: ThumbAlignment) -> Self {
+        self.alignment = alignment;
+        self
+    }
+
+    /// What a thumb of a range does when you drag it into the other thumb. The default is `Push`.
+    pub fn thumb_collision(mut self, collision: ThumbCollision) -> Self {
+        self.collision = collision;
         self
     }
 
@@ -112,6 +166,18 @@ impl Slider {
         self
     }
 
+    /// Runs with the value when someone lets go of a drag or presses a key.
+    pub fn on_value_committed<S: 'static>(mut self, f: impl Fn(&mut S, f32) + 'static) -> Self {
+        self.committed = Some(Rc::new(move |s, _, high| f(s.downcast::<S>(), high)));
+        self
+    }
+
+    /// Runs with both values of a [`Slider::range`] when someone lets go of a drag or presses a key.
+    pub fn on_range_value_committed<S: 'static>(mut self, f: impl Fn(&mut S, f32, f32) + 'static) -> Self {
+        self.committed = Some(Rc::new(move |s, low, high| f(s.downcast::<S>(), low, high)));
+        self
+    }
+
     /// Draws the slider.
     pub fn build(self, k: &Theme) -> El {
         let small = matches!(self.size, Size::Xs | Size::Sm);
@@ -119,6 +185,7 @@ impl Slider {
         let rail_h = h - 6.0;
         let span = (self.max - self.min).max(f32::EPSILON);
         let frac = |v: f32| ((v - self.min) / span).clamp(0.0, 1.0);
+        let centred = self.alignment == ThumbAlignment::Center;
         let (badge, badge_ink) = if self.disabled { (k.fill, k.text_default) } else { (k.contrast, k.text_inverse) };
         let thumb = |v: f32, f: f32| {
             let grip =
@@ -126,8 +193,9 @@ impl Slider {
             let value = say((self.format)(v), weight(tabular(font), 500.0), badge_ink);
             let value = row().px(6.0).radius(4.0).fill(badge).child(value);
             let value = row().pin(Some(-40.0), Some(rail_h + 11.0), Some(-40.0), None).justify_center().child(value);
+            let shift = if centred { THUMB / 2.0 } else { f * THUMB };
             el().absolute_frac(f, 0.0)
-                .offset(-f * THUMB, 0.0)
+                .offset(-shift, 0.0)
                 .offset_motion(Anim::INSTANT)
                 .size(THUMB, rail_h)
                 .radius(inner)
@@ -135,8 +203,19 @@ impl Slider {
                 .child(grip)
                 .child(value.inert().a11y_hidden())
         };
-        // The indicator spans the thumb centres, then extends a full thumb to the right.
-        let indicator = |l: f32, r: f32| {
+        // The indicator spans the thumb centres, then extends a full thumb to the right. A centred thumb has no
+        // inset, so the indicator starts at the track end and `pad` extends it to the left for a range.
+        let indicator = |l: f32, r: f32, pad: f32| {
+            if centred {
+                return row().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(
+                    row().pin_frac(Some(l), Some(0.0), Some(1.0 - r), Some(0.0)).child(ringed(
+                        row().pin(Some(-pad), Some(0.0), Some(-THUMB / 2.0), Some(0.0)).radius(inner).fill(k.overlay),
+                        1.0,
+                        k.line,
+                        SHADOW_SM,
+                    )),
+                );
+            }
             row().pin(Some(0.0), Some(0.0), Some(THUMB), Some(0.0)).child(
                 row().pin_frac(Some(l), Some(0.0), Some(1.0 - r), Some(0.0)).child(ringed(
                     row().pin(Some(0.0), Some(0.0), Some(-THUMB), Some(0.0)).radius(inner).fill(k.overlay),
@@ -163,15 +242,20 @@ impl Slider {
                 let name = self.key.clone();
                 let spec = RangeSliderSpec::new(low, high, self.min..=self.max, self.step, 0.0, THUMB, 0.0);
                 let (lf, hf) = (frac(spec.low), frac(spec.high));
-                let mut rail = row().w_full().h(rail_h).child(indicator(lf, hf));
+                let mut rail = row().w_full().h(rail_h).child(indicator(lf, hf, THUMB / 2.0));
                 // Where the rail is in the window. A thumb takes its own presses, and measures them from the rail.
                 let (place, points) = (Live::new([0.0; 4]), Live::new(0.0));
                 let mut drag = None;
+                let gap = self.step * self.min_steps;
+                let span = Span { min: self.min, max: self.max, gap };
+                let (mode, step, large) = (self.collision, self.step, self.large_step);
+                let committed = self.committed.clone();
                 if let Some(change) = self.change.clone().filter(|_| !self.disabled) {
                     let (b, place, points) = (spec, place.clone(), points.clone());
+                    let committed = committed.clone();
                     let handle_keys = [format!("{}-low", self.key), format!("{}-high", self.key)];
                     let name = self.key.clone();
-                    let handler = DragHandler::from_erased(move |s: StateAccess<'_>, d: &mut Drag, tx: &mut Tx| {
+                    let handler = DragHandler::from_erased(move |mut s: StateAccess<'_>, d: &mut Drag, tx: &mut Tx| {
                         let ([left, _, drawn, _], w) = (place.get(), points.get());
                         let x = (d.window_point()[0] - left) * w / drawn;
                         if w <= THUMB || !x.is_finite() {
@@ -179,7 +263,7 @@ impl Slider {
                         }
                         let on_high = match d.phase {
                             Phase::Down => {
-                                let centers = [b.low, b.high].map(|v| THUMB / 2.0 + b.frac(v) * (w - THUMB));
+                                let centers = [b.low, b.high].map(|v| centre_x(b.frac(v), w, centred));
                                 let last_low = LOW_LAST.with_borrow(|l| l.contains(&name));
                                 let (on_high, grab) = grabbed(x, centers, last_low, b.low >= b.max);
                                 // A drag keeps one number and one pair, so the number carries both the thumb and
@@ -196,18 +280,21 @@ impl Slider {
                             Phase::Move => d.data > HIGH / 2.0,
                             Phase::Up => {
                                 tx.set_cursor(None);
+                                if let Some(c) = &committed {
+                                    let [low, high] = d.data_xy;
+                                    c(s, low, high);
+                                }
                                 return;
                             }
                         };
                         let grab = if on_high { d.data - HIGH } else { d.data };
-                        let f = ((x - grab - THUMB / 2.0) / (w - THUMB)).clamp(0.0, 1.0);
+                        let f = frac_at(x - grab, w, centred).clamp(0.0, 1.0);
                         let next = b.value_from_frac(f, f64::from(b.min), f64::from(b.max));
-                        // The thumb that moves pushes the other one along.
-                        let [low, high] = d.data_xy;
-                        let (low, high) = if on_high { (low.min(next), next) } else { (next, high.max(next)) };
-                        if d.data_xy != [low, high] || d.phase == Phase::Down {
-                            d.data_xy = [low, high];
-                            change(s, low, high);
+                        let (values, index) = collide(mode, d.data_xy, usize::from(on_high), next, span);
+                        d.data = grab + if index == 1 { HIGH } else { 0.0 };
+                        if d.data_xy != values || d.phase == Phase::Down {
+                            d.data_xy = values;
+                            change(s.reborrow(), values[0], values[1]);
                         }
                     });
                     rail = rail.cursor(Cursor::Default).on_drag_handler(handler.clone());
@@ -229,19 +316,40 @@ impl Slider {
                     slider = slider.low_label(aria(0)).high_label(aria(1));
                 }
                 if let Some(f) = self.change {
-                    let (moved, min, max, step) = (Rc::clone(&f), self.min, self.max, self.step);
+                    let (moved, min, max) = (Rc::clone(&f), self.min, self.max);
                     let (low_key, high_key) = (format!("{}-low", self.key), format!("{}-high", self.key));
-                    keys = Some(KeyHandler::from_erased(move |s, ev: &KeyEvent, tx| {
-                        let on_low = tx.focused() == Some(low_key.as_str());
-                        if !on_low && tx.focused() != Some(high_key.as_str()) {
+                    let committed = committed.clone();
+                    keys = Some(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
+                        if is_chord(ev) {
                             return false;
                         }
-                        let (at, from, to) = if on_low { (low, min, high) } else { (high, low, max) };
-                        let Some(next) = large_move(ev, at, min, step) else { return false };
-                        let next = next.clamp(from, to);
-                        let (low, high) = if on_low { (next, high) } else { (low, next) };
-                        moved(s, low, high);
-                        tx.focus(if on_low { low_key.as_str() } else { high_key.as_str() }, true);
+                        let index = match tx.focused() {
+                            Some(key) if key == low_key.as_str() => 0,
+                            Some(key) if key == high_key.as_str() => 1,
+                            _ => return false,
+                        };
+                        // Home and End go to the track end or the neighbour's limit. Other keys move by a step, then
+                        // stay on their side of the other thumb. A value that breaks the gap is ignored, as in Base UI.
+                        let next = match ev.key {
+                            Key::Home => Some(if index == 1 { low + gap } else { min }),
+                            Key::End => Some(if index == 0 { high - gap } else { max }),
+                            _ => key_move(ev, [low, high][index], min, step, large, true),
+                        };
+                        let Some(next) = next else { return false };
+                        let (values, fits) = if index == 0 {
+                            let next = next.clamp(min, max).min(high);
+                            ([next, high], high - next >= gap)
+                        } else {
+                            let next = next.clamp(min, max).max(low);
+                            ([low, next], next - low >= gap)
+                        };
+                        if fits && values != [low, high] {
+                            moved(s.reborrow(), values[0], values[1]);
+                            if let Some(c) = &committed {
+                                c(s, values[0], values[1]);
+                            }
+                        }
+                        tx.focus(if index == 0 { low_key.as_str() } else { high_key.as_str() }, true);
                         true
                     }));
                     let live = Rc::new(Cell::new((low, high)));
@@ -274,11 +382,12 @@ impl Slider {
             }
             None => {
                 let f = frac(self.high);
+                let knob = if centred { 0.0 } else { THUMB };
                 let mut slider = headless::Slider::new(self.key.clone(), self.high)
                     .label(self.label.clone())
                     .range(self.min..=self.max)
                     .step(self.step)
-                    .knob_size(THUMB)
+                    .knob_size(knob)
                     .value_text((self.format)(self.high))
                     .disabled(self.disabled);
                 let mut content = row()
@@ -286,7 +395,7 @@ impl Slider {
                     .h(rail_h)
                     .no_focus_ring()
                     .cursor(Cursor::Default)
-                    .child(indicator(0.0, f))
+                    .child(indicator(0.0, f, 0.0))
                     .child(thumb(self.high, f).focus_ring_for(self.key.clone(), 2.0, 0.0, k.focus));
                 if !self.disabled {
                     content = content.on_pressing_change_handler(BoolHandler::from_erased(|_, down, tx| {
@@ -295,15 +404,25 @@ impl Slider {
                 }
                 if let Some(change) = self.change {
                     let (moved, key) = (Rc::clone(&change), self.key.clone());
-                    let (at, min, max, step) = (self.high, self.min, self.max, self.step);
-                    keys = Some(KeyHandler::from_erased(move |s, ev: &KeyEvent, tx| {
-                        let Some(next) = large_move(ev, at, min, step) else { return false };
+                    let (at, min, max, step, large) = (self.high, self.min, self.max, self.step, self.large_step);
+                    let committed = self.committed.clone();
+                    let committed_on_done = self.committed.clone();
+                    keys = Some(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
+                        let Some(next) = key_move(ev, at, min, step, large, false) else { return false };
                         let next = next.clamp(min, max);
-                        moved(s, next, next);
+                        moved(s.reborrow(), next, next);
+                        if let Some(c) = &committed {
+                            c(s, next, next);
+                        }
                         tx.focus(key.as_str(), true);
                         true
                     }));
-                    slider = slider.on_change_handler(Rc::new(move |s, value, _, _| change(s, value, value)));
+                    slider = slider.on_change_handler(Rc::new(move |mut s, value, done, _| {
+                        change(s.reborrow(), value, value);
+                        if let (true, Some(c)) = (done, &committed_on_done) {
+                            c(s, value, value);
+                        }
+                    }));
                 }
                 slider.content(content).build()
             }
@@ -326,8 +445,63 @@ thread_local! {
     static LOW_LAST: RefCell<HashSet<String>> = RefCell::default();
 }
 
+/// The default distance that Page Up, Page Down, and Shift with an arrow key move a value.
+const LARGE_STEP: f32 = 10.0;
+
 /// Marks the high thumb in the number a drag keeps. It only has to be larger than any distance within a thumb.
 const HIGH: f32 = 100.0;
+
+/// The limits two thumbs of a range keep to: the track ends, and the smallest gap between the thumbs.
+#[derive(Clone, Copy)]
+struct Span {
+    min: f32,
+    max: f32,
+    gap: f32,
+}
+
+/// Clamps `v` into `[lo, hi]`. Unlike `f32::clamp`, it does not panic when `lo` is larger than `hi`.
+fn within(v: f32, lo: f32, hi: f32) -> f32 {
+    v.max(lo).min(hi)
+}
+
+/// The x position of the middle of a thumb at fraction `f` of a track `w` points wide. An edge-aligned thumb stays
+/// inside the track, so its middle moves over the half-thumb at each end.
+fn centre_x(f: f32, w: f32, centred: bool) -> f32 {
+    if centred { f * w } else { THUMB / 2.0 + f * (w - THUMB) }
+}
+
+/// The fraction of the track under x. It inverts [`centre_x`].
+fn frac_at(x: f32, w: f32, centred: bool) -> f32 {
+    if centred { x / w } else { (x - THUMB / 2.0) / (w - THUMB) }
+}
+
+/// Sets the thumb at `index` to `next`. It returns both values, and the index of the thumb that now moves.
+fn collide(mode: ThumbCollision, values: [f32; 2], index: usize, next: f32, span: Span) -> ([f32; 2], usize) {
+    let Span { min, max, gap } = span;
+    let next = within(next, min, max);
+    let other = values[1 - index];
+    let crosses = if index == 0 { next >= other } else { next <= other };
+    match mode {
+        ThumbCollision::Push => {
+            let mut out = values;
+            if index == 0 {
+                out[0] = within(next, min, max - gap);
+                out[1] = within(values[1], out[0] + gap, max);
+            } else {
+                out[1] = within(next, min + gap, max);
+                out[0] = within(values[0], min, out[1] - gap);
+            }
+            (out, index)
+        }
+        ThumbCollision::Swap if crosses && index == 0 => ([other, within(next, other + gap, max)], 1),
+        ThumbCollision::Swap if crosses => ([within(next, min, other - gap), other], 0),
+        ThumbCollision::Swap | ThumbCollision::None => {
+            let mut out = values;
+            out[index] = if index == 0 { within(next, min, other - gap) } else { within(next, other + gap, max) };
+            (out, index)
+        }
+    }
+}
 
 /// Which of two thumbs a press at `x` takes: the high one or not, and how far from its middle the press is, if it is on
 /// the thumb at all. Of two thumbs under the pointer the last used one is on top, but at the end of the track only the
@@ -344,21 +518,22 @@ fn grabbed(x: f32, [low, high]: [f32; 2], last_low: bool, at_end: bool) -> (bool
     (take_high, on(center).then_some(x - center))
 }
 
-/// Where a key that takes the large step leads from `at`, before the slider's limits. The large step is 10 whatever the
-/// small one is, as in Kumo, and Shift turns an arrow into it.
-fn large_move(ev: &KeyEvent, at: f32, min: f32, step: f32) -> Option<f32> {
-    const LARGE: f32 = 10.0;
+/// Where a key that moves a value by a step, or by the large step, leads from `at`. Arrow keys move by `step` only in a
+/// range, where `arrows` is true. Otherwise they leave the key to Rune. Shift turns an arrow into the large step.
+fn key_move(ev: &KeyEvent, at: f32, min: f32, step: f32, large: f32, arrows: bool) -> Option<f32> {
     if is_chord(ev) {
         return None;
     }
     let shift = ev.mods.shift;
     let by = match ev.key {
-        Key::PageUp => LARGE,
-        Key::PageDown => -LARGE,
-        Key::Up | Key::Right if shift => LARGE,
-        Key::Down | Key::Left if shift => -LARGE,
-        Key::Home if shift => return Some(f32::NEG_INFINITY),
-        Key::End if shift => return Some(f32::INFINITY),
+        Key::PageUp => large,
+        Key::PageDown => -large,
+        Key::Up | Key::Right if shift => large,
+        Key::Down | Key::Left if shift => -large,
+        Key::Up | Key::Right if arrows => step,
+        Key::Down | Key::Left if arrows => -step,
+        Key::Home if shift && !arrows => return Some(f32::NEG_INFINITY),
+        Key::End if shift && !arrows => return Some(f32::INFINITY),
         _ => return None,
     };
     let snapped = if step > 0.0 { min + ((at - min) / step).round() * step } else { at };
