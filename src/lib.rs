@@ -35,7 +35,7 @@ pub use clipboard::{ClipboardText, InlineCopyText};
 pub use date::DatePicker;
 pub use dialog::{Dialog, DialogSize, LayerDialog};
 pub use display::{
-    Badge, BadgeVariant, Banner, BannerVariant, Breadcrumbs, CloudflareLogo, Code, Column, Empty, Flow, Grid,
+    Badge, BadgeVariant, Banner, BannerVariant, Breadcrumbs, CloudflareLogo, Code, Column, Empty, Grid,
     GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text, TocGroup, Token, kbd,
     surface,
 };
