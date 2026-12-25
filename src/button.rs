@@ -260,7 +260,12 @@ impl Button {
             ButtonVariant::Outline => {
                 if let Some((accent, _)) = self.accent {
                     let line = fade(accent, 0.5);
-                    e = hover_ring(ringed(e.fill(Color::TRANSPARENT), 0.0, Color::TRANSPARENT, drop), line, line, corners);
+                    e = hover_ring(
+                        ringed(e.fill(Color::TRANSPARENT), 0.0, Color::TRANSPARENT, drop),
+                        line,
+                        line,
+                        corners,
+                    );
                     e.hover_fill(fade(accent, 0.1))
                 } else {
                     hover_ring(ringed(e, 0.0, Color::TRANSPARENT, drop), k.line, fade(k.focus, 0.25), corners)

@@ -2,8 +2,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::{
-    BoolHandler, Color, Cursor, Drag, DragHandler, El, IntoPressHandler, LayoutHandler, LiveRegion, Tx, TxHandler,
-    col, el, row,
+    BoolHandler, Color, Cursor, Drag, DragHandler, El, IntoPressHandler, LayoutHandler, LiveRegion, Tx, TxHandler, col,
+    el, row,
 };
 
 use crate::base::{SHADOW_LG, Size, fade, glyph, ringed, say};
@@ -705,8 +705,20 @@ pub(crate) fn move_drag(ui: &mut Ui, key: &str, drag: &Drag) {
         None => (0.0, 0.0),
     };
     let candidate = match state.axis {
-        Some(true) => if raw_x > 0.0 { ToastDir::Right } else { ToastDir::Left },
-        Some(false) => if raw_y > 0.0 { ToastDir::Down } else { ToastDir::Up },
+        Some(true) => {
+            if raw_x > 0.0 {
+                ToastDir::Right
+            } else {
+                ToastDir::Left
+            }
+        }
+        Some(false) => {
+            if raw_y > 0.0 {
+                ToastDir::Down
+            } else {
+                ToastDir::Up
+            }
+        }
         None => ToastDir::None,
     };
     if state.intended == ToastDir::None && matches!(candidate, ToastDir::Down | ToastDir::Right) {
@@ -819,11 +831,8 @@ pub(crate) fn update(ui: &mut Ui, id: &str, toast: Toast, clock: f64) {
 fn apply_timeout(item: &mut ToastItem, timeout: Option<f64>, expanded: bool, clock: f64) {
     match timeout {
         Some(secs) if secs > 0.0 => {
-            item.timer = if expanded {
-                Timer::Paused { remaining: secs }
-            } else {
-                Timer::Running { due: clock + secs }
-            };
+            item.timer =
+                if expanded { Timer::Paused { remaining: secs } } else { Timer::Running { due: clock + secs } };
         }
         _ => item.timer = Timer::None,
     }
@@ -940,13 +949,8 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
 
     let lens_layout = Rc::clone(&ui.lens);
     let layout_key = item.key.clone();
-    let mut content = col()
-        .key("content")
-        .w_full()
-        .gap(4.0)
-        .pr(24.0)
-        .instant_changes()
-        .on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, tx| {
+    let mut content = col().key("content").w_full().gap(4.0).pr(24.0).instant_changes().on_layout_handler(
+        LayoutHandler::from_erased(move |mut s, rect, tx| {
             let ui = lens_layout(s.reborrow());
             if let Some(t) = ui.toasts.iter_mut().find(|t| t.key == layout_key) {
                 let h = rect[3] + 24.0;
@@ -957,7 +961,8 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
                     tx.wake_after(Duration::ZERO);
                 }
             }
-        }));
+        }),
+    );
     if item.content_inert || item.limited {
         content = content.inert();
     }
@@ -1001,13 +1006,10 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
     }
     surface = ringed(surface, ring_w, ring, SHADOW_LG).fill(fill);
     if tint.a > 0.0 {
-        surface = surface.child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(12.0).fill(tint).inert(),
-        );
+        surface = surface.child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(12.0).fill(tint).inert());
     }
     surface = surface.child(
-        el()
-            .key("pad")
+        el().key("pad")
             .w_full()
             .pt(12.0)
             .pb(12.0)
@@ -1029,10 +1031,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .filter(|t| !t.is_empty())
         .or_else(|| toast.description.clone())
         .unwrap_or_else(|| "Notification".into());
-    let mut_root = el()
-        .key(item.key.clone())
-        .pin(None, None, Some(0.0), Some(pin_bottom))
-        .w(stack_w);
+    let mut_root = el().key(item.key.clone()).pin(None, None, Some(0.0), Some(pin_bottom)).w(stack_w);
     let mut root = if item.measured { mut_root.h(item.vis_h.max(0.0)) } else { mut_root };
     root = root
         .origin(0.5, 1.0)
