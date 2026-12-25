@@ -131,7 +131,7 @@ impl<'a> SensitiveInput<'a> {
         });
 
         let mut container = ringed(
-            row().key(self.key.clone()).h(h).px(pad).items_center().radius(radius).fill(k.control),
+            row().key(self.key.clone()).w_full().h(h).px(pad).items_center().radius(radius).fill(k.control),
             1.0,
             if invalid { k.danger } else { k.line },
             &[],
