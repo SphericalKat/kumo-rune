@@ -63,6 +63,16 @@ fn focused_name(app: &App<State>) -> Option<String> {
     app.focus().and_then(|e| e.accessible_name.or(e.label).or(e.key))
 }
 
+/// Live Kumo: the arrow that leaves the submenu's entry closes the submenu, also while the pointer rests on that entry.
+fn leaves_submenu(app: &App<State>, act: &Act) -> Result<(), Failure> {
+    let on_row = app.focus().and_then(|e| e.key).is_some_and(|k| k.starts_with("menu-content-item-"));
+    let away = on_row && focused_name(app).as_deref() != Some("Share");
+    let arrow = matches!(act, Act::Key(k) if k == "Up" || k == "Down");
+    rule("an-arrow-off-the-entry-closes-its-submenu", !arrow || !away || app.at("Email").is_none(), || {
+        format!("the submenu stays while the focus is on {:?}", focused_name(app))
+    })
+}
+
 fn note(s: &State) {
     s.runs_seen.set(s.ran);
     s.bold_seen.set(s.bold);
@@ -70,6 +80,7 @@ fn note(s: &State) {
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
+    leaves_submenu(app, act)?;
     let s = &app.rt.state;
     let before_runs = s.runs_seen.get();
     let before_bold = s.bold_seen.get();

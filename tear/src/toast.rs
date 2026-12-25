@@ -109,6 +109,12 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     {
         if dismiss_before {
             // The rule above has looked at this.
+        } else if !hovered
+            && !focused_toast()
+            && app.before_elements().iter().any(|e| e.focused && e.path.contains("kumo-toasts"))
+        {
+            // A click on a toast that the keyboard had reached keeps it, a click alone does not. Live Kumo. The focus
+            // does not tell which it was.
         } else if hovered || focused_toast() {
             let names = |list: &[ElementInfo]| -> Vec<String> {
                 list.iter().filter(|e| is_toast(e)).filter_map(|e| name(e).map(str::to_owned)).collect()

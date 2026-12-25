@@ -30,6 +30,7 @@ pub struct Part {
     /// With the ancestors' share.
     opacity: f32,
     scale: f32,
+    turn: f32,
     fill: Color,
     ink: Color,
     border: Color,
@@ -49,7 +50,8 @@ pub struct Frame {
 }
 
 impl Frame {
-    pub fn new(time: f64, elements: Vec<ElementInfo>) -> Frame {
+    /// `turn` gives the angle of the part with this key.
+    pub fn new(time: f64, elements: Vec<ElementInfo>, turn: impl Fn(&str) -> Option<f32>) -> Frame {
         let color = |c: Option<rune::Color>| c.map_or([0.0; 4], |c| oklab([c.r, c.g, c.b, c.a]));
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut parts: Vec<Part> = Vec::with_capacity(elements.len());
@@ -64,7 +66,10 @@ impl Frame {
             // The library puts a scrollbar's thumb where the scroll is, whatever its layout. Kumo has no transition there.
             let goal = if fits("*-scrollbar-thumb", &path) { e.rect } else { e.target };
             let hidden = above.is_some_and(|p| p.hidden) || (e.target[2] <= 0.0 && e.target[3] <= 0.0);
+            let turns = KUMO.iter().any(|m| m.what == What::Turn && fits(m.at, &path));
+            let turn = e.key.as_deref().filter(|_| turns).and_then(&turn).unwrap_or(0.0);
             parts.push(Part {
+                turn,
                 path,
                 parent: e.parent,
                 leaving: e.exiting,
@@ -93,6 +98,11 @@ impl Frame {
             }
         }
         Frame { time, parts }
+    }
+
+    /// Whether the part waits for its removal, inert and unseen.
+    pub fn is_cut(&self, i: usize) -> bool {
+        self.parts[i].inert && self.parts[i].opacity < 0.01
     }
 
     fn up(&self, i: usize) -> Option<&Part> {
@@ -139,6 +149,8 @@ pub enum What {
     Height,
     /// A turn by 180 degrees, read from the box around the turned square.
     HalfTurn,
+    /// The angle in radians, which the box of the part does not show for a quarter turn.
+    Turn,
     Fill,
     TextColor,
     Border,
@@ -304,6 +316,8 @@ pub struct Watch {
     key_until: f64,
     /// When the pointer last went down.
     pub pressed_at: Option<f64>,
+    /// When a press last put the focus on another control. Base UI then closes a popup at once, `data-instant="focus"`.
+    pub refocused_at: Option<f64>,
     /// When each tooltip was last open.
     tips: HashMap<String, f64>,
     pub fault: Option<Failure>,
@@ -351,6 +365,37 @@ impl Watch {
         self.unshown = frame.parts.iter().filter_map(mounted).collect();
         let since = |p: &Part| (p.path.clone(), self.leaving.get(&p.path).copied().unwrap_or(time));
         self.leaving = frame.parts.iter().filter(|p| p.leaving).map(since).collect();
+        // A popup that is gone from one frame to the next without its exit.
+        let before = self.before(&frame);
+        let refocused = self.refocused_at.is_some_and(|at| time - at < 5.0 * FRAME);
+        let gone = |(path, n): &(String, usize), t: &Track| {
+            let m = KUMO[*n];
+            let shown = self.last.iter().flat_map(|l| &l.parts).find(|p| p.path == *path);
+            let at_once = match m.keys {
+                Keys::Same => false,
+                Keys::Either => time <= self.key_until || refocused,
+                Keys::Tip => {
+                    time <= self.key_until
+                        || t.focused
+                        || shown.is_some_and(|p| self.tip_at_once(&frame, p))
+                        || self.pressed_at.is_some_and(|at| time - at < 4.0 * FRAME)
+                }
+            };
+            m.enters
+                && m.what == What::Opacity
+                && t.seen != time
+                && !at_once
+                && time - before < 2.5 * FRAME
+                && shown.is_some_and(|p| p.opacity > 0.3)
+        };
+        let gone = self
+            .tracks
+            .iter()
+            .find(|(key, t)| gone(key, t))
+            .map(|((path, _), t)| format!("{path} vanished. {}", t.log.back().map_or("", String::as_str)));
+        if let Some(message) = gone {
+            self.fail("a-popup-leaves-with-its-motion", message);
+        }
         self.tracks.retain(|_, t| t.seen == time);
         self.runs.retain(|_, r| r.seen == time);
         let paths: HashSet<&str> = frame.parts.iter().map(|p| p.path.as_str()).collect();
@@ -413,7 +458,8 @@ impl Watch {
         }
         let tip = m.keys == Keys::Tip;
         // Taken off the screen without motion, it has no size to judge.
-        if tip && m.what == What::Scale && part.inert && part.opacity < 0.01 {
+        let cut = frame.is_cut(i);
+        if tip && m.what == What::Scale && cut {
             return;
         }
         let tip_at_once = tip && self.tip_at_once(frame, part);
@@ -471,10 +517,10 @@ impl Watch {
                 }
                 (if long > 0.0 { dot / long } else { track.now.to }, if over { 0.02 } else { 0.04 })
             }
-            What::TextColor | What::Border => unreachable!("this colour is timed"),
+            What::TextColor | What::Border | What::Turn => unreachable!("this is timed"),
         };
         let by_key = m.keys != Keys::Same && frame.time <= self.key_until;
-        track.focused |= tip && turned && by_key && !part.leaving && !part.inert;
+        track.focused |= tip && turned && by_key && !part.leaving && !cut;
         if (by_key || tip_at_once || track.focused) && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);
             track.before = track.now;
@@ -535,7 +581,7 @@ impl Watch {
     /// Whether Base UI moves this tooltip without motion, `data-instant`: its trigger was pressed, or another tooltip
     /// takes over, up to 400 ms after that one closed. What the keyboard does is looked at where this is called.
     fn tip_at_once(&self, frame: &Frame, part: &Part) -> bool {
-        let closes = part.leaving || part.inert;
+        let closes = part.leaving || part.inert && part.opacity < 0.01;
         let since = if closes { 0.0 } else { 0.4 + FRAME };
         let other = self.tips.iter().any(|(path, seen)| *path != part.path && frame.time - seen <= since);
         other || closes && self.pressed_at.is_some_and(|at| frame.time - at < 4.0 * FRAME)
@@ -558,6 +604,7 @@ impl Watch {
             What::Width => (one(own[2]), 0.3),
             What::Height => (one(own[3]), 0.3),
             What::HalfTurn => (one(part.rect[2] / part.goal[2].max(0.1)), 0.02),
+            What::Turn => (one(part.turn), 0.01),
             What::Fill => (part.fill, 0.01),
             What::TextColor => (part.ink, 0.01),
             What::Border => (part.border, 0.01),
@@ -670,7 +717,7 @@ impl Watch {
         let away: [f32; 4] = std::array::from_fn(|n| own[n] - goal[n]);
         let has = |what: &[What]| what.iter().any(|w| listed.contains(w));
         // A turned or growing part moves around its origin.
-        let turned = has(&[What::HalfTurn, What::Scale]);
+        let turned = has(&[What::HalfTurn, What::Turn, What::Scale]);
         let still = self.stills.entry(part.path.clone()).or_default();
         let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink, part.border);
         let old = still.look.replace(look).unwrap_or(look);

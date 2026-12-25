@@ -30,7 +30,7 @@ pub const MOVES: &[Move] = &[
     timed("side-collapse-*-content/#0", What::Height, 250.0, SIDEBAR),
     // sidebar.tsx:2554, `transition-[transform,rotate,opacity] duration-200`
     timed("side-menu-chevron-icon-*", What::Opacity, 200.0, DEFAULT),
-    timed("side-menu-chevron-icon-*", What::HalfTurn, 200.0, DEFAULT),
+    timed("side-menu-chevron-icon-*", What::Turn, 200.0, DEFAULT),
     // sidebar.tsx:1092, `transition-opacity duration-150`
     timed("side-scrollbar", What::Opacity, 150.0, DEFAULT),
     // code-highlighted.tsx:121, `transition-opacity` (100 ms, default ease), live-motion demo 8

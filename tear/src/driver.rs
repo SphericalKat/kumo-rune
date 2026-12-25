@@ -90,6 +90,8 @@ pub struct App<S: 'static> {
     /// The screen before the last action.
     before: Vec<ElementInfo>,
     pointer: (f32, f32),
+    /// The path of the focus before the last press.
+    pressed_with: Option<String>,
     /// Whether the last action was cut short by this one.
     hurried: bool,
     /// The spot of the last action, if that was a click cut short.
@@ -157,14 +159,27 @@ impl<S> App<S> {
             moving = true;
         }
         self.unseen += seconds;
+        // The focus follows a press a frame later.
+        if self.watch.pressed_at.is_some_and(|at| self.rt.clock() - at < 3.0 * FRAME)
+            && self.focus().is_some_and(|e| Some(&e.path) != self.pressed_with.as_ref())
+        {
+            self.watch.refocused_at = self.watch.pressed_at;
+        }
         // A frame like the one before says nothing new. A pointer on its way is seen 60 times a second.
         let new = moving || self.moving || self.watch.touched || self.unseen > 6.0 * FRAME;
         if new && self.unseen > FRAME - 0.001 {
-            self.watch.see(Frame::new(self.rt.clock(), self.rt.elements()));
+            let turn = |key: &str| self.rt.presented_pose(key).map(|p| p.rotation());
+            self.watch.see(Frame::new(self.rt.clock(), self.rt.elements(), turn));
             (self.unseen, self.moving) = (0.0, moving);
         } else if !new {
             self.watch.quiet = self.rt.clock();
         }
+    }
+
+    fn press(&mut self, x: f32, y: f32) {
+        self.pressed_with = self.focus().map(|e| e.path);
+        self.rt.pointer_down(x, y);
+        self.watch.pressed_at = Some(self.rt.clock());
     }
 
     fn touch(&mut self, by_key: bool) {
@@ -212,8 +227,7 @@ impl<S> App<S> {
             Act::Click(spot) | Act::SlowClick(spot) => {
                 self.slide(spot, matches!(step.act, Act::SlowClick(_)));
                 let (x, y) = self.pointer;
-                self.rt.pointer_down(x, y);
-                self.watch.pressed_at = Some(self.rt.clock());
+                self.press(x, y);
                 self.touch(false);
                 self.run(f64::from(step.hold + 1) * FRAME);
                 // A click needs the part under the pointer at the press and at the release, as in a browser.
@@ -226,8 +240,7 @@ impl<S> App<S> {
                 let (mut x, y) = self.pointer;
                 x += *off as f32;
                 self.rt.pointer_move(x, y);
-                self.rt.pointer_down(x, y);
-                self.watch.pressed_at = Some(self.rt.clock());
+                self.press(x, y);
                 self.touch(false);
                 self.run(f64::from(step.hold + 1) * FRAME);
                 for _ in 0..by.abs() {
@@ -339,6 +352,7 @@ impl<S: 'static> Host for Model<S> {
             hit: false,
             before: Vec::new(),
             pointer: (590.0, 490.0),
+            pressed_with: None,
             hurried: false,
             turnable: None,
             unseen: 0.0,
@@ -397,7 +411,7 @@ impl<S: 'static> Model<S> {
                 None => true,
             })
             .collect();
-        let frame = Frame::new(fresh.clock(), fresh.elements());
+        let frame = Frame::new(fresh.clock(), fresh.elements(), |_| None);
         app.rt.state = std::mem::replace(&mut fresh.state, (self.init)());
         let shown = rule("the-screen-shows-the-state", missing.is_empty(), || {
             format!("{missing:?} is missing. The same state shows it in a fresh window")
