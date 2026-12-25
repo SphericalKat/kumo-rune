@@ -8,7 +8,7 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, on, ringed, say, watch_window};
+use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, on, ringed, say, watch_window, whole_place};
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 use crate::{Button, Theme};
@@ -534,9 +534,17 @@ impl<'a> Tooltip<'a> {
         let placed_side = self.ui.popups.side(&self.key, self.side);
         let (pad_x, pad_y) = self.pad;
         let content = open.then(|| {
+            // Kumo gives a wrapped tooltip the whole available width; Rune shrinks it to its longest line.
+            let stretch = self.content.is_none().then_some(()).and_then(|()| {
+                let avail = rune::memo::window_size().map_or(f32::INFINITY, |(w, _)| w - 10.0);
+                (rune::text::measure(&self.text, &[], SM, None).0 + 2.0 * pad_x > avail).then_some(avail)
+            });
             let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM, k.text_default).wrap());
             let body_key = format!("{}-body", self.key);
             let mut panel = col().px(pad_x).py(pad_y).child(body.key(body_key.clone()));
+            if let Some(w) = stretch {
+                panel = panel.w(w);
+            }
             if self.open {
                 let (lens, key, group) = (Rc::clone(&self.ui.lens), self.key.clone(), self.group.clone());
                 panel = panel.on_mount_handler(TxHandler::from_erased(move |s, _| {
@@ -576,7 +584,11 @@ impl<'a> Tooltip<'a> {
             .open(open)
             .trigger(trigger)
             .floating(
-                FloatingPlacement::new(centered(placed_side, self.align)).gap(self.gap).margin(5.0).fit(self.arrow),
+                FloatingPlacement::new(centered(placed_side, self.align))
+                    .gap(self.ui.popups.whole_gap(&self.key, placed_side, self.gap))
+                    .margin(5.0)
+                    // Kumo caps the tooltip's width, never its height, so it may overhang the window bottom.
+                    .fit(false),
             )
             .on_trigger_hover_handler(hover)
             .on_trigger_focus_handler(focus);
@@ -791,7 +803,7 @@ impl<'a> Popover<'a> {
         let placed_side = self.ui.popups.side(&self.key, self.side);
         let mut pop = headless::Popover::new(self.key.clone()).open(open).modal(false).trigger(trigger).floating(
             FloatingPlacement::new(centered(placed_side, self.align))
-                .gap(8.0)
+                .gap(self.ui.popups.whole_gap(&self.key, placed_side, 8.0))
                 .margin(if self.fit { 4.5 } else { 5.0 })
                 .fit(self.fit),
         );
@@ -925,6 +937,20 @@ impl PopupState {
     /// The side the popup with `key` landed on.
     pub(crate) fn side(&self, key: &str, preferred: rune::Side) -> rune::Side {
         self.sides.get(key).copied().unwrap_or(preferred)
+    }
+
+    /// The gap that puts the popup with `key` on a whole pixel of the screen, as Floating UI rounds its place. Rune
+    /// rounds each edge on its own, and a place between two pixels the other way.
+    fn whole_gap(&self, key: &str, side: Side, gap: f32) -> f32 {
+        let Some([[x, y, w, h], [.., pw, ph]]) = self.rects.get(key) else { return gap };
+        let away = |edge: f32| whole_place(edge + gap) - edge;
+        let toward = |edge: f32, size: f32| edge - size - whole_place(edge - size - gap);
+        match side {
+            Side::Bottom => away(y + h),
+            Side::Right => away(x + w),
+            Side::Top => toward(*y, *ph),
+            Side::Left => toward(*x, *pw),
+        }
     }
 
     /// Records where the popup with `key` landed.
