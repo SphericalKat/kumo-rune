@@ -441,7 +441,7 @@ pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
     let land = Curve::tween(0.001, Easing::Linear);
     let base = recolor(e.clone(), Property::TextColor, rest, motion)
         .group_opacity(1.0, 0.0)
-        .group_motion(land.delay(FAST), land);
+        .group_motion(land.delay(motion.curve.logical_duration()), land);
     let over = recolor(e, Property::TextColor, lit, motion)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .unselectable()
