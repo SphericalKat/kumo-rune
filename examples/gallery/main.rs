@@ -2,16 +2,18 @@
 //! `cargo run --example gallery` opens the window.
 
 mod cells;
+mod menu_icon;
 mod pages;
 mod shell;
 
 use std::cell::Cell;
 
 use kumo_rune::{
-    DatePickerState, DateValue, Link, PageState, SelectState, SidebarState, SuggestState, TagInputState, Text, Theme,
-    Toast, ToastVariant, Ui, toasts, type_,
+    DatePickerState, DateValue, Link, PageState, SelectState, SuggestState, TagInputState, Text, Theme, Toast,
+    ToastVariant, Ui, toasts, type_,
 };
-use rune::{App, AppSpec, Cursor, Cx, El, GridTrack, ScrollSpec, TextEdit, Tx, col, el, row, text};
+use rune::time::{UNIX_EPOCH, system_now};
+use rune::{App, AppSpec, Cursor, Cx, El, GridTrack, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text};
 
 pub struct State {
     /// The open page, or nothing for the grid of every component.
@@ -20,8 +22,13 @@ pub struct State {
     demo: Option<usize>,
     /// Show pages and the home grid without the documentation shell.
     bare: bool,
-    /// The sidebar's open state and width.
-    sidebar: SidebarState,
+    /// The page the browser's address names.
+    address: Option<String>,
+    /// Whether the navigation panel of a wide window is open.
+    panel: bool,
+    /// Whether the navigation drawer of a narrow window is open.
+    drawer: bool,
+    menu_icon: menu_icon::MenuIcon,
     /// Which sidebar groups are open.
     groups: [bool; shell::GROUPS],
     /// Whether the page header has scrolled above the header.
@@ -55,8 +62,9 @@ pub struct State {
     tab: usize,
     pager: PageState,
     slider: (f32, f32),
+    today: DateValue,
     date: DatePickerState,
-    palette: SuggestState,
+    palette: pages::command_palette::Basic,
     popover_open: bool,
     window: Cell<(f32, f32)>,
 }
@@ -64,11 +72,18 @@ pub struct State {
 fn init() -> State {
     let page = std::env::var("GALLERY_PAGE").ok();
     let bare = page.is_some() || std::env::var("GALLERY_BARE").ok().as_deref() == Some("1");
+    let demo = std::env::var("GALLERY_DEMO").ok().and_then(|d| d.parse().ok());
+    #[cfg(target_arch = "wasm32")]
+    let (page, demo) = rune::web::current_url().map_or((page, demo), |url| route(&url));
+    let today = today();
     State {
+        address: page.clone(),
         page,
-        demo: std::env::var("GALLERY_DEMO").ok().and_then(|d| d.parse().ok()),
+        demo,
         bare,
-        sidebar: SidebarState::new().with_width(256.0),
+        panel: true,
+        drawer: false,
+        menu_icon: menu_icon::MenuIcon::new(),
         groups: [true; shell::GROUPS],
         scrolled: false,
         theme_open: false,
@@ -99,20 +114,36 @@ fn init() -> State {
         tab: 0,
         pager: PageState::new(1),
         slider: (25.0, 75.0),
-        date: DatePickerState::with_focus(None, DateValue::new(2026, 12, 25).unwrap()),
-        palette: SuggestState::default(),
+        today,
+        date: DatePickerState::with_focus(None, today),
+        palette: Default::default(),
         popover_open: false,
         window: Cell::new((0.0, 0.0)),
     }
 }
 
+/// The day it is in UTC.
+fn today() -> DateValue {
+    let epoch = DateValue::new(1970, 1, 1).unwrap();
+    let days = system_now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() / 86_400);
+    epoch.add_days(days as i32).unwrap_or(epoch)
+}
+
+/// The page and the demo an address names: `#switch` is a page, `#switch/0` its first demo alone.
+fn route(url: &str) -> (Option<String>, Option<usize>) {
+    let place = url.split_once('#').map_or("", |parts| parts.1);
+    let (page, demo) = place.split_once('/').unwrap_or((place, ""));
+    let page = pages::PAGES.iter().any(|known| known.1 == page).then(|| page.to_owned());
+    (page, demo.parse().ok())
+}
+
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = pages::poll(s, clock, tx);
-    let width = shell::sidebar_width(s.window.get().0);
-    if (s.sidebar.width() - width).abs() > 0.01 {
-        s.sidebar.set_width(width);
-        changed = true;
+    if s.address != s.page {
+        s.address.clone_from(&s.page);
+        let _ = tx.push_url(&format!("#{}", s.page.as_deref().unwrap_or_default()));
     }
+    s.menu_icon.poll(clock, tx);
     while s.toast_pending > 0 {
         s.toast_pending -= 1;
         s.ui.toast(
@@ -175,16 +206,25 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     kumo_rune::root(page, layer)
 }
 
+/// D goes from the light theme to the dark one, to the system's, as on Kumo's site.
+fn theme_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let plain = !(event.mods.cmd || event.mods.ctrl || event.mods.alt);
+    if !plain || tx.text_focused() || !matches!(&event.key, Key::Text(t) if t.eq_ignore_ascii_case("d")) {
+        return false;
+    }
+    s.dark = match s.dark {
+        Some(false) => Some(true),
+        Some(true) => None,
+        None => Some(false),
+    };
+    true
+}
+
 /// Opens a page, or the home grid when `page` is `None`.
 pub(crate) fn goto(s: &mut State, page: Option<String>) {
-    let id = page.clone().unwrap_or_else(|| "home".to_owned());
     s.scrolled = false;
-    if let Some(index) = shell::group_of(&id) {
-        s.groups[index] = true;
-    }
     s.page = page;
-    s.sidebar.scroll_item_into_view(id);
-    s.sidebar.set_open_mobile(false);
+    s.demo = None;
 }
 
 /// The demos of one component, one under the other.
@@ -246,7 +286,7 @@ fn open_layer_dialog(s: &mut State) {
 }
 
 fn open_command_palette(s: &mut State) {
-    s.palette.open();
+    s.palette.palette.open();
 }
 
 fn open_toast(s: &mut State) {
@@ -302,7 +342,14 @@ fn main() {
         families: type_::FAMILIES,
         scenes: SCENES,
         poll: Some(poll),
+        on_key: Some(theme_key),
         ..AppSpec::new("Kumo for Rune", (1088.0, 800.0), init, view)
+    })
+    .on_url_change(|s: &mut State, url, _| {
+        let (page, demo) = route(url);
+        goto(s, page);
+        s.demo = demo;
+        s.address.clone_from(&s.page);
     })
     .srgb_blend(true)
     .font_smoothing(rune::FontSmoothing::Off)

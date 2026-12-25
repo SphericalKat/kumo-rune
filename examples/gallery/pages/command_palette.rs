@@ -5,7 +5,7 @@ use super::Demos;
 
 #[derive(Default)]
 pub struct Basic {
-    palette: SuggestState,
+    pub palette: SuggestState,
     selected: Option<String>,
 }
 
@@ -93,7 +93,8 @@ fn footer(k: &Theme, left: (&str, &str), right: (&str, &str)) -> El {
         .child(hint(k, right.0, right.1))
 }
 
-fn basic_demo(
+/// The first demo of the page. The home page shows it too.
+pub fn basic_demo(
     key: &str,
     page: &Basic,
     field: fn(&mut crate::State) -> &mut Basic,
