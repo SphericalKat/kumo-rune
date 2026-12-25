@@ -9,6 +9,7 @@ mod pagination;
 mod popups;
 mod select;
 mod sensitive;
+mod sidebar;
 mod suggest;
 mod tabs;
 mod toast;
@@ -25,6 +26,7 @@ fn main() -> std::io::Result<()> {
         Box::new(tabs::model()),
         Box::new(pagination::model()),
         Box::new(date::model()),
+        Box::new(sidebar::model()),
         Box::new(dropdown::model()),
         Box::new(fields::typing_model()),
         Box::new(fields::picking_model()),
