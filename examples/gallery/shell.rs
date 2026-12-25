@@ -2,7 +2,7 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use kumo_rune::{Button, Dropdown, DropdownItem, Text, Theme, icons, say, type_};
+use kumo_rune::{Button, Dropdown, DropdownItem, Text, Theme, icons, type_};
 use rune::{
     Anim, Color, Cursor, Curve, Easing, El, GridTrack, Icon, ScrollSpec, TextStyle, TxHandler, col, el, icon, row,
 };
@@ -38,6 +38,25 @@ static NO_ICON: Icon = Icon::svg("kumo_no_icon", r#"<svg viewBox="0 0 20 20"></s
 
 fn weight(style: TextStyle, weight: f32) -> TextStyle {
     TextStyle { weight, ..style }
+}
+
+/// The letter spacing that Kumo's site sets on its page. The library itself has none.
+fn site_style(style: TextStyle) -> TextStyle {
+    if style.tracking == 0.0 && style.family != type_::MONO.family { style.tracking(-0.16) } else { style }
+}
+
+/// Gives every text in `e` the site's letter spacing. Kumo's popups take it, because they sit outside the demos.
+pub fn site_spacing(mut e: El) -> El {
+    if let Some(style) = e.text.as_ref().map(|t| t.style) {
+        e = e.font(site_style(style));
+    }
+    e.children = std::mem::take(&mut e.children).into_iter().map(site_spacing).collect();
+    e
+}
+
+/// A text of the page frame.
+fn say(words: &str, style: TextStyle, color: Color) -> El {
+    kumo_rune::say(words, site_style(style), color)
 }
 
 fn title_style() -> TextStyle {
@@ -484,7 +503,7 @@ fn page_header(title: &str, k: &Theme, w: f32) -> El {
 fn demo_column(demos: Demos, k: &Theme) -> El {
     let mut list = col().w_full().gap(32.0);
     for (name, demo) in demos {
-        let title = rune::text(name).font(TextStyle { weight: 500.0, ..type_::BASE }).color(k.text_subtle);
+        let title = rune::text(name).font(site_style(TextStyle { weight: 500.0, ..type_::BASE })).color(k.text_subtle);
         let stage = el().w_full().min_h(120.0).padding(24.0).center().child(demo);
         list = list.child(
             col().w_full().gap(8.0).child(title).child(stage.radius(8.0).border(1.0, k.hairline).border_layout()),
@@ -576,7 +595,9 @@ fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
                 .focus_ring(2.0, 0.0, browser_focus(k))
                 .focus_ring_radius(3.5)
                 .on_press(move |s: &mut State| crate::goto(s, Some(slug.clone())))
-                .child(Text::new(name).bold().secondary().build(k).a11y_hidden().group_color(k.text_default));
+                .child(
+                    site_spacing(Text::new(name).bold().secondary().build(k)).a11y_hidden().group_color(k.text_default),
+                );
             el().w_full()
                 .aspect_ratio(1.0)
                 .fill(k.canvas)
