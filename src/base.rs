@@ -126,12 +126,19 @@ pub(crate) fn popup_motion(e: El, scale: f32) -> El {
     e.transition(Transition::scale(scale)).transition_motion(curve, curve)
 }
 
+/// A colour that the screen can't show loses only what is out of range, as in Chrome. Rune shifts the whole colour.
+fn from_oklab_clipped(lab: [f32; 4]) -> Color {
+    let c = Color::from_oklab_unclamped(lab);
+    Color { r: c.r.clamp(0.0, 1.0), g: c.g.clamp(0.0, 1.0), b: c.b.clamp(0.0, 1.0), a: c.a }
+}
+
 /// CSS `linear-gradient(to bottom in oklab, top, bottom)`.
 pub(crate) fn oklab_gradient(e: El, top: Color, bottom: Color) -> El {
     let (a, b) = (top.to_oklab(), bottom.to_oklab());
-    let stops: [(f32, Color); 9] = std::array::from_fn(|i| {
-        let t = i as f32 / 8.0;
-        (t, Color::from_oklab(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)))
+    // Close enough together to follow the bend where one channel runs out of range.
+    let stops: [(f32, Color); 12] = std::array::from_fn(|i| {
+        let t = i as f32 / 11.0;
+        (t, from_oklab_clipped(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)))
     });
     e.linear_gradient(PI, stops)
 }
