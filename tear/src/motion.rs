@@ -45,7 +45,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn new(time: f64, elements: Vec<ElementInfo>) -> Frame {
-        let color = |c: Option<rune::Color>| c.map_or([0.0; 4], |c| [c.r * c.a, c.g * c.a, c.b * c.a, c.a]);
+        let color = |c: Option<rune::Color>| c.map_or([0.0; 4], |c| oklab([c.r, c.g, c.b, c.a]));
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut parts: Vec<Part> = Vec::with_capacity(elements.len());
         for e in elements {
@@ -230,6 +230,8 @@ impl Css {
 struct Track {
     now: Css,
     before: Css,
+    /// The same turn, begun one frame later.
+    late: Css,
     /// The colours at both ends of a fill, once seen at rest.
     ends: [Option<Color>; 2],
     log: VecDeque<String>,
@@ -361,12 +363,21 @@ impl Watch {
         let before = self.before(frame);
         let track = self.tracks.entry((part.path.clone(), n)).or_insert_with(|| {
             let rest = Css::rest(if first || !m.enters { goal } else { goal_of(frame, i, false) });
-            Track { now: rest, before: rest, ends: [None; 2], log: VecDeque::new(), missed: false, seen: 0.0 }
+            Track {
+                now: rest,
+                before: rest,
+                late: rest,
+                ends: [None; 2],
+                log: VecDeque::new(),
+                missed: false,
+                seen: 0.0,
+            }
         });
         track.seen = frame.time;
         if (goal - track.now.to).abs() > 0.05 {
             track.before = track.now;
-            track.now = track.now.turn(m, goal, ms, before);
+            track.now = track.before.turn(m, goal, ms, before);
+            track.late = track.before.turn(m, goal, ms, before + FRAME);
         }
         let (own, _) = frame.boxes(i);
         let shape = |v: f32| match m.what {
@@ -396,20 +407,23 @@ impl Watch {
                     dot += (part.fill[c] - a[c]) * (b[c] - a[c]);
                     long += (b[c] - a[c]).powi(2);
                 }
-                (if long > 0.0 { dot / long } else { track.now.to }, if over { 0.02 } else { 0.25 })
+                (if long > 0.0 { dot / long } else { track.now.to }, if over { 0.02 } else { 0.04 })
             }
             What::TextColor => unreachable!("a text colour is timed"),
         };
         if m.keys == Keys::Either && frame.time <= self.key_until && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);
             track.before = track.now;
+            track.late = track.now;
         }
         let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
         for step in 0..=16 {
             let t = frame.time + (f64::from(step) / 8.0 - 1.0) * FRAME;
-            let css = if t < track.now.begin { &track.before } else { &track.now };
-            let v = shape(css.at(m.ease, t));
-            (low, high) = (low.min(v), high.max(v));
+            for turn in [&track.now, &track.late] {
+                let css = if t < turn.begin { &track.before } else { turn };
+                let v = shape(css.at(m.ease, t));
+                (low, high) = (low.min(v), high.max(v));
+            }
         }
         let since = (frame.time - track.now.begin) * 1000.0;
         track.log.push_back(format!("{since:.0} ms: {seen:.2}, Kumo {low:.2} to {high:.2}"));
@@ -463,14 +477,19 @@ impl Watch {
         if part.opacity < 0.01 && m.what != What::Opacity || self.unshown.contains(&part.path) {
             self.runs.remove(&(part.path.clone(), n));
         }
-        let run = self.runs.entry((part.path.clone(), n)).or_insert(Run {
+        // A part that was there but not followed, as while its list scrolls, may be in the middle of a motion.
+        let key = (part.path.clone(), n);
+        let shown_before = !self.runs.contains_key(&key)
+            && !self.unshown.contains(&part.path)
+            && self.last.as_ref().is_some_and(|l| l.parts.iter().any(|p| p.path == part.path));
+        let run = self.runs.entry(key).or_insert(Run {
             at: value,
             from: value,
             begin: before,
             steps: Vec::new(),
             on: false,
             whole: true,
-            moved: f64::NEG_INFINITY,
+            moved: if shown_before { frame.time } else { f64::NEG_INFINITY },
             seen: 0.0,
         });
         run.seen = frame.time;
@@ -506,17 +525,22 @@ impl Watch {
         let far = |(step, time): &&(f32, f64)| judged && *step > total * (most(*time) + 0.15);
         let jump = run.steps.iter().find(far).copied();
         let named = format!("{:?} of {}", m.what, part.path);
-        if moves && took > m.ms.max(m.out) + 2.5 * FRAME * 1000.0 {
+        // A change of course may show one frame after the action.
+        let grace = if run.whole { 2.5 } else { 3.5 };
+        if moves && took > m.ms.max(m.out) + grace * FRAME * 1000.0 {
             self.fail(
                 "a-motion-ends-on-time",
                 format!("{named} still changes after {took:.0} ms, Kumo takes {:.0}", m.ms),
             );
         } else if let Some((step, time)) = jump {
+            let way: Vec<String> =
+                run.steps.iter().map(|(s, t)| format!("{:.0}% in {:.0} ms", s / total * 100.0, t * 1000.0)).collect();
+            let way = way.join(", ");
             let share = step / total * 100.0;
             let most = most(time) * 100.0;
             self.fail(
                 "no-jump-where-kumo-moves",
-                format!("{named} makes {share:.0}% of its way in one frame. In Kumo it is {most:.0}% at most"),
+                format!("{named} makes {share:.0}% of its way in one frame. In Kumo it is {most:.0}% at most. All steps: {way}"),
             );
         }
     }
@@ -583,6 +607,19 @@ impl Watch {
     pub fn last(&self) -> Option<&Frame> {
         self.last.as_ref()
     }
+}
+
+/// From Rune's linear colour to Oklab times alpha, the space in which a browser mixes Kumo's colours.
+fn oklab([r, g, b, a]: Color) -> Color {
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [
+        a * (0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s),
+        a * (1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s),
+        a * (0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s),
+        a,
+    ]
 }
 
 /// Compares the screen after its history with the same state drawn from nothing.

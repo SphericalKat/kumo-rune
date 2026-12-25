@@ -18,6 +18,9 @@ pub const MOVES: &[Move] = &[
     timed("side-backdrop", What::Opacity, 250.0, SIDEBAR),
     // sidebar.tsx:1532
     timed("side-menu-content-*", What::X, 250.0, DEFAULT),
+    // sidebar.tsx:1560, `transition-[color,box-shadow,outline] duration-(--sidebar-animation-duration)`
+    timed("side-menu-label-*/#0", What::TextColor, 250.0, DEFAULT),
+    timed("side-menu-chevron-icon-*", What::TextColor, 250.0, DEFAULT),
     // sidebar.tsx:1919
     timed("side-trigger-line", What::X, 250.0, SIDEBAR),
     // sidebar.tsx:2517
