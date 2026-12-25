@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Cursor, Curve, El, GridTrack, IconSource, IntoPressHandler, Link as TextLink, LinkPaint,
-    Shadow, Shape, Side, Span, TextDecoration, TextStyle, Transition, TxHandler, col, el, oklch, row,
+    Beat, BoolHandler, Color, Cursor, Curve, Easing, El, GridTrack, IconSource, IntoPressHandler, Link as TextLink,
+    LinkPaint, Sequence, Shadow, Shape, Side, Span, TextDecoration, TextStyle, Transition, TxHandler, col, el, oklch,
+    row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -915,6 +916,8 @@ fn mix_black(color: Color, amount: f32) -> Color {
 pub struct LayerCard {
     secondary: El,
     primary: El,
+    width: Option<f32>,
+    max_width: Option<f32>,
 }
 
 impl LayerCard {
@@ -923,7 +926,22 @@ impl LayerCard {
     }
 
     pub fn with_header(header: El, body: El) -> LayerCard {
-        LayerCard { secondary: header, primary: body }
+        LayerCard { secondary: header, primary: body, width: None, max_width: None }
+    }
+
+    /// A single-surface card without a header or raised body.
+    pub fn surface(content: El, k: &Theme) -> El {
+        surface(content, k)
+    }
+
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = Some(points);
+        self
+    }
+
+    pub fn max_width(mut self, points: f32) -> Self {
+        self.max_width = Some(points);
+        self
     }
 
     pub fn build(self, k: &Theme) -> El {
@@ -932,7 +950,12 @@ impl LayerCard {
             col().w_full().gap(8.0).pt(16.0).pr(12.0).pb(16.0).pl(16.0).radius(8.0).fill(k.base).child(self.primary);
         let card = col().w_full().radius(8.0).clip_rounded(8.0).fill(k.elevated).child(head);
         let card = card.child(ringed(body, 1.0, k.fill, &[]));
-        ringed(col().w_full().radius(8.0), 1.0, k.hairline, &[]).child(card)
+        let root = ringed(col().w_full().radius(8.0), 1.0, k.hairline, &[]).child(card);
+        match (self.width, self.max_width) {
+            (Some(width), _) => root.w(width),
+            (None, Some(max)) => root.max_w(max),
+            (None, None) => root,
+        }
     }
 }
 
@@ -947,12 +970,13 @@ pub struct Meter {
     label: String,
     value: f32,
     text: Option<String>,
+    show_value: bool,
 }
 
 impl Meter {
     /// `value` runs from 0 to 1.
     pub fn new(label: impl Into<String>, value: f32) -> Meter {
-        Meter { label: label.into(), value: value.clamp(0.0, 1.0), text: None }
+        Meter { label: label.into(), value: value.clamp(0.0, 1.0), text: None, show_value: true }
     }
 
     /// Replaces the percentage, for example "100 / 5,000".
@@ -961,15 +985,22 @@ impl Meter {
         self
     }
 
+    /// Hides the percentage beside the label.
+    pub fn show_value(mut self, show: bool) -> Self {
+        self.show_value = show;
+        self
+    }
+
     pub fn build(self, k: &Theme) -> El {
-        let value = self.text.unwrap_or_else(|| format!("{:.0}%", self.value * 100.0));
+        let value = self.text.clone().unwrap_or_else(|| format!("{:.0}%", self.value * 100.0));
+        let shown = if self.text.is_some() || self.show_value { Some(value.clone()) } else { None };
         let head = row()
             .w_full()
             .items_center()
             .justify_between()
             .gap(16.0)
             .child(say(self.label.clone(), XS, k.text_subtle))
-            .child(say(value.clone(), tabular(weight(SM, 500.0)), k.text_default));
+            .children(shown.map(|v| say(v, tabular(weight(SM, 500.0)), k.text_default)));
         let fill = el()
             .key("fill")
             .h_full()
@@ -1137,7 +1168,7 @@ impl Breadcrumbs {
                     .items_center()
                     .gap(4.0)
                     .children(icon.map(|i| glyph(i, 16.0, k.text_default)))
-                    .child(crate::SkeletonLine::new(1.0).build(k)),
+                    .child(crate::SkeletonLine::new().key("breadcrumbs-loading").build(k)),
             });
         }
         e.children(self.copy.map(|c| {
@@ -1272,64 +1303,40 @@ fn copy_tooltip(
     tip.build(layer)
 }
 
-/// The kinds of token that [`Code`] colours.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Token {
-    Keyword,
-    Function,
-    Parameter,
-    Constant,
-}
-
-/// A block of code. Mark its tokens yourself or with the highlighter of your choice.
-pub struct Code {
-    code: String,
-    tokens: Vec<(std::ops::Range<usize>, Token)>,
-}
-
-impl Code {
-    pub fn new(code: impl Into<String>) -> Code {
-        Code { code: code.into(), tokens: Vec::new() }
-    }
-
-    /// Colours a byte range of the code.
-    pub fn token(mut self, range: std::ops::Range<usize>, token: Token) -> Self {
-        self.tokens.push((range, token));
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let spans: Vec<Span> = self
-            .tokens
-            .into_iter()
-            .map(|(range, token)| {
-                Span::new(range.start, range.end).color(match token {
-                    Token::Keyword => k.code_keyword,
-                    Token::Function => k.code_function,
-                    Token::Parameter => k.code_parameter,
-                    Token::Constant => k.code_constant,
-                })
-            })
-            .collect();
-        let body = say(self.code, MONO.lh(21.125), k.code_text).nowrap().spans(spans).selectable(true);
-        let view = row().w_full().scroll_x().child(el().padding(16.0).child(body));
-        col().w_full().radius(6.0).clip_rounded(6.0).border(1.0, k.fill).border_layout().fill(k.base).child(view)
-    }
-}
-
 /// What to show when there is nothing to list.
-pub struct Empty {
+pub struct Empty<'a> {
     title: String,
     description: Option<String>,
-    icon: Option<El>,
+    icon: Option<IconSource>,
+    icon_size: f32,
+    icon_color: Option<Color>,
     command: Option<String>,
     content: Option<El>,
     size: Size,
+    ui: Option<&'a Ui>,
+    key: String,
 }
 
-impl Empty {
-    pub fn new(title: impl Into<String>) -> Empty {
-        Empty { title: title.into(), description: None, icon: None, command: None, content: None, size: Size::Base }
+const BOUNCE: &[Beat] = &[
+    Beat::new(0.0).scale(0.6).opacity(0.0),
+    Beat::new(0.2).scale(1.2).opacity(1.0).easing(Easing::EASE_OUT),
+    Beat::new(0.4).scale(1.0).opacity(1.0).easing(Easing::EASE_OUT),
+];
+
+impl<'a> Empty<'a> {
+    pub fn new(title: impl Into<String>) -> Empty<'a> {
+        Empty {
+            title: title.into(),
+            description: None,
+            icon: None,
+            icon_size: 48.0,
+            icon_color: None,
+            command: None,
+            content: None,
+            size: Size::Base,
+            ui: None,
+            key: String::new(),
+        }
     }
 
     pub fn description(mut self, text: impl Into<String>) -> Self {
@@ -1337,14 +1344,31 @@ impl Empty {
         self
     }
 
-    pub fn icon(mut self, icon: impl Into<IconSource>, k: &Theme) -> Self {
-        self.icon = Some(glyph(icon, 48.0, k.text_inactive));
+    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    pub fn icon_size(mut self, points: f32) -> Self {
+        self.icon_size = points;
+        self
+    }
+
+    pub fn icon_color(mut self, color: Color) -> Self {
+        self.icon_color = Some(color);
         self
     }
 
     /// A shell command with a copy button.
     pub fn command(mut self, command: impl Into<String>) -> Self {
         self.command = Some(command.into());
+        self
+    }
+
+    /// Remembers the copy button's state under `key` for one second.
+    pub fn copies(mut self, ui: &'a Ui, key: impl Into<String>) -> Self {
+        self.ui = Some(ui);
+        self.key = key.into();
         self
     }
 
@@ -1365,20 +1389,49 @@ impl Empty {
             Size::Base => (24.0, 40.0, 64.0),
             Size::Lg => (32.0, 48.0, 80.0),
         };
-        let words = col()
-            .items_center()
-            .gap(10.0)
-            .child(say(self.title, weight(LG, 600.0), k.text_default).role("heading").level(2))
-            .children(
-                self.description.map(|d| say(d, BASE, k.text_subtle).wrap().align(rune::Align::Center).max_w(560.0)),
-            );
+        let words = col().items_center().gap(10.0);
+        let words = match self.description {
+            Some(d) => words
+                .child(say(self.title, weight(LG, 600.0), k.text_default).role("heading").level(2))
+                .child(say(d, BASE, k.text_subtle).wrap().align(rune::Align::Center).max_w(560.0)),
+            None => words.child(say(self.title, BASE, k.text_subtle).role("heading").level(2)),
+        };
+        let icon = self.icon.map(|i| glyph(i, self.icon_size, self.icon_color.unwrap_or(k.text_default)));
+        let done = self.ui.is_some_and(|ui| ui.is_copied(&self.key));
         let command = self.command.map(|c| {
-            let copied = c.clone();
-            let copy = crate::Button::icon_only(&icons::COPY, "Copy command")
+            let handler = match self.ui {
+                Some(ui) => {
+                    let lens = Rc::clone(&ui.lens);
+                    let (key, text) = (self.key.clone(), c.clone());
+                    TxHandler::from_erased(move |s, tx| lens(s).copy_for(&key, &text, 1.0, tx))
+                }
+                None => {
+                    let text = c.clone();
+                    TxHandler::any(move |tx| tx.copy(text.clone()))
+                }
+            };
+            let mut button = crate::Button::icon_only(if done { &icons::CHECK } else { &icons::COPY }, "Copy command")
                 .ghost()
                 .size(Size::Sm)
-                .on_press(TxHandler::any(move |tx| tx.copy(copied.clone())));
+                .icon_size(16.0)
+                .ink(if done { k.text_success } else { k.text_subtle })
+                .on_press(handler);
+            if done {
+                button = button.icon_sequence(Sequence::new(BOUNCE));
+            }
+            let command_text =
+                say(c, TextStyle { size: 14.0, ..MONO.lh(21.0) }, k.text_default).nowrap().selectable(true);
+            let command_view = row().shrink().min_w(0.0).scroll_x().child(command_text);
+            let inner = row()
+                .items_baseline()
+                .gap(8.0)
+                .min_w(0.0)
+                .shrink()
+                .child(say("$", TextStyle { size: 16.0, ..MONO }.lh(19.0), k.text_subtle).unselectable().a11y_hidden())
+                .child(command_view);
             let line = row()
+                .w_fit()
+                .max_w_frac(0.8)
                 .h(40.0)
                 .items_center()
                 .gap(8.0)
@@ -1388,9 +1441,8 @@ impl Empty {
                 .fill(k.overlay)
                 .border(1.0, Color::WHITE)
                 .border_layout()
-                .child(say("$", TextStyle { size: 16.0, ..MONO }, k.text_subtle).a11y_hidden())
-                .child(say(c, TextStyle { size: 14.0, ..MONO.lh(21.0) }, k.text_default).selectable(true))
-                .child(copy.build(k));
+                .child(inner)
+                .child(button.build(k));
             ringed(line, 1.0, k.line, SHADOW_XS)
         });
         col()
@@ -1403,7 +1455,7 @@ impl Empty {
             .border(1.0, k.fill)
             .border_layout()
             .fill(k.control)
-            .children(self.icon)
+            .children(icon)
             .child(words)
             .children(command)
             .children(self.content)
@@ -1653,67 +1705,3 @@ pub fn kbd(keys: impl Into<String>, k: &Theme) -> El {
     let e = row().min_w(24.0).justify_center().px(6.0).py(4.0).radius(6.0).fill(k.base);
     ringed(e, 1.0, k.line, &[]).child(say(keys, weight(XS.mono(), 500.0), k.text_default))
 }
-
-/// The Cloudflare logo. It is a trademark of Cloudflare, Inc.: follow <https://www.cloudflare.com/trademark/>.
-pub struct CloudflareLogo {
-    width: f32,
-}
-
-impl CloudflareLogo {
-    pub fn new(width: f32) -> CloudflareLogo {
-        CloudflareLogo { width }
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let mut shape = Shape::new();
-        for (path, fill) in LOGO {
-            shape = shape.fill_svg(path, fill.map_or(k.text_default, Color::srgb));
-        }
-        el().size(self.width, self.width * 143.63 / 425.6)
-            .role("img")
-            .label("Cloudflare logo")
-            .shape(shape.view_box(425.6, 143.63))
-    }
-}
-
-const LOGO: [(&str, Option<u32>); 12] = [
-    (
-        "M360.8,90.69l1-3.6c1.24-4.28.78-8.24-1.3-11.15a11.32,11.32,0,0,0-9-4.43l-73.35-.94a1.49,1.49,0,0,1-1.16-.61,1.51,1.51,0,0,1-.15-1.33,2,2,0,0,1,1.7-1.3l74-.94c8.78-.4,18.29-7.53,21.62-16.22l4.22-11a2.51,2.51,0,0,0,.16-.94,2.35,2.35,0,0,0-.05-.52,48.21,48.21,0,0,0-92.7-5,21.69,21.69,0,0,0-34.58,15.15,22,22,0,0,0,.56,7.59,30.83,30.83,0,0,0-29.93,30.82,31.22,31.22,0,0,0,.32,4.46A1.44,1.44,0,0,0,223.68,92H359.13A1.79,1.79,0,0,0,360.8,90.69Z",
-        Some(0xff5e1f),
-    ),
-    (
-        "M385.24,40c-.68,0-1.36,0-2,0a1.55,1.55,0,0,0-.31.07,1.14,1.14,0,0,0-.74.78l-2.89,10c-1.24,4.28-.77,8.24,1.31,11.14a11.3,11.3,0,0,0,9,4.44l15.63.94a1.44,1.44,0,0,1,1.12.6,1.5,1.5,0,0,1,.16,1.34,2,2,0,0,1-1.7,1.3l-16.24.94c-8.82.4-18.33,7.52-21.66,16.21l-1.17,3.07a.87.87,0,0,0,.77,1.18h55.94a1.49,1.49,0,0,0,1.45-1.07A40.15,40.15,0,0,0,385.24,40Z",
-        Some(0xff9911),
-    ),
-    ("M47.34 108.53 L56.88 108.53 L56.88 134.59 L73.54 134.59 L73.54 142.94 L47.34 142.94 L47.34 108.53", None),
-    (
-        "M83.42,125.84v-.10c0-9.88,8-17.9,18.58-17.9s18.48,7.92,18.48,17.8v.1c0,9.88-8,17.89-18.58,17.89s-18.48-7.91-18.48-17.79m27.33,0v-.1c0-5-3.59-9.29-8.85-9.29s-8.7,4.23-8.7,9.19v.1c0,5,3.59,9.29,8.8,9.29s8.75-4.23,8.75-9.19",
-        None,
-    ),
-    (
-        "M132.15,127.85V108.53h9.69v19.13c0,5,2.51,7.32,6.34,7.32s6.34-2.26,6.34-7.08V108.53h9.69v19.08c0,11.11-6.34,16-16.13,16s-15.93-5-15.93-15.73",
-        None,
-    ),
-    (
-        "M178.8,108.53h13.27c12.29,0,19.42,7.08,19.42,17v.1c0,9.93-7.22,17.3-19.61,17.3H178.8Zm13.42,26c5.71,0,9.49-3.15,9.49-8.7v-.1c0-5.51-3.78-8.7-9.49-8.7h-3.88v17.5Z",
-        None,
-    ),
-    (
-        "M225.35 108.53 L252.88 108.53 L252.88 116.89 L234.89 116.89 L234.89 122.74 L251.16 122.74 L251.16 130.65 L234.89 130.65 L234.89 142.94 L225.35 142.94 L225.35 108.53",
-        None,
-    ),
-    ("M266.15 108.53 L275.69 108.53 L275.69 134.59 L292.35 134.59 L292.35 142.94 L266.15 142.94 L266.15 108.53", None),
-    ("M317.27,108.29h9.19l14.65,34.65H330.89l-2.51-6.14H315.11l-2.46,6.14h-10Zm8.36,21.09-3.84-9.79-3.88,9.79Z", None),
-    (
-        "M353.4,108.53h16.27c5.26,0,8.89,1.38,11.21,3.74a10.69,10.69,0,0,1,3,8v.1A10.89,10.89,0,0,1,376.85,131l8.21,12H374l-6.93-10.42h-4.18v10.42H353.4Zm15.83,16.52c3.24,0,5.11-1.57,5.11-4.08v-.1c0-2.7-2-4.08-5.16-4.08h-6.25v8.26Z",
-        None,
-    ),
-    (
-        "M397.68 108.53 L425.36 108.53 L425.36 116.64 L407.12 116.64 L407.12 121.85 L423.64 121.85 L423.64 129.38 L407.12 129.38 L407.12 134.83 L425.61 134.83 L425.61 142.94 L397.68 142.94 L397.68 108.53",
-        None,
-    ),
-    (
-        "M26.46,129.87A8.44,8.44,0,0,1,18.58,135c-5.21,0-8.8-4.33-8.8-9.29v-.1c0-5,3.49-9.19,8.7-9.19a8.63,8.63,0,0,1,8.18,5.7H36.72c-1.61-8.19-8.81-14.31-18.14-14.31C8,107.84,0,115.86,0,125.74v.09c0,9.89,7.86,17.8,18.48,17.8,9.08,0,16.18-5.88,18.05-13.76Z",
-        None,
-    ),
-];

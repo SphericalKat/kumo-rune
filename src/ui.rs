@@ -331,12 +331,18 @@ impl Ui {
     }
 
     pub(crate) fn copy_within(&mut self, key: &str, text: &str, seconds: f64, tx: &mut Tx) {
-        tx.copy(text);
-        self.copied = Some((key.to_owned(), tx.clock() + seconds));
+        self.copy_for(key, text, seconds, tx);
+    }
+
+    /// Copies `text` and shows the copied state for `seconds`.
+    pub fn copy_for(&mut self, key: impl Into<String>, text: impl Into<String>, seconds: f64, tx: &mut Tx) {
+        tx.copy(text.into());
+        self.copied = Some((key.into(), tx.clock() + seconds));
         self.wake(tx);
     }
 
-    pub(crate) fn is_copied(&self, key: &str) -> bool {
+    /// Whether `key` shows the copied state.
+    pub fn is_copied(&self, key: &str) -> bool {
         self.copied.as_ref().is_some_and(|(k, _)| k == key)
     }
 

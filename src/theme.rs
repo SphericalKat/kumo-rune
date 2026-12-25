@@ -86,6 +86,12 @@ pub struct Theme {
     pub code_function: Color,
     pub code_parameter: Color,
     pub code_constant: Color,
+    pub code_string: Color,
+    pub code_comment: Color,
+    pub code_tag: Color,
+    pub code_jsx_punct: Color,
+    pub code_property: Color,
+    pub code_unit: Color,
     /// How much of the text colour a link underline keeps.
     pub link_line: f32,
 }
@@ -176,6 +182,12 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     code_function: Color::srgb(0x6f42c1),
     code_parameter: Color::srgb(0xe36209),
     code_constant: Color::srgb(0x005cc5),
+    code_string: Color::srgb(0x032f62),
+    code_comment: Color::srgb(0x6a737d),
+    code_tag: Color::srgb(0x22863a),
+    code_jsx_punct: Color::srgb(0x24292e),
+    code_property: Color::srgb(0x005cc5),
+    code_unit: Color::srgb(0xd73a49),
     link_line: 0.35,
 });
 
@@ -245,5 +257,11 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     code_function: Color::srgb(0xffc799),
     code_parameter: Color::srgb(0xffffff),
     code_constant: Color::srgb(0xffc799),
+    code_string: Color::srgb(0x99ffe4),
+    code_comment: Color::srgb_u8(0x8b, 0x8b, 0x8b).alpha(0x94 as f32 / 255.0),
+    code_tag: Color::srgb(0xffc799),
+    code_jsx_punct: Color::srgb(0xa0a0a0),
+    code_property: Color::srgb(0xffffff),
+    code_unit: Color::srgb(0xffc799),
     link_line: 0.65,
 });

@@ -53,6 +53,7 @@ pub struct Button {
     ink: Option<Color>,
     tone: Option<Color>,
     accent: Option<(Color, Color)>,
+    icon_sequence: Option<rune::Sequence>,
     href: Option<String>,
     title: Option<String>,
     refresh: bool,
@@ -80,6 +81,7 @@ impl Button {
             ink: None,
             tone: None,
             accent: None,
+            icon_sequence: None,
             href: None,
             title: None,
             refresh: false,
@@ -241,6 +243,11 @@ impl Button {
         self
     }
 
+    pub(crate) fn icon_sequence(mut self, sequence: rune::Sequence) -> Self {
+        self.icon_sequence = Some(sequence);
+        self
+    }
+
     pub(crate) fn size_of(&self) -> Size {
         self.size
     }
@@ -390,6 +397,9 @@ impl Button {
             let mut g = glyph(i, icon_size, ink);
             if self.refresh && self.loading {
                 g = g.looping(LoopSpec::rotation(1.0));
+            }
+            if let Some(sequence) = self.icon_sequence {
+                g = g.sequence(sequence);
             }
             content.push(g);
         }
