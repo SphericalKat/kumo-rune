@@ -207,6 +207,7 @@ fn check_control(checked: bool, mixed: bool, disabled: bool, k: &Theme) -> El {
 }
 
 /// A handle that resizes a column while dragged.
+#[derive(Default)]
 pub struct ResizeHandle {
     drag: Option<DragHandler>,
 }
@@ -260,10 +261,10 @@ fn tall_content(el: &El) -> bool {
     if h.tag() == 0 && h.value() > 21.0 {
         return true;
     }
-    if let Some(t) = &el.text {
-        if t.style.line_px() > 21.0 {
-            return true;
-        }
+    if let Some(t) = &el.text
+        && t.style.line_px() > 21.0
+    {
+        return true;
     }
     el.children.iter().any(tall_content)
 }
@@ -460,7 +461,6 @@ impl Table {
         }
         if let Some(cells) = footer {
             let r = body_rows + 1;
-            let tall = cells.iter().any(tall_content);
             let mut cells = cells.into_iter();
             for (c, column) in columns.iter().enumerate() {
                 let Some(content) = cells.next() else { break };
