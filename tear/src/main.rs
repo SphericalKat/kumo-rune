@@ -1,0 +1,20 @@
+//! Tear models for kumo-rune. Run them with `tear test tear/Cargo.toml`.
+
+mod driver;
+mod fields;
+mod popups;
+mod sensitive;
+mod suggest;
+
+fn main() -> std::io::Result<()> {
+    tear_host::serve_tests(vec![
+        Box::new(sensitive::model()),
+        Box::new(suggest::fields_model()),
+        Box::new(suggest::palette_model()),
+        Box::new(popups::popups_model()),
+        Box::new(popups::dialogs_model()),
+        Box::new(popups::toasts_model()),
+        Box::new(fields::typing_model()),
+        Box::new(fields::picking_model()),
+    ])
+}

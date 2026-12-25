@@ -1,0 +1,249 @@
+//! Runs a view without a window, and drives it with the pointer, the keyboard and the clock.
+
+use rune::{Cx, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, Tx};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tear_host::{Choice, Failure, Host, HostCtx, Hosts, Test, TestInfo, World};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum Act {
+    /// Moves the pointer in a straight line, as a hand does.
+    Move(String),
+    /// Moves the pointer there and clicks.
+    Click(String),
+    /// The same, slowing down over the last few points.
+    SlowClick(String),
+    Key(String),
+    Type(String),
+    Paste(String),
+    Wait(u32),
+}
+
+impl Act {
+    /// The spot this action clicked.
+    pub fn clicked(&self) -> Option<&str> {
+        match self {
+            Act::Click(spot) | Act::SlowClick(spot) => Some(spot),
+            _ => None,
+        }
+    }
+}
+
+type Check<S> = fn(&App<S>, &Act) -> Result<(), Failure>;
+
+/// One screen and the rules it keeps. `spots` are element keys or accessible names.
+pub struct Model<S: 'static> {
+    pub id: &'static str,
+    pub steps: u32,
+    pub init: fn() -> S,
+    pub view: fn(&S, &mut Cx<S>) -> El,
+    pub poll: Option<fn(&mut S, f64, &mut Tx) -> bool>,
+    pub spots: &'static [&'static str],
+    pub keys: &'static [&'static str],
+    pub texts: &'static [&'static str],
+    pub pastes: &'static [&'static str],
+    pub waits: &'static [u32],
+    pub check: Check<S>,
+}
+
+impl<S> Clone for Model<S> {
+    fn clone(&self) -> Self {
+        Model { ..*self }
+    }
+}
+
+pub struct App<S: 'static> {
+    pub rt: Runtime<S>,
+    /// The last text put on the clipboard by the last action.
+    pub copied: Option<String>,
+    /// Whether the last action pointed at a control that was on screen and enabled.
+    pub hit: bool,
+    /// The screen before the last action.
+    before: Vec<ElementInfo>,
+    pointer: (f32, f32),
+}
+
+impl<S> App<S> {
+    pub fn at(&self, spot: &str) -> Option<ElementInfo> {
+        self.rt.elements().into_iter().find(|e| shows(e, spot))
+    }
+
+    /// Whether the spot was on screen before the last action.
+    pub fn had(&self, spot: &str) -> bool {
+        self.before.iter().any(|e| shows(e, spot))
+    }
+
+    /// Whether the spot had focus before the last action.
+    pub fn had_focus(&self, spot: &str) -> bool {
+        self.before.iter().any(|e| e.focused && shows(e, spot))
+    }
+
+    pub fn focus(&self) -> Option<ElementInfo> {
+        self.rt.elements().into_iter().find(|e| e.focused && !e.exiting)
+    }
+
+    pub fn is_focused(&self, spot: &str) -> bool {
+        self.at(spot).is_some_and(|e| e.focused)
+    }
+
+    pub fn count(&self, role: &str) -> usize {
+        self.rt.elements().iter().filter(|e| e.role == role && !e.exiting).count()
+    }
+
+    fn run(&mut self, seconds: f64) {
+        for _ in 0..(seconds * 60.0).ceil() as u32 {
+            self.rt.frame(1.0 / 60.0);
+        }
+    }
+
+    fn slide(&mut self, spot: &str, slow: bool) {
+        let Some(e) = self.at(spot) else { return };
+        self.hit = !e.disabled;
+        let (x0, y0) = self.pointer;
+        let [x, y, w, h] = e.rect;
+        let (x1, y1) = (x + w / 2.0, y + h / 2.0);
+        let steps = (x1 - x0).abs().max((y1 - y0).abs()).ceil().max(1.0);
+        for i in 1..=steps as u32 {
+            let t = i as f32 / steps;
+            self.rt.pointer_move(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+            self.rt.frame(1.0 / 240.0);
+            if slow && i as f32 > steps - 30.0 {
+                self.run(0.15);
+            }
+        }
+        self.pointer = (x1, y1);
+    }
+
+    fn apply(&mut self, act: &Act) {
+        (self.copied, self.hit) = (None, false);
+        self.before = self.rt.elements();
+        match act {
+            Act::Move(spot) => self.slide(spot, false),
+            Act::Click(spot) | Act::SlowClick(spot) => {
+                self.slide(spot, matches!(act, Act::SlowClick(_)));
+                let (x, y) = self.pointer;
+                self.rt.pointer_down(x, y);
+                self.rt.frame(1.0 / 60.0);
+                self.rt.pointer_up(x, y);
+            }
+            Act::Key(name) => {
+                let mods = if name == "BackTab" { Mods::SHIFT } else { Mods::NONE };
+                self.rt.key(KeyEvent { key: key(name), mods });
+            }
+            Act::Type(text) => {
+                for c in text.chars() {
+                    self.rt.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::NONE });
+                    self.rt.frame(1.0 / 60.0);
+                }
+            }
+            Act::Paste(text) => self.rt.paste(text.clone()),
+            Act::Wait(ms) => self.run(f64::from(*ms) / 1000.0),
+        }
+        self.run(0.4);
+        self.copied = self.rt.take_copy_request().as_deref().map(str::to_owned);
+    }
+}
+
+fn shows(e: &ElementInfo, spot: &str) -> bool {
+    let name = e.accessible_name.as_deref().or(e.label.as_deref()).or(e.text.as_deref());
+    !e.exiting && (e.key.as_deref() == Some(spot) || name == Some(spot))
+}
+
+fn key(name: &str) -> Key {
+    match name {
+        "Enter" => Key::Enter,
+        "Escape" => Key::Escape,
+        "Tab" | "BackTab" => Key::Tab,
+        "Up" => Key::Up,
+        "Down" => Key::Down,
+        "Left" => Key::Left,
+        "Right" => Key::Right,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        "Backspace" => Key::Backspace,
+        "Space" => Key::Text(" ".into()),
+        other => panic!("unknown key {other}"),
+    }
+}
+
+/// Fails with `name` unless `ok`.
+pub fn rule(name: &str, ok: bool, message: impl FnOnce() -> String) -> Result<(), Failure> {
+    if ok { Ok(()) } else { Err(Failure::assert(name, message())) }
+}
+
+impl<S: 'static> Host for Model<S> {
+    type App = App<S>;
+    type Action = Act;
+    type Reply = Value;
+    type Snap = Value;
+
+    fn open(&self, _: &HostCtx) -> Result<App<S>, Failure> {
+        let env = Env { system_dark: false, scale: 2.0 };
+        let mut rt = Runtime::new((self.init)(), self.view, (600.0, 500.0), env);
+        rt.poll = self.poll;
+        let mut app = App { rt, copied: None, hit: false, before: Vec::new(), pointer: (590.0, 490.0) };
+        app.run(0.4);
+        Ok(app)
+    }
+
+    fn act(&self, app: &mut App<S>, act: Act, _: &HostCtx) -> Result<Value, Failure> {
+        app.apply(&act);
+        (self.check)(app, &act)?;
+        Ok(json!({ "copied": app.copied, "focus": app.focus().map(|e| e.key.or(e.label)) }))
+    }
+
+    fn observe(&self, app: &App<S>, _: &HostCtx) -> Option<Value> {
+        let shown = |e: ElementInfo| (!e.exiting).then(|| e.text.or(e.label)).flatten();
+        Some(json!(app.rt.elements().into_iter().filter_map(shown).collect::<Vec<_>>()))
+    }
+}
+
+impl<S: 'static> Test for Model<S> {
+    type State = ();
+    type Action = Act;
+
+    fn info(&self) -> TestInfo {
+        TestInfo {
+            id: self.id.to_owned(),
+            description: None,
+            max_steps: Some(self.steps),
+            bug: None,
+            services: None,
+            hosts: vec!["ui".to_owned()],
+            concurrency: None,
+            allow_pending: None,
+            processes: None,
+            cover: None,
+        }
+    }
+
+    fn hosts(&self) -> Hosts {
+        Hosts::new().host("ui", self.clone())
+    }
+
+    fn state(&self) {}
+
+    fn choices(&self, w: &World<'_, ()>) -> Vec<Choice<Act>> {
+        let app = w.app::<App<S>>("ui");
+        let on_screen = self.spots.iter().filter(|s| app.at(s).is_some());
+        let mut all: Vec<_> = on_screen
+            .flat_map(|s| {
+                [
+                    Choice::exact(Act::Click(s.to_string())).weight(2),
+                    Choice::exact(Act::SlowClick(s.to_string())),
+                    Choice::exact(Act::Move(s.to_string())),
+                ]
+            })
+            .collect();
+        all.extend(self.keys.iter().map(|k| Choice::exact(Act::Key(k.to_string())).weight(2)));
+        all.extend(self.texts.iter().map(|t| Choice::exact(Act::Type(t.to_string()))));
+        all.extend(self.pastes.iter().map(|t| Choice::exact(Act::Paste(t.to_string()))));
+        all.extend(self.waits.iter().map(|ms| Choice::exact(Act::Wait(*ms))));
+        all
+    }
+
+    fn act(&self, w: &mut World<'_, ()>, act: Act) -> Result<(), Failure> {
+        w.send("ui", act);
+        Ok(())
+    }
+}
