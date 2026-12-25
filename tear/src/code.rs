@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 use kumo_rune::{Button, Code, CodeLang, Theme, Ui};
-use rune::{Cx, El, Tx, col, el, row};
+use rune::{BoolHandler, Cx, El, Tx, col, el, row};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
@@ -13,6 +13,7 @@ pub struct State {
     scroll_y: Cell<f32>,
     scroll_max: Cell<f32>,
     before: Cell<(f32, f32)>,
+    in_code: Cell<bool>,
 }
 
 fn init() -> State {
@@ -21,6 +22,7 @@ fn init() -> State {
         scroll_y: Cell::new(0.0),
         scroll_max: Cell::new(0.0),
         before: Cell::new((0.0, 0.0)),
+        in_code: Cell::new(false),
     }
 }
 
@@ -55,6 +57,11 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             s.scroll_y.set(pos.offset[1]);
             s.scroll_max.set(pos.max[1]);
         })
+        .on_hover_change_handler(BoolHandler::from_erased(move |s, inside, _| {
+            if let Some(state) = s.cast::<State>() {
+                state.in_code.set(inside);
+            }
+        }))
         .child(row().gap(12.0).child(Button::new("Away").build(&k)))
         .child(block);
     kumo_rune::root(scroller, Vec::new())
@@ -107,7 +114,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         })?;
     }
     // b189439: a long file scrolls down with the wheel while the pointer is over it.
-    if let Act::Wheel(dy) = act {
+    if let Act::Wheel(dy) = act
+        && s.in_code.get()
+    {
         let (before, max) = s.before.get();
         let y = s.scroll_y.get();
         let ok = if *dy > 0.0 {
