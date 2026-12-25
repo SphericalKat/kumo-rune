@@ -1,5 +1,7 @@
 //! One page for each component, with the demos of Kumo's documentation in the same order.
 
+mod artifacts_data;
+
 use kumo_rune::Theme;
 use rune::{El, Tx};
 
@@ -98,6 +100,7 @@ pages! {
 pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     toast::poll(s, clock, tx)
         | (s.page.as_deref() == Some("select") && select::poll(s, clock, tx))
+        | (s.page.as_deref() == Some("artifacts") && artifacts::poll(s, clock, tx))
         | s.pages.command_palette.poll(clock)
         | s.pages.maps.poll(clock, tx)
 }
