@@ -7,7 +7,7 @@ use rune::{
 };
 use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
 
-use crate::base::{SHADOW_LG, Size, glyph, ringed, say, selection_color, still};
+use crate::base::{SHADOW_LG, Size, browser_outline, glyph, ringed, say, selection_color, still};
 use crate::input::{bare, field_box, metrics};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -1557,6 +1557,13 @@ impl<'a> Combobox<'a> {
             Some(w) => outer.w(w),
             None => outer.w_full(),
         };
+        let chips: Vec<(MenuItem, String)> = self
+            .selected_many
+            .iter()
+            .filter_map(|id| wire.items.iter().find(|item| item.id == *id).map(|item| (item.clone(), id.clone())))
+            .collect();
+        let chip_keys: Vec<String> = chips.iter().map(|(_, id)| format!("{}-chip-{id}", self.key)).collect();
+        let last_chip = chip_keys.last().cloned();
         let (typed, keys, blur) = (wire.clone(), wire.clone(), wire.clone());
         let change_many = self.choose_many.clone();
         let chosen_now = self.selected_many.clone();
@@ -1590,6 +1597,12 @@ impl<'a> Combobox<'a> {
                             && let Some(f) = &change_many
                         {
                             f(s, &[]);
+                        }
+                    }
+                    Key::Left if state.edit.focus == 0 && !chosen_now.is_empty() => {
+                        if let Some(key) = &last_chip {
+                            tx.focus(key.clone(), true);
+                            return true;
                         }
                     }
                     Key::Down | Key::Up if !state.open => {
@@ -1633,9 +1646,7 @@ impl<'a> Combobox<'a> {
         }));
         input = if self.input_side_top { input.w_full() } else { input.grow(1.0).min_w(100.0).shrink() };
         let mut chips_row = row().w_full().flex_wrap().items_center().gap(6.0);
-        for id in &self.selected_many {
-            let Some(item) = wire.items.iter().find(|item| item.id == *id) else { continue };
-            let id = id.clone();
+        for (i, (item, id)) in chips.into_iter().enumerate() {
             let remove_change = self.choose_many.clone();
             let current = self.selected_many.clone();
             let focus = field_key.to_owned();
@@ -1651,15 +1662,16 @@ impl<'a> Combobox<'a> {
                 .py(4.0)
                 .child(glyph(&icons::X, 10.0, k.text_default));
             if !disabled {
+                let remove_id = id.clone();
                 remove = remove.on_press(TxHandler::from_erased(move |s, tx| {
-                    let next: Vec<String> = current.iter().filter(|x| **x != id).cloned().collect();
+                    let next: Vec<String> = current.iter().filter(|x| **x != remove_id).cloned().collect();
                     tx.focus(focus.clone(), false);
                     if let Some(f) = &remove_change {
                         f(s, &next);
                     }
                 }));
             }
-            let chip = ringed(
+            let mut chip = ringed(
                 row()
                     .items_center()
                     .gap(10.0)
@@ -1674,8 +1686,49 @@ impl<'a> Combobox<'a> {
                 1.0,
                 k.hairline,
                 &[],
-            );
-            chips_row = chips_row.child(chip);
+            )
+            .key(chip_keys[i].clone())
+            .focusable(!disabled)
+            .tab_index(-1)
+            .no_focus_ring();
+            if !disabled {
+                let nav_keys = chip_keys.clone();
+                let remove_change = self.choose_many.clone();
+                let current = self.selected_many.clone();
+                let field = field_key.to_owned();
+                let chip_id = id.clone();
+                chip = chip.on_key_handler(KeyHandler::from_erased(move |s, ev: &KeyEvent, tx| {
+                    match &ev.key {
+                        Key::Left => {
+                            let to = if i > 0 { nav_keys[i - 1].clone() } else { field.clone() };
+                            tx.focus(to, true);
+                        }
+                        Key::Right => {
+                            let to = if i + 1 < nav_keys.len() { nav_keys[i + 1].clone() } else { field.clone() };
+                            tx.focus(to, true);
+                        }
+                        Key::Backspace | Key::Delete => {
+                            let next: Vec<String> = current.iter().filter(|x| **x != chip_id).cloned().collect();
+                            let count = nav_keys.len();
+                            let at = if i >= count - 1 { count as isize - 2 } else { i as isize };
+                            let remaining: Vec<&String> =
+                                nav_keys.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, k)| k).collect();
+                            let to = if at < 0 {
+                                field.clone()
+                            } else {
+                                remaining.get(at as usize).map(|k| (*k).clone()).unwrap_or_else(|| field.clone())
+                            };
+                            if let Some(f) = &remove_change {
+                                f(s, &next);
+                            }
+                            tx.focus(to, true);
+                        }
+                        _ => return false,
+                    }
+                    true
+                }));
+            }
+            chips_row = chips_row.child(browser_outline(chip, 4.0, false, k));
         }
         if self.input_side_top {
             outer = outer.child(col().w_full().gap(4.0).child(input).child(chips_row));
