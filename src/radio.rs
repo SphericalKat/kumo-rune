@@ -3,9 +3,9 @@ use std::rc::Rc;
 use rune::{Color, Cursor, El, GridTrack, StateAccess, TextStyle, Tx, col, el, row, row_reverse};
 use rune_headless as headless;
 
-use crate::choice::{Focus, Hover, control_box};
 use crate::Theme;
 use crate::base::{On, SHADOW_XS, on, ringed, say, still};
+use crate::choice::{Focus, Hover, control_box};
 use crate::type_::{BASE, SM, weight};
 
 /// How a [`RadioGroup`] draws its options.
@@ -113,12 +113,7 @@ impl RadioGroup {
     }
 
     /// A described option whose visible label is an element of your own.
-    pub fn rich_described_option(
-        mut self,
-        label: El,
-        a11y: impl Into<String>,
-        description: impl Into<String>,
-    ) -> Self {
+    pub fn rich_described_option(mut self, label: El, a11y: impl Into<String>, description: impl Into<String>) -> Self {
         self = self.rich_option(label, a11y);
         if let Some(option) = self.options.last_mut() {
             option.description = Some(description.into());
@@ -222,8 +217,11 @@ impl RadioGroup {
                 };
                 let is_card = appearance == RadioAppearance::Card;
                 let is_joined = is_card && self.appearance == RadioAppearance::Card;
-                let position =
-                    self.control_position.unwrap_or(if is_card { RadioControlPosition::End } else { RadioControlPosition::Start });
+                let position = self.control_position.unwrap_or(if is_card {
+                    RadioControlPosition::End
+                } else {
+                    RadioControlPosition::Start
+                });
                 let blocked = option.disabled || self.disabled;
                 let visual = match appearance {
                     RadioAppearance::Segmented => segment(&option, checked, i == 0, i == count - 1, blocked, k),
@@ -254,22 +252,14 @@ impl RadioGroup {
             }
             RadioAppearance::Card => {
                 if self.horizontal {
-                    el()
-                        .w_full()
-                        .radius(8.0)
-                        .fill(k.base)
-                        .clip_corners([8.0; 4])
-                        .grid_columns(&[GridTrack::fr(1.0); 2])
+                    el().w_full().radius(8.0).fill(k.base).clip_corners([8.0; 4]).grid_columns(&[GridTrack::fr(1.0); 2])
                 } else {
                     col().radius(8.0).clip_corners([8.0; 4])
                 }
             }
-            RadioAppearance::Segmented => ringed(
-                row().w_fit().h(34.0).radius(8.0).fill(k.control).items_center(),
-                1.0,
-                k.line,
-                SHADOW_XS,
-            ),
+            RadioAppearance::Segmented => {
+                ringed(row().w_fit().h(34.0).radius(8.0).fill(k.control).items_center(), 1.0, k.line, SHADOW_XS)
+            }
         };
         let mut group = headless::RadioGroup::new(self.key)
             .label(self.label.clone())
@@ -296,8 +286,11 @@ impl RadioGroup {
         });
         let error = self.error.map(|e| say(e, SM, k.text_danger));
         let description = self.description.map(|d| say(d, SM.lh(17.875), k.text_subtle).wrap());
-        let mut root = col()
-            .gap(if matches!(self.appearance, RadioAppearance::Card | RadioAppearance::Segmented) { 8.0 } else { 16.0 });
+        let mut root = col().gap(if matches!(self.appearance, RadioAppearance::Card | RadioAppearance::Segmented) {
+            8.0
+        } else {
+            16.0
+        });
         if self.appearance == RadioAppearance::Card && self.horizontal {
             root = root.w_full();
         }
@@ -328,11 +321,8 @@ fn list_row(
     group_disabled: bool,
     k: &Theme,
 ) -> El {
-    let hover = if item_disabled || option.invalid {
-        Hover::NONE
-    } else {
-        Hover { direct: None, group: Some(k.hairline) }
-    };
+    let hover =
+        if item_disabled || option.invalid { Hover::NONE } else { Hover { direct: None, group: Some(k.hairline) } };
     let has_hover = hover.group.is_some();
     let focus = if item_disabled || group_disabled {
         Focus::NONE
@@ -368,17 +358,11 @@ fn card_row(
     k: &Theme,
 ) -> El {
     let blocked = item_disabled || group_disabled;
-    let hover = if item_disabled || option.invalid {
-        Hover::NONE
-    } else {
-        Hover { direct: None, group: Some(k.hairline) }
-    };
+    let hover =
+        if item_disabled || option.invalid { Hover::NONE } else { Hover { direct: None, group: Some(k.hairline) } };
     let has_hover = hover.group.is_some();
-    let focus = if blocked {
-        Focus::NONE
-    } else {
-        Focus { pointer: Some((1.0, k.focus)), keyboard: Some((2.0, k.brand)) }
-    };
+    let focus =
+        if blocked { Focus::NONE } else { Focus { pointer: Some((1.0, k.focus)), keyboard: Some((2.0, k.brand)) } };
     let control = radio_control(checked, option.invalid, hover, focus, k);
     let words = col()
         .grow(1.0)
@@ -387,11 +371,7 @@ fn card_row(
         .child(option_label(option, true, k))
         .children(option.description.clone().map(|d| say(d, SM.lh(17.875), k.text_subtle).wrap().a11y_hidden()));
     let fill = if checked && !option.invalid { k.tint } else { k.base };
-    let mut e = if position == RadioControlPosition::Start {
-        row_reverse()
-    } else {
-        row()
-    };
+    let mut e = if position == RadioControlPosition::Start { row_reverse() } else { row() };
     e = e
         .w_full()
         .items_start()
@@ -410,15 +390,21 @@ fn card_row(
         e = e.hover_group_pointer();
     }
     if is_joined {
-        let bottom = index != count - 1
-            && !(horizontal && count % 2 == 1 && index == count - 2 && index % 2 == 0);
-        let right = horizontal && index % 2 == 0 && !(index == count - 1 && count % 2 == 1);
+        let bottom =
+            index != count - 1 && !(horizontal && count % 2 == 1 && index == count - 2 && index.is_multiple_of(2));
+        let right = horizontal && index.is_multiple_of(2) && !(index == count - 1 && count % 2 == 1);
         if bottom || right {
             let widths = [0.0, if right { 1.0 } else { 0.0 }, if bottom { 1.0 } else { 0.0 }, 0.0];
             e = e.border_sides(widths, k.line).border_layout();
         }
     } else {
-        let border = if option.invalid { k.danger } else if checked { k.interact } else { k.hairline };
+        let border = if option.invalid {
+            k.danger
+        } else if checked {
+            k.interact
+        } else {
+            k.hairline
+        };
         e = e.radius(8.0).border(1.0, border).border_layout();
     }
     if blocked { e.layer_opacity(0.5) } else { e }
@@ -433,7 +419,12 @@ fn segment(option: &RadioOption, checked: bool, first: bool, last: bool, blocked
         .fill(if checked { k.contrast } else { Color::TRANSPARENT })
         .inert();
     let back = if checked || blocked { back } else { back.group_fill(k.contrast.alpha(0.07)) };
-    let corners = [if first { 8.0 } else { 0.0 }, if last { 8.0 } else { 0.0 }, if last { 8.0 } else { 0.0 }, if first { 8.0 } else { 0.0 }];
+    let corners = [
+        if first { 8.0 } else { 0.0 },
+        if last { 8.0 } else { 0.0 },
+        if last { 8.0 } else { 0.0 },
+        if first { 8.0 } else { 0.0 },
+    ];
     let mut e = still(row())
         .h(34.0)
         .items_center()

@@ -24,6 +24,7 @@ impl Focus {
 
 /// A small choice control: a filled box with a 1-point ring outside it, a ring that can
 /// change on hover, and separate rings for pointer and keyboard focus.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn control_box(
     size: f32,
     radius: f32,
@@ -43,10 +44,7 @@ pub(crate) fn control_box(
         e = e.hover_group_pointer();
     }
     e = e.children(children);
-    let mut ring_el = el()
-        .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-        .radius(radius + 1.0)
-        .border(1.0, ring);
+    let mut ring_el = el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0)).radius(radius + 1.0).border(1.0, ring);
     if continuous {
         ring_el = ring_el.continuous_corners();
     }

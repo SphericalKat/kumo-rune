@@ -20,6 +20,8 @@ pub struct State {
     card_start: Option<usize>,
     rich: Option<usize>,
     card_horizontal: Option<usize>,
+    error_list: Option<usize>,
+    error_card: Option<usize>,
     disabled_group: Option<usize>,
     disabled_item: Option<usize>,
     disabled_card_group: Option<usize>,
@@ -49,6 +51,8 @@ impl Default for State {
             card_start: Some(0),
             rich: Some(1),
             card_horizontal: Some(0),
+            error_list: None,
+            error_card: None,
             disabled_group: Some(0),
             disabled_item: Some(0),
             disabled_card_group: Some(0),
@@ -78,7 +82,9 @@ fn plans(group: RadioGroup) -> RadioGroup {
 }
 
 fn two_columns() -> El {
-    el().grid_columns(&[GridTrack::new(0.0, 1.0), GridTrack::new(0.0, 1.0)]).gaps(24.0, 24.0)
+    el().grid_columns(&[GridTrack::new(0.0, 1.0), GridTrack::new(0.0, 1.0)])
+        .gaps(24.0, 24.0)
+        .max_w_full()
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
@@ -223,22 +229,24 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
 
     let error = two_columns()
         .child(
-            RadioGroup::new("radio-error-list", "Payment method", None)
+            RadioGroup::new("radio-error-list", "Payment method", page.error_list)
                 .error(Some("Please select a payment method to continue"))
                 .option("Credit Card")
                 .error_item()
                 .option("PayPal")
                 .error_item()
+                .on_change(|s: &mut crate::State, i| state(s).error_list = Some(i))
                 .build(k),
         )
         .child(
-            RadioGroup::new("radio-error-card", "Payment method", None)
+            RadioGroup::new("radio-error-card", "Payment method", page.error_card)
                 .appearance(RadioAppearance::Card)
                 .error(Some("Please select a payment method to continue"))
                 .described_option("Credit Card", "Pay with Visa, Mastercard, American Express, or Elo.")
                 .error_item()
                 .described_option("PayPal", "Pay with your PayPal account.")
                 .error_item()
+                .on_change(|s: &mut crate::State, i| state(s).error_card = Some(i))
                 .build(k),
         );
 

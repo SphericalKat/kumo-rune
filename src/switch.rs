@@ -1,11 +1,11 @@
 use rune::{Color, Cursor, Curve, El, Shadow, Spring, TextStyle, col, el, row, row_reverse};
 use rune_headless as headless;
 
+use crate::Theme;
 use crate::base::{EASE_OUT, On, POPUP, Size, on, say, still};
 use crate::field::Label;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
-use crate::Theme;
 
 /// An on/off switch.
 pub struct Switch<'a> {
@@ -170,6 +170,7 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, item: boo
         .motion(Spring::NONE)
         .inert();
     let mut track_el = el()
+        .key("track")
         .size(h * 2.0, h)
         .radius(5.0)
         .continuous_corners()
@@ -181,8 +182,7 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, item: boo
         .child(knob);
     if item {
         track_el = track_el.child(
-            el()
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(5.0)
                 .continuous_corners()
                 .focus_ring(1.0, 0.0, k.focus_soft())
@@ -192,8 +192,7 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, item: boo
         );
     }
     track_el = track_el.child(
-        el()
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(5.0)
             .continuous_corners()
             .focus_ring(2.0, 0.0, k.brand)
@@ -331,14 +330,8 @@ impl SwitchGroup {
             .into_iter()
             .map(|item| {
                 let blocked = item.disabled || self.disabled;
-                let control = switch_control(
-                    item.checked,
-                    item.size.unwrap_or(Size::Base),
-                    item.neutral,
-                    blocked,
-                    true,
-                    k,
-                );
+                let control =
+                    switch_control(item.checked, item.size.unwrap_or(Size::Base), item.neutral, blocked, true, k);
                 let label = say(item.label.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden();
                 let row = if self.control_first {
                     row().items_center().gap(8.0).child(control).child(label)
