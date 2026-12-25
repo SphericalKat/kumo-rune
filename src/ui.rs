@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{ScrollGlide, Spring, StateAccess, Tx};
+use rune::{BoolHandler, ScrollGlide, Spring, StateAccess, Tx};
 use rune_headless::Lens;
 
 use crate::toast::{Toast, ToastItem};
@@ -72,7 +72,37 @@ pub(crate) struct ChartMemory {
     pub last_pointer: Option<[f32; 2]>,
 }
 
-pub(crate) type FocusTrack = (Rc<RefCell<HashMap<String, (usize, bool)>>>, String, Lens<Ui>);
+/// The focused child of a button group or toolbar, remembered in [`Ui`] by key.
+pub(crate) struct FocusTrack {
+    key: String,
+    lens: Lens<Ui>,
+    at: Option<(usize, bool)>,
+}
+
+impl FocusTrack {
+    pub(crate) fn new(ui: &Ui, key: impl Into<String>) -> FocusTrack {
+        let key = key.into();
+        FocusTrack { at: ui.group_focus.borrow().get(&key).copied(), key, lens: Rc::clone(&ui.lens) }
+    }
+
+    /// The child that holds focus, and whether the keyboard focused it.
+    pub(crate) fn at(&self) -> Option<(usize, bool)> {
+        self.at
+    }
+
+    /// A handler that records `child` gaining or losing focus.
+    pub(crate) fn watch(&self, child: usize) -> BoolHandler {
+        let (lens, key) = (Rc::clone(&self.lens), self.key.clone());
+        BoolHandler::from_erased(move |s, focused, tx| {
+            let ui = lens(s);
+            if focused {
+                ui.focus_child(&key, child, tx.focus_visible());
+            } else {
+                ui.blur_child(&key, child);
+            }
+        })
+    }
+}
 
 pub(crate) struct PendingScroll {
     due: f64,
