@@ -50,6 +50,7 @@ pub struct Button {
     corner_override: Option<[f32; 4]>,
     fixed: Option<(f32, f32, f32)>,
     ringless: bool,
+    focus: Option<(f32, Color)>,
     ink: Option<Color>,
     tone: Option<Color>,
     accent: Option<(Color, Color)>,
@@ -78,6 +79,7 @@ impl Button {
             corner_override: None,
             fixed: None,
             ringless: false,
+            focus: None,
             ink: None,
             tone: None,
             accent: None,
@@ -225,7 +227,13 @@ impl Button {
         self.ghost().size(Size::Sm).icon_size(12.0).ink(ink).fixed(20.0, 20.0, 4.0).with(move |e| e.hover_fill(hovered))
     }
 
-    pub(crate) fn ink(mut self, ink: Color) -> Self {
+    /// Replaces the default focus rings with one keyboard-only ring of `width` points.
+    pub fn focus_ring(mut self, width: f32, color: Color) -> Self {
+        self.focus = Some((width, color));
+        self
+    }
+
+    pub fn ink(mut self, ink: Color) -> Self {
         self.ink = Some(ink);
         self
     }
@@ -442,10 +450,14 @@ impl Button {
             }
         };
         e = e.no_focus_ring();
-        if let Some(color) = pointer {
-            e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
+        if let Some((width, color)) = self.focus {
+            e = e.focus_ring(width, 0.0, color);
+        } else {
+            if let Some(color) = pointer {
+                e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
+            }
+            e = e.child(ring_overlay(corners, 2.0, keyboard));
         }
-        e = e.child(ring_overlay(corners, 2.0, keyboard));
 
         let name = if self.label.is_empty() && has_title {
             self.title.clone().unwrap_or_default()

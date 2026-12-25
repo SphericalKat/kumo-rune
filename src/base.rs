@@ -127,6 +127,11 @@ pub(crate) fn toward(color: Color, lightness: f32, amount: f32) -> Color {
     Color::from_oklab_unclamped([l * keep + lightness * amount, a * keep, b * keep, alpha])
 }
 
+/// Chrome's default text selection highlight.
+pub(crate) fn selection_color(k: &Theme) -> Color {
+    if k.dark { Color::srgb(0x365373) } else { Color::srgb(0xb3d7fe) }
+}
+
 pub(crate) fn fade(color: Color, amount: f32) -> Color {
     color.alpha(color.a * amount)
 }

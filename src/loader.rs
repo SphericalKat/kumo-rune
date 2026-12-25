@@ -26,6 +26,12 @@ impl Loader {
         Loader { size: 24.0, color: None, label: None }
     }
 
+    /// An exact size in points.
+    pub fn points(mut self, points: f32) -> Self {
+        self.size = points;
+        self
+    }
+
     /// 16 points for `Sm` and smaller, 24 for `Base`, 32 for `Lg`.
     pub fn size(mut self, size: Size) -> Self {
         self.size = match size {
