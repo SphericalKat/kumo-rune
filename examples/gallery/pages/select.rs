@@ -345,11 +345,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .loading(!page.loaded)
     .placeholder("Select assignee")
     .current(page.assignee.as_deref())
-    .options(
-        page.loaded
-            .then(|| LOADING_NAMES.iter().map(|name| SelectOption::new(*name, *name)).collect::<Vec<_>>())
-            .unwrap_or_default(),
-    )
+    .options(if page.loaded {
+        LOADING_NAMES.iter().map(|name| SelectOption::new(*name, *name)).collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    })
     .on_change(|s, id| state(s).assignee = Some(id.to_owned()))
     .build(k, layer);
     let loading_demo = col().w_fit().gap(16.0).children([
@@ -414,8 +414,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .items_center()
                 .justify_between()
                 .gap(8.0)
-                .child(Text::new(*name).tracking(-0.16).build(k))
-                .child(Text::new(*title).secondary().tracking(-0.16).build(k)),
+                .child(Text::new(*name).build(k))
+                .child(Text::new(*title).secondary().build(k)),
         )
     }))
     .on_change(|s, id| state(s).author = Some(id.to_owned()))

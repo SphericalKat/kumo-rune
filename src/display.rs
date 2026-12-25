@@ -73,11 +73,6 @@ impl Text {
         self
     }
 
-    /// Sets the space between letters in points.
-    pub fn tracking(mut self, points: f32) -> Self {
-        self.style = self.style.tracking(points);
-        self
-    }
 
     /// Weight 500.
     pub fn medium(mut self) -> Self {

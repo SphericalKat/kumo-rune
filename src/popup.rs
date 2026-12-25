@@ -1,14 +1,13 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
+use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, glyph, popup_motion, ringed, say, still};
 use rune::AnimExt;
 use rune::{
     BoolHandler, Color, Cursor, Curve, El, Icon, IconSource, IntoPressHandler, ScrollSpec, Shape, Side, Transition, Tx,
     TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
-use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, glyph, popup_motion, ringed, say, still};
-
 
 use crate::type_::{BASE, SM, weight};
 use crate::ui::{Arrow, Ui};

@@ -64,6 +64,8 @@ impl SelectOption {
     }
 }
 
+type RenderValue = Rc<dyn Fn(&[String]) -> String>;
+
 #[derive(Clone)]
 struct OptMeta {
     id: String,
@@ -371,7 +373,7 @@ pub struct Select<'a> {
     options: Vec<SelectOption>,
     selected: Vec<String>,
     multiple: bool,
-    render_value: Option<Rc<dyn Fn(&[String]) -> String>>,
+    render_value: Option<RenderValue>,
     choose: Option<StrHandler>,
     toggle: Option<StrHandler>,
     side: Side,
@@ -578,11 +580,7 @@ impl<'a> Select<'a> {
         };
         let anchor_rect = remembered.as_ref().and_then(|m| m.anchor);
         let anchor_width = anchor_rect.map(|r| r[2]).or(self.width);
-        let name = self
-            .name
-            .clone()
-            .or_else(|| self.label.clone())
-            .unwrap_or_else(|| self.placeholder.clone());
+        let name = self.name.clone().or_else(|| self.label.clone()).unwrap_or_else(|| self.placeholder.clone());
         let wiring = Wiring {
             key: key.clone(),
             state: self.lens.clone(),
@@ -605,11 +603,7 @@ impl<'a> Select<'a> {
         let has_selection = !selected.is_empty();
         let is_placeholder = !has_selection && (self.render_value.is_none() || !self.multiple);
         let words = if let Some(render) = &self.render_value {
-            if !has_selection && !self.multiple {
-                self.placeholder.clone()
-            } else {
-                render(&selected)
-            }
+            if !has_selection && !self.multiple { self.placeholder.clone() } else { render(&selected) }
         } else if has_selection {
             if self.multiple {
                 opts.iter()
@@ -618,10 +612,7 @@ impl<'a> Select<'a> {
                     .collect::<Vec<_>>()
                     .join(", ")
             } else {
-                opts.iter()
-                    .find(|o| selected.iter().any(|id| id == &o.id))
-                    .map(|o| o.label.clone())
-                    .unwrap_or_default()
+                opts.iter().find(|o| selected.iter().any(|id| id == &o.id)).map(|o| o.label.clone()).unwrap_or_default()
             }
         } else {
             self.placeholder.clone()
@@ -660,12 +651,7 @@ impl<'a> Select<'a> {
             trigger = trigger.controls(content_key(&key));
         }
         if self.loading {
-            trigger = trigger.child(
-                row()
-                    .w(128.0)
-                    .shrink()
-                    .child(SkeletonLine::new(1.0).build(k)),
-            );
+            trigger = trigger.child(row().w(128.0).shrink().child(SkeletonLine::new(1.0).build(k)));
         } else {
             trigger = trigger.child(say(words, font, ink).truncate().shrink());
         }
@@ -685,10 +671,7 @@ impl<'a> Select<'a> {
                     press.close(s);
                 } else {
                     let hl = press.selected_index();
-                    let ring = (press.ui)(s.reborrow())
-                        .selects
-                        .get(&press.key)
-                        .is_some_and(|mem| mem.keyboard_focus);
+                    let ring = (press.ui)(s.reborrow()).selects.get(&press.key).is_some_and(|mem| mem.keyboard_focus);
                     press.open_state(s, hl, ring);
                 }
             }));
@@ -696,10 +679,7 @@ impl<'a> Select<'a> {
             trigger = trigger.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.trigger_key(s, ev, tx)));
             let focus = wiring.clone();
             trigger = trigger.on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
-                let force = (focus.ui)(s.reborrow())
-                    .selects
-                    .get(&focus.key)
-                    .is_some_and(|mem| mem.force_ring);
+                let force = (focus.ui)(s.reborrow()).selects.get(&focus.key).is_some_and(|mem| mem.force_ring);
                 let keyboard = on && (tx.focus_visible() || force);
                 let pointer = on && !keyboard;
                 focus.set_mem(s.reborrow(), |mem| {
@@ -735,11 +715,8 @@ impl<'a> Select<'a> {
                 label = label.optional();
             }
             if let Some(tip) = &self.label_tooltip {
-                let info = Button::icon_only(&icons::INFO, "More information")
-                    .size(Size::Xs)
-                    .ghost()
-                    .icon_size(14.0)
-                    .build(k);
+                let info =
+                    Button::icon_only(&icons::INFO, "More information").size(Size::Xs).ghost().icon_size(14.0).build(k);
                 let tip_key = format!("{key}-label-tooltip");
                 let trigger = Tooltip::new(self.ui, tip_key, tip.clone()).build(info, k, layer);
                 label = label.trailing(trigger);
@@ -760,8 +737,6 @@ impl<'a> Select<'a> {
 
         let panel_key = content_key(&key);
         let list_key = wiring.list_key();
-        let popup_base = BASE.tracking(-0.16);
-        let popup_small = SM.tracking(-0.16);
         let count = self.options.len();
         let mut rows = col().w_full();
         let mut group_name: Option<String> = None;
@@ -779,7 +754,7 @@ impl<'a> Select<'a> {
                     let heading = row()
                         .px(14.0)
                         .py(6.0)
-                        .child(say(name.clone(), weight(popup_small, 600.0), k.text_subtle).a11y_hidden());
+                        .child(say(name.clone(), weight(SM, 600.0), k.text_subtle).a11y_hidden());
                     group_el = Some(col().w_full().role("group").child(heading));
                 }
             } else if opt.separator_before {
@@ -807,7 +782,7 @@ impl<'a> Select<'a> {
                 .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer });
             let content = match opt.content {
                 Some(content) => content.a11y_hidden(),
-                None => say(opt.label.clone(), popup_base, k.text_default).a11y_hidden().grow(1.0).shrink(),
+                None => say(opt.label.clone(), BASE, k.text_default).a11y_hidden().grow(1.0).shrink(),
             };
             line = line.child(content);
             if is_selected {
@@ -827,9 +802,7 @@ impl<'a> Select<'a> {
                 .tab_index(-1)
                 .focus_ring(2.0, -2.0, k.brand);
             if disabled {
-                line = line
-                    .keyboard_focus_only()
-                    .on_press(TxHandler::from_erased(|_, _| {}));
+                line = line.keyboard_focus_only().on_press(TxHandler::from_erased(|_, _| {}));
             } else {
                 let press = wiring.clone();
                 line = line.on_press(TxHandler::from_erased(move |mut s, tx| {
@@ -882,24 +855,19 @@ impl<'a> Select<'a> {
             .scroll_margin(8.0)
             .key(list_key.clone())
             .child(rows);
-        let mut surface = ringed(
-            col().shrink().min_h(0.0).radius(8.0).fill(k.base).py(6.0),
-            1.0,
-            k.line,
-            SHADOW_LG,
-        )
-        .key(panel_key)
-        .role("listbox")
-        .label(name)
-        .focus_return(&anchor_key)
-        .focusable(true)
-        .no_focus_ring()
-        .multiselectable(self.multiple)
-        .instant_entrances()
-        .child_exit(Transition::none())
-        .transition(Transition::none())
-        .on_hover_change_any(|_, _| {})
-        .child(list);
+        let mut surface = ringed(col().shrink().min_h(0.0).radius(8.0).fill(k.base).py(6.0), 1.0, k.line, SHADOW_LG)
+            .key(panel_key)
+            .role("listbox")
+            .label(name)
+            .focus_return(&anchor_key)
+            .focusable(true)
+            .no_focus_ring()
+            .multiselectable(self.multiple)
+            .instant_entrances()
+            .child_exit(Transition::none())
+            .transition(Transition::none())
+            .on_hover_change_any(|_, _| {})
+            .child(list);
         if let Some(width) = anchor_width {
             surface = surface.min_w(width);
         }
@@ -927,10 +895,8 @@ impl<'a> Select<'a> {
         surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.surface_key(s, ev, tx)));
 
         let close = wiring.clone();
-        let dismiss = Dismiss::modal_handler(
-            scrim_key(&key),
-            TxHandler::from_erased(move |mut s, _| close.close(s.reborrow())),
-        );
+        let dismiss =
+            Dismiss::modal_handler(scrim_key(&key), TxHandler::from_erased(move |mut s, _| close.close(s.reborrow())));
         let mut surface = dismiss.mount_anchored(surface, &anchor_key, layer);
 
         if self.align_item_with_trigger
