@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
@@ -8,7 +9,7 @@ use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, SHADOW_XS, Size, fade, glyph, on, ringed, say, still};
 use crate::type_::{BASE, SM, weight};
-use crate::ui::{Arrow, Ui};
+use crate::ui::Ui;
 use crate::{Button, Theme, icons};
 
 const ARROW_FILL: &str = "M9.66437 2.60207L4.80758 6.97318C4.07308 7.63423 3.11989 8 2.13172 8H0V10H20V8H18.5349C17.5468 8 16.5936 7.63423 15.8591 6.97318L11.0023 2.60207C10.622 2.2598 10.0447 2.25979 9.66437 2.60207Z";
@@ -35,7 +36,7 @@ fn arrowed(
         .fill_svg(ARROW_EDGE, k.arrow_edge)
         .fill_svg(ARROW_STROKE, k.arrow_stroke);
     let arrow = el().size(20.0, 10.0).shape(shape).inert().a11y_hidden();
-    let placed = ui.arrows.get(key).copied();
+    let placed = ui.popups.arrow(key);
     let side = placed.map_or(side, |a| a.side);
     let along = placed.map(|a| a.along);
     let holder = if !show_arrow {
@@ -100,14 +101,7 @@ fn arrowed(
                     };
                     let [panel_w, panel_h] = panel_size.unwrap_or([w, h]);
                     let resolved = resolve_side(preferred, align, anchor, [panel_w, panel_h], window, gap, 5.0);
-                    let ui = lens(s);
-                    if ui.arrows.get(&id) != Some(&arrow) || ui.origins.get(&id) != Some(&origin) {
-                        ui.arrows.insert(id.clone(), arrow);
-                        ui.origins.insert(id.clone(), origin);
-                    }
-                    if ui.sides.get(&id) != Some(&resolved) {
-                        ui.sides.insert(id, resolved);
-                    }
+                    lens(s).popups.place(id, arrow, origin, resolved);
                 });
             });
         };
@@ -219,15 +213,6 @@ fn resolve_side(
     best
 }
 
-fn default_origin(side: Side) -> [f32; 2] {
-    match side {
-        Side::Top => [0.5, 1.0],
-        Side::Bottom => [0.5, 0.0],
-        Side::Left => [1.0, 0.5],
-        Side::Right => [0.0, 0.5],
-    }
-}
-
 fn centered(side: Side, align: rune::Align) -> Placement {
     Placement::from_parts(side, align)
 }
@@ -331,7 +316,7 @@ impl<'a> Tooltip<'a> {
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
         let disabled = self.disabled;
         let visible = !disabled && self.ui.is_visible(&self.key);
-        let open = !disabled && (self.open || self.ui.tip_open(&self.key)) && visible;
+        let open = !disabled && (self.open || self.ui.popups.tip_open(&self.key)) && visible;
         let hover = {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let (delay, close_delay) = (self.delay, self.close_delay);
@@ -341,9 +326,9 @@ impl<'a> Tooltip<'a> {
                 }
                 let ui = lens(s);
                 if on {
-                    ui.tip_enter(&key, delay, tx);
+                    ui.popups.tip_enter(&key, delay, tx);
                 } else {
-                    ui.tip_leave(&key, close_delay, tx);
+                    ui.popups.tip_leave(&key, close_delay, tx);
                 }
             })
         };
@@ -356,16 +341,16 @@ impl<'a> Tooltip<'a> {
                 }
                 if on {
                     if tx.focus_visible() {
-                        lens(s).tip_focus(&key, tx);
+                        lens(s).popups.tip_focus(&key, tx);
                     }
                 } else {
-                    lens(s).tip_blur(&key, close_delay, tx);
+                    lens(s).popups.tip_blur(&key, close_delay, tx);
                 }
             })
         };
         let press = {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            TxHandler::from_erased(move |s, tx| lens(s).tip_press(&key, tx))
+            TxHandler::from_erased(move |s, tx| lens(s).popups.tip_press(&key, tx))
         };
         let mut trigger = trigger.cursor(Cursor::Default).chain_on_pressing_change_handler(BoolHandler::from_erased(
             move |s, down, tx| {
@@ -374,10 +359,10 @@ impl<'a> Tooltip<'a> {
                 }
             },
         ));
-        if open || self.ui.tip_open(&self.key) {
+        if open || self.ui.popups.tip_open(&self.key) {
             let escape = {
                 let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-                TxHandler::from_erased(move |s, tx| lens(s).tip_escape(&key, tx))
+                TxHandler::from_erased(move |s, tx| lens(s).popups.tip_escape(&key, tx))
             };
             trigger = trigger.chain_on_escape_handler(escape);
         }
@@ -390,13 +375,13 @@ impl<'a> Tooltip<'a> {
                     tx.instant();
                 } else {
                     ui.set_visible(&key, false);
-                    ui.tip_hide(&key, tx);
+                    ui.popups.tip_hide(&key, tx);
                     tx.instant();
                 }
             })
         };
         trigger = trigger.on_visible_handler(visibility);
-        let placed_side = self.ui.sides.get(&self.key).copied().unwrap_or(self.side);
+        let placed_side = self.ui.popups.side(&self.key, self.side);
         let (pad_x, pad_y) = self.pad;
         let content = open.then(|| {
             let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM, k.text_default).wrap());
@@ -415,7 +400,7 @@ impl<'a> Tooltip<'a> {
                 self.arrow,
                 k,
             );
-            let origin = self.ui.origins.get(&self.key).copied().unwrap_or_else(|| default_origin(self.side));
+            let origin = self.ui.popups.origin(&self.key, self.side);
             let curve = Curve::tween(POPUP, EASE);
             panel.origin(origin[0], origin[1]).transition(Transition::scale(0.9)).transition_motion(curve, curve)
         });
@@ -574,7 +559,7 @@ impl<'a> Popover<'a> {
         let close = toggle(false);
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
         button.on_press(TxHandler::from_erased(move |mut s, tx| {
-            lens(s.reborrow()).pop_hover_clear(&key);
+            lens(s.reborrow()).popups.pop_hover_clear(&key);
             close.call(s, tx);
         }))
     }
@@ -582,13 +567,13 @@ impl<'a> Popover<'a> {
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
         let on_close = self.close.clone();
         let visible = self.ui.is_visible(&self.key);
-        let hover_open = self.ui.pop_hover_open(&self.key);
+        let hover_open = self.ui.popups.pop_hover_open(&self.key);
         let open = (self.open || hover_open) && visible;
         let close = self.toggle.as_ref().map(|toggle| {
             let handler = toggle(false);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).pop_hover_clear(&key);
+                lens(s.reborrow()).popups.pop_hover_clear(&key);
                 handler.call(s, tx);
             })
         });
@@ -599,7 +584,7 @@ impl<'a> Popover<'a> {
             let handler = toggle(!(self.open || hover_open));
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             trigger = trigger.on_press(TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).pop_hover_clear(&key);
+                lens(s.reborrow()).popups.pop_hover_clear(&key);
                 handler.call(s, tx);
             }));
         }
@@ -611,7 +596,7 @@ impl<'a> Popover<'a> {
                     ui.set_visible(&key, true);
                 } else {
                     ui.set_visible(&key, false);
-                    ui.pop_hover_clear(&key);
+                    ui.popups.pop_hover_clear(&key);
                 }
                 tx.instant();
             })
@@ -622,13 +607,13 @@ impl<'a> Popover<'a> {
             trigger = trigger.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
                 let ui = lens(s);
                 if on {
-                    ui.pop_hover_enter(&key, delay, tx);
+                    ui.popups.pop_hover_enter(&key, delay, tx);
                 } else {
-                    ui.pop_hover_leave(&key, tx);
+                    ui.popups.pop_hover_leave(&key, tx);
                 }
             }));
         }
-        let placed_side = self.ui.sides.get(&self.key).copied().unwrap_or(self.side);
+        let placed_side = self.ui.popups.side(&self.key, self.side);
         let mut pop = headless::Popover::new(self.key.clone()).open(open).modal(false).trigger(trigger).floating(
             FloatingPlacement::new(centered(placed_side, self.align))
                 .gap(8.0)
@@ -683,7 +668,7 @@ impl<'a> Popover<'a> {
             if self.legacy {
                 panel = panel.transition(Transition::opacity()).transition_motion(curve, curve);
             } else {
-                let origin = self.ui.origins.get(&self.key).copied().unwrap_or_else(|| default_origin(self.side));
+                let origin = self.ui.popups.origin(&self.key, self.side);
                 panel = panel
                     .origin(origin[0], origin[1])
                     .transition(Transition::scale(0.9))
@@ -694,9 +679,9 @@ impl<'a> Popover<'a> {
                 panel = panel.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
                     let ui = lens(s);
                     if on {
-                        ui.pop_hover_enter(&key, 0.0, tx);
+                        ui.popups.pop_hover_enter(&key, 0.0, tx);
                     } else {
-                        ui.pop_hover_leave(&key, tx);
+                        ui.popups.pop_hover_leave(&key, tx);
                     }
                 }));
             }
@@ -744,4 +729,311 @@ pub(crate) fn option_row(label: &str, selected: bool, disabled: bool, ink: Color
         .radius(4.0)
         .cursor(Cursor::Pointer)
         .children(selected.then(|| glyph(CHECK, 14.0, ink)))
+}
+
+/// Where each popup landed beside its trigger.
+#[derive(Default)]
+pub(crate) struct PopupState {
+    arrows: HashMap<String, Arrow>,
+    origins: HashMap<String, [f32; 2]>,
+    sides: HashMap<String, rune::Side>,
+    tips: TipState,
+    pop_hover: HashMap<String, PopHover>,
+}
+
+impl PopupState {
+    /// The arrow position of the popup with `key`.
+    pub(crate) fn arrow(&self, key: &str) -> Option<Arrow> {
+        self.arrows.get(key).copied()
+    }
+
+    /// The scale origin of the popup with `key`.
+    pub(crate) fn origin(&self, key: &str, side: rune::Side) -> [f32; 2] {
+        self.origins.get(key).copied().unwrap_or_else(|| default_origin(side))
+    }
+
+    /// The side the popup with `key` landed on.
+    pub(crate) fn side(&self, key: &str, preferred: rune::Side) -> rune::Side {
+        self.sides.get(key).copied().unwrap_or(preferred)
+    }
+
+    /// Records where the popup with `key` landed.
+    pub(crate) fn place(&mut self, key: String, arrow: Arrow, origin: [f32; 2], side: rune::Side) {
+        if self.arrows.get(&key) != Some(&arrow) || self.origins.get(&key) != Some(&origin) {
+            self.arrows.insert(key.clone(), arrow);
+            self.origins.insert(key.clone(), origin);
+        }
+        if self.sides.get(&key) != Some(&side) {
+            self.sides.insert(key, side);
+        }
+    }
+
+    fn wake(&self, tx: &mut Tx) {
+        if let Some(due) = self.next_due().min_by(f64::total_cmp) {
+            tx.wake_at(due);
+        }
+    }
+
+    /// The next time a tooltip or hover popover changes state.
+    pub(crate) fn next_due(&self) -> impl Iterator<Item = f64> {
+        let tips = self.tips.pending.iter().map(|t| t.1).chain(self.tips.closing.iter().map(|t| t.1));
+        let pops = self.pop_hover.values().flat_map(|p| [p.due_open, p.due_close]).flatten();
+        tips.chain(pops)
+    }
+
+    /// Advances timers for tooltips and hover popovers.
+    pub(crate) fn tick(&mut self, clock: f64, invisible: &HashSet<String>, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if let Some((key, due)) = self.tips.pending.clone()
+            && due <= clock + 1e-4
+        {
+            self.tips.pending = None;
+            if self.tips.hover.as_deref() == Some(key.as_str()) && !invisible.contains(&key) {
+                self.tips.open = Some((key, false));
+                self.tips.group_until = f64::INFINITY;
+                changed = true;
+                tx.animated();
+            }
+        }
+        if let Some((key, due)) = self.tips.closing.clone()
+            && due <= clock + 1e-4
+        {
+            self.tips.closing = None;
+            if self.tips.open.as_ref().is_some_and(|(k, _)| *k == key)
+                && self.tips.hover.as_deref() != Some(key.as_str())
+            {
+                self.tips.open = None;
+                self.tips.group_until = clock + GROUP_RESET;
+                changed = true;
+                tx.animated();
+            }
+        }
+        let keys: Vec<String> = self.pop_hover.keys().cloned().collect();
+        for key in keys {
+            let visible = !invisible.contains(&key);
+            let mut opened = false;
+            let mut closed = false;
+            if let Some(p) = self.pop_hover.get_mut(&key) {
+                if p.due_open.is_some_and(|d| d <= clock + 1e-4) {
+                    p.due_open = None;
+                    if p.hovered && visible && !p.open {
+                        p.open = true;
+                        opened = true;
+                    }
+                }
+                if p.due_close.is_some_and(|d| d <= clock + 1e-4) {
+                    p.due_close = None;
+                    if !p.hovered && p.open {
+                        p.open = false;
+                        closed = true;
+                    }
+                }
+            }
+            if opened || closed {
+                changed = true;
+                tx.animated();
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn tip_open(&self, key: &str) -> bool {
+        self.tips.open.as_ref().is_some_and(|(k, _)| k == key)
+    }
+
+    pub(crate) fn tip_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
+        self.tips.hover = Some(key.to_owned());
+        self.tips.closing = None;
+        if self.tip_open(key) {
+            self.tips.pending = None;
+            return;
+        }
+        self.tips.pending = None;
+        let now = tx.clock();
+        let grouped = self.tips.open.is_some() || now < self.tips.group_until;
+        if grouped {
+            self.tips.open = Some((key.to_owned(), false));
+            self.tips.group_until = f64::INFINITY;
+            tx.instant();
+        } else if delay <= 0.0 {
+            self.tips.open = Some((key.to_owned(), false));
+            self.tips.group_until = f64::INFINITY;
+        } else {
+            self.tips.pending = Some((key.to_owned(), now + delay));
+            self.wake(tx);
+        }
+    }
+
+    pub(crate) fn tip_leave(&mut self, key: &str, close_delay: f64, tx: &mut Tx) {
+        if self.tips.hover.as_deref() == Some(key) {
+            self.tips.hover = None;
+        }
+        if self.tips.pending.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tips.pending = None;
+        }
+        if self.tip_open(key) {
+            if close_delay <= 0.0 {
+                self.close_tip(tx.clock());
+            } else {
+                self.tips.closing = Some((key.to_owned(), tx.clock() + close_delay));
+                self.wake(tx);
+            }
+        }
+    }
+
+    pub(crate) fn tip_focus(&mut self, key: &str, tx: &mut Tx) {
+        self.tips.pending = None;
+        self.tips.closing = None;
+        if self.tips.open.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tips.open = Some((key.to_owned(), true));
+            return;
+        }
+        self.tips.open = Some((key.to_owned(), true));
+        self.tips.group_until = f64::INFINITY;
+        tx.instant();
+    }
+
+    pub(crate) fn tip_blur(&mut self, key: &str, close_delay: f64, tx: &mut Tx) {
+        if self.tips.hover.as_deref() == Some(key) {
+            if let Some((_, keys)) = &mut self.tips.open {
+                *keys = false;
+            }
+            return;
+        }
+        if self.tip_open(key) {
+            if close_delay <= 0.0 {
+                self.close_tip(tx.clock());
+                tx.instant();
+            } else {
+                self.tips.closing = Some((key.to_owned(), tx.clock() + close_delay));
+                self.wake(tx);
+            }
+        }
+    }
+
+    pub(crate) fn tip_press(&mut self, key: &str, tx: &mut Tx) {
+        if self.tips.pending.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tips.pending = None;
+        }
+        if self.tip_open(key) {
+            self.close_tip(tx.clock());
+            tx.instant();
+        }
+    }
+
+    pub(crate) fn tip_escape(&mut self, key: &str, tx: &mut Tx) {
+        self.tip_press(key, tx);
+    }
+
+    pub(crate) fn tip_hide(&mut self, key: &str, tx: &mut Tx) {
+        let had = self.tip_open(key);
+        if self.tips.pending.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tips.pending = None;
+        }
+        if self.tips.closing.as_ref().is_some_and(|(k, _)| k == key) {
+            self.tips.closing = None;
+        }
+        if self.tips.hover.as_deref() == Some(key) {
+            self.tips.hover = None;
+        }
+        if had {
+            self.close_tip(tx.clock());
+            tx.instant();
+        }
+    }
+
+    fn close_tip(&mut self, now: f64) {
+        self.tips.open = None;
+        self.tips.closing = None;
+        self.tips.group_until = now + GROUP_RESET;
+    }
+
+    pub(crate) fn pop_hover_open(&self, key: &str) -> bool {
+        self.pop_hover.get(key).is_some_and(|p| p.open)
+    }
+
+    pub(crate) fn pop_hover_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
+        let now = tx.clock();
+        let mut wake = false;
+        let p = self.pop_hover.entry(key.to_owned()).or_default();
+        p.hovered = true;
+        p.delay = delay;
+        p.due_close = None;
+        if !p.open && p.due_open.is_none() {
+            if delay <= 0.0 {
+                p.open = true;
+            } else {
+                p.due_open = Some(now + delay);
+                wake = true;
+            }
+        }
+        if wake {
+            self.wake(tx);
+        }
+    }
+
+    pub(crate) fn pop_hover_leave(&mut self, key: &str, tx: &mut Tx) {
+        let now = tx.clock();
+        let mut wake = false;
+        if let Some(p) = self.pop_hover.get_mut(key) {
+            p.hovered = false;
+            p.due_open = None;
+            if p.open && p.due_close.is_none() {
+                p.due_close = Some(now + HOVER_BRIDGE);
+                wake = true;
+            }
+        }
+        if wake {
+            self.wake(tx);
+        }
+    }
+
+    pub(crate) fn pop_hover_clear(&mut self, key: &str) {
+        if let Some(p) = self.pop_hover.get_mut(key) {
+            p.open = false;
+            p.hovered = false;
+            p.due_open = None;
+            p.due_close = None;
+        }
+    }
+}
+
+fn default_origin(side: rune::Side) -> [f32; 2] {
+    match side {
+        rune::Side::Top => [0.5, 1.0],
+        rune::Side::Bottom => [0.5, 0.0],
+        rune::Side::Left => [1.0, 0.5],
+        rune::Side::Right => [0.0, 0.5],
+    }
+}
+
+#[derive(Default)]
+struct TipState {
+    open: Option<(String, bool)>,
+    hover: Option<String>,
+    pending: Option<(String, f64)>,
+    closing: Option<(String, f64)>,
+    group_until: f64,
+}
+
+#[derive(Default)]
+struct PopHover {
+    hovered: bool,
+    open: bool,
+    delay: f64,
+    due_open: Option<f64>,
+    due_close: Option<f64>,
+}
+
+/// How long a hover-opened popover waits for the pointer to cross the gap.
+const HOVER_BRIDGE: f64 = 0.0;
+/// How long adjacent tooltips skip their open delay after one closes.
+const GROUP_RESET: f64 = 0.4;
+
+/// Where a popup landed beside its trigger.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Arrow {
+    pub side: rune::Side,
+    /// The trigger's centre, along the popup's edge.
+    pub along: f32,
 }
