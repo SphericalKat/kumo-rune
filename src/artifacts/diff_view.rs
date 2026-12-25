@@ -1236,9 +1236,7 @@ fn diff_options_menu(
         for (label, checked, target) in items {
             let target = target.unwrap_or(DiffMode::Unified);
             let change = on_mode_change.clone();
-            let close = close.clone();
             let press = TxHandler::from_erased(move |mut s, tx| {
-                close.call(s.reborrow(), tx);
                 change(target).call(s, tx);
             });
             rows = rows.child(menu_item_el(&label, &key_owned, at, count_items, Some(checked), Some(press), k));
@@ -1288,7 +1286,7 @@ fn menu_item_el(
         .no_focus_ring()
         .child(say(label, BASE, ink).a11y_hidden().grow(1.0).shrink());
     if checked == Some(true) {
-        visual = visual.child(glyph(&crate::icons::CHECK, 16.0, ink));
+        visual = visual.fill(k.tint).child(glyph(&crate::icons::CHECK, 16.0, ink));
     }
     let mut item = headless::MenuItem::new(at.to_string(), label.to_owned()).visual(visual);
     if let Some(checked) = checked {
