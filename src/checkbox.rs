@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use rune::{Color, Cursor, El, GridTrack, Spring, TextStyle, col, el, row, row_reverse};
+use rune::{Color, Cursor, El, GridTrack, Spring, TextStyle, TxHandler, col, el, row, row_reverse};
 use rune_headless as headless;
 
 use crate::Theme;
@@ -190,6 +190,7 @@ pub struct CheckboxGroup {
     disabled: bool,
     items: Vec<CheckboxItem>,
     change: Option<On<(String, bool)>>,
+    legend_content: Option<El>,
 }
 
 impl CheckboxGroup {
@@ -206,6 +207,7 @@ impl CheckboxGroup {
             disabled: false,
             items: Vec::new(),
             change: None,
+            legend_content: None,
         }
     }
 
@@ -294,6 +296,13 @@ impl CheckboxGroup {
         self
     }
 
+    /// Draws your own element in place of the legend. The `legend` you gave [`CheckboxGroup::new`] stays the
+    /// group's name for screen readers.
+    pub fn legend_content(mut self, content: El) -> Self {
+        self.legend_content = Some(content);
+        self
+    }
+
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
@@ -357,9 +366,12 @@ impl CheckboxGroup {
                         .children(items),
                 ),
         };
-        let legend = (!self.legend_hidden).then(|| {
-            let (style, color) = self.legend_style.unwrap_or((weight(BASE, 500.0), k.text_default));
-            say(self.legend.clone(), style, color)
+        let legend = (!self.legend_hidden).then(|| match self.legend_content {
+            Some(content) => content,
+            None => {
+                let (style, color) = self.legend_style.unwrap_or((weight(BASE, 500.0), k.text_default));
+                say(self.legend.clone(), style, color)
+            }
         });
         let error = self.error.map(|e| say(e, SM, k.text_danger).wrap());
         let description = self.description.map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap());
@@ -432,7 +444,10 @@ fn checkbox_item(
     {
         e = e.on_toggle_handler(change((item.value.clone(), !item.checked)));
     }
-    e.build().invalid(item.invalid)
+    let e = e.build().invalid(item.invalid);
+    // A disabled control is not a press target of its own. It is one here so that a press on it leaves the focus
+    // where it was, as Kumo's disabled switch and radio items do.
+    if blocked { e.preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})) } else { e }
 }
 
 fn list_item(item: &CheckboxItem, control: El, control_first: bool, item_disabled: bool, k: &Theme) -> El {

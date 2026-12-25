@@ -123,6 +123,11 @@ pub(crate) fn to_pixel_edge(place: f32) -> f32 {
     (place * scale).round() / scale - place
 }
 
+/// The width of one pixel of the screen, in points.
+pub(crate) fn one_pixel() -> f32 {
+    1.0 / SCREEN_SCALE.get()
+}
+
 /// This many points, rounded to whole pixels of the screen, but at least one pixel.
 pub(crate) fn whole_pixels(points: f32) -> f32 {
     let scale = SCREEN_SCALE.get();
@@ -284,23 +289,31 @@ thread_local! {
 pub(crate) fn smooth_scroll(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
     let key = key.into();
     let start = tx.clock();
+    let scale = tx.scale();
     tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
         if let Some(pos) = pos {
-            glide_from(key, axis, &pos, to, start, tx);
+            glide_from_scaled(key, axis, &pos, to, start, scale, tx);
         }
     });
 }
 
 /// [`smooth_scroll`] for a view whose position is known. `start` is the time of the event that asked for it.
 pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, tx: &mut Tx) {
+    let scale = tx.scale();
+    glide_from_scaled(key, axis, pos, to, start, scale, tx);
+}
+
+fn glide_from_scaled(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, scale: f32, tx: &mut Tx) {
     let run = GLIDES.with_borrow_mut(|glides| {
         let run = glides.get(&key).copied().unwrap_or(0) + 1;
         glides.insert(key.clone(), run);
         run
     });
     let from = pos.offset[axis];
-    // A browser comes to rest on a whole point, and counts whole points of overflow.
-    let to = to.round().clamp(0.0, pos.max[axis].floor());
+    // Chrome rests on whole device pixels: whole points at 1x, half points at 2x.
+    let scale = scale.max(1.0);
+    let max = (pos.max[axis] * scale).floor() / scale;
+    let to = ((to * scale).round() / scale).clamp(0.0, max);
     glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
 }
 
@@ -518,7 +531,7 @@ pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
 }
 
 /// A callback that takes one value, with the app's state type erased.
-pub(crate) type On<T> = Rc<dyn Fn(T) -> TxHandler>;
+pub type On<T> = Rc<dyn Fn(T) -> TxHandler>;
 
 pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static) -> On<T> {
     let f = Rc::new(f);
