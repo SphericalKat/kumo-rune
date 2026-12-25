@@ -118,7 +118,6 @@ pub(crate) enum Channel {
     /// How far the colour is lifted, from 0 to 1.
     Lift,
     Opacity,
-    Scale,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -157,8 +156,10 @@ impl Motion {
         let mut tracks = self.tracks.borrow_mut();
         let track = tracks.entry((channel, part)).or_insert(Track { from: to, to, at: now });
         if track.to != to {
-            let at = now + START_DELAY;
-            *track = Track { from: track.value(now), to, at };
+            // ECharts goes on with the old state until the next frame, and moves from there one frame later.
+            let next = now + START_DELAY;
+            let at = next + START_DELAY;
+            *track = Track { from: track.value(next), to, at };
             self.until.set(at + STATE_SECONDS);
         }
         track.value(now)

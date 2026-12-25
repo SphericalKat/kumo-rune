@@ -907,7 +907,6 @@ struct Layout {
     thresholds: Vec<TimeseriesThreshold>,
     marker_label_y: Vec<f32>,
     threshold_y: Vec<f32>,
-    incomplete_before: Option<f64>,
     incomplete_after: Option<f64>,
 }
 
@@ -1137,8 +1136,6 @@ impl Layout {
             thresholds: chart.thresholds.clone(),
             marker_label_y,
             threshold_y,
-            incomplete_before: chart.incomplete_before,
-            incomplete_after: chart.incomplete_after,
         }
     }
 
@@ -2338,16 +2335,10 @@ fn time_ticks(extent0: f64, extent1: f64, split_number: usize) -> Vec<RawTimeTic
     create_interval_ticks(min_level_unit, approx, extent0, extent1)
 }
 
-#[derive(Clone, Copy)]
-struct LTick {
-    value: f64,
-    not_add: bool,
-}
-
 fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: f64) -> Vec<RawTimeTick> {
     let span = extent1 - extent0;
     let mut levels_ticks: Vec<Vec<f64>> = Vec::new();
-    let mut current: Vec<LTick> = Vec::new();
+    let mut current: Vec<f64> = Vec::new();
     let mut tick_count = 0usize;
     let mut last_level_tick_count: usize;
 
@@ -2362,12 +2353,12 @@ fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: 
         if pu != next_primary.unwrap_or("") {
             if !current.is_empty() {
                 last_level_tick_count = tick_count;
-                current.sort_by(|a, b| a.value.partial_cmp(&b.value).unwrap_or(std::cmp::Ordering::Equal));
-                let mut dedup: Vec<LTick> = Vec::new();
+                current.sort_by(|a, b| a.total_cmp(b));
+                let mut dedup: Vec<f64> = Vec::new();
                 for (i, t) in current.iter().enumerate() {
-                    if i == 0 || (current[i - 1].value - t.value).abs() > 1e-6 {
+                    if i == 0 || (current[i - 1] - t).abs() > 1e-6 {
                         dedup.push(*t);
-                        if t.value >= extent0 - 1e-6 && t.value <= extent1 + 1e-6 {
+                        if *t >= extent0 - 1e-6 && *t <= extent1 + 1e-6 {
                             tick_count += 1;
                         }
                     }
@@ -2377,7 +2368,7 @@ fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: 
                     break;
                 }
                 // The tick past the end stays: the next level fills the space up to it.
-                levels_ticks.push(dedup.iter().map(|t| t.value).collect());
+                levels_ticks.push(dedup);
                 if tick_count as f64 > target || bottom_unit == *unit {
                     break;
                 }
@@ -2413,14 +2404,7 @@ fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: 
     ticks
 }
 
-fn add_level_ticks(
-    unit: &str,
-    levels_ticks: &[Vec<f64>],
-    out: &mut Vec<LTick>,
-    approx: f64,
-    extent0: f64,
-    extent1: f64,
-) {
+fn add_level_ticks(unit: &str, levels_ticks: &[Vec<f64>], out: &mut Vec<f64>, approx: f64, extent0: f64, extent1: f64) {
     let pu = primary_unit(unit);
     if (round_time(extent0, pu) - round_time(extent1, pu)).abs() < 1e-6 {
         return;
@@ -2429,7 +2413,7 @@ fn add_level_ticks(
         Some(l) if !l.is_empty() => l.clone(),
         _ => vec![get_first_timestamp_of_unit(extent0, unit), extent1],
     };
-    let mut new_added: Vec<LTick> = Vec::new();
+    let mut new_added: Vec<f64> = Vec::new();
     for pair in last.windows(2) {
         let (start, end) = (pair[0], pair[1]);
         if (start - end).abs() < 1e-6 {
@@ -2451,11 +2435,11 @@ fn add_level_ticks(
     out.extend(new_added);
 }
 
-fn add_ticks_in_span(unit: &str, interval: i64, min_ts: f64, max_ts: f64, extent1: f64, out: &mut Vec<LTick>) {
+fn add_ticks_in_span(unit: &str, interval: i64, min_ts: f64, max_ts: f64, extent1: f64, out: &mut Vec<f64>) {
     let mut t = min_ts;
     let mut guard = 0;
     while t < max_ts - 1e-6 && t <= extent1 + 1e-6 {
-        out.push(LTick { value: t, not_add: false });
+        out.push(t);
         let next = add_unit(t, unit, interval);
         if (next - t).abs() < 1e-6 {
             break;
@@ -2466,7 +2450,8 @@ fn add_ticks_in_span(unit: &str, interval: i64, min_ts: f64, max_ts: f64, extent
             break;
         }
     }
-    out.push(LTick { value: t, not_add: t > extent1 + 1e-6 });
+    // ECharts adds the next tick too, even past the end: the ticks of the next level need it.
+    out.push(t);
 }
 
 fn get_first_timestamp_of_unit(ts: f64, unit: &str) -> f64 {
