@@ -233,8 +233,6 @@ impl Css {
 struct Track {
     now: Css,
     before: Css,
-    /// The same turn, begun one frame later.
-    late: Css,
     /// The colours at both ends of a fill, once seen at rest.
     ends: [Option<Color>; 2],
     log: VecDeque<String>,
@@ -380,21 +378,12 @@ impl Watch {
         let before = self.before(frame);
         let track = self.tracks.entry((part.path.clone(), n)).or_insert_with(|| {
             let rest = Css::rest(if first || !m.enters { goal } else { goal_of(frame, i, false) });
-            Track {
-                now: rest,
-                before: rest,
-                late: rest,
-                ends: [None; 2],
-                log: VecDeque::new(),
-                missed: false,
-                seen: 0.0,
-            }
+            Track { now: rest, before: rest, ends: [None; 2], log: VecDeque::new(), missed: false, seen: 0.0 }
         });
         track.seen = frame.time;
         if (goal - track.now.to).abs() > 0.05 {
             track.before = track.now;
             track.now = track.before.turn(m, goal, ms, before);
-            track.late = track.before.turn(m, goal, ms, before + FRAME);
         }
         let (own, _) = frame.boxes(i);
         let shape = |v: f32| match m.what {
@@ -435,16 +424,13 @@ impl Watch {
         if m.keys == Keys::Either && frame.time <= self.key_until && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);
             track.before = track.now;
-            track.late = track.now;
         }
         let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
         for step in 0..=16 {
             let t = frame.time + (f64::from(step) / 8.0 - 1.0) * FRAME;
-            for turn in [&track.now, &track.late] {
-                let css = if t < turn.begin { &track.before } else { turn };
-                let v = shape(css.at(m.ease, t));
-                (low, high) = (low.min(v), high.max(v));
-            }
+            let css = if t < track.now.begin { &track.before } else { &track.now };
+            let v = shape(css.at(m.ease, t));
+            (low, high) = (low.min(v), high.max(v));
         }
         let since = (frame.time - track.now.begin) * 1000.0;
         track.log.push_back(format!("{since:.0} ms: {seen:.2}, Kumo {low:.2} to {high:.2}"));
@@ -547,9 +533,7 @@ impl Watch {
         let far = |(step, time): &&(f32, f64)| judged && *step > total * (most(*time) + 0.15);
         let jump = run.steps.iter().find(far).copied();
         let named = format!("{:?} of {}", m.what, part.path);
-        // A change of course may show one frame after the action.
-        let grace = if run.whole { 2.5 } else { 3.5 };
-        if moves && took > m.ms.max(m.out) + grace * FRAME * 1000.0 {
+        if moves && took > m.ms.max(m.out) + 2.5 * FRAME * 1000.0 {
             self.fail(
                 "a-motion-ends-on-time",
                 format!("{named} still changes after {took:.0} ms, Kumo takes {:.0}", m.ms),
