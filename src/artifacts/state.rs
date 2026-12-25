@@ -71,8 +71,16 @@ pub struct ArtifactsState {
     pub clone_open: bool,
     /// The repository list's New repository menu is open.
     pub new_repo_menu_open: bool,
+    /// The file actions menu is open.
+    pub file_menu_open: bool,
     /// The last navigation asked the next view to take focus.
     pub arrival: bool,
+    /// The file key whose code view shows every line.
+    pub show_all_lines: Option<String>,
+    /// The finder query the match limit belongs to.
+    pub finder_limit_query: String,
+    /// How many ranked matches the finder shows.
+    pub finder_limit: usize,
     /// The token whose action sheet is open.
     pub token_sheet: Option<String>,
     /// The token whose revoke confirmation is open.
@@ -102,7 +110,11 @@ impl Default for ArtifactsState {
             repo_dialog: None,
             clone_open: false,
             new_repo_menu_open: false,
+            file_menu_open: false,
             arrival: false,
+            show_all_lines: None,
+            finder_limit_query: String::new(),
+            finder_limit: 50,
             token_sheet: None,
             token_confirm: None,
             diff_mode: DiffMode::Split,
@@ -142,6 +154,7 @@ impl ArtifactsState {
         self.location = location;
         self.arrival = true;
         self.new_repo_menu_open = false;
+        self.file_menu_open = false;
         self.repo_dialog = None;
         self.clone_open = false;
         self.token_sheet = None;
@@ -175,6 +188,9 @@ impl ArtifactsState {
         location.path = path.rsplit_once('/').map_or("", |(folder, _)| folder).to_owned();
         location.file = Some(path.clone());
         location.plain = false;
+        self.file_menu_open = false;
+        self.finder_open = false;
+        self.finder_query = TextEdit::default();
         self.remember_file(path);
     }
 
@@ -187,6 +203,9 @@ impl ArtifactsState {
         location.path = path.into();
         location.file = None;
         location.plain = false;
+        self.file_menu_open = false;
+        self.finder_open = false;
+        self.finder_query = TextEdit::default();
     }
 
     /// Switches the open tab, keeping the repository and revision.
