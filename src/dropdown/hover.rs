@@ -563,18 +563,8 @@ pub(crate) fn sub_sync_el(
     toggle: Option<On<bool>>,
 ) -> El {
     let (rl, rk, rid) = (Rc::clone(lens), key.to_owned(), id.to_owned());
-    mount_el(format!("{prefix}-sub-{id}-report-{want}"), move |mut s, tx| {
-        {
-            let m = (rl)(s.reborrow()).menus.entry(rk.clone()).or_default();
-            if want {
-                m.sub.reported = Some(rid.clone());
-            } else if m.sub.reported.as_deref() == Some(rid.as_str()) {
-                m.sub.reported = None;
-            }
-        }
-        if let Some(t) = &toggle {
-            t(want).call(s, tx);
-        }
+    mount_el(format!("{prefix}-sub-{id}-report-{want}"), move |s, tx| {
+        report_sub(&rl, &rk, &rid, want, toggle.as_ref(), s, tx);
     })
 }
 
