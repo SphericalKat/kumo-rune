@@ -25,7 +25,7 @@ use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_l
 use super::root::{Access, ArtifactsRepoParts, FileActionFn};
 use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
-    closes_popup, popup_below, sheet_body_classes, sheet_row_classes, tipped,
+    closed_dialog, closes_popup, popup_below, sheet_body_classes, sheet_row_classes, tipped,
 };
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
@@ -1776,6 +1776,9 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                 .trigger_key(trigger_key)
                 .on_close(close)
                 .build(k, layer);
+        } else {
+            let window = (self.viewport_width, self.viewport_height);
+            closed_dialog(self.ui, format!("{}-dialog", self.key), window, k, layer);
         }
         trigger
     }

@@ -13,7 +13,8 @@ use super::actions::{SheetAction, StateLens, state_lens};
 use super::labels::Labels;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorBanner, ArtifactsErrorState, ArtifactsSkeleton, ArtifactsSkeletonRows,
-    ArtifactsSkeletonShape, ArtifactsSkeletonText, SKELETON_WIDTHS, list_classes, row_classes, stale_list_error,
+    ArtifactsSkeletonShape, ArtifactsSkeletonText, SKELETON_WIDTHS, closed_dialog, list_classes, row_classes,
+    stale_list_error,
 };
 use super::state::{ArtifactsState, Settle, answer};
 use super::types::{
@@ -285,6 +286,8 @@ impl<'a> ArtifactsTokens<'a> {
                 );
             }
             dialog.build(k, layer);
+        } else {
+            closed_dialog(self.ui, format!("{}-token-sheet", self.key), self.viewport, k, layer);
         }
 
         col().w_full().min_w(0.0).key("artifacts-tokens").children(body)

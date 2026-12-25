@@ -15,7 +15,7 @@ use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::shared::{
     ArtifactsFileLabel, ArtifactsMatches, ArtifactsSheetGroup, ArtifactsSkeletonText, DirectoryRows, MatchedText,
-    ResourceStateOptions, SKELETON_WIDTHS, resource_state,
+    ResourceStateOptions, SKELETON_WIDTHS, closed_dialog, resource_state,
 };
 use super::state::ArtifactsState;
 use super::types::{ArtifactsData, ArtifactsError, ArtifactsOptions, Resource, TreeEntry, TreeEntryType};
@@ -1757,6 +1757,8 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             .key(trigger_key.clone());
 
         if !open {
+            let window = (self.viewport_width, self.viewport_height);
+            closed_dialog(self.ui, format!("{}-file-sheet", self.key), window, k, layer);
             return trigger;
         }
 

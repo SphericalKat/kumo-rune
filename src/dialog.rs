@@ -719,7 +719,7 @@ impl<'a> LayerDialog<'a> {
         let enter =
             if desktop { Curve::tween_proportional(0.2, DRAWER) } else { Curve::tween_proportional(0.45, DRAWER) };
         let exit = Curve::tween_proportional(if desktop { 0.2 } else { sheet.leaving.unwrap_or(0.4) }, DRAWER);
-        let instant = Anim::from(Curve::tween(0.0, DRAWER));
+        let instant = Anim::INSTANT;
         let (enter, exit) = if self.still { (instant, instant) } else { (enter, exit) };
         let from = if desktop {
             Transition::offset(0.0, 8.0).combined(Transition::opacity())

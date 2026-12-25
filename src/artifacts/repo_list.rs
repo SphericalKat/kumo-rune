@@ -11,8 +11,8 @@ use super::root::{Access, CreateRepoFn};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsListFooter, ArtifactsSearchMorph, ArtifactsSkeleton,
     ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, SKELETON_WIDTHS,
-    interactive_row_classes, list_classes, on_row_key, row_classes, row_last_classes, stale_list_error, status_of_list,
-    title_classes,
+    closed_dialog, interactive_row_classes, list_classes, on_row_key, row_classes, row_last_classes, stale_list_error,
+    status_of_list, title_classes,
 };
 use super::state::{ActionResult, ArtifactsState, Settle, answer};
 use super::types::{
@@ -260,6 +260,9 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 CreateMode::Import => self.import_repo.clone(),
             };
             create_dialog(self.ui, k, layer, &prefix, labels, state, &access, mode, namespace, keep_namespace, submit);
+        } else {
+            let window = rune::memo::window_size().unwrap_or((1024.0, 768.0));
+            closed_dialog(self.ui, format!("{prefix}-create-dialog"), window, k, layer);
         }
 
         if partial && !visible.is_empty() && repos.error.is_none() {

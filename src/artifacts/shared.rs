@@ -1955,6 +1955,13 @@ fn directory_key(
     true
 }
 
+/// Keeps the place of the closed dialog `key`, so that its panel can move in and out of it.
+///
+/// Call this in every build in which the dialog is closed. Without it Rune fades the whole dialog.
+pub(crate) fn closed_dialog(ui: &Ui, key: String, (width, height): (f32, f32), k: &Theme, layer: &mut Vec<El>) {
+    crate::LayerDialog::new(ui, key, "", el(), false).viewport(width, height).build(k, layer);
+}
+
 /// A trigger with the tooltip Kumo gives every button that has a `title`.
 pub(crate) fn tipped(ui: &Ui, key: &str, text: impl Into<String>, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
     crate::Tooltip::new(ui, format!("{key}-tip"), text).build(trigger, k, layer)

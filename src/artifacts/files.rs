@@ -748,6 +748,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         .role("region")
                         .label(ctx.labels.contents_of(&name))
                         .focusable(true)
+                        .focusable(true)
                         .tab_index(0)
                         .focus_ring(2.0, -2.0, k.brand)
                         .min_h(0.0)
@@ -803,7 +804,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
         let mut root =
             col().key(view_key).w_full().min_w(0.0).items_stretch().focusable(true).focus_ring(2.0, -2.0, k.brand);
         if view_state.view == Some(FileViewKind::Preview) {
-            root = root.role("region").label(ctx.labels.contents_of(&name)).tab_index(0);
+            root = root.role("region").label(ctx.labels.contents_of(&name)).focusable(true).tab_index(0);
         } else {
             root = root.tab_index(-1);
         }

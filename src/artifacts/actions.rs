@@ -16,8 +16,8 @@ use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 use super::files::{FileViewKind, can_download, file_view};
 use super::labels::Labels;
 use super::shared::{
-    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, closes_popup, copy_text, is_copied,
-    popup_below, sheet_row_classes, tipped,
+    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, closed_dialog, closes_popup, copy_text,
+    is_copied, popup_below, sheet_row_classes, tipped,
 };
 use super::state::{ActionResult, ArtifactsState, RepoDialog, Settle, answer};
 use super::types::{
@@ -302,6 +302,9 @@ impl<'a> ArtifactsForkButton<'a> {
                 k,
                 layer,
             );
+        } else {
+            let key = format!("{}-fork-trigger-fork-dialog", self.key);
+            closed_dialog(self.ui, key, self.viewport, k, layer);
         }
         trigger
     }
@@ -445,6 +448,9 @@ impl<'a> ArtifactsDeleteButton<'a> {
                 k,
                 layer,
             );
+        } else {
+            let key = format!("{}-delete-trigger-delete-dialog", self.key);
+            closed_dialog(self.ui, key, self.viewport, k, layer);
         }
         trigger
     }
@@ -641,6 +647,8 @@ impl<'a> ArtifactsRepoMenu<'a> {
                 .trigger_key(format!("{}-repo-menu-trigger", self.key))
                 .on_close(close)
                 .build(k, layer);
+            } else {
+                closed_dialog(self.ui, format!("{}-repo-actions", self.key), self.viewport, k, layer);
             }
             trigger
         } else {
@@ -1043,6 +1051,7 @@ fn fork_dialog_if_open(
 ) {
     let open = state.repo_dialog == Some(RepoDialog::Fork) && state.create_form.description.text == owner;
     if !open {
+        closed_dialog(ui, format!("{}-fork-dialog", trigger.unwrap_or("artifacts")), viewport, k, layer);
         return;
     }
     fork_dialog(ui, state, options, labels, lens, fork.cloned(), source, trigger, viewport, k, layer);
@@ -1182,6 +1191,7 @@ fn delete_dialog_if_open(
 ) {
     let open = state.repo_dialog == Some(RepoDialog::Delete) && state.create_form.description.text == owner;
     if !open {
+        closed_dialog(ui, format!("{}-delete-dialog", trigger.unwrap_or("artifacts")), viewport, k, layer);
         return;
     }
     delete_dialog(ui, state, options, labels, lens, delete.cloned(), name, trigger, viewport, k, layer);
@@ -1348,6 +1358,7 @@ fn clone_sheet_if_open(
 ) {
     let open = state.repo_dialog == Some(RepoDialog::Clone) && state.create_form.description.text == owner;
     if !open {
+        closed_dialog(ui, format!("{}-clone-sheet", trigger.unwrap_or("artifacts")), viewport, k, layer);
         return;
     }
     let close = close_dialog_handler(lens, &ui.lens, RepoDialog::Clone, None, None);

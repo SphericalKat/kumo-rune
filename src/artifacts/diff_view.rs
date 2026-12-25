@@ -723,8 +723,14 @@ fn split_body(
         } else {
             ctx.borrow().labels.diff_new_side(&name)
         };
-        let mut view =
-            el().role("group").label(label).tab_index(0).min_w(0.0).scroll_x().focus_ring(2.0, -2.0, k.brand);
+        let mut view = el()
+            .role("group")
+            .label(label)
+            .focusable(true)
+            .tab_index(0)
+            .min_w(0.0)
+            .scroll_x()
+            .focus_ring(2.0, -2.0, k.brand);
         if side == "new" {
             view = view.border_sides([0.0, 0.0, 0.0, 1.0], k.hairline).border_layout();
         }
@@ -740,6 +746,7 @@ fn split_body(
     let body = el()
         .role("group")
         .label(ctx.borrow().labels.changes_to(&name))
+        .focusable(true)
         .tab_index(0)
         .w_full()
         .focus_ring(2.0, -2.0, k.brand)
@@ -785,6 +792,7 @@ fn unified_body(
     };
     el().role("group")
         .label(ctx.borrow().labels.changes_to(&name))
+        .focusable(true)
         .tab_index(0)
         .w_full()
         .scroll_x()

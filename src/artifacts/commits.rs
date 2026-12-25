@@ -694,8 +694,12 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
             .child(header)
             .children(body);
         if self.arrived && ready {
-            let target =
-                if detail_commit.is_some() { focus_row.unwrap_or_else(|| subject_key.clone()) } else { root_key };
+            // Kumo focuses the view before a diff has data, so Tab starts at its first link.
+            let target = if detail_commit.is_some() && !has_diff {
+                focus_row.unwrap_or_else(|| subject_key.clone())
+            } else {
+                root_key
+            };
             let access = Rc::clone(&self.access);
             root = root.on_mount(move |s: &mut S, tx: &mut Tx| {
                 access(s).arrival = false;
