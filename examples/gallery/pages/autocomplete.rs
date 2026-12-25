@@ -1,4 +1,4 @@
-use kumo_rune::{Autocomplete, Size, SuggestState, Theme};
+use kumo_rune::{AutoHighlight, Autocomplete, SelectOption, Size, SuggestMode, SuggestState, Theme, Text, say, type_};
 use rune::{El, col, el, row};
 
 use super::Demos;
@@ -98,6 +98,16 @@ pub struct State {
     error: SuggestState,
     grouped: SuggestState,
     sizes: [SuggestState; 4],
+    rows: SuggestState,
+    own_filter: SuggestState,
+    ready: SuggestState,
+    limit_loop: SuggestState,
+    open_auto: SuggestState,
+    keep_hover: SuggestState,
+    highlight_cb: SuggestState,
+    highlighted_text: String,
+    inline_mode: SuggestState,
+    inline_typed: String,
 }
 
 impl Default for State {
@@ -110,6 +120,16 @@ impl Default for State {
             error: SuggestState::default(),
             grouped: SuggestState::default(),
             sizes: std::array::from_fn(|_| SuggestState::default()),
+            rows: SuggestState::default(),
+            own_filter: SuggestState::default(),
+            ready: SuggestState::default(),
+            limit_loop: SuggestState::default(),
+            open_auto: SuggestState::default(),
+            keep_hover: SuggestState::default(),
+            highlight_cb: SuggestState::default(),
+            highlighted_text: "none".into(),
+            inline_mode: SuggestState::default(),
+            inline_typed: String::new(),
         }
     }
 }
@@ -121,6 +141,26 @@ fn state(s: &mut crate::State) -> &mut State {
 fn language_label(index: usize) -> String {
     let (_, label, emoji) = LANGUAGES[index];
     format!("{emoji} {label}")
+}
+
+/// A row with a tint square before its label, and the plain disabled row for Banana.
+fn fruit_rows(k: &Theme) -> Vec<SelectOption> {
+    let rich = |id: &str, label: &str| {
+        SelectOption::new(id, label).content(
+            row()
+                .items_center()
+                .gap(8.0)
+                .child(el().size(16.0, 16.0).radius(4.0).fill(k.tint))
+                .child(say(label, type_::BASE, k.text_default)),
+        )
+    };
+    vec![
+        rich("apple", "Apple"),
+        rich("apricot", "Apricot"),
+        rich("avocado", "Avocado"),
+        SelectOption::new("banana", "Banana").disabled(true),
+        rich("blackberry", "Blackberry"),
+    ]
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
@@ -215,6 +255,89 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // The page makes the demo as wide as its four fields side by side.
     let sizes = row().w_full().max_w(754.0).flex_wrap().items_center().gap(16.0).children(sizes);
 
+    let rows = Autocomplete::new("ac-rows", "Fruit", &page.rows, |s: &mut crate::State| &mut state(s).rows)
+        .placeholder("Search fruits…")
+        .options(fruit_rows(k))
+        .build(k, layer);
+
+    let own_filter = Autocomplete::new("ac-own-filter", "Fruit", &page.own_filter, |s: &mut crate::State| {
+        &mut state(s).own_filter
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .filter(|label, query| label.to_lowercase().starts_with(&query.to_lowercase()))
+    .build(k, layer);
+
+    let ready = Autocomplete::new("ac-ready-filter", "Fruit", &page.ready, |s: &mut crate::State| &mut state(s).ready)
+        .placeholder("Search fruits…")
+        .options(["Banana", "Mango"])
+        .prefiltered(true)
+        .build(k, layer);
+
+    let limit_loop = Autocomplete::new("ac-limit-loop", "Fruit", &page.limit_loop, |s: &mut crate::State| {
+        &mut state(s).limit_loop
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .limit(3)
+    .loop_focus(false)
+    .build(k, layer);
+
+    let open_auto = Autocomplete::new("ac-open-auto", "Fruit", &page.open_auto, |s: &mut crate::State| {
+        &mut state(s).open_auto
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .open_on_input_click(true)
+    .auto_highlight(AutoHighlight::Always)
+    .build(k, layer);
+
+    let keep_hover = Autocomplete::new("ac-keep-hover", "Fruit", &page.keep_hover, |s: &mut crate::State| {
+        &mut state(s).keep_hover
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .auto_highlight(true)
+    .keep_highlight(true)
+    .highlight_item_on_hover(false)
+    .build(k, layer);
+
+    let highlight_cb = col().w_fit().gap(12.0).child(el().w(320.0).child(
+        Autocomplete::new("ac-highlight-cb", "Fruit", &page.highlight_cb, |s: &mut crate::State| {
+            &mut state(s).highlight_cb
+        })
+        .placeholder("Search fruits…")
+        .options(FRUITS)
+        .on_item_highlighted(|s: &mut crate::State, id| {
+            state(s).highlighted_text = id.unwrap_or("none").to_owned();
+        })
+        .build(k, layer),
+    ));
+    let highlight_cb = highlight_cb.child(
+        Text::new(format!("Highlighted: {}", page.highlighted_text))
+            .size(Size::Sm)
+            .secondary()
+            .build(k),
+    );
+
+    let inline_mode = col().w_fit().gap(12.0).child(el().w(320.0).child(
+        Autocomplete::new("ac-inline-mode", "Fruit", &page.inline_mode, |s: &mut crate::State| {
+            &mut state(s).inline_mode
+        })
+        .placeholder("Search fruits…")
+        .options(FRUITS)
+        .mode(SuggestMode::Both)
+        .auto_highlight(true)
+        .on_change(|s: &mut crate::State, text| state(s).inline_typed = text.to_owned())
+        .build(k, layer),
+    ));
+    let inline_mode = inline_mode.child(
+        Text::new(format!("Typed: {}", page.inline_typed))
+            .size(Size::Sm)
+            .secondary()
+            .build(k),
+    );
+
     vec![
         ("Autocomplete", hero),
         ("Controlled", controlled),
@@ -222,5 +345,13 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Error State", error),
         ("Grouped", grouped),
         ("Sizes", sizes),
+        ("Own Row Content and Disabled", rows),
+        ("Own Match Function", own_filter),
+        ("Ready-Filtered List", ready),
+        ("Limit and No Loop", limit_loop),
+        ("Open on Click, Highlight Always", open_auto),
+        ("Keep Highlight, No Hover Highlight", keep_hover),
+        ("Highlight Callback", highlight_cb),
+        ("Inline Completion", inline_mode),
     ]
 }

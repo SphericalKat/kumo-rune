@@ -21,6 +21,7 @@ pub struct State {
     optional: TextEdit,
     tooltip: TextEdit,
     node_label: TextEdit,
+    error_content: TextEdit,
 }
 
 impl Default for State {
@@ -38,6 +39,7 @@ impl Default for State {
             optional: TextEdit::default(),
             tooltip: TextEdit::default(),
             node_label: TextEdit::default(),
+            error_content: TextEdit::default(),
         }
     }
 }
@@ -82,6 +84,16 @@ fn note(text: &str, k: &Theme) -> El {
 fn error(text: &str, k: &Theme) -> El {
     let style = SM.lh(13.0 * 1.375);
     rune::text(text).font(style).color(k.text_danger).wrap()
+}
+
+/// An error message with one word in bold, as the Kumo page writes it.
+fn message(before: &str, strong: &str, after: &str, k: &Theme) -> El {
+    let full = format!("{before}{strong}{after}");
+    let start = before.len();
+    rich(full, vec![Span::new(start, start + strong.len()).weight(700.0)])
+        .font(SM.lh(13.0 * 1.375))
+        .color(k.text_danger)
+        .wrap()
 }
 
 fn rich_label(before: &str, strong: &str, after: &str, k: &Theme) -> El {
@@ -288,6 +300,17 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k);
     let l = row().items_center().gap(4.0).child(rich_label("Notes for ", "review", "", k));
     out.push(("React Node Label", field(Some(l), control, None)));
+
+    // 12 Error Content
+    let control = InputArea::new(&page.error_content)
+        .label("Notes")
+        .placeholder("Write…")
+        .error(message("Too ", "short", ".", k))
+        .ui(&s.ui)
+        .on_edit(|s| &mut state(s).error_content)
+        .build(k);
+    let control = field(Some(label(&s.ui, "area-label", "Notes", false, None, k, layer)), control, None);
+    out.push(("Error Content", col().w(320.0).child(control)));
 
     out
 }

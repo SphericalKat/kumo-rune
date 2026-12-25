@@ -13,12 +13,28 @@ use crate::{Field, Theme, Ui, icons};
 const COPIED_SECS: f64 = 2.0;
 
 /// A field that hides its value until someone selects it.
+/// Your app keeps the `TextEdit` and whether the value is revealed between frames.
+///
+/// ```
+/// # use kumo_rune::{SensitiveInput, Theme, Ui};
+/// # use rune::TextEdit;
+/// struct App { ui: Ui, key: TextEdit, revealed: bool }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), key: TextEdit::new("secret"), revealed: false };
+/// let k = Theme::light();
+/// let _ = SensitiveInput::new(&app.ui, "api-key", &app.key, app.revealed)
+///     .label("API key")
+///     .on_reveal(|s: &mut App, on| s.revealed = on)
+///     .on_edit(|s: &mut App| &mut s.key)
+///     .build(k);
+/// ```
 pub struct SensitiveInput<'a> {
     ui: &'a Ui,
     key: String,
     edit: &'a TextEdit,
     revealed: bool,
     label: Option<String>,
+    placeholder: String,
+    tooltip: Option<(&'a mut Vec<El>, String)>,
     size: Size,
     disabled: bool,
     read_only: bool,
@@ -43,6 +59,8 @@ impl<'a> SensitiveInput<'a> {
             disabled: false,
             read_only: false,
             description: None,
+            placeholder: String::new(),
+            tooltip: None,
             error: None,
             reveal: None,
             on_copy: None,
@@ -54,6 +72,18 @@ impl<'a> SensitiveInput<'a> {
     /// The name screen readers read, and the label above the field.
     pub fn label(mut self, text: impl Into<String>) -> Self {
         self.label = Some(text.into());
+        self
+    }
+
+    /// Text shown while the field is empty.
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        self.placeholder = text.into();
+        self
+    }
+
+    /// Adds an information button after the label that shows `text` in a tooltip. It needs a `label`, as in Kumo.
+    pub fn label_tooltip(mut self, layer: &'a mut Vec<El>, text: impl Into<String>) -> Self {
+        self.tooltip = Some((layer, text.into()));
         self
     }
 
@@ -249,7 +279,7 @@ impl<'a> SensitiveInput<'a> {
             container = container.child(spacer).child(mask);
         } else {
             let ink = if self.disabled { k.text_subtle } else { k.text_default };
-            let mut field = bare(self.edit, font, k, "")
+            let mut field = bare(self.edit, font, k, &self.placeholder)
                 .key("value")
                 .label(aria.clone())
                 .color(ink)
@@ -359,7 +389,11 @@ impl<'a> SensitiveInput<'a> {
 
         match self.label {
             Some(label) => {
-                let field = Field::new(label, container).error(self.error).fit();
+                let key = format!("{}-label-tooltip", self.key);
+                let mut field = Field::new(label, container).error(self.error).fit();
+                if let Some((layer, text)) = self.tooltip {
+                    field = field.label_tooltip(self.ui, layer, key, text);
+                }
                 match self.description {
                     Some(text) => field.description(text).build(k),
                     None => field.build(k),

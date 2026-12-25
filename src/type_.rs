@@ -10,9 +10,7 @@ pub static FONTS: &[&[u8]] = &[
 
 /// The sans and mono families. Pass these to [`rune::AppSpec::families`].
 ///
-/// On the web, the browser draws the mono family with its own fonts. This works only if you build Rune without the
-/// feature `embedded-mono`, which is part of its defaults: otherwise the built-in IBM Plex Mono takes its place. Set
-/// `default-features = false` and list the other features you need.
+/// On the web, build Rune without `embedded-mono` so the browser draws the mono family.
 pub const FAMILIES: (&str, &str) = ("Inter", "Menlo, Monaco, Consolas, Liberation Mono, Courier New, ui-monospace");
 
 const FEATURES: &str = "'cv02' 1, 'cv03' 1, 'cv04' 1, 'calt' 1";

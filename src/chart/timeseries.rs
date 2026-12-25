@@ -45,30 +45,64 @@ pub enum MarkerLineStyle {
 }
 
 /// One series of `[timestamp_ms, value]` points.
+///
+/// A series is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{ChartPalette, Semantic, Theme, TimeseriesData};
+/// let k = Theme::light();
+/// let series = TimeseriesData::new(
+///     "Requests",
+///     ChartPalette::semantic(Semantic::Neutral, &k),
+///     [[1_700_000_000_000.0, 120.0], [1_700_000_060_000.0, 140.0]],
+/// );
+/// # let _ = series;
+/// ```
 #[derive(Clone, Debug)]
 pub struct TimeseriesData {
+    /// The series name shown in the tooltip.
     pub name: String,
+    /// The `[timestamp_ms, value]` points in order.
     pub data: Vec<[f64; 2]>,
+    /// The colour of the series line, bars and dots.
     pub color: Color,
 }
 
 impl TimeseriesData {
+    /// Creates a series from `[timestamp_ms, value]` points.
     pub fn new(name: impl Into<String>, color: Color, data: impl IntoIterator<Item = [f64; 2]>) -> TimeseriesData {
         TimeseriesData { name: name.into(), data: data.into_iter().collect(), color }
     }
 }
 
 /// A vertical reference marker on the time axis.
+///
+/// A marker is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{MarkerLineStyle, TimeseriesMarker};
+/// let marker = TimeseriesMarker::new(1_700_000_000_000.0)
+///     .label("Deploy")
+///     .description("New version released")
+///     .line_style(MarkerLineStyle::Dotted);
+/// # let _ = marker;
+/// ```
 #[derive(Clone, Debug)]
 pub struct TimeseriesMarker {
+    /// The time on the x axis in milliseconds.
     pub timestamp: f64,
+    /// The label on the marker line and in its tooltip. The tooltip says "Reference marker" when it is unset.
     pub label: Option<String>,
+    /// A second line of text in the marker's tooltip.
     pub description: Option<String>,
+    /// The marker line and label colour. By default it uses the chart's axis text colour.
     pub color: Option<Color>,
+    /// The dash pattern of the marker line. Dashed by default.
     pub line_style: MarkerLineStyle,
 }
 
 impl TimeseriesMarker {
+    /// Creates a dashed marker at `timestamp` in milliseconds, with no label.
     pub fn new(timestamp: f64) -> TimeseriesMarker {
         TimeseriesMarker { timestamp, label: None, description: None, color: None, line_style: MarkerLineStyle::Dashed }
     }
@@ -95,14 +129,27 @@ impl TimeseriesMarker {
 }
 
 /// A horizontal threshold line on the value axis.
+///
+/// A threshold is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{ChartPalette, Semantic, Theme, TimeseriesThreshold};
+/// let k = Theme::light();
+/// let limit = TimeseriesThreshold::new(100.0, ChartPalette::semantic(Semantic::Warning, &k)).label("Limit");
+/// # let _ = limit;
+/// ```
 #[derive(Clone, Debug)]
 pub struct TimeseriesThreshold {
+    /// The value on the y axis where the line draws.
     pub value: f64,
+    /// The text drawn at the right end of the threshold line. Without it the line has no text.
     pub label: Option<String>,
+    /// The line and label colour.
     pub color: Color,
 }
 
 impl TimeseriesThreshold {
+    /// Creates a threshold line at `value` with `color` and no label.
     pub fn new(value: f64, color: Color) -> TimeseriesThreshold {
         TimeseriesThreshold { value, label: None, color }
     }
@@ -130,6 +177,34 @@ pub enum FollowCursor {
 }
 
 /// A time-series line or stacked bar chart.
+///
+/// The app keeps `Ui` between frames; it holds the chart's hover, drag and time-range state.
+///
+/// ```
+/// # use kumo_rune::{
+/// #     ChartPalette, MarkerLineStyle, Semantic, Theme, TimeseriesChart, TimeseriesData, TimeseriesMarker,
+/// #     TimeseriesThreshold, Ui,
+/// # };
+/// struct App { ui: Ui, range: (f64, f64) }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), range: (0.0, 0.0) };
+/// let k = Theme::light();
+/// let now = 1_700_000_000_000.0;
+/// let requests = TimeseriesData::new(
+///     "Requests",
+///     ChartPalette::semantic(Semantic::Neutral, &k),
+///     [[now - 60_000.0, 120.0], [now, 140.0]],
+/// );
+/// let errors = TimeseriesData::new(
+///     "Errors",
+///     ChartPalette::semantic(Semantic::Attention, &k),
+///     [[now - 60_000.0, 3.0], [now, 5.0]],
+/// );
+/// let chart = TimeseriesChart::new(&app.ui, "requests", [requests, errors])
+///     .markers([TimeseriesMarker::new(now - 30_000.0).label("Deploy").line_style(MarkerLineStyle::Dotted)])
+///     .thresholds([TimeseriesThreshold::new(100.0, ChartPalette::semantic(Semantic::Warning, &k)).label("Limit")])
+///     .on_time_range_change(|s: &mut App, from, to| s.range = (from, to));
+/// # let _ = chart.build(&k);
+/// ```
 pub struct TimeseriesChart<'a> {
     ui: &'a Ui,
     key: String,
@@ -213,81 +288,99 @@ impl<'a> TimeseriesChart<'a> {
         }
     }
 
+    /// Draws every series as lines or as stacked bars. Lines by default.
     pub fn kind(mut self, kind: ChartKind) -> Self {
         self.kind = kind;
         self
     }
 
+    /// Replaces the vertical reference markers on the time axis.
     pub fn markers(mut self, markers: impl IntoIterator<Item = TimeseriesMarker>) -> Self {
         self.markers = markers.into_iter().collect();
         self
     }
 
+    /// Replaces the horizontal threshold lines on the value axis.
     pub fn thresholds(mut self, thresholds: impl IntoIterator<Item = TimeseriesThreshold>) -> Self {
         self.thresholds = thresholds.into_iter().collect();
         self
     }
 
+    /// A name centred under the time axis. It reserves space at the bottom.
     pub fn x_name(mut self, name: impl Into<String>) -> Self {
         self.x_name = Some(name.into());
         self
     }
 
+    /// A name rotated along the left of the value axis. It reserves space on the left.
     pub fn y_name(mut self, name: impl Into<String>) -> Self {
         self.y_name = Some(name.into());
         self
     }
 
+    /// How many time ticks to aim for. 5 by default; 0 counts as 1.
     pub fn x_tick_count(mut self, count: usize) -> Self {
         self.x_tick_count = count.max(1);
         self
     }
 
+    /// How many value ticks to aim for. 5 by default; 0 counts as 1.
     pub fn y_tick_count(mut self, count: usize) -> Self {
         self.y_tick_count = Some(count.max(1));
         self
     }
 
+    /// Hides x tick labels that would overlap a neighbour. On by default.
     pub fn x_hide_overlap(mut self, hide: bool) -> Self {
         self.x_hide_overlap = hide;
         self
     }
 
+    /// Formats each x tick from its timestamp in milliseconds. The chart picks a time format by default.
     pub fn x_tick_format(mut self, f: impl Fn(f64) -> String + 'static) -> Self {
         self.x_tick_format = Some(Rc::new(f));
         self
     }
 
+    /// Formats each y tick from its value.
     pub fn y_tick_format(mut self, f: impl Fn(f64) -> String + 'static) -> Self {
         self.y_tick_format = Some(Rc::new(f));
         self
     }
 
+    /// Formats each series value in the tooltip. Whole numbers show as integers by default; others round to
+    /// three decimals.
     pub fn tooltip_value_format(mut self, f: impl Fn(f64) -> String + 'static) -> Self {
         self.tooltip_value_format = Some(Rc::new(f));
         self
     }
 
+    /// Formats the tooltip timestamp, given in milliseconds. The default shows a month, day and time such as
+    /// "Jan 1, 12:00:00".
     pub fn tooltip_timestamp_format(mut self, f: impl Fn(f64) -> String + 'static) -> Self {
         self.tooltip_timestamp_format = Some(Rc::new(f));
         self
     }
 
+    /// A muted line at the bottom of the tooltip.
     pub fn tooltip_footer(mut self, footer: impl Into<String>) -> Self {
         self.tooltip_footer = Some(footer.into());
         self
     }
 
+    /// All lists every series at the hovered time. Single lists only the series nearest the pointer's height.
     pub fn tooltip_mode(mut self, mode: TooltipMode) -> Self {
         self.tooltip_mode = mode;
         self
     }
 
+    /// The most series rows a tooltip lists. 10 by default; extra rows show as a "+N more" line.
     pub fn tooltip_max_items(mut self, max: usize) -> Self {
         self.tooltip_max_items = max;
         self
     }
 
+    /// Both lets the tooltip follow the pointer's height too. X pins it to the top and follows it sideways.
     pub fn tooltip_follow_cursor(mut self, follow: FollowCursor) -> Self {
         self.tooltip_follow = follow;
         self
@@ -305,31 +398,38 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
+    /// Draws the part of each line at or before this timestamp dashed, as an unfinished end. Bar charts ignore it.
     pub fn incomplete_before(mut self, at: f64) -> Self {
         self.incomplete_before = Some(at);
         self
     }
 
+    /// Draws the part of each line at or after this timestamp dashed, as an unfinished end. Bar charts ignore it.
     pub fn incomplete_after(mut self, at: f64) -> Self {
         self.incomplete_after = Some(at);
         self
     }
 
+    /// Does nothing. The chart never reads this flag; hide series from your own legend with
+    /// [`TimeseriesChart::hidden`].
     pub fn enable_legend_selection(mut self, on: bool) -> Self {
         self.enable_legend_selection = on;
         self
     }
 
+    /// The chart's height in points. 350 by default.
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
         self
     }
 
+    /// Fills the area under each line with a vertical fading gradient. Off by default.
     pub fn gradient(mut self, on: bool) -> Self {
         self.gradient = on;
         self
     }
 
+    /// Draws a skeleton in place of the chart while data loads. Off by default.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
@@ -341,11 +441,13 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
+    /// The smallest gap between y ticks, in value units. By default the chart picks the gap.
     pub fn y_min_interval(mut self, interval: f64) -> Self {
         self.y_min_interval = Some(interval);
         self
     }
 
+    /// The accessible name of the chart. "Chart" by default.
     pub fn aria_description(mut self, description: impl Into<String>) -> Self {
         self.aria_description = Some(description.into());
         self
@@ -366,6 +468,8 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
+    /// Runs with the selected timestamps in milliseconds after someone drags across the plot.
+    /// Setting it turns on drag selection and a crosshair cursor.
     pub fn on_time_range_change<S: 'static>(mut self, f: impl Fn(&mut S, f64, f64) + 'static) -> Self {
         self.on_time_range_change = Some(on(move |s: &mut S, (from, to): (f64, f64)| f(s, from, to)));
         self

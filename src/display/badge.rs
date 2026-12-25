@@ -27,6 +27,12 @@ pub enum BadgeVariant {
 }
 
 /// A small label for a state or a count.
+///
+/// ```
+/// # use kumo_rune::{Badge, BadgeVariant, Theme};
+/// let k = Theme::light();
+/// let _ = Badge::new("New", BadgeVariant::Secondary).build(k);
+/// ```
 pub struct Badge {
     label: String,
     content: Option<El>,
@@ -131,6 +137,14 @@ impl Badge {
 }
 
 /// A 7-point dot that shows a state. Kumo's `info` dot is empty.
+///
+/// Your app keeps nothing for the dot between frames.
+///
+/// ```
+/// # use kumo_rune::{Badge, StatusDot, Theme};
+/// let k = Theme::light();
+/// let _ = Badge::dot("Live", StatusDot::Success).build(k);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StatusDot {
     #[default]
@@ -142,6 +156,7 @@ pub enum StatusDot {
 }
 
 impl StatusDot {
+    /// Draws the 7-point dot in its state colour. `Info` draws nothing and takes no space.
     pub fn build(self, k: &Theme) -> El {
         let fill = match self {
             StatusDot::Neutral => k.badge_neutral,

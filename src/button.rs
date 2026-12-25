@@ -47,6 +47,8 @@ pub struct Button {
     shape: Shape,
     loading: bool,
     disabled: bool,
+    focusable_when_disabled: bool,
+    keep_enabled_while_loading: bool,
     press: Option<TxHandler>,
     wire: Vec<Wire>,
     joined: Option<(bool, bool)>,
@@ -77,6 +79,8 @@ impl Button {
             shape: Shape::Base,
             loading: false,
             disabled: false,
+            focusable_when_disabled: true,
+            keep_enabled_while_loading: false,
             press: None,
             wire: Vec::new(),
             joined: None,
@@ -110,6 +114,7 @@ impl Button {
         }
     }
 
+    /// The icon shown before the label.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -143,6 +148,7 @@ impl Button {
         self.variant(ButtonVariant::Outline)
     }
 
+    /// The control height and text size. Base by default.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -154,17 +160,27 @@ impl Button {
         self
     }
 
-    /// Shows a spinner in place of the icon and stops presses.
+    /// Shows a spinner in place of the icon and stops presses. On a refresh button, the icon
+    /// turns and presses still work.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
     }
 
+    /// Stops presses and shows the disabled style.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
+    /// Whether a disabled or loading button stays in the focus order inside a `Toolbar`. On by default.
+    /// Outside a toolbar the option has no effect.
+    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
+        self.focusable_when_disabled = focusable;
+        self
+    }
+
+    /// Runs when someone presses the button. The handler gets your app state and may take `&mut Tx`.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
@@ -191,6 +207,7 @@ impl Button {
         self
     }
 
+    /// The element key, unique among the button's siblings.
     pub fn key(self, key: impl Into<String>) -> Self {
         let key = key.into();
         self.with(move |e| e.key(key))
@@ -203,6 +220,7 @@ impl Button {
         self
     }
 
+    /// Adds a function that rewrites the Button element before it is drawn.
     pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
         self.wire.push(Box::new(f));
         self
@@ -238,6 +256,7 @@ impl Button {
         self
     }
 
+    /// The text and icon colour. The theme's default text colour by default.
     pub fn ink(mut self, ink: Color) -> Self {
         self.ink = Some(ink);
         self
@@ -269,8 +288,31 @@ impl Button {
         (self.disabled || self.loading) && self.title.as_deref().is_none_or(str::is_empty)
     }
 
+    /// Whether a `Toolbar` treats this button as disabled: when `disabled` is set, or while it is loading.
+    pub(crate) fn is_off(&self) -> bool {
+        self.disabled || self.loading && !self.refresh
+    }
+
+    /// Whether `disabled` is set.
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// Whether a `Toolbar` keeps this button in the focus order while it is disabled. Only a `Toolbar` reads it.
+    pub(crate) fn keeps_focus_when_disabled(&self) -> bool {
+        self.focusable_when_disabled
+    }
+
+    /// Lets a loading button keep the look and pointer of an enabled button while it spins, for a `Toolbar`, which
+    /// adds `aria-disabled`, the cursor and the tint itself. It lives here because the ink colour is chosen at build.
+    pub(crate) fn loading_look_enabled(mut self) -> Self {
+        self.keep_enabled_while_loading = true;
+        self
+    }
+
     /// The button as a quiet toolbar control: ghost, the toolbar's size, square when icon-only.
-    /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus ring outside it.
+    /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus
+    /// ring outside it.
     pub(crate) fn in_toolbar(mut self, size: Size, border: f32) -> Self {
         self.ring_left = -border;
         self.variant = ButtonVariant::Ghost;
@@ -303,7 +345,7 @@ impl Button {
         let has_title = self.title.as_deref().is_some_and(|t| !t.is_empty());
         // A refresh button keeps taking presses while its icon turns.
         let loading = self.loading && !self.refresh;
-        let off = self.disabled || loading;
+        let off = self.disabled || loading && !self.keep_enabled_while_loading;
         let unavailable = has_title && off;
         let is_link = self.href.is_some();
         let link_like = is_link && !off;
@@ -629,6 +671,12 @@ enum GroupItem<'a> {
 }
 
 /// Buttons joined into one control.
+///
+/// ```
+/// # use kumo_rune::{Button, ButtonGroup, Theme};
+/// let k = Theme::light();
+/// let _ = ButtonGroup::new("Actions").child(Button::new("Save")).build(k);
+/// ```
 pub struct ButtonGroup<'a> {
     label: String,
     items: Vec<GroupItem<'a>>,
@@ -641,6 +689,7 @@ impl<'a> ButtonGroup<'a> {
         ButtonGroup { label: label.into(), items: Vec::new(), focus: None }
     }
 
+    /// Adds a button to the group. The first and last buttons keep their outer corners round.
     pub fn child(mut self, button: Button) -> Self {
         self.items.push(GroupItem::Button(button));
         self
@@ -662,6 +711,7 @@ impl<'a> ButtonGroup<'a> {
         self.build_with(k, &mut Vec::new())
     }
 
+    /// Draws the group. A dropdown button adds its menu to `layer`.
     pub fn build_with(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let last = self.items.len().saturating_sub(1);
         let focused = self.focus.as_ref().and_then(FocusTrack::at);

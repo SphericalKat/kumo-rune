@@ -117,6 +117,7 @@ impl<'a, S: 'static> ArtifactsCompare<'a, S> {
         self
     }
 
+    /// Builds the compare tab from the loaded data. Returns an empty element when the block is not on the compare tab.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location().map(resolve_location) else {
             return el();

@@ -9,6 +9,12 @@ use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 
 /// The name of a control.
+///
+/// ```
+/// # use kumo_rune::{Label, Theme};
+/// let k = Theme::light();
+/// let _ = Label::new("Name").build(k);
+/// ```
 pub struct Label<'a> {
     text: String,
     content: Option<El>,
@@ -88,12 +94,69 @@ impl<'a> Label<'a> {
     }
 }
 
+/// The message under a field: text of your own, or an element for rich content.
+pub enum FieldError {
+    /// No error. `Field::error` shows the description instead, if there is one, and a field from `Input` or
+    /// `InputArea` shows nothing.
+    Empty,
+    /// Plain text in the danger colour, marked for screen readers as an alert. Empty text counts as `Empty`.
+    Text(String),
+    /// Your own element, marked for screen readers as an alert.
+    Content(El),
+}
+
+impl From<String> for FieldError {
+    fn from(text: String) -> Self {
+        FieldError::Text(text)
+    }
+}
+
+impl From<&str> for FieldError {
+    fn from(text: &str) -> Self {
+        FieldError::Text(text.to_owned())
+    }
+}
+
+impl From<El> for FieldError {
+    fn from(content: El) -> Self {
+        FieldError::Content(content)
+    }
+}
+
+impl<T: Into<FieldError>> From<Option<T>> for FieldError {
+    fn from(error: Option<T>) -> Self {
+        error.map_or(FieldError::Empty, Into::into)
+    }
+}
+
+impl FieldError {
+    /// `None` for an empty message, so that no error is drawn.
+    pub(crate) fn present(self) -> Option<FieldError> {
+        match self {
+            FieldError::Empty => None,
+            FieldError::Text(text) if text.is_empty() => None,
+            error => Some(error),
+        }
+    }
+}
+
+/// Draws `error` under a bare control, as a field without a label does.
+pub(crate) fn under_error(control: El, error: FieldError, k: &Theme) -> El {
+    Field::with_label(Label::new(""), control).error(error).build(k)
+}
+
 /// A label, a control, and a description or an error under it.
+///
+/// ```
+/// # use kumo_rune::{Field, Text, Theme};
+/// let k = Theme::light();
+/// let _ = Field::new("Name", Text::new("Worker").build(k)).build(k);
+/// ```
 pub struct Field<'a> {
     label: Label<'a>,
     control: El,
     description: Option<String>,
-    error: Option<String>,
+    error: Option<FieldError>,
     control_first: bool,
     horizontal: bool,
     hide_label: bool,
@@ -101,10 +164,12 @@ pub struct Field<'a> {
 }
 
 impl<'a> Field<'a> {
+    /// A field with a text label above `control`.
     pub fn new(label: impl Into<String>, control: El) -> Field<'a> {
         Field::with_label(Label::new(label), control)
     }
 
+    /// A field with a built [`Label`] above `control`.
     pub fn with_label(label: Label<'a>, control: El) -> Field<'a> {
         Field {
             label,
@@ -118,15 +183,17 @@ impl<'a> Field<'a> {
         }
     }
 
+    /// A hint under the control. An empty string clears it.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         let text = text.into();
         self.description = (!text.is_empty()).then_some(text);
         self
     }
 
-    /// Replaces the description. Also call `invalid(true)` on the control to colour its ring.
-    pub fn error(mut self, text: Option<impl Into<String>>) -> Self {
-        self.error = text.map(Into::into).filter(|text| !text.is_empty());
+    /// Replaces the description with an error message. Pass text, an `El` for rich content, or an
+    /// `Option` of either. Also call `invalid(true)` on the control to colour its ring.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
         self
     }
 
@@ -180,9 +247,10 @@ impl<'a> Field<'a> {
     pub fn build(self, k: &Theme) -> El {
         let small = SM.lh(13.0 * 1.375);
         let under = match (self.error, self.description) {
-            (Some(error), _) => Some(say(error, small, k.text_danger).role("alert").wrap()),
-            (None, Some(text)) => Some(say(text, small, k.text_subtle).wrap()),
-            (None, None) => None,
+            (Some(FieldError::Text(text)), _) => Some(say(text, small, k.text_danger).role("alert").wrap()),
+            (Some(FieldError::Content(content)), _) => Some(content.role("alert")),
+            (Some(FieldError::Empty) | None, Some(text)) => Some(say(text, small, k.text_subtle).wrap()),
+            (Some(FieldError::Empty) | None, None) => None,
         };
         let label = (!self.hide_label && !self.label.is_blank()).then(|| self.label.build(k).unselectable());
         if !self.horizontal {

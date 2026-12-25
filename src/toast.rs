@@ -42,6 +42,7 @@ pub(crate) enum ToastDir {
     Up,
 }
 
+/// A button in a toast's action row.
 #[derive(Clone)]
 pub struct ToastAction {
     label: String,
@@ -64,11 +65,13 @@ impl ToastAction {
         self
     }
 
+    /// The style of the action button. Secondary by default.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// Runs when someone presses the action button.
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
@@ -77,6 +80,27 @@ impl ToastAction {
 
 /// A short message in the corner of the window. Show it with [`Ui::toast`].
 #[derive(Clone)]
+///
+/// Your app keeps one `Ui`; `Ui::toast` adds a toast and returns its id.
+///
+/// ```
+/// # use kumo_rune::{Theme, Toast, ToastAction, Ui};
+/// # use rune::Tx;
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// fn saved(s: &mut App, tx: &mut Tx) {
+///     s.ui.toast(
+///         Toast::new("Saved")
+///             .description("Your changes are stored.")
+///             .action_with(ToastAction::new("Undo").on_press(|_: &mut App, _: &mut Tx| {})),
+///         tx,
+///     );
+/// }
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// kumo_rune::toasts(&app.ui, k, &mut layer);
+/// let _ = saved;
+/// ```
 pub struct Toast {
     title: Option<String>,
     description: Option<String>,
@@ -135,11 +159,13 @@ impl Toast {
         self
     }
 
+    /// Adds an action with its own style and callback.
     pub fn action_with(mut self, action: ToastAction) -> Self {
         self.actions.push(action);
         self
     }
 
+    /// Adds each action to the action row.
     pub fn actions(mut self, actions: impl IntoIterator<Item = ToastAction>) -> Self {
         self.actions.extend(actions);
         self
@@ -163,7 +189,7 @@ impl Toast {
         self
     }
 
-    /// How long it stays. The default is 5 seconds; `None` keeps it until someone closes it.
+    /// How long it stays in seconds. The default is 5. `None`, or zero, keeps it until someone closes it.
     pub fn seconds(mut self, seconds: Option<f64>) -> Self {
         self.timeout = Some(seconds);
         self
@@ -957,6 +983,9 @@ pub(crate) fn set_focus(ui: &mut Ui, on: bool) {
 }
 
 /// Draws the toasts of `ui` over the window, in the bottom right corner.
+///
+/// Show a toast with [`Ui::toast`], and call [`Ui::key_capture`] from the app's `on_key_capture` hook
+/// so that F6 can move focus into the toasts.
 pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
     let window_w = rune::memo::window_width().unwrap_or(1088.0);
     let small = window_w < 640.0;

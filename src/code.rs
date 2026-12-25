@@ -133,6 +133,7 @@ pub struct Code<'a> {
 }
 
 impl<'a> Code<'a> {
+    /// Creates a Default block that shows `code` with no language.
     pub fn new(code: impl Into<String>) -> Code<'a> {
         Code {
             code: code.into(),
@@ -160,6 +161,7 @@ impl<'a> Code<'a> {
         self
     }
 
+    /// Chooses the frame: Default draws a border and padding, Plain draws neither.
     pub fn variant(mut self, variant: CodeVariant) -> Self {
         self.variant = variant;
         self

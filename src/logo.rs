@@ -47,6 +47,12 @@ pub enum CloudflareLogoColor {
 }
 
 /// The Cloudflare logo. It is a trademark of Cloudflare, Inc.: follow <https://www.cloudflare.com/trademark/>.
+///
+/// ```
+/// # use kumo_rune::{CloudflareLogo, Theme};
+/// let k = Theme::light();
+/// let _ = CloudflareLogo::new(100.0).build(k);
+/// ```
 pub struct CloudflareLogo {
     width: f32,
     variant: CloudflareLogoVariant,
@@ -54,15 +60,18 @@ pub struct CloudflareLogo {
 }
 
 impl CloudflareLogo {
+    /// A logo `width` points wide. The height follows the logo's shape.
     pub fn new(width: f32) -> CloudflareLogo {
         CloudflareLogo { width, variant: CloudflareLogoVariant::Full, color: CloudflareLogoColor::Color }
     }
 
+    /// The full logo with its wordmark, or the glyph alone.
     pub fn variant(mut self, variant: CloudflareLogoVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// The logo colours: brand, black, or white.
     pub fn color(mut self, color: CloudflareLogoColor) -> Self {
         self.color = color;
         self
@@ -123,6 +132,12 @@ pub fn cloudflare_logo_svg(variant: CloudflareLogoVariant, color: CloudflareLogo
 }
 
 /// A "Powered by Cloudflare" badge that links to Cloudflare.
+///
+/// ```
+/// # use kumo_rune::{PoweredByCloudflare, Theme};
+/// let k = Theme::light();
+/// let _ = PoweredByCloudflare::new().build(k);
+/// ```
 pub struct PoweredByCloudflare {
     color: CloudflareLogoColor,
     href: String,
@@ -133,11 +148,13 @@ impl PoweredByCloudflare {
         PoweredByCloudflare { color: CloudflareLogoColor::Color, href: "https://www.cloudflare.com".into() }
     }
 
+    /// The badge colours: brand, black, or white.
     pub fn color(mut self, color: CloudflareLogoColor) -> Self {
         self.color = color;
         self
     }
 
+    /// The address that opens when someone presses the badge. Cloudflare's home page by default.
     pub fn href(mut self, href: impl Into<String>) -> Self {
         self.href = href.into();
         self

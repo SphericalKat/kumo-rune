@@ -265,6 +265,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         let close = TxHandler::new(move |s: &mut crate::State, _| page(s).sizes_open = None);
         Dialog::new(format!("dialog-size-{key}"), format!("{label} Dialog"), p.sizes_open == Some(idx))
             .size(size)
+            .text(format!(
+                "This size=\"{key}\" dialog should stay at {px} wide regardless of the content below."
+            ))
             .content(sizes_content(label, key, px, close.clone(), k))
             .on_close(move |s: &mut crate::State| page(s).sizes_open = None)
             .ui(&s.ui).viewport(width, height)
