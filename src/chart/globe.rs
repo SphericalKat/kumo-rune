@@ -6,14 +6,15 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use rune::{
-    Anim, Color, Cursor, Curve, Easing, El, Key, KeyEvent, LayoutHandler, LineCap, LineJoin, Shape, StateAccess,
-    StrokeStyle, Transition, Tx, TxHandler, col, el,
+    Anim, Color, Cursor, Curve, Easing, El, FillRule, Key, KeyEvent, LayoutHandler, LineCap, LineJoin, Shape,
+    StateAccess, StrokeStyle, Transition, Tx, TxHandler, col, el,
 };
 use rune_headless::Lens;
 
 use crate::Theme;
 use crate::base::{SHADOW_LG, say};
 use crate::chart::color::ChartPalette;
+use crate::chart::geo::{circle_outline, circle_points};
 use crate::type_::{XS, weight};
 use crate::ui::lens;
 
@@ -393,7 +394,8 @@ impl<'a> GlobeMap<'a> {
                 let (scale, ox, oy) = viewbox_transform(w, h);
                 let (cx, cy) = (ox + pos[0] as f32 * scale, oy + pos[1] as f32 * scale);
                 let circle = circle_points(cx, cy, radius * scale, 128);
-                Shape::new().fill(circle.clone(), fill).stroke_styled(circle, true, 2.0 * scale, round_round(), base)
+                let outline = circle_outline(cx, cy, radius * scale, 2.0 * scale);
+                Shape::new().fill(circle, fill).fill_path_with(&outline, FillRule::EvenOdd, base)
             });
             let overlay = el()
                 .key(format!("globe-marker-{index}"))
@@ -691,15 +693,6 @@ fn viewbox_transform(w: f32, h: f32) -> (f32, f32, f32) {
     let ox = (w - VIEWBOX as f32 * scale) / 2.0;
     let oy = (h - VIEWBOX as f32 * scale) / 2.0;
     (scale, ox, oy)
-}
-
-fn circle_points(cx: f32, cy: f32, r: f32, count: usize) -> Vec<[f32; 2]> {
-    (0..count)
-        .map(|i| {
-            let angle = i as f32 / count as f32 * std::f32::consts::TAU;
-            [cx + r * angle.cos(), cy + r * angle.sin()]
-        })
-        .collect()
 }
 
 fn round_round() -> StrokeStyle {

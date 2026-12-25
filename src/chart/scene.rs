@@ -155,6 +155,11 @@ impl Scene {
         state.view(strands, now)
     }
 
+    /// The strands as they look at `now`.
+    pub(crate) fn at(&self, strands: &[Strand], now: f64) -> Vec<StrandView> {
+        self.state.borrow().view(strands, now).strands
+    }
+
     pub(crate) fn step(&self, clock: f64) -> bool {
         self.until.step(clock)
     }

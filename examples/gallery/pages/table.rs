@@ -286,6 +286,38 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         }
         surface(table.build(k), k)
     };
+    let header_content = {
+        let mut table = Table::new(
+            "Emails",
+            [
+                Column::el(
+                    row()
+                        .items_center()
+                        .gap(4.0)
+                        .child(Text::new("Subject").semibold().build(k))
+                        .child(
+                            Button::icon_only(&icons::CARET_UP_DOWN, "Sort by subject")
+                                .ghost()
+                                .size(Size::Sm)
+                                .icon_size(16.0)
+                                .build(k),
+                        ),
+                ),
+                Column::el(
+                    row()
+                        .items_center()
+                        .gap(6.0)
+                        .child(rune::icon(&icons::USER, 16.0).color(k.text_subtle))
+                        .child(Text::new("From").semibold().build(k)),
+                ),
+                Column::new("Date"),
+            ],
+        );
+        for (subject, from, date, _) in &EMAIL[..3] {
+            table = table.row([txt(subject, k), txt(from, k), txt(date, k)]);
+        }
+        card(table.build(k), k)
+    };
     vec![
         ("Basic", basic),
         ("With Checkbox", with_checkbox),
@@ -295,5 +327,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Sticky Column", sticky),
         ("Compact Sticky", compact_sticky),
         ("Full", full),
+        ("Header Content", header_content),
     ]
 }

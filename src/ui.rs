@@ -149,7 +149,7 @@ pub(crate) struct ChartMemory {
     pub zoom: Cell<f32>,
     pub last_pointer: Option<[f32; 2]>,
     /// The start and end of a time-series range drag, in local points.
-    pub brush: Option<[f32; 2]>,
+    pub brush: Cell<Option<[f32; 2]>>,
     /// The time whose dots a finished range drag took away. They return at the next time.
     pub undotted: Option<f64>,
     /// Colour, opacity and size changes between hover states.
@@ -161,6 +161,7 @@ pub(crate) struct ChartMemory {
     /// The slices of a pie and the bubbles of a map, and their way to new data.
     pub slices: crate::chart::pie::Slices,
     pub bubbles: crate::chart::maps::Bubbles,
+    pub borders: crate::chart::maps::Borders,
     /// How the pointer makes the series of a time series look.
     pub glows: RefCell<crate::chart::motion::Glows>,
     /// What the tooltip of a time series says, and where it stays after a change of colour scheme.
@@ -329,6 +330,7 @@ impl ChartMemory {
             self.tip.set(None);
             self.tip_shown.set(false);
             self.glows.take();
+            self.brush.set(None);
             self.pan.set([0.0, 0.0]);
             self.zoom.set(0.0);
             self.motion.clear();
@@ -551,6 +553,15 @@ struct DialogState {
     closing: HashMap<String, f64>,
     /// Dialogs whose mounted panel is showing.
     shown: HashSet<String>,
+    /// How each dialog opened last, until its closing period starts.
+    opened: HashMap<String, Opening>,
+}
+
+/// When a dialog's panel appeared, and the seconds and easing it opens with.
+struct Opening {
+    at: f64,
+    seconds: f32,
+    easing: rune::Easing,
 }
 
 impl Ui {
@@ -913,13 +924,15 @@ impl Ui {
         }
     }
 
-    /// Records that the panel of the dialog `key` is on screen, for as long as it is.
-    pub(crate) fn watch_dialog(&self, key: &str, panel: rune::El) -> rune::El {
+    /// Records that the panel of the dialog `key` is on screen, for as long as it is. It opens in `seconds`.
+    pub(crate) fn watch_dialog(&self, key: &str, panel: rune::El, seconds: f32, easing: rune::Easing) -> rune::El {
         let (lens, id) = (Rc::clone(&self.lens), key.to_owned());
         let (gone_lens, gone_id) = (Rc::clone(&self.lens), key.to_owned());
         panel
-            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, _| {
-                lens(s.reborrow()).dialogs.shown.insert(id.clone());
+            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                let dialogs = &mut lens(s.reborrow()).dialogs;
+                dialogs.shown.insert(id.clone());
+                dialogs.opened.insert(id.clone(), Opening { at: tx.clock(), seconds, easing });
             }))
             .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, _| {
                 gone_lens(s.reborrow()).dialogs.shown.remove(&gone_id);
@@ -932,8 +945,15 @@ impl Ui {
     }
 
     /// Takes over from a dialog panel that has gone: starts its closing period and forgets the panel.
-    pub(crate) fn take_closing(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
-        self.dialogs.shown.remove(key);
+    ///
+    /// A panel that turns back before it is fully open needs only the share of `seconds` that it has opened by, as in a
+    /// browser.
+    fn take_closing(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
+        let share = self.dialogs.opened.remove(key).map_or(1.0, |o| {
+            let passed = (tx.clock() - o.at) as f32 / o.seconds;
+            o.easing.eval(passed.clamp(0.0, 1.0))
+        });
+        let seconds = seconds * f64::from(share);
         self.clear_dialog(key);
         self.begin_close(key, seconds, tx);
     }
