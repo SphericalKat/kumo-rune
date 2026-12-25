@@ -335,7 +335,9 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
             .children(body);
         if self.arrived && ready {
             let target = row_keys.first().cloned().unwrap_or(root_key);
-            root = root.on_mount(move |_s: &mut S, tx: &mut Tx| {
+            let access = Rc::clone(&self.access);
+            root = root.on_mount(move |s: &mut S, tx: &mut Tx| {
+                access(s).arrival = false;
                 tx.focus(target.clone(), false);
             });
         }
@@ -697,7 +699,9 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
         if self.arrived && ready {
             let target =
                 if detail_commit.is_some() { focus_row.unwrap_or_else(|| subject_key.clone()) } else { root_key };
-            root = root.on_mount(move |_s: &mut S, tx: &mut Tx| {
+            let access = Rc::clone(&self.access);
+            root = root.on_mount(move |s: &mut S, tx: &mut Tx| {
+                access(s).arrival = false;
                 tx.focus(target.clone(), false);
             });
         }
