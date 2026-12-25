@@ -14,7 +14,6 @@ pub use highlight::{CodeLang, Token, highlight};
 impl Token {
     pub(crate) fn color(self, k: &Theme) -> Color {
         match self {
-            Token::Colors(light, dark) => Color::srgb(if k.dark { dark } else { light }),
             Token::Keyword => k.code_keyword,
             Token::Function => k.code_function,
             Token::Parameter => k.code_parameter,

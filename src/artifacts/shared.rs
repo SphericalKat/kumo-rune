@@ -267,10 +267,11 @@ impl MatchedText {
             if next != marked || i == visible_len {
                 if marked && start < i {
                     let range = offsets[start]..offsets[i];
-                    spans.push(Span::new(range.start, range.end).color(k.text_strong).bg(k.warning_tint, 0.0));
-                    decorations.push(
-                        TextDecoration::underline(range).color(k.brand).offset(2.0 - self.style.size * 348.0 / 2048.0),
-                    );
+                    let size = self.style.size;
+                    spans.push(Span::new(range.start, range.end).color(k.text_strong));
+                    decorations.push(mark_bg(range.clone(), size, k));
+                    decorations
+                        .push(TextDecoration::underline(range).color(k.brand).offset(2.0 - size * 348.0 / 2048.0));
                 }
                 start = i;
                 marked = next;
@@ -1660,6 +1661,7 @@ pub struct ArtifactsMatches<'a> {
     folders_read: usize,
     walking: bool,
     keep_searching: Option<TxHandler>,
+    footer_inset: f32,
     labels: Option<&'a Labels>,
 }
 
@@ -1678,6 +1680,7 @@ impl<'a> ArtifactsMatches<'a> {
             folders_read: 0,
             walking: false,
             keep_searching: None,
+            footer_inset: 0.0,
             labels: None,
         }
     }
@@ -1727,6 +1730,12 @@ impl<'a> ArtifactsMatches<'a> {
     /// Runs when "Keep searching" is pressed.
     pub fn on_keep_searching<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.keep_searching = Some(handler.into_tx_handler());
+        self
+    }
+
+    /// Insets the footer rule from a full-bleed phone-sheet body.
+    pub(crate) fn footer_inset(mut self, points: f32) -> Self {
+        self.footer_inset = points;
         self
     }
 
@@ -1789,6 +1798,9 @@ impl<'a> ArtifactsMatches<'a> {
             );
         }
         let mut footer = footer_classes(row(), k).flex_wrap().items_center().gap(12.0);
+        if self.footer_inset > 0.0 {
+            footer = footer.mx(self.footer_inset);
+        }
         footer = footer.child(el().role("status").child(say(
             labels.match_count(visible.len(), matches.len()),
             XS,
@@ -1912,6 +1924,16 @@ struct MarkedSpans {
     decorations: Vec<TextDecoration>,
 }
 
+/// The warning background behind matched letters: Inter's ascent 1984 + descent 494 of 2048 at `size`.
+fn mark_bg(range: std::ops::Range<usize>, size: f32, k: &Theme) -> TextDecoration {
+    let ascent = size * 1984.0 / 2048.0;
+    let descent = size * 494.0 / 2048.0;
+    TextDecoration::underline(range)
+        .color(k.warning_tint)
+        .thickness(ascent + descent)
+        .offset(-(ascent + size * 348.0 / 2048.0))
+}
+
 fn marked_spans(
     text: &str,
     positions: &std::collections::HashSet<usize>,
@@ -1937,7 +1959,8 @@ fn marked_spans(
             if start < i {
                 let range = offsets[start]..offsets[i];
                 if marked {
-                    spans.push(Span::new(range.start, range.end).color(k.text_strong).bg(k.warning_tint, 0.0));
+                    spans.push(Span::new(range.start, range.end).color(k.text_strong));
+                    decorations.push(mark_bg(range.clone(), size, k));
                     decorations
                         .push(TextDecoration::underline(range).color(k.brand).offset(2.0 - size * 348.0 / 2048.0));
                 } else {

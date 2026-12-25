@@ -1,15 +1,5 @@
 //! Finds the tokens of a language in source text. It draws nothing, so it can be built and tested alone.
 
-mod diff;
-mod graphql;
-mod hcl;
-mod html;
-mod python;
-mod shell;
-mod sql;
-mod toml;
-mod yaml;
-
 /// The kinds of token in highlighted code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Token {
@@ -36,8 +26,6 @@ pub enum Token {
     MarkdownEscape,
     MarkdownTitle,
     MarkdownReference,
-    /// The colours in light and in dark, as `0xRRGGBB`, where no other token has this pair.
-    Colors(u32, u32),
 }
 
 /// The languages the built-in highlighter reads.
@@ -52,15 +40,6 @@ pub enum CodeLang {
     Bash,
     Css,
     Markdown,
-    Html,
-    Python,
-    Yaml,
-    GraphQl,
-    Sql,
-    Shell,
-    Diff,
-    Hcl,
-    Toml,
 }
 
 impl CodeLang {
@@ -73,18 +52,9 @@ impl CodeLang {
             "jsx" => Some(CodeLang::Jsx),
             "json" => Some(CodeLang::Json),
             "jsonc" => Some(CodeLang::Jsonc),
-            "bash" | "sh" | "zsh" => Some(CodeLang::Bash),
+            "bash" | "sh" | "zsh" | "shell" => Some(CodeLang::Bash),
             "css" => Some(CodeLang::Css),
             "markdown" | "md" => Some(CodeLang::Markdown),
-            "html" => Some(CodeLang::Html),
-            "python" | "py" => Some(CodeLang::Python),
-            "yaml" | "yml" => Some(CodeLang::Yaml),
-            "graphql" | "gql" => Some(CodeLang::GraphQl),
-            "sql" => Some(CodeLang::Sql),
-            "shell" => Some(CodeLang::Shell),
-            "diff" => Some(CodeLang::Diff),
-            "hcl" => Some(CodeLang::Hcl),
-            "toml" => Some(CodeLang::Toml),
             _ => None,
         }
     }
@@ -107,17 +77,8 @@ pub fn highlight(src: &str, lang: CodeLang) -> Vec<(std::ops::Range<usize>, Toke
         }
         CodeLang::Json | CodeLang::Jsonc => lex_json(src, &mut out),
         CodeLang::Bash => lex_bash(src, &mut out),
-        CodeLang::Shell => shell::lex(src, &mut out),
         CodeLang::Css => lex_css(src, &mut out),
         CodeLang::Markdown => lex_markdown(src, &mut out),
-        CodeLang::Html => html::lex(src, &mut out),
-        CodeLang::Python => python::lex(src, &mut out),
-        CodeLang::Yaml => yaml::lex(src, &mut out),
-        CodeLang::GraphQl => graphql::lex(src, &mut out),
-        CodeLang::Sql => sql::lex(src, &mut out),
-        CodeLang::Diff => diff::lex(src, &mut out),
-        CodeLang::Hcl => hcl::lex(src, &mut out),
-        CodeLang::Toml => toml::lex(src, &mut out),
     }
     out.sort_by_key(|(r, _)| r.start);
     out

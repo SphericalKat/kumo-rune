@@ -383,7 +383,18 @@ fn picture(
     let k = input.theme;
     if let Some(error) = image.error() {
         images.drawn(key);
-        return Err(PreviewError::new(error.to_string()));
+        let message = error.to_string();
+        // Rune's ImageError is only a String (`rune-image/src/lib.rs:501`), with no kind. Match the shortest
+        // stable words of every codec stub (`need rune's \`...\` feature`), so an absent decoder shows the
+        // file card while a broken file of an enabled decoder keeps its error.
+        let missing = message.contains("need rune's `")
+            || message.contains("need rune-image's `")
+            || message.contains("disabled on wasm32 without the `")
+            || message.contains("not supported on 32-bit ARM targets");
+        if missing {
+            return render_file_card(input);
+        }
+        return Err(PreviewError::new(message));
     }
     if !image.is_ready() {
         return Ok(ArtifactsLoading::new().label(input.labels.loading_preview.clone()).build(k));

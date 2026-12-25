@@ -7,7 +7,7 @@ use super::Demos;
 pub struct State {}
 
 fn body_style() -> TextStyle {
-    type_::MD.lh(20.0)
+    type_::MD.lh(19.5)
 }
 
 fn bold(style: TextStyle) -> TextStyle {
