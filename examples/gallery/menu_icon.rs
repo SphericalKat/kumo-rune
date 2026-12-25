@@ -8,7 +8,9 @@ use crate::State;
 
 const EASE: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
 const SECONDS: f64 = 0.8;
-const VIEW: (f32, f32) = (108.0, 107.0);
+/// Kumo's icon is 108 by 107 in a box of 20 by 19.8 points. Rune rounds that box to 40 by 40 pixels on a 2x screen
+/// and would stretch the drawing, so the view is square too.
+const VIEW: f32 = 108.0;
 /// The strokes of the character show only below this line.
 const CLIP_TOP: f32 = 25.0;
 
@@ -203,11 +205,11 @@ impl MenuIcon {
         }
     }
 
-    /// The icon, 20 by 19.8 points.
+    /// The icon, 20 points wide.
     pub fn build(&self, ink: Color) -> El {
         self.ink.set(ink);
         self.live.set(self.shape());
-        el().size(20.0, 19.8).a11y_hidden().live_shape(&self.live).on_hover_change(|s: &mut State, inside, tx| {
+        el().size(20.0, 20.0).a11y_hidden().live_shape(&self.live).on_hover_change(|s: &mut State, inside, tx| {
             let clock = tx.clock();
             s.menu_icon.hover(inside, clock);
             tx.wake_at(clock);
@@ -244,7 +246,7 @@ impl MenuIcon {
             let outline = vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
             shape = shape.fill_path(&Path::new().polygon(outline), if bar.fades { faded(t) } else { ink });
         }
-        shape.view_box(VIEW.0, VIEW.1)
+        shape.view_box(VIEW, VIEW)
     }
 }
 
