@@ -83,6 +83,7 @@ impl Ui {
         let mut changed = self.toasts.len() != before;
         if self.copied.as_ref().is_some_and(|(_, until)| *until <= clock) {
             self.copied = None;
+            tx.animated();
             changed = true;
         }
         if self.tip_at.as_ref().is_some_and(|(_, due)| *due <= clock) {

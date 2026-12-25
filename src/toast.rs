@@ -131,7 +131,8 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
                 .py(6.0)
                 .radius(6.0)
                 .fill(k.base)
-                .child(say(toast.text.clone(), XS, k.text_default)),
+                .child(say(toast.text.clone(), XS, k.text_default))
+                .transition(Transition::none()),
             1.0,
             k.line,
             SHADOW_LG,

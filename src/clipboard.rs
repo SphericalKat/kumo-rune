@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, BoolHandler, Cursor, Curve, El, IntoPressHandler, LiveRegion, Side, TxHandler, row,
+    Align, BoolHandler, Cursor, Curve, El, IntoPressHandler, LiveRegion, Side, Transition, TxHandler, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -85,8 +85,9 @@ impl<'a> ClipboardText<'a> {
         let revealed = self.ui.is_revealed(&self.key);
         let done = self.ui.is_copied(&self.key);
         let slide = Curve::tween(0.2, EASE);
-        let face = |icon, shown: bool, away: f32| {
+        let face = |icon, shown: bool, away: f32, key: String| {
             row()
+                .key(key.clone())
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
                 .offset(0.0, if shown { 0.0 } else { away })
@@ -95,7 +96,7 @@ impl<'a> ClipboardText<'a> {
                 .animated_changes()
                 .opacity(if shown { 1.0 } else { 0.0 })
                 .inert()
-                .child(glyph(icon, icon_size, k.text_default))
+                .child(glyph(icon, icon_size, k.text_default).key(format!("{key}-glyph")))
         };
         let anchor = format!("{}-copy", self.key);
         let (lens, id, anchor_id) = (Rc::clone(&self.ui.lens), self.key.clone(), anchor.clone());
@@ -125,7 +126,7 @@ impl<'a> ClipboardText<'a> {
             .hover_fill(k.tint)
             .hover_motion(slide, slide)
             .animated_changes()
-            .focus_ring(2.0, -2.0, k.brand)
+            .no_focus_ring()
             .cursor(Cursor::Pointer)
             .on_press(TxHandler::from_erased(move |mut s, tx| {
                 if let Some((_, copied, side)) = &tip_for_press {
@@ -138,8 +139,15 @@ impl<'a> ClipboardText<'a> {
                     then.call(s, tx);
                 }
             }))
-            .child(face(&icons::CHECK, done, h))
-            .child(face(&icons::COPY, !done, -h));
+            .child(face(&icons::CHECK, done, h, format!("{}-check", self.key)))
+            .child(face(&icons::COPY, !done, -h, format!("{}-copy-icon", self.key)))
+            .child(
+                el()
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .corners([0.0, radius, radius, 0.0])
+                    .inert()
+                    .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
+            );
         let copy = if let Some((tip_text, _, side)) = &tip_cfg {
             let trigger = copy.chain_on_pressing_change_handler(BoolHandler::from_erased({
                 let (lens, key) = (Rc::clone(&self.ui.lens), tooltip_key.clone());
@@ -172,6 +180,7 @@ impl<'a> ClipboardText<'a> {
             let (lens, id) = (Rc::clone(&self.ui.lens), self.key.clone());
             let (reveal, hide) = (self.labels.1.clone(), self.labels.2.clone());
             let visibility = still(row())
+                .key(format!("{}-eye", self.key))
                 .h(h)
                 .w(icon_size + 25.0)
                 .items_center()
@@ -179,7 +188,7 @@ impl<'a> ClipboardText<'a> {
                 .border_sides([0.0, 0.0, 0.0, 1.0], k.line)
                 .border_layout()
                 .hover_fill(k.tint)
-                .focus_ring(2.0, -2.0, k.brand)
+                .no_focus_ring()
                 .focusable(true)
                 .press_on_return()
                 .role("button")
@@ -190,7 +199,13 @@ impl<'a> ClipboardText<'a> {
                     if revealed { &icons::EYE_SLASH } else { &icons::EYE },
                     icon_size,
                     k.text_default,
-                ));
+                ))
+                .child(
+                    el()
+                        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .inert()
+                        .focus_ring_for(format!("{}-eye", self.key), 2.0, -2.0, k.brand),
+                );
             e = e.child(visibility);
         }
         e.child(copy)
@@ -235,7 +250,8 @@ fn clipboard_tooltip(
                 .radius(6.0)
                 .fill(k.base)
                 .child(say(text.to_owned(), XS, k.text_default))
-                .inert(),
+                .inert()
+                .transition(Transition::none()),
             1.0,
             k.line,
             SHADOW_MD,
