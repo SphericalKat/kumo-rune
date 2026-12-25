@@ -5,6 +5,7 @@ mod base;
 mod blocks;
 mod button;
 mod chart;
+mod checkbox;
 mod choice;
 mod clipboard;
 mod date;
@@ -19,10 +20,12 @@ mod loader;
 mod nav;
 mod palette;
 mod popup;
+mod radio;
 mod select;
 mod sidebar;
 mod slider;
 mod suggest;
+mod switch;
 mod table;
 mod theme;
 mod toast;
@@ -33,19 +36,12 @@ mod ui;
 pub use base::{Size, say};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
-pub use chart::{
-    BubbleMap, ChartPalette, ChoroplethMap, GeoView, GlobeMap, GlobeMarker, GlobeState, MapFeature, MapGeoJson,
-    MapProjection, MapTooltip, format_number,
-};
-pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
+pub use chart::{BubbleMap, ChartPalette, ChoroplethMap, GeoView, GlobeMap, GlobeMarker, GlobeState, MapFeature, MapGeoJson, MapProjection, MapTooltip, format_number};
+pub use checkbox::{Checkbox, CheckboxAppearance, CheckboxGroup};
 pub use clipboard::{ClipboardText, InlineCopyText};
-pub use date::DatePicker;
+pub use date::{DatePicker};
 pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
-pub use display::{
-    Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, CloudflareLogo, Code,
-    Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, Token,
-    kbd, surface,
-};
+pub use display::{Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, CloudflareLogo, Code, Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, Token, kbd, surface};
 pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
@@ -53,14 +49,16 @@ pub use input::{Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInput
 pub use loader::{Loader, SkeletonLine};
 pub use nav::{Collapsible, PageSelector, PageState, Pagination, Parts, Tabs};
 pub use popup::{Popover, Select, Tooltip};
+pub use radio::{RadioAppearance, RadioControlPosition, RadioGroup};
 pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};
-pub use slider::Slider;
+pub use slider::{Slider};
 pub use suggest::{Autocomplete, Combobox, CommandPalette, SuggestState};
+pub use switch::{Switch, SwitchGroup};
 pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
-pub use theme::Theme;
+pub use theme::{Theme};
 pub use toast::{Toast, ToastVariant, toasts};
-pub use toolbar::Toolbar;
-pub use ui::Ui;
+pub use toolbar::{Toolbar};
+pub use ui::{Ui};
 
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.
 ///
