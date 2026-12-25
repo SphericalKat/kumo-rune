@@ -2,8 +2,8 @@
 
 use std::cmp::Ordering;
 
-use kumo_rune::{Badge, BadgeVariant, CommandPalette, ResultItem, Theme, icons, type_};
-use rune::{Anim, Color, Cursor, El, Icon, TextHighlight, TextStyle, Tx, col, el, icon, row};
+use kumo_rune::{Badge, BadgeVariant, CommandPalette, HighlightRange, HighlightedText, Theme, icons, type_};
+use rune::{Color, Cursor, El, Icon, TextStyle, Tx, col, el, icon, row};
 
 use crate::State;
 use crate::shell::{COLORS, say};
@@ -190,52 +190,31 @@ pub fn dialog(s: &State, k: &Theme, layer: &mut Vec<El>) {
         })
         .on_close(close);
     let mut group = "";
-    for &(label, _, name, slug, _) in &found {
+    for item in &found {
+        let &(label, _, name, slug, _) = item;
         let label = if searching { "Results" } else { label };
         if label != group {
             palette = palette.group(label);
             group = label;
         }
-        palette =
-            palette.result_item(ResultItem::new(name).show_arrow(false).on_press(move |s: &mut State, tx: &mut Tx| {
-                close(s);
-                let mods = tx.mods();
-                if mods.cmd || mods.ctrl { s.search_tab = Some(slug) } else { visit(s, slug) }
-            }));
+        let content = row_content(item, query, searching, k);
+        palette = palette.item_content(name, content, move |s: &mut State, tx: &mut Tx| {
+            close(s);
+            let mods = tx.mods();
+            if mods.cmd || mods.ctrl { s.search_tab = Some(slug) } else { visit(s, slug) }
+        });
     }
     palette.build(k, layer);
-    // The library's rows hold one line. These have two, and a badge.
-    if let Some(host) = layer.last_mut() {
-        fill_rows(host, &found, query, searching, k);
-        // The panel takes the height of a new list at once.
-        host.children = std::mem::take(&mut host.children).into_iter().map(|e| e.frame_motion(Anim::INSTANT)).collect();
-    }
 }
 
-fn fill_rows(e: &mut El, found: &[Item], query: &str, searching: bool, k: &Theme) {
-    let prefix = format!("{KEY}-option-");
-    if let Some(index) =
-        e.key.as_deref().and_then(|key| key.strip_prefix(&prefix)).and_then(|i| i.parse::<usize>().ok())
-    {
-        if let Some(item) = found.get(index) {
-            e.children.truncate(1);
-            e.children.extend(row_content(item, query, searching, k));
-        }
-        return;
-    }
-    for child in &mut e.children {
-        fill_rows(child, found, query, searching, k);
-    }
-}
-
-fn row_content(&(_, kind, name, _, about): &Item, query: &str, searching: bool, k: &Theme) -> [El; 2] {
+fn row_content(&(_, kind, name, _, about): &Item, query: &str, searching: bool, k: &Theme) -> El {
     let (picture, badge) = match kind {
         Component => (&CUBE, None),
         Block => (&STACK, Some("Block")),
         Guide => (&BOOK, Some("Guide")),
     };
     let text = |words: &str, style: TextStyle, color: Color| {
-        say(words, style, color).text_highlights(marks(words, query, k)).a11y_hidden()
+        HighlightedText::new(words).highlights(marks(words, query)).font(style).color(color).build(k).a11y_hidden()
     };
     let name = text(name, TextStyle { weight: 500.0, ..type_::BASE }, k.text_default);
     let badge = badge.filter(|_| searching).map(|label| Badge::new(label, BadgeVariant::Neutral).build(k));
@@ -245,7 +224,8 @@ fn row_content(&(_, kind, name, _, about): &Item, query: &str, searching: bool, 
         .min_w(0.0)
         .child(row().h(21.0).items_center().gap(8.0).child(name).children(badge))
         .child(text(about, type_::SM, k.text_subtle).w_full().truncate());
-    [icon(picture, 16.0).color(k.text_subtle).a11y_hidden().shrink_by(0.0), lines]
+    let picture = icon(picture, 16.0).color(k.text_subtle).a11y_hidden().shrink_by(0.0);
+    row().w_full().items_center().gap(12.0).child(picture).child(lines)
 }
 
 fn footer(count: &str, k: &Theme) -> El {
@@ -361,18 +341,17 @@ fn matches(text: &str, query: &str) -> Vec<bool> {
     query.split_whitespace().fold(whole, |all, term| all.iter().zip(mark(term)).map(|(a, b)| *a || b).collect())
 }
 
-/// Marks what the query matches, as Kumo's `HighlightedText` does.
-fn marks(text: &str, query: &str, k: &Theme) -> Vec<TextHighlight> {
-    let mut start = 0;
+/// The parts of a text that a query matches, in UTF-16 units.
+fn marks(text: &str, query: &str) -> Vec<HighlightRange> {
     let marked = matches(text, query);
+    let mut at = 0;
     let mut marks = Vec::new();
-    for part in marked.chunk_by(|a, b| a == b) {
-        let end = start + part.len();
-        if part[0] {
-            let fill = k.warning.alpha(k.warning.a * 0.5);
-            marks.push(TextHighlight::new(start..end, fill).color(k.text_default).pad(0.0).vpad(0.0).radius(4.0));
+    for (byte, c) in text.char_indices() {
+        let end = at + c.len_utf16();
+        if marked[byte] {
+            marks.push((at, end - 1));
         }
-        start = end;
+        at = end;
     }
     marks
 }
