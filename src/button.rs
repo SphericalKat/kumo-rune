@@ -462,15 +462,22 @@ impl Button {
         } else {
             match self.variant {
                 ButtonVariant::Ghost => None,
-                _ => Some(k.focus_soft()),
+                _ if self.ringless => Some(k.focus_soft()),
+                _ => {
+                    let line = self.accent.map_or(k.line, |(accent, _)| fade(accent, 0.5));
+                    Some(instead_of(line, k.focus_soft(), k.canvas))
+                }
             }
         };
+        // These two keep the border of the hover while the pointer stays after a click.
+        let hover_wins = !off && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::SecondaryDestructive);
         e = e.no_focus_ring();
         if let Some((width, color)) = self.focus {
             e = e.children(keyboard_rings(ring_overlay(corners, width, color)));
         } else {
             if let Some(color) = pointer {
-                e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
+                let ring = ring_overlay(corners, 1.0, color).focus_ring_always();
+                e = e.child(if hover_wins { ring.group_opacity(1.0, 0.0) } else { ring });
             }
             e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard)));
         }
@@ -532,6 +539,16 @@ fn ring_overlay(corners: [f32; 4], width: f32, color: Color) -> El {
         .focus_ring(width, 0.0, color)
         .inert()
         .a11y_hidden()
+}
+
+/// The colour that, painted over `line`, looks as `color` does without the line. CSS replaces a ring by another one,
+/// and Rune can only paint the second over the first. If the line hides `page`, the result is right on `page` alone.
+fn instead_of(line: Color, color: Color, page: Color) -> Color {
+    let a = if line.a < 1.0 { 1.0 - (1.0 - color.a) / (1.0 - line.a) } else { 1.0 };
+    let (top, share) = (color.premul_srgb(1.0), if line.a < 1.0 { a - 1.0 } else { 1.0 - color.a });
+    let below = if line.a < 1.0 { line } else { page }.premul_srgb(1.0);
+    let [r, g, b] = std::array::from_fn(|i| ((top[i] + below[i] * share) / a * 255.0).round() as u8);
+    Color::srgb_u8(r, g, b).alpha(a)
 }
 
 /// A ring that changes colour under the pointer, which a shadow can't do.
