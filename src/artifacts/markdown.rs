@@ -1119,7 +1119,7 @@ fn table(
         }
     }
     let key = table_key(path, head, rows);
-    let scroll = scroll_table(key.clone(), &sizes, cells, labels, ui, k).radius(6.0).clip_rounded(6.0);
+    let scroll = scroll_table(key.clone(), &sizes, cells, labels, ui, k).key(key.clone()).radius(6.0).clip_rounded(6.0);
     ringed(el().w_full().radius(6.0).child(scroll).child(block_hairline(&key, k)), 1.0, k.hairline, &[])
 }
 
