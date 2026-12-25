@@ -20,7 +20,16 @@ pub enum GridVariant {
     OneTwoFourUp,
 }
 
-/// Children in equal columns.
+/// A grid of children in columns, chosen by the available width.
+///
+/// The grid keeps nothing between frames; pass the width of its parent to [`Grid::build`].
+///
+/// ```
+/// # use kumo_rune::{Grid, GridVariant, Text, Theme};
+/// let k = Theme::light();
+/// let cards = ["One", "Two", "Three"].map(|word| Text::new(word).build(k));
+/// let _ = Grid::new(GridVariant::ThreeUp).gap(24.0).children(cards).build(800.0, k);
+/// ```
 pub struct Grid {
     variant: GridVariant,
     gap: Option<f32>,
@@ -45,11 +54,13 @@ impl Grid {
         self
     }
 
+    /// Adds one item to the grid.
     pub fn child(mut self, e: El) -> Self {
         self.items.push(e);
         self
     }
 
+    /// Adds items from an iterator to the grid.
     pub fn children(mut self, items: impl IntoIterator<Item = El>) -> Self {
         self.items.extend(items);
         self

@@ -144,6 +144,7 @@ pub struct FlowParallel {
 }
 
 impl FlowParallel {
+    /// Starts an empty group aligned at the start edge.
     pub fn new() -> FlowParallel {
         FlowParallel { align: FlowParallelAlign::Start, items: Vec::new() }
     }
@@ -154,21 +155,25 @@ impl FlowParallel {
         self
     }
 
+    /// Adds a node that shows one line of text.
     pub fn node(mut self, label: impl Into<String>) -> Self {
         self.items.push(Item::Node(FlowNode::new(label)));
         self
     }
 
+    /// Adds a node built with [`FlowNode`], with its anchors and disabled state.
     pub fn node_with(mut self, node: FlowNode) -> Self {
         self.items.push(Item::Node(node));
         self
     }
 
+    /// Adds a sequence that connects node after node.
     pub fn list(mut self, list: FlowList) -> Self {
         self.items.push(Item::List(list));
         self
     }
 
+    /// Adds a group of branches that run side by side.
     pub fn parallel(mut self, parallel: FlowParallel) -> Self {
         self.items.push(Item::Parallel(parallel));
         self
@@ -187,25 +192,30 @@ pub struct FlowList {
 }
 
 impl FlowList {
+    /// Starts an empty sequence.
     pub fn new() -> FlowList {
         FlowList { items: Vec::new() }
     }
 
+    /// Adds a node that shows one line of text.
     pub fn node(mut self, label: impl Into<String>) -> Self {
         self.items.push(Item::Node(FlowNode::new(label)));
         self
     }
 
+    /// Adds a node built with [`FlowNode`], with its anchors and disabled state.
     pub fn node_with(mut self, node: FlowNode) -> Self {
         self.items.push(Item::Node(node));
         self
     }
 
+    /// Adds a nested sequence inside this one.
     pub fn list(mut self, list: FlowList) -> Self {
         self.items.push(Item::List(list));
         self
     }
 
+    /// Adds a group of branches that run side by side.
     pub fn parallel(mut self, parallel: FlowParallel) -> Self {
         self.items.push(Item::Parallel(parallel));
         self
@@ -226,7 +236,20 @@ enum Item {
 
 /// A diagram of steps, branches and connectors.
 ///
-/// `key` names this diagram in [`Ui`], where it remembers node sizes and the pan position.
+/// Keep the [`Ui`] in your app state. It remembers node sizes and the pan position for each `key`.
+///
+/// ```
+/// # use kumo_rune::{Flow, Theme, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Flow::new(&app.ui, "request-flow")
+///     .node("Request")
+///     .node("Process")
+///     .node("Response")
+///     .build(k, &mut layer);
+/// ```
 pub struct Flow<'a> {
     ui: &'a Ui,
     key: String,
@@ -242,6 +265,7 @@ pub struct Flow<'a> {
 }
 
 impl<'a> Flow<'a> {
+    /// Starts an empty horizontal diagram on a canvas. `key` names its memory in `ui`.
     pub fn new(ui: &'a Ui, key: impl Into<String>) -> Flow<'a> {
         Flow {
             ui,
@@ -258,6 +282,7 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// Sets the direction nodes progress in. Horizontal by default.
     pub fn orientation(mut self, orientation: FlowOrientation) -> Self {
         self.orientation = orientation;
         self
@@ -269,6 +294,7 @@ impl<'a> Flow<'a> {
         self
     }
 
+    /// Lines nodes up across the inactive axis. Start by default.
     pub fn align(mut self, align: FlowAlign) -> Self {
         self.align = align;
         self
@@ -299,21 +325,25 @@ impl<'a> Flow<'a> {
         self
     }
 
+    /// Adds a node that shows one line of text.
     pub fn node(mut self, label: impl Into<String>) -> Self {
         self.items.push(Item::Node(FlowNode::new(label)));
         self
     }
 
+    /// Adds a node built with [`FlowNode`], with its anchors and disabled state.
     pub fn node_with(mut self, node: FlowNode) -> Self {
         self.items.push(Item::Node(node));
         self
     }
 
+    /// Adds a group of branches that run side by side.
     pub fn parallel(mut self, parallel: FlowParallel) -> Self {
         self.items.push(Item::Parallel(parallel));
         self
     }
 
+    /// Adds a sequence that connects node after node.
     pub fn list(mut self, list: FlowList) -> Self {
         self.items.push(Item::List(list));
         self

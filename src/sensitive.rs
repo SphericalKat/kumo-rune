@@ -13,6 +13,20 @@ use crate::{Field, Theme, Ui, icons};
 const COPIED_SECS: f64 = 2.0;
 
 /// A field that hides its value until someone selects it.
+/// Your app keeps the `TextEdit` and whether the value is revealed between frames.
+///
+/// ```
+/// # use kumo_rune::{SensitiveInput, Theme, Ui};
+/// # use rune::TextEdit;
+/// struct App { ui: Ui, key: TextEdit, revealed: bool }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), key: TextEdit::new("secret"), revealed: false };
+/// let k = Theme::light();
+/// let _ = SensitiveInput::new(&app.ui, "api-key", &app.key, app.revealed)
+///     .label("API key")
+///     .on_reveal(|s: &mut App, on| s.revealed = on)
+///     .on_edit(|s: &mut App| &mut s.key)
+///     .build(k);
+/// ```
 pub struct SensitiveInput<'a> {
     ui: &'a Ui,
     key: String,

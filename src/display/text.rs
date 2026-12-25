@@ -5,6 +5,12 @@ use crate::base::{Size, say, say_pretty};
 use crate::type_::{BASE, LG, MD, MONO, MONO_LG, SM, XL, XS, XXL, tabular, weight};
 
 /// Text in Kumo's sizes and colours. Wraps by default; one line with [`Text::truncate`].
+///
+/// ```
+/// # use kumo_rune::{Text, Theme};
+/// let k = Theme::light();
+/// let _ = Text::new("Hello").build(k);
+/// ```
 pub struct Text {
     words: String,
     content: Option<El>,

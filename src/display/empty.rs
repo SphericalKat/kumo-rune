@@ -7,7 +7,13 @@ use crate::base::{SHADOW_XS, Size, glyph, ringed, say};
 use crate::type_::{BASE, LG, MONO, weight};
 use crate::{Ui, icons};
 
-/// What to show when there is nothing to list.
+/// A placeholder to show when there is nothing to list.
+///
+/// ```
+/// # use kumo_rune::{Empty, Theme};
+/// let k = Theme::light();
+/// let _ = Empty::new("Nothing here yet").build(k);
+/// ```
 pub struct Empty<'a> {
     title: String,
     description: Option<String>,
@@ -43,21 +49,25 @@ impl<'a> Empty<'a> {
         }
     }
 
+    /// A smaller second line under the title.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// An icon above the title.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
     }
 
+    /// The icon's width in points. 48 by default.
     pub fn icon_size(mut self, points: f32) -> Self {
         self.icon_size = points;
         self
     }
 
+    /// The icon's colour. The main text colour by default.
     pub fn icon_color(mut self, color: Color) -> Self {
         self.icon_color = Some(color);
         self
@@ -82,6 +92,7 @@ impl<'a> Empty<'a> {
         self
     }
 
+    /// The button height and spacing. Base by default.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self

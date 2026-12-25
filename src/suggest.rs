@@ -15,9 +15,11 @@ use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Field, Theme, icons};
 
-/// What someone typed into an [`Autocomplete`], a [`Combobox`] or a [`CommandPalette`], and whether its list is open.
+/// What someone typed into an [`Autocomplete`], a [`Combobox`] or a [`crate::CommandPalette`], and whether its
+/// list is open.
 #[derive(Clone, Debug)]
 pub struct SuggestState {
+    /// The text in the field.
     pub edit: TextEdit,
     pub(crate) open: bool,
     pub(crate) active: Option<usize>,
@@ -81,6 +83,7 @@ impl SuggestState {
         self.reported = None;
     }
 
+    /// Shuts the list and clears the popup search. The field text stays.
     pub fn close(&mut self) {
         self.open = false;
         self.active = None;
@@ -91,6 +94,7 @@ impl SuggestState {
         self.pointer_active = false;
     }
 
+    /// Closes the list when open; when closed, opens it with an empty field.
     pub fn toggle(&mut self) {
         if self.open { self.close() } else { self.open() }
     }
@@ -848,7 +852,8 @@ impl PopupWire {
     }
 }
 
-/// Leaves Escape to a dialog around the field. Without one Rune takes the focus from the field, so this asks for it back.
+/// Leaves Escape to a dialog around the field. Without one Rune takes the focus from the field, so this asks for
+/// it back.
 fn pass_escape(tx: &mut Tx, field: &str) -> bool {
     tx.focus(field.to_owned(), true);
     false
@@ -904,6 +909,22 @@ fn field_ring(k: &Theme, invalid: bool) -> (Color, Color) {
 }
 
 /// A text field that suggests ways to finish what you type.
+///
+/// Your app keeps a `SuggestState` and the chosen text between frames.
+///
+/// ```
+/// # use kumo_rune::{Autocomplete, SuggestState, Theme};
+/// # use rune::El;
+/// struct App { open: SuggestState, chosen: String }
+/// let app = App { open: SuggestState::new(""), chosen: String::new() };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Autocomplete::new("fruit", "Fruit", &app.open, |s: &mut App| &mut s.open)
+///     .placeholder("Search fruit")
+///     .options(["Apple", "Apricot", "Banana"])
+///     .on_change(|s: &mut App, value| s.chosen = value.to_string())
+///     .build(k, &mut layer);
+/// ```
 pub struct Autocomplete<'a> {
     key: String,
     access: Lens<SuggestState>,
@@ -968,6 +989,7 @@ impl<'a> Autocomplete<'a> {
         }
     }
 
+    /// The hint shown while the field is empty.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.body.placeholder = text.into();
         self
@@ -1284,6 +1306,24 @@ impl<'a> Autocomplete<'a> {
 }
 
 /// One choice from a long list that you search by typing.
+///
+/// Your app keeps a `SuggestState` and the chosen option id between frames.
+///
+/// ```
+/// # use kumo_rune::{Combobox, SuggestState, Theme};
+/// # use rune::El;
+/// struct App { open: SuggestState, chosen: Option<String> }
+/// let app = App { open: SuggestState::new(""), chosen: None };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Combobox::new("fruit", "Fruit", &app.open, |s: &mut App| &mut s.open)
+///     .placeholder("Search fruit")
+///     .option("apple", "Apple")
+///     .option("apricot", "Apricot")
+///     .selected(["apple"])
+///     .on_change(|s: &mut App, id| s.chosen = id.map(str::to_string))
+///     .build(k, &mut layer);
+/// ```
 pub struct Combobox<'a> {
     key: String,
     access: Lens<SuggestState>,

@@ -9,6 +9,12 @@ use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 
 /// The name of a control.
+///
+/// ```
+/// # use kumo_rune::{Label, Theme};
+/// let k = Theme::light();
+/// let _ = Label::new("Name").build(k);
+/// ```
 pub struct Label<'a> {
     text: String,
     content: Option<El>,
@@ -90,8 +96,12 @@ impl<'a> Label<'a> {
 
 /// The message under a field: text of your own, or an element for rich content.
 pub enum FieldError {
+    /// No error. `Field::error` shows the description instead, if there is one, and a field from `Input` or
+    /// `InputArea` shows nothing.
     Empty,
+    /// Plain text in the danger colour, marked for screen readers as an alert. Empty text counts as `Empty`.
     Text(String),
+    /// Your own element, marked for screen readers as an alert.
     Content(El),
 }
 
@@ -136,6 +146,12 @@ pub(crate) fn under_error(control: El, error: FieldError, k: &Theme) -> El {
 }
 
 /// A label, a control, and a description or an error under it.
+///
+/// ```
+/// # use kumo_rune::{Field, Text, Theme};
+/// let k = Theme::light();
+/// let _ = Field::new("Name", Text::new("Worker").build(k)).build(k);
+/// ```
 pub struct Field<'a> {
     label: Label<'a>,
     control: El,
@@ -148,10 +164,12 @@ pub struct Field<'a> {
 }
 
 impl<'a> Field<'a> {
+    /// A field with a text label above `control`.
     pub fn new(label: impl Into<String>, control: El) -> Field<'a> {
         Field::with_label(Label::new(label), control)
     }
 
+    /// A field with a built [`Label`] above `control`.
     pub fn with_label(label: Label<'a>, control: El) -> Field<'a> {
         Field {
             label,
@@ -165,6 +183,7 @@ impl<'a> Field<'a> {
         }
     }
 
+    /// A hint under the control. An empty string clears it.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         let text = text.into();
         self.description = (!text.is_empty()).then_some(text);
