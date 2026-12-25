@@ -128,7 +128,7 @@ impl BannerAction {
             .pr(pr)
             .corners([radius; 4])
             .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer });
-        let motion = Curve::tween(FAST, EASE);
+        let motion = Curve::tween_proportional(FAST, EASE);
         let focus_ink = match self.variant {
             BannerActionVariant::Primary => toward(accent, 0.0, 0.1),
             _ => k.brand,

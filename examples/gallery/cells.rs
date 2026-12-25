@@ -140,12 +140,12 @@ fn toggles(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Tooltip",
             row().gap(8.0).children([
-                Tooltip::new(&s.ui, "tip-add", "Add").open(true).build(
+                Tooltip::new(&s.ui, "tip-add", "Add").group("tips").open(true).build(
                     Button::icon_only(&icons::PLUS, "Add").build(k),
                     k,
                     layer,
                 ),
-                Tooltip::new(&s.ui, "tip-language", "Change language").build(
+                Tooltip::new(&s.ui, "tip-language", "Change language").group("tips").build(
                     Button::icon_only(&icons::TRANSLATE, "Change language").build(k),
                     k,
                     layer,
@@ -446,9 +446,9 @@ fn table(k: &'static Theme) -> Cells {
             "TableOfContents",
             el().child(
                 TableOfContents::new("On this page")
-                    .item("Introduction", true, idle)
-                    .item("Installation", false, idle)
-                    .item("Usage", false, idle)
+                    .plain_item("Introduction", true)
+                    .plain_item("Installation", false)
+                    .plain_item("Usage", false)
                     .build(k),
             ),
         ),

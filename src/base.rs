@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, SelectionStyle,
-    Shadow, Spring, TextStyle, Transition, Tx, TxHandler, icon, text,
+    Anim, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, PointerHandler,
+    ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -36,6 +36,16 @@ impl Size {
 
 pub(crate) const EASE: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
 pub(crate) const EASE_OUT: Easing = Easing::cubic(0.0, 0.0, 0.2, 1.0);
+/// A part inside an element with `animated_changes`. Its own size and colours land at once.
+///
+/// Rune passes `animated_changes` on to everything inside, so without this the part springs to its size
+/// while the element around it moves.
+pub(crate) fn landed(e: El) -> El {
+    e.instant_changes().frame_motion(Anim::INSTANT)
+}
+
+/// Chrome's smooth scroll. It lasts `sqrt(distance) / 60` seconds.
+const SCROLL: Easing = Easing::cubic(0.4, 0.0, 0.0, 1.0);
 pub(crate) const FAST: f32 = 0.1;
 pub(crate) const POPUP: f32 = 0.15;
 
@@ -64,6 +74,21 @@ pub(crate) fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El 
 thread_local! {
     /// The pixels per point of the screen, as [`crate::Ui::poll`] last saw them.
     static SCREEN_SCALE: Cell<f32> = const { Cell::new(2.0) };
+}
+
+/// The browser's own focus outline, which Kumo's parts without a ring of their own show. It lies under later children.
+/// With `always` it also shows when a press gave the focus.
+pub(crate) fn browser_outline(e: El, radius: f32, always: bool, k: &Theme) -> El {
+    let (accent, halo) = if k.dark {
+        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
+    } else {
+        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
+    };
+    let layer = |width: f32, offset: f32, color: Color| {
+        let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).focus_ring(width, offset, color);
+        if always { e.focus_ring_always() } else { e }.motion(Spring::NONE).inert()
+    };
+    e.child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
 /// Remembers the screen's scale, and says whether it changed.
@@ -112,7 +137,7 @@ pub(crate) fn glyph(i: impl Into<IconSource>, size: f32, color: Color) -> El {
 
 /// A popup that fades and grows from `scale` over 150 ms, and leaves the same way.
 pub(crate) fn popup_motion(e: El, scale: f32) -> El {
-    let curve = Curve::tween(POPUP, EASE);
+    let curve = Curve::tween_proportional(POPUP, EASE);
     e.transition(Transition::scale(scale)).transition_motion(curve, curve)
 }
 
@@ -162,6 +187,66 @@ pub(crate) fn fade(color: Color, amount: f32) -> Color {
 /// Kumo's keyboard focus ring.
 pub(crate) fn focus_ring(e: El, k: &Theme) -> El {
     e.focus_ring(2.0, 0.0, k.brand)
+}
+
+#[derive(Clone, Copy)]
+struct Glide {
+    from: f32,
+    last: f32,
+    start: f64,
+    run: u64,
+}
+
+thread_local! {
+    /// The newest glide of each scroll view, by key. An older one stops.
+    static GLIDES: RefCell<HashMap<String, u64>> = RefCell::default();
+}
+
+/// Scrolls the view `key` along `axis` to `to`, as CSS `scroll-behavior: smooth` does in Chrome.
+///
+/// Rune glides on springs only, so this sets the offset in each frame. It stops when something else scrolls the view.
+pub(crate) fn smooth_scroll(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
+    let key = key.into();
+    let start = tx.clock();
+    tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+        if let Some(pos) = pos {
+            glide_from(key, axis, &pos, to, start, tx);
+        }
+    });
+}
+
+/// [`smooth_scroll`] for a view whose position is known. `start` is the time of the event that asked for it.
+pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, tx: &mut Tx) {
+    let run = GLIDES.with_borrow_mut(|glides| {
+        let run = glides.get(&key).copied().unwrap_or(0) + 1;
+        glides.insert(key.clone(), run);
+        run
+    });
+    let from = pos.offset[axis];
+    // A browser comes to rest on a whole point, and counts whole points of overflow.
+    let to = to.round().clamp(0.0, pos.max[axis].floor());
+    glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
+}
+
+fn glide_frame(key: String, axis: usize, to: f32, glide: Glide, tx: &mut Tx) {
+    // `Tx::clock` reads 0 in the callback of `read_scroll_offset`, so take the time here.
+    tx.after_presented_erased(move |_, _, tx| {
+        tx.live_only();
+        let now = tx.clock();
+        tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+            tx.live_only();
+            let newest = GLIDES.with_borrow(|glides| glides.get(&key) == Some(&glide.run));
+            let Some(pos) = pos.filter(|pos| newest && (pos.offset[axis] - glide.last).abs() <= 1.0) else { return };
+            let seconds = (to - glide.from).abs().sqrt() / 60.0;
+            let part = if seconds > 0.0 { ((now - glide.start) as f32 / seconds).min(1.0) } else { 1.0 };
+            let mut at = pos.offset;
+            at[axis] = glide.from + (to - glide.from) * SCROLL.eval(part);
+            tx.scroll_to_instant(key.clone(), at[0], at[1]);
+            if part < 1.0 {
+                glide_frame(key, axis, to, Glide { last: at[axis], ..glide }, tx);
+            }
+        });
+    });
 }
 
 /// 1 from the first key after a press until the next press, else 0.
@@ -294,6 +379,21 @@ pub(crate) struct ModalLayer {
     pub id: String,
     pub owner: Option<String>,
     pub scrim: bool,
+}
+
+/// Marks a popup in the layer whose pointer-move handler belongs to the whole window.
+struct WatchesPointer;
+
+/// Sends every pointer move in the window to `handler` while the popup `e` is open. [`crate::root`] connects it.
+pub(crate) fn watch_window(e: El, handler: PointerHandler) -> El {
+    e.data(WatchesPointer).on_pointer_move_local_handler(handler)
+}
+
+/// Takes the pointer watchers off the open popups.
+pub(crate) fn take_watches(layer: &mut [El]) -> Vec<PointerHandler> {
+    let marked = |e: &El| e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<WatchesPointer>()));
+    let popups = layer.iter_mut().filter(|e| marked(e));
+    popups.filter_map(|e| e.handlers.on_pointer_move.take()).map(PointerHandler).collect()
 }
 
 /// The anchor key an out-of-flow overlay follows, if it is anchored.
