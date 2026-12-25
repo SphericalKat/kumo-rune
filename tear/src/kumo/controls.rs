@@ -25,8 +25,8 @@ pub const MOVES: &[Move] = &[
     timed("themed/thumb/#0", What::Fill, 150.0, OUT),
     // button.tsx:82, an outline button's text and icon, `transition-colors`. Its ring is a shadow, which that leaves
     // out, and its background is clear.
-    timed("outline/label", What::TextColor, 100.0, DEFAULT),
-    timed("outline/icon", What::TextColor, 100.0, DEFAULT),
+    timed("outline/#0/label", What::TextColor, 100.0, DEFAULT),
+    timed("outline/#0/icon", What::TextColor, 100.0, DEFAULT),
     // link.tsx:47, :52, :58, `transition-colors`
     timed("link/#0", What::TextColor, 100.0, DEFAULT),
     // clipboard-text.tsx:317, :326, :336, `transition-all duration-200`

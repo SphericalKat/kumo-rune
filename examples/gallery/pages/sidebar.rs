@@ -81,6 +81,7 @@ pub struct State {
     resizable: SidebarState,
     right: SidebarState,
     peeking: SidebarState,
+    peek_api: SidebarState,
     auto_scroll: SidebarState,
     auto_workers: bool,
     completion: SidebarState,
@@ -114,6 +115,7 @@ impl Default for State {
             resizable: SidebarState::new().with_width(240.0),
             right: SidebarState::new(),
             peeking: SidebarState::new(),
+            peek_api: SidebarState::new(),
             auto_scroll: SidebarState::new(),
             auto_workers: false,
             completion: SidebarState::new(),
@@ -817,6 +819,67 @@ fn peeking_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El 
             vec![
                 say(format!("State: {label}"), weight(type_::BASE, 500.0), k.text_default),
                 say("Collapse, then hover the sidebar to peek", type_::BASE, k.text_subtle).max_w_full().wrap(),
+            ],
+            k,
+        ))
+        .build(k)
+        .h_full();
+    container(sidebar, k)
+}
+
+fn peek_api_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
+    let st = &s.pages.sidebar.peek_api;
+    let label = match st.status() {
+        SidebarStatus::Expanded => "Expanded",
+        SidebarStatus::Collapsed => "Collapsed",
+        SidebarStatus::Peeking => "Peeking",
+    };
+    let cfg = config(s).contained(true).peekable(true);
+    let sb = Sidebar::new("peek-api", st, |s: &mut crate::State| &mut page(s).peek_api, cfg);
+    let ctx = sb.context();
+    let content = SidebarContent::new(&ctx)
+        .child(group(
+            &ctx,
+            k,
+            vec![menu(
+                &ctx,
+                k,
+                vec![
+                    SidebarMenuButton::new(&ctx, "Home")
+                        .icon(&icons::HOUSE)
+                        .tooltip("Home")
+                        .active(true)
+                        .build_with(k, &s.ui, layer),
+                    SidebarMenuButton::new(&ctx, "Analytics")
+                        .icon(&icons::CHART_BAR)
+                        .tooltip("Analytics")
+                        .build_with(k, &s.ui, layer),
+                    SidebarMenuButton::new(&ctx, "Compute")
+                        .icon(&icons::CODE)
+                        .tooltip("Compute")
+                        .build_with(k, &s.ui, layer),
+                    SidebarMenuButton::new(&ctx, "Storage")
+                        .icon(&icons::DATABASE)
+                        .tooltip("Storage")
+                        .build_with(k, &s.ui, layer),
+                ],
+            )],
+        ))
+        .build(k);
+    let controls = row()
+        .gap(8.0)
+        .child(action_button("peek-start", "Start peek", ctx.start_peek_handler(), k))
+        .child(action_button("peek-stop", "Stop peek", ctx.stop_peek_handler(), k))
+        .child(action_button("peek-toggle", "Toggle", ctx.toggle_handler(), k));
+    let sidebar = sb
+        .header(SidebarHeader::new(&ctx).child(brand(&ctx, k)).build(k))
+        .body(content)
+        .footer(footer(&ctx, k))
+        .main(demo_main(
+            vec![
+                say(format!("State: {label}"), weight(type_::BASE, 500.0), k.text_default),
+                controls,
+                say("Press Toggle, then Start peek", type_::BASE, k.text_subtle).max_w_full().wrap(),
             ],
             k,
         ))
@@ -1615,5 +1678,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Sliding Views", sliding_views_demo(s, k)),
         ("Mobile", mobile_demo(s, k)),
         ("Full-screen mobile", full_screen_mobile_demo(s, k)),
+        ("Peek API", peek_api_demo(s, k, layer)),
     ]
 }
