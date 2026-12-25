@@ -1,5 +1,6 @@
 //! Tear models for kumo-rune. Run them with `tear test tear/Cargo.toml`.
 
+mod date;
 mod driver;
 mod dropdown;
 mod fields;
@@ -23,6 +24,7 @@ fn main() -> std::io::Result<()> {
         Box::new(toast::model()),
         Box::new(tabs::model()),
         Box::new(pagination::model()),
+        Box::new(date::model()),
         Box::new(dropdown::model()),
         Box::new(fields::typing_model()),
         Box::new(fields::picking_model()),
