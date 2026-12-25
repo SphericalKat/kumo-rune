@@ -1,4 +1,4 @@
-use kumo_rune::{PageSelector, PageState, Pagination, Size, Text, Theme};
+use kumo_rune::{PageSelector, PageState, Pagination, PaginationLabels, Size, Text, Theme};
 use rune::{El, row};
 
 use super::Demos;
@@ -146,6 +146,15 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .child(Text::new("100").size(Size::Sm).secondary().tabular().build(k));
     let i18n = Pagination::new("pagination-i18n", &page.i18n, 10, |s: &mut crate::State| &mut state(s).i18n)
         .total(100, 10)
+        .labels(PaginationLabels {
+            first_page: "Première page".into(),
+            previous_page: "Page précédente".into(),
+            next_page: "Page suivante".into(),
+            last_page: "Dernière page".into(),
+            page_number: "Numéro de page".into(),
+            page_size: "Taille de page".into(),
+            ..PaginationLabels::default()
+        })
         .info_el(i18n_info)
         .controls()
         .build_with(k, layer);

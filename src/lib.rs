@@ -50,7 +50,7 @@ pub use field::{Field, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, pressable, search_input};
 pub use loader::{Loader, SkeletonLine};
-pub use nav::{Collapsible, PageSelector, PageState, Pagination, Parts, Tabs};
+pub use nav::{Collapsible, PageSelector, PageState, Pagination, PaginationLabels, Parts, Tabs};
 pub use popup::{Popover, Select, Tooltip};
 pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};
 pub use slider::Slider;

@@ -57,9 +57,9 @@ impl<'a> Tabs<'a> {
         self
     }
 
-    /// A tab whose visible content is any element, such as an icon and a badge. Screen readers read `label`.
-    pub fn tab_with(mut self, label: impl Into<String>, content: El) -> Self {
-        self.tabs.push(TabEntry { label: label.into(), content: Some(content), disabled: false });
+    /// A tab whose label is any element, such as an icon, text and a badge. Screen readers read its text.
+    pub fn tab_with(mut self, content: El) -> Self {
+        self.tabs.push(TabEntry { label: String::new(), content: Some(content), disabled: false });
         self
     }
 
@@ -103,8 +103,13 @@ impl<'a> Tabs<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         if self.tabs.is_empty() {
-            return el();
+            return el().hidden(true);
         }
+        // Kumo's default selects the first enabled tab, and a disabled tab never opens.
+        let selected = match self.tabs.get(self.selected) {
+            Some(tab) if !tab.disabled => self.selected,
+            _ => self.tabs.iter().position(|tab| !tab.disabled).unwrap_or(0),
+        };
         let small = matches!(self.size, Size::Xs | Size::Sm);
         let font = weight(if small { XS } else { BASE }, 500.0);
         let (h, pad, radius, gap, root_h) = match (self.underline, small) {
@@ -130,7 +135,7 @@ impl<'a> Tabs<'a> {
                 None => say(tab.label.clone(), font, Color::TRANSPARENT),
             };
             let mut slot = row().h(marks_h).px(pad).child(ghost);
-            if i == self.selected {
+            if i == selected {
                 let mark = if self.underline {
                     el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(2.0).fill(k.brand)
                 } else {
@@ -149,7 +154,7 @@ impl<'a> Tabs<'a> {
         let ui_lens = Rc::clone(&self.ui.lens);
         let st_key = self.key.clone();
         let items = self.tabs.into_iter().enumerate().map(|(i, tab)| {
-            let ink = if i == self.selected { k.text_default } else { k.text_subtle };
+            let ink = if i == selected { k.text_default } else { k.text_subtle };
             let mut e = still(row())
                 .h(h)
                 .items_center()
@@ -159,7 +164,7 @@ impl<'a> Tabs<'a> {
                 .cursor(if tab.disabled { Cursor::NotAllowed } else { Cursor::Pointer })
                 .hover_group_pointer();
             e = match tab.content {
-                Some(content) => e.child(content.a11y_hidden()),
+                Some(content) => e.child(content),
                 None => e.child(say(tab.label.clone(), font, ink).a11y_hidden().group_color(if tab.disabled {
                     ink
                 } else {
@@ -189,11 +194,11 @@ impl<'a> Tabs<'a> {
                     tx.live_only();
                 }
             }));
-            headless::TabItem::new(i.to_string(), tab.label).disabled(tab.disabled).trigger(e)
+            headless::TabItem::new(i.to_string(), tab.label).aria_disabled(tab.disabled).trigger(e)
         });
         let mut tabs = headless::Tabs::new(self.key.clone())
             .label(self.label)
-            .selected(self.selected)
+            .selected(selected)
             .activation(if self.activate_on_focus {
                 headless::TabActivation::Automatic
             } else {
@@ -438,6 +443,32 @@ impl PageState {
     }
 }
 
+/// Screen reader names for the pagination controls.
+#[derive(Clone, Debug)]
+pub struct PaginationLabels {
+    pub navigation: String,
+    pub first_page: String,
+    pub previous_page: String,
+    pub next_page: String,
+    pub last_page: String,
+    pub page_number: String,
+    pub page_size: String,
+}
+
+impl Default for PaginationLabels {
+    fn default() -> Self {
+        PaginationLabels {
+            navigation: "Pagination".into(),
+            first_page: "First page".into(),
+            previous_page: "Previous page".into(),
+            next_page: "Next page".into(),
+            last_page: "Last page".into(),
+            page_number: "Page number".into(),
+            page_size: "Page size".into(),
+        }
+    }
+}
+
 /// How the full controls choose a page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PageSelector {
@@ -467,24 +498,6 @@ pub struct Parts {
 }
 
 impl Parts {
-    /// The automatic "Showing X-Y of Z" text.
-    pub fn info(mut self) -> Self {
-        self.parts.push(Part::Info(InfoPart::Auto));
-        self
-    }
-
-    /// Quiet text of your own.
-    pub fn info_text(mut self, text: impl Into<String>) -> Self {
-        self.parts.push(Part::Info(InfoPart::Text(text.into())));
-        self
-    }
-
-    /// Any element of your own, such as a row of tabular numbers.
-    pub fn info_el(mut self, content: El) -> Self {
-        self.parts.push(Part::Info(InfoPart::Custom(content)));
-        self
-    }
-
     /// A vertical line between two parts.
     pub fn separator(mut self) -> Self {
         self.parts.push(Part::Separator);
@@ -507,12 +520,6 @@ impl Parts {
         self.parts.push(Part::Controls);
         self
     }
-
-    /// A row of parts, for a layout with the controls and page size together.
-    pub fn row(mut self, f: impl FnOnce(Parts) -> Parts) -> Self {
-        self.parts.push(Part::Row(f(Parts::default()).parts));
-        self
-    }
 }
 
 type Go = Rc<dyn for<'s, 't> Fn(StateAccess<'s>, Option<usize>, &'t mut Tx)>;
@@ -528,6 +535,7 @@ struct PagerCtx<'a> {
     known_total: bool,
     simple: bool,
     page_selector: PageSelector,
+    labels: PaginationLabels,
     range: String,
 }
 
@@ -543,6 +551,7 @@ pub struct Pagination<'a> {
     info: Option<String>,
     simple: bool,
     page_selector: PageSelector,
+    labels: PaginationLabels,
     change: Option<On<usize>>,
     parts: Vec<Part>,
     compound: bool,
@@ -567,6 +576,7 @@ impl<'a> Pagination<'a> {
             info: None,
             simple: false,
             page_selector: PageSelector::Input,
+            labels: PaginationLabels::default(),
             change: None,
             parts: Vec::new(),
             compound: false,
@@ -659,6 +669,12 @@ impl<'a> Pagination<'a> {
         self
     }
 
+    /// Screen reader names for the navigation and its controls.
+    pub fn labels(mut self, labels: PaginationLabels) -> Self {
+        self.labels = labels;
+        self
+    }
+
     /// Chooses a text field or a select for the page number.
     pub fn page_selector(mut self, selector: PageSelector) -> Self {
         self.page_selector = selector;
@@ -714,6 +730,7 @@ impl<'a> Pagination<'a> {
             known_total,
             simple: self.simple || unknown_total,
             page_selector: self.page_selector,
+            labels: self.labels,
             range: showing_range(page, per_page, total_count),
         };
         if self.compound {
@@ -746,7 +763,7 @@ fn showing_range(page: usize, per_page: Option<usize>, total_count: Option<usize
 fn info_box(content: Option<El>, grow: bool) -> El {
     let mut e = el();
     if grow {
-        e = e.grow(1.0);
+        e = e.grow(1.0).live_region(rune::LiveRegion::Polite);
     }
     match content {
         Some(content) => e.child(content),
@@ -814,7 +831,7 @@ fn page_size(
     let current = value.to_string();
     let mut select = Select::lensed(
         format!("{}-page-size", ctx.key),
-        "Page size",
+        &ctx.labels.page_size,
         &ctx.state.size_select,
         page_select_lens(Rc::clone(&ctx.access), size_select),
     )
@@ -859,14 +876,21 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
     let mut bar = row()
         .key(format!("{}-controls", ctx.key))
         .role("navigation")
-        .label("Pagination")
+        .label(&ctx.labels.navigation)
         .h(36.0)
         .radius(8.0)
         .fill(k.control);
     if !ctx.simple {
-        bar = bar.child(button(&icons::CARET_DOUBLE_LEFT, "First page", 1, at_start, true, false));
+        bar = bar.child(button(&icons::CARET_DOUBLE_LEFT, &ctx.labels.first_page, 1, at_start, true, false));
     }
-    bar = bar.child(button(&icons::CARET_LEFT, "Previous page", page.saturating_sub(1), at_start, ctx.simple, false));
+    bar = bar.child(button(
+        &icons::CARET_LEFT,
+        &ctx.labels.previous_page,
+        page.saturating_sub(1),
+        at_start,
+        ctx.simple,
+        false,
+    ));
     if !ctx.simple {
         match ctx.page_selector {
             PageSelector::Input => {
@@ -875,12 +899,13 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
                 let (submitted, left) = (Rc::clone(&edit), Rc::clone(&edit));
                 let field = bare(&ctx.state.edit, BASE, k, "")
                     .key(format!("{}-page", ctx.key))
-                    .label("Page number")
+                    .label(&ctx.labels.page_number)
                     .align(rune::Align::Center)
                     .w(50.0)
                     .h(36.0)
                     .pt(7.5)
                     .px(13.0)
+                    .select_all_on_focus(true)
                     .border(1.0, if ctx.state.edit.focused { Color::TRANSPARENT } else { k.line })
                     .ml(-1.0)
                     .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit))
@@ -902,7 +927,7 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
                 let current = page.to_string();
                 let mut select = Select::lensed(
                     format!("{}-page-select", ctx.key),
-                    "Page number",
+                    &ctx.labels.page_number,
                     &ctx.state.page_select,
                     page_select_lens(Rc::clone(&ctx.access), number_select),
                 )
@@ -924,9 +949,9 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
         }
     }
     let next = if ctx.known_total { page.saturating_add(1).min(ctx.max_page) } else { page.saturating_add(1) };
-    bar = bar.child(button(&icons::CARET_RIGHT, "Next page", next, at_end, false, ctx.simple));
+    bar = bar.child(button(&icons::CARET_RIGHT, &ctx.labels.next_page, next, at_end, false, ctx.simple));
     if !ctx.simple {
-        bar = bar.child(button(&icons::CARET_DOUBLE_RIGHT, "Last page", ctx.max_page, at_end, false, true));
+        bar = bar.child(button(&icons::CARET_DOUBLE_RIGHT, &ctx.labels.last_page, ctx.max_page, at_end, false, true));
     }
     if ctx.state.edit.focused && !ctx.simple && ctx.page_selector == PageSelector::Input {
         // Over the buttons on both sides, which overlap the field by a point.

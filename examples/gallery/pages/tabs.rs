@@ -1,3 +1,4 @@
+use kumo_rune::type_::SM;
 use kumo_rune::{Size, Tabs, Text, Theme};
 use rune::{Cursor, El, TextStyle, col, el, row};
 
@@ -121,11 +122,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let code = row()
         .h(20.0)
         .items_center()
+        .ml(1.0)
         .px(6.0)
         .radius(4.0)
-        .fill(k.base)
         .border(1.0, k.hairline)
-        .child(kumo_rune::say(active, CODE, k.text_default));
+        .child(kumo_rune::say(active, CODE, k.text_subtle));
     let controlled = col()
         .items_start()
         .gap(16.0)
@@ -136,7 +137,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         )
         .child(
             row()
-                .items_center()
+                .h(SM.line_px())
+                .items_start()
                 .child(Text::new("Active tab: ").size(Size::Sm).secondary().build(k))
                 .child(code),
         );
