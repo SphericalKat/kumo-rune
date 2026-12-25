@@ -19,6 +19,8 @@ const SLIDE_SECS: f32 = 0.2;
 const CELL: f32 = 32.0;
 const CELL_W: f32 = 36.0;
 const MONTH_GAP: f32 = 16.0;
+/// How far a focus ring reaches outside its day square.
+const RING: f32 = 2.0;
 /// The easing react-day-picker uses for its month and caption change: CSS `ease-out`.
 const SLIDE_EASE: Easing = Easing::cubic(0.0, 0.0, 0.58, 1.0);
 
@@ -474,12 +476,7 @@ impl Ctx {
         if shown.contains(&target) {
             return;
         }
-        let raw = if target < st.view {
-            target
-        } else {
-            target.add_months(-((self.months.max(1) - 1) as i32)).unwrap_or(target)
-        };
-        let next = clamp_month(raw, self.start_month, self.end_month);
+        let next = clamp_month(target, self.start_month, self.end_month);
         if next != st.view {
             st.stamp += 1;
             st.view = next;
@@ -1010,7 +1007,7 @@ impl DatePicker {
                 .key(format!("{}-gridarea-{}", ctx.key, i))
                 .absolute(0.0, grid_top(!self.hide_weekdays))
                 .w(pane_w)
-                .h(body_h)
+                .h(body_h + RING)
                 .clip_y();
             let mut clip = el().key(format!("{}-gridclip-{}", ctx.key, i)).w(pane_w).h(body_h).clip_x();
             let mut table = el()
