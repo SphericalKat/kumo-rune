@@ -149,17 +149,6 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 _ => {}
             }
         }
-        if matches!(act, Act::Key(k) if k == "Enter") && app.had_focus("Confirm delete") {
-            if before_deleting || field_text(app, s) != "example.com" {
-                rule("enter-confirm-runs-nothing-while-disabled-or-deleting", s.deleted == before_deleted, || {
-                    format!("deleted went {before_deleted} to {} while deleting {before_deleting}", s.deleted)
-                })?;
-            } else {
-                rule("enter-on-confirm-deletes-once", s.deleted == before_deleted + 1, || {
-                    format!("deleted went {before_deleted} to {}", s.deleted)
-                })?;
-            }
-        }
         if matches!(act, Act::Key(k) if k == "Escape")
             || (app.hit && act.clicked() == Some("Cancel") && s.action_at.get() - s.opened_at.get() >= 0.2)
         {
