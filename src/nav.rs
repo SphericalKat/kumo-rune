@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos,
+    BoolHandler, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos,
     StateAccess, TextEdit, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
-use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glide, glyph, oklab_stops, on, ringed, say, still};
+use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glide, glyph, landed, oklab_stops, on, ringed, say, still};
 use crate::input::bare;
 use crate::type_::{BASE, SM, XS, tabular, weight};
 use crate::ui::lens;
@@ -413,7 +413,7 @@ fn scroll_button(
         .focus_ring_for(ckey, 2.0, 0.0, k.brand)
         .child(icon);
     let inner = if left { inner.ml(4.0) } else { inner.mr(4.0) };
-    button.child(inner)
+    button.child(landed(inner))
 }
 
 /// The open page of a [`Pagination`] and the number being typed.
@@ -1042,7 +1042,7 @@ impl<'a> Collapsible<'a> {
             .opacity(if self.open { 1.0 } else { 0.0 })
             .opacity_motion(curve)
             .self_stretch()
-            .child(col().w_full().py(8.0).child(body).instant_changes().frame_motion(Anim::INSTANT));
+            .child(landed(col().w_full().py(8.0).child(body)));
         if !self.open {
             panel = panel.inert().a11y_hidden();
             // A shut panel takes no width, as if it were not there.

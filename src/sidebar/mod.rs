@@ -15,7 +15,7 @@ use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Tx, TxHandler, V
 use rune_headless::Lens;
 
 use crate::Theme;
-use crate::base::{EASE, On, on};
+use crate::base::{EASE, On, landed, on};
 use crate::ui::lens;
 
 /// How the sidebar sits in the page.
@@ -844,12 +844,12 @@ fn build_mobile(
             cb(token == 2).call(s, tx);
         });
     }
-    nav = nav.children(header).children(body);
+    nav = nav.children(header.map(landed)).children(body.into_iter().map(landed));
     if let Some(footer) = footer {
-        nav = nav.child(footer);
+        nav = nav.child(landed(footer));
     }
     if resize_handle {
-        nav = nav.child(SidebarResizeHandle::new(ctx).build(k));
+        nav = nav.child(landed(SidebarResizeHandle::new(ctx).build(k)));
     }
     vec![backdrop, nav]
 }

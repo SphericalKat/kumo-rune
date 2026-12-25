@@ -9,7 +9,7 @@ use rune::{
 };
 
 use super::{SIDEBAR_EASE, SidebarContext};
-use crate::base::{EASE, On, Wire, glyph, on, say, wired};
+use crate::base::{EASE, On, Wire, glyph, landed, on, say, wired};
 use crate::type_::{SM, weight};
 use crate::{Theme, Ui, icons};
 
@@ -99,7 +99,6 @@ impl<'a> SidebarGroupLabel<'a> {
             .px(12.0)
             .pt(top)
             .pb(8.0)
-            .frame_motion(Anim::INSTANT)
             .child(say(self.label.clone(), font, k.text_subtle).truncate().shrink());
         let clip = col()
             .key(ctx.keyed(&format!("group-label-clip-{}", self.label)))
@@ -109,7 +108,7 @@ impl<'a> SidebarGroupLabel<'a> {
             .frame_motion(Anim::INSTANT)
             .animated_changes()
             .animated_height(clip_h, motion)
-            .child(inner);
+            .child(landed(inner));
         let line = el()
             .key(ctx.keyed(&format!("group-label-line-{}", self.label)))
             .w_full()
@@ -366,7 +365,7 @@ impl<'a> SidebarMenuButton<'a> {
             .offset_motion(shift_motion)
             .animated_changes();
         if let Some(icon) = self.icon.take() {
-            content = content.child(
+            content = content.child(landed(
                 glyph(icon, icon_size, ink)
                     .key(ctx.keyed(&format!("menu-icon-{label}")))
                     .shrink_by(0.0)
@@ -374,9 +373,9 @@ impl<'a> SidebarMenuButton<'a> {
                     .group_color(k.text_strong)
                     .group_focus_within(button_key.clone())
                     .group_motion(color_curve, color_curve),
-            );
+            ));
         }
-        content = content.child(
+        content = content.child(landed(
             row()
                 .key(ctx.keyed(&format!("menu-label-{label}")))
                 .grow(1.0)
@@ -394,7 +393,7 @@ impl<'a> SidebarMenuButton<'a> {
                         .group_motion(color_curve, color_curve),
                 )
                 .children(extras),
-        );
+        ));
 
         let mut button = row()
             .key(button_key)
@@ -641,15 +640,15 @@ impl<'a> SidebarMenuSubButton<'a> {
             .gap(8.0)
             .clip_rounded(0.0)
             .animated_changes()
-            .child(
+            .child(landed(
                 say(self.label.clone(), font, ink)
                     .truncate()
                     .shrink()
                     .group_color(k.text_strong)
                     .group_focus_within(button_key.clone())
                     .group_motion(color_curve, color_curve),
-            )
-            .children(extras);
+            ))
+            .children(extras.into_iter().map(landed));
         let mut button = row()
             .key(button_key)
             .w_full()
@@ -874,7 +873,7 @@ impl<'a> SidebarMenuCollapsible<'a> {
             .role("region")
             .animated_changes()
             .animated_height_auto(shown, complete_motion)
-            .child(col().w_full().min_w(0.0).clip_rounded(0.0).frame_motion(Anim::INSTANT).children(self.content));
+            .child(landed(col().w_full().min_w(0.0).clip_rounded(0.0).children(self.content)));
         let complete = self.complete;
         if complete.is_some() || auto_scroll {
             let (access, content_key, viewport, key) =
@@ -1017,7 +1016,7 @@ impl<'a> SidebarSlidingViews<'a> {
             if !active {
                 view = view.inert().a11y_hidden();
             }
-            track = track.child(view);
+            track = track.child(landed(view));
         }
         row()
             .key(ctx.keyed("sliding-views"))

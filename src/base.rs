@@ -31,6 +31,14 @@ impl Size {
 
 pub(crate) const EASE: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
 pub(crate) const EASE_OUT: Easing = Easing::cubic(0.0, 0.0, 0.2, 1.0);
+/// A part inside an element with `animated_changes`. Its own size and colours land at once.
+///
+/// Rune passes `animated_changes` on to everything inside, so without this the part springs to its size
+/// while the element around it moves.
+pub(crate) fn landed(e: El) -> El {
+    e.instant_changes().frame_motion(Anim::INSTANT)
+}
+
 /// Chrome's smooth scroll. It lasts `sqrt(distance) / 60` seconds.
 const SCROLL: Easing = Easing::cubic(0.4, 0.0, 0.0, 1.0);
 pub(crate) const FAST: f32 = 0.1;
