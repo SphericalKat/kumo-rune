@@ -1158,7 +1158,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let match_list: Rc<Vec<String>> = Rc::new(all_matches);
                 let row_keys = Rc::clone(&keys);
                 let row_matches = Rc::clone(&match_list);
-                let row_total = row_matches.len();
+                let row_total = visible;
                 let row_query = query_raw.clone();
                 let row_labels = ctx.labels.clone();
                 let row_access = Rc::clone(&ctx.access);
@@ -1216,7 +1216,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
             }
             out
         });
-        el().w_full().min_w(0.0).child(body)
+        col().w_full().min_w(0.0).child(body)
     }
 }
 
