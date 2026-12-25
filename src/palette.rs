@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
-    PointerHandler, ScrollSpec, Span, Transition, TxHandler, col, el, row,
+    Anim, Color, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
+    PointerHandler, ScrollSpec, TextHighlight, TextStyle, Transition, TxHandler, col, el, row,
 };
 use rune_headless::Lens;
 
@@ -21,16 +21,30 @@ pub type HighlightRange = (usize, usize);
 pub struct HighlightedText {
     text: String,
     highlights: Vec<HighlightRange>,
+    font: TextStyle,
+    color: Option<Color>,
 }
 
 impl HighlightedText {
     pub fn new(text: impl Into<String>) -> HighlightedText {
-        HighlightedText { text: text.into(), highlights: Vec::new() }
+        HighlightedText { text: text.into(), highlights: Vec::new(), font: BASE, color: None }
     }
 
     /// Matching ranges, with both ends included. Overlapping and touching ranges join.
     pub fn highlights(mut self, ranges: impl IntoIterator<Item = HighlightRange>) -> Self {
         self.highlights.extend(ranges);
+        self
+    }
+
+    /// The type of the text. The default is the size of body text.
+    pub fn font(mut self, font: TextStyle) -> Self {
+        self.font = font;
+        self
+    }
+
+    /// The colour of the text around the matches. The matches keep the default text colour.
+    pub fn color(mut self, color: Color) -> Self {
+        self.color = Some(color);
         self
     }
 
@@ -44,18 +58,18 @@ impl HighlightedText {
                 (start < end).then_some((start, end))
             })
             .collect();
-        let spans: Vec<Span> = ranges
+        let marks: Vec<TextHighlight> = ranges
             .into_iter()
             .filter_map(|(start, end)| {
                 let start = utf16_start(&self.text, start);
                 let end = utf16_end(&self.text, end);
-                (start < end).then(|| Span::new(start, end).bg(fade(k.warning, 0.5), 0.0))
+                (start < end).then(|| {
+                    let mark = TextHighlight::new(start..end, fade(k.warning, 0.5)).color(k.text_default);
+                    mark.pad(0.0).vpad(0.0).radius(4.0)
+                })
             })
             .collect();
-        if spans.is_empty() {
-            return say(self.text, BASE, k.text_default);
-        }
-        say(self.text, BASE, k.text_default).spans(spans)
+        say(self.text, self.font, self.color.unwrap_or(k.text_default)).text_highlights(marks)
     }
 }
 
@@ -187,6 +201,7 @@ impl ResultItem {
 enum ItemBody {
     Simple { icon: Option<IconSource>, label: String },
     Result(ResultItem),
+    Custom { label: String, content: El },
 }
 
 struct Entry {
@@ -198,7 +213,7 @@ struct Entry {
 impl Entry {
     fn label(&self) -> &str {
         match &self.body {
-            ItemBody::Simple { label, .. } => label,
+            ItemBody::Simple { label, .. } | ItemBody::Custom { label, .. } => label,
             ItemBody::Result(item) => &item.title,
         }
     }
@@ -316,12 +331,24 @@ impl RowContext {
     }
 }
 
+fn entry_row(entry: &Entry, highlighted: bool, k: &Theme) -> El {
+    match &entry.body {
+        ItemBody::Simple { icon, label } => simple_row(icon.as_ref(), label, entry.disabled, highlighted, k),
+        ItemBody::Result(item) => result_row(item, highlighted, k),
+        ItemBody::Custom { content, .. } => item_row(content.clone(), entry.disabled, highlighted, k),
+    }
+}
+
 fn simple_row(icon: Option<&IconSource>, label: &str, disabled: bool, highlighted: bool, k: &Theme) -> El {
     let mut body = row().w_full().items_center().gap(12.0);
     if let Some(icon) = icon {
         body = body.child(glyph(icon.clone(), 16.0, k.text_subtle));
     }
     body = body.child(say(label.to_owned(), BASE, k.text_default).a11y_hidden());
+    item_row(body, disabled, highlighted, k)
+}
+
+fn item_row(content: El, disabled: bool, highlighted: bool, k: &Theme) -> El {
     let row = row()
         .w_full()
         .items_center()
@@ -331,7 +358,7 @@ fn simple_row(icon: Option<&IconSource>, label: &str, disabled: bool, highlighte
         .radius(8.0)
         .cursor(if disabled { Cursor::Default } else { Cursor::Pointer })
         .child(highlight_overlay(highlighted && !disabled, k))
-        .child(body);
+        .child(content);
     if disabled { row.layer_opacity(0.5) } else { row }
 }
 
@@ -491,6 +518,17 @@ impl<'a> CommandPalettePanel<'a> {
     ) -> Self {
         self.entries.push(Entry {
             body: ItemBody::Simple { icon, label: label.into() },
+            disabled: false,
+            press: Some(press.into_tx_handler()),
+        });
+        self
+    }
+
+    /// Adds an item with your own content, such as a title over a description. `label` names it for the filter and for
+    /// assistive technology.
+    pub fn item_content<M>(mut self, label: impl Into<String>, content: El, press: impl IntoPressHandler<M>) -> Self {
+        self.entries.push(Entry {
+            body: ItemBody::Custom { label: label.into(), content },
             disabled: false,
             press: Some(press.into_tx_handler()),
         });
@@ -721,12 +759,7 @@ impl<'a> CommandPalettePanel<'a> {
                         let flat = shown[at];
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
-                        let row = match &entry.body {
-                            ItemBody::Simple { icon, label } => {
-                                simple_row(icon.as_ref(), label, entry.disabled, highlighted, k)
-                            }
-                            ItemBody::Result(item) => result_row(item, highlighted, k),
-                        };
+                        let row = entry_row(entry, highlighted, k);
                         children.push(rows.bind(row, flat, at, shown.len()));
                     }
                 } else {
@@ -736,12 +769,7 @@ impl<'a> CommandPalettePanel<'a> {
                         let flat = shown[at];
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
-                        let row = match &entry.body {
-                            ItemBody::Simple { icon, label } => {
-                                simple_row(icon.as_ref(), label, entry.disabled, highlighted, k)
-                            }
-                            ItemBody::Result(item) => result_row(item, highlighted, k),
-                        };
+                        let row = entry_row(entry, highlighted, k);
                         items = items.child(rows.bind(row, flat, at, shown.len()));
                     }
                     let heading = say(label.clone(), weight(XS, 600.0), k.text_subtle).px(8.0).pt(4.0).a11y_hidden();
@@ -771,7 +799,8 @@ impl<'a> CommandPalettePanel<'a> {
             .scroll(ScrollSpec::default())
             .scroll_margin(8.0)
             .child(list);
-        let list = ringed(list, 1.0, k.hairline, &[]);
+        // The list lies over the footer, which would hide the lower side of its ring.
+        let list = ringed(list, 1.0, k.hairline, &[]).paint_order(1);
 
         let footer = footer.map(|content| {
             row()
@@ -819,6 +848,7 @@ fn mount_dialog(
             .transition_motion(curve, curve);
         let mut panel = content
             .animated_changes()
+            .frame_motion(Anim::INSTANT)
             .key(format!("{key}-dialog"))
             .role("dialog")
             .label("Command palette")
@@ -956,6 +986,12 @@ impl<'a> CommandPalette<'a> {
         press: impl IntoPressHandler<M>,
     ) -> Self {
         self.panel = self.panel.item(icon, label, press);
+        self
+    }
+
+    /// Adds an item with your own content. See [`CommandPalettePanel::item_content`].
+    pub fn item_content<M>(mut self, label: impl Into<String>, content: El, press: impl IntoPressHandler<M>) -> Self {
+        self.panel = self.panel.item_content(label, content, press);
         self
     }
 

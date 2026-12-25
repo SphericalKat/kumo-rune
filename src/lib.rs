@@ -67,7 +67,9 @@ pub use input_group::{InputGroup, search_input};
 pub use loader::{Loader, SkeletonLine, SkeletonVariant};
 pub use logo::{CloudflareLogo, CloudflareLogoColor, CloudflareLogoVariant, PoweredByCloudflare, cloudflare_logo_svg};
 pub use nav::{Collapsible, PageSelector, PageState, Pagination, PaginationLabels, Parts, Tabs};
-pub use palette::{CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightedText, ResultItem};
+pub use palette::{
+    CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightRange, HighlightedText, ResultItem,
+};
 pub use popup::{Popover, Tooltip};
 pub use radio::{RadioAppearance, RadioControlPosition, RadioGroup};
 pub use rune_headless::{DateRange, DateValue, Placement, SelectState};
