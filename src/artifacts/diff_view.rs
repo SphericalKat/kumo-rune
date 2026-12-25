@@ -19,7 +19,7 @@ use super::diff::{
 use super::file_tree::{FileTree, FileTreeState};
 use super::labels::Labels;
 use super::previews::{ArtifactsPreview, file_icon};
-use super::shared::{ArtifactsFileLabel, FocusStop, closes_popup, popup_below, tipped};
+use super::shared::{ArtifactsFileLabel, FocusStop, closes_popup, popup_below};
 use super::types::{
     ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffRenderer, DiffStats, FileIconRenderer, RenderDiffInput,
 };
@@ -31,7 +31,7 @@ use crate::display::{Badge, BadgeVariant};
 use crate::popup::Tips;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
-use crate::{Button, Theme, Tooltip, Ui};
+use crate::{Button, Dropdown, DropdownItem, Theme, Tooltip, Ui};
 
 /// Coloured byte ranges, as the highlighter hands them out.
 type TokenRuns = Rc<[(Range<usize>, Color)]>;
@@ -1297,6 +1297,7 @@ fn diff_file_name(path: &str, old_path: Option<&str>, labels: &Labels, k: &Theme
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn diff_options_menu(
     key: &str,
     mode: DiffMode,
@@ -1307,6 +1308,97 @@ fn diff_options_menu(
     state: &DiffViewState,
     access: &Lens<DiffViewState>,
     ui: Option<&Ui>,
+    k: &Theme,
+    layer: &mut Vec<El>,
+) -> El {
+    if let Some(ui) = ui {
+        diff_options_menu_dropdown(
+            key,
+            mode,
+            on_mode_change,
+            any_expanded,
+            file_actions,
+            labels,
+            state,
+            access,
+            ui,
+            k,
+            layer,
+        )
+    } else {
+        diff_options_menu_manual(key, mode, on_mode_change, any_expanded, file_actions, labels, state, access, k, layer)
+    }
+}
+
+fn diff_options_menu_dropdown(
+    key: &str,
+    mode: DiffMode,
+    on_mode_change: On<DiffMode>,
+    any_expanded: Option<bool>,
+    file_actions: Option<(On<()>, On<()>)>,
+    labels: &Labels,
+    state: &DiffViewState,
+    access: &Lens<DiffViewState>,
+    ui: &Ui,
+    k: &Theme,
+    layer: &mut Vec<El>,
+) -> El {
+    let open = state.menu.as_deref() == Some(key);
+    let key_owned = key.to_owned();
+    let mut trigger = Button::icon_only(&DOTS_THREE_BOLD, &labels.diff_options).ghost().size(Size::Sm).build(k);
+    if open {
+        trigger = trigger.fill(k.tint);
+    }
+    let open_key = key_owned.clone();
+    let open_access = Rc::clone(access);
+    let toggle: On<bool> = Rc::new(move |open| {
+        let (access, key) = (Rc::clone(&open_access), open_key.clone());
+        TxHandler::from_erased(move |s, _tx| {
+            let state = access(s);
+            if open {
+                state.menu = Some(key.clone());
+            } else if state.menu.as_deref() == Some(key.as_str()) {
+                state.menu = None;
+            }
+        })
+    });
+    let mut menu = Dropdown::new(ui, key_owned.clone(), labels.diff_options.clone(), open).on_open_handler(toggle);
+    let unified = mode == DiffMode::Unified;
+    let split = mode == DiffMode::Split;
+    let mut radio = Vec::new();
+    for (label, selected, target) in
+        [(labels.diff_unified.clone(), unified, DiffMode::Unified), (labels.diff_split.clone(), split, DiffMode::Split)]
+    {
+        let change = on_mode_change.clone();
+        let press = TxHandler::from_erased(move |s, tx| {
+            change(target).call(s, tx);
+        });
+        radio.push(DropdownItem::new(label).radio(selected).on_press(press));
+    }
+    menu = menu.radio_group(radio);
+    if let Some((expand_all, collapse_all)) = file_actions {
+        menu = menu.separator();
+        let expanded = any_expanded.unwrap_or(false);
+        let label = if expanded { &labels.collapse_all_files } else { &labels.expand_all_files };
+        let action = if expanded { collapse_all } else { expand_all };
+        let press = TxHandler::from_erased(move |s, tx| {
+            action(()).call(s, tx);
+        });
+        menu = menu.item(DropdownItem::new(label.clone()).on_press(press));
+    }
+    let trigger = menu.build(trigger, k, layer);
+    Tooltip::new(ui, format!("{key_owned}-tip"), labels.diff_options.clone()).disabled(open).build(trigger, k, layer)
+}
+
+fn diff_options_menu_manual(
+    key: &str,
+    mode: DiffMode,
+    on_mode_change: On<DiffMode>,
+    any_expanded: Option<bool>,
+    file_actions: Option<(On<()>, On<()>)>,
+    labels: &Labels,
+    state: &DiffViewState,
+    access: &Lens<DiffViewState>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) -> El {
@@ -1324,9 +1416,6 @@ fn diff_options_menu(
         .press_on_return();
     if open {
         trigger = trigger.fill(k.tint);
-    }
-    if let Some(ui) = ui {
-        trigger = tipped(ui, key, labels.diff_options.clone(), trigger, k, layer);
     }
     let close_key = key_owned.clone();
     let close_access = Rc::clone(access);
