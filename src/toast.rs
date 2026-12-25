@@ -2,8 +2,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::{
-    Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, LayoutHandler, LiveRegion,
-    PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
+    Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, Key, KeyHandler, LayoutHandler,
+    LiveRegion, PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
 };
 
 use crate::base::{SHADOW_LG, Size, browser_outline, fade, glyph, ringed, say};
@@ -430,6 +430,9 @@ impl ToastItem {
 
 /// Updates the toasts for this frame. Returns true when the view must be built again.
 pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
+    if !tx.focus_within("kumo-toasts") {
+        ui.toasts.prev_focus = tx.focused().map(str::to_owned);
+    }
     let mut changed = std::mem::take(&mut ui.toasts.dirty);
     let before_len = ui.toasts.items.len();
 
@@ -848,6 +851,34 @@ fn apply_timeout(item: &mut ToastItem, timeout: Option<f64>, expanded: bool, clo
     }
 }
 
+fn return_focus(ui: &Ui, closing: &str, tx: &mut Tx) {
+    if !tx.focus_within(closing) {
+        return;
+    }
+    if !tx.focus_visible() {
+        match ui.toasts.prev_focus.clone() {
+            Some(key) => tx.focus(key, false),
+            None => tx.blur(),
+        }
+        return;
+    }
+    let items = &ui.toasts.items;
+    let next = items
+        .iter()
+        .position(|t| t.key == closing)
+        .and_then(|i| {
+            items.iter().skip(i + 1).find(|t| !t.ending).or_else(|| items[..i].iter().rev().find(|t| !t.ending))
+        })
+        .map(|t| t.key.clone());
+    if let Some(key) = next {
+        tx.focus(key, true);
+    } else if let Some(key) = ui.toasts.prev_focus.clone() {
+        tx.focus(key, true);
+    } else {
+        tx.blur();
+    }
+}
+
 pub(crate) fn dismiss(ui: &mut Ui, id: &str, clock: f64) {
     if let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == id && !t.ending) {
         t.start_ending(clock, ToastDir::None, 0.0, 0.0);
@@ -920,15 +951,32 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
         stack = stack.child(card(item, ui, pin_bottom, stack_w, k));
     }
 
-    let view = el()
+    let lens_region = Rc::clone(&ui.lens);
+    let stack = stack
         .key("kumo-toasts")
         .role("region")
         .label("Notifications")
         .live_region(LiveRegion::Polite)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .child(stack);
+        .focusable(true)
+        .tab_index(-1)
+        .landmark_entry()
+        .no_focus_ring()
+        .on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| {
+            let shift = ev.mods.shift;
+            let from_region = tx.focused() == Some("kumo-toasts");
+            let restore = ev.key == Key::Function(6) || (ev.key == Key::Tab && shift && from_region);
+            if !restore {
+                return false;
+            }
+            let prev = lens_region(s.reborrow()).toasts.prev_focus.clone();
+            if let Some(key) = prev {
+                tx.focus(key, true);
+                true
+            } else {
+                false
+            }
+        }));
+    let view = el().key("kumo-toast-layer").absolute(0.0, 0.0).w_full().h_full().child(stack);
     layer.push(view);
     for toast in &ui.toasts.clipboard {
         let mut panel = ringed(
@@ -982,6 +1030,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .toast_close(close_ink)
         .on_press(TxHandler::from_erased(move |mut s, tx| {
             let clock = tx.clock();
+            return_focus(lens_close(s.reborrow()), &close_key, tx);
             dismiss(lens_close(s.reborrow()), &close_key, clock);
         }))
         .build(k);
@@ -1100,6 +1149,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         }))
         .on_escape_handler(TxHandler::from_erased(move |mut s, tx| {
             let clock = tx.clock();
+            return_focus(lens_escape(s.reborrow()), &esc_key, tx);
             dismiss(lens_escape(s.reborrow()), &esc_key, clock);
         }));
     root = browser_outline(root, 12.0, false, k).child(surface);
@@ -1160,6 +1210,8 @@ pub(crate) struct Toasts {
     pub(crate) focus: bool,
     pub(crate) leave_pending: bool,
     pub(crate) dirty: bool,
+    /// Where focus was before it entered the toasts.
+    pub(crate) prev_focus: Option<String>,
     /// Clipboard toasts anchored to their copy button.
     pub(crate) clipboard: Vec<ClipboardToast>,
 }

@@ -118,11 +118,12 @@ pub(crate) enum Channel {
     /// How far the colour is lifted, from 0 to 1.
     Lift,
     Opacity,
-    Scale,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Track {
+    /// The value on the frame of the change.
+    old: f32,
     from: f32,
     to: f32,
     at: f64,
@@ -130,6 +131,9 @@ struct Track {
 
 impl Track {
     fn value(self, now: f64) -> f32 {
+        if now < self.at - 1.5 * START_DELAY {
+            return self.old;
+        }
         let t = Ease::CubicOut.at(((now - self.at) / STATE_SECONDS) as f32);
         self.from + (self.to - self.from) * t
     }
@@ -155,10 +159,12 @@ impl Motion {
     /// The first call for a part lands at once.
     pub(crate) fn state(&self, channel: Channel, part: usize, to: f32, now: f64) -> f32 {
         let mut tracks = self.tracks.borrow_mut();
-        let track = tracks.entry((channel, part)).or_insert(Track { from: to, to, at: now });
+        let track = tracks.entry((channel, part)).or_insert(Track { old: to, from: to, to, at: now });
         if track.to != to {
-            let at = now + START_DELAY;
-            *track = Track { from: track.value(now), to, at };
+            // ECharts goes on with the old state until the next frame, and moves from there one frame later.
+            let next = now + START_DELAY;
+            let at = next + START_DELAY;
+            *track = Track { old: track.value(now), from: track.value(next), to, at };
             self.until.set(at + STATE_SECONDS);
         }
         track.value(now)
