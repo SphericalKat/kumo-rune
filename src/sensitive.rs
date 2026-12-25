@@ -138,25 +138,30 @@ impl<'a> SensitiveInput<'a> {
             &[],
         )
         .focus_within_flat()
-        .focus_within_ring(2.0, 0.0, k.focus)
+        .focus_within_ring(1.5, 0.0, if invalid { k.danger } else { k.focus_soft() })
         .hover_group();
         if masked && !self.disabled {
             container = container.cursor(Cursor::Pointer);
         } else if self.disabled {
             container = container.cursor(Cursor::NotAllowed);
         }
+        let (flens, fkey) = (std::rc::Rc::clone(&self.ui.lens), self.key.clone());
+        let hide_on_leave = if self.revealed && has_value { hide.clone() } else { None };
+        container = container.on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
+            let was = flens(s.reborrow()).is_sensitive_focus(&fkey);
+            flens(s.reborrow()).set_sensitive_focus(&fkey, inside);
+            if !inside && was {
+                if let Some(hide) = &hide_on_leave {
+                    hide.call(s, tx);
+                }
+            }
+        }));
         if self.revealed && has_value {
-            let (left, away) = (hide.clone(), hide.clone());
-            if let (Some(left), Some(away)) = (left, away) {
-                container = container
-                    .on_focus_within_change_handler(BoolHandler::from_erased(move |s, inside, tx| {
-                        if !inside {
-                            left.call(s, tx);
-                        }
-                    }))
-                    .on_focus_lost_handler(away);
+            if let Some(away) = hide.clone() {
+                container = container.on_focus_lost_handler(away);
             }
         }
+        let focused = self.ui.is_sensitive_focus(&self.key);
 
         if masked {
             let mut mask = row()
@@ -172,39 +177,47 @@ impl<'a> SensitiveInput<'a> {
                 .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer });
             if !self.disabled {
                 let show = toggle(true);
-                let (key, read_only) = (self.key.clone(), self.read_only);
+                let (key, read_only, lens) = (self.key.clone(), self.read_only, std::rc::Rc::clone(&self.ui.lens));
                 mask = mask
                     .focusable(true)
                     .press_on_return()
                     .hover_group()
                     .hover_motion(Anim::INSTANT, Anim::INSTANT)
-                    .on_press(TxHandler::from_erased(move |s, tx| {
+                    .on_press(TxHandler::from_erased(move |mut s, tx| {
                         if let Some(show) = &show {
-                            show.call(s, tx);
+                            show.call(s.reborrow(), tx);
                         }
                         if !read_only {
                             tx.focus_in(key.clone(), "value", false);
+                        } else {
+                            lens(s.reborrow()).set_sensitive_focus(&key, false);
+                            tx.blur();
                         }
                     }));
+            } else {
+                mask = mask.focusable(true).tab_index(-1);
             }
             let mut bullet = say("••••••••", font, k.text_default).a11y_hidden();
             let mut reveal_word = None;
             if !self.disabled {
                 bullet = bullet
-                    .group_opacity(1.0, 0.0)
-                    .group_motion(Anim::INSTANT, Anim::INSTANT)
-                    .group_focus_within(self.key.clone());
+                    .group_opacity(if focused { 0.0 } else { 1.0 }, 0.0)
+                    .group_motion(Anim::INSTANT, Anim::INSTANT);
                 reveal_word = Some(
                     say("Click to reveal", font, k.text_subtle)
                         .absolute(0.0, 0.0)
                         .a11y_hidden()
-                        .group_opacity(0.0, 1.0)
-                        .group_motion(Anim::INSTANT, Anim::INSTANT)
-                        .group_focus_within(self.key.clone()),
+                        .group_opacity(if focused { 1.0 } else { 0.0 }, 1.0)
+                        .group_motion(Anim::INSTANT, Anim::INSTANT),
                 );
             }
             mask = mask.child(el().child(bullet).children(reveal_word));
-            container = container.child(row().w(natural).grow(1.0).shrink()).child(mask);
+            let mut spacer = row().w(natural).grow(1.0).shrink();
+            if self.disabled {
+                let dots = "•".repeat(self.edit.text.chars().count());
+                spacer = spacer.child(say(dots, font, k.text_subtle).a11y_hidden());
+            }
+            container = container.child(spacer).child(mask);
         } else {
             let ink = if self.disabled { k.text_subtle } else { k.text_default };
             let mut field = bare(self.edit, font, k, "")
@@ -233,13 +246,14 @@ impl<'a> SensitiveInput<'a> {
             container = container.child(wired(field, self.wire));
         }
 
-        if self.revealed && !self.disabled {
+        if !self.disabled {
+            let shown = self.revealed;
             let mut eye = row()
                 .key("toggle")
                 .role("button")
-                .label("Hide value")
+                .label(if shown { "Hide value" } else { "Reveal value" })
                 .focusable(true)
-                .press_on_return()
+                .tab_index(if shown { 0 } else { -1 })
                 .radius(4.0)
                 .focus_ring(2.0, 0.0, k.brand)
                 .hover_group()
@@ -247,9 +261,28 @@ impl<'a> SensitiveInput<'a> {
                 .cursor(Cursor::Pointer)
                 .pin(None, Some((h - icon_size) / 2.0), Some(pad), None)
                 .size(icon_size, icon_size)
-                .child(glyph(&icons::EYE_SLASH, icon_size, k.text_subtle).group_color(k.text_default));
-            if let Some(hide) = hide.clone() {
-                eye = eye.on_press(hide);
+                .child(
+                    glyph(
+                        if shown { &icons::EYE_SLASH } else { &icons::EYE },
+                        icon_size,
+                        k.text_subtle,
+                    )
+                    .group_color(k.text_default),
+                );
+            if shown {
+                eye = eye.press_on_return();
+                if let Some(hide) = hide.clone() {
+                    let (lens, key) = (std::rc::Rc::clone(&self.ui.lens), self.key.clone());
+                    eye = eye.on_press(TxHandler::from_erased(move |mut s, tx| {
+                        lens(s.reborrow()).set_sensitive_focus(&key, true);
+                        hide.call(s.reborrow(), tx);
+                        if has_value {
+                            tx.focus_in(key.clone(), "mask", false);
+                        }
+                    }));
+                }
+            } else {
+                eye = eye.opacity(0.0);
             }
             container = container.child(eye);
         }
@@ -258,7 +291,7 @@ impl<'a> SensitiveInput<'a> {
             let done = self.ui.is_copied(&self.key);
             let (lens, id, value) = (std::rc::Rc::clone(&self.ui.lens), self.key.clone(), self.edit.text.clone());
             let then = self.on_copy;
-            let rest = if self.edit.focused { 1.0 } else { 0.0015 };
+            let rest = if self.edit.focused || focused { 1.0 } else { 0.0015 };
             let motion = rune::Curve::tween(FAST, EASE);
             let copy = row()
                 .key("copy")
@@ -271,7 +304,6 @@ impl<'a> SensitiveInput<'a> {
                 .animated_changes()
                 .group_opacity(rest, 1.0)
                 .group_motion(motion, motion)
-                .group_focus_within(self.key.clone())
                 .px(8.0)
                 .py(2.0)
                 .corners([6.0, 6.0, 0.0, 0.0])

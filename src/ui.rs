@@ -36,6 +36,8 @@ pub struct Ui {
     pub(crate) inline_hover: Option<String>,
     /// The inline copy control with focus, and whether the keyboard put it there.
     pub(crate) inline_focus: Option<(String, bool)>,
+    /// Sensitive inputs with focus inside.
+    pub(crate) sensitive_focus: HashSet<String>,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
 }
@@ -76,6 +78,7 @@ impl Ui {
             revealed: HashSet::new(),
             inline_hover: None,
             inline_focus: None,
+            sensitive_focus: HashSet::new(),
             folding: HashMap::new(),
         }
     }
@@ -178,6 +181,18 @@ impl Ui {
             });
         }
         self.wake(tx);
+    }
+
+    pub(crate) fn set_sensitive_focus(&mut self, key: &str, inside: bool) {
+        if inside {
+            self.sensitive_focus.insert(key.to_owned());
+        } else {
+            self.sensitive_focus.remove(key);
+        }
+    }
+
+    pub(crate) fn is_sensitive_focus(&self, key: &str) -> bool {
+        self.sensitive_focus.contains(key)
     }
 
     pub(crate) fn set_inline_hover(&mut self, key: &str, on: bool) {
