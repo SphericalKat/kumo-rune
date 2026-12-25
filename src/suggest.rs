@@ -25,6 +25,7 @@ pub struct SuggestState {
     width: f32,
     search: TextEdit,
     visible: bool,
+    reveal: Option<String>,
 }
 
 impl Default for SuggestState {
@@ -38,6 +39,7 @@ impl Default for SuggestState {
             width: 0.0,
             search: TextEdit::default(),
             visible: true,
+            reveal: None,
         }
     }
 }
@@ -75,6 +77,7 @@ impl SuggestState {
         self.active = None;
         self.search.clear();
         self.reported = None;
+        self.reveal = None;
     }
 
     pub fn toggle(&mut self) {
@@ -352,6 +355,13 @@ impl PopupWire {
         }
     }
 
+    /// The row key of the current highlight, for revealing it when a list opens.
+    fn active_row(&self, state: &SuggestState) -> Option<String> {
+        let at = state.active?;
+        let shown = state.matches_items(&self.items, self.popup_search);
+        shown.get(at).map(|&idx| self.row_key(idx))
+    }
+
     fn step(&self, mut s: StateAccess<'_>, key: &Key, tx: &mut Tx) -> bool {
         let state = (self.state)(s.reborrow());
         let shown = state.matches_items(&self.items, self.popup_search);
@@ -621,15 +631,23 @@ impl PopupWire {
             )));
         }
         let rows = self.render_rows(&shown, state.active, k);
+        let reveal_state = Rc::clone(&self.state);
+        let list_key = self.list_key();
         let list = col()
-            .key(self.list_key())
+            .key(list_key.clone())
             .role("listbox")
             .label(self.name.clone())
             .w_full()
             .min_h(0.0)
             .shrink()
             .scroll(ScrollSpec::default())
+            .scroll_margin(8.0)
             .preserve_focus_on_press(true)
+            .on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
+                if let Some(row) = (reveal_state)(s.reborrow()).reveal.take() {
+                    tx.scroll_into_view_in(list_key.clone(), row);
+                }
+            }))
             .child(rows);
         let popup = ringed(popup.child(list), 1.0, k.line, SHADOW_LG)
             .instant_changes()
@@ -1321,6 +1339,7 @@ impl<'a> Combobox<'a> {
                         state.all = true;
                         state.open = true;
                         state.active = keys.open_highlight(state, &ev.key);
+                        state.reveal = keys.active_row(state);
                     }
                     Key::Enter if state.open => {
                         if state.active.is_some() {
@@ -1343,6 +1362,7 @@ impl<'a> Combobox<'a> {
                 state.all = true;
                 state.open = true;
                 state.active = open.selected_pos(state);
+                state.reveal = open.active_row(state);
             }
             false
         }));
@@ -1391,6 +1411,7 @@ impl<'a> Combobox<'a> {
                     state.all = true;
                     state.open = true;
                     state.active = toggle.selected_pos(state);
+                    state.reveal = toggle.active_row(state);
                 }
                 tx.focus(focus.clone(), false);
             }))
@@ -1480,6 +1501,7 @@ impl<'a> Combobox<'a> {
                     state.all = true;
                     state.open = true;
                     state.active = toggle.selected_pos(state);
+                    state.reveal = toggle.active_row(state);
                     true
                 }
             };
@@ -1499,6 +1521,7 @@ impl<'a> Combobox<'a> {
                     state.all = true;
                     state.open = true;
                     state.active = keys.open_highlight(state, &ev.key);
+                    state.reveal = keys.active_row(state);
                     if let Some(key) = &search_focus {
                         tx.focus(key.clone(), true);
                     }
@@ -1561,6 +1584,7 @@ impl<'a> Combobox<'a> {
                     state.all = true;
                     state.open = true;
                     state.active = toggle.selected_pos(state);
+                    state.reveal = toggle.active_row(state);
                     true
                 }
             };
@@ -1580,6 +1604,7 @@ impl<'a> Combobox<'a> {
                     state.all = true;
                     state.open = true;
                     state.active = keys.open_highlight(state, &ev.key);
+                    state.reveal = keys.active_row(state);
                     if let Some(key) = &search_focus {
                         tx.focus(key.clone(), true);
                     }
@@ -1650,6 +1675,7 @@ impl<'a> Combobox<'a> {
                         state.all = true;
                         state.open = true;
                         state.active = keys.open_highlight(state, &ev.key);
+                        state.reveal = keys.active_row(state);
                     }
                     Key::Enter if state.open => {
                         if state.active.is_some() {
@@ -1680,7 +1706,8 @@ impl<'a> Combobox<'a> {
             if !state.open {
                 state.all = true;
                 state.open = true;
-                state.active = None;
+                state.active = open.selected_pos(state);
+                state.reveal = open.active_row(state);
             }
             false
         }));
