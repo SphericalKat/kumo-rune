@@ -203,7 +203,9 @@ impl FocusStop {
                     }
                 }))
         });
-        let Some(control) = control else { return stop };
+        let Some(control) = control else {
+            return stop.map(|stop| col().w_full().key(format!("{}-place", self.key)).child(stop));
+        };
         let key = self.key.clone();
         let control_key = control.key_ref().map(str::to_owned).unwrap_or_else(|| format!("{key}-control"));
         self.control.set(Some(control_key.clone()));
