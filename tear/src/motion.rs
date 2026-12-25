@@ -487,8 +487,13 @@ impl Watch {
         }
         let ended = run.on && !moves;
         run.on = moves;
-        run.steps.push((step, frame.time - before));
+        if moves {
+            run.steps.push((step, frame.time - before));
+        }
         let (took, total) = ((frame.time - run.begin) * 1000.0, gap(&run.from, &value));
+        if !moves && !ended {
+            return;
+        }
         // The longest share of the way that Kumo makes in this time.
         let most = |seconds: f64| {
             let share = seconds * 1000.0 / m.ms.min(m.out);
@@ -496,14 +501,16 @@ impl Watch {
                 .map(|t| f64::from(t) / 64.0)
                 .fold(0.0, |most: f32, t| most.max(m.ease.at((t + share).min(1.0) as f32) - m.ease.at(t as f32)))
         };
-        let jump = run.steps.iter().find(|(step, time)| *step > total * (most(*time) + 0.15)).copied();
+        let judged = ended && run.whole && !free && total > slack * 4.0;
+        let far = |(step, time): &&(f32, f64)| judged && *step > total * (most(*time) + 0.15);
+        let jump = run.steps.iter().find(far).copied();
         let named = format!("{:?} of {}", m.what, part.path);
         if moves && took > m.ms.max(m.out) + 2.5 * FRAME * 1000.0 {
             self.fail(
                 "a-motion-ends-on-time",
                 format!("{named} still changes after {took:.0} ms, Kumo takes {:.0}", m.ms),
             );
-        } else if let Some((step, time)) = jump.filter(|_| ended && run.whole && !free && total > slack * 4.0) {
+        } else if let Some((step, time)) = jump {
             let share = step / total * 100.0;
             let most = most(time) * 100.0;
             self.fail(
