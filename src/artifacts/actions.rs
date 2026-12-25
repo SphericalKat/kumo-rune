@@ -14,8 +14,8 @@ use super::files::{FileViewKind, can_download, file_view};
 use super::labels::Labels;
 use super::root::moved_lens;
 use super::shared::{
-    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, closed_dialog, closes_popup, copy_text,
-    is_copied, popup_below, sheet_row_classes, tipped,
+    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, FocusStop, clear_copied, closed_dialog, closes_popup,
+    copy_text, is_copied, popup_below, sheet_row_classes, tipped,
 };
 use super::state::{ActionResult, ArtifactsState, RepoDialog, Settle, answer};
 use super::types::{
@@ -1525,16 +1525,16 @@ fn clone_body(
     let icon: &Icon = if token_error.is_some() { &icons::ARROWS_CLOCKWISE } else { &icons::COPY };
     let opacity = if copied_time.is_some() { 0.0 } else { 1.0 };
     let curve = Curve::tween_proportional(0.15, EASE);
+    let stop = FocusStop::new(state, Rc::clone(lens), "clone-copy-anchor");
     let button = Button::new(label)
         .primary()
         .size(size)
         .loading(pending)
         .icon(icon)
-        .key("clone-copy-button")
-        .on_press(copy)
+        .on_press(stop.on_press(copy))
         .with(move |e| e.w_full().opacity(opacity).opacity_motion(curve).animated_changes())
         .build(k);
-    let mut wrapper = el().key("clone-button-wrap").w_full().shrink().child(button);
+    let mut wrapper = stop.around(el().w_full().shrink(), Some(button)).unwrap_or_else(|| el().w_full().shrink());
     if let Some(time) = copied_time {
         let text = labels.copied_until(&time);
         wrapper = wrapper.child(
