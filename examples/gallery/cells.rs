@@ -3,10 +3,10 @@ use kumo_rune::{
     CloudflareLogo, Code, Collapsible, Column, Combobox, CommandPalette, DatePicker, DateValue, Dialog, Dropdown,
     DropdownItem, Flow, Grid, GridVariant, Input, InputArea, InputGroup, Label, LayerCard, LayerDialog, Link,
     LinkVariant, Loader, Meter, Pagination, Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider,
-    StatusDot, Switch, Table, TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd,
+    StatusDot, Switch, Table, TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say,
     surface, type_,
 };
-use rune::{Color, El, TextStyle, col, el, row, text};
+use rune::{El, TextStyle, col, el, row, text};
 
 use crate::State;
 
@@ -302,11 +302,11 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Breadcrumbs",
             row().items_center().gap(4.0).children([
-                words("Home", type_::SM, k.text_subtle),
-                words("/", type_::SM, k.text_inactive),
-                words("Docs", type_::SM, k.text_subtle),
-                words("/", type_::SM, k.text_inactive),
-                words("Page", TextStyle { weight: 500.0, ..type_::SM }, k.text_default),
+                say("Home", type_::SM, k.text_subtle),
+                say("/", type_::SM, k.text_inactive),
+                say("Docs", type_::SM, k.text_subtle),
+                say("/", type_::SM, k.text_inactive),
+                say("Page", TextStyle { weight: 500.0, ..type_::SM }, k.text_default),
             ]),
         ),
         ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k)),
@@ -452,11 +452,3 @@ fn table(k: &'static Theme) -> Cells {
 }
 
 fn idle(_: &mut State) {}
-
-fn words(words: &str, style: TextStyle, color: Color) -> El {
-    let (up, down) = if style.family == rune::Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
-    let (up, down, line) = (up * style.size, down * style.size, style.line_px());
-    let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
-    let shift = browser - ((line - up - down) / 2.0 + up);
-    text(words).font(style).color(color).offset(0.0, shift)
-}

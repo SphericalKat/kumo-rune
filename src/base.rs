@@ -47,7 +47,8 @@ pub(crate) fn still(e: El) -> El {
     e.instant_changes().hover_motion_within(Anim::INSTANT, Anim::INSTANT)
 }
 
-pub(crate) fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
+/// Text placed on the same baseline as a browser.
+pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     let words: String = words.into();
     text(words).font(style).color(color).offset(0.0, browser_shift(style))
 }
