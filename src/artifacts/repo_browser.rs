@@ -4,36 +4,39 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Color, Current, Cursor, Curve, Easing, EditLens, El, Icon, Key, KeyEvent, KeyHandler, ScrollSpec, Tx, TxHandler,
-    col, el, row,
+    col, el, row, Anim, AnimExt, Color, Current, Cursor, Curve, Easing, EditLens, El, Icon, Key, KeyEvent, KeyHandler,
+    ScrollSpec, TextEdit, TextStyle, Tx, TxHandler,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use super::actions::{
-    ArtifactsCloneButton, ArtifactsRepoMenu, DialogSpec, DialogWidth, StateLens, layer_dialog, state_lens,
+    layer_dialog, state_lens, ArtifactsCloneButton, ArtifactsRepoMenu, DialogSpec, DialogWidth, StateLens,
 };
 use super::commits::{ArtifactsCommitView, ArtifactsCommits};
 use super::file_tree::{ArtifactsFileSheet, ArtifactsFileTree};
-use super::files::{ArtifactsFileControls, ArtifactsFileView, ArtifactsFiles, ArtifactsFinder, displayed_file_path};
+use super::files::{displayed_file_path, ArtifactsFileControls, ArtifactsFileView, ArtifactsFiles, ArtifactsFinder};
 use super::labels::Labels;
 use super::refs::{
-    RefChoice, RefChoiceGroup, RefChoiceLabels, RefChoicesInput, RefChoicesModel, build_ref_choices, ref_for_location,
+    build_ref_choices, ref_for_location, RefChoice, RefChoiceGroup, RefChoiceLabels, RefChoicesInput, RefChoicesModel,
 };
 use super::root::{Access, RepoView};
 use super::shared::{
-    ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSheetSearch,
-    ArtifactsSkeletonText, sheet_body_classes, sheet_row_classes,
+    sheet_body_classes, sheet_row_classes, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph,
+    ArtifactsSheetGroup, ArtifactsSheetSearch, ArtifactsSkeletonText,
 };
 use super::state::{ArtifactsState, ToolbarMode};
 use super::tokens::ArtifactsTokens;
 use super::types::{
-    ArtifactsData, ArtifactsError, ArtifactsOptions, Location, NewToken, Repo, RepoLocation, RepoTarget, Tab,
-    TokenScope,
+    ArtifactsData, ArtifactsError, ArtifactsOptions, CompareMode, Location, NewToken, Repo, RepoLocation, RepoTarget,
+    Tab, TokenScope,
 };
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
-use crate::base::{EASE, SHADOW_LG, SHADOW_SM, Size, fade, focus_ring, glyph, popup_motion, ringed, say, still};
-use crate::type_::{BASE, MONO, SM, XS, weight};
-use crate::{Banner, BannerVariant, Button, ButtonVariant, Theme, Ui, icons};
+use crate::base::{
+    fade, focus_ring, glyph, popup_motion, ringed, say, still, Size, EASE, EASE_OUT, SHADOW_LG, SHADOW_SM,
+};
+use crate::input::bare;
+use crate::type_::{weight, BASE, MONO, SM, XS};
+use crate::{icons, Banner, BannerVariant, Button, ButtonVariant, Theme, Ui};
 
 const SWITCHER_LIMIT: usize = 50;
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
@@ -989,6 +992,727 @@ fn crumb_link<S: 'static>(label: String, path: String, labels: &Labels, access: 
             }
         }))
         .build()
+}
+
+// =============================================================================
+// RefPicker: the branch and tag combobox
+// =============================================================================
+
+const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
+const SHEET_MONO: TextStyle = TextStyle::new(13.0, 400.0).lh(18.57).mono();
+
+type PickHandler<S> = Rc<dyn Fn(&mut S, &str)>;
+
+/// Search branches and tags by name; an empty ref is the default branch.
+pub(crate) struct ArtifactsRefPicker<'a, S: 'static> {
+    ui: &'a Ui,
+    state: &'a ArtifactsState,
+    data: &'a ArtifactsData,
+    labels: &'a Labels,
+    access: Access<S>,
+    key: String,
+    compact: bool,
+    label: Option<String>,
+    value: Option<String>,
+    on_value_change: Option<PickHandler<S>>,
+    fit: bool,
+    min_width: Option<f32>,
+    max_width: Option<f32>,
+}
+
+impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
+    pub(crate) fn new(
+        ui: &'a Ui,
+        state: &'a ArtifactsState,
+        data: &'a ArtifactsData,
+        labels: &'a Labels,
+        access: Access<S>,
+    ) -> ArtifactsRefPicker<'a, S> {
+        ArtifactsRefPicker {
+            ui,
+            state,
+            data,
+            labels,
+            access,
+            key: "artifacts-ref-picker".into(),
+            compact: false,
+            label: None,
+            value: None,
+            on_value_change: None,
+            fit: false,
+            min_width: None,
+            max_width: None,
+        }
+    }
+
+    pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
+    }
+
+    /// Collapses to an icon button beside the file controls on narrow desktops.
+    pub(crate) fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+
+    /// The trigger's accessible name. Defaults to `labels.branch_or_tag`.
+    pub(crate) fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// The selected revision instead of the location's ref. `""` is the default branch.
+    pub(crate) fn value(mut self, value: impl Into<String>) -> Self {
+        self.value = Some(value.into());
+        self
+    }
+
+    /// Called with the picked revision instead of opening it.
+    pub(crate) fn on_value_change(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
+        self.on_value_change = Some(Rc::new(f));
+        self
+    }
+
+    /// Fits the trigger to its content rather than the default 176 points.
+    pub(crate) fn fit(mut self, fit: bool) -> Self {
+        self.fit = fit;
+        self
+    }
+
+    pub(crate) fn min_width(mut self, points: f32) -> Self {
+        self.min_width = Some(points);
+        self
+    }
+
+    pub(crate) fn max_width(mut self, points: f32) -> Self {
+        self.max_width = Some(points);
+        self
+    }
+
+    pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let _ = self.ui;
+        let Some(location) = self.state.repo_location().cloned() else {
+            return el();
+        };
+        let labels = self.labels;
+        let selected_ref = self.value.as_deref().unwrap_or(location.git_ref.as_str());
+        let key = self.key.clone();
+        let trigger_key = format!("{key}-trigger");
+        let model = build_ref_choices(&RefChoicesInput {
+            refs: self.data.refs.data.as_ref(),
+            repo: self.data.repo.data.as_ref(),
+            git_ref: selected_ref,
+            query: self.state.ref_query.text.as_str(),
+            labels: &RefChoiceLabels::from(labels),
+        });
+        let open = self.state.ref_picker_open.as_deref() == Some(key.as_str());
+        let default_branch = model.default_branch.clone();
+        let current = model.current.clone();
+        let pick = make_pick(&self.access, &key, default_branch.clone(), current.clone(), self.on_value_change.clone());
+        let name = self.label.clone().unwrap_or_else(|| labels.branch_or_tag.clone());
+        let shown_ref = ref_label(&model.current);
+        let shown = if shown_ref.is_empty() { labels.branch_or_tag.clone() } else { shown_ref.clone() };
+        let toggle_key = key.clone();
+        let toggle = {
+            let acc = Rc::clone(&self.access);
+            let is_open = open;
+            let key = key.clone();
+            TxHandler::new(move |s: &mut S, _: &mut Tx| {
+                let state = acc(s);
+                if is_open {
+                    state.ref_picker_open = None;
+                } else {
+                    state.ref_picker_open = Some(key.clone());
+                }
+                state.ref_query = TextEdit::default();
+                state.ref_highlight = 0;
+            })
+        };
+        let close = {
+            let acc = Rc::clone(&self.access);
+            let key = key.clone();
+            TxHandler::new(move |s: &mut S, _: &mut Tx| {
+                let state = acc(s);
+                if state.ref_picker_open.as_deref() == Some(key.as_str()) {
+                    state.ref_picker_open = None;
+                }
+                state.ref_query = TextEdit::default();
+                state.ref_highlight = 0;
+            })
+        };
+
+        let trigger = if self.compact {
+            let name = if ref_label(&model.current).is_empty() {
+                labels.branch_or_tag.clone()
+            } else {
+                ref_label(&model.current)
+            };
+            let button = Button::icon_only(&icons::GIT_BRANCH, labels.ref_button(&name))
+                .variant(ButtonVariant::Secondary)
+                .size(Size::Sm)
+                .icon_size(14.0)
+                .key(trigger_key.clone())
+                .on_press(toggle)
+                .build(k);
+            button.role("combobox").press_on_return()
+        } else {
+            let inner = ringed(
+                row().h(26.0).items_center().pl(8.0).pr(24.0).gap(6.0).radius(6.0).fill(k.control),
+                1.0,
+                k.line,
+                &[],
+            )
+            .child(
+                row()
+                    .min_w(0.0)
+                    .items_center()
+                    .gap(6.0)
+                    .child(glyph(&icons::GIT_BRANCH, 14.0, k.text_subtle).shrink_by(0.0))
+                    .child(say(shown.clone(), weight(XS, 400.0), k.text_default).truncate().min_w(0.0)),
+            )
+            .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).pin(None, Some(6.0), Some(6.0), None));
+            let mut visual = still(inner);
+            if !self.fit {
+                visual = visual.w_full();
+            }
+            headless::Button::new(focus_ring(visual, k))
+                .label(name.clone())
+                .on_press(toggle)
+                .build()
+                .key(trigger_key.clone())
+                .role("combobox")
+                .press_on_return()
+        };
+
+        let mut pop = headless::Popover::new(format!("{key}-popup"))
+            .open(open)
+            .label(name)
+            .trigger(trigger)
+            .floating(FloatingPlacement::new(Placement::BottomStart).gap(4.0).fit(false))
+            .on_close_handler(close.clone());
+        if open {
+            let lens = lens_of(&self.access);
+            let edit_lens = {
+                let acc = Rc::clone(&self.access);
+                EditLens::new(move |s: &mut S| &mut acc(s).ref_query)
+            };
+            let flat: Rc<Vec<(String, String, bool)>> = Rc::new(
+                model
+                    .groups
+                    .iter()
+                    .flat_map(|group| {
+                        group
+                            .items
+                            .iter()
+                            .map(|item| (item.key.clone(), item.git_ref.clone(), item.current))
+                            .collect::<Vec<_>>()
+                    })
+                    .collect(),
+            );
+            let total = flat.len();
+            let change_lens = lens.clone();
+            let key_lens = lens.clone();
+            let key_pick = Rc::clone(&pick);
+            let key_refs = Rc::clone(&flat);
+            let key_handler = KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx: &mut Tx| {
+                let active = key_lens(s.reborrow()).ref_highlight;
+                match ev.key {
+                    Key::Down => {
+                        let st = key_lens(s);
+                        if total > 0 {
+                            st.ref_highlight = (active + 1).min(total - 1);
+                        }
+                        true
+                    }
+                    Key::Up => {
+                        let st = key_lens(s);
+                        st.ref_highlight = active.saturating_sub(1);
+                        true
+                    }
+                    Key::Home => {
+                        key_lens(s).ref_highlight = 0;
+                        true
+                    }
+                    Key::End => {
+                        if total > 0 {
+                            key_lens(s).ref_highlight = total - 1;
+                        }
+                        true
+                    }
+                    Key::Enter => {
+                        if let Some((_, git_ref, is_current)) = key_refs.get(active.min(total.saturating_sub(1))) {
+                            if total > 0 {
+                                let next = git_ref.clone();
+                                let _ = is_current;
+                                key_pick(s.reborrow().downcast::<S>(), &next);
+                            }
+                        }
+                        true
+                    }
+                    Key::Escape => {
+                        {
+                            let st = key_lens(s.reborrow());
+                            st.ref_picker_open = None;
+                            st.ref_query = TextEdit::default();
+                            st.ref_highlight = 0;
+                        }
+                        tx.focus(trigger_key.clone(), false);
+                        true
+                    }
+                    _ => false,
+                }
+            });
+            let field = bare(&self.state.ref_query, BASE, k, &labels.find_ref)
+                .key(format!("{key}-input"))
+                .label(labels.find_ref.clone())
+                .placeholder(labels.find_ref.clone(), k.text_subtle)
+                .role("combobox")
+                .spellcheck(false)
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .autofocus()
+                .on_edit_handler(edit_lens)
+                .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
+                    change_lens(s.reborrow()).ref_highlight = 0;
+                }))
+                .on_input_key_handler(key_handler);
+            let search_shell = row()
+                .w_full()
+                .shrink()
+                .h(36.0)
+                .items_center()
+                .px(12.0)
+                .fill(k.control)
+                .corners([8.0, 8.0, 0.0, 0.0])
+                .focus_within_flat()
+                .focus_within_ring(1.5, 0.0, k.focus_soft());
+            let search = ringed(search_shell, 1.0, k.line, &[]).w_full().shrink_by(0.0).mt(-6.0).mb(8.0).child(field);
+            let mut popup = col().w(288.0).max_h(384.0).shrink().py(6.0).radius(8.0).fill(k.base).child(search);
+            let error = self.data.refs.error.as_ref();
+            if let Some(error) = error {
+                let refresh = Rc::clone(&self.access);
+                let retry = TxHandler::new(move |s: &mut S, _: &mut Tx| refresh(s).refresh());
+                if total == 0 {
+                    popup = popup.child(
+                        ArtifactsErrorState::new()
+                            .title(labels.refs_failed.clone())
+                            .error(error)
+                            .labels(labels)
+                            .retrying(self.data.refs.fetching)
+                            .on_retry(retry)
+                            .build(k),
+                    );
+                } else {
+                    let text = error.quota_message().unwrap_or_else(|| labels.refs_failed.clone());
+                    let action = Button::new(labels.try_again.clone())
+                        .variant(ButtonVariant::Secondary)
+                        .size(Size::Sm)
+                        .on_press(retry)
+                        .build(k);
+                    let banner = Banner::text(text).variant(BannerVariant::Error).action(action).build(k);
+                    popup = popup.child(el().px(6.0).pb(4.0).child(banner));
+                }
+            } else if total == 0 {
+                popup = popup.child(row().mx(6.0).shrink_by(0.0).px(16.0).py(8.0).child(say(
+                    labels.no_ref_matches.clone(),
+                    TextStyle::new(14.8, 400.0).lh(16.0),
+                    k.text_subtle,
+                )));
+            }
+            let mut list = col().w_full().role("listbox").grow(1.0).shrink().min_h(0.0).scroll(ScrollSpec::default());
+            let highlight = self.state.ref_highlight;
+            let mut flat_index = 0;
+            for (group_index, group) in model.groups.iter().enumerate() {
+                let mut section = col().w_full().role("group").label(group.value.clone());
+                if group_index > 0 {
+                    section = section.mt(8.0).pt(8.0).border_sides([1.0, 0.0, 0.0, 0.0], k.hairline).border_layout();
+                }
+                section = section.child(
+                    row().mx(6.0).px(8.0).py(6.0).child(say(group.value.clone(), SM, k.text_subtle).a11y_hidden()),
+                );
+                for item in &group.items {
+                    let selected = flat_index == highlight;
+                    let mut visual = still(row())
+                        .mx(6.0)
+                        .min_h(28.0)
+                        .items_center()
+                        .gap(8.0)
+                        .px(8.0)
+                        .py(6.0)
+                        .radius(4.0)
+                        .cursor(Cursor::Pointer)
+                        .unselectable();
+                    if selected {
+                        visual = visual.fill(k.tint);
+                    }
+                    let mut words = row().min_w(0.0).grow(1.0).items_baseline().gap(8.0).child(
+                        el().min_w(0.0).child(ArtifactsFileLabel::new(item.label.clone()).style(XS_MONO).build(k)),
+                    );
+                    if let Some(hint) = &item.hint {
+                        words = words.child(say(hint.clone(), XS, k.text_subtle).shrink_by(0.0));
+                    }
+                    visual = visual.child(words).child(
+                        el().w(16.0)
+                            .shrink_by(0.0)
+                            .items_center()
+                            .justify_center()
+                            .children(item.current.then(|| glyph(&icons::CHECK, 14.0, k.text_default))),
+                    );
+                    let press = Rc::clone(&pick);
+                    let next = item.git_ref.clone();
+                    let option = headless::Button::new(visual)
+                        .label(item.label.clone())
+                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| press(s, &next)))
+                        .build()
+                        .role("option");
+                    section = section.child(option);
+                    flat_index += 1;
+                }
+                list = list.child(section);
+            }
+            popup = popup.child(list);
+            let surface = ringed(popup, 1.0, k.line, SHADOW_LG).focus_group();
+            pop = pop.content(popup_motion(surface, 0.98));
+        }
+        let popup_el = pop.build(layer);
+        if self.compact {
+            el().w_fit().min_w(0.0).child(popup_el)
+        } else if self.fit {
+            let mut wrap = el().w_fit().min_w(0.0).grow(0.0);
+            if let Some(min) = self.min_width {
+                wrap = wrap.min_w(min);
+            }
+            if let Some(max) = self.max_width {
+                wrap = wrap.max_w(max);
+            } else {
+                wrap = wrap.max_w(176.0);
+            }
+            wrap.child(popup_el)
+        } else {
+            el().w(176.0).min_w(0.0).child(popup_el)
+        }
+    }
+}
+
+fn make_pick<S: 'static>(
+    access: &Access<S>,
+    key: &str,
+    default_branch: String,
+    current: String,
+    on_value_change: Option<PickHandler<S>>,
+) -> PickHandler<S> {
+    let acc = Rc::clone(access);
+    let key = key.to_owned();
+    Rc::new(move |s: &mut S, next: &str| {
+        {
+            let state = acc(s);
+            if state.ref_picker_open.as_deref() == Some(key.as_str()) {
+                state.ref_picker_open = None;
+            }
+            state.ref_query = TextEdit::default();
+            state.ref_highlight = 0;
+        }
+        if next.is_empty() || next == current {
+            return;
+        }
+        let mapped = ref_for_location(next, &default_branch);
+        if let Some(handler) = &on_value_change {
+            handler(s, &mapped);
+        } else {
+            let state = acc(s);
+            state.set_ref(mapped);
+            state.arrival = false;
+        }
+    })
+}
+
+// =============================================================================
+// BranchSheet: the phone branch picker
+// =============================================================================
+
+/// Below 640 points, a branch button that opens a sheet of branches and tags.
+pub(crate) struct ArtifactsBranchSheet<'a, S: 'static> {
+    state: &'a ArtifactsState,
+    data: &'a ArtifactsData,
+    labels: &'a Labels,
+    access: Access<S>,
+    key: String,
+    width: f32,
+}
+
+impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
+    pub(crate) fn new(
+        state: &'a ArtifactsState,
+        data: &'a ArtifactsData,
+        labels: &'a Labels,
+        access: Access<S>,
+    ) -> ArtifactsBranchSheet<'a, S> {
+        ArtifactsBranchSheet { state, data, labels, access, key: "artifacts-branch-sheet".into(), width: 400.0 }
+    }
+
+    pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
+    }
+
+    pub(crate) fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
+    }
+
+    pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let Some(location) = self.state.repo_location().cloned() else {
+            return el();
+        };
+        let labels = self.labels;
+        let model = build_ref_choices(&RefChoicesInput {
+            refs: self.data.refs.data.as_ref(),
+            repo: self.data.repo.data.as_ref(),
+            git_ref: location.git_ref.as_str(),
+            query: self.state.ref_query.text.as_str(),
+            labels: &RefChoiceLabels::from(labels),
+        });
+        let current_ref = ref_label(&model.current);
+        let name = if current_ref.is_empty() { labels.branch_or_tag.clone() } else { current_ref };
+        let expanded = location.tab == Tab::Commits;
+        let trigger_key = format!("{}-trigger", self.key);
+        let full_width = (self.width - 32.0).max(40.0);
+        let target_width = if expanded { full_width } else { 40.0 };
+
+        let acc = Rc::clone(&self.access);
+        let trigger_open = TxHandler::new(move |s: &mut S, _: &mut Tx| {
+            let state = acc(s);
+            state.branch_sheet_open = true;
+            state.ref_query = TextEdit::default();
+            state.ref_highlight = 0;
+        });
+
+        let icon_box = row().w(if expanded { 40.0 } else { 40.0 }).shrink_by(0.0).justify_center().child(glyph(
+            &icons::GIT_BRANCH,
+            14.0,
+            k.text_default,
+        ));
+        let label_curve: Anim = if expanded {
+            Curve::tween(0.075, EASE_OUT).delay(0.125).into()
+        } else {
+            Curve::tween(0.075, EASE_OUT).into()
+        };
+        let label_row = row()
+            .min_w(0.0)
+            .grow(1.0)
+            .shrink()
+            .items_center()
+            .gap(8.0)
+            .opacity(if expanded { 1.0 } else { 0.0 })
+            .opacity_motion(label_curve)
+            .child(
+                ArtifactsFileLabel::new(name.clone()).style(weight(BASE.lh(20.0), 500.0)).build(k).grow(1.0).min_w(0.0),
+            )
+            .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle).shrink_by(0.0));
+        let visual = ringed(
+            row()
+                .h(40.0)
+                .w(target_width)
+                .shrink_by(0.0)
+                .items_center()
+                .pr(12.0)
+                .radius(8.0)
+                .fill(k.base)
+                .clip_rounded(8.0)
+                .animated_changes()
+                .animated_width(target_width, Curve::tween(0.2, DRAWER_EASE)),
+            1.0,
+            k.line,
+            &[crate::base::SHADOW_XS[0]],
+        );
+        let visual = focus_ring(still(visual), k).hover_fill(k.tint).cursor(Cursor::Pointer).unselectable();
+        let visual = visual.child(icon_box).child(label_row);
+        let trigger = headless::Button::new(visual)
+            .label(labels.ref_button(&name))
+            .on_press(trigger_open)
+            .build()
+            .key(trigger_key.clone());
+
+        if self.state.branch_sheet_open {
+            let close_acc = Rc::clone(&self.access);
+            let close = TxHandler::new(move |s: &mut S, _: &mut Tx| {
+                let state = close_acc(s);
+                state.branch_sheet_open = false;
+                state.ref_query = TextEdit::default();
+                state.ref_highlight = 0;
+            });
+            let lens = lens_of(&self.access);
+            let edit_lens = {
+                let acc = Rc::clone(&self.access);
+                EditLens::new(move |s: &mut S| &mut acc(s).ref_query)
+            };
+            let flat: Rc<Vec<(String, String, bool)>> = Rc::new(
+                model
+                    .groups
+                    .iter()
+                    .flat_map(|group| {
+                        group
+                            .items
+                            .iter()
+                            .map(|item| (item.key.clone(), item.git_ref.clone(), item.current))
+                            .collect::<Vec<_>>()
+                    })
+                    .collect(),
+            );
+            let default_branch = model.default_branch.clone();
+            let current = model.current.clone();
+            let make_row_pick = |next: String| {
+                let acc = Rc::clone(&self.access);
+                let default_branch = default_branch.clone();
+                let current = current.clone();
+                TxHandler::new(move |s: &mut S, _: &mut Tx| {
+                    {
+                        let state = acc(s);
+                        state.branch_sheet_open = false;
+                        state.ref_query = TextEdit::default();
+                        state.ref_highlight = 0;
+                    }
+                    if next.is_empty() || next == current {
+                        return;
+                    }
+                    let mapped = ref_for_location(&next, &default_branch);
+                    let state = acc(s);
+                    state.set_ref(mapped);
+                    state.arrival = false;
+                })
+            };
+            let enter_acc = Rc::clone(&self.access);
+            let enter_refs = Rc::clone(&flat);
+            let enter_default = default_branch.clone();
+            let enter_current = current.clone();
+            let on_key: Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool> = Rc::new(move |s, event, _tx| {
+                if event.key != Key::Enter {
+                    return false;
+                }
+                let Some((_, next, _)) = enter_refs.first() else {
+                    return true;
+                };
+                let next = next.clone();
+                {
+                    let state = enter_acc(s);
+                    state.branch_sheet_open = false;
+                    state.ref_query = TextEdit::default();
+                    state.ref_highlight = 0;
+                }
+                if !next.is_empty() && next != enter_current {
+                    let mapped = ref_for_location(&next, &enter_default);
+                    let state = enter_acc(s);
+                    state.set_ref(mapped);
+                    state.arrival = false;
+                }
+                true
+            });
+            let search = {
+                let edit_acc = Rc::clone(&self.access);
+                let key_acc = Rc::clone(&self.access);
+                ArtifactsSheetSearch::new(&self.state.ref_query)
+                    .label(labels.find_ref.clone())
+                    .placeholder(labels.find_ref.clone())
+                    .on_edit(move |s: &mut S| &mut edit_acc(s).ref_query)
+                    .on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
+                        let _ = &key_acc;
+                        on_key(s, event, tx)
+                    })
+                    .build(k)
+            };
+            let mut body = sheet_body_classes(col().w_full(), SHEET_VIEWPORT_HEIGHT).child(search);
+            let error = self.data.refs.error.as_ref();
+            if let Some(error) = error {
+                let refresh = Rc::clone(&self.access);
+                let retry = TxHandler::new(move |s: &mut S, _: &mut Tx| refresh(s).refresh());
+                if flat.is_empty() {
+                    body = body.child(
+                        ArtifactsErrorState::new()
+                            .title(labels.refs_failed.clone())
+                            .error(error)
+                            .labels(labels)
+                            .retrying(self.data.refs.fetching)
+                            .on_retry(retry)
+                            .build(k),
+                    );
+                } else {
+                    let text = error.quota_message().unwrap_or_else(|| labels.refs_failed.clone());
+                    let action = Button::new(labels.try_again.clone())
+                        .variant(ButtonVariant::Secondary)
+                        .size(Size::Sm)
+                        .on_press(retry)
+                        .build(k);
+                    let banner = Banner::text(text).variant(BannerVariant::Error).action(action).build(k);
+                    body = body.child(el().pb(8.0).child(banner));
+                }
+            }
+            let mut rows = col().w_full();
+            let mut flat_index = 0;
+            for group in &model.groups {
+                let mut sheet_rows: Vec<El> = Vec::new();
+                for item in &group.items {
+                    let mut visual = sheet_row_classes(row(), k);
+                    if item.current {
+                        visual = visual.fill(k.tint);
+                    }
+                    let label_style = if item.current { weight(SHEET_MONO, 500.0) } else { SHEET_MONO };
+                    let mut words = col()
+                        .min_w(0.0)
+                        .grow(1.0)
+                        .shrink()
+                        .child(ArtifactsFileLabel::new(item.label.clone()).style(label_style).build(k));
+                    if let Some(hint) = &item.hint {
+                        words = words.child(say(hint.clone(), SM, k.text_subtle).truncate());
+                    }
+                    visual = visual.child(words);
+                    if item.current {
+                        visual = visual.child(glyph(&icons::CHECK, 20.0, k.text_default).shrink_by(0.0));
+                    }
+                    let row_el = headless::Button::new(visual)
+                        .label(item.label.clone())
+                        .on_press(make_row_pick(item.git_ref.clone()))
+                        .build()
+                        .key(format!("{}-row-{flat_index}", self.key));
+                    sheet_rows.push(el().role("listitem").child(row_el));
+                    flat_index += 1;
+                }
+                if let Some(group_el) = ArtifactsSheetGroup::new(group.value.clone()).children(sheet_rows).build(k) {
+                    rows = rows.child(group_el);
+                }
+            }
+            if error.is_none() && model.groups.is_empty() {
+                rows = rows.child(
+                    el().py(24.0)
+                        .items_center()
+                        .child(say(labels.no_ref_matches.clone(), SM, k.text_subtle).align(rune::Align::Center)),
+                );
+            }
+            body = body.child(rows);
+            let dialog_key = format!("{}-dialog", self.key);
+            layer_dialog(
+                DialogSpec {
+                    key: &dialog_key,
+                    title: labels.switch_branch.clone(),
+                    description: None,
+                    body,
+                    primary: None,
+                    dismiss: None,
+                    close_label: labels.close.clone(),
+                    alert: false,
+                    dismiss_disabled: false,
+                    width: DialogWidth::Base,
+                    trigger: Some(trigger_key),
+                    on_close: Some(close),
+                },
+                (self.width, SHEET_VIEWPORT_HEIGHT),
+                k,
+                layer,
+            );
+        }
+        trigger
+    }
 }
 
 pub(crate) struct ArtifactsPathBar<'a, S: 'static> {

@@ -75,8 +75,8 @@ pub struct ArtifactsState {
     pub new_repo_menu_open: bool,
     /// The repository switcher menu in the header is open.
     pub switcher_open: bool,
-    /// The branch and tag picker is open.
-    pub ref_picker_open: bool,
+    /// The key of the branch and tag picker that is open.
+    pub ref_picker_open: Option<String>,
     /// What you typed into the branch picker or the phone branch sheet.
     pub ref_query: TextEdit,
     /// The phone branch sheet is open.
@@ -131,7 +131,7 @@ impl Default for ArtifactsState {
             clone_open: false,
             new_repo_menu_open: false,
             switcher_open: false,
-            ref_picker_open: false,
+            ref_picker_open: None,
             ref_query: TextEdit::default(),
             branch_sheet_open: false,
             ref_highlight: 0,
@@ -190,7 +190,7 @@ impl ArtifactsState {
         self.arrival = true;
         self.new_repo_menu_open = false;
         self.switcher_open = false;
-        self.ref_picker_open = false;
+        self.ref_picker_open = None;
         self.ref_query = TextEdit::default();
         self.ref_highlight = 0;
         self.branch_sheet_open = false;
@@ -279,7 +279,7 @@ impl ArtifactsState {
         location.commit = None;
         self.expanded.clear();
         self.branch_sheet_open = false;
-        self.ref_picker_open = false;
+        self.ref_picker_open = None;
         self.ref_query = TextEdit::default();
         self.ref_highlight = 0;
         self.parents_open = false;
