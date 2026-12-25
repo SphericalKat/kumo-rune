@@ -1,11 +1,11 @@
 use kumo_rune::{
     Autocomplete, Badge, BadgeVariant, Banner, BannerVariant, Button, ButtonGroup, Checkbox, ClipboardText,
-    CloudflareLogo, Code, Collapsible, Column, Combobox, CommandPalette, DatePicker, DateValue, Dialog, Dropdown,
-    DropdownItem, Flow, Grid, GridVariant, Input, InputArea, Label, LayerCard, LayerDialog, Link, LinkVariant, Loader,
-    Meter, Pagination, Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider, StatusDot, Switch,
-    Table, TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say, surface, type_,
+    CloudflareLogo, Code, Collapsible, Column, Combobox, DatePicker, Dialog, Dropdown, DropdownItem, Flow, Grid,
+    GridVariant, Input, InputArea, Label, LayerCard, LayerDialog, LayerDialogSize, Link, LinkVariant, Loader, Meter,
+    Pagination, Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider, StatusDot, Switch, Table,
+    TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say, surface, type_,
 };
-use rune::{El, TextStyle, col, el, row, text};
+use rune::{El, TextStyle, Tx, col, el, row, text};
 
 use crate::{State, pages};
 
@@ -42,7 +42,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Input",
             col()
-                .w(178.0)
+                .w(183.0)
                 .gap(12.0)
                 .child(
                     Input::new(&s.text)
@@ -55,6 +55,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     Input::new(&s.invalid)
                         .label("Invalid text")
                         .invalid(true)
+                        .read_only(true)
                         .on_edit(|s: &mut State| &mut s.invalid)
                         .build(k),
                 ),
@@ -86,7 +87,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     Input::new(&s.record)
                         .label("Search DNS records")
                         .placeholder("Search...")
-                        .width(178.0)
+                        .width(183.0)
                         .on_edit(|s: &mut State| &mut s.record),
                 )
                 .button(Button::icon_only(&icons::MAGNIFYING_GLASS, "Search"))
@@ -95,7 +96,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Autocomplete",
-            el().w(298.0).child(
+            el().w_full().child(
                 Autocomplete::new("fruit", "Fruits", &s.autocomplete, |s: &mut State| &mut s.autocomplete)
                     .placeholder("Search fruits…")
                     .options(["Apple", "Banana", "Cherry", "Grape", "Mango", "Orange"])
@@ -104,7 +105,7 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Combobox",
-            el().w(298.0).child(
+            el().w_full().child(
                 Combobox::new("issue", "Issue", &s.combobox, |s: &mut State| &mut s.combobox)
                     .placeholder("Select an issue...")
                     .option("bug", "bug")
@@ -132,6 +133,7 @@ fn toggles(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     .action(Button::new("Delete").destructive().on_press(|s: &mut State| s.dialog_open = false))
                     .on_close(|s: &mut State| s.dialog_open = false)
                     .ui(&s.ui)
+                    .viewport(s.window.get().0, s.window.get().1)
                     .build(k, layer);
             Button::new("Delete").on_press(|s: &mut State| s.dialog_open = true).build(k)
         }),
@@ -215,6 +217,8 @@ fn surfaces(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                 s.layer_dialog_open,
             )
             .description("Search components and jump to a page.")
+            .size(LayerDialogSize::Sm)
+            .viewport(s.window.get().0, s.window.get().1)
             .on_close(|s: &mut State| s.layer_dialog_open = false)
             .build(k, layer);
             Button::new("Open dialog").on_press(|s: &mut State| s.layer_dialog_open = true).build(k)
@@ -276,7 +280,7 @@ fn navigation(s: &State, k: &'static Theme) -> Cells {
             "InputArea",
             InputArea::new(&s.area)
                 .placeholder("Enter your name")
-                .width(186.0)
+                .width(192.0)
                 .ui(&s.ui)
                 .on_edit(|s: &mut State| &mut s.area)
                 .build(k),
@@ -298,11 +302,11 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "DatePicker",
-            col().padding(16.0).fill(k.base).scale(0.85).child(
-                DatePicker::new("date-picker", &s.date, |s: &mut State| &mut s.date)
-                    .today(DateValue::new(2026, 12, 25).unwrap())
-                    .build(k),
-            ),
+            col()
+                .padding(16.0)
+                .fill(k.base)
+                .scale(0.85)
+                .child(DatePicker::new("date-picker", &s.date, |s: &mut State| &mut s.date).today(s.today).build(k)),
         ),
         (
             "Breadcrumbs",
@@ -315,19 +319,17 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             ]),
         ),
         ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k, layer)),
-        ("CommandPalette", {
-            CommandPalette::new("commands", &s.palette, |s: &mut State| &mut s.palette)
-                .group("Commands")
-                .item(Some((&icons::FOLDER).into()), "Create New Project", |s: &mut State| s.palette.close())
-                .item(Some((&icons::GEAR).into()), "Open Settings", |s: &mut State| s.palette.close())
-                .item(Some((&icons::MAGNIFYING_GLASS).into()), "Search Files", |s: &mut State| s.palette.close())
-                .group("Pages")
-                .item(Some((&icons::HOUSE).into()), "Home", |s: &mut State| s.palette.close())
-                .item(Some((&icons::CHART_LINE).into()), "Dashboard", |s: &mut State| s.palette.close())
-                .item(Some((&icons::USERS).into()), "Users", |s: &mut State| s.palette.close())
-                .build(k, layer);
-            Button::new("Open Command Palette").on_press(|s: &mut State| s.palette.open()).build(k)
-        }),
+        (
+            "CommandPalette",
+            pages::command_palette::basic_demo(
+                "commands",
+                &s.palette,
+                |s| &mut s.palette,
+                |s| &mut s.palette.palette,
+                k,
+                layer,
+            ),
+        ),
     ]
 }
 
@@ -345,9 +347,9 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Link",
             col().gap(8.0).children([
-                Link::new("Default link", "#").font(type_::SM).build(k),
-                Link::new("Current color link", "#").font(type_::SM).variant(LinkVariant::Current).build(k),
-                Link::new("Plain link", "#").font(type_::SM).variant(LinkVariant::Plain).build(k),
+                Link::action("Default link", to_top).font(type_::SM).build(k),
+                Link::action("Current color link", to_top).font(type_::SM).variant(LinkVariant::Current).build(k),
+                Link::action("Plain link", to_top).font(type_::SM).variant(LinkVariant::Plain).build(k),
             ]),
         ),
         (
@@ -389,6 +391,7 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             Popover::new(&s.ui, "popover", s.popover_open)
                 .title("Popover Title")
                 .description("This is a popover.")
+                .legacy()
                 .on_open_change(|s: &mut State, open| s.popover_open = open)
                 .build(Button::new("Open Popover").build(k), k, layer),
         ),
@@ -407,7 +410,7 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                 .on_reveal(|s: &mut State, on| s.revealed = on)
                 .on_edit(|s: &mut State| &mut s.secret)
                 .build(k)
-                .w(210.0),
+                .w(215.0),
         ),
     ]
 }
@@ -415,7 +418,8 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
 fn table(k: &'static Theme) -> Cells {
     let worker = |name: &str, dot| {
         let label = if dot == StatusDot::Success { "Active" } else { "Paused" };
-        [Text::new(name).size(Size::Sm).build(k), Badge::dot(label, dot).build(k)]
+        // A browser sets the badge on the baseline of an 18.57 line, which makes the line 20.5 high.
+        [Text::new(name).size(Size::Sm).build(k), col().h(20.5).child(Badge::dot(label, dot).build(k))]
     };
     vec![
         (
@@ -452,3 +456,8 @@ fn table(k: &'static Theme) -> Cells {
 }
 
 fn idle(_: &mut State) {}
+
+/// What a link to `#` does: Kumo's site jumps to the top.
+fn to_top(_: &mut State, tx: &mut Tx) {
+    tx.scroll_to_instant("gallery-scroll-home", 0.0, 0.0);
+}
