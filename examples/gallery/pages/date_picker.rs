@@ -12,12 +12,6 @@ const TODAY: DateValue = match DateValue::new(2026, 12, 23) {
     None => unreachable!(),
 };
 
-/// The day a calendar mounted in the browser marks as today.
-const NOW: DateValue = match DateValue::new(2026, 12, 25) {
-    Some(d) => d,
-    None => unreachable!(),
-};
-
 pub struct State {
     single_a: DatePickerState,
     single_b: DatePickerState,
@@ -56,11 +50,11 @@ impl Default for State {
             range: DatePickerState::with_range_focus(None, TODAY),
             range_min_max: DatePickerState::with_range_focus(None, TODAY),
             dropdown: DatePickerState::with_focus(None, TODAY),
-            pop_single: DatePickerState::with_focus(None, NOW),
+            pop_single: DatePickerState::with_focus(None, crate::today()),
             pop_single_open: false,
-            pop_range: DatePickerState::with_range_focus(None, NOW),
+            pop_range: DatePickerState::with_range_focus(None, crate::today()),
             pop_range_open: false,
-            presets: DatePickerState::with_range_focus(None, NOW),
+            presets: DatePickerState::with_range_focus(None, crate::today()),
             presets_open: false,
             disabled: DatePickerState::with_multiple_focus(Vec::new(), TODAY),
             week: DatePickerState::with_focus(None, TODAY),
@@ -256,7 +250,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .content(
             DatePicker::new("dp-pop-single-cal", &page.pop_single, |s: &mut crate::State| &mut state(s).pop_single)
-                .today(NOW)
+                .today(s.today)
                 .on_select(|s: &mut crate::State, d| state(s).pop_single.set_selected(d))
                 .build(k),
         )
@@ -278,7 +272,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .pad(12.0)
         .content(
             DatePicker::new("dp-pop-range-cal", &page.pop_range, |s: &mut crate::State| &mut state(s).pop_range)
-                .today(NOW)
+                .today(s.today)
                 .months(2)
                 .on_select_range(|s: &mut crate::State, r| state(s).pop_range.set_selected_range(r))
                 .build(k),
@@ -297,10 +291,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         Some(r) => format!("{} \u{2013} {}", fmt_date(r.start), fmt_date(r.end)),
         None => "Select dates".into(),
     };
-    let presets_content = row().w_fit().items_start().child(preset_list(page, NOW, k)).child(
+    let presets_content = row().w_fit().items_start().child(preset_list(page, s.today, k)).child(
         el().padding(12.0).child(
             DatePicker::new("dp-presets-cal", &page.presets, |s: &mut crate::State| &mut state(s).presets)
-                .today(NOW)
+                .today(s.today)
                 .months(2)
                 .on_select_range(|s: &mut crate::State, r| state(s).presets.set_selected_range(r))
                 .build(k),
