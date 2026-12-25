@@ -43,7 +43,7 @@ fn edges(app: &App<State>, spot: &str) -> Option<(bool, bool)> {
     let e = app.had_element(spot)?;
     let len = e.text.as_deref().map_or(0, str::len);
     let [a, b] = e.edit_range?;
-    (a == b).then(|| (a == 0, b >= len))
+    (a == b).then_some((a == 0, b >= len))
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {

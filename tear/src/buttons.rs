@@ -65,13 +65,13 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     // Click then a letter: the ring shows from the letter on and stays through the next click
     // on the same control; a click on another control ends it. Kumo button.tsx:40, switch.tsx:80,
     // checkbox.tsx, radio.tsx use Base UI's focus-visible ring.
-    if matches!(act, Act::Type(_)) {
-        if let Some(before) = app.before_elements().iter().find(|e| e.focused && !e.exiting) {
-            let stayed = app.focus().is_some_and(|e| name(&e) == name(before));
-            rule("letter-keeps-focus-on-its-control", stayed, || {
-                format!("after a letter focus is {:?}", app.focus().map(|e| e.path))
-            })?;
-        }
+    if matches!(act, Act::Type(_))
+        && let Some(before) = app.before_elements().iter().find(|e| e.focused && !e.exiting)
+    {
+        let stayed = app.focus().is_some_and(|e| name(&e) == name(before));
+        rule("letter-keeps-focus-on-its-control", stayed, || {
+            format!("after a letter focus is {:?}", app.focus().map(|e| e.path))
+        })?;
     }
     if let (Some(clicked), true) = (act.clicked(), app.hit)
         && app.before_elements().iter().any(|e| e.focused && name(e) == clicked)

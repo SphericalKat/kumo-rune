@@ -60,12 +60,12 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             })?;
         }
     }
-    if matches!(act, Act::Key(k) if matches!(k.as_str(), "Left" | "Right" | "Up" | "Down" | "Home" | "End")) {
-        if focused_day(app).is_some() {
-            rule("arrow-keys-move-to-an-enabled-day", (10..=22).contains(&focused) && focused != 15, || {
-                format!("focused day is {focused}")
-            })?;
-        }
+    if matches!(act, Act::Key(k) if matches!(k.as_str(), "Left" | "Right" | "Up" | "Down" | "Home" | "End"))
+        && focused_day(app).is_some()
+    {
+        rule("arrow-keys-move-to-an-enabled-day", (10..=22).contains(&focused) && focused != 15, || {
+            format!("focused day is {focused}")
+        })?;
     }
     if matches!(act, Act::Key(k) if k == "Enter" || k == "Space") && focused_day(app).is_some() {
         rule("enter-selects-the-focused-day", range.is_none_or(|(a, b)| a == focused || b == focused), || {
