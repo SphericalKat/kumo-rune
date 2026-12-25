@@ -233,9 +233,7 @@ impl PopupWire {
 
     fn selected_pos(&self, state: &SuggestState) -> Option<usize> {
         let shown = state.matches_items(&self.items, self.popup_search);
-        shown.iter().position(|&idx| {
-            self.selected.get(idx).copied().unwrap_or(false) && !self.items[idx].disabled
-        })
+        shown.iter().position(|&idx| self.selected.get(idx).copied().unwrap_or(false) && !self.items[idx].disabled)
     }
 
     fn close(&self, s: StateAccess<'_>) {
@@ -252,8 +250,7 @@ impl PopupWire {
         if shown.is_empty() {
             return false;
         }
-        let enabled: Vec<usize> =
-            (0..shown.len()).filter(|&pos| !self.items[shown[pos]].disabled).collect();
+        let enabled: Vec<usize> = (0..shown.len()).filter(|&pos| !self.items[shown[pos]].disabled).collect();
         if enabled.is_empty() {
             return false;
         }
@@ -311,11 +308,7 @@ impl PopupWire {
     }
 
     fn bind_trigger(&self, e: El, state: &SuggestState) -> El {
-        let e = e
-            .role("combobox")
-            .label(self.name.clone())
-            .has_popup(HasPopup::Listbox)
-            .expanded(state.open);
+        let e = e.role("combobox").label(self.name.clone()).has_popup(HasPopup::Listbox).expanded(state.open);
         let shown = state.matches_items(&self.items, self.popup_search);
         let active = state.active.and_then(|at| shown.get(at).copied());
         let e = if state.open { e.controls(self.list_key()) } else { e };
@@ -344,7 +337,8 @@ impl PopupWire {
             }
         } else {
             say(item.label.clone(), style, ink).a11y_hidden()
-        };
+        }
+        .h(style.line_px());
         let mut e = el()
             .grid_columns(&[GridTrack::fr(1.0), GridTrack::fixed(16.0)])
             .gap(8.0)
@@ -415,8 +409,7 @@ impl PopupWire {
     }
 
     fn build_search(&self, state: &SuggestState, placeholder: &str, k: &Theme, trigger_key: &str) -> El {
-        let (typed, keys, blur, edit) =
-            (self.clone(), self.clone(), self.clone(), Rc::clone(&self.state));
+        let (typed, keys, blur, edit) = (self.clone(), self.clone(), self.clone(), Rc::clone(&self.state));
         let trigger = trigger_key.to_owned();
         let field = bare(&state.search, BASE, k, placeholder)
             .key(self.search_key())
@@ -452,18 +445,13 @@ impl PopupWire {
                 true
             }))
             .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)));
-        still(ringed(
-            row().w_full().h(36.0).corners([8.0, 8.0, 0.0, 0.0]).fill(k.control),
-            1.0,
-            k.line,
-            &[],
-        ))
-        .focus_within_flat()
-        .focus_within_ring(1.5, 0.0, k.focus_soft())
-        .mx(0.0)
-        .mt(-6.0)
-        .mb(8.0)
-        .child(field.shrink())
+        still(ringed(row().w_full().h(36.0).corners([8.0, 8.0, 0.0, 0.0]).fill(k.control), 1.0, k.line, &[]))
+            .focus_within_flat()
+            .focus_within_ring(1.5, 0.0, k.focus_soft())
+            .mx(0.0)
+            .mt(-6.0)
+            .mb(8.0)
+            .child(field.shrink())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -490,17 +478,14 @@ impl PopupWire {
             Kind::Autocomplete => k.control,
         };
         let leave = Rc::clone(&self.state);
-        let mut popup = col()
-            .py(6.0)
-            .radius(8.0)
-            .fill(fill)
-            .min_w(width)
-            .preserve_focus_on_press(true)
-            .on_hover_change_handler(BoolHandler::from_erased(move |s, inside, _| {
-                if !inside {
-                    (leave)(s).active = None;
-                }
-            }));
+        let mut popup =
+            col().py(6.0).radius(8.0).fill(fill).min_w(width).preserve_focus_on_press(true).on_hover_change_handler(
+                BoolHandler::from_erased(move |s, inside, _| {
+                    if !inside {
+                        (leave)(s).active = None;
+                    }
+                }),
+            );
         popup = match max_height {
             Some(h) => popup.max_h(h),
             None => popup.max_h(384.0),
@@ -510,9 +495,11 @@ impl PopupWire {
         }
         if self.kind == Kind::Combobox && shown.is_empty() {
             let style = TextStyle { size: 14.8, ..BASE.lh(16.0) };
-            popup = popup.child(
-                row().mx(6.0).px(16.0).py(8.0).role("status").child(say(self.empty.clone(), style, k.text_subtle)),
-            );
+            popup = popup.child(row().mx(6.0).px(16.0).py(8.0).role("status").child(say(
+                self.empty.clone(),
+                style,
+                k.text_subtle,
+            )));
         }
         let rows = self.render_rows(&shown, state.active, k);
         let list = col()
@@ -548,13 +535,7 @@ fn group_box(name: String, kids: Vec<El>, first: bool, kind: Kind, k: &Theme) ->
     g.child(label).children(kids)
 }
 
-fn wrap_field(
-    label: Option<&str>,
-    description: Option<&str>,
-    error: Option<&str>,
-    control: El,
-    k: &Theme,
-) -> El {
+fn wrap_field(label: Option<&str>, description: Option<&str>, error: Option<&str>, control: El, k: &Theme) -> El {
     match label {
         Some(name) => {
             let mut field = Field::new(name, control);
@@ -589,11 +570,7 @@ fn value_icons(size: Size) -> (f32, f32, f32) {
 }
 
 fn field_ring(k: &Theme, invalid: bool) -> (Color, Color) {
-    if invalid {
-        (k.danger, k.danger.alpha(k.danger.a * 0.5))
-    } else {
-        (k.line, k.focus_soft())
-    }
+    if invalid { (k.danger, k.danger.alpha(k.danger.a * 0.5)) } else { (k.line, k.focus_soft()) }
 }
 
 /// A text field that suggests ways to finish what you type.
@@ -731,8 +708,7 @@ impl<'a> Autocomplete<'a> {
         let disabled = self.body.disabled;
         let items: Rc<[MenuItem]> = self.items.into();
         let selected: Rc<[bool]> = items.iter().map(|item| item.label == state.edit.text).collect();
-        let (access, words, chosen, changed) =
-            (Rc::clone(&self.access), Rc::clone(&items), self.choose, self.change);
+        let (access, words, chosen, changed) = (Rc::clone(&self.access), Rc::clone(&items), self.choose, self.change);
         let change_c = changed.clone();
         let choose: Choose = Rc::new(move |mut s, idx, tx| {
             let label = words[idx].label.clone();
@@ -809,9 +785,7 @@ impl<'a> Autocomplete<'a> {
         let input = wire.bind_input(input, state);
         let mut box_el = field_box(row(), k, radius, invalid)
             .key(anchor.clone())
-            .on_layout_handler(LayoutHandler::from_erased(move |s, [_, _, w, _], _| {
-                (measure)(s).width = w
-            }))
+            .on_layout_handler(LayoutHandler::from_erased(move |s, [_, _, w, _], _| (measure)(s).width = w))
             .child(input.shrink());
         box_el = match self.body.width {
             Some(w) => box_el.w(w),
@@ -902,12 +876,7 @@ impl<'a> Combobox<'a> {
     }
 
     /// An option whose trigger shows `shown` instead of the row label.
-    pub fn option_shown(
-        mut self,
-        id: impl Into<String>,
-        label: impl Into<String>,
-        shown: impl Into<String>,
-    ) -> Self {
+    pub fn option_shown(mut self, id: impl Into<String>, label: impl Into<String>, shown: impl Into<String>) -> Self {
         self.push_option(id.into(), label.into(), None, false, false);
         if let Some(last) = self.items.last_mut() {
             last.display = Some(shown.into());
@@ -1065,8 +1034,7 @@ impl<'a> Combobox<'a> {
         let invalid = self.body.invalid || self.body.error.is_some();
         let items_vec = std::mem::take(&mut self.items);
         let items: Rc<[MenuItem]> = items_vec.into();
-        let current_idx =
-            self.current.as_deref().and_then(|id| items.iter().position(|item| item.id == id));
+        let current_idx = self.current.as_deref().and_then(|id| items.iter().position(|item| item.id == id));
         let selected: Rc<[bool]> = if self.multiple {
             items.iter().map(|item| self.selected_many.contains(&item.id)).collect()
         } else {
@@ -1134,50 +1102,19 @@ impl<'a> Combobox<'a> {
             e.on_layout_handler(LayoutHandler::from_erased(move |s, [_, _, w, _], _| (measure)(s).width = w))
         };
         let trigger = match self.trigger {
-            TriggerKind::Input => self.build_input_trigger(
-                &wire,
-                state,
-                k,
-                &anchor,
-                &field_key,
-                current_idx.is_some(),
-                invalid,
-                &measure,
-            ),
-            TriggerKind::Value => self.build_value_trigger(
-                &wire,
-                state,
-                k,
-                &anchor,
-                current_idx,
-                &items,
-                invalid,
-                &measure,
-            ),
-            TriggerKind::Custom => self.build_custom_trigger(
-                &wire,
-                state,
-                k,
-                &anchor,
-                current_idx,
-                &items,
-                &measure,
-            ),
+            TriggerKind::Input => {
+                self.build_input_trigger(&wire, state, k, &anchor, &field_key, current_idx.is_some(), invalid, &measure)
+            }
+            TriggerKind::Value => {
+                self.build_value_trigger(&wire, state, k, &anchor, current_idx, &items, invalid, &measure)
+            }
+            TriggerKind::Custom => self.build_custom_trigger(&wire, state, k, &anchor, current_idx, &items, &measure),
             TriggerKind::Multiple => {
                 self.build_multiple_trigger(&wire, state, k, &anchor, &field_key, invalid, &measure)
             }
         };
         let width = self.body.width.unwrap_or(state.width);
-        wire.build_popup(
-            state,
-            k,
-            layer,
-            &anchor,
-            width,
-            self.search_placeholder.as_deref(),
-            self.max_height,
-            &anchor,
-        );
+        wire.build_popup(state, k, layer, &anchor, width, self.search_placeholder.as_deref(), self.max_height, &anchor);
         wrap_field(
             self.body.field_label.as_deref(),
             self.body.description.as_deref(),
@@ -1306,10 +1243,8 @@ impl<'a> Combobox<'a> {
             }))
         };
         trailing.push(caret);
-        let mut box_el = field_box(row(), k, radius, invalid)
-            .key(anchor.clone())
-            .child(input.shrink())
-            .children(trailing);
+        let mut box_el =
+            field_box(row(), k, radius, invalid).key(anchor.clone()).child(input.shrink()).children(trailing);
         box_el = measure(box_el);
         box_el = match self.body.width {
             Some(w) => box_el.w(w),
