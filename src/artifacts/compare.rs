@@ -493,7 +493,7 @@ fn state_on<S: 'static, T: Clone + 'static>(access: &Access<S>, f: impl Fn(&mut 
     })
 }
 
-fn string_hash(text: &str) -> u64 {
+pub(super) fn string_hash(text: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()

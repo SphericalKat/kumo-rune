@@ -15,6 +15,7 @@ mod glyphs;
 mod labels;
 mod markdown;
 mod previews;
+mod refresh;
 mod refs;
 mod repo_browser;
 mod repo_list;
@@ -50,6 +51,7 @@ pub use refs::{
     build_ref_choices, ref_for_location,
 };
 pub use root::{Artifacts, ArtifactsRepoParts};
+pub(crate) use refresh::ArtifactsRefresh;
 pub use state::{ActionResult, ArtifactsState, CompareView, CreateForm, RepoDialog, ToolbarMode};
 pub use types::*;
 pub use util::*;
