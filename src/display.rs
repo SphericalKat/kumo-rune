@@ -2,7 +2,8 @@ use std::rc::Rc;
 
 use rune::{
     Beat, BoolHandler, Color, Cursor, Curve, Easing, El, GridTrack, IconSource, IntoPressHandler, Link as TextLink,
-    LinkPaint, Sequence, Shadow, Shape, Side, Span, TextDecoration, TextStyle, Transition, TxHandler, col, el, oklch, row,
+    LinkPaint, Sequence, Shadow, Shape, Side, Span, TextDecoration, TextStyle, Transition, TxHandler, col, el, oklch,
+    row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -1410,24 +1411,15 @@ impl<'a> Empty<'a> {
             if done {
                 button = button.icon_sequence(Sequence::new(BOUNCE));
             }
-            let command_text = say(
-                c,
-                TextStyle { size: 14.0, ..MONO.lh(21.0) },
-                k.text_default,
-            )
-            .nowrap()
-            .selectable(true);
+            let command_text =
+                say(c, TextStyle { size: 14.0, ..MONO.lh(21.0) }, k.text_default).nowrap().selectable(true);
             let command_view = row().shrink().min_w(0.0).scroll_x().child(command_text);
             let inner = row()
                 .items_baseline()
                 .gap(8.0)
                 .min_w(0.0)
                 .shrink()
-                .child(
-                    say("$", TextStyle { size: 16.0, ..MONO }.lh(19.0), k.text_subtle)
-                        .unselectable()
-                        .a11y_hidden(),
-                )
+                .child(say("$", TextStyle { size: 16.0, ..MONO }.lh(19.0), k.text_subtle).unselectable().a11y_hidden())
                 .child(command_view);
             let line = row()
                 .w_fit()

@@ -3,15 +3,10 @@ use rune::{Align, El, GridTrack, TextEdit, col, el, row};
 
 use super::Demos;
 
+#[derive(Default)]
 pub struct State {
     filter: usize,
     search: TextEdit,
-}
-
-impl Default for State {
-    fn default() -> State {
-        State { filter: 0, search: TextEdit::default() }
-    }
 }
 
 fn state(s: &mut crate::State) -> &mut State {

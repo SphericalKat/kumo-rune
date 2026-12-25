@@ -45,17 +45,15 @@ pub use code::{Code, CodeLang, CodeVariant, Token};
 pub use date::DatePicker;
 pub use dialog::{Dialog, DialogSize, LayerDialog};
 pub use display::{
-    Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, Empty, Grid, GridVariant,
-    LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, kbd, surface,
+    Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, Empty, Grid,
+    GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, kbd, surface,
 };
 pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, pressable, search_input};
 pub use loader::{Loader, SkeletonLine, SkeletonVariant};
-pub use logo::{
-    CloudflareLogo, CloudflareLogoColor, CloudflareLogoVariant, PoweredByCloudflare, cloudflare_logo_svg,
-};
+pub use logo::{CloudflareLogo, CloudflareLogoColor, CloudflareLogoVariant, PoweredByCloudflare, cloudflare_logo_svg};
 pub use nav::{Collapsible, PageSelector, PageState, Pagination, Parts, Tabs};
 pub use popup::{Popover, Select, Tooltip};
 pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};

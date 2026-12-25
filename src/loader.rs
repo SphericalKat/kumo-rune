@@ -209,11 +209,9 @@ impl SkeletonLine {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let width_percent = self.min_width
-            + (sample(self.seed, 1) * f64::from(self.max_width - self.min_width + 1.0)).floor() as f32;
-        let duration = self.exact_duration.unwrap_or_else(|| {
-            cents(self.min_duration, self.max_duration, self.seed, 2)
-        });
+        let width_percent =
+            self.min_width + (sample(self.seed, 1) * f64::from(self.max_width - self.min_width + 1.0)).floor() as f32;
+        let duration = self.exact_duration.unwrap_or_else(|| cents(self.min_duration, self.max_duration, self.seed, 2));
         let delay = self.exact_delay.unwrap_or_else(|| cents(self.min_delay, self.max_delay, self.seed, 3));
         let sweep = LoopSpec::slide(duration, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::EASE_IN_OUT);
         let sweep = LoopSpec { delay, ..sweep };
@@ -228,10 +226,7 @@ impl SkeletonLine {
                 let peak = if k.dark { 0.05 } else { 0.08 };
                 let shine = el()
                     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .linear_gradient(
-                        FRAC_PI_2,
-                        [(0.0, ink.alpha(0.0)), (0.5, ink.alpha(peak)), (1.0, ink.alpha(0.0))],
-                    )
+                    .linear_gradient(FRAC_PI_2, [(0.0, ink.alpha(0.0)), (0.5, ink.alpha(peak)), (1.0, ink.alpha(0.0))])
                     .looping(sweep);
                 with_width(el())
                     .h(self.height)
@@ -248,11 +243,14 @@ impl SkeletonLine {
                     .clip_rounded(8.0)
                     .fill(k.recessed)
                     .child(
-                        el()
-                            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                             .linear_gradient(
                                 FRAC_PI_2,
-                                [(0.0, k.contrast.alpha(0.0)), (0.5, k.contrast.alpha(0.08)), (1.0, k.contrast.alpha(0.0))],
+                                [
+                                    (0.0, k.contrast.alpha(0.0)),
+                                    (0.5, k.contrast.alpha(0.08)),
+                                    (1.0, k.contrast.alpha(0.0)),
+                                ],
                             )
                             .looping(sweep),
                     );
@@ -264,12 +262,7 @@ impl SkeletonLine {
                     .child(el().pin(Some(-4.0), None, Some(-4.0), Some(0.0)).h(1.0).fill(k.fill))
                     .child(el().pin(Some(0.0), Some(-4.0), None, Some(-4.0)).w(1.0).fill(k.fill))
                     .child(el().pin(None, Some(-4.0), Some(0.0), Some(-4.0)).w(1.0).fill(k.fill))
-                    .child(
-                        el()
-                            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                            .radius(8.0)
-                            .border(1.0, k.interact),
-                    )
+                    .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(8.0).border(1.0, k.interact))
             }
         };
         match self.block_height {

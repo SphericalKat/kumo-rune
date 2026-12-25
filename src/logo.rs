@@ -1,8 +1,8 @@
-use rune::{Color as Ink, Cursor, Curve, El, Shape, Shadow, Span, rich, row};
+use rune::{Color as Ink, Cursor, Curve, El, Shadow, Shape, Span, rich, row};
 
+use crate::Theme;
 use crate::base::{EASE, FAST, SHADOW_SM, browser_shift};
 use crate::type_::{SM, weight};
-use crate::Theme;
 
 const ORANGE: u32 = 0xff5e1f;
 const YELLOW: u32 = 0xff9911;
@@ -22,7 +22,7 @@ const WORDMARK: [&str; 10] = [
     "M317.27,108.29h9.19l14.65,34.65H330.89l-2.51-6.14H315.11l-2.46,6.14h-10Zm8.36,21.09-3.84-9.79-3.88,9.79Z",
     "M353.4,108.53h16.27c5.26,0,8.89,1.38,11.21,3.74a10.69,10.69,0,0,1,3,8v.1A10.89,10.89,0,0,1,376.85,131l8.21,12H374l-6.93-10.42h-4.18v10.42H353.4Zm15.83,16.52c3.24,0,5.11-1.57,5.11-4.08v-.1c0-2.7-2-4.08-5.16-4.08h-6.25v8.26Z",
     "M397.68 108.53 L425.36 108.53 L425.36 116.64 L407.12 116.64 L407.12 121.85 L423.64 121.85 L423.64 129.38 L407.12 129.38 L407.12 134.83 L425.61 134.83 L425.61 142.94 L397.68 142.94 L397.68 108.53",
-    "M26.46,129.87A8.44,8.44,0,0,1,18.58,135c-5.21,0-8.8-4.33-8.8-9.29v-.1c0-5,3.49-9.19,8.7-9.19a8.63,8.63,0,0,1,8.18,5.7H36.72c-1.61-8.19-8.81-14.31-18.14-14.31C8,107.84,0,115.86,0,125.74v.09c0,9.89,7.86,17.8,18.48,17.8,9.08,0,16.18-5.88,18.05-13.76Z"
+    "M26.46,129.87A8.44,8.44,0,0,1,18.58,135c-5.21,0-8.8-4.33-8.8-9.29v-.1c0-5,3.49-9.19,8.7-9.19a8.63,8.63,0,0,1,8.18,5.7H36.72c-1.61-8.19-8.81-14.31-18.14-14.31C8,107.84,0,115.86,0,125.74v.09c0,9.89,7.86,17.8,18.48,17.8,9.08,0,16.18-5.88,18.05-13.76Z",
 ];
 
 /// The shape of the Cloudflare logo.
@@ -104,11 +104,8 @@ pub fn cloudflare_logo_svg(variant: CloudflareLogoVariant, color: CloudflareLogo
 </svg>"#
         );
     }
-    let wordmark = WORDMARK
-        .iter()
-        .map(|d| format!(r#"  <path d="{d}" fill="{fill_text}"/>"#))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let wordmark =
+        WORDMARK.iter().map(|d| format!(r#"  <path d="{d}" fill="{fill_text}"/>"#)).collect::<Vec<_>>().join("\n");
     format!(
         r#"<svg viewBox="0 0 425.6 143.63" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Cloudflare logo">
   <path d="{FULL_ORANGE}" fill="{fill_orange}"/>
@@ -151,10 +148,8 @@ impl PoweredByCloudflare {
             .color(fg)
             .nowrap()
             .offset(0.0, browser_shift(style));
-        let logo = CloudflareLogo::new(16.0 * 49.0 / 22.0)
-            .variant(CloudflareLogoVariant::Glyph)
-            .color(self.color)
-            .build(k);
+        let logo =
+            CloudflareLogo::new(16.0 * 49.0 / 22.0).variant(CloudflareLogoVariant::Glyph).color(self.color).build(k);
         let curve = Curve::tween(FAST, EASE);
         let hover_shadow = row()
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

@@ -145,8 +145,7 @@ impl<'a> Code<'a> {
         let single = line_count == 1;
         let done = self.ui.is_some_and(|ui| ui.is_copied(&self.key));
         let style = MONO.lh(21.125);
-        let mut spans: Vec<Span> = if self.lang.is_some() {
-            let lang = self.lang.unwrap();
+        let mut spans: Vec<Span> = if let Some(lang) = self.lang {
             highlight(&self.code, lang, k)
                 .into_iter()
                 .map(|(range, kind)| Span::new(range.start, range.end).color(kind.color(k)))
@@ -200,8 +199,7 @@ impl<'a> Code<'a> {
                 .a11y_hidden()
                 .opacity(0.4)
                 .children((1..=line_count).map(|n| crate::base::say(n.to_string(), style, k.text_default)));
-            el()
-                .w_full()
+            el().w_full()
                 .grid_columns(&[GridTrack::max_content(), GridTrack::auto()])
                 .child(numbers)
                 .child(col().min_w(0.0).scroll_x().child(inner))
@@ -227,12 +225,8 @@ impl<'a> Code<'a> {
                     TxHandler::any(move |tx| tx.copy(text.clone()))
                 }
             };
-            let button = Button::new(label).variant(crate::ButtonVariant::Secondary).size(Size::Sm).on_press(handler).build(k);
-            let button = el()
-                .radius(6.0)
-                .focus_within_ring(1.0, 0.0, k.focus.alpha(0.5))
-                .focus_ring_radius(6.0)
-                .child(button);
+            let button =
+                Button::new(label).variant(crate::ButtonVariant::Secondary).size(Size::Sm).on_press(handler).build(k);
             let wrap = if single {
                 row().px(8.0).shrink_by(0.0).child(button)
             } else {
@@ -418,7 +412,9 @@ impl Lexer<'_> {
             if b.is_ascii_digit() {
                 let start = i;
                 i += 1;
-                while i < end && (self.bytes[i].is_ascii_alphanumeric() || self.bytes[i] == b'.' || self.bytes[i] == b'_') {
+                while i < end
+                    && (self.bytes[i].is_ascii_alphanumeric() || self.bytes[i] == b'.' || self.bytes[i] == b'_')
+                {
                     i += 1;
                 }
                 self.push(start, i, Kind::Constant);
@@ -637,11 +633,7 @@ impl Lexer<'_> {
             i += 1;
         }
         let name = &self.src[name_start..i];
-        let tag_kind = if name.chars().next().is_some_and(char::is_uppercase) {
-            Kind::Constant
-        } else {
-            Kind::Tag
-        };
+        let tag_kind = if name.chars().next().is_some_and(char::is_uppercase) { Kind::Constant } else { Kind::Tag };
         self.push(name_start, i, tag_kind);
         if closing {
             while i < end && self.bytes[i] != b'>' {
