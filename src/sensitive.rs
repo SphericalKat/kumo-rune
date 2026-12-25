@@ -167,11 +167,10 @@ impl<'a> SensitiveInput<'a> {
         };
 
         if masked {
-            let mut mask = row()
+            // The whole field reveals the value. Only the part before the eye changes its words under the pointer.
+            let mut mask = el()
                 .key("mask")
-                .pin(Some(0.0), Some(0.0), Some(pr), Some(0.0))
-                .items_center()
-                .px(pad)
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .unselectable()
                 .focus_ring(0.0, 0.0, Color::TRANSPARENT)
                 .role("button")
@@ -181,22 +180,17 @@ impl<'a> SensitiveInput<'a> {
             if !self.disabled {
                 let show = toggle(true);
                 let (key, read_only, lens) = (self.key.clone(), self.read_only, Rc::clone(&self.ui.lens));
-                mask = mask
-                    .focusable(true)
-                    .press_on_return()
-                    .hover_group()
-                    .hover_motion(Anim::INSTANT, Anim::INSTANT)
-                    .on_press(TxHandler::from_erased(move |mut s, tx| {
-                        if let Some(show) = &show {
-                            show.call(s.reborrow(), tx);
-                        }
-                        if !read_only {
-                            tx.focus_in(key.clone(), "value", false);
-                        } else {
-                            lens(s.reborrow()).set_sensitive_focus(&key, false);
-                            tx.blur();
-                        }
-                    }));
+                mask = mask.focusable(true).press_on_return().on_press(TxHandler::from_erased(move |mut s, tx| {
+                    if let Some(show) = &show {
+                        show.call(s.reborrow(), tx);
+                    }
+                    if !read_only {
+                        tx.focus_in(key.clone(), "value", false);
+                    } else {
+                        lens(s.reborrow()).set_sensitive_focus(&key, false);
+                        tx.blur();
+                    }
+                }));
             } else {
                 mask = mask.focusable(true).tab_index(-1);
             }
@@ -214,7 +208,15 @@ impl<'a> SensitiveInput<'a> {
                         .group_motion(Anim::INSTANT, Anim::INSTANT),
                 );
             }
-            mask = mask.child(el().child(bullet).children(reveal_word));
+            let mut words = row()
+                .pin(Some(0.0), Some(0.0), Some(pr), Some(0.0))
+                .items_center()
+                .px(pad)
+                .child(el().child(bullet).children(reveal_word));
+            if !self.disabled {
+                words = words.hover_group().hover_motion(Anim::INSTANT, Anim::INSTANT);
+            }
+            mask = mask.child(words);
             let mut spacer = row().w(natural).grow(1.0).shrink();
             if self.disabled {
                 let dots = "•".repeat(self.edit.text.chars().count());
@@ -283,7 +285,7 @@ impl<'a> SensitiveInput<'a> {
                     }));
                 }
             } else {
-                eye = eye.opacity(0.0);
+                eye = eye.opacity(0.0).inert();
             }
             container = container.child(eye);
         }
