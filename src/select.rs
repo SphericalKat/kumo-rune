@@ -1026,7 +1026,11 @@ impl<'a> Select<'a> {
             let index = selected_index.or(highlight).unwrap_or(0);
             let x = ax + pad - 14.0;
             let y = ay + ah / 2.0 - 6.0 - index as f32 * row_height - row_height / 2.0;
+            // Kumo caps the list at the room under the trigger, though it lies over the trigger.
+            let window = rune::memo::window_size().map_or(f32::INFINITY, |(_, h)| h);
+            let room = (window - ay - ah).max(ay) - self.side_offset - 5.0;
             surface = surface
+                .max_h(room.max(0.0))
                 .anchored_rect([x, y, 0.0, 0.0], Side::Bottom, Align::Start, 0.0)
                 .anchored_flip(false)
                 .anchored_flip_align(false)
