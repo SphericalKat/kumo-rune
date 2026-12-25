@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use rune::{Color, Cursor, El, GridTrack, TextStyle, col, el, row, row_reverse};
+use rune::{Color, Cursor, El, GridTrack, Spring, TextStyle, col, el, row, row_reverse};
 use rune_headless as headless;
 
 use crate::choice::{Focus, Hover, control_box};
@@ -414,7 +414,10 @@ fn checkbox_item(
             keyboard: Some((2.0, if lit { k.contrast } else { k.brand })),
         }
     };
-    let control = checkbox_control(lit, item.mixed, item.invalid, hover, focus, k);
+    let mut control = checkbox_control(lit, item.mixed, item.invalid, hover, focus, k);
+    if !is_card && !blocked {
+        control = browser_outline(control, k);
+    }
     let visual = if is_card {
         card_item(&item, control, lit, is_joined, horizontal, control_first, blocked, index, count, k)
     } else {
@@ -430,6 +433,20 @@ fn checkbox_item(
         e = e.on_toggle_handler(change((item.value.clone(), !item.checked)));
     }
     e.build().invalid(item.invalid)
+}
+
+/// The browser's own focus outline, which Kumo's list items show alongside their ring.
+fn browser_outline(control: El, k: &Theme) -> El {
+    let (accent, halo) =
+        if k.dark { (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16)) } else { (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255)) };
+    let layer = |width: f32, offset: f32, color: Color| {
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(4.0)
+            .focus_ring(width, offset, color)
+            .motion(Spring::NONE)
+            .inert()
+    };
+    control.child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
 fn list_item(item: &CheckboxItem, control: El, control_first: bool, item_disabled: bool, k: &Theme) -> El {
