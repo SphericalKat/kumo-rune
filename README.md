@@ -134,11 +134,6 @@ Make one `layer` in every `view`, pass it to all of these components, and give i
 Build a dialog in every `view`, also while it is closed.
 It then plays its closing animation as Kumo does.
 
-To let people reach toasts from the keyboard, call `s.ui.key_capture(event, tx)` from the app's `on_key_capture` hook.
-F6 then moves focus into the toasts and returns it to where it was.
-Without that call, F6 does nothing.
-The call returns `false` while no toast shows, so F6 stays free for your app.
-
 People can select the text of a page and of its popups, as on a web page.
 Text in buttons, links, and other things to press is left out.
 Call `.unselectable()` on an element to leave out its text too.
@@ -203,8 +198,8 @@ For Claude Code, that is `.claude/skills/`.
 | `InlineCopyText` | A short value that copies itself when pressed, with an icon on hover or keyboard focus. |
 | `Code` | A block of code with syntax colours. It can show line numbers, marked lines, and a copy button. |
 | `HighlightedText` | Text with the matches of a search marked. |
-| `Empty` | What to show when there is nothing to list. |
-| `Grid` | Children in columns, chosen by the available width. |
+| `Empty` | A placeholder to show when there is nothing to list. |
+| `Grid` | A grid of children in columns, chosen by the available width. |
 | `Column` | One column of a `Table`. |
 | `Table` | Rows and columns of data. |
 | `Flow` | A diagram of steps, branches and connectors. |
@@ -217,7 +212,7 @@ For Claude Code, that is `.claude/skills/`.
 
 | Component | Description |
 | --- | --- |
-| `Breadcrumbs` | Where a page sits in the app. |
+| `Breadcrumbs` | A trail of links that shows where a page sits in the app. |
 | `Tabs` | A row of pages, one of them open. |
 | `Pagination` | Buttons and a field that move between pages. |
 | `Collapsible` | A title that folds its content away. |
@@ -228,7 +223,7 @@ For Claude Code, that is `.claude/skills/`.
 
 | Component | Description |
 | --- | --- |
-| `Dialog` | A question or a form over the window. Kumo has deprecated it: use `LayerDialog`. |
+| `Dialog` | A modal dialog: a question or a form over the window. Kumo has deprecated it: use `LayerDialog`. |
 | `LayerDialog` | A dialog with a raised page inside a tinted frame. |
 | `Popover` | A small panel beside its trigger. |
 | `Tooltip` | A name or a hint that shows while the pointer rests on a control, or while the keyboard focuses it. |
