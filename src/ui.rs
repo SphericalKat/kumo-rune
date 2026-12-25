@@ -1,6 +1,8 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
-use rune::{StateAccess, Tx};
+use rune::{ScrollGlide, Spring, StateAccess, Tx};
 use rune_headless::Lens;
 
 use crate::toast::{Toast, ToastItem};
@@ -27,11 +29,93 @@ pub struct Ui {
     pub(crate) origins: HashMap<String, [f32; 2]>,
     pub(crate) sides: HashMap<String, rune::Side>,
     pub(crate) window: Option<[f32; 4]>,
+    /// The focused child of each button group or toolbar, and whether the keyboard focused it.
+    pub(crate) group_focus: Rc<RefCell<HashMap<String, (usize, bool)>>>,
     pub(crate) toasts: Vec<ToastItem>,
     pub(crate) toast_count: u64,
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// What each open menu remembers between frames.
+    pub(crate) menus: HashMap<String, MenuMemory>,
+    /// Scroll position and tab widths of each tab strip.
+    pub(crate) tabs: HashMap<String, TabScroll>,
+    /// Scroll glides that start after a short delay, as a browser's smooth scroll does.
+    scrolls: Vec<PendingScroll>,
+    /// Measured node sizes and canvas state for each [`crate::Flow`].
+    pub(crate) flow: HashMap<String, crate::flow::FlowMemory>,
+    /// The window's logical clock at the last poll.
+    pub(crate) now: f64,
+    /// Per-chart layout size, hover target and running animation.
+    pub(crate) charts: HashMap<String, ChartMemory>,
+}
+
+/// A chart's hovered item and the pointer's local position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ChartHover {
+    pub index: usize,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// The state a chart remembers between frames.
+#[derive(Default)]
+pub(crate) struct ChartMemory {
+    pub width: f32,
+    pub height: f32,
+    pub started: Option<f64>,
+    pub duration: f64,
+    pub until: f64,
+    pub hover: Option<ChartHover>,
+    /// When the current map hover began, and the target that just left.
+    pub hover_since: f64,
+    pub hover_prev: Option<(usize, f64)>,
+    /// Map roam offset and zoom factor.
+    pub pan: [f32; 2],
+    pub zoom: f32,
+    pub last_pointer: Option<[f32; 2]>,
+}
+
+pub(crate) type FocusTrack = (Rc<RefCell<HashMap<String, (usize, bool)>>>, String, Lens<Ui>);
+
+pub(crate) struct PendingScroll {
+    due: f64,
+    key: String,
+    x: f32,
+    spring: Spring,
+}
+
+/// How far a tab strip is scrolled, and the width of each tab.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TabScroll {
+    pub overflowing: bool,
+    pub start: bool,
+    pub end: bool,
+    pub offset: f32,
+    pub max: f32,
+    pub viewport: f32,
+    pub widths: Vec<f32>,
+}
+
+/// The highlight, the open submenu and the trigger's box of one menu.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct MenuMemory {
+    /// The highlighted item's id.
+    pub active: Option<String>,
+    /// The id of the submenu trigger whose submenu is open.
+    pub sub: Option<String>,
+    /// Whether the keyboard opened the menu, which highlights its first item.
+    pub by_keys: bool,
+    /// Whether the keyboard opened the menu with Up, which highlights its last item.
+    pub from_up: bool,
+    /// The trigger's laid-out rect.
+    pub trigger_rect: Option<[f32; 4]>,
+    /// The open popup's laid-out rect.
+    pub popup_rect: Option<[f32; 4]>,
+    /// The window's size, for working out where a popup lands before it is drawn.
+    pub window: Option<(f32, f32)>,
+    /// The submenu trigger's laid-out rect.
+    pub sub_rect: Option<[f32; 4]>,
 }
 
 #[derive(Default)]
@@ -80,15 +164,23 @@ impl Ui {
             origins: HashMap::new(),
             sides: HashMap::new(),
             window: None,
+            group_focus: Rc::new(RefCell::new(HashMap::new())),
             toasts: Vec::new(),
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            tabs: HashMap::new(),
+            scrolls: Vec::new(),
+            flow: HashMap::new(),
+            now: 0.0,
+            charts: HashMap::new(),
+            menus: HashMap::new(),
         }
     }
 
     /// Call this from the app's poll hook. It returns whether the view must be built again.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        self.now = clock;
         let mut changed = self.tick(clock, tx);
         let before = self.toasts.len();
         if !self.toasts_open {
@@ -102,8 +194,39 @@ impl Ui {
         let folds = self.folding.len();
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
+        let mut active = false;
+        for chart in self.charts.values_mut() {
+            if chart.until > clock {
+                active = true;
+            } else if chart.until > 0.0 {
+                chart.until = 0.0;
+                changed = true;
+            }
+        }
+        if active {
+            changed = true;
+            tx.wake_after(std::time::Duration::ZERO);
+        }
+        let mut due = Vec::new();
+        let mut i = 0;
+        while i < self.scrolls.len() {
+            if self.scrolls[i].due <= clock {
+                due.push(self.scrolls.remove(i));
+            } else {
+                i += 1;
+            }
+        }
+        for scroll in due {
+            tx.scroll_to_glide(scroll.key, scroll.x, 0.0, ScrollGlide::new().spring(scroll.spring));
+        }
         self.wake(tx);
         changed
+    }
+
+    /// Starts a horizontal scroll glide after 45 ms, as a browser's smooth scroll does.
+    pub(crate) fn scroll_later(&mut self, key: String, x: f32, spring: Spring, tx: &mut Tx) {
+        self.scrolls.push(PendingScroll { due: tx.clock() + 0.045, key, x, spring });
+        self.wake(tx);
     }
 
     /// Shows a toast. The three newest show at once.
@@ -136,13 +259,28 @@ impl Ui {
     }
 
     pub(crate) fn copy(&mut self, key: &str, text: &str, tx: &mut Tx) {
+        self.copy_within(key, text, COPIED_SECS, tx);
+    }
+
+    pub(crate) fn copy_within(&mut self, key: &str, text: &str, seconds: f64, tx: &mut Tx) {
         tx.copy(text);
-        self.copied = Some((key.to_owned(), tx.clock() + COPIED_SECS));
+        self.copied = Some((key.to_owned(), tx.clock() + seconds));
         self.wake(tx);
     }
 
     pub(crate) fn is_copied(&self, key: &str) -> bool {
         self.copied.as_ref().is_some_and(|(k, _)| k == key)
+    }
+
+    pub(crate) fn focus_child(&mut self, key: &str, child: usize, keyboard: bool) {
+        self.group_focus.borrow_mut().insert(key.to_owned(), (child, keyboard));
+    }
+
+    pub(crate) fn blur_child(&mut self, key: &str, child: usize) {
+        let mut focus = self.group_focus.borrow_mut();
+        if matches!(focus.get(key), Some((at, _)) if *at == child) {
+            focus.remove(key);
+        }
     }
 
     /// Keeps the content of a fold in the layout until its height reaches zero.
@@ -391,7 +529,8 @@ impl Ui {
         let rest = self.copied.iter().map(|c| c.1).chain(self.folding.values().copied());
         let tip = self.tips.pending.iter().map(|t| t.1).chain(self.tips.closing.iter().map(|t| t.1));
         let pops = self.pop_hover.values().flat_map(|p| [p.due_open, p.due_close]).flatten();
-        if let Some(due) = toasts.chain(rest).chain(tip).chain(pops).min_by(f64::total_cmp) {
+        let scrolls = self.scrolls.iter().map(|s| s.due);
+        if let Some(due) = toasts.chain(rest).chain(tip).chain(pops).chain(scrolls).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }
     }
