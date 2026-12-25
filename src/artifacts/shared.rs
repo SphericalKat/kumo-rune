@@ -1441,6 +1441,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .shrink()
             .motion(Spring::NONE)
             .frame_motion(Anim::INSTANT)
+            .transition(Transition::none())
             .cursor(if open { Cursor::Default } else { Cursor::Pointer })
             .no_focus_ring()
             .child(icon);

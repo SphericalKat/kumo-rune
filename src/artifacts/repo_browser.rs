@@ -2224,8 +2224,16 @@ fn sidebar_icon(key: String, open: bool, hovered: bool, k: &Theme) -> El {
 }
 
 /// Controls the Commits tab hides at once, and the Files tab brings back after the branch picker has moved.
+///
+/// Kumo gives these slots `transition-[opacity,visibility] delay-150 duration-75` while Files is
+/// active and `invisible opacity-0` with no transition on Commits. The first mount shows whole.
 fn returning(e: El, files: bool) -> El {
-    e.frame_motion(Anim::INSTANT).opacity(if files { 1.0 } else { 0.0 }).opacity_motion(Anim::INSTANT)
+    let back = Curve::tween_proportional(0.075, EASE).delay(0.15);
+    e.mount_whole()
+        .animated_changes()
+        .frame_motion(Anim::INSTANT)
+        .opacity(if files { 1.0 } else { 0.0 })
+        .opacity_motion(if files { back } else { Anim::INSTANT })
 }
 
 struct ArtifactsRepoContent<'v, 'a, S: 'static> {
