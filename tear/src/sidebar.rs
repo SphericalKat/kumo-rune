@@ -235,7 +235,6 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let phone_before = was.phone;
     let sheet_before = was.phone && was.mobile;
     let open_before = was.open;
-    let alpha_before = was.group && if was.phone { was.mobile } else { was.open };
     let sheet = if s.phone { s.side.is_open_mobile() } else { s.side.open() };
     let alpha = shown(app, "Alpha");
     rule("group-content-shows-when-open-and-expanded", alpha == (s.group && sheet), || {
