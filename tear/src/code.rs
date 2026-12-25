@@ -60,13 +60,23 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     kumo_rune::root(scroller, Vec::new())
 }
 
-fn copy_opacity(app: &App<State>) -> Option<f32> {
+fn copy_opacity(app: &App<State>) -> Option<(f32, String)> {
     let elements = app.rt.elements();
-    let button = elements
-        .iter()
-        .position(|e| e.role == "button" && (e.label.as_deref() == Some("Copy") || e.accessible_name.as_deref() == Some("Copy")))?;
-    let wrap = elements[button].parent?;
-    Some(elements[wrap].opacity)
+    let block = elements.iter().find(|e| e.key.as_deref() == Some("code-block"))?;
+    let container_path = format!("{}/#0", block.path);
+    let container = elements.iter().position(|e| e.path == container_path)?;
+    let button = elements.iter().position(|e| {
+        e.role == "button" && (e.label.as_deref() == Some("Copy") || e.accessible_name.as_deref() == Some("Copy"))
+    })?;
+    let mut at = elements[button].parent?;
+    while at != container {
+        let parent = elements[at].parent?;
+        if parent == container {
+            return Some((elements[at].opacity, elements[at].path.clone()));
+        }
+        at = parent;
+    }
+    None
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -74,13 +84,17 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     // code-highlighted.tsx:121: the copy button sits at opacity 0 and fades in on hover of the block.
     if let Act::Move(spot) | Act::Click(spot) | Act::SlowClick(spot) = act {
         if spot.as_str() == "Code" {
-            let opacity = copy_opacity(app).unwrap_or(0.0);
-            rule("copy-button-shows-on-hover", opacity > 0.9, || format!("copy button opacity {opacity:.2}"))?;
+            let found = copy_opacity(app);
+            let opacity = found.as_ref().map_or(0.0, |f| f.0);
+            rule("copy-button-shows-on-hover", opacity > 0.9, || {
+                format!("copy button opacity {opacity:.2} at {found:?}")
+            })?;
         }
         if spot.as_str() == "Away" {
-            let opacity = copy_opacity(app).unwrap_or(0.0);
+            let found = copy_opacity(app);
+            let opacity = found.as_ref().map_or(0.0, |f| f.0);
             rule("copy-button-hides-when-the-pointer-leaves", opacity < 0.05, || {
-                format!("copy button opacity {opacity:.2}")
+                format!("copy button opacity {opacity:.2} at {found:?}")
             })?;
         }
     }

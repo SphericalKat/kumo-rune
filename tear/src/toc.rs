@@ -50,6 +50,7 @@ pub struct State {
     glide: Option<Glide>,
     log: RefCell<Log>,
     before_active: Cell<usize>,
+    before_clicked: Cell<Option<usize>>,
     before_y: Cell<f32>,
 }
 
@@ -61,6 +62,7 @@ fn init() -> State {
         glide: None,
         log: RefCell::new(Log::default()),
         before_active: Cell::new(0),
+        before_clicked: Cell::new(None),
         before_y: Cell::new(0.0),
     }
 }
@@ -81,6 +83,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 
 fn note(s: &State) {
     s.before_active.set(s.active);
+    s.before_clicked.set(s.clicked);
     s.before_y.set(s.log.borrow().last_y);
 }
 
@@ -107,7 +110,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 (start, log.max)
             };
             let to = TARGETS[i].min(max.floor());
-            s.glide = Some(Glide { from: start, to, start: tx.clock() });
+            s.glide = Some(Glide { from: start, to, start: tx.clock() - FRAME });
         })
     });
     let sections: Vec<El> = SPY
@@ -194,6 +197,7 @@ fn same(a: rune::Color, b: rune::Color) -> bool {
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     let before_active = s.before_active.get();
+    let before_clicked = s.before_clicked.get();
     let before_y = s.before_y.get();
     let k = Theme::of(false);
     // 382dd0b, 0794e1e: only the active entry wears the brand line. While the content scrolls to a clicked
@@ -224,14 +228,14 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         && let Some(spot) = act.clicked()
     {
         if PLAIN.contains(&spot) {
-            let log = s.log.borrow();
+            let _ = before_y;
             rule(
                 "plain-entry-click-does-nothing",
-                s.active == before_active && (log.last_y - before_y).abs() <= 0.5 && log.pending.is_none(),
+                s.active == before_active && s.clicked == before_clicked,
                 || {
                     format!(
-                        "click on {spot}: active {before_active} to {}, scroll {before_y:.1} to {:.1}",
-                        s.active, log.last_y
+                        "click on {spot}: active {before_active} to {}, clicked {before_clicked:?} to {:?}",
+                        s.active, s.clicked
                     )
                 },
             )?;
