@@ -28,6 +28,47 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// The window's logical clock at the last poll.
+    pub(crate) now: f64,
+    /// Per-chart layout size, hover target and running animation.
+    pub(crate) charts: HashMap<String, ChartMemory>,
+}
+
+/// What a chart points at under the pointer.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChartTarget {
+    Node(usize),
+    Link(usize),
+    Slice(usize),
+    /// A map bubble or region, by index.
+    Map(usize),
+}
+
+/// A chart target and the pointer's local position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ChartHover {
+    pub target: ChartTarget,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// The state a chart remembers between frames.
+#[derive(Default)]
+pub(crate) struct ChartMemory {
+    pub width: f32,
+    pub height: f32,
+    pub started: Option<f64>,
+    pub duration: f64,
+    pub until: f64,
+    pub hover: Option<ChartHover>,
+    /// When the current map hover began, and the target that just left.
+    pub hover_since: f64,
+    pub hover_prev: Option<(usize, f64)>,
+    /// Map roam offset and zoom factor.
+    pub pan: [f32; 2],
+    pub zoom: f32,
+    pub last_pointer: Option<[f32; 2]>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -52,11 +93,14 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            now: 0.0,
+            charts: HashMap::new(),
         }
     }
 
     /// Call this from the app's poll hook. It returns whether the view must be built again.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        self.now = clock;
         let before = self.toasts.len();
         if !self.toasts_open {
             self.toasts.retain(|t| t.due.is_none_or(|due| due > clock));
@@ -69,6 +113,19 @@ impl Ui {
         let folds = self.folding.len();
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
+        let mut active = false;
+        for chart in self.charts.values_mut() {
+            if chart.until > clock {
+                active = true;
+            } else if chart.until > 0.0 {
+                chart.until = 0.0;
+                changed = true;
+            }
+        }
+        if active {
+            changed = true;
+            tx.wake_after(std::time::Duration::ZERO);
+        }
         self.wake(tx);
         changed
     }

@@ -29,7 +29,9 @@ mod ui;
 pub use base::Size;
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
-pub use chart::{ChartPalette, GeoView, MapFeature, MapGeoJson, MapProjection};
+pub use chart::{
+    BubbleMap, ChartPalette, ChoroplethMap, GeoView, MapFeature, MapGeoJson, MapProjection, MapTooltip, format_number,
+};
 pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
 pub use clipboard::{ClipboardText, InlineCopyText};
 pub use date::DatePicker;
