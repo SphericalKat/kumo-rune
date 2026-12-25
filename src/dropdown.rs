@@ -331,6 +331,7 @@ impl<'a> Dropdown<'a> {
             BoolHandler::from_erased(move |s, on, tx| {
                 lens(s).set_visible(&key, on);
                 tx.instant();
+                tx.request_poll();
             })
         };
         trig = trig.on_visible_handler(visibility);

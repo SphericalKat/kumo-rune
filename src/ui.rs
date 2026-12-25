@@ -44,8 +44,8 @@ pub struct Ui {
     scrolls: Vec<PendingScroll>,
     /// Measured node sizes and canvas state for each [`crate::Flow`].
     pub(crate) flow: HashMap<String, crate::flow::FlowMemory>,
-    /// Triggers that have scrolled out of view while their popup was open.
-    invisible: HashSet<String>,
+    /// Whether a trigger scrolled in or out of view since the last poll.
+    visibility_dirty: bool,
     /// The window's logical clock at the last poll.
     pub(crate) now: f64,
     /// Per-chart layout size, hover target and running animation.
@@ -174,9 +174,9 @@ impl Ui {
             tabs: HashMap::new(),
             scrolls: Vec::new(),
             flow: HashMap::new(),
+            visibility_dirty: false,
             now: 0.0,
             charts: HashMap::new(),
-            invisible: HashSet::new(),
             menus: HashMap::new(),
         }
     }
@@ -185,6 +185,10 @@ impl Ui {
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.now = clock;
         let mut changed = self.tick(clock, tx);
+        if self.visibility_dirty {
+            self.visibility_dirty = false;
+            changed = true;
+        }
         let before = self.toasts.len();
         if !self.toasts_open {
             self.toasts.retain(|t| t.due.is_none_or(|due| due > clock));
@@ -275,16 +279,6 @@ impl Ui {
         self.copied.as_ref().is_some_and(|(k, _)| k == key)
     }
 
-    /// Whether the trigger keyed `key` was in view the last time it was checked.
-    pub(crate) fn is_visible(&self, key: &str) -> bool {
-        !self.invisible.contains(key)
-    }
-
-    /// Remembers whether the trigger keyed `key` is in view. Returns whether it changed.
-    pub(crate) fn set_visible(&mut self, key: &str, on: bool) -> bool {
-        if on { self.invisible.remove(key) } else { self.invisible.insert(key.to_owned()) }
-    }
-
     pub(crate) fn focus_child(&mut self, key: &str, child: usize, keyboard: bool) {
         self.group_focus.borrow_mut().insert(key.to_owned(), (child, keyboard));
     }
@@ -370,7 +364,11 @@ impl Ui {
     }
 
     pub(crate) fn set_visible(&mut self, key: &str, on: bool) -> bool {
-        if on { self.invisible.remove(key) } else { self.invisible.insert(key.to_owned()) }
+        let changed = if on { self.invisible.remove(key) } else { self.invisible.insert(key.to_owned()) };
+        if changed {
+            self.visibility_dirty = true;
+        }
+        changed
     }
 
     pub(crate) fn tip_open(&self, key: &str) -> bool {
