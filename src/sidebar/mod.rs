@@ -10,12 +10,12 @@ pub use menu::*;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Tx, TxHandler, col, el, row};
+use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Spring, Tx, TxHandler, Velocity, col, el, row};
 use rune_headless::Lens;
 
+use crate::Theme;
 use crate::base::{EASE, On, on};
 use crate::ui::lens;
-use crate::Theme;
 
 /// How the sidebar sits in the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -193,6 +193,7 @@ pub struct SidebarState {
     keyboard_expanded: HashSet<String>,
     auto_scroll_pending: HashSet<String>,
     pending_scroll: Option<(String, SidebarScrollAlign, bool)>,
+    measured_width: f32,
     fade_top: Live<f32>,
     fade_bottom: Live<f32>,
 }
@@ -211,6 +212,7 @@ impl Default for SidebarState {
             keyboard_expanded: HashSet::new(),
             auto_scroll_pending: HashSet::new(),
             pending_scroll: None,
+            measured_width: 0.0,
             fade_top: Live::new(0.0),
             fade_bottom: Live::new(0.0),
         }
@@ -388,8 +390,14 @@ impl SidebarContext {
 
     /// The sidebar's own 250 ms curve, or none while the edge is being dragged.
     pub(crate) fn side_anim(&self) -> Anim {
-        if self.state.resizing {
-            Anim::INSTANT
+        if self.state.resizing { Anim::INSTANT } else { self.side_curve() }
+    }
+
+    /// The sidebar's width curve without the drag override. A resizable width can retarget to
+    /// a third value mid-flight, which CSS runs for the full duration.
+    pub(crate) fn side_curve(&self) -> Anim {
+        if self.config.resizable {
+            Curve::tween(self.animation(), SIDEBAR_EASE).merge().velocity(Velocity::Zero)
         } else {
             Curve::tween_proportional(self.animation(), SIDEBAR_EASE)
         }
@@ -590,7 +598,7 @@ impl<'a> Sidebar<'a> {
         let mut mut_wrapper = wrapper;
         // The scroll request is performed after layout, when the target item has a rectangle.
         if let Some((id, align, only_hidden)) = &self.state.pending_scroll {
-            let (access, item, align, only_hidden) =
+            let (access, item, align, _only_hidden) =
                 (self.access.clone(), ctx.item_key(id), *align, *only_hidden);
             let viewport = ctx.viewport_key();
             mut_wrapper = mut_wrapper.on_layout_handler(rune::LayoutHandler::from_erased(
@@ -599,16 +607,57 @@ impl<'a> Sidebar<'a> {
                     if pending.is_none() {
                         return;
                     }
-                    match align {
-                        SidebarScrollAlign::Center => tx.scroll_center_in(viewport.clone(), item.clone()),
-                        SidebarScrollAlign::Auto => tx.scroll_into_view_in(viewport.clone(), item.clone()),
-                        _ => {
-                            if only_hidden {
-                                tx.scroll_into_view_in(viewport.clone(), item.clone());
-                            } else {
-                                tx.scroll_into_view_in(viewport.clone(), item.clone());
-                            }
-                        }
+                    tx.animated();
+                    let (vp, it) = (viewport.clone(), item.clone());
+                    tx.read_scroll_offset_erased(vp.clone(), move |_s, pos, tx| {
+                        let Some(pos) = pos else { return };
+                        let (offset, max) = (pos.offset[1], pos.max[1]);
+                        let (vp2, it2) = (vp.clone(), it.clone());
+                        tx.read_layout_erased(vp2.clone(), move |_s, vr, tx| {
+                            let Some(vr) = vr else { return };
+                            let vp3 = vp2.clone();
+                            tx.read_layout_erased(it2, move |_s, ir, tx| {
+                                let Some(ir) = ir else { return };
+                                let item_top = offset + (ir[1] - vr[1]);
+                                let item_h = ir[3];
+                                let vp_h = vr[3];
+                                let desired = match align {
+                                    SidebarScrollAlign::Center => {
+                                        item_top - ((vp_h - item_h) / 2.0).max(0.0)
+                                    }
+                                    SidebarScrollAlign::Start => item_top,
+                                    SidebarScrollAlign::End => item_top + item_h - vp_h,
+                                    SidebarScrollAlign::Auto => {
+                                        if item_top >= offset && item_top + item_h <= offset + vp_h {
+                                            return;
+                                        }
+                                        if item_top < offset {
+                                            item_top
+                                        } else {
+                                            item_top + item_h - vp_h
+                                        }
+                                    }
+                                };
+                                let target = desired.clamp(0.0, max);
+                                if (target - offset).abs() < 0.01 {
+                                    return;
+                                }
+                                let distance = (target - offset).abs();
+                                let duration = (0.06 + 0.00075 * distance).clamp(0.05, 0.6);
+                                tx.scroll_to_with(vp3, 0.0, target, Spring::new(duration, 0.2));
+                            });
+                        });
+                    });
+                },
+            ));
+        }
+        if self.config.full_screen_on_mobile {
+            let access = self.access.clone();
+            mut_wrapper = mut_wrapper.chain_on_layout_handler(rune::LayoutHandler::from_erased(
+                move |mut s, rect: [f32; 4], _tx: &mut Tx| {
+                    let st = access(s.reborrow());
+                    if (st.measured_width - rect[2]).abs() > 0.01 {
+                        st.measured_width = rect[2];
                     }
                 },
             ));
@@ -632,13 +681,7 @@ impl<'a> Sidebar<'a> {
     }
 }
 
-fn build_uncollapsible(
-    ctx: &SidebarContext,
-    header: Option<El>,
-    body: Vec<El>,
-    footer: Option<El>,
-    k: &Theme,
-) -> El {
+fn build_uncollapsible(ctx: &SidebarContext, header: Option<El>, body: Vec<El>, footer: Option<El>, k: &Theme) -> El {
     let width = ctx.expanded_width();
     let mut aside = col()
         .key(ctx.keyed("aside"))
@@ -683,12 +726,9 @@ fn build_desktop(
         aside_anim = curve.completion(if armed { 2 } else { 1 });
         completion = Some((access, cb));
     }
-    let mut aside = col()
-        .key(ctx.keyed("aside"))
-        .h_full()
-        .shrink_by(0.0)
-        .animated_width(ctx.rail_width(), aside_anim)
-        .paint_order(1);
+    let mut aside = col().key(ctx.keyed("aside")).h_full().shrink_by(0.0).paint_order(1);
+    aside =
+        if ctx.state.resizing { aside.w(ctx.rail_width()) } else { aside.animated_width(ctx.rail_width(), aside_anim) };
     if let Some((access, cb)) = completion {
         aside = aside.on_anim_complete_handler(move |mut s, token, finished, tx| {
             if !finished {
@@ -712,13 +752,12 @@ fn build_desktop(
     }
 
     // The content container: its own width transition, a border, and absolute overlay while closed.
-    let mut container = col()
-        .key(ctx.keyed("container"))
-        .h_full()
-        .min_w(0.0)
-        .animated_width(ctx.content_width(), curve)
-        .fill(k.base)
-        .clip_rounded(0.0);
+    let mut container = col().key(ctx.keyed("container")).h_full().min_w(0.0).fill(k.base).clip_rounded(0.0);
+    container = if ctx.state.resizing {
+        container.w(ctx.content_width())
+    } else {
+        container.animated_width(ctx.content_width(), curve)
+    };
     match ctx.variant() {
         SidebarVariant::Sidebar => {
             let widths = match ctx.side() {
@@ -768,15 +807,15 @@ fn build_desktop(
         let _ = open;
     }
     peek_zone = peek_zone.children(header).children(body);
+    if rail {
+        peek_zone = peek_zone.child(SidebarRail::new(ctx).build(k));
+    }
+    if resize_handle {
+        peek_zone = peek_zone.child(SidebarResizeHandle::new(ctx).build(k));
+    }
     container = container.child(peek_zone);
     if let Some(footer) = footer {
         container = container.child(footer);
-    }
-    if rail {
-        container = container.child(SidebarRail::new(ctx).build(k));
-    }
-    if resize_handle {
-        container = container.child(SidebarResizeHandle::new(ctx).build(k));
     }
     aside = aside.child(container);
     aside
@@ -794,7 +833,11 @@ fn build_mobile(
     let curve = ctx.side_anim();
     let open = ctx.state.open_mobile;
     let full = ctx.config.full_screen_on_mobile;
-    let wrapper_width = ctx.config.container_width.unwrap_or(ctx.config.viewport_width);
+    let wrapper_width = if full && ctx.state.measured_width > 0.0 {
+        ctx.state.measured_width
+    } else {
+        ctx.config.container_width.unwrap_or(ctx.config.viewport_width)
+    };
     let nav_width = if full { wrapper_width } else { ctx.expanded_width() };
 
     // Backdrop.
