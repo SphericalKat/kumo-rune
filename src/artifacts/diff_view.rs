@@ -1650,6 +1650,7 @@ fn file_card(
     on_expand: &Option<On<(String, usize, ExpandDirection)>>,
     width: f32,
     tips: &Option<Tips>,
+    stop: &(Lens<DiffViewState>, Option<String>),
     k: &Theme,
 ) -> El {
     let caret = if expanded { &crate::icons::CARET_DOWN } else { &crate::icons::CARET_RIGHT };
@@ -1714,6 +1715,7 @@ fn file_card(
             .on_expand(handler)
             .width(width)
             .tips(tips.clone())
+            .stop(stop.clone())
             .build(k);
         let mut body = col().w_full().child(lines);
         if !is_last {
@@ -1965,6 +1967,7 @@ impl<'a> ArtifactsDiffList<'a> {
             open_gap_tip(ui, &tips, labels, k, layer);
             tips
         });
+        let stop = (self.access.clone(), self.state.focus_stop.clone());
         if files.len() > VIRTUALIZE_FILES {
             let files_owned: Rc<Vec<DiffFile>> = Rc::new(files.to_vec());
             let mut forced_set = expanded.clone();
@@ -1981,6 +1984,7 @@ impl<'a> ArtifactsDiffList<'a> {
             let width = self.width;
             let theme = *k;
             let card_tips = tips.clone();
+            let card_stop = stop.clone();
             let count = files.len();
             let key_files = Rc::clone(&files_owned);
             let cards = col().w_full().growth(GrowthSpec::default()).virtual_rows_erased(
@@ -2002,6 +2006,7 @@ impl<'a> ArtifactsDiffList<'a> {
                         &on_expand,
                         width,
                         &card_tips,
+                        &card_stop,
                         &theme,
                     );
                     card.key(format!("diff-file-{i}"))
@@ -2023,6 +2028,7 @@ impl<'a> ArtifactsDiffList<'a> {
                     &on_expand,
                     self.width,
                     &tips,
+                    &stop,
                     k,
                 );
                 list = list.child(card.key(format!("diff-file-{index}")));
