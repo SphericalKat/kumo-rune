@@ -175,7 +175,7 @@ impl<'a> Breadcrumbs<'a> {
                 .radius(6.0)
                 .on_press(TxHandler::from_erased({
                     let (lens, key, text) = (Rc::clone(&ui.lens), key.clone(), text.clone());
-                    move |s, tx| lens(s).copy_within(&key, &text, 2.0, tx)
+                    move |s, tx| lens(s).copy_for(&key, &text, 2.0, tx)
                 }))
                 .child(face);
             let tip = format!("{key}-tip");

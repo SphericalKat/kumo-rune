@@ -272,8 +272,7 @@ impl<'a> InlineCopyText<'a> {
     pub fn build(self, k: &Theme) -> El {
         let done = self.ui.is_copied(&self.key);
         let key = self.key.clone();
-        let lit = self.ui.inline_hover.as_deref() == Some(self.key.as_str())
-            || self.ui.inline_focus.as_ref().is_some_and(|(k, visible)| k == &self.key && *visible);
+        let lit = self.ui.inline_lit(self.key.as_str());
         let mono_shift = browser_shift(MONO) + 0.6;
         let words = match self.content {
             Some(e) => e,
@@ -293,7 +292,7 @@ impl<'a> InlineCopyText<'a> {
         };
         let fade = Curve::tween(FAST, EASE);
         let icon_key = format!("{}-icon", self.key);
-        let pointer_focused = self.ui.inline_focus.as_ref().is_some_and(|(k, visible)| k == &self.key && !visible);
+        let pointer_focused = self.ui.inline_pointer_focus(self.key.as_str());
         let icon = if done {
             glyph(&icons::CHECK, 14.0, k.text_default).key(icon_key)
         } else {
@@ -321,7 +320,7 @@ impl<'a> InlineCopyText<'a> {
             .radius(2.0)
             .cursor(Cursor::Pointer)
             .on_press(TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).copy(&id, &value, tx);
+                lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);
                 if let Some(then) = &then {
                     then.call(s, tx);
                 }

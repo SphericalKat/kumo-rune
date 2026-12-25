@@ -2,8 +2,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::{
-    Align, Beat, BoolHandler, Color, Cursor, Curve, Drag, DragHandler, Easing, Edge, El, IntoPressHandler,
-    LayoutHandler, LiveRegion, Sequence, Transition, Tx, TxHandler, col, el, row,
+    Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, LayoutHandler, LiveRegion,
+    PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
 };
 
 use crate::base::{SHADOW_LG, Size, fade, glyph, ringed, say};
@@ -289,6 +289,7 @@ pub(crate) struct ToastItem {
     pub bump_start: Option<f64>,
     pub update_key: u32,
     pub auto_bump: bool,
+    added_at: f64,
     pub limited: bool,
     pub natural_h: f32,
     pub measured: bool,
@@ -346,6 +347,7 @@ impl ToastItem {
             bump_start: None,
             update_key: 0,
             auto_bump: true,
+            added_at: clock,
             limited: false,
             natural_h: 0.0,
             measured: false,
@@ -386,15 +388,15 @@ impl ToastItem {
         self.drag = None;
     }
 
-    fn retarget(&mut self, clock: f64, target: [f32; 6]) {
+    fn retarget(&mut self, clock: f64, target: [f32; 6], start: f64) {
         let [tx, ty, ts, to, th, tc] = target;
         if self.force_retarget || !self.initialized {
-            self.x = Trans::new(self.vis_x, tx, clock, MOVE_SECS, Ease::Move);
-            self.y = Trans::new(self.vis_y, ty, clock, MOVE_SECS, Ease::Move);
-            self.scale = Trans::new(self.vis_scale, ts, clock, MOVE_SECS, Ease::Move);
-            self.opacity = Trans::new(self.vis_opacity, to, clock, FADE_SECS, Ease::Soft);
-            self.h = Trans::new(self.vis_h, th, clock, HEIGHT_SECS, Ease::Soft);
-            self.content = Trans::new(self.vis_content, tc, clock, CONTENT_SECS, Ease::Content);
+            self.x = Trans::new(self.vis_x, tx, start, MOVE_SECS, Ease::Move);
+            self.y = Trans::new(self.vis_y, ty, start, MOVE_SECS, Ease::Move);
+            self.scale = Trans::new(self.vis_scale, ts, start, MOVE_SECS, Ease::Move);
+            self.opacity = Trans::new(self.vis_opacity, to, start, FADE_SECS, Ease::Soft);
+            self.h = Trans::new(self.vis_h, th, start, HEIGHT_SECS, Ease::Soft);
+            self.content = Trans::new(self.vis_content, tc, start, CONTENT_SECS, Ease::Content);
             self.tgt = target;
             self.force_retarget = false;
             return;
@@ -423,30 +425,30 @@ impl ToastItem {
 
 /// Updates the toasts for this frame. Returns true when the view must be built again.
 pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = std::mem::take(&mut ui.toasts_dirty);
-    let before_len = ui.toasts.len();
+    let mut changed = std::mem::take(&mut ui.toasts.dirty);
+    let before_len = ui.toasts.items.len();
 
-    if ui.toasts_leave_pending && !ui.toasts.iter().any(|t| t.ending) {
-        ui.toasts_hover = false;
-        ui.toasts_leave_pending = false;
+    if ui.toasts.leave_pending && !ui.toasts.items.iter().any(|t| t.ending) {
+        ui.toasts.hover = false;
+        ui.toasts.leave_pending = false;
         changed = true;
     }
-    let expanded = ui.toasts_hover || ui.toasts_focus;
+    let expanded = ui.toasts.hover || ui.toasts.focus;
 
-    if ui.toasts.iter().any(|t| t.ending && clock >= t.ending_start + f64::from(MOVE_SECS)) {
-        ui.toasts.retain(|t| !(t.ending && clock >= t.ending_start + f64::from(MOVE_SECS)));
-        if ui.toasts.len() != before_len {
+    if ui.toasts.items.iter().any(|t| t.ending && clock >= t.ending_start + f64::from(MOVE_SECS)) {
+        ui.toasts.items.retain(|t| !(t.ending && clock >= t.ending_start + f64::from(MOVE_SECS)));
+        if ui.toasts.items.len() != before_len {
             changed = true;
         }
-        if ui.toasts.is_empty() {
-            ui.toasts_hover = false;
-            ui.toasts_focus = false;
-            ui.toasts_leave_pending = false;
+        if ui.toasts.items.is_empty() {
+            ui.toasts.hover = false;
+            ui.toasts.focus = false;
+            ui.toasts.leave_pending = false;
         }
     }
 
     let window_visible = tx.window_visible();
-    for t in &mut ui.toasts {
+    for t in &mut ui.toasts.items {
         if t.ending {
             continue;
         }
@@ -460,6 +462,7 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     }
     let due: Vec<usize> = ui
         .toasts
+        .items
         .iter()
         .enumerate()
         .filter_map(|(i, t)| match t.timer {
@@ -468,33 +471,33 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         })
         .collect();
     for i in due {
-        ui.toasts[i].start_ending(clock, ToastDir::None, 0.0, 0.0);
+        ui.toasts.items[i].start_ending(clock, ToastDir::None, 0.0, 0.0);
         changed = true;
     }
 
     let window_w = rune::memo::window_width().unwrap_or(1088.0);
     let stack_w = if window_w < 640.0 { window_w - 32.0 } else { 340.0 };
-    let count = ui.toasts.len();
-    let frontmost = ui.toasts.first().map_or(0.0, |t| if t.ending { 0.0 } else { t.natural_h });
+    let count = ui.toasts.items.len();
+    let frontmost = ui.toasts.items.first().map_or(0.0, |t| if t.ending { 0.0 } else { t.natural_h });
     let mut visible_index = 0usize;
     let mut active_index = 0usize;
     let mut offset_y = 0.0f32;
     let mut meta = Vec::with_capacity(count);
-    for (dom, t) in ui.toasts.iter().enumerate() {
+    for t in &ui.toasts.items {
         if t.ending {
-            meta.push((dom, visible_index, offset_y, false, dom as i32));
+            meta.push((visible_index, offset_y, false, visible_index as i32));
             continue;
         }
         let limited = active_index >= 3;
         active_index += 1;
-        meta.push((dom, visible_index, offset_y, limited, visible_index as i32));
+        meta.push((visible_index, offset_y, limited, visible_index as i32));
         visible_index += 1;
         offset_y += t.natural_h.max(0.0);
     }
 
     let mut active_anim = false;
-    for (i, t) in ui.toasts.iter_mut().enumerate() {
-        let (dom, vis_idx, off_y, limited, idx_var) = meta[i];
+    for (i, t) in ui.toasts.items.iter_mut().enumerate() {
+        let (vis_idx, off_y, limited, idx_var) = meta[i];
         let own_h = t.natural_h.max(0.0);
         let idx = idx_var as f32;
         let (tx_x, tx_y, tx_s, tx_o, tx_h, tx_c);
@@ -554,7 +557,6 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             t.content_inert = inert;
             changed = true;
         }
-        let _ = dom;
 
         if !t.measured {
             t.vis_opacity = 0.0;
@@ -573,10 +575,11 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             t.vis_content = 1.0;
             t.force_retarget = true;
             t.initialized = true;
-            t.retarget(clock, target);
+            let start = t.added_at;
+            t.retarget(clock, target, start);
             changed = true;
         } else {
-            t.retarget(clock, target);
+            t.retarget(clock, target, clock);
         }
 
         let (old_x, old_y, old_s, old_o, old_h, old_c) =
@@ -636,10 +639,10 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         }
     }
 
-    if ui.toasts.iter().any(|t| !t.measured) {
+    if ui.toasts.items.iter().any(|t| !t.measured) {
         active_anim = true;
     }
-    if ui.toasts.iter().any(|t| !t.initialized && t.measured) {
+    if ui.toasts.items.iter().any(|t| !t.initialized && t.measured) {
         active_anim = true;
     }
     if active_anim {
@@ -647,6 +650,7 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     }
     let next_due = ui
         .toasts
+        .items
         .iter()
         .filter_map(|t| match t.timer {
             Timer::Running { due } if !t.ending => Some(due),
@@ -656,14 +660,14 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     if let Some(due) = next_due {
         tx.wake_at(due);
     }
-    if ui.toasts.len() != before_len {
+    if ui.toasts.items.len() != before_len {
         changed = true;
     }
     changed
 }
 
-pub(crate) fn start_drag(ui: &mut Ui, key: &str, clock: f64) {
-    if let Some(t) = ui.toasts.iter_mut().find(|t| t.key == key && !t.ending)
+pub(crate) fn start_drag(ui: &mut Ui, key: &str) {
+    if let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == key && !t.ending)
         && t.drag.is_none()
     {
         t.drag = Some(DragState {
@@ -678,15 +682,14 @@ pub(crate) fn start_drag(ui: &mut Ui, key: &str, clock: f64) {
             max_disp: 0.0,
             cancelled: false,
         });
-        let _ = clock;
-        ui.toasts_hover = true;
-        ui.toasts_leave_pending = false;
-        ui.toasts_dirty = true;
+        ui.toasts.hover = true;
+        ui.toasts.leave_pending = false;
+        ui.toasts.dirty = true;
     }
 }
 
 pub(crate) fn move_drag(ui: &mut Ui, key: &str, drag: &Drag) {
-    let Some(t) = ui.toasts.iter_mut().find(|t| t.key == key && !t.ending) else { return };
+    let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == key && !t.ending) else { return };
     let Some(state) = t.drag.as_mut() else { return };
     if state.base.is_none() {
         state.base = Some((drag.dx, drag.dy));
@@ -749,11 +752,11 @@ pub(crate) fn move_drag(ui: &mut Ui, key: &str, drag: &Drag) {
     t.vis_x = state.init_x + dx;
     t.vis_y = state.init_y + dy;
     t.vis_scale = state.init_scale;
-    ui.toasts_dirty = true;
+    ui.toasts.dirty = true;
 }
 
 pub(crate) fn end_drag(ui: &mut Ui, key: &str, clock: f64) {
-    let Some(t) = ui.toasts.iter_mut().find(|t| t.key == key && !t.ending) else { return };
+    let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == key && !t.ending) else { return };
     let Some(state) = t.drag.take() else { return };
     let dx = state.dx;
     let dy = state.dy;
@@ -768,16 +771,16 @@ pub(crate) fn end_drag(ui: &mut Ui, key: &str, clock: f64) {
         t.start_ending(clock, dir, dx, dy);
     }
     t.force_retarget = true;
-    ui.toasts_dirty = true;
+    ui.toasts.dirty = true;
 }
 
 pub(crate) fn add(ui: &mut Ui, toast: Toast, clock: f64) -> String {
-    let expanded = ui.toasts_hover || ui.toasts_focus;
+    let expanded = ui.toasts.hover || ui.toasts.focus;
     if let Some(id) = toast.id.clone()
-        && let Some(at) = ui.toasts.iter().position(|t| t.key == id)
+        && let Some(at) = ui.toasts.items.iter().position(|t| t.key == id)
     {
-        if !ui.toasts[at].ending {
-            let item = &mut ui.toasts[at];
+        if !ui.toasts.items[at].ending {
+            let item = &mut ui.toasts.items[at];
             item.update_key += 1;
             item.auto_bump = true;
             let bump = toast.bump;
@@ -786,25 +789,25 @@ pub(crate) fn add(ui: &mut Ui, toast: Toast, clock: f64) -> String {
                 apply_timeout(item, timeout, expanded, clock);
             }
             item.bump_start = item.bump_for(bump, true).then_some(clock);
-            ui.toasts_dirty = true;
+            ui.toasts.dirty = true;
             return id;
         }
-        ui.toasts.remove(at);
+        ui.toasts.items.remove(at);
     }
-    ui.toast_count += 1;
-    let key = toast.id.clone().unwrap_or_else(|| format!("toast-{}", ui.toast_count));
+    ui.toasts.count += 1;
+    let key = toast.id.clone().unwrap_or_else(|| format!("toast-{}", ui.toasts.count));
     let mut item = ToastItem::new(key.clone(), toast, clock, expanded);
     if item.bump_for(item.toast.bump, true) {
         item.bump_start = Some(clock);
     }
-    ui.toasts.insert(0, item);
-    ui.toasts_dirty = true;
+    ui.toasts.items.insert(0, item);
+    ui.toasts.dirty = true;
     key
 }
 
 pub(crate) fn update(ui: &mut Ui, id: &str, toast: Toast, clock: f64) {
-    let expanded = ui.toasts_hover || ui.toasts_focus;
-    let Some(item) = ui.toasts.iter_mut().find(|t| t.key == id && !t.ending) else { return };
+    let expanded = ui.toasts.hover || ui.toasts.focus;
+    let Some(item) = ui.toasts.items.iter_mut().find(|t| t.key == id && !t.ending) else { return };
     let was_loading = item.toast.loading;
     let bump = toast.bump;
     let timeout = toast.timeout;
@@ -824,7 +827,7 @@ pub(crate) fn update(ui: &mut Ui, id: &str, toast: Toast, clock: f64) {
     } else if was_loading {
         apply_timeout(item, Some(DEFAULT_SECONDS), expanded, clock);
     }
-    ui.toasts_dirty = true;
+    ui.toasts.dirty = true;
 }
 
 fn apply_timeout(item: &mut ToastItem, timeout: Option<f64>, expanded: bool, clock: f64) {
@@ -838,28 +841,28 @@ fn apply_timeout(item: &mut ToastItem, timeout: Option<f64>, expanded: bool, clo
 }
 
 pub(crate) fn dismiss(ui: &mut Ui, id: &str, clock: f64) {
-    if let Some(t) = ui.toasts.iter_mut().find(|t| t.key == id && !t.ending) {
+    if let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == id && !t.ending) {
         t.start_ending(clock, ToastDir::None, 0.0, 0.0);
-        ui.toasts_dirty = true;
+        ui.toasts.dirty = true;
     }
 }
 
 pub(crate) fn set_hover(ui: &mut Ui, on: bool) {
     if on {
-        ui.toasts_hover = true;
-        ui.toasts_leave_pending = false;
-    } else if ui.toasts.iter().any(|t| t.ending) {
-        ui.toasts_leave_pending = true;
+        ui.toasts.hover = true;
+        ui.toasts.leave_pending = false;
+    } else if ui.toasts.items.iter().any(|t| t.ending) {
+        ui.toasts.leave_pending = true;
     } else {
-        ui.toasts_hover = false;
-        ui.toasts_leave_pending = false;
+        ui.toasts.hover = false;
+        ui.toasts.leave_pending = false;
     }
-    ui.toasts_dirty = true;
+    ui.toasts.dirty = true;
 }
 
 pub(crate) fn set_focus(ui: &mut Ui, on: bool) {
-    ui.toasts_focus = on;
-    ui.toasts_dirty = true;
+    ui.toasts.focus = on;
+    ui.toasts.dirty = true;
 }
 
 /// Draws the toasts of `ui` over the window, in the bottom right corner.
@@ -871,32 +874,41 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
 
     let mut top_d = 0.0f32;
     let mut bot_d = f32::INFINITY;
-    for t in &ui.toasts {
+    for t in &ui.toasts.items {
         let d_bot = inset - t.vis_y - BRIDGE;
         let d_top = inset - t.vis_y + t.vis_h * t.vis_scale;
         bot_d = bot_d.min(d_bot);
         top_d = top_d.max(d_top);
     }
-    let bot = if ui.toasts.is_empty() { 0.0 } else { bot_d.max(0.0) };
-    let top = if ui.toasts.is_empty() { 0.0 } else { top_d.max(0.0) };
+    let bot = if ui.toasts.items.is_empty() { 0.0 } else { bot_d.max(0.0) };
+    let top = if ui.toasts.items.is_empty() { 0.0 } else { top_d.max(0.0) };
     let box_h = (top - bot).max(0.0);
     let pin_bottom = inset - bot;
 
     let lens_hover = Rc::clone(&ui.lens);
+    let lens_move = Rc::clone(&ui.lens);
     let lens_focus = Rc::clone(&ui.lens);
     let mut stack = el()
         .key("kumo-toast-stack")
         .pin(None, None, Some(inset), Some(bot))
         .w(stack_w)
         .h(box_h)
+        .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, _, _| {
+            let ui = lens_move(s.reborrow());
+            if !ui.toasts.hover {
+                set_hover(ui, true);
+            }
+        }))
         .on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
-            set_hover(lens_hover(s.reborrow()), on);
+            if !on {
+                set_hover(lens_hover(s.reborrow()), false);
+            }
         }))
         .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
             set_focus(lens_focus(s.reborrow()), on && tx.focus_visible());
         }));
 
-    for item in &ui.toasts {
+    for item in &ui.toasts.items {
         stack = stack.child(card(item, ui, pin_bottom, stack_w, k));
     }
 
@@ -910,7 +922,7 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
         .h_full()
         .child(stack);
     layer.push(view);
-    for toast in &ui.clipboard {
+    for toast in &ui.toasts.clipboard {
         let mut panel = ringed(
             row()
                 .items_center()
@@ -975,12 +987,12 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
     let mut content = col().key("content").w_full().gap(4.0).pr(24.0).instant_changes().on_layout_handler(
         LayoutHandler::from_erased(move |mut s, rect, tx| {
             let ui = lens_layout(s.reborrow());
-            if let Some(t) = ui.toasts.iter_mut().find(|t| t.key == layout_key) {
+            if let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == layout_key) {
                 let h = rect[3] + 24.0;
                 if !t.measured || (t.natural_h - h).abs() > 0.01 {
                     t.natural_h = h;
                     t.measured = true;
-                    ui.toasts_dirty = true;
+                    ui.toasts.dirty = true;
                     tx.wake_after(Duration::ZERO);
                 }
             }
@@ -1073,7 +1085,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .on_drag_handler(DragHandler::from_erased(move |mut s, drag, tx| {
             let clock = tx.clock();
             match drag.phase {
-                rune::Phase::Down => start_drag(lens_drag(s.reborrow()), &drag_key, clock),
+                rune::Phase::Down => start_drag(lens_drag(s.reborrow()), &drag_key),
                 rune::Phase::Move => move_drag(lens_drag(s.reborrow()), &drag_key, drag),
                 rune::Phase::Up => end_drag(lens_drag(s.reborrow()), &drag_key, clock),
             }
@@ -1086,7 +1098,6 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
     if item.limited || item.vis_opacity <= 0.001 {
         root = root.inert();
     }
-    let _ = Cursor::Pointer;
     root
 }
 
@@ -1120,4 +1131,27 @@ fn action_button(action: &ToastAction, toast_variant: ToastVariant, k: &Theme) -
         button = button.on_press(press.clone());
     }
     button.build(k)
+}
+
+/// A short message that shows beside a copy button after a copy.
+#[derive(Clone, Debug)]
+pub(crate) struct ClipboardToast {
+    pub anchor: String,
+    pub text: String,
+    pub side: rune::Side,
+    pub due: f64,
+    pub bumps: u32,
+}
+
+/// Toasts, clipboard messages and the stack state they share.
+#[derive(Default)]
+pub(crate) struct Toasts {
+    pub(crate) items: Vec<ToastItem>,
+    pub(crate) count: u64,
+    pub(crate) hover: bool,
+    pub(crate) focus: bool,
+    pub(crate) leave_pending: bool,
+    pub(crate) dirty: bool,
+    /// Clipboard toasts anchored to their copy button.
+    pub(crate) clipboard: Vec<ClipboardToast>,
 }

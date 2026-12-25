@@ -390,7 +390,7 @@ fn name_button(ui: &Ui, key: String, name: &str, k: &Theme) -> El {
         .hover_fill(k.fill)
         .hover_group()
         .cursor(Cursor::Pointer)
-        .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy(&id, &text, tx)))
+        .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy_for(&id, &text, 1.5, tx)))
         .child(say(name, weight(MONO, 600.0), k.text_default).a11y_hidden())
         .child(icon)
 }
