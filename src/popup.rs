@@ -5,7 +5,7 @@ use std::rc::Rc;
 use rune::{
     BoolHandler, Color, Cursor, Curve, El, Icon, IntoPressHandler, Shape, Side, Transition, Tx, TxHandler, col, el, row,
 };
-use rune_headless::{self as headless, FloatingPlacement, Placement};
+use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, glyph, on, ringed, say, still};
 use crate::type_::{BASE, SM, weight};
@@ -218,8 +218,8 @@ fn centered(side: Side, align: rune::Align) -> Placement {
 }
 
 /// Hides a popup while its trigger is out of view, and forgets its open state when it leaves.
-fn scrolled_away(ui: &Ui, key: &str, tooltip: bool) -> BoolHandler {
-    let (lens, key) = (Rc::clone(&ui.lens), key.to_owned());
+fn scrolled_away(lens: &Lens<Ui>, key: &str, tooltip: bool) -> BoolHandler {
+    let (lens, key) = (Rc::clone(lens), key.to_owned());
     BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
         let ui = lens(s);
         ui.set_visible(&key, on);
@@ -231,6 +231,9 @@ fn scrolled_away(ui: &Ui, key: &str, tooltip: bool) -> BoolHandler {
         tx.instant();
     })
 }
+
+/// Seconds before a hovered trigger opens its tooltip.
+const TIP_DELAY: f64 = 0.6;
 
 /// A name or a hint that shows while the pointer rests on a control, or while the keyboard focuses it.
 pub struct Tooltip<'a> {
@@ -261,7 +264,7 @@ impl<'a> Tooltip<'a> {
             align: rune::Align::Center,
             open: false,
             disabled: false,
-            delay: 0.6,
+            delay: TIP_DELAY,
             close_delay: 0.0,
             arrow: true,
             gap: 10.0,
@@ -329,59 +332,28 @@ impl<'a> Tooltip<'a> {
     }
 
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
-        let disabled = self.disabled;
-        let visible = !disabled && self.ui.is_visible(&self.key);
-        let open = !disabled && (self.open || self.ui.popups.tip_open(&self.key)) && visible;
-        let hover = {
-            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let (delay, close_delay) = (self.delay, self.close_delay);
-            BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
-                if disabled {
-                    return;
-                }
-                let ui = lens(s);
-                if on {
-                    ui.popups.tip_enter(&key, delay, tx);
-                } else {
-                    ui.popups.tip_leave(&key, close_delay, tx);
-                }
-            })
+        let listening = !self.disabled && self.ui.popups.tip_open(&self.key);
+        let wires = TipWires {
+            lens: &self.ui.lens,
+            key: &self.key,
+            disabled: self.disabled,
+            listening,
+            delay: self.delay,
+            close_delay: self.close_delay,
         };
-        let focus = {
-            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let close_delay = self.close_delay;
-            BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
-                if disabled {
-                    return;
-                }
-                if on {
-                    if tx.focus_visible() {
-                        lens(s).popups.tip_focus(&key, tx);
-                    }
-                } else {
-                    lens(s).popups.tip_blur(&key, close_delay, tx);
-                }
-            })
-        };
-        let press = {
-            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            TxHandler::from_erased(move |s, tx| lens(s).popups.tip_press(&key, tx))
-        };
-        let mut trigger = trigger.cursor(Cursor::Default).chain_on_pressing_change_handler(BoolHandler::from_erased(
-            move |s, down, tx| {
-                if down {
-                    press.call(s, tx);
-                }
-            },
-        ));
-        if open || self.ui.popups.tip_open(&self.key) {
-            let escape = {
-                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-                TxHandler::from_erased(move |s, tx| lens(s).popups.tip_escape(&key, tx))
-            };
-            trigger = trigger.chain_on_escape_handler(escape);
-        }
-        trigger = trigger.on_visible_handler(scrolled_away(self.ui, &self.key, true));
+        let tip = wires.attach(headless::Tooltip::new(self.key.clone()), trigger);
+        self.surface(tip, k).build(layer)
+    }
+
+    /// The panel alone, for a trigger that [`Tips::trigger`] built.
+    pub(crate) fn build_overlay(self, k: &Theme, layer: &mut Vec<El>) {
+        let tip = headless::Tooltip::new(self.key.clone());
+        self.surface(tip, k).build_overlay(layer);
+    }
+
+    fn surface(self, tip: headless::Tooltip, k: &Theme) -> headless::Tooltip {
+        let visible = !self.disabled && self.ui.is_visible(&self.key);
+        let open = !self.disabled && (self.open || self.ui.popups.tip_open(&self.key)) && visible;
         let placed_side = self.ui.popups.side(&self.key, self.side);
         let (pad_x, pad_y) = self.pad;
         let content = open.then(|| {
@@ -405,19 +377,110 @@ impl<'a> Tooltip<'a> {
             let curve = Curve::tween(POPUP, EASE);
             panel.origin(origin[0], origin[1]).transition(Transition::scale(0.9)).transition_motion(curve, curve)
         });
-        let mut tip = headless::Tooltip::new(self.key.clone())
-            .label(self.text.clone())
-            .open(open)
-            .trigger(trigger)
-            .floating(
-                FloatingPlacement::new(centered(placed_side, self.align)).gap(self.gap).margin(5.0).fit(self.arrow),
-            )
-            .on_trigger_hover_handler(hover)
-            .on_trigger_focus_handler(focus);
-        if let Some(content) = content {
-            tip = tip.content(content);
+        let tip = tip.label(self.text).open(open).floating(
+            FloatingPlacement::new(centered(placed_side, self.align)).gap(self.gap).margin(5.0).fit(self.arrow),
+        );
+        match content {
+            Some(content) => tip.content(content),
+            None => tip,
         }
-        tip.build(layer)
+    }
+}
+
+/// What makes an element open and close the tooltip `key`.
+struct TipWires<'a> {
+    lens: &'a Lens<Ui>,
+    key: &'a str,
+    disabled: bool,
+    /// The tooltip is open, so Escape closes it.
+    listening: bool,
+    delay: f64,
+    close_delay: f64,
+}
+
+impl TipWires<'_> {
+    fn attach(&self, tip: headless::Tooltip, trigger: El) -> headless::Tooltip {
+        let TipWires { disabled, delay, close_delay, .. } = *self;
+        let own = || (Rc::clone(self.lens), self.key.to_owned());
+        let (lens, key) = own();
+        let hover = BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+            if disabled {
+                return;
+            }
+            let ui = lens(s);
+            if on {
+                ui.popups.tip_enter(&key, delay, tx);
+            } else {
+                ui.popups.tip_leave(&key, close_delay, tx);
+            }
+        });
+        let (lens, key) = own();
+        let focus = BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+            if disabled {
+                return;
+            }
+            if on {
+                if tx.focus_visible() {
+                    lens(s).popups.tip_focus(&key, tx);
+                }
+            } else {
+                lens(s).popups.tip_blur(&key, close_delay, tx);
+            }
+        });
+        let (lens, key) = own();
+        let mut trigger = trigger.cursor(Cursor::Default).chain_on_pressing_change_handler(BoolHandler::from_erased(
+            move |s, down, tx| {
+                if down {
+                    lens(s).popups.tip_press(&key, tx);
+                }
+            },
+        ));
+        if self.listening {
+            let (lens, key) = own();
+            trigger = trigger
+                .chain_on_escape_handler(TxHandler::from_erased(move |s, tx| lens(s).popups.tip_escape(&key, tx)));
+        }
+        trigger = trigger.on_visible_handler(scrolled_away(self.lens, self.key, true));
+        tip.trigger(trigger).on_trigger_hover_handler(hover).on_trigger_focus_handler(focus)
+    }
+}
+
+/// Tooltips for triggers built where no [`Ui`] is at hand, such as the rows of a virtual list.
+///
+/// The row calls [`Tips::trigger`]; the view around the list draws the open one with [`Tooltip::build_overlay`].
+#[derive(Clone)]
+pub(crate) struct Tips {
+    lens: Lens<Ui>,
+    prefix: String,
+    open: Option<String>,
+}
+
+impl Tips {
+    pub(crate) fn new(ui: &Ui, prefix: String) -> Tips {
+        let open = ui.popups.open_tip().and_then(|key| key.strip_prefix(prefix.as_str())).map(str::to_owned);
+        Tips { lens: Rc::clone(&ui.lens), prefix, open }
+    }
+
+    /// The part after the prefix of the tooltip that is open now.
+    pub(crate) fn open(&self) -> Option<&str> {
+        self.open.as_deref()
+    }
+
+    pub(crate) fn key(&self, name: &str) -> String {
+        format!("{}{name}", self.prefix)
+    }
+
+    pub(crate) fn trigger(&self, name: &str, trigger: El) -> El {
+        let key = self.key(name);
+        let wires = TipWires {
+            lens: &self.lens,
+            key: &key,
+            disabled: false,
+            listening: self.open() == Some(name),
+            delay: TIP_DELAY,
+            close_delay: 0.0,
+        };
+        wires.attach(headless::Tooltip::new(key.clone()), trigger).build(&mut Vec::new())
     }
 }
 
@@ -589,7 +652,7 @@ impl<'a> Popover<'a> {
                 handler.call(s, tx);
             }));
         }
-        trigger = trigger.on_visible_handler(scrolled_away(self.ui, &self.key, false));
+        trigger = trigger.on_visible_handler(scrolled_away(&self.ui.lens, &self.key, false));
         if let Some(delay) = self.hover_delay {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             trigger = trigger.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
@@ -823,6 +886,10 @@ impl PopupState {
             }
         }
         changed
+    }
+
+    pub(crate) fn open_tip(&self) -> Option<&str> {
+        self.tips.open.as_ref().map(|(key, _)| key.as_str())
     }
 
     pub(crate) fn tip_open(&self, key: &str) -> bool {

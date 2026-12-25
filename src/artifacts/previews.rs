@@ -546,6 +546,7 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
         .on_toggle(Some(on_toggle))
         .on_expand_all(Some(Rc::new(move |()| open_all.clone())))
         .on_collapse_all(Some(Rc::new(move |()| close_all.clone())))
+        .ui(Some(ui))
         .highlighter(input.highlighter.cloned())
         .width(input.width);
     Ok(list.build(k, &mut input.layer.borrow_mut()))

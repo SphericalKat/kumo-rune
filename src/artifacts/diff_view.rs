@@ -20,15 +20,16 @@ use super::file_tree::{FileTree, FileTreeState};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::shared::ArtifactsFileLabel;
-use super::shared::{closes_popup, popup_below};
+use super::shared::{closes_popup, popup_below, tipped};
 use super::types::{ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffStats, RenderDiffInput};
 use super::util::base_name;
 use crate::base::{On, SHADOW_LG, Size, fade, glyph, ringed, say, say_pretty, still};
 use crate::code::Token;
 use crate::display::{Badge, BadgeVariant};
+use crate::popup::Tips;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
-use crate::{Button, Theme};
+use crate::{Button, Theme, Tooltip, Ui};
 
 /// Highlights one chunk of code, returning byte ranges and token kinds.
 pub type Highlighter = super::code::Highlighter;
@@ -484,6 +485,8 @@ struct RowCtx {
     digits: usize,
     labels: Labels,
     highlight: HighlightCtx,
+    /// The tooltips of the list, and the name of this file in them.
+    tips: Option<(Tips, String)>,
 }
 
 /// Renders one file's diff lines: split or unified rows, gap controls and word highlights.
@@ -494,6 +497,7 @@ pub struct ArtifactsDiffLines<'a> {
     expansions: Option<&'a HashMap<usize, Expansion>>,
     on_expand: Option<On<(usize, ExpandDirection)>>,
     width: f32,
+    tips: Option<Tips>,
 }
 
 /// Which way a gap expands.
@@ -506,7 +510,21 @@ pub enum ExpandDirection {
 
 impl<'a> ArtifactsDiffLines<'a> {
     pub fn new(input: RenderDiffInput, labels: &'a Labels) -> ArtifactsDiffLines<'a> {
-        ArtifactsDiffLines { input, labels, highlighter: None, expansions: None, on_expand: None, width: 0.0 }
+        ArtifactsDiffLines {
+            input,
+            labels,
+            highlighter: None,
+            expansions: None,
+            on_expand: None,
+            width: 0.0,
+            tips: None,
+        }
+    }
+
+    /// The buttons that show hidden lines report to these tooltips; the caller draws the open one.
+    fn tips(mut self, tips: Option<Tips>) -> Self {
+        self.tips = tips;
+        self
     }
 
     pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
@@ -603,6 +621,7 @@ impl<'a> ArtifactsDiffLines<'a> {
             digits,
             labels: labels.clone(),
             highlight: HighlightCtx { lang, highlighter: self.highlighter.clone(), old: sides.0, new: sides.1 },
+            tips: self.tips.map(|tips| (tips, input.path.clone())),
         }));
         let rows = Rc::new(rows);
         let virtual_rows = rows.len() > VIRTUALIZE_ROWS;
@@ -800,7 +819,11 @@ fn gap_row(
         if let Some(handler) = handler {
             b = b.on_press(handler);
         }
-        b.build(k)
+        let button = b.build(k);
+        match &ctx.tips {
+            Some((tips, path)) => tips.trigger(&gap_tip(direction, ctx_gap, path), button),
+            None => button,
+        }
     };
     if expandable && *down {
         buttons = buttons.child(button(&ARROW_LINE_DOWN, &ctx.labels.expand_down, ExpandDirection::Down, *gap));
@@ -817,6 +840,27 @@ fn gap_row(
             el().px(8.0).min_w(0.0).shrink().child(diff_say(text, DIFF_MONO, k.text_subtle).nowrap().truncate()),
         );
     bar.child(content)
+}
+
+/// The name of the tooltip of one button that shows hidden lines.
+fn gap_tip(direction: ExpandDirection, gap: usize, path: &str) -> String {
+    let direction = match direction {
+        ExpandDirection::Down => "down",
+        ExpandDirection::Up => "up",
+        ExpandDirection::All => "all",
+    };
+    format!("{direction}-{gap}-{path}")
+}
+
+/// Draws the tooltip of the button that is hovered or focused, if a button of this list is.
+fn open_gap_tip(ui: &Ui, tips: &Tips, labels: &Labels, k: &Theme, layer: &mut Vec<El>) {
+    let Some(name) = tips.open() else { return };
+    let text = match name.split('-').next() {
+        Some("down") => &labels.expand_down,
+        Some("up") => &labels.expand_up,
+        _ => &labels.expand_all,
+    };
+    Tooltip::new(ui, tips.key(name), text.clone()).build_overlay(k, layer);
 }
 
 fn line_number(value: Option<usize>, digits: usize, k: &Theme) -> El {
@@ -1027,6 +1071,7 @@ pub struct ArtifactsDiff<'a> {
     expansions: Option<&'a HashMap<usize, Expansion>>,
     on_expand: Option<On<(usize, ExpandDirection)>>,
     width: f32,
+    ui: Option<&'a Ui>,
 }
 
 impl<'a> ArtifactsDiff<'a> {
@@ -1049,6 +1094,7 @@ impl<'a> ArtifactsDiff<'a> {
             expansions: None,
             on_expand: None,
             width: 0.0,
+            ui: None,
         }
     }
 
@@ -1082,16 +1128,28 @@ impl<'a> ArtifactsDiff<'a> {
         self
     }
 
+    /// Lets the buttons show their tooltips.
+    pub fn ui(mut self, ui: Option<&'a Ui>) -> Self {
+        self.ui = ui;
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.labels;
         let input = self.input;
         let mut lines_input = input.clone();
         lines_input.mode = self.mode;
+        let tips = self.ui.map(|ui| {
+            let tips = Tips::new(ui, "artifacts-diff-gap-".to_owned());
+            open_gap_tip(ui, &tips, labels, k, layer);
+            tips
+        });
         let lines = ArtifactsDiffLines::new(lines_input, labels)
             .highlighter(self.highlighter)
             .expansions(self.expansions)
             .on_expand(self.on_expand)
             .width(self.width)
+            .tips(tips)
             .build(k);
         let mut left =
             row().min_w(0.0).shrink().items_center().gap(8.0).child(ArtifactsFileIcon::new(&input.path).build(k));
@@ -1125,6 +1183,7 @@ impl<'a> ArtifactsDiff<'a> {
                 labels,
                 self.state,
                 &self.access,
+                self.ui,
                 k,
                 layer,
             );
@@ -1199,6 +1258,7 @@ fn diff_options_menu(
     labels: &Labels,
     state: &DiffViewState,
     access: &Lens<DiffViewState>,
+    ui: Option<&Ui>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) -> El {
@@ -1216,6 +1276,9 @@ fn diff_options_menu(
         .press_on_return();
     if open {
         trigger = trigger.fill(k.tint);
+    }
+    if let Some(ui) = ui {
+        trigger = tipped(ui, key, labels.diff_options.clone(), trigger, k, layer);
     }
     let close_key = key_owned.clone();
     let close_access = Rc::clone(access);
@@ -1324,6 +1387,7 @@ pub struct ArtifactsDiffToolbar<'a> {
     menu_key: String,
     state: &'a DiffViewState,
     access: Lens<DiffViewState>,
+    ui: Option<&'a Ui>,
 }
 
 impl<'a> ArtifactsDiffToolbar<'a> {
@@ -1361,6 +1425,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             menu_key: "artifacts-diff-list-options".into(),
             state,
             access,
+            ui: None,
         }
     }
 
@@ -1411,6 +1476,12 @@ impl<'a> ArtifactsDiffToolbar<'a> {
 
     pub fn menu_key(mut self, menu_key: impl Into<String>) -> Self {
         self.menu_key = menu_key.into();
+        self
+    }
+
+    /// Lets the buttons show their tooltips.
+    pub fn ui(mut self, ui: Option<&'a Ui>) -> Self {
+        self.ui = ui;
         self
     }
 
@@ -1466,6 +1537,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
                     labels,
                     self.state,
                     &self.access,
+                    self.ui,
                     k,
                     layer,
                 )
@@ -1531,6 +1603,7 @@ fn file_card(
     expansions: &HashMap<(String, usize), Expansion>,
     on_expand: &Option<On<(String, usize, ExpandDirection)>>,
     width: f32,
+    tips: &Option<Tips>,
     k: &Theme,
 ) -> El {
     let caret = if expanded { &crate::icons::CARET_DOWN } else { &crate::icons::CARET_RIGHT };
@@ -1593,6 +1666,7 @@ fn file_card(
             .expansions(Some(&map))
             .on_expand(handler)
             .width(width)
+            .tips(tips.clone())
             .build(k);
         let mut body = col().w_full().child(lines);
         if !is_last {
@@ -1625,6 +1699,7 @@ pub struct ArtifactsDiffList<'a> {
     forced_open: Option<String>,
     state: &'a DiffViewState,
     access: Lens<DiffViewState>,
+    ui: Option<&'a Ui>,
 }
 
 impl<'a> ArtifactsDiffList<'a> {
@@ -1667,6 +1742,7 @@ impl<'a> ArtifactsDiffList<'a> {
             forced_open: None,
             state,
             access,
+            ui: None,
         }
     }
 
@@ -1752,6 +1828,12 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
+    /// Lets the buttons show their tooltips.
+    pub fn ui(mut self, ui: Option<&'a Ui>) -> Self {
+        self.ui = ui;
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         self.build_inner(k, layer, false)
     }
@@ -1820,6 +1902,7 @@ impl<'a> ArtifactsDiffList<'a> {
                     .any_expanded(any_expanded)
                     .on_expand_all(self.on_expand_all.clone())
                     .on_collapse_all(on_collapse_all.clone())
+                    .ui(self.ui)
                     .build(k, layer),
             );
         }
@@ -1830,6 +1913,11 @@ impl<'a> ArtifactsDiffList<'a> {
                 ),
             );
         }
+        let tips = self.ui.map(|ui| {
+            let tips = Tips::new(ui, format!("{}-gap-", self.list_key));
+            open_gap_tip(ui, &tips, labels, k, layer);
+            tips
+        });
         if files.len() > VIRTUALIZE_FILES {
             let files_owned: Rc<Vec<DiffFile>> = Rc::new(files.to_vec());
             let mut forced_set = expanded.clone();
@@ -1845,6 +1933,7 @@ impl<'a> ArtifactsDiffList<'a> {
             let mode = self.mode;
             let width = self.width;
             let theme = *k;
+            let card_tips = tips.clone();
             let count = files.len();
             let key_files = Rc::clone(&files_owned);
             let cards = col().w_full().growth(GrowthSpec::default()).virtual_rows_erased(
@@ -1865,6 +1954,7 @@ impl<'a> ArtifactsDiffList<'a> {
                         &expansions_owned,
                         &on_expand,
                         width,
+                        &card_tips,
                         &theme,
                     );
                     card.key(format!("diff-file-{i}"))
@@ -1885,6 +1975,7 @@ impl<'a> ArtifactsDiffList<'a> {
                     expansions,
                     &on_expand,
                     self.width,
+                    &tips,
                     k,
                 );
                 list = list.child(card.key(format!("diff-file-{index}")));
@@ -1991,6 +2082,12 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
 
     pub fn browser_key(mut self, key: impl Into<String>) -> Self {
         self.browser_key = key.into();
+        self
+    }
+
+    /// Lets the buttons show their tooltips.
+    pub fn ui(mut self, ui: Option<&'a Ui>) -> Self {
+        self.list = self.list.ui(ui);
         self
     }
 

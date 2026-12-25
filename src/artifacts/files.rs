@@ -25,7 +25,7 @@ use super::shared::{
     ArtifactsSkeleton, ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus,
     DirectoryRows, MatchedText, ResourceStateOptions, SKELETON_WIDTHS, closes_popup, copy_text, footer_classes,
     interactive_row_classes, is_copied, list_classes, match_row_key, on_row_key, popup_below, resource_state,
-    row_classes, search_morph_input_key, search_morph_trigger_key, stale_error, status_of,
+    row_classes, search_morph_input_key, search_morph_trigger_key, stale_error, status_of, tipped,
 };
 use super::state::{ArtifactsState, ToolbarMode};
 use super::types::{ArtifactsData, ArtifactsOptions, FileData, Location, RepoLocation, Tab, TreeEntry, TreeEntryType};
@@ -39,8 +39,9 @@ use crate::base::{
     EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, on, ringed, say, say_pretty,
     still, toward,
 };
+use crate::popup::Tips;
 use crate::type_::{BASE, LG, SM, XS, weight};
-use crate::{Badge, BadgeVariant, Button, ButtonVariant, Theme, Ui, icons};
+use crate::{Badge, BadgeVariant, Button, ButtonVariant, Theme, Tooltip, Ui, icons};
 
 type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
 
@@ -671,19 +672,19 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                     ));
                 }
                 if ctx.width > 640.0 {
-                    right = right.child(copy_path_button(&ctx, &path, k));
+                    right = right.child(copy_path_button(&ctx, &path, k, layer));
                     if can_download(data)
                         && let Some(download) = &ctx.on_download
                     {
                         let download = Rc::clone(download);
                         let file = data.clone();
-                        right = right.child(
-                            Button::icon_only(&icons::DOWNLOAD_SIMPLE, ctx.labels.download.clone())
-                                .variant(ButtonVariant::Ghost)
-                                .size(Size::Sm)
-                                .on_press(move |s: &mut S, tx: &mut Tx| download(s, &file, tx))
-                                .build(k),
-                        );
+                        let button = Button::icon_only(&icons::DOWNLOAD_SIMPLE, ctx.labels.download.clone())
+                            .variant(ButtonVariant::Ghost)
+                            .size(Size::Sm)
+                            .on_press(move |s: &mut S, tx: &mut Tx| download(s, &file, tx))
+                            .build(k);
+                        let key = format!("{}-download", ctx.key);
+                        right = right.child(tipped(ctx.ui, &key, ctx.labels.download.clone(), button, k, layer));
                     }
                 }
                 header = header.child(right);
@@ -1051,8 +1052,12 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
         self
     }
 
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let ctx = self.ctx;
+        let tips = Tips::new(ctx.ui, format!("{}-reveal-", ctx.key));
+        if let Some(path) = tips.open() {
+            Tooltip::new(ctx.ui, tips.key(path), ctx.labels.reveal_in_tree(path)).build_overlay(k, layer);
+        }
         let Some(location) = ctx.state.repo_location().map(resolve_location) else {
             return el();
         };
@@ -1123,6 +1128,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             has_sidebar && self.on_reveal.is_some(),
                             index + 1 == recent.len(),
                             &self.on_reveal,
+                            &tips,
                             k,
                         );
                         list = list.child(
@@ -1157,6 +1163,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let row_access = Rc::clone(&ctx.access);
                 let row_prefix = self.controls_key.clone();
                 let row_reveal = self.on_reveal.clone();
+                let row_tips = tips.clone();
                 let show_sidebar = has_sidebar && self.on_reveal.is_some();
                 let theme = *k;
                 let access = Rc::clone(&ctx.access);
@@ -1175,6 +1182,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             show_sidebar,
                             index + 1 == row_total,
                             &row_reveal,
+                            &row_tips,
                             &theme,
                         )
                     })
@@ -1447,17 +1455,20 @@ fn entry_row<S: 'static>(
     headless::Button::new(base.child(inner)).on_press(press).build()
 }
 
-fn copy_path_button<S: 'static>(ctx: &Ctx<'_, S>, path: &str, k: &Theme) -> El {
+fn copy_path_button<S: 'static>(ctx: &Ctx<'_, S>, path: &str, k: &Theme, layer: &mut Vec<El>) -> El {
     let key = format!("{}-copy-{path}", ctx.key);
     let copied = is_copied(ctx.ui, &key);
     let label = if copied { ctx.labels.copied.clone() } else { ctx.labels.copy_path.clone() };
     let icon: IconSource = if copied { (&icons::CHECK).into() } else { (&icons::COPY).into() };
     let ui_lens = Rc::clone(&ctx.ui.lens);
     let text = path.to_owned();
+    let copy_key = key.clone();
     let press = TxHandler::from_erased(move |mut s, tx| {
-        copy_text(ui_lens(s.reborrow()), &key, &text, tx);
+        copy_text(ui_lens(s.reborrow()), &copy_key, &text, tx);
     });
-    Button::icon_only(icon, label).variant(ButtonVariant::Ghost).size(Size::Sm).on_press(press).build(k)
+    let button =
+        Button::icon_only(icon, label.clone()).variant(ButtonVariant::Ghost).size(Size::Sm).on_press(press).build(k);
+    tipped(ctx.ui, &key, label, button, k, layer)
 }
 
 fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: &Theme) -> El {
@@ -1666,6 +1677,7 @@ fn file_actions<S: 'static>(
         trigger = trigger.disabled(true).ink(k.text_default).with(|e| e.layer_opacity(1.0).busy(true));
     }
     let trigger = trigger.build(k).press_on_return();
+    let trigger = tipped(ctx.ui, &menu_key, labels.file_actions.clone(), trigger, k, layer);
     let Some(file) = file else {
         return trigger;
     };
@@ -1780,6 +1792,7 @@ fn finder_row<S: 'static>(
     reveal: bool,
     last: bool,
     on_reveal: &Option<RevealFn<S>>,
+    tips: &Tips,
     k: &Theme,
 ) -> El {
     let folder = parent_path(path);
@@ -1856,14 +1869,13 @@ fn finder_row<S: 'static>(
     if reveal && let Some(reveal) = on_reveal {
         let reveal = Rc::clone(reveal);
         let target = path.to_owned();
-        item = item.child(
-            Button::icon_only(&TREE_STRUCTURE, labels.reveal_in_tree(path))
-                .variant(ButtonVariant::Ghost)
-                .size(Size::Sm)
-                .on_press(move |s: &mut S| reveal(s, &target))
-                .with(|e| e.group_opacity(0.0, 1.0).shrink_by(0.0))
-                .build(k),
-        );
+        let button = Button::icon_only(&TREE_STRUCTURE, labels.reveal_in_tree(path))
+            .variant(ButtonVariant::Ghost)
+            .size(Size::Sm)
+            .on_press(move |s: &mut S| reveal(s, &target))
+            .with(|e| e.group_opacity(0.0, 1.0).shrink_by(0.0))
+            .build(k);
+        item = item.child(tips.trigger(path, button).shrink_by(0.0));
     }
     item
 }

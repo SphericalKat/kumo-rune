@@ -25,7 +25,7 @@ use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_l
 use super::root::{Access, ArtifactsRepoParts, FileActionFn};
 use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
-    closes_popup, popup_below, sheet_body_classes, sheet_row_classes,
+    closes_popup, popup_below, sheet_body_classes, sheet_row_classes, tipped,
 };
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
@@ -43,14 +43,19 @@ use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Theme, Ui,
 
 /// Where the tabs fade out when more of them lie beyond the edge.
 const TAB_FADE: f32 = 48.0;
+/// Kumo's own icon, a rectangle and a line of 0.75 points, as outlines.
+const SIDEBAR_FRAME: Icon = Icon::svg(
+    "sidebar_frame",
+    r##"<svg viewBox="0 0 12 12" fill="currentColor"><path fill-rule="evenodd" d="M1.875 1.875h8.25a.75.75 0 0 1 .75.75v6.75a.75.75 0 0 1-.75.75h-8.25a.75.75 0 0 1-.75-.75v-6.75a.75.75 0 0 1 .75-.75zM1.875 2.625v6.75h8.25v-6.75z"/></svg>"##,
+);
+const SIDEBAR_DIVIDER: Icon = Icon::svg(
+    "sidebar_divider",
+    r##"<svg viewBox="0 0 12 12" fill="currentColor"><path d="M3.75 2.25h.75v7.5h-.75z"/></svg>"##,
+);
 const SWITCHER_LIMIT: usize = 50;
 const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
 const DEFAULT_VIEWPORT_HEIGHT: f32 = 768.0;
-const DOTS_THREE_BOLD: Icon = Icon::svg(
-    "dots_three_bold",
-    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M112,60a16,16,0,1,1,16,16A16,16,0,0,1,112,60Zm16,52a16,16,0,1,0,16,16A16,16,0,0,0,128,112Zm0,68a16,16,0,1,0,16,16A16,16,0,0,0,128,180Z"/></svg>"##,
-);
 
 type ForkFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError>>;
 type DeleteFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
@@ -566,6 +571,7 @@ impl<S: 'static> RepoSwitcher<'_, S> {
                 acc(s).switcher_open = !toggle_open;
             }))
             .build();
+        let trigger = tipped(self.ui, &self.key, labels.switch_repository.clone(), trigger, k, layer);
         let close_acc = Rc::clone(&self.access);
         let close = TxHandler::new(move |s: &mut S, _: &mut Tx| {
             close_acc(s).switcher_open = false;
@@ -851,6 +857,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
 
 /// The repository root and folder crumbs above the files.
 pub(crate) struct ArtifactsBreadcrumbs<'a, S: 'static> {
+    ui: &'a Ui,
     state: &'a ArtifactsState,
     labels: &'a Labels,
     access: Access<S>,
@@ -858,8 +865,13 @@ pub(crate) struct ArtifactsBreadcrumbs<'a, S: 'static> {
 }
 
 impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
-    pub(crate) fn new(state: &'a ArtifactsState, labels: &'a Labels, access: Access<S>) -> ArtifactsBreadcrumbs<'a, S> {
-        ArtifactsBreadcrumbs { state, labels, access, key: "artifacts-breadcrumbs".into() }
+    pub(crate) fn new(
+        ui: &'a Ui,
+        state: &'a ArtifactsState,
+        labels: &'a Labels,
+        access: Access<S>,
+    ) -> ArtifactsBreadcrumbs<'a, S> {
+        ArtifactsBreadcrumbs { ui, state, labels, access, key: "artifacts-breadcrumbs".into() }
     }
 
     pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
@@ -927,7 +939,7 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
         let open = self.state.parents_open;
         let acc = Rc::clone(&self.access);
         let toggle = open;
-        let trigger = Button::icon_only(&DOTS_THREE_BOLD, self.labels.parent_folders.clone())
+        let trigger = Button::icon_only(&icons::DOTS_THREE_BOLD, self.labels.parent_folders.clone())
             .ghost()
             .size(Size::Sm)
             .icon_size(14.0)
@@ -936,6 +948,7 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 acc(s).parents_open = !toggle;
             }))
             .build(k);
+        let trigger = tipped(self.ui, &self.key, self.labels.parent_folders.clone(), trigger, k, layer);
         let close_acc = Rc::clone(&self.access);
         let close = TxHandler::new(move |s: &mut S, _: &mut Tx| {
             close_acc(s).parents_open = false;
@@ -1596,6 +1609,7 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             .on_press(trigger_open)
             .build()
             .key(trigger_key.clone());
+        let trigger = tipped(self.ui, &self.key, labels.ref_button(&name), trigger, k, layer);
 
         if self.state.branch_sheet_open {
             let close_acc = Rc::clone(&self.access);
@@ -1920,7 +1934,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 )
                 .child(icon);
                 let toggle = headless::Button::new(focus_ring(still(visual), k))
-                    .label(label)
+                    .label(label.clone())
                     .expanded(sidebar_open)
                     .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
                         let state = acc(s);
@@ -1932,7 +1946,9 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     }))
                     .build()
                     .on_hover_change(move |s: &mut S, on: bool, _| hover_acc(s).sidebar_hover = on);
-                toggle_slot = toggle_slot.child(toggle.instant_changes());
+                let toggle = toggle.instant_changes();
+                toggle_slot =
+                    toggle_slot.child(tipped(self.ui, &format!("{}-sidebar", self.key), label, toggle, k, layer));
             }
             left = left.child(toggle_slot);
             let picker = ArtifactsRefPicker::new(self.ui, self.state, self.data, labels, Rc::clone(&self.access))
@@ -1995,7 +2011,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
             let deep = file.is_some() || !location.path.is_empty();
             if deep {
                 controls = controls.child(
-                    ArtifactsBreadcrumbs::new(self.state, labels, Rc::clone(&self.access))
+                    ArtifactsBreadcrumbs::new(self.ui, self.state, labels, Rc::clone(&self.access))
                         .key(format!("{}-crumbs", self.key))
                         .build(k, layer),
                 );
@@ -2080,14 +2096,14 @@ fn sidebar_icon(key: String, open: bool, hovered: bool, k: &Theme) -> El {
         (true, true) => -1.0,
         (true, false) => 1.0,
     };
-    el().size(12.0, 12.0).child(el().absolute(1.5, 2.25).size(9.0, 7.5).radius(0.375).border(0.75, ink)).child(
+    el().size(12.0, 12.0).child(glyph(&SIDEBAR_FRAME, 12.0, ink).absolute(0.0, 0.0)).child(
         el().key(key)
-            .absolute(3.75, 2.25)
-            .size(0.75, 7.5)
-            .fill(ink)
+            .absolute(0.0, 0.0)
+            .size(12.0, 12.0)
             .offset(lean, 0.0)
             .offset_motion(Curve::tween_proportional(0.2, EASE))
-            .animated_changes(),
+            .animated_changes()
+            .child(glyph(&SIDEBAR_DIVIDER, 12.0, ink)),
     )
 }
 
@@ -2176,6 +2192,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                     move |s: &mut S| &mut diff_access(s).diff,
                 )
                 .key(format!("{prefix}-compare"))
+                .ui(view.ui)
                 .width(width)
                 .arrived(view.arrived)
                 .base_picker(base_picker)
@@ -2197,6 +2214,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         move |s: &mut S| &mut diff_access(s).diff,
                     )
                     .key(format!("{prefix}-commit"))
+                    .ui(view.ui)
                     .width(width)
                     .arrived(view.arrived)
                     .build(k, layer)
@@ -2243,7 +2261,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         .controls_key(format!("{prefix}-path-bar"))
                         .width(width)
                         .on_keep_searching(view.keep_searching.clone())
-                        .build(k);
+                        .build(k, layer);
                     }
                     if file.is_some() {
                         let view_access = Rc::clone(&access);
@@ -2305,7 +2323,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                             state.sidebar_open = true;
                             state.tree.reveal(path);
                         })
-                        .build(k)
+                        .build(k, layer)
                         .h_full()
                         .scroll(ScrollSpec::default());
                         column = column.child(finder);

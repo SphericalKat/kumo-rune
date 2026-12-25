@@ -17,7 +17,7 @@ use super::files::{FileViewKind, can_download, file_view};
 use super::labels::Labels;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, closes_popup, copy_text, is_copied,
-    popup_below, sheet_row_classes,
+    popup_below, sheet_row_classes, tipped,
 };
 use super::state::{ActionResult, ArtifactsState, RepoDialog, Settle, answer};
 use super::types::{
@@ -604,7 +604,14 @@ impl<'a> ArtifactsRepoMenu<'a> {
                     state.repo_dialog = Some(RepoDialog::Actions);
                 }));
             }
-            let trigger = trigger_button.build(k);
+            let trigger = tipped(
+                self.ui,
+                &format!("{}-repo-menu", self.key),
+                self.labels.repository_actions.clone(),
+                trigger_button.build(k),
+                k,
+                layer,
+            );
             if menu_open {
                 let close = close_dialog_handler(&lens, &self.ui.lens, RepoDialog::Actions, None, None);
                 let body = repo_action_rows(
@@ -692,6 +699,8 @@ impl<'a> ArtifactsRepoMenu<'a> {
                 }));
             }
             let trigger = trigger_button.build(k).press_on_return();
+            let name = self.labels.repository_actions.clone();
+            let trigger = tipped(self.ui, &format!("{}-repo-menu", self.key), name, trigger, k, layer);
             repo_menu(
                 &format!("{}-repo-menu", self.key),
                 self.labels.repository_actions.clone(),

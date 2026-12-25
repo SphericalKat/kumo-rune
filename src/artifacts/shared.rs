@@ -1955,6 +1955,11 @@ fn directory_key(
     true
 }
 
+/// A trigger with the tooltip Kumo gives every button that has a `title`.
+pub(crate) fn tipped(ui: &Ui, key: &str, text: impl Into<String>, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
+    crate::Tooltip::new(ui, format!("{key}-tip"), text).build(trigger, k, layer)
+}
+
 /// A popup below its button: it grows from the corner at the button's edge, `gap` points above it.
 ///
 /// `height` is the popup's own height. It only sets how far the corner lies above the popup, so a close guess does.

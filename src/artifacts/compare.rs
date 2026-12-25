@@ -24,7 +24,7 @@ use super::util::{ResolvedLocation, derive_repo_state, find_readme, resolve_loca
 use crate::base::{On, Size, glyph, say, still};
 use crate::display::{Badge, BadgeVariant};
 use crate::type_::{XS, weight};
-use crate::{Theme, icons};
+use crate::{Theme, Ui, icons};
 
 /// Reaches the block's state in the app's state.
 type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
@@ -49,6 +49,7 @@ pub struct ArtifactsCompare<'a, S: 'static> {
     key: String,
     width: f32,
     arrived: bool,
+    ui: Option<&'a Ui>,
 }
 
 impl<'a, S: 'static> ArtifactsCompare<'a, S> {
@@ -75,6 +76,7 @@ impl<'a, S: 'static> ArtifactsCompare<'a, S> {
             key: "artifacts".into(),
             width: 1024.0,
             arrived: false,
+            ui: None,
         }
     }
 
@@ -109,6 +111,12 @@ impl<'a, S: 'static> ArtifactsCompare<'a, S> {
     }
 
     /// Builds the compare tab; the diff options menu opens into `layer`.
+    /// Lets the buttons of the diff show their tooltips.
+    pub fn ui(mut self, ui: &'a Ui) -> Self {
+        self.ui = Some(ui);
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location().map(resolve_location) else {
             return el();
@@ -283,6 +291,7 @@ fn comparison<S: 'static>(
     .any_expanded(any_expanded)
     .on_expand_all(Some(on_expand.clone()))
     .on_collapse_all(Some(on_collapse.clone()))
+    .ui(view.ui)
     .leading(tabs)
     .hide_controls(shown_commits)
     .build(k, layer);
@@ -341,6 +350,7 @@ fn comparison<S: 'static>(
     .on_expand_all(Some(on_expand))
     .on_collapse_all(Some(on_collapse))
     .hide_toolbar(true)
+    .ui(view.ui)
     .highlighter(view.options.highlighter.clone())
     .width(view.width)
     .build(k, layer);

@@ -26,7 +26,7 @@ use super::util::{ResolvedLocation, message_body, resolve_location, short_hash, 
 use crate::base::{EASE, On, Size, glyph, ringed, say, say_pretty, still};
 use crate::display::{Badge, BadgeVariant};
 use crate::type_::{BASE, SM, XS, weight};
-use crate::{Button, ButtonVariant, Link, LinkVariant, Theme, icons};
+use crate::{Button, ButtonVariant, Link, LinkVariant, Theme, Ui, icons};
 
 /// Reaches the block's state in the app's state.
 type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
@@ -471,6 +471,7 @@ pub struct ArtifactsCommitView<'a, S: 'static> {
     key: String,
     width: f32,
     arrived: bool,
+    ui: Option<&'a Ui>,
 }
 
 impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
@@ -495,6 +496,7 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
             key: "artifacts".into(),
             width: 1024.0,
             arrived: false,
+            ui: None,
         }
     }
 
@@ -517,6 +519,12 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
     }
 
     /// Builds the commit view; the diff options menu opens into `layer`.
+    /// Lets the buttons of the diff show their tooltips.
+    pub fn ui(mut self, ui: &'a Ui) -> Self {
+        self.ui = Some(ui);
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location().map(resolve_location) else {
             return el();
@@ -621,6 +629,7 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
                         key: &changed_key,
                         highlighter: self.options.highlighter.clone(),
                         width: self.width,
+                        ui: self.ui,
                     };
                     body.push(commit_diff_files(&ctx, diff, data, &hash, parent.clone(), layer, k));
                 } else {
@@ -707,6 +716,7 @@ struct DiffCtx<'a, S: 'static> {
     diff_access: &'a DiffAccess<S>,
     key: &'a str,
     width: f32,
+    ui: Option<&'a Ui>,
 }
 
 // =============================================================================
@@ -1375,6 +1385,7 @@ fn commit_diff_files<S: 'static>(
     .any_expanded(any_expanded)
     .on_expand_all(Some(on_expand.clone()))
     .on_collapse_all(Some(on_collapse.clone()))
+    .ui(ctx.ui)
     .build(k, layer);
     let browser = ArtifactsDiffBrowser::new(files, mode, labels, ctx.diff_state, {
         let diff_access = Rc::clone(ctx.diff_access);
@@ -1390,6 +1401,7 @@ fn commit_diff_files<S: 'static>(
     .on_expand_all(Some(on_expand))
     .on_collapse_all(Some(on_collapse))
     .hide_toolbar(true)
+    .ui(ctx.ui)
     .highlighter(ctx.highlighter.clone())
     .width(ctx.width)
     .build(k, layer);
