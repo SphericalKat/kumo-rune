@@ -366,10 +366,11 @@ impl<'a> GlobeMap<'a> {
             None => e.aspect_ratio(1.0),
         };
         if draggable {
-            e = e
-                .focusable(true)
-                .no_focus_ring()
-                .cursor(if self.state.drag.is_some() { Cursor::Grabbing } else { Cursor::Grab });
+            e = e.focusable(true).no_focus_ring().cursor(if self.state.drag.is_some() {
+                Cursor::Grabbing
+            } else {
+                Cursor::Grab
+            });
         }
         e = e.role("group").label(self.aria_label.clone());
         let ring_color = if k.dark { Color::srgb(0x99C8FF) } else { Color::srgb(0x005FCC) };
@@ -442,13 +443,7 @@ impl<'a> GlobeMap<'a> {
                     let (cx, cy) = (ox + pos[0] as f32 * scale, oy + pos[1] as f32 * scale);
                     let r = radius * scale;
                     shape = shape.fill(circle_points(cx, cy, r, 128), fill);
-                    shape = shape.stroke_styled(
-                        circle_points(cx, cy, r, 128),
-                        true,
-                        2.0 * scale,
-                        round_round(),
-                        base,
-                    );
+                    shape = shape.stroke_styled(circle_points(cx, cy, r, 128), true, 2.0 * scale, round_round(), base);
                     shape
                 });
             content = content.child(overlay);
@@ -525,8 +520,7 @@ impl<'a> GlobeMap<'a> {
                                 }
                                 let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
                                 let radius =
-                                    marker.radius.map_or(safe_radius, |r| finite(r, safe_radius).max(0.0)) as f64
-                                        + 1.0;
+                                    marker.radius.map_or(safe_radius, |r| finite(r, safe_radius).max(0.0)) as f64 + 1.0;
                                 let dx = vx - pos[0];
                                 let dy = vy - pos[1];
                                 if dx * dx + dy * dy <= radius * radius {
@@ -562,11 +556,11 @@ impl<'a> GlobeMap<'a> {
                     rune::Phase::Up => {
                         let Some(current) = state.drag.take() else { return };
                         let travel = drag.dx.hypot(drag.dy);
-                        if let (Some(index), Some(f)) = (current.click_marker, drag_click.as_ref()) {
-                            if travel <= 4.0 {
-                                let marker = &drag_markers[index];
-                                f(s, marker);
-                            }
+                        if let (Some(index), Some(f)) = (current.click_marker, drag_click.as_ref())
+                            && travel <= 4.0
+                        {
+                            let marker = &drag_markers[index];
+                            f(s, marker);
                         }
                     }
                 }
@@ -636,10 +630,7 @@ impl<'a> GlobeMap<'a> {
         e = e.child(content);
         if self.state.focused {
             e = e.child(
-                el().pin(Some(0.5), Some(0.5), Some(-0.5), Some(-0.5))
-                    .border(1.0, ring_color)
-                    .inert()
-                    .a11y_hidden(),
+                el().pin(Some(0.5), Some(0.5), Some(-0.5), Some(-0.5)).border(1.0, ring_color).inert().a11y_hidden(),
             );
         }
         e
@@ -651,11 +642,7 @@ fn finite(value: f32, fallback: f32) -> f32 {
 }
 
 fn normalize_rotation(rotation: [f32; 3]) -> [f32; 3] {
-    [
-        finite(rotation[0], -10.0),
-        finite(rotation[1], -20.0).clamp(-90.0, 90.0),
-        finite(rotation[2], 0.0),
-    ]
+    [finite(rotation[0], -10.0), finite(rotation[1], -20.0).clamp(-90.0, 90.0), finite(rotation[2], 0.0)]
 }
 
 fn viewbox_transform(w: f32, h: f32) -> (f32, f32, f32) {
@@ -725,7 +712,7 @@ fn build_globe_shape(
         if clipped.len() < 2 {
             continue;
         }
-        let points: Vec<[f32; 2]> = clipped.into_iter().map(|p| at(p)).collect();
+        let points: Vec<[f32; 2]> = clipped.into_iter().map(at).collect();
         shape = shape.stroke_styled(points, false, 1.25 * scale, round_round(), land);
     }
     shape = shape.stroke_styled(sphere, true, 2.0 * scale, butt_miter(), line_color);
@@ -778,8 +765,6 @@ enum RotationMode {
 #[derive(Clone, Copy)]
 struct Orthographic {
     dl: f64,
-    dp: f64,
-    dg: f64,
     cos_dp: f64,
     sin_dp: f64,
     cos_dg: f64,
@@ -798,16 +783,7 @@ impl Orthographic {
             (false, true) => RotationMode::PhiGamma,
             (false, false) => RotationMode::Identity,
         };
-        Orthographic {
-            dl,
-            dp,
-            dg,
-            cos_dp: dp.cos(),
-            sin_dp: dp.sin(),
-            cos_dg: dg.cos(),
-            sin_dg: dg.sin(),
-            mode,
-        }
+        Orthographic { dl, cos_dp: dp.cos(), sin_dp: dp.sin(), cos_dg: dg.cos(), sin_dg: dg.sin(), mode }
     }
 
     fn rotate_forward(&self, lambda: f64, phi: f64) -> [f64; 2] {
@@ -964,40 +940,41 @@ fn clip_circle_line(projection: &Orthographic, line: &[[f64; 2]]) -> Vec<Vec<[f6
         current.get_or_insert_with(Vec::new).push(p);
     };
     let end_line = |current: &mut Option<Vec<[f64; 2]>>, out: &mut Vec<Vec<[f64; 2]>>| {
-        if let Some(points) = current.take() {
-            if !points.is_empty() {
-                out.push(points);
-            }
+        if let Some(points) = current.take()
+            && !points.is_empty()
+        {
+            out.push(points);
         }
     };
     for &coordinate in line {
         let rotated = projection.rotate_forward(coordinate[0].to_radians(), coordinate[1].to_radians());
         let point1 = rotated;
         let v = point_visible(point1[0], point1[1]);
-        if point0.is_none() {
+        let first = point0.is_none();
+        if first {
             v0 = v;
-            if v {
-                start_line(&mut current);
-            }
+        }
+        if first && v {
+            start_line(&mut current);
         }
         let mut anchor = point0;
-        if v != v0 {
-            if let Some(previous) = point0 {
-                let point2 = intersect_circle(previous, point1);
-                if v {
-                    start_line(&mut current);
-                    let entry = intersect_circle(point1, previous).or(point2);
-                    if let Some(entry) = entry {
-                        push_point(&mut current, entry);
-                    }
-                    anchor = entry;
-                } else {
-                    if let Some(exit) = point2 {
-                        push_point(&mut current, exit);
-                    }
-                    end_line(&mut current, &mut out);
-                    anchor = point2;
+        if v != v0
+            && let Some(previous) = point0
+        {
+            let point2 = intersect_circle(previous, point1);
+            if v {
+                start_line(&mut current);
+                let entry = intersect_circle(point1, previous).or(point2);
+                if let Some(entry) = entry {
+                    push_point(&mut current, entry);
                 }
+                anchor = entry;
+            } else {
+                if let Some(exit) = point2 {
+                    push_point(&mut current, exit);
+                }
+                end_line(&mut current, &mut out);
+                anchor = point2;
             }
         }
         if v && anchor.is_none_or(|previous| !point_equal(previous, point1)) {
@@ -1012,6 +989,7 @@ fn clip_circle_line(projection: &Orthographic, line: &[[f64; 2]]) -> Vec<Vec<[f6
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resample_line_to(
     x0: f64,
     y0: f64,
@@ -1054,41 +1032,9 @@ fn resample_line_to(
             || a0 * a1 + b0 * b1 + c0 * c1 < COS_MIN_DISTANCE
         {
             let (a, b) = (a / m, b / m);
-            resample_line_to(
-                x0,
-                y0,
-                lambda0,
-                a0,
-                b0,
-                c0,
-                x2,
-                y2,
-                lambda2,
-                a,
-                b,
-                c,
-                depth - 1,
-                projection,
-                out,
-            );
+            resample_line_to(x0, y0, lambda0, a0, b0, c0, x2, y2, lambda2, a, b, c, depth - 1, projection, out);
             out.push([x2, y2]);
-            resample_line_to(
-                x2,
-                y2,
-                lambda2,
-                a,
-                b,
-                c,
-                x1,
-                y1,
-                lambda1,
-                a1,
-                b1,
-                c1,
-                depth - 1,
-                projection,
-                out,
-            );
+            resample_line_to(x2, y2, lambda2, a, b, c, x1, y1, lambda1, a1, b1, c1, depth - 1, projection, out);
         }
     }
 }
@@ -1104,7 +1050,20 @@ fn resample_line(projection: &Orthographic, points: &[[f64; 2]]) -> Vec<[f64; 2]
         let pc = cartesian(point);
         let pp = projection.project_rotated(point[0], point[1]);
         resample_line_to(
-            p[0], p[1], previous[0], c[0], c[1], c[2], pp[0], pp[1], point[0], pc[0], pc[1], pc[2], 16, projection,
+            p[0],
+            p[1],
+            previous[0],
+            c[0],
+            c[1],
+            c[2],
+            pp[0],
+            pp[1],
+            point[0],
+            pc[0],
+            pc[1],
+            pc[2],
+            16,
+            projection,
             &mut out,
         );
         out.push(pp);
@@ -1126,7 +1085,20 @@ fn resample_ring(projection: &Orthographic, points: &[[f64; 2]]) -> Vec<[f64; 2]
         let pc = cartesian(point);
         let pp = projection.project_rotated(point[0], point[1]);
         resample_line_to(
-            p[0], p[1], previous[0], c[0], c[1], c[2], pp[0], pp[1], point[0], pc[0], pc[1], pc[2], 16, projection,
+            p[0],
+            p[1],
+            previous[0],
+            c[0],
+            c[1],
+            c[2],
+            pp[0],
+            pp[1],
+            point[0],
+            pc[0],
+            pc[1],
+            pc[2],
+            16,
+            projection,
             &mut out,
         );
         out.push(pp);
@@ -1137,7 +1109,21 @@ fn resample_ring(projection: &Orthographic, points: &[[f64; 2]]) -> Vec<[f64; 2]
     let fc = cartesian(first);
     let fp = projection.project_rotated(first[0], first[1]);
     resample_line_to(
-        p[0], p[1], previous[0], c[0], c[1], c[2], fp[0], fp[1], first[0], fc[0], fc[1], fc[2], 16, projection, &mut out,
+        p[0],
+        p[1],
+        previous[0],
+        c[0],
+        c[1],
+        c[2],
+        fp[0],
+        fp[1],
+        first[0],
+        fc[0],
+        fc[1],
+        fc[2],
+        16,
+        projection,
+        &mut out,
     );
     out
 }
@@ -1162,7 +1148,7 @@ fn sphere_ring(projection: &Orthographic) -> Vec<[f64; 2]> {
 
 fn js_range(start: f64, stop: f64, step: f64) -> Vec<f64> {
     let count = ((stop - start) / step).ceil();
-    if !(count > 0.0) {
+    if !count.is_finite() || count <= 0.0 {
         return Vec::new();
     }
     (0..count as usize).map(|i| start + i as f64 * step).collect()
@@ -1239,7 +1225,7 @@ fn land_hatch_runs(projection: &Orthographic, spacing: f32) -> Vec<Vec<[f64; 2]>
             let x = y + offset;
             let mut on_land = false;
             let mut point = [x, y];
-            if x >= 0.0 && x <= VIEWBOX {
+            if (0.0..=VIEWBOX).contains(&x) {
                 let dx = x - CENTER;
                 let dy = y - CENTER;
                 if dx * dx + dy * dy <= (RADIUS + 8.0) * (RADIUS + 8.0) {
