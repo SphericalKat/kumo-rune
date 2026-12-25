@@ -525,6 +525,13 @@ pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
     row().dissolve().child(base).child(over)
 }
 
+/// A disabled control that leaves the focus where it was when pressed, as Kumo's switch, radio and checkbox do.
+///
+/// Rune takes no press on a disabled element and moves the focus away, unless the element has a press of its own.
+pub(crate) fn keeps_focus(e: El, disabled: bool) -> El {
+    if disabled { e.preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})) } else { e }
+}
+
 /// A callback that takes one value, with the app's state type erased.
 pub(crate) type On<T> = Rc<dyn Fn(T) -> TxHandler>;
 

@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
-use rune::{Color, Cursor, El, GridTrack, Spring, TextStyle, TxHandler, col, el, row, row_reverse};
+use rune::{Color, Cursor, El, GridTrack, Spring, TextStyle, col, el, row, row_reverse};
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{On, glyph, on, say, say_pretty, still};
+use crate::base::{On, glyph, keeps_focus, on, say, say_pretty, still};
 use crate::choice::{Focus, Hover, control_box, divided};
 use crate::field::Label;
 use crate::icons;
@@ -145,7 +145,7 @@ impl<'a> Checkbox<'a> {
         {
             checkbox = checkbox.on_toggle_handler(f(!self.checked));
         }
-        let e = checkbox.build().invalid(self.invalid);
+        let e = keeps_focus(checkbox.build().invalid(self.invalid), self.disabled);
         if self.read_only { e.read_only(true) } else { e }
     }
 }
@@ -445,9 +445,7 @@ fn checkbox_item(
         e = e.on_toggle_handler(change((item.value.clone(), !item.checked)));
     }
     let e = e.build().invalid(item.invalid);
-    // A disabled control is not a press target of its own. It is one here so that a press on it leaves the focus
-    // where it was, as Kumo's disabled switch and radio items do.
-    if blocked { e.preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})) } else { e }
+    keeps_focus(e, blocked)
 }
 
 fn list_item(item: &CheckboxItem, control: El, control_first: bool, item_disabled: bool, k: &Theme) -> El {
