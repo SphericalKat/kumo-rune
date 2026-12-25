@@ -4,6 +4,8 @@
 //! around halfway. Everything else lands at once.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::Write;
+use std::sync::Mutex;
 
 use rune::ElementInfo;
 use tear_host::Failure;
@@ -35,6 +37,8 @@ pub struct Part {
     free: bool,
     paints: bool,
     hidden: bool,
+    /// Only a colour for the part it lies on, which has it mixed into its own.
+    layer: bool,
 }
 
 type Color = [f32; 4];
@@ -49,6 +53,7 @@ impl Frame {
         let color = |c: Option<rune::Color>| c.map_or([0.0; 4], |c| oklab([c.r, c.g, c.b, c.a]));
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut parts: Vec<Part> = Vec::with_capacity(elements.len());
+        let words: Vec<_> = elements.iter().map(|e| (e.text.is_some() || e.role == "icon", e.text.clone())).collect();
         for e in elements {
             let twin = seen.entry(e.path.clone()).or_default();
             *twin += 1;
@@ -74,8 +79,10 @@ impl Frame {
                 border: color(e.border_color),
                 free: up || e.scrolling || e.loop_phase.is_some() || e.revealing,
                 paints: fill[3] > 0.0 || e.text.is_some() || e.border_color.is_some() || e.role == "icon",
+                layer: false,
             });
         }
+        mix_layers(&mut parts, |i| words[i].0, |a, b| words[a] == words[b]);
         let holders: Vec<usize> = parts.iter().filter(|p| p.paints).filter_map(|p| p.parent).collect();
         for mut at in holders {
             while !std::mem::replace(&mut parts[at].paints, true) {
@@ -249,6 +256,8 @@ struct Run {
     begin: f64,
     /// The way made in each frame, and the seconds it took.
     steps: Vec<(f32, f64)>,
+    /// The last step with its direction.
+    last: Color,
     on: bool,
     /// Not cut into by an action.
     whole: bool,
@@ -283,6 +292,7 @@ pub struct Watch {
     pub by_key: bool,
     /// Whether anything happened since the last frame.
     pub touched: bool,
+    touched_at: f64,
     key_until: f64,
     pub fault: Option<Failure>,
 }
@@ -294,10 +304,12 @@ impl Watch {
 
     pub fn see(&mut self, frame: Frame) {
         if self.touched {
-            self.key_until = if self.by_key { frame.time + 0.1 } else { f64::NEG_INFINITY };
+            self.touched_at = frame.time;
+            // Focus can come back later than the key, as when a dialog has closed. Base UI shows what focus opens at once.
+            self.key_until = if self.by_key { f64::INFINITY } else { f64::NEG_INFINITY };
         }
         for i in 0..frame.parts.len() {
-            if frame.parts[i].free {
+            if frame.parts[i].free || frame.parts[i].layer {
                 continue;
             }
             // A part without a size is `display: none`. It has no motion of its own, but a panel can open from there.
@@ -363,7 +375,6 @@ impl Watch {
             return;
         }
         if let Some(file) = std::env::var_os("TEAR_SURVEY") {
-            use std::io::Write;
             let mut file =
                 std::fs::OpenOptions::new().append(true).create(true).open(file).expect("the survey file opens");
             let line = format!("{}\t{name}\t{}\n", self.model, message.replace(['\t', '\n'], " "));
@@ -381,6 +392,10 @@ impl Watch {
         let ms = if part.leaving { m.out } else { m.ms };
         let first = self.last.is_none();
         let before = self.before(frame);
+        // It came and went between two seen frames. Nothing tells how far it had come.
+        if part.leaving && m.enters && !first && !self.tracks.contains_key(&(part.path.clone(), n)) {
+            return;
+        }
         let track = self.tracks.entry((part.path.clone(), n)).or_insert_with(|| {
             let rest = Css::rest(if first || !m.enters { goal } else { goal_of(frame, i, false) });
             Track { now: rest, before: rest, ends: [None; 2], log: VecDeque::new(), missed: false, seen: 0.0 }
@@ -388,6 +403,7 @@ impl Watch {
         track.seen = frame.time;
         let turned = (goal - track.now.to).abs() > 0.05;
         if turned {
+            used(n);
             track.before = track.now;
             track.now = track.before.turn(m, goal, ms, before);
         }
@@ -446,7 +462,13 @@ impl Watch {
         if turned && misses((low, high)) {
             // A browser shows one more frame of the old motion and turns then. A part that did so follows that curve
             // from here on. A part that turned at once does not get the extra frame.
-            let late = track.before.turn(m, goal, ms, frame.time);
+            // Between two seen frames the pointer moves in smaller steps, so the turn may lie there too.
+            let turn = |step: u32| {
+                let at = before + (frame.time - before) * f64::from(step) / 4.0;
+                track.before.turn(m, goal, ms, at)
+            };
+            let apart = |css: &Css| (shape(css.at(m.ease, frame.time)) - seen).abs();
+            let late = (1..=4).map(turn).min_by(|a, b| apart(a).total_cmp(&apart(b))).expect("there are four");
             let wide = band(&late, &track.before);
             if !misses(wide) {
                 track.now = late;
@@ -517,6 +539,7 @@ impl Watch {
             from: value,
             begin: before,
             steps: Vec::new(),
+            last: Color::default(),
             on: false,
             whole: true,
             moved: if shown_before { frame.time } else { f64::NEG_INFINITY },
@@ -526,7 +549,15 @@ impl Watch {
         let step = gap(&run.at, &value);
         let moves = step > slack * if run.on { 0.1 } else { 1.0 };
         let old = std::mem::replace(&mut run.at, value);
-        if moves && (!run.on || self.touched) {
+        // An action may turn a motion back a frame or two later, once the state has changed. Without an action near it,
+        // a way back is a flash and is judged.
+        let way: Color = std::array::from_fn(|n| value[n] - old[n]);
+        let back = run.on && way.iter().zip(run.last).map(|(a, b)| a * b).sum::<f32>() < 0.0;
+        let turned = self.touched || back && frame.time - self.touched_at < 3.5 * FRAME;
+        if moves {
+            run.last = way;
+        }
+        if moves && (!run.on || turned) {
             // A turn holds still for a frame or two. What follows is the rest of a motion, not a new one.
             let rested = frame.time - run.moved > 5.0 * FRAME;
             (run.whole, run.from, run.begin) = (!run.on && rested, old, before);
@@ -534,10 +565,18 @@ impl Watch {
         }
         if moves {
             run.moved = frame.time;
+            used(n);
         }
         let ended = run.on && !moves;
         run.on = moves;
         if moves {
+            // One eased motion speeds up once and then slows down. If it speeds up again, it has a new target, as a toast
+            // that leaves while it still makes room, and CSS starts its time anew.
+            // The same holds if it goes back.
+            let again = matches!(run.steps[..], [.., (a, _), (b, _)] if b < a && step > b * 1.5 && step > slack);
+            if again || back {
+                run.begin = before;
+            }
             run.steps.push((step, frame.time - before));
         }
         let (took, total) = ((frame.time - run.begin) * 1000.0, gap(&run.from, &value));
@@ -644,6 +683,67 @@ impl Watch {
     }
 }
 
+/// Gives every part the colour a person sees. Rune fades a colour by laying it over the old one: a highlight is a
+/// child of the size of its row, and a text that changes its colour is there twice. Neither is a part of its own.
+/// A layer that Kumo's table names stays one.
+fn mix_layers(parts: &mut [Part], writes: impl Fn(usize) -> bool, same: impl Fn(usize, usize) -> bool) {
+    let mut below: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
+    for (i, part) in parts.iter().enumerate() {
+        if let Some(up) = part.parent {
+            below[up].push(i);
+        }
+    }
+    let over = |under: Color, top: Color, share: f32| -> Color {
+        std::array::from_fn(|n| top[n] * share + under[n] * (1.0 - share * top[3]))
+    };
+    let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.6);
+    let named = |path: &str| KUMO.iter().any(|m| matches!(m.what, What::Fill | What::Opacity) && fits(m.at, path));
+    for up in 0..parts.len() {
+        let share = |parts: &[Part], i: usize| parts[i].opacity / parts[up].opacity.max(0.001);
+        if let [a, b] = below[up][..]
+            && writes(a)
+            && same(a, b)
+            && near(parts[a].goal, parts[b].goal)
+            && below[a].is_empty()
+            && below[b].is_empty()
+        {
+            let rest = parts[a].ink.map(|c| c * share(parts, a));
+            parts[up].ink = over(rest, parts[b].ink, share(parts, b));
+            (parts[a].layer, parts[b].layer) = (true, true);
+        }
+        for &i in &below[up] {
+            let part = &parts[i];
+            if part.fill[3] > 0.0
+                && !writes(i)
+                && below[i].is_empty()
+                && near(part.goal, parts[up].goal)
+                && !named(&part.path)
+            {
+                parts[up].fill = over(parts[up].fill, part.fill, share(parts, i));
+                parts[i].layer = true;
+            }
+        }
+    }
+}
+
+/// Tells the survey which lines of Kumo's table had a motion to judge. A line without one checks nothing.
+fn used(n: usize) {
+    static USED: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
+    let Some(file) = std::env::var_os("TEAR_SURVEY") else { return };
+    let line = |mark: &str, m: &Move| format!("-\t{mark}\t{} {:?}\n", m.at, m.what);
+    let mut lines = String::new();
+    let mut used = USED.lock().expect("no thread stops while it holds the lock");
+    let used = used.get_or_insert_with(|| {
+        lines = KUMO.iter().map(|m| line("=table", m)).collect();
+        HashSet::new()
+    });
+    if used.insert(n) {
+        lines += &line("=used", KUMO[n]);
+        let mut file = std::fs::OpenOptions::new().append(true).create(true).open(file).expect("the survey file opens");
+        file.write_all(lines.as_bytes()).expect("the survey is written");
+    }
+}
+
 /// From Rune's linear colour to Oklab times alpha, the space in which a browser mixes Kumo's colours.
 fn oklab([r, g, b, a]: Color) -> Color {
     let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
@@ -669,7 +769,7 @@ pub fn same_as_fresh(now: &Frame, fresh: &Frame) -> Result<(), Failure> {
     let mut skip = vec![false; now.parts.len()];
     for (i, part) in now.parts.iter().enumerate() {
         skip[i] = part.parent.is_some_and(|p| skip[p]) || hovers(&part.path);
-        if part.free || !part.paints || part.opacity < 0.01 {
+        if part.free || part.layer || !part.paints || part.opacity < 0.01 {
             continue;
         }
         let Some(&j) = there.get(part.path.as_str()) else { continue };

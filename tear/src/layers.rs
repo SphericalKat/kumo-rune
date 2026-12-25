@@ -110,7 +110,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             format!("inner is {}, outer is {}", s.inner, s.outer)
         })?;
     }
-    if app.hit && act.clicked() == Some("Outer done") && app.had("Outer body") && !app.had("Inner body") {
+    // The backdrop of a closing Dialog still takes the clicks, in Kumo too.
+    let covered = app.before_elements().iter().any(|e| e.key.as_deref() == Some("inner-scrim"));
+    if app.hit && act.clicked() == Some("Outer done") && app.had("Outer body") && !covered {
         rule("outer-action-closes-the-outer-dialog", !s.outer, || "the outer dialog stays open".into())?;
     }
     Ok(())

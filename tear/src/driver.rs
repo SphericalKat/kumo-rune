@@ -88,6 +88,8 @@ pub struct App<S: 'static> {
     pointer: (f32, f32),
     /// Whether the last action was cut short by this one.
     hurried: bool,
+    /// The spot of the last action, if that was a click cut short.
+    turnable: Option<String>,
     /// Seconds since the last frame that was checked, and whether it had motion.
     unseen: f64,
     moving: bool,
@@ -177,17 +179,25 @@ impl<S> App<S> {
             }
         }
         self.pointer = (x1, y1);
-        // A part in motion can leave the place where the pointer went.
-        self.hit = self.at(spot).is_some_and(|e| {
+        self.hit = self.under(spot);
+    }
+
+    /// Whether the pointer is on the spot. A part in motion can leave the place where the pointer went.
+    fn under(&self, spot: &str) -> bool {
+        let (px, py) = self.pointer;
+        self.at(spot).is_some_and(|e| {
             let [x, y, w, h] = e.rect;
-            !e.disabled && (x..=x + w).contains(&x1) && (y..=y + h).contains(&y1)
-        });
+            !e.disabled && (x..=x + w).contains(&px) && (y..=y + h).contains(&py)
+        })
     }
 
     fn apply(&mut self, step: &Step) {
         (self.copied, self.hit) = (None, false);
+        self.turnable = step.act.clicked().filter(|_| step.then.is_some()).map(str::to_owned);
         self.before = self.rt.elements();
-        self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)));
+        // Waiting and a change of the theme are no input: what the last key began goes on.
+        let idle = matches!(step.act, Act::Wait(_) | Act::Theme);
+        self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)) || idle && self.watch.by_key);
         match &step.act {
             Act::Move(spot) => self.slide(spot, false),
             Act::Click(spot) | Act::SlowClick(spot) => {
@@ -196,6 +206,8 @@ impl<S> App<S> {
                 self.rt.pointer_down(x, y);
                 self.touch(false);
                 self.run(f64::from(step.hold + 1) * FRAME);
+                // A click needs the part under the pointer at the press and at the release, as in a browser.
+                self.hit &= self.under(spot);
                 self.rt.pointer_up(x, y);
                 self.touch(false);
             }
@@ -308,6 +320,7 @@ impl<S: 'static> Host for Model<S> {
             before: Vec::new(),
             pointer: (590.0, 490.0),
             hurried: false,
+            turnable: None,
             unseen: 0.0,
             moving: true,
             watch: Watch::new(self.id),
@@ -425,6 +438,11 @@ impl<S: 'static> Test for Model<S> {
         all.extend(drags.map(|(s, off, by)| step("drag", Act::Drag(s.to_string(), *off, *by))));
         all.push(step("theme", Act::Theme));
         all.extend(self.wheels.iter().map(|dy| step("wheel", Act::Wheel(*dy))));
+        // The same click again turns a motion halfway. By chance alone that is rare in a model with many controls.
+        if let Some(spot) = app.turnable.as_ref().filter(|s| app.at(s).is_some()) {
+            let others = all.len() as u32;
+            all.push(step("again", Act::Click(spot.clone())).weight(others));
+        }
         all
     }
 

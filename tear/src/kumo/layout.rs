@@ -13,7 +13,6 @@ pub const MOVES: &[Move] = &[
     timed("*-mark", What::Width, 200.0, DEFAULT),
     // tabs.tsx:313, `transition-all duration-200` covers the indicator's colours
     timed("*-mark", What::Fill, 200.0, DEFAULT),
-    timed("*-mark", What::Border, 200.0, DEFAULT),
     // sidebar.tsx:972, :1133, `transition-[width] duration-(--sidebar-animation-duration)`, 250 ms
     timed("side-nav", What::X, 250.0, SIDEBAR),
     timed("side-nav", What::Width, 250.0, SIDEBAR),
