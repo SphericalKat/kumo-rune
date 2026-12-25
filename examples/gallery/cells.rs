@@ -1,10 +1,10 @@
 use kumo_rune::{
     Autocomplete, Badge, BadgeVariant, Banner, BannerVariant, Breadcrumbs, Button, ButtonGroup, Checkbox,
-    ClipboardText, CloudflareLogo, Code, Collapsible, Column, Combobox, CommandPalette, DatePicker, DateValue,
-    Dialog, Dropdown, DropdownItem, Flow, Grid, GridVariant, Input, InputArea, InputGroup, Label, LayerCard,
-    LayerDialog, Link, LinkVariant, Loader, Meter, Pagination, Popover, RadioGroup, Select, SensitiveInput, Size,
-    SkeletonLine, Slider, StatusDot, Switch, Table, TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar,
-    Tooltip, icons, kbd, surface, type_,
+    ClipboardText, CloudflareLogo, Code, Collapsible, Column, Combobox, CommandPalette, DatePicker, DateValue, Dialog,
+    Dropdown, DropdownItem, Flow, Grid, GridVariant, Input, InputArea, InputGroup, Label, LayerCard, LayerDialog, Link,
+    LinkVariant, Loader, Meter, Pagination, Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider,
+    StatusDot, Switch, Table, TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd,
+    surface, type_,
 };
 use rune::{El, col, el, row, text};
 
