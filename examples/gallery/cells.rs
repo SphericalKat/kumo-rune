@@ -239,7 +239,7 @@ fn navigation(s: &State, k: &'static Theme) -> Cells {
     vec![
         (
             "Tabs",
-            Tabs::new("tabs", "Pages", s.tab)
+            Tabs::new(&s.ui, "tabs", "Pages", s.tab)
                 .tab("Home")
                 .tab("About")
                 .tab("Contact")
@@ -356,7 +356,7 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         (
             "Grid",
             el().w(140.0).child(
-                Grid::new(GridVariant::SideBySide).gap(12.0).children(["1", "2", "3", "4"].map(quad)).build(0.0),
+                Grid::new(GridVariant::SideBySide).gap(12.0).children(["1", "2", "3", "4"].map(quad)).build(0.0, k),
             ),
         ),
         (
@@ -384,12 +384,8 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             Popover::new(&s.ui, "popover", s.popover_open)
                 .title("Popover Title")
                 .description("This is a popover.")
-                .on_close(|s: &mut State| s.popover_open = false)
-                .build(
-                    Button::new("Open Popover").on_press(|s: &mut State| s.popover_open = !s.popover_open).build(k),
-                    k,
-                    layer,
-                ),
+                .on_open_change(|s: &mut State, open| s.popover_open = open)
+                .build(Button::new("Open Popover").build(k), k, layer),
         ),
         (
             "Radio",
@@ -421,7 +417,7 @@ fn table(k: &'static Theme) -> Cells {
         (
             "Table",
             el().w(280.0).child(surface(
-                Table::new("Workers", [Column::new("Name").width(127.6), Column::new("Status").center()])
+                Table::new("Workers", [Column::new("Name").width(127.6), Column::new("Status").share(1.0).center()])
                     .compact()
                     .row(worker("Worker 1", StatusDot::Success))
                     .row(worker("Worker 2", StatusDot::Neutral))

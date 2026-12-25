@@ -25,8 +25,10 @@ mod select;
 mod sidebar;
 mod slider;
 mod suggest;
+mod table;
 mod theme;
 mod toast;
+mod toolbar;
 pub mod type_;
 mod ui;
 
@@ -43,26 +45,26 @@ pub use code::{Code, CodeLang, CodeVariant, Token};
 pub use date::DatePicker;
 pub use dialog::{Dialog, DialogSize, LayerDialog};
 pub use display::{
-    Badge, BadgeVariant, Banner, BannerVariant, Breadcrumbs, Column, Empty, Grid, GridVariant, LayerCard, Link,
-    LinkVariant, Meter, StatusDot, Table, TableOfContents, Text, kbd, surface,
+    Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, Empty, Grid, GridVariant,
+    LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, kbd, surface,
 };
+pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
-pub use input::{
-    Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, Toolbar, pressable, search_input,
-};
+pub use input::{Input, InputArea, InputGroup, SensitiveInput, TagInput, TagInputState, pressable, search_input};
 pub use loader::{Loader, SkeletonLine, SkeletonVariant};
 pub use logo::{
     CloudflareLogo, CloudflareLogoColor, CloudflareLogoVariant, PoweredByCloudflare, cloudflare_logo_svg,
 };
-pub use nav::{Collapsible, PageState, Pagination, Tabs};
-pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
+pub use nav::{Collapsible, PageSelector, PageState, Pagination, Parts, Tabs};
 pub use popup::{Popover, Select, Tooltip};
 pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};
 pub use slider::Slider;
 pub use suggest::{Autocomplete, Combobox, CommandPalette, SuggestState};
+pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
 pub use theme::Theme;
 pub use toast::{Toast, ToastVariant, toasts};
+pub use toolbar::Toolbar;
 pub use ui::Ui;
 
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.

@@ -177,7 +177,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             ),
         )
         .child(
-            Tabs::new("layer-card-filter", "Filter origins status", page.filter)
+            Tabs::new(&s.ui, "layer-card-filter", "Filter origins status", page.filter)
                 .tab("All")
                 .tab("2xx")
                 .tab("3xx")

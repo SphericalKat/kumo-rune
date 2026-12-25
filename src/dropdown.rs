@@ -313,22 +313,16 @@ impl<'a> Dropdown<'a> {
         // Measures the window so the popup's landing point and origin are known before it opens.
         let bounds_key = format!("{key}-bounds");
         let (bl, bk, bb) = (Rc::clone(&lens), key.clone(), bounds_key.clone());
-        layer.push(
-            el().key(bounds_key)
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .inert()
-                .a11y_hidden()
-                .on_layout_any(move |_, tx| {
-                    let (lens, key, bounds) = (Rc::clone(&bl), bk.clone(), bb.clone());
-                    tx.read_layout_erased(bounds, move |s, rect, _| {
-                        if let Some(r) = rect {
-                            (lens)(s).menus.entry(key.clone()).or_default().window = Some((r[2], r[3]));
-                        }
-                    });
-                }),
-        );
+        layer.push(el().key(bounds_key).absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden().on_layout_any(
+            move |_, tx| {
+                let (lens, key, bounds) = (Rc::clone(&bl), bk.clone(), bb.clone());
+                tx.read_layout_erased(bounds, move |s, rect, _| {
+                    if let Some(r) = rect {
+                        (lens)(s).menus.entry(key.clone()).or_default().window = Some((r[2], r[3]));
+                    }
+                });
+            },
+        ));
 
         let mut trig = trigger.into_trigger(k).focusable(true).press_on_down().press_on_return();
         let (tl, tk, ta) = (Rc::clone(&lens), key.clone(), anchor_key.clone());
@@ -395,7 +389,12 @@ impl<'a> Dropdown<'a> {
             .label(self.label)
             .has_popup(Some(HasPopup::Menu))
             .trigger(trig)
-            .floating(FloatingPlacement::new(Placement::from_parts(self.side, self.align)).gap(self.side_offset).margin(5.0).round(true));
+            .floating(
+                FloatingPlacement::new(Placement::from_parts(self.side, self.align))
+                    .gap(self.side_offset)
+                    .margin(5.0)
+                    .round(true),
+            );
         if let Some(close) = &close {
             let close = Rc::clone(close);
             pop = pop.on_close_handler(TxHandler::from_erased(move |mut s, tx| close(s.reborrow(), tx)));
@@ -424,26 +423,25 @@ impl<'a> Dropdown<'a> {
             let mut sub_triggers = Vec::new();
             build_rows(self.entries, &content_key, &ctx, iconed, count, &mut rows, &mut sub_layers, &mut sub_triggers);
 
-            let view = col().w_full().shrink().min_h(0.0).radius(8.0).scroll(ScrollSpec::default())
+            let view = col()
+                .w_full()
+                .shrink()
+                .min_h(0.0)
+                .radius(8.0)
+                .scroll(ScrollSpec::default())
                 .child(col().w_full().padding(6.0).children(rows));
-            let mut surface = menu_surface(k.control, k)
-                .focus_group()
-                .focus_group_wrap(true)
-                .no_focus_ring()
-                .child(view);
+            let mut surface =
+                menu_surface(k.control, k).focus_group().focus_group_wrap(true).no_focus_ring().child(view);
             if self.match_width {
                 let w = memory.trigger_rect.map(|r| r[2]).unwrap_or(0.0);
                 if w > 0.0 {
                     surface = surface.w(w).min_w(144.0);
                 }
             }
-            let keys = Keys {
-                lens: Rc::clone(&lens),
-                key: key.clone(),
-                sub_triggers,
-                close: escape_close,
-            };
-            surface = surface.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| keys.top_key(s.reborrow(), ev, tx)));
+            let keys = Keys { lens: Rc::clone(&lens), key: key.clone(), sub_triggers, close: escape_close };
+            surface = surface.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
+                keys.top_key(s.reborrow(), ev, tx)
+            }));
             let (sl, sk, sc) = (Rc::clone(&lens), key.clone(), content_key.clone());
             surface = surface.on_layout_any(move |_, tx| {
                 let (lens, key, content) = (Rc::clone(&sl), sk.clone(), sc.clone());
@@ -458,7 +456,11 @@ impl<'a> Dropdown<'a> {
             let h_est = memory.popup_rect.map(|r| r[3]).unwrap_or(height);
             let placement = Placement::from_parts(self.side, self.align);
             let resolved = memory.trigger_rect.zip(memory.window).map(|(a, win)| {
-                FloatingPlacement::new(placement).gap(self.side_offset).margin(5.0).round(true).compute(edges(a), (w_est, h_est), win)
+                FloatingPlacement::new(placement).gap(self.side_offset).margin(5.0).round(true).compute(
+                    edges(a),
+                    (w_est, h_est),
+                    win,
+                )
             });
             let side = resolved.map_or(self.side, |r| r.side);
             let align = resolved.map_or(self.align, |r| r.align);
@@ -568,7 +570,10 @@ fn build_rows(
                 rows.push(el().h(1.0).my(4.0).mx(-4.0).fill(ctx.k.hairline).role("separator"));
             }
             Entry::Label { text, inset } => {
-                let e = row().px(8.0).py(6.0).pl(if iconed || inset { 32.0 } else { 8.0 })
+                let e = row()
+                    .px(8.0)
+                    .py(6.0)
+                    .pl(if iconed || inset { 32.0 } else { 8.0 })
                     .child(say(text, weight(ITEM, 600.0), ctx.k.text_default).a11y_hidden());
                 rows.push(e);
             }
@@ -578,7 +583,8 @@ fn build_rows(
                 let active = is_active(ctx, &id, at - 1);
                 let key_el = format!("{prefix}-item-{id}");
                 let visual = item_visual(&item, iconed, ctx.k);
-                let mut mi = headless::MenuItem::new(id.clone(), item.label.clone()).disabled(item.disabled).visual(visual);
+                let mut mi =
+                    headless::MenuItem::new(id.clone(), item.label.clone()).disabled(item.disabled).visual(visual);
                 if let Some(checked) = item.check {
                     mi = mi.checked(checked);
                 } else if item.radio {
@@ -616,12 +622,17 @@ fn build_rows(
                     let active = is_active(ctx, &id, at - 1);
                     let key_el = format!("{prefix}-item-{id}");
                     let visual = item_visual(&item, iconed, ctx.k);
-                    let mi = headless::MenuItem::new(id.clone(), item.label.clone()).disabled(item.disabled).visual(visual);
-                    let mut e = mi.radio(item.selected).build_menu_item(key_el, active).position_in_set(at, count).press_on_return();
+                    let mi =
+                        headless::MenuItem::new(id.clone(), item.label.clone()).disabled(item.disabled).visual(visual);
+                    let mut e = mi
+                        .radio(item.selected)
+                        .build_menu_item(key_el, active)
+                        .position_in_set(at, count)
+                        .press_on_return();
                     if !item.disabled {
                         e = bind_hover(e, ctx.lens, ctx.top_key, &id, false);
                         let press = item.press.clone();
-                        e = e.on_press(TxHandler::from_erased(move |mut s, tx| {
+                        e = e.on_press(TxHandler::from_erased(move |s, tx| {
                             if let Some(p) = &press {
                                 p.call(s, tx);
                             }
@@ -659,8 +670,8 @@ fn build_rows(
                     });
                 });
                 let (lens, top_key, sub_id) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), id.clone());
-                e = e.hover_delays(Duration::from_millis(100), Duration::ZERO).on_hover_change_handler(BoolHandler::from_erased(
-                    move |mut s, inside, _| {
+                e = e.hover_delays(Duration::from_millis(100), Duration::ZERO).on_hover_change_handler(
+                    BoolHandler::from_erased(move |mut s, inside, _| {
                         if !inside {
                             return;
                         }
@@ -668,11 +679,12 @@ fn build_rows(
                         m.active = Some(sub_id.clone());
                         m.sub = Some(sub_id.clone());
                         m.by_keys = false;
-                    },
-                ));
+                    }),
+                );
                 let sub_key = format!("{}-sub-{id}", ctx.top_key);
                 let first_key = first_id.clone().map(|f| format!("{sub_key}-item-{f}"));
-                let (lens, top_key, sub_id, first) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), id.clone(), first_key.clone());
+                let (lens, top_key, sub_id, first) =
+                    (Rc::clone(ctx.lens), ctx.top_key.to_owned(), id.clone(), first_key.clone());
                 e = e.on_press(TxHandler::from_erased(move |mut s, tx| {
                     let by_keys = tx.by_keys() || tx.focus_visible();
                     let now_open = {
@@ -687,7 +699,10 @@ fn build_rows(
                         m.by_keys = false;
                         !was
                     };
-                    if now_open && by_keys && let Some(first) = &first {
+                    if now_open
+                        && by_keys
+                        && let Some(first) = &first
+                    {
                         tx.focus_when_shown(first.clone(), true);
                     }
                 }));
@@ -725,7 +740,12 @@ fn submenu_popup(
     let mut rows = Vec::new();
     let mut nested = Vec::new();
     build_rows(entries, sub_key, &sub_ctx, iconed, count, &mut rows, &mut nested, sub_triggers);
-    let view = col().w_full().shrink().min_h(0.0).radius(8.0).scroll(ScrollSpec::default())
+    let view = col()
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .radius(8.0)
+        .scroll(ScrollSpec::default())
         .child(col().w_full().padding(6.0).children(rows));
     let mut surface = menu_surface(ctx.k.control, ctx.k)
         .focus_group()
@@ -734,7 +754,8 @@ fn submenu_popup(
         .child(view)
         .key(sub_key.to_owned())
         .role("menu");
-    let (lens, top_key, sub_id, trig) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), sub_id.to_owned(), trigger_key.to_owned());
+    let (lens, top_key, sub_id, trig) =
+        (Rc::clone(ctx.lens), ctx.top_key.to_owned(), sub_id.to_owned(), trigger_key.to_owned());
     surface = surface.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| match &ev.key {
         Key::Left | Key::Escape => {
             {
@@ -764,7 +785,11 @@ fn submenu_popup(
     let (w_est, h_est) = (144.0, height);
     let trigger_rect = ctx.memory.sub_rect;
     let resolved = trigger_rect.zip(ctx.memory.window).map(|(a, win)| {
-        FloatingPlacement::new(Placement::RightStart).gap(2.0).margin(5.0).round(true).compute(edges(a), (w_est, h_est), win)
+        FloatingPlacement::new(Placement::RightStart).gap(2.0).margin(5.0).round(true).compute(
+            edges(a),
+            (w_est, h_est),
+            win,
+        )
     });
     let side = resolved.map_or(Side::Right, |r| r.side);
     let align = resolved.map_or(Align::Start, |r| r.align);
@@ -784,7 +809,9 @@ fn is_active(ctx: &Ctx<'_>, id: &str, at: usize) -> bool {
     if ctx.in_sub {
         return at == 0;
     }
-    ctx.memory.active.as_deref() == Some(id) || ctx.default_target == Some(id) || (ctx.memory.active.is_none() && ctx.default_target.is_none() && at == 0)
+    ctx.memory.active.as_deref() == Some(id)
+        || ctx.default_target == Some(id)
+        || (ctx.memory.active.is_none() && ctx.default_target.is_none() && at == 0)
 }
 
 fn bind_hover(e: El, lens: &Lens<Ui>, top_key: &str, id: &str, is_sub: bool) -> El {
@@ -807,8 +834,15 @@ fn item_visual(item: &DropdownItem, iconed: bool, k: &Theme) -> El {
     let ink = if item.danger { k.text_danger } else { k.text_default };
     let highlight = if item.danger { fade(k.danger, 0.05) } else { k.tint };
     let has_leading = item.leading.is_some() || item.icon.is_some();
-    let mut visual = row().items_center().gap(8.0).px(8.0).py(6.0).unselectable().radius(6.0)
-        .focus_highlight(highlight).focus_ring(2.0, 0.0, k.brand);
+    let mut visual = row()
+        .items_center()
+        .gap(8.0)
+        .px(8.0)
+        .py(6.0)
+        .unselectable()
+        .radius(6.0)
+        .focus_highlight(highlight)
+        .focus_ring(2.0, 0.0, k.brand);
     if item.href.is_some() {
         visual = visual.href(item.href.clone().unwrap_or_default());
     }
@@ -851,8 +885,17 @@ fn item_visual(item: &DropdownItem, iconed: bool, k: &Theme) -> El {
 
 fn subtrigger_visual(item: &DropdownItem, iconed: bool, open: bool, k: &Theme) -> El {
     let ink = k.text_default;
-    let mut visual = row().w_full().items_center().gap(8.0).px(8.0).py(6.0).pr(32.0).unselectable().radius(6.0)
-        .focus_highlight(k.tint).focus_ring(2.0, 0.0, k.brand);
+    let mut visual = row()
+        .w_full()
+        .items_center()
+        .gap(8.0)
+        .px(8.0)
+        .py(6.0)
+        .pr(32.0)
+        .unselectable()
+        .radius(6.0)
+        .focus_highlight(k.tint)
+        .focus_ring(2.0, 0.0, k.brand);
     if open {
         visual = visual.fill(k.tint);
     }
@@ -921,11 +964,14 @@ fn enabled_ids(entries: &[Entry]) -> Vec<String> {
 }
 
 fn interactive_count(entries: &[Entry]) -> usize {
-    entries.iter().map(|e| match e {
-        Entry::Item(_) | Entry::Submenu { .. } => 1,
-        Entry::RadioGroup(items) => items.len(),
-        _ => 0,
-    }).sum()
+    entries
+        .iter()
+        .map(|e| match e {
+            Entry::Item(_) | Entry::Submenu { .. } => 1,
+            Entry::RadioGroup(items) => items.len(),
+            _ => 0,
+        })
+        .sum()
 }
 
 fn has_icons(entries: &[Entry]) -> bool {
