@@ -457,7 +457,13 @@ impl Watch {
         if turned && misses((low, high)) {
             // A browser shows one more frame of the old motion and turns then. A part that did so follows that curve
             // from here on. A part that turned at once does not get the extra frame.
-            let late = track.before.turn(m, goal, ms, frame.time);
+            // Between two seen frames the pointer moves in smaller steps, so the turn may lie there too.
+            let turn = |step: u32| {
+                let at = before + (frame.time - before) * f64::from(step) / 4.0;
+                track.before.turn(m, goal, ms, at)
+            };
+            let apart = |css: &Css| (shape(css.at(m.ease, frame.time)) - seen).abs();
+            let late = (1..=4).map(turn).min_by(|a, b| apart(a).total_cmp(&apart(b))).expect("there are four");
             let wide = band(&late, &track.before);
             if !misses(wide) {
                 track.now = late;
@@ -559,6 +565,15 @@ impl Watch {
         let ended = run.on && !moves;
         run.on = moves;
         if moves {
+            // One eased motion speeds up once and then slows down. If it speeds up again, it has a new target, as a toast
+            // that leaves while it still makes room, and CSS starts its time anew.
+            if let [.., (a, _), (b, _)] = run.steps[..]
+                && b < a
+                && step > b * 1.5
+                && step > slack
+            {
+                run.begin = before;
+            }
             run.steps.push((step, frame.time - before));
         }
         let (took, total) = ((frame.time - run.begin) * 1000.0, gap(&run.from, &value));
