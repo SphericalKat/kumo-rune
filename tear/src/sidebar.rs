@@ -122,7 +122,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 }
             }
             "Phone" => {
-                if s.phone && mobile_before {
+                if phone_before && s.phone && mobile_before {
                     rule("clicking-beside-the-phone-panel-closes-it", !s.side.is_open_mobile(), || {
                         "the phone panel stays open".into()
                     })?;

@@ -80,7 +80,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                     format!("ran went {before_runs} to {} and menu is {}", s.ran, s.menu)
                 })?;
             }
-            Some("Cut") | Some("Email") => {
+            Some("Cut") => {
                 rule("choosing-an-item-runs-it", s.ran == before_runs + 1, || {
                     format!("ran went {before_runs} to {}", s.ran)
                 })?;
@@ -114,6 +114,15 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             }
             _ => {}
         }
+    }
+    if matches!(act, Act::Key(k) if k == "Enter") && app.had_focus("Email") {
+        rule("enter-on-a-submenu-item-runs-it", s.ran == before_runs + 1, || {
+            format!("ran went {before_runs} to {}", s.ran)
+        })?;
+        rule("enter-on-a-submenu-item-closes-the-menu", !s.menu, || "the menu stays open".into())?;
+        rule("enter-on-a-submenu-item-returns-focus", focused_name(app).as_deref() == Some("Menu"), || {
+            format!("focus is on {:?}", focused_name(app))
+        })?;
     }
     if matches!(act, Act::Key(k) if k == "Right" && app.had_focus("Share")) {
         rule("right-opens-the-submenu", s.menu && app.at("Email").is_some(), || {
