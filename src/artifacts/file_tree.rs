@@ -1055,7 +1055,8 @@ impl Wiring {
                     state.cursor = Some(row.path.clone());
                 }
                 if reveal.focus {
-                    tx.focus(self.row_key(&row.path), true);
+                    let ring = tx.focus_visible();
+                    tx.focus(self.row_key(&row.path), ring);
                 }
             }
             state.request = None;
