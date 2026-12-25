@@ -1,6 +1,6 @@
 use kumo_rune::type_::SM;
-use kumo_rune::{Button, ButtonVariant, InputGroup, Label, Loader, Size, Theme, Tooltip, Ui, icons};
-use rune::{El, Side, TextEdit, col, el};
+use kumo_rune::{Button, ButtonVariant, Field, InputGroup, Label, Loader, Size, Theme, Tooltip, Ui, icons};
+use rune::{El, Side, Span, TextEdit, col, el, rich};
 
 use super::Demos;
 
@@ -22,6 +22,7 @@ pub struct State {
     states_disabled: TextEdit,
     states_optional: TextEdit,
     states_desc: TextEdit,
+    error_content: TextEdit,
 }
 
 impl Default for State {
@@ -44,6 +45,7 @@ impl Default for State {
             states_disabled: TextEdit::default(),
             states_optional: TextEdit::default(),
             states_desc: TextEdit::default(),
+            error_content: TextEdit::default(),
         }
     }
 }
@@ -88,6 +90,16 @@ fn note(text: &str, k: &Theme) -> El {
 fn error(text: &str, k: &Theme) -> El {
     let style = SM.lh(13.0 * 1.375);
     rune::text(text).font(style).color(k.text_danger).wrap()
+}
+
+/// An error message with one word in bold, as the Kumo page writes it.
+fn message(before: &str, strong: &str, after: &str, k: &Theme) -> El {
+    let full = format!("{before}{strong}{after}");
+    let start = before.len();
+    rich(full, vec![Span::new(start, start + strong.len()).weight(700.0)])
+        .font(SM.lh(13.0 * 1.375))
+        .color(k.text_danger)
+        .wrap()
 }
 
 fn kbd(keys: &str, k: &Theme) -> El {
@@ -381,6 +393,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(optional_field)
             .child(desc_field),
     ));
+
+    // Error Content: the group draws the red ring, and the Field shows its own message under it.
+    let content = InputGroup::new(&page.error_content)
+        .placeholder("my-worker")
+        .suffix(".workers.dev")
+        .invalid(true)
+        .on_edit(|s| &mut state(s).error_content)
+        .build(k);
+    let content = Field::new("Worker subdomain", content)
+        .error(message("This ", "subdomain", " is unavailable.", k))
+        .build(k);
+    out.push(("Error Content", col().w(320.0).child(content)));
 
     out
 }

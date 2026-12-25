@@ -3,7 +3,9 @@ use rune::{Color, Cursor, Curve, El, Shadow, Spring, TextStyle, col, el, row, ro
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{EASE_OUT, On, POPUP, Size, keyboard_rings, on, pressable_text, recolor, say, say_pretty, still};
+use crate::base::{
+    EASE_OUT, On, POPUP, Size, keeps_focus, keyboard_rings, on, pressable_text, recolor, say, say_pretty, still,
+};
 use crate::button::instead_of;
 use crate::field::Label;
 use crate::type_::{BASE, SM, weight};
@@ -126,7 +128,7 @@ impl<'a> Switch<'a> {
         {
             switch = switch.on_toggle_handler(f(!self.on));
         }
-        let e = switch.build().busy(self.busy);
+        let e = keeps_focus(switch.build().busy(self.busy), self.disabled);
         if self.read_only { e.read_only(true) } else { e }
     }
 }
@@ -279,7 +281,7 @@ impl SwitchGroup {
                 {
                     switch = switch.on_toggle_handler(f(!item.checked));
                 }
-                switch.build().busy(item.busy)
+                keeps_focus(switch.build().busy(item.busy), blocked)
             })
             .collect::<Vec<_>>();
         let legend = (!self.legend_hidden).then(|| {
