@@ -25,8 +25,6 @@ use crate::{Button, Size, Theme, Ui};
 
 /// The inline source limit and the default limit for text previews.
 pub const MAX_PREVIEW_BYTES: u64 = 1024 * 1024;
-const MAX_PDF_MIB: u64 = 50;
-const MAX_PDF_BYTES: u64 = MAX_PDF_MIB * 1024 * 1024;
 const MAX_TABLE_ROWS: usize = 1000;
 const MAX_JSON_ENTRIES: usize = 1000;
 const DIFF_SNIFF_BYTES: usize = 16 * 1024;
