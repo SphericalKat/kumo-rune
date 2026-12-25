@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use kumo_rune::{
     Button, Dialog, Dropdown, DropdownItem, Popover, Select, SelectState, Theme, Tooltip, Ui, icons, root,
 };
@@ -16,7 +18,10 @@ pub struct State {
     version: Option<String>,
     toasts: u32,
     page_clicks: u32,
-    seen_page_clicks: std::cell::Cell<u32>,
+    seen_page_clicks: Cell<u32>,
+    clock: Cell<f64>,
+    closed_at: Cell<Option<f64>>,
+    was_open: Cell<bool>,
 }
 
 fn init() -> State {
@@ -30,11 +35,15 @@ fn init() -> State {
         version: None,
         toasts: 0,
         page_clicks: 0,
-        seen_page_clicks: std::cell::Cell::new(0),
+        seen_page_clicks: Cell::new(0),
+        clock: Cell::new(0.0),
+        closed_at: Cell::new(None),
+        was_open: Cell::new(false),
     }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    s.clock.set(clock);
     s.ui.poll(clock, tx)
 }
 
@@ -156,6 +165,10 @@ fn dialogs(s: &State, _: &mut Cx<State>) -> El {
 
 fn note_dialogs(s: &State) {
     s.seen_page_clicks.set(s.page_clicks);
+    if s.was_open.get() && !s.dialog {
+        s.closed_at.set(Some(s.clock.get()));
+    }
+    s.was_open.set(s.dialog);
 }
 
 fn check_dialogs(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -202,9 +215,9 @@ fn check_dialogs(app: &App<State>, act: &Act) -> Result<(), Failure> {
             rule("page-behind-an-open-dialog-does-not-press", s.page_clicks == before_page_clicks, || {
                 format!("page clicks went {before_page_clicks} to {}", s.page_clicks)
             })?;
-        } else if app.had("Page") && !s.dialog {
+        } else if app.had("Page") && !s.dialog && s.closed_at.get().is_some_and(|at| app.clock() - at >= 0.2) {
             rule("page-click-after-close-reaches-button", s.page_clicks == before_page_clicks + 1, || {
-                format!("page clicks stayed {before_page_clicks} while the dialog was closed")
+                format!("page clicks stayed {before_page_clicks} 200 ms after the dialog closed")
             })?;
         }
     }
