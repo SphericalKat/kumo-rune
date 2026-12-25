@@ -362,14 +362,21 @@ thread_local! {
     static KEYED_AT: RefCell<Option<String>> = RefCell::default();
 }
 
-/// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
-pub(crate) fn watch_keys(e: El) -> El {
-    // The key that brings the focus in from nowhere reaches no handler.
-    let e = e.chain_on_focus_within_change_handler(BoolHandler::from_erased(|_, inside, tx| {
+/// Notes the focus that comes into `e` with its ring, for [`keyboard_rings`]: by a key that brings it in from nowhere,
+/// which reaches no key handler, or back from a popup.
+pub(crate) fn watch_focus(e: El) -> El {
+    e.chain_on_focus_within_change_handler(BoolHandler::from_erased(|_, inside, tx| {
         if inside && tx.focus_visible() {
+            // Rune shows its own ring now. A see-through ring drawn twice is too dark.
+            KEYED.set(0.0);
             KEYED_AT.set(tx.focused_path().map(str::to_owned));
         }
-    }));
+    }))
+}
+
+/// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
+pub(crate) fn watch_keys(e: El) -> El {
+    let e = watch_focus(e);
     e.chain_on_key_preview_handler(KeyHandler::any(|ev: &KeyEvent, tx: &mut Tx| {
         if tx.focus_visible() {
             KEYED.set(0.0);
@@ -534,13 +541,23 @@ pub(crate) fn hover_wash(corners: [f32; 4], color: Color, motion: Anim) -> El {
 ///
 /// These are two copies that fade against each other. They add up inside `dissolve`; laid over each other, they
 /// would thicken the edges of the letters on the way.
+///
+/// The group needs `motion` as its `hover_motion`. With a `group_motion` of their own, the copies would lose the hover
+/// inside a disabled element (`member_flip` in Rune).
 pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
     let base = recolor(e.clone(), Property::TextColor, rest, motion).group_opacity(1.0, 0.0);
     let over = recolor(e, Property::TextColor, lit, motion)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .unselectable()
         .group_opacity(0.0, 1.0);
-    row().dissolve().child(base.group_motion(motion, motion)).child(over.group_motion(motion, motion))
+    row().dissolve().child(base).child(over)
+}
+
+/// A disabled control that leaves the focus where it was when pressed, as Kumo's switch, radio and checkbox do.
+///
+/// Rune takes no press on a disabled element and moves the focus away, unless the element has a press of its own.
+pub(crate) fn keeps_focus(e: El, disabled: bool) -> El {
+    if disabled { e.preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})) } else { e }
 }
 
 /// A callback that takes one value, with the app's state type erased.

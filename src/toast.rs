@@ -2,8 +2,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::{
-    Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, Key, KeyHandler, LayoutHandler,
-    LiveRegion, PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
+    Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, Key, KeyEvent, KeyHandler,
+    LayoutHandler, LiveRegion, PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
 };
 
 use crate::base::{SHADOW_LG, Size, browser_outline, fade, glyph, ringed, say};
@@ -428,13 +428,33 @@ impl ToastItem {
     }
 }
 
+/// Handles the window-wide F6 capture for toasts: enter the viewport from anywhere, return from inside.
+pub(crate) fn key_capture(ui: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.key != Key::Function(6) || ui.toasts.items.is_empty() {
+        return false;
+    }
+    if tx.focus_within("kumo-toasts") {
+        restore_f6(ui, tx);
+        return true;
+    }
+    ui.toasts.f6_from = Some(tx.focused().map(str::to_owned));
+    tx.focus("kumo-toasts", true);
+    true
+}
+
+fn restore_f6(ui: &mut Ui, tx: &mut Tx) -> bool {
+    let Some(from) = ui.toasts.f6_from.take() else { return false };
+    match from {
+        Some(key) => tx.focus(key, true),
+        None => tx.blur(),
+    }
+    true
+}
+
 /// Updates the toasts for this frame. Returns true when the view must be built again.
 pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     if !tx.focus_within("kumo-toasts") {
         ui.toasts.prev_focus = tx.focused().map(str::to_owned);
-    }
-    if tx.focused() == Some("kumo-toasts") {
-        ui.toasts.f6_spent = false;
     }
     let mut changed = std::mem::take(&mut ui.toasts.dirty);
     let before_len = ui.toasts.items.len();
@@ -854,7 +874,7 @@ fn apply_timeout(item: &mut ToastItem, timeout: Option<f64>, expanded: bool, clo
     }
 }
 
-fn return_focus(ui: &Ui, closing: &str, tx: &mut Tx) {
+fn return_focus(ui: &mut Ui, closing: &str, tx: &mut Tx) {
     if !tx.focus_within(closing) {
         return;
     }
@@ -865,19 +885,19 @@ fn return_focus(ui: &Ui, closing: &str, tx: &mut Tx) {
         }
         return;
     }
-    let items = &ui.toasts.items;
-    let next = items
+    let next = ui
+        .toasts
+        .items
         .iter()
         .position(|t| t.key == closing)
         .and_then(|i| {
+            let items = &ui.toasts.items;
             items.iter().skip(i + 1).find(|t| !t.ending).or_else(|| items[..i].iter().rev().find(|t| !t.ending))
         })
         .map(|t| t.key.clone());
     if let Some(key) = next {
         tx.focus(key, true);
-    } else if let Some(key) = ui.toasts.prev_focus.clone() {
-        tx.focus(key, true);
-    } else {
+    } else if !restore_f6(ui, tx) {
         tx.blur();
     }
 }
@@ -957,6 +977,7 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
     let lens_region = Rc::clone(&ui.lens);
     let stack = stack
         .key("kumo-toasts")
+        .modal_exempt(true)
         .role("region")
         .label("Notifications")
         .live_region(LiveRegion::Polite)
@@ -970,22 +991,36 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
             if ev.key == Key::Escape && from_region {
                 return true;
             }
-            let restore = ev.key == Key::Function(6) || (ev.key == Key::Tab && shift && from_region);
-            if !restore {
-                return false;
-            }
             let ui = lens_region(s.reborrow());
-            if ui.toasts.f6_spent {
+            if ev.key == Key::Function(6) {
+                if restore_f6(ui, tx) {
+                    return true;
+                }
+                if let Some(key) = ui.toasts.prev_focus.clone() {
+                    tx.focus(key, true);
+                }
+                return true;
+            }
+            if ev.key != Key::Tab {
                 return false;
             }
-            let prev = ui.toasts.prev_focus.clone();
-            if let Some(key) = prev {
-                ui.toasts.f6_spent = true;
-                tx.focus(key, true);
-                true
-            } else {
-                false
+            if from_region {
+                return shift && restore_f6(ui, tx);
             }
+            let active: Vec<&ToastItem> = ui.toasts.items.iter().filter(|t| !t.ending && !t.limited).collect();
+            let first = active.first().map(|t| t.key.as_str());
+            let last_close = active.last().map(|t| format!("{}-close", t.key));
+            let focused = tx.focused();
+            if shift {
+                if focused.is_some() && focused == first {
+                    return restore_f6(ui, tx);
+                }
+            } else if let (Some(close), Some(focused)) = (last_close.as_deref(), focused)
+                && focused == close
+            {
+                return restore_f6(ui, tx);
+            }
+            false
         }));
     let view = el().key("kumo-toast-layer").absolute(0.0, 0.0).w_full().h_full().child(stack);
     layer.push(view);
@@ -1038,6 +1073,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
     let lens_close = Rc::clone(&ui.lens);
     let close_key = item.key.clone();
     let close = Button::icon_only(&icons::X, "Close")
+        .key(format!("{}-close", item.key))
         .toast_close(close_ink)
         .on_press(TxHandler::from_erased(move |mut s, tx| {
             let clock = tx.clock();
@@ -1223,8 +1259,8 @@ pub(crate) struct Toasts {
     pub(crate) dirty: bool,
     /// Where focus was before it entered the toasts.
     pub(crate) prev_focus: Option<String>,
-    /// F6 returned focus once; a second F6 on a toast is left to Rune.
-    pub(crate) f6_spent: bool,
+    /// Where F6 took focus from: `Some(None)` means the page had no focus.
+    pub(crate) f6_from: Option<Option<String>>,
     /// Clipboard toasts anchored to their copy button.
     pub(crate) clipboard: Vec<ClipboardToast>,
 }

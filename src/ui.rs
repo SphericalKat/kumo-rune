@@ -556,6 +556,15 @@ struct DialogState {
     closing: HashMap<String, f64>,
     /// Dialogs whose mounted panel is showing.
     shown: HashSet<String>,
+    /// How each dialog opened last, until its closing period starts.
+    opened: HashMap<String, Opening>,
+}
+
+/// When a dialog's panel appeared, and the seconds and easing it opens with.
+struct Opening {
+    at: f64,
+    seconds: f32,
+    easing: rune::Easing,
 }
 
 impl Ui {
@@ -694,6 +703,13 @@ impl Ui {
     pub fn dismiss(&mut self, id: &str, tx: &mut Tx) {
         let clock = tx.clock();
         toast::dismiss(self, id, clock);
+    }
+
+    /// Moves focus into the toasts and back when you press F6. Call it from the app's `on_key_capture` hook.
+    ///
+    /// Returns whether it used the key. While no toast shows, F6 stays free for the app.
+    pub fn key_capture(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        toast::key_capture(self, ev, tx)
     }
 
     /// Copies `text` and shows the copied state for `seconds`.
@@ -914,13 +930,15 @@ impl Ui {
         }
     }
 
-    /// Records that the panel of the dialog `key` is on screen, for as long as it is.
-    pub(crate) fn watch_dialog(&self, key: &str, panel: rune::El) -> rune::El {
+    /// Records that the panel of the dialog `key` is on screen, for as long as it is. It opens in `seconds`.
+    pub(crate) fn watch_dialog(&self, key: &str, panel: rune::El, seconds: f32, easing: rune::Easing) -> rune::El {
         let (lens, id) = (Rc::clone(&self.lens), key.to_owned());
         let (gone_lens, gone_id) = (Rc::clone(&self.lens), key.to_owned());
         panel
-            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, _| {
-                lens(s.reborrow()).dialogs.shown.insert(id.clone());
+            .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                let dialogs = &mut lens(s.reborrow()).dialogs;
+                dialogs.shown.insert(id.clone());
+                dialogs.opened.insert(id.clone(), Opening { at: tx.clock(), seconds, easing });
             }))
             .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, _| {
                 gone_lens(s.reborrow()).dialogs.shown.remove(&gone_id);
@@ -933,14 +951,21 @@ impl Ui {
     }
 
     /// Takes over from a dialog panel that has gone: starts its closing period and forgets the panel.
-    pub(crate) fn take_closing(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
-        self.dialogs.shown.remove(key);
+    ///
+    /// A panel that turns back before it is fully open needs only the share of `seconds` that it has opened by, as in a
+    /// browser.
+    fn take_closing(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
+        let share = self.dialogs.opened.remove(key).map_or(1.0, |o| {
+            let passed = (tx.clock() - o.at) as f32 / o.seconds;
+            o.easing.eval(passed.clamp(0.0, 1.0))
+        });
+        let seconds = seconds * f64::from(share);
         self.clear_dialog(key);
         self.begin_close(key, seconds, tx);
     }
 
     /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it holds the
-    /// focus, which goes back to the trigger when the panel is gone. With `blocks` it swallows presses too.
+    /// focus, which goes back to the trigger when the panel is gone. With `blocks` a cover swallows presses too.
     pub(crate) fn closing_shield(&self, key: &str, seconds: f64, blocks: bool, layer: &mut Vec<rune::El>) {
         if !self.dialogs.shown.contains(key) && !self.dialogs.closing.contains_key(key) {
             return;
@@ -956,18 +981,26 @@ impl Ui {
                 lens(s.reborrow()).take_closing(&id, seconds, tx);
             }))
             .on_press(rune::TxHandler::any(|tx| tx.live_only()));
-        let place = if blocks {
-            shield.w_full().h_full().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        } else {
-            // Only its own empty box is closed to the pointer, so the page takes presses at once.
-            let host = format!("{key}-shield-host");
+        // The modal reaches only its own empty box: Escape goes to the dialog below at once, and so do presses.
+        let host = format!("{key}-shield-host");
+        layer.push(
             rune::col()
                 .key(host.clone())
                 .absolute(0.0, 0.0)
                 .size(0.0, 0.0)
-                .child(shield.size(0.0, 0.0).modal_scope(host))
-        };
-        layer.push(place);
+                .child(shield.size(0.0, 0.0).modal_scope(host)),
+        );
+        if blocks {
+            layer.push(
+                rune::el()
+                    .key(format!("{key}-cover"))
+                    .role("none")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .modal_exempt(true)
+                    .preserve_focus_on_press(true)
+                    .on_press(rune::TxHandler::any(|tx| tx.live_only())),
+            );
+        }
     }
 
     pub(crate) fn clear_dialog(&mut self, key: &str) {
