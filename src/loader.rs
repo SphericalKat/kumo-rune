@@ -239,17 +239,18 @@ impl SkeletonLine {
 static WAITING: [Beat; 2] = [Beat::new(0.0), Beat::new(0.001).opacity(0.0)];
 
 /// The highlight that sweeps over a skeleton. While it waits for its first sweep it rests in the middle, as a CSS
-/// animation without `animation-fill-mode` does.
-fn shimmer(ink: Color, peak: f32, duration: f64, delay: f64) -> [El; 2] {
+/// animation without `animation-fill-mode` does. Kumo has no reduced-motion rule for this sweep, so it keeps moving.
+fn shimmer(ink: Color, peak: f32, duration: f64, delay: f64) -> Vec<El> {
     let shine = || {
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .linear_gradient(FRAC_PI_2, [(0.0, ink.alpha(0.0)), (0.5, ink.alpha(peak)), (1.0, ink.alpha(0.0))])
     };
-    let sweep = LoopSpec::slide(duration, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::EASE_IN_OUT);
-    [
-        shine().looping(LoopSpec { delay, ..sweep }),
-        shine().looping(LoopSpec::sequence(Sequence::new(&WAITING).delay(delay))),
-    ]
+    let sweep = LoopSpec::slide(duration, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::EASE_IN_OUT).essential(true);
+    let mut parts = vec![shine().looping(LoopSpec { delay, ..sweep })];
+    if delay > 0.0 {
+        parts.push(shine().looping(LoopSpec::sequence(Sequence::new(&WAITING).delay(delay)).essential(true)));
+    }
+    parts
 }
 
 fn cents(min: f64, max: f64, seed: u64, salt: u64) -> f64 {
