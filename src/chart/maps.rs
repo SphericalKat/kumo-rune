@@ -23,6 +23,14 @@ const ENTER_SECONDS: f64 = 0.5;
 const MAX_ZOOM_FACTOR: f32 = 8.0;
 
 /// The content of a map tooltip.
+///
+/// A tooltip is built for each hovered row; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::MapTooltip;
+/// let tip = MapTooltip::new("San Francisco").inline("SFO");
+/// # let _ = tip;
+/// ```
 #[derive(Clone, Debug)]
 pub struct MapTooltip {
     /// The title, when the MapTooltip sets it.
@@ -57,6 +65,27 @@ type Accessor<'a, T, V> = Rc<dyn Fn(&T) -> V + 'a>;
 type Formatter<'a, T> = Rc<dyn Fn(&T) -> MapTooltip + 'a>;
 
 /// A bubble on a [`BubbleMap`].
+///
+/// The app keeps `Ui` and the shared `MapGeoJson` between frames; `picked` is the app's own selection.
+///
+/// ```
+/// # use std::rc::Rc;
+/// # use kumo_rune::{BubbleMap, MapGeoJson, MapTooltip, Theme, Ui};
+/// struct App { ui: Ui, geo: Rc<MapGeoJson>, picked: Option<usize> }
+/// struct Office { city: &'static str, lon: f64, lat: f64, requests: f64 }
+/// let k = Theme::light();
+/// let geo = Rc::new(MapGeoJson::parse_compact("Square\t0,0 1,0 1,1 0,1\n"));
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), geo, picked: None };
+/// let offices = [Office { city: "London", lon: -0.12, lat: 51.5, requests: 1500.0 }];
+/// let map = BubbleMap::new(&app.ui, "requests", Rc::clone(&app.geo), &offices)
+///     .lng(|office| office.lon)
+///     .lat(|office| office.lat)
+///     .value(|office| office.requests)
+///     .name(|office| office.city.to_owned())
+///     .tooltip_formatter(|office| MapTooltip::new(office.city).inline("Europe"))
+///     .on_bubble_click(|s: &mut App, index| s.picked = Some(index));
+/// # let _ = map.build(k);
+/// ```
 pub struct BubbleMap<'a, T> {
     ui: &'a Ui,
     key: String,
@@ -627,6 +656,25 @@ struct BubbleHit {
 }
 
 /// A region-shaded map. Data rows join to features by `name_property`.
+/// A choropleth map, coloured by a value for each region.
+///
+/// The app keeps `Ui` and the shared `MapGeoJson` between frames; `picked` is the app's own selection.
+///
+/// ```
+/// # use std::rc::Rc;
+/// # use kumo_rune::{ChoroplethMap, MapGeoJson, Theme, Ui};
+/// struct App { ui: Ui, geo: Rc<MapGeoJson>, picked: Option<usize> }
+/// struct Country { name: &'static str, requests: f64 }
+/// let k = Theme::light();
+/// let geo = Rc::new(MapGeoJson::parse_compact("Square\t0,0 1,0 1,1 0,1\n"));
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), geo, picked: None };
+/// let traffic = [Country { name: "Square", requests: 4200.0 }];
+/// let map = ChoroplethMap::new(&app.ui, "traffic", Rc::clone(&app.geo), &traffic)
+///     .name(|country| country.name.to_owned())
+///     .value(|country| country.requests)
+///     .on_region_click(|s: &mut App, index| s.picked = Some(index));
+/// # let _ = map.build(k);
+/// ```
 pub struct ChoroplethMap<'a, T> {
     ui: &'a Ui,
     key: String,
