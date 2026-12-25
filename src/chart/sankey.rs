@@ -947,8 +947,7 @@ fn sankey_layout(
     let lw = (width - right - left).max(0.0);
     let lh = (height - bottom - top).max(0.0);
     let n = nodes.len();
-    let mut layout_nodes: Vec<NodeLayout> =
-        nodes.iter().map(|n| NodeLayout { x: 0.0, y: 0.0, dx: node_width, dy: 0.0, value: 0.0 }).collect();
+    let mut layout_nodes: Vec<NodeLayout> = vec![NodeLayout { x: 0.0, y: 0.0, dx: node_width, dy: 0.0, value: 0.0 }; n];
     let mut out_edges: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut in_edges: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut edges: Vec<EdgeLayout> = Vec::new();

@@ -240,8 +240,7 @@ impl<'a> PieChart<'a> {
         let cx = w * 0.5;
         let cy = h * 0.5;
         let r = h.min(w) * 0.25;
-        let values: Vec<f64> =
-            self.slices.iter().map(|s| if s.value.is_finite() { s.value.max(0.0) } else { 0.0 }).collect();
+        let values: Vec<f64> = self.slices.iter().map(|s| finite_non_negative(s.value)).collect();
         let total: f64 = values.iter().sum();
         let unit = if total > 0.0 {
             2.0 * PI / total
@@ -377,6 +376,11 @@ impl<'a> PieChart<'a> {
     }
 }
 
+/// The value as drawn: finite and not negative.
+fn finite_non_negative(value: f64) -> f64 {
+    if value.is_finite() { value.max(0.0) } else { 0.0 }
+}
+
 fn cubic_in_out(t: f64) -> f64 {
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
 }
@@ -472,10 +476,8 @@ impl PieChartGeometry {
     ) -> Option<(f32, f32, Color, El)> {
         let slice = slices.get(index)?;
         let color = self.slices.get(index)?.color;
-        let total: f64 = slices.iter().map(|s| s.value).filter(|v| v.is_finite()).sum();
-        let percent =
-            if total != 0.0 && slice.value.is_finite() { slice.value / total * 100.0 } else { 0.0 };
-        let percent = if percent.is_finite() { percent } else { 0.0 };
+        let total: f64 = slices.iter().map(|s| finite_non_negative(s.value)).sum();
+        let percent = if total > 0.0 { finite_non_negative(slice.value) / total * 100.0 } else { 0.0 };
         let (content, w, h) = if let Some(format) = formatter {
             let tip = format(PieTooltipParams { name: slice.name.clone(), value: slice.value, percent, color })?;
             (tip.content, tip.width, tip.height)
