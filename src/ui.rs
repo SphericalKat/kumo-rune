@@ -32,6 +32,12 @@ pub struct Ui {
     pub(crate) clipboard: Vec<ClipboardToast>,
     /// Masked clipboard texts showing their value.
     pub(crate) revealed: HashSet<String>,
+    /// The inline copy control under the pointer.
+    pub(crate) inline_hover: Option<String>,
+    /// The inline copy control with focus, and whether the keyboard put it there.
+    pub(crate) inline_focus: Option<(String, bool)>,
+    /// Sensitive inputs with focus inside.
+    pub(crate) sensitive_focus: HashSet<String>,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
 }
@@ -70,6 +76,9 @@ impl Ui {
             tip_at: None,
             clipboard: Vec::new(),
             revealed: HashSet::new(),
+            inline_hover: None,
+            inline_focus: None,
+            sensitive_focus: HashSet::new(),
             folding: HashMap::new(),
         }
     }
@@ -83,6 +92,7 @@ impl Ui {
         let mut changed = self.toasts.len() != before;
         if self.copied.as_ref().is_some_and(|(_, until)| *until <= clock) {
             self.copied = None;
+            tx.animated();
             changed = true;
         }
         if self.tip_at.as_ref().is_some_and(|(_, due)| *due <= clock) {
@@ -171,6 +181,34 @@ impl Ui {
             });
         }
         self.wake(tx);
+    }
+
+    pub(crate) fn set_sensitive_focus(&mut self, key: &str, inside: bool) {
+        if inside {
+            self.sensitive_focus.insert(key.to_owned());
+        } else {
+            self.sensitive_focus.remove(key);
+        }
+    }
+
+    pub(crate) fn is_sensitive_focus(&self, key: &str) -> bool {
+        self.sensitive_focus.contains(key)
+    }
+
+    pub(crate) fn set_inline_hover(&mut self, key: &str, on: bool) {
+        if on {
+            self.inline_hover = Some(key.to_owned());
+        } else if self.inline_hover.as_deref() == Some(key) {
+            self.inline_hover = None;
+        }
+    }
+
+    pub(crate) fn set_inline_focus(&mut self, key: &str, on: bool, visible: bool) {
+        if on {
+            self.inline_focus = Some((key.to_owned(), visible));
+        } else if self.inline_focus.as_ref().is_some_and(|(k, _)| k == key) {
+            self.inline_focus = None;
+        }
     }
 
     pub(crate) fn is_revealed(&self, key: &str) -> bool {
