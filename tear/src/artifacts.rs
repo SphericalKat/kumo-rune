@@ -40,9 +40,11 @@ fn init_tree() -> State {
 
 fn init_tabs() -> State {
     let at = RepoLocation::new("docs").namespace("acme").file("src/main.rs");
+    let mut artifacts = ArtifactsState::at(Some(at.into()));
+    artifacts.sidebar_open = false;
     State {
         ui: Ui::new(|s: &mut State| &mut s.ui),
-        artifacts: ArtifactsState::at(Some(at.into())),
+        artifacts,
         before_tab: Cell::new(None),
         before_dropdown: Cell::new(false),
     }
@@ -54,9 +56,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 
 fn note(s: &State) {
     s.before_tab.set(s.artifacts.repo_location().map(|l| l.tab));
-    s.before_dropdown.set(
-        s.artifacts.repo_dialog == Some(kumo_rune::artifacts::RepoDialog::Actions) || s.artifacts.file_menu_open,
-    );
+    s.before_dropdown
+        .set(s.artifacts.repo_dialog == Some(kumo_rune::artifacts::RepoDialog::Actions) || s.artifacts.file_menu_open);
 }
 
 fn entries(path: &str) -> Vec<TreeEntry> {
@@ -69,10 +70,7 @@ fn entries(path: &str) -> Vec<TreeEntry> {
             entry("README.md", TreeEntryType::Blob),
             entry("config.json", TreeEntryType::Blob),
         ],
-        "src" => vec![
-            entry("lib.rs", TreeEntryType::Blob),
-            entry("main.rs", TreeEntryType::Blob),
-        ],
+        "src" => vec![entry("lib.rs", TreeEntryType::Blob), entry("main.rs", TreeEntryType::Blob)],
         "docs" => vec![entry("guide.md", TreeEntryType::Blob)],
         _ => Vec::new(),
     }
@@ -86,7 +84,7 @@ fn contents(path: &str) -> String {
         "src/lib.rs" => "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n".into(),
         "src/main.rs" => {
             let mut text = String::from("use crate::add;\n\nfn main() {\n");
-            for i in 1..=14 {
+            for i in 1..=8 {
                 text.push_str(&format!("    let value_{i} = add({i}, {i});\n"));
             }
             text.push_str("}\n");
@@ -94,7 +92,7 @@ fn contents(path: &str) -> String {
         }
         _ => {
             let mut text = String::new();
-            for i in 1..=60 {
+            for i in 1..=35 {
                 text.push_str(&format!("line {i}: the quick brown fox jumps over the lazy dog\n"));
             }
             text
@@ -163,9 +161,7 @@ fn page(state: &State, _: &mut Cx<State>) -> El {
         .width(768.0)
         .viewport_width(768.0)
         .viewport_height(640.0)
-        .on_fork_repo(|_, name, _| {
-            Ok(Some(Repo { name: name.to_owned(), ..Repo::default() }))
-        })
+        .on_fork_repo(|_, name, _| Ok(Some(Repo { name: name.to_owned(), ..Repo::default() })))
         .build(&k, &mut layer);
     let page = col().w_full().h_full().padding(8.0).items_start().child(view.h(460.0));
     kumo_rune::root(page, layer)
@@ -183,7 +179,7 @@ fn check_tree(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     for (folder, child, name) in [(SIDE, MAIN, "src"), (DOCS, GUIDE, "docs")] {
         let Some(row) = app.at(folder) else {
-                return Err(Failure::assert("folder-row-is-shown", format!("{name} is not on screen")));
+            return Err(Failure::assert("folder-row-is-shown", format!("{name} is not on screen")));
         };
         let expanded = row.expanded.unwrap_or(false);
         let shown = app.at(child).is_some();
@@ -224,9 +220,7 @@ fn check_tree(app: &App<State>, act: &Act) -> Result<(), Failure> {
     {
         let label = format!("Contents of {}", base_name(path));
         let section = app.at(&label);
-        rule("an-open-code-file-shows-its-contents", section.is_some(), || {
-            format!("no {label} on screen for {path}")
-        })?;
+        rule("an-open-code-file-shows-its-contents", section.is_some(), || format!("no {label} on screen for {path}"))?;
         rule(
             "an-open-code-file-has-a-scroll-view",
             section.is_some_and(|e| e.scroll_axes[0] && e.scroll_axes[1]),
@@ -252,22 +246,26 @@ fn check_tabs(app: &App<State>, act: &Act) -> Result<(), Failure> {
             if s.before_dropdown.get() {
                 // Base UI DropdownMenu is modal: its outside press closes the menu and does not
                 // reach the control under the pointer (live Kumo, blocks/artifacts, 25 Dec).
-                rule(
-                    "clicking-a-tab-under-an-open-menu-keeps-the-tab",
-                    Some(tab) == s.before_tab.get(),
-                    || format!("clicked {spot} under an open menu; tab went {:?} to {tab:?}", s.before_tab.get()),
-                )?;
+                rule("clicking-a-tab-under-an-open-menu-keeps-the-tab", Some(tab) == s.before_tab.get(), || {
+                    format!("clicked {spot} under an open menu; tab went {:?} to {tab:?}", s.before_tab.get())
+                })?;
             } else {
                 rule("clicking-a-tab-selects-it", tab == want, || format!("clicked {spot}, tab is {tab:?}"))?;
             }
         }
     }
     let menu = app.at("Fork").is_some();
-    rule("the-repository-menu-shows-when-open", menu == (s.artifacts.repo_dialog == Some(kumo_rune::artifacts::RepoDialog::Actions)), || {
-        format!("menu on screen is {menu}, dialog is {:?}", s.artifacts.repo_dialog)
-    })?;
+    rule(
+        "the-repository-menu-shows-when-open",
+        menu == (s.artifacts.repo_dialog == Some(kumo_rune::artifacts::RepoDialog::Actions)),
+        || format!("menu on screen is {menu}, dialog is {:?}", s.artifacts.repo_dialog),
+    )?;
     rule("the-file-menu-shows-when-open", app.at("Copy path").is_some() == s.artifacts.file_menu_open, || {
-        format!("file menu open is {}, Copy path on screen is {}", s.artifacts.file_menu_open, app.at("Copy path").is_some())
+        format!(
+            "file menu open is {}, Copy path on screen is {}",
+            s.artifacts.file_menu_open,
+            app.at("Copy path").is_some()
+        )
     })?;
     if tab == Tab::Files {
         let controls_shown = app.at("artifacts-path-bar-controls-content").map_or(true, |e| e.opacity > 0.5);
