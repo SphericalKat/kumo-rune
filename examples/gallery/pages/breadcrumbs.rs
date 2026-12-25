@@ -15,32 +15,25 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .icon_link(&icons::HOUSE, "Home", idle)
         .link("Projects", idle)
         .page("Current Project")
-        .build_with_layer(k, layer);
-    let basic = || {
-        Breadcrumbs::new()
-            .compact(compact)
-            .link("Home", idle)
-            .link("Docs", idle)
-            .page("Breadcrumbs")
-            .build(k)
-    };
+        .build(k, layer);
+    let basic = || Breadcrumbs::new().compact(compact).link("Home", idle).link("Docs", idle).page("Breadcrumbs");
     let loading = Breadcrumbs::new()
         .compact(compact)
         .icon_link(&icons::HOUSE, "Home", idle)
         .link("Docs", idle)
         .loading()
-        .build_with_layer(k, layer);
-    let root = Breadcrumbs::new().compact(compact).icon_page(&icons::HOUSE, "Worker Analytics").build_with_layer(k, layer);
+        .build(k, layer);
+    let root = Breadcrumbs::new().compact(compact).icon_page(&icons::HOUSE, "Worker Analytics").build(k, layer);
     let clipboard = Breadcrumbs::new()
         .compact(compact)
         .link("Home", idle)
         .page("Breadcrumbs")
         .copies(&s.ui, "breadcrumbs-copy", "#")
-        .build_with_layer(k, layer);
+        .build(k, layer);
     vec![
         ("With Icons", with_icons),
-        ("Breadcrumbs", basic()),
-        ("Breadcrumbs", basic()),
+        ("Breadcrumbs", basic().build(k, layer)),
+        ("Breadcrumbs", basic().build(k, layer)),
         ("Loading", loading),
         ("Root", root),
         ("With Clipboard", clipboard),

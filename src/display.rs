@@ -1,28 +1,26 @@
 use std::rc::Rc;
 
 use rune::{
-    AnimExt, BoolHandler, Color, Cursor, Curve, El, GridTrack, IconSource, IntoPressHandler, Link as TextLink,
-    LinkPaint, Shadow, Shape, Side, Span, TextDecoration, TextStyle, Transition, TxHandler, col, el, oklch, row,
+    Color, Cursor, Curve, El, GridTrack, IconSource, IntoPressHandler, Link as TextLink, LinkPaint, Shadow, Shape,
+    Span, TextDecoration, TextStyle, TxHandler, col, el, oklch, row,
 };
-use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, POPUP, SHADOW_MD, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, oklab_gradient, ringed,
-    say, still, wired,
+    EASE, EASE_OUT, FAST, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, oklab_gradient, ringed, say, still, toward,
+    wired,
 };
-use crate::type_::{BASE, LG, MD, MONO, MONO_LG, SM, XL, XS, XXL, tabular, weight};
+use crate::type_::{BASE, LG, MD, MONO, MONO_LG, SM, XS, tabular, weight};
 use crate::{Theme, Ui, icons};
 
-/// Text in Kumo's sizes and colours. Wraps by default; one line with [`Text::truncate`] or [`Text::nowrap`].
+/// Text in Kumo's sizes and colours. Wraps by default; one line with [`Text::truncate`].
 pub struct Text {
     words: String,
     ink: Ink,
     size: Size,
     mono: bool,
-    heading: Option<Heading>,
+    heading: bool,
     weight: f32,
     tabular: bool,
-    wrap: bool,
     truncate: bool,
     level: Option<u8>,
 }
@@ -34,14 +32,6 @@ enum Ink {
     Error,
 }
 
-#[derive(Clone, Copy)]
-enum Heading {
-    Default,
-    H1,
-    H2,
-    H3,
-}
-
 impl Text {
     pub fn new(words: impl Into<String>) -> Text {
         Text {
@@ -49,10 +39,9 @@ impl Text {
             ink: Ink::Default,
             size: Size::Base,
             mono: false,
-            heading: None,
+            heading: false,
             weight: 400.0,
             tabular: false,
-            wrap: true,
             truncate: false,
             level: None,
         }
@@ -60,28 +49,7 @@ impl Text {
 
     /// A heading at 16 on 24, weight 600. Pass [`Text::level`] for a semantic heading.
     pub fn heading(mut self) -> Self {
-        self.heading = Some(Heading::Default);
-        self
-    }
-
-    /// 30 points. Kept for older callers; prefer [`Text::heading`] with a level.
-    pub fn heading1(self) -> Self {
-        self.heading_level(Heading::H1, 1)
-    }
-
-    /// 24 points. Kept for older callers; prefer [`Text::heading`] with a level.
-    pub fn heading2(self) -> Self {
-        self.heading_level(Heading::H2, 2)
-    }
-
-    /// 16 points. Kept for older callers; prefer [`Text::heading`] with a level.
-    pub fn heading3(self) -> Self {
-        self.heading_level(Heading::H3, 3)
-    }
-
-    fn heading_level(mut self, kind: Heading, level: u8) -> Self {
-        self.heading = Some(kind);
-        self.level = Some(level);
+        self.heading = true;
         self
     }
 
@@ -103,15 +71,10 @@ impl Text {
         self
     }
 
-    /// Weight 500.
-    pub fn medium(mut self) -> Self {
+    /// Kumo's `bold` prop: weight 500.
+    pub fn bold(mut self) -> Self {
         self.weight = 500.0;
         self
-    }
-
-    /// Kumo's `bold` prop: weight 500 on body variants.
-    pub fn bold(self) -> Self {
-        self.medium()
     }
 
     /// Weight 600.
@@ -142,24 +105,9 @@ impl Text {
         self
     }
 
-    /// Lets the text wrap at its width. Text wraps by default.
-    pub fn wrap(mut self) -> Self {
-        self.wrap = true;
-        self.truncate = false;
-        self
-    }
-
-    /// Keeps the text on one line.
-    pub fn nowrap(mut self) -> Self {
-        self.wrap = false;
-        self.truncate = false;
-        self
-    }
-
     /// Cuts the text with an ellipsis when it overflows its container.
     pub fn truncate(mut self) -> Self {
         self.truncate = true;
-        self.wrap = false;
         self
     }
 
@@ -170,37 +118,22 @@ impl Text {
             Ink::Success => k.text_link,
             Ink::Error => k.text_danger,
         };
-        let style = match self.heading {
-            Some(Heading::Default) => weight(if self.size == Size::Lg { LG } else { MD }, 600.0),
-            Some(Heading::H1) => weight(XXL, 600.0),
-            Some(Heading::H2) => weight(XL, 600.0),
-            Some(Heading::H3) => weight(MD, 600.0),
-            None if self.mono => {
-                if self.size == Size::Lg {
-                    MONO_LG
-                } else {
-                    MONO
-                }
-            }
-            None => {
-                let style = match self.size {
-                    Size::Xs => XS,
-                    Size::Sm => SM,
-                    Size::Base => BASE,
-                    Size::Lg => MD,
-                };
-                weight(style, self.weight)
-            }
+        let style = if self.heading {
+            weight(if self.size == Size::Lg { LG } else { MD }, 600.0)
+        } else if self.mono {
+            if self.size == Size::Lg { MONO_LG } else { MONO }
+        } else {
+            let style = match self.size {
+                Size::Xs => XS,
+                Size::Sm => SM,
+                Size::Base => BASE,
+                Size::Lg => MD,
+            };
+            weight(style, self.weight)
         };
         let style = if self.tabular { crate::type_::tabular(style) } else { style };
         let e = say(self.words, style, ink);
-        let e = if self.truncate {
-            e.truncate().min_w(0.0)
-        } else if self.wrap {
-            e.wrap()
-        } else {
-            e.nowrap()
-        };
+        let e = if self.truncate { e.truncate().min_w(0.0) } else { e.wrap() };
         match self.level {
             Some(level) => e.role("heading").level(level.into()),
             None => e,
@@ -224,7 +157,6 @@ pub struct Link {
     variant: LinkVariant,
     style: TextStyle,
     color: Option<Color>,
-    icon: Option<IconSource>,
     external: bool,
     content: Option<El>,
     pill: bool,
@@ -243,7 +175,6 @@ impl Link {
             variant: LinkVariant::Default,
             style: BASE,
             color: None,
-            icon: None,
             external: false,
             content: None,
             pill: false,
@@ -261,7 +192,6 @@ impl Link {
             variant: LinkVariant::Default,
             style: BASE,
             color: None,
-            icon: None,
             external: false,
             content: None,
             pill: false,
@@ -282,12 +212,6 @@ impl Link {
 
     pub fn font(mut self, style: TextStyle) -> Self {
         self.style = style;
-        self
-    }
-
-    /// An icon after the words, such as `icons::ARROW_SQUARE_OUT`.
-    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
-        self.icon = Some(icon.into());
         self
     }
 
@@ -324,9 +248,7 @@ impl Link {
         };
         let motion = Curve::tween(FAST, EASE);
         let em = self.style.size;
-        let len = self.label.len();
-        let line =
-            |color: Color| TextDecoration::underline(0..len).color(color).thickness(em * 0.0625).offset(em * 0.15);
+        let line = |color: Color| underline(0..self.label.len(), em).color(color);
         let plain = self.variant == LinkVariant::Plain;
         let hover_ink = fade(ink, 0.7);
         let body = self.content.or_else(|| {
@@ -354,10 +276,6 @@ impl Link {
             .hover_group_pointer();
         if let Some(body) = body {
             e = e.child(body);
-        }
-        if let Some(i) = self.icon {
-            let g = glyph(i, em, ink);
-            e = e.child(if plain { g.group_color(hover_ink).group_motion(motion, motion) } else { g });
         }
         if self.external {
             let i = if k.dark { &icons::EXTERNAL_DARK } else { &icons::EXTERNAL };
@@ -415,7 +333,7 @@ impl Badge {
 
     pub fn build(self, k: &Theme) -> El {
         let is_dot = self.dot.is_some();
-        let has_dot = matches!(self.dot, Some(d) if d != StatusDot::Info);
+        let outlined = !is_dot && matches!(self.variant, BadgeVariant::Outline | BadgeVariant::Beta);
         let (fill, ink) = if is_dot {
             (Color::TRANSPARENT, k.text_default)
         } else {
@@ -439,10 +357,7 @@ impl Badge {
             }
         };
         let has_icon = self.icon.is_some() && !is_dot;
-        let radius = match self.variant {
-            BadgeVariant::Outline | BadgeVariant::Beta if !is_dot => 11.0,
-            _ => 10.0,
-        };
+        let radius = if outlined { 11.0 } else { 10.0 };
         let mut e = row()
             .w_fit()
             .items_center()
@@ -452,30 +367,30 @@ impl Badge {
             .py(2.0)
             .fill(fill)
             .radius(radius);
-        e = match self.variant {
-            BadgeVariant::Outline if !is_dot => e.border(1.0, k.fill).border_layout(),
-            BadgeVariant::Beta if !is_dot => e.border(1.0, k.brand).border_dash(3.0, 2.0).border_layout(),
-            _ => e,
-        };
+        if outlined {
+            e = match self.variant {
+                BadgeVariant::Outline => e.border(1.0, k.fill),
+                _ => e.border(1.0, k.brand).border_dash(3.0, 2.0),
+            }
+            .border_layout();
+        }
         if is_dot {
             e = ringed(e, 1.0, k.hairline, &[]);
         }
-        if has_dot && let Some(d) = self.dot {
+        if let Some(d) = self.dot
+            && d != StatusDot::Info
+        {
             e = e.child(d.build(k));
         }
         if has_icon && let Some(i) = self.icon {
             e = e.child(glyph(i, 12.0, ink));
         }
         e = e.child(say(self.label, weight(XS, 500.0), ink));
-        let outer = radius + 1.0;
-        let border = match self.variant {
-            BadgeVariant::Outline | BadgeVariant::Beta if !is_dot => 1.0,
-            _ => 0.0,
-        };
-        let out = border + 1.0;
+        // Kumo rings the badge in its text colour while its link is hovered.
+        let out = if outlined { 2.0 } else { 1.0 };
         e.child(
             el().pin(Some(-out), Some(-out), Some(-out), Some(-out))
-                .corners([outer; 4])
+                .corners([radius + 1.0; 4])
                 .border(1.0, ink)
                 .group_opacity(0.0, 1.0)
                 .inert(),
@@ -566,10 +481,6 @@ impl BannerAction {
         self
     }
 
-    pub fn primary(self) -> Self {
-        self.variant(BannerActionVariant::Primary)
-    }
-
     pub fn secondary(self) -> Self {
         self.variant(BannerActionVariant::Secondary)
     }
@@ -602,8 +513,10 @@ impl BannerAction {
 
     fn build(self, banner: BannerVariant, size: Size, ink: Color, k: &Theme) -> El {
         let accent = match banner {
+            BannerVariant::Default => k.info,
+            BannerVariant::Alert => k.warning,
+            BannerVariant::Error => k.danger,
             BannerVariant::Secondary => oklch(0.371, 0.0, 0.0),
-            _ => accent(banner, k),
         };
         let (ring, hover_bg) = match banner {
             BannerVariant::Secondary => (fade(k.focus, 0.2), fade(k.contrast, 0.1)),
@@ -630,13 +543,13 @@ impl BannerAction {
             .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer });
         let motion = Curve::tween(FAST, EASE);
         let focus_ink = match self.variant {
-            BannerActionVariant::Primary => mix_black(accent, 0.1),
+            BannerActionVariant::Primary => toward(accent, 0.0, 0.1),
             _ => k.brand,
         };
         e = match self.variant {
             BannerActionVariant::Primary => {
-                let bg = mix_white(accent, 0.3);
-                let start = mix_white(accent, 0.15);
+                let bg = toward(accent, 1.0, 0.3);
+                let start = toward(accent, 1.0, 0.15);
                 let lit = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: bg, inset: true };
                 let e = ringed(oklab_gradient(e.fill(bg), start, accent), 1.0, focus_ink, SHADOW_XS).box_shadow(lit);
                 let hovered = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners([radius; 4]);
@@ -756,6 +669,7 @@ impl Banner {
 
     pub fn build(self, k: &Theme) -> El {
         let compact = self.size == Size::Sm;
+        let small = SM.lh(17.875);
         let fill = match self.variant {
             BannerVariant::Default => k.info_tint,
             BannerVariant::Secondary => fade(k.contrast, 0.05),
@@ -811,15 +725,11 @@ impl Banner {
                 let start = desc.len() + sep.len();
                 let end = start + label.len();
                 let text = format!("{desc}{sep}{label}");
-                let style = SM.lh(17.875);
-                let mut el_text = say(text, style, ink).wrap();
+                let mut el_text = say(text, small, ink).wrap();
                 if start < end {
-                    el_text = el_text.spans(vec![Span::new(start, end).color(k.text_link)]).text_decoration(
-                        TextDecoration::underline(start..end)
-                            .color(fade(k.text_link, k.link_line))
-                            .thickness(style.size * 0.0625)
-                            .offset(style.size * 0.15),
-                    );
+                    el_text = el_text
+                        .spans(vec![Span::new(start, end).color(k.text_link)])
+                        .text_decoration(underline(start..end, small.size).color(fade(k.text_link, k.link_line)));
                     if let Some(url) = link.url {
                         let paint = LinkPaint::new().underline(k.text_link);
                         el_text =
@@ -830,10 +740,10 @@ impl Banner {
             } else {
                 let mut inner = row().flex_wrap().items_baseline().gaps(0.0, 6.0).min_w(0.0).shrink();
                 if let Some(title) = title {
-                    inner = inner.child(say(title, weight(style_sm(), 500.0), ink).shrink());
+                    inner = inner.child(say(title, weight(small, 500.0), ink).shrink());
                 }
                 if let Some(description) = description {
-                    inner = inner.child(say(description, style_sm(), ink).wrap().shrink());
+                    inner = inner.child(say(description, small, ink).wrap().shrink());
                 }
                 if let Some(e) = description_el {
                     inner = inner.child(e);
@@ -846,14 +756,20 @@ impl Banner {
                 stack = stack.child(say(title, weight(BASE, 500.0).lh(19.25), ink).wrap());
             }
             if let Some(description) = description {
-                stack = stack.child(say(description, SM.lh(17.875), ink).wrap());
+                stack = stack.child(say(description, small, ink).wrap());
             }
             if let Some(e) = description_el {
                 stack = stack.child(e);
             }
             stack
         };
-        let body = if no_title { body.offset(0.0, if inline_link { 0.25 } else { 0.5 }) } else { body };
+        let body = if inline_link {
+            body.offset(0.0, 0.0)
+        } else if no_title {
+            body.offset(0.0, 0.5)
+        } else {
+            body
+        };
         content = content.child(body);
         if let Some(group) = action_group {
             let group = if no_title { group.offset(0.0, 0.5) } else { group };
@@ -863,35 +779,18 @@ impl Banner {
     }
 }
 
-fn style_sm() -> TextStyle {
-    SM.lh(17.875)
-}
-
-fn accent(variant: BannerVariant, k: &Theme) -> Color {
-    match variant {
-        BannerVariant::Default => k.info,
-        BannerVariant::Alert => k.warning,
-        BannerVariant::Error => k.danger,
-        BannerVariant::Secondary => oklch(0.371, 0.0, 0.0),
-    }
+/// Kumo's underline: an offset of 0.15 em and a thickness of 0.0625 em.
+///
+/// Rune shifts an underline from Inter's own underline position, 348/2048 em below the baseline, and rounds its top
+/// to a device pixel. Browsers measure the offset from the baseline and keep the fraction. The 0.15 points make
+/// Rune's rounded row agree with the browser's.
+fn underline(range: std::ops::Range<usize>, em: f32) -> TextDecoration {
+    TextDecoration::underline(range).thickness(em * 0.0625).offset(em * (0.15 - 348.0 / 2048.0) + 0.15)
 }
 
 /// The browser's own keyboard focus outline colour for links.
 fn browser_focus(k: &Theme) -> Color {
     if k.dark { Color::srgb_u8(153, 200, 255) } else { Color::srgb_u8(0, 95, 204) }
-}
-
-fn mix_white(color: Color, amount: f32) -> Color {
-    let [l, a, b, alpha] = color.to_oklab();
-    let chroma = (a * a + b * b).sqrt() * (1.0 - amount);
-    let hue = b.atan2(a);
-    Color::from_oklab_unclamped([l * (1.0 - amount) + amount, chroma * hue.cos(), chroma * hue.sin(), alpha])
-}
-
-fn mix_black(color: Color, amount: f32) -> Color {
-    let [l, a, b, alpha] = color.to_oklab();
-    let keep = 1.0 - amount;
-    Color::from_oklab_unclamped([l * keep, a * keep, b * keep, alpha])
 }
 
 /// A card with a quiet header and a raised body.
@@ -982,24 +881,22 @@ enum Crumb {
 
 /// Where a page sits in the app.
 #[derive(Default)]
-pub struct Breadcrumbs {
+pub struct Breadcrumbs<'a> {
     items: Vec<Crumb>,
     small: bool,
     compact: bool,
-    copy: Option<Copy>,
+    copy: Option<Copy<'a>>,
 }
 
-struct Copy {
-    lens: headless::Lens<Ui>,
+struct Copy<'a> {
+    ui: &'a Ui,
     key: String,
     text: String,
-    done: bool,
-    tip: Option<bool>,
 }
 
-impl Breadcrumbs {
-    pub fn new() -> Breadcrumbs {
-        Breadcrumbs::default()
+impl<'a> Breadcrumbs<'a> {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn link<M>(mut self, label: impl Into<String>, press: impl IntoPressHandler<M>) -> Self {
@@ -1053,21 +950,13 @@ impl Breadcrumbs {
     }
 
     /// Adds a button that copies `text`. It shows while the pointer is over the crumbs.
-    pub fn copies(mut self, ui: &Ui, key: impl Into<String>, text: impl Into<String>) -> Self {
-        let key = key.into();
-        let tip_key = format!("{key}-tip");
-        let tip = ui.tip.as_ref().filter(|(k, _)| *k == tip_key).map(|(_, keys)| *keys);
-        self.copy = Some(Copy { lens: Rc::clone(&ui.lens), text: text.into(), done: ui.is_copied(&key), key, tip });
+    pub fn copies(mut self, ui: &'a Ui, key: impl Into<String>, text: impl Into<String>) -> Self {
+        self.copy = Some(Copy { ui, key: key.into(), text: text.into() });
         self
     }
 
-    pub fn build(self, k: &Theme) -> El {
-        let mut layer = Vec::new();
-        self.build_with_layer(k, &mut layer)
-    }
-
-    /// Like [`Breadcrumbs::build`], with a layer for the copy button's tooltip.
-    pub fn build_with_layer(self, k: &Theme, layer: &mut Vec<El>) -> El {
+    /// Builds the trail. A copy button's tooltip goes into `layer`.
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let (h, gap, font) = if self.small { (40.0, 2.0, SM) } else { (48.0, 4.0, BASE) };
         let mut e = row()
             .role("navigation")
@@ -1087,6 +976,7 @@ impl Breadcrumbs {
             e = e.child(say("...", font, k.text_subtle).a11y_hidden());
             first = false;
         }
+        let seed = trail_seed(&items);
         for crumb in items {
             if !first {
                 e = e.child(glyph(&icons::CRUMB, 24.0, k.text_inactive));
@@ -1114,19 +1004,26 @@ impl Breadcrumbs {
                     .children(icon.map(|i| glyph(i, 16.0, k.text_default)))
                     .child(say(label, weight(font, 500.0), k.text_default).truncate().shrink())
                     .current(rune::Current::Page),
-                Crumb::Loading(icon) => row()
-                    .w(125.0)
-                    .shrink()
-                    .items_center()
-                    .gap(4.0)
-                    .children(icon.map(|i| glyph(i, 16.0, k.text_default)))
-                    .child(crate::SkeletonLine::new(1.0).build(k)),
+                Crumb::Loading(icon) => {
+                    // Kumo picks the bar's width and timing at random; the trail picks them here.
+                    let width: f32 = 30.0 + (percent(seed, 1) * 71.0).floor() as f32;
+                    row()
+                        .w(125.0)
+                        .shrink()
+                        .items_center()
+                        .gap(4.0)
+                        .children(icon.map(|i| glyph(i, 16.0, k.text_default)))
+                        .child(
+                            crate::SkeletonLine::new(width / 100.0)
+                                .timing(cents(1.3, 1.7, seed, 2), cents(0.0, 0.5, seed, 3))
+                                .build(k),
+                        )
+                }
             });
         }
-        e.children(self.copy.map(|c| {
+        if let Some(Copy { ui, key, text }) = self.copy {
             let (icon, ink) =
-                if c.done { (&icons::CHECK_BOLD, k.text_success) } else { (&icons::COPY, k.text_default) };
-            let Copy { lens, key, text, tip, .. } = c;
+                if ui.is_copied(&key) { (&icons::CHECK_BOLD, k.text_success) } else { (&icons::COPY, k.text_default) };
             let motion = Curve::tween(FAST, EASE);
             let face = row()
                 .key(format!("{key}-face"))
@@ -1150,91 +1047,46 @@ impl Breadcrumbs {
                 .h(26.0)
                 .radius(6.0)
                 .on_press(TxHandler::from_erased({
-                    let (lens, key, text) = (Rc::clone(&lens), key.clone(), text.clone());
+                    let (lens, key, text) = (Rc::clone(&ui.lens), key.clone(), text.clone());
                     move |s, tx| lens(s).copy_within(&key, &text, 2.0, tx)
                 }))
                 .child(face);
-            copy_tooltip(&lens, &key, "Click to copy", tip, trigger, k, layer)
-        }))
+            let tip = format!("{key}-tip");
+            e = e.child(crate::Tooltip::new(ui, tip, "Click to copy").build(trigger, k, layer));
+        }
+        e
     }
 }
 
-const ARROW_FILL: &str = "M9.66437 2.60207L4.80758 6.97318C4.07308 7.63423 3.11989 8 2.13172 8H0V10H20V8H18.5349C17.5468 8 16.5936 7.63423 15.8591 6.97318L11.0023 2.60207C10.622 2.2598 10.0447 2.25979 9.66437 2.60207Z";
-const ARROW_EDGE: &str = "M8.99542 1.85876C9.75604 1.17425 10.9106 1.17422 11.6713 1.85878L16.5281 6.22989C17.0789 6.72568 17.7938 7.00001 18.5349 7.00001L15.89 7L11.0023 2.60207C10.622 2.2598 10.0447 2.2598 9.66436 2.60207L4.77734 7L2.13171 7.00001C2.87284 7.00001 3.58774 6.72568 4.13861 6.22989L8.99542 1.85876Z";
-const ARROW_STROKE: &str = "M10.3333 3.34539L5.47654 7.71648C4.55842 8.54279 3.36693 9 2.13172 9H0V8H2.13172C3.11989 8 4.07308 7.63423 4.80758 6.97318L9.66437 2.60207C10.0447 2.25979 10.622 2.2598 11.0023 2.60207L15.8591 6.97318C16.5936 7.63423 17.5468 8 18.5349 8H20V9H18.5349C17.2998 9 16.1083 8.54278 15.1901 7.71648L10.3333 3.34539Z";
+/// A number from 0 to 1 that stays the same for the same seed and salt.
+fn percent(seed: u64, salt: u64) -> f64 {
+    let mut z = seed.wrapping_add(salt.wrapping_mul(0x9e3779b97f4a7c15));
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+    z ^= z >> 31;
+    (z >> 11) as f64 / (1u64 << 53) as f64
+}
 
-fn copy_tooltip(
-    lens: &headless::Lens<Ui>,
-    key: &str,
-    text: &str,
-    tip: Option<bool>,
-    trigger: El,
-    k: &Theme,
-    layer: &mut Vec<El>,
-) -> El {
-    let tip_key = format!("{key}-tip");
-    let open = tip.is_some();
-    let from_keys = tip.unwrap_or(false);
-    let set = |keyboard: bool| {
-        let (lens, key) = (Rc::clone(lens), tip_key.clone());
-        BoolHandler::from_erased(move |s, on, tx: &mut rune::Tx| {
-            let ui = lens(s);
-            if on && (!keyboard || tx.focus_visible()) {
-                ui.tip = Some((key.clone(), keyboard));
-            } else if !on && ui.tip.as_ref().is_some_and(|(k, _)| *k == key) {
-                ui.tip = None;
-            }
-        })
-    };
-    let escape = set(false);
-    let press = set(false);
-    let mut trigger = trigger.chain_on_pressing_change_handler(BoolHandler::from_erased(move |s, down, tx| {
-        if down {
-            press.call(s, false, tx);
+/// A time in seconds, in hundredths between `min` and `max`.
+fn cents(min: f64, max: f64, seed: u64, salt: u64) -> f64 {
+    let lo = (min * 100.0).round() as i64;
+    let hi = (max * 100.0).round() as i64;
+    (lo + (percent(seed, salt) * (hi - lo + 1) as f64).floor() as i64) as f64 / 100.0
+}
+
+/// A seed for the loading crumb of this trail.
+fn trail_seed(items: &[Crumb]) -> u64 {
+    let mut hash = 0xcbf29ce4846e7b97u64;
+    for (at, crumb) in items.iter().enumerate() {
+        let label = match crumb {
+            Crumb::Link(label, ..) | Crumb::Page(label, _) => label.as_str(),
+            Crumb::Loading(_) => "",
+        };
+        for byte in (at as u32).to_le_bytes().into_iter().chain(label.bytes()) {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
         }
-    }));
-    if open {
-        trigger = trigger.chain_on_escape_handler(TxHandler::from_erased(move |s, tx| escape.call(s, false, tx)));
     }
-    let content = open.then(|| {
-        let shape = Shape::new()
-            .fill_svg(ARROW_FILL, k.base)
-            .fill_svg(ARROW_EDGE, k.arrow_edge)
-            .fill_svg(ARROW_STROKE, k.arrow_stroke);
-        let arrow = el().size(20.0, 10.0).shape(shape).rotate(std::f32::consts::PI).inert().a11y_hidden();
-        let holder = row().h(10.0).justify_center().pin(Some(0.0), None, Some(0.0), Some(-8.0)).child(arrow);
-        let ring = if k.dark { -1.0 } else { 0.0 };
-        let edge = el()
-            .pin(Some(-1.0 - ring), Some(-1.0 - ring), Some(-1.0 - ring), Some(-1.0 - ring))
-            .radius(7.0 + ring)
-            .border(1.0, k.line)
-            .inert();
-        let mut panel = col().px(10.0).py(6.0).child(say(text.to_owned(), SM.tracking(-0.158), k.text_default)).inert();
-        panel = panel.radius(6.0).fill(k.base).shadow_outside();
-        for shadow in SHADOW_MD {
-            panel = panel.box_shadow(*shadow);
-        }
-        let panel = panel.key(headless::tooltip_key(&tip_key)).child(edge).child(holder);
-        let curve = Curve::tween(POPUP, EASE);
-        let delay = if from_keys { 0.0 } else { 0.6 };
-        panel.transition(Transition::scale(0.9)).transition_motion(curve.delay(delay), curve)
-    });
-    let mut tip = headless::Tooltip::new(tip_key.clone())
-        .label(text.to_owned())
-        .open(open)
-        .trigger(trigger)
-        .floating(
-            FloatingPlacement::new(Placement::from_parts(Side::Top, rune::Align::Center))
-                .gap(10.0)
-                .margin(0.0)
-                .fit(false),
-        )
-        .on_trigger_hover_handler(set(false))
-        .on_trigger_focus_handler(set(true));
-    if let Some(content) = content {
-        tip = tip.content(content);
-    }
-    tip.build(layer)
+    hash
 }
 
 /// The kinds of token that [`Code`] colours.

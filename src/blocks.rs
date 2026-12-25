@@ -11,7 +11,7 @@ use crate::{Banner, BannerVariant, Breadcrumbs, Button, DialogSize, Input, Tabs,
 
 /// The top of a page: where it is, what it is, and its tabs.
 pub struct PageHeader<'a> {
-    breadcrumbs: Breadcrumbs,
+    breadcrumbs: Breadcrumbs<'a>,
     title: Option<String>,
     description: Option<String>,
     tabs: Option<Tabs<'a>>,
@@ -20,7 +20,7 @@ pub struct PageHeader<'a> {
 }
 
 impl<'a> PageHeader<'a> {
-    pub fn new(breadcrumbs: Breadcrumbs) -> PageHeader<'a> {
+    pub fn new(breadcrumbs: Breadcrumbs<'a>) -> PageHeader<'a> {
         PageHeader { breadcrumbs, title: None, description: None, tabs: None, actions: Vec::new(), gap: 8.0 }
     }
 
@@ -57,9 +57,9 @@ impl<'a> PageHeader<'a> {
         self
     }
 
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let lined = |e: El| e.w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.line).border_layout();
-        let mut e = col().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k)));
+        let mut e = col().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k, layer)));
         if self.title.is_some() || self.description.is_some() {
             let title = self.title.map(|t| heading(t, k).wrap());
             let text = self.description.map(|d| say(d, BASE, k.text_subtle).wrap().max_w(PROSE));

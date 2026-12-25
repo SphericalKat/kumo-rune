@@ -158,7 +158,7 @@ impl<'a> Tooltip<'a> {
             .label(self.text.clone())
             .open(open)
             .trigger(trigger)
-            .floating(FloatingPlacement::new(centered(self.side)).gap(10.0).fit(false))
+            .floating(FloatingPlacement::new(centered(self.side)).gap(10.0).margin(5.0).fit(false))
             .on_trigger_hover_handler(set(&self.ui.lens, false))
             .on_trigger_focus_handler(set(&self.ui.lens, true));
         if let Some(content) = content {

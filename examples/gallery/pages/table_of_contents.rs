@@ -53,7 +53,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         col()
             .w_full()
             .child(Text::new(*title).size(Size::Sm).semibold().build(k).mb(8.0))
-            .child(Text::new(copy).size(Size::Sm).secondary().wrap().build(k).mb(24.0))
+            .child(Text::new(copy).size(Size::Sm).secondary().build(k).mb(24.0))
     });
     let spy_content = col()
         .key("toc-scrollspy-scroll")
