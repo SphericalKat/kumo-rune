@@ -146,7 +146,6 @@ impl<'a> Checkbox<'a> {
             checkbox = checkbox.on_toggle_handler(f(!self.checked));
         }
         let e = checkbox.build().invalid(self.invalid);
-        let e = if self.disabled { e.preserve_focus_on_press(true) } else { e };
         if self.read_only { e.read_only(true) } else { e }
     }
 }
