@@ -59,7 +59,7 @@ fn state(s: &mut crate::State) -> &mut State {
 
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let page = &s.pages.collapsible;
-    let words = |t: &str| Text::new(t).wrap().build(k);
+    let words = |t: &str| Text::new(t).build(k);
     let fold = |key: &str, title: &str, text: &str, open: bool, set: fn(&mut State, bool)| {
         Collapsible::new(&s.ui, key, title, words(text), open)
             .on_toggle(move |s: &mut crate::State, open| set(state(s), open))
