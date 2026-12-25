@@ -51,6 +51,7 @@ pub struct Button {
     corner_override: Option<[f32; 4]>,
     fixed: Option<(f32, f32, f32)>,
     ringless: bool,
+    keyboard_ring: bool,
     ink: Option<Color>,
     href: Option<String>,
     external: bool,
@@ -76,6 +77,7 @@ impl Button {
             corner_override: None,
             fixed: None,
             ringless: false,
+            keyboard_ring: true,
             ink: None,
             href: None,
             external: false,
@@ -206,6 +208,12 @@ impl Button {
     /// No ring or shadow: the container draws them.
     pub(crate) fn ringless(mut self) -> Self {
         self.ringless = true;
+        self
+    }
+
+    /// No keyboard focus ring: a joined control shows focus with its own ring.
+    pub(crate) fn no_keyboard_ring(mut self) -> Self {
+        self.keyboard_ring = false;
         self
     }
 
@@ -402,7 +410,9 @@ impl Button {
         if let Some(color) = pointer {
             e = e.child(ring_overlay(corners, 1.0, color, true));
         }
-        e = e.child(ring_overlay(corners, 2.0, keyboard, false));
+        if self.keyboard_ring {
+            e = e.child(ring_overlay(corners, 2.0, keyboard, false));
+        }
 
         let name = if self.label.is_empty() && has_title {
             self.title.clone().unwrap_or_default()

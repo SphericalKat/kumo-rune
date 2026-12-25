@@ -862,6 +862,7 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
             .icon_size(16.0)
             .joined(!first, !last)
             .ringless()
+            .no_keyboard_ring()
             .disabled(off)
             .on_press(TxHandler::from_erased(move |s, tx| go(s, Some(to), tx)));
         let e = if off { e.ink(k.text_inactive) } else { e };
