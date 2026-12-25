@@ -397,7 +397,7 @@ impl ArtifactsFileLabel {
                 e = e.spans(spans.spans).text_decorations(spans.decorations).span_radius(2.0);
             }
         }
-        e
+        e.help_when_truncated(self.name.clone())
     }
 }
 
@@ -1455,7 +1455,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
         if !disabled {
             trigger = trigger.on_press(press_trigger);
         }
-        let mut trigger = trigger.build();
+        let mut trigger = trigger.build().help(self.label.clone());
         if open {
             trigger = trigger.focusable(false);
         }
@@ -1514,12 +1514,13 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .hover_fill(if open { k.tint } else { Color::TRANSPARENT })
             .hover_group_pointer()
             .child(glyph(&icons::X, 12.0, k.text_subtle).group_color(k.text_default));
-        let mut cancel =
-            headless::Button::new(focus_ring(cancel_body, k)).label(self.cancel_label).disabled(!open || disabled);
+        let mut cancel = headless::Button::new(focus_ring(cancel_body, k))
+            .label(self.cancel_label.clone())
+            .disabled(!open || disabled);
         if open && !disabled {
             cancel = cancel.on_press(cancel_press);
         }
-        let mut cancel = cancel.build();
+        let mut cancel = cancel.build().help(self.cancel_label.clone());
         if !open {
             cancel = cancel.a11y_hidden().inert();
         }

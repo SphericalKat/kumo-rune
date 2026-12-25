@@ -859,6 +859,7 @@ impl<'a> FileTree<'a> {
                         (focus_wire.access)(s).cursor = Some(focus_path.clone());
                     }
                 }));
+            row_el = row_el.help(item.path.clone());
             if item.directory {
                 row_el = row_el.expanded(item.expanded);
             } else {

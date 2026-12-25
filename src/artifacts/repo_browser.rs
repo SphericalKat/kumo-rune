@@ -423,7 +423,8 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                 .tab_index(-1),
             k,
         )
-        .child(say(name.clone(), title_font, k.text_default).truncate());
+        .child(say(name.clone(), title_font, k.text_default).truncate())
+        .help(name.clone());
 
         let mut words = col().min_w(0.0).max_w(576.0).gap(2.0).child(heading);
         if info.is_none() && self.data.repo.error.is_none() {
@@ -505,18 +506,21 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                 .items_center()
                 .gap(2.0)
                 .ml(-8.0)
-                .child(linked(
-                    Button::new(labels.repositories.clone())
-                        .ghost()
-                        .size(Size::Sm)
-                        .with(|e| e.shrink_by(0.0))
-                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-                            moved(s, tx, &acc, |state| state.navigate(None));
-                        }))
-                        .build(k),
-                    self.options,
-                    None,
-                ))
+                .child(
+                    linked(
+                        Button::new(labels.repositories.clone())
+                            .ghost()
+                            .size(Size::Sm)
+                            .with(|e| e.shrink_by(0.0))
+                            .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                                moved(s, tx, &acc, |state| state.navigate(None));
+                            }))
+                            .build(k),
+                        self.options,
+                        None,
+                    )
+                    .help(labels.back_to_repositories.clone()),
+                )
                 .child(say("/", SM, k.text_subtle).unselectable());
             crumbs = crumbs.child(
                 RepoSwitcher {
@@ -1071,6 +1075,7 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                     .child(say(name.clone(), weight(XS, 500.0), k.text_default).truncate().min_w(0.0));
                 let acc = Rc::clone(&self.access);
                 let path = path.clone();
+                let title = path.clone();
                 let target = Location::Repo(RepoLocation {
                     namespace: location.namespace.clone(),
                     repo: location.repo.clone(),
@@ -1088,7 +1093,7 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                         });
                     }))
                     .build();
-                list = list.child(linked(item, self.options, Some(&target)));
+                list = list.child(linked(item, self.options, Some(&target)).help(title));
             }
             pop =
                 pop.content(col().w_full().max_h(352.0).shrink().radius(8.0).scroll(ScrollSpec::default()).child(list));
@@ -1116,6 +1121,7 @@ fn crumb_link<S: 'static>(
         .radius(2.0)
         .child(say(label.clone(), SM, k.text_subtle).truncate().min_w(0.0).group_color(k.text_default));
     let _ = labels;
+    let title = if path.is_empty() { location.repo.clone() } else { path.clone() };
     let target = Location::Repo(RepoLocation {
         namespace: location.namespace.clone(),
         repo: location.repo.clone(),
@@ -1137,7 +1143,7 @@ fn crumb_link<S: 'static>(
             });
         }))
         .build();
-    linked(button, options, Some(&target)).max_w_frac(max_frac)
+    linked(button, options, Some(&target)).max_w_frac(max_frac).help(title)
 }
 
 // =============================================================================
@@ -1237,7 +1243,6 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
     }
 
     pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
-        let _ = self.ui;
         let Some(location) = self.state.repo_location().cloned() else {
             return el();
         };
@@ -1322,13 +1327,14 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             }
             let face =
                 ringed(face.radius(6.0).fill(k.base).hover_fill(k.tint), 1.0, k.line, &[crate::base::SHADOW_XS[0]]);
-            headless::Button::new(focus_ring(still(face), k).cursor(Cursor::Pointer).unselectable())
+            let trigger = headless::Button::new(focus_ring(still(face), k).cursor(Cursor::Pointer).unselectable())
                 .label(labels.ref_button(&name))
                 .on_press(toggle)
                 .build()
                 .key(trigger_key.clone())
                 .role("combobox")
-                .press_on_return()
+                .press_on_return();
+            tipped(self.ui, &format!("{key}-tip"), labels.ref_button(&name), trigger, k, layer)
         } else {
             let inner = ringed(
                 row().w_full().h(26.0).items_center().pl(8.0).pr(24.0).gap(6.0).radius(6.0).fill(k.control),
@@ -1353,6 +1359,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                 visual.w_full()
             };
             let visual = visual.focus_within_flat().focus_ring(1.5, 0.0, k.focus_soft()).focus_ring_always();
+            let title = if shown_ref.is_empty() { name.clone() } else { labels.ref_button(&shown_ref) };
             headless::Button::new(visual)
                 .label(name.clone())
                 .on_press(toggle)
@@ -1360,6 +1367,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                 .key(trigger_key.clone())
                 .role("combobox")
                 .press_on_return()
+                .help(title)
         };
         let mut pop = headless::Popover::new(popup_key.clone())
             .open(open)

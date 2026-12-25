@@ -3,6 +3,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
+use rune::time::LocalTime;
 use rune::{
     Beat, Color, Cursor, El, IntoPressHandler, JustifySelf, LoopSpec, MiddleTruncate, Pixels, Sequence, SurfaceFit,
     TextDecoration, TextStyle, Tx, TxHandler, col, el, row,
@@ -993,6 +994,21 @@ fn commit_files_skeleton(k: &Theme) -> El {
         .child(list)
 }
 
+/// `12/22/2026, 10:23:40 AM`, as `Date.toLocaleString` writes it in en-US.
+fn locale_time(ms: i64) -> String {
+    let at = LocalTime::at(ms);
+    let hour = if at.hour.is_multiple_of(12) { 12 } else { at.hour % 12 };
+    format!(
+        "{}/{}/{}, {hour}:{:02}:{:02} {}",
+        at.month,
+        at.day,
+        at.year,
+        at.minute,
+        at.second,
+        if at.hour < 12 { "AM" } else { "PM" }
+    )
+}
+
 #[expect(clippy::too_many_arguments, reason = "the commit's meta line reads the row's peers")]
 fn commit_meta<S: 'static>(
     commit: &Commit,
@@ -1034,7 +1050,7 @@ fn commit_meta<S: 'static>(
     match committed {
         Some(ms) => {
             let ago = labels.time_ago(ms);
-            when = when.child(say(labels.committed(&ago), XS, k.text_subtle).nowrap());
+            when = when.child(say(labels.committed(&ago), XS, k.text_subtle).nowrap().help(locale_time(ms)));
         }
         None => {
             let raw = match &commit.committed_at {
