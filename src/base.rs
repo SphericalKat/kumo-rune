@@ -2,8 +2,12 @@ use std::cell::Cell;
 use std::f32::consts::PI;
 use std::rc::Rc;
 
-use rune::{Anim, Color, Curve, Easing, El, IconSource, Shadow, TextStyle, Transition, TxHandler, icon, text};
+use rune::{
+    Anim, AnyPressHandler, Color, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, Shadow, TextStyle,
+    Transition, Tx, TxHandler, el, icon, text,
+};
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use crate::Theme;
 
@@ -153,6 +157,59 @@ pub(crate) fn fade(color: Color, amount: f32) -> Color {
 /// Kumo's keyboard focus ring.
 pub(crate) fn focus_ring(e: El, k: &Theme) -> El {
     e.focus_ring(2.0, 0.0, k.brand)
+}
+
+/// 1 from the first key after a press until the next press, else 0.
+///
+/// A browser shows `:focus-visible` on a clicked control as soon as any key goes down. Rune waits for a key that moves
+/// focus, so Space or a letter would leave a clicked control without its ring.
+static KEYED: LazyLock<Live<f32>> = LazyLock::new(|| Live::new(0.0));
+
+/// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
+pub(crate) fn watch_keys(e: El) -> El {
+    e.chain_on_key_preview_handler(KeyHandler::any(|ev: &KeyEvent, tx: &mut Tx| {
+        if tx.focus_visible() {
+            KEYED.set(0.0);
+        } else if !is_chord(ev) {
+            KEYED.set(1.0);
+        }
+        false
+    }))
+}
+
+/// Whether a modifier other than Shift is down. Such a key does not show the focus ring in a browser.
+pub(crate) fn is_chord(ev: &KeyEvent) -> bool {
+    ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo
+}
+
+/// Ends what [`watch_keys`] started.
+pub(crate) fn watch_presses(e: El) -> El {
+    e.on_any_press_handler(AnyPressHandler::any(|_, _, _| {
+        KEYED.set(0.0);
+    }))
+}
+
+/// `ring` as CSS `:focus-visible` shows it: after Tab, and after a click followed by any key.
+/// `ring` is an overlay that carries the focus ring and nothing else.
+pub(crate) fn keyboard_rings(ring: El) -> [El; 2] {
+    [ring.clone(), ring.focus_ring_always().live_opacity(&*KEYED)]
+}
+
+/// Two colours of one state, crossfaded: `off` fills `e`, `on` fades over it with `motion`.
+///
+/// Rune moves a fill by a spring only, so a CSS duration and curve need a second layer.
+pub(crate) fn fade_fill(e: El, off: Color, on: Color, lit: bool, radius: f32, motion: Anim) -> El {
+    let cover = el()
+        .key("on")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(radius)
+        .continuous_corners()
+        .fill(on)
+        .opacity(if lit { 1.0 } else { 0.0 })
+        .animated_changes()
+        .opacity_motion(motion)
+        .inert();
+    e.fill(off).child(cover)
 }
 
 /// A callback that takes one value, with the app's state type erased.

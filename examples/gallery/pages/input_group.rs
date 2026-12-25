@@ -253,7 +253,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // 7 Suffix
     let ok = InputGroup::new(&page.suffix[0])
         .label("Subdomain")
-        .suffix(".workers.dev")
+        .suffix(".workers.dev").with(|e| e.max_len(20))
         .end_icon(&icons::CHECK_CIRCLE_DUOTONE, k.text_success)
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).suffix[0])
@@ -261,7 +261,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let bad = InputGroup::new(&page.suffix[1])
         .label("Subdomain")
         .invalid(true)
-        .suffix(".workers.dev")
+        .suffix(".workers.dev").with(|e| e.max_len(20))
         .end_icon(&icons::X_CIRCLE_DUOTONE, k.text_danger)
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).suffix[1])
