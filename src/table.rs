@@ -174,12 +174,7 @@ impl CheckCell {
 
     pub fn build(self, k: &Theme) -> El {
         let control = check_control(self.checked, self.mixed, self.disabled, k);
-        let clickable = row()
-            .w_full()
-            .items_center()
-            .padding(12.0)
-            .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer })
-            .child(control);
+        let clickable = check_target(control, self.disabled);
         checkbox(self.checked, self.mixed, self.disabled, self.label, self.toggle, clickable)
     }
 }
@@ -190,6 +185,15 @@ fn checkbox(checked: bool, mixed: bool, disabled: bool, label: String, toggle: O
         e = e.on_toggle_handler(toggle(!checked));
     }
     e.build()
+}
+
+fn check_target(control: El, disabled: bool) -> El {
+    row()
+        .w_full()
+        .items_center()
+        .padding(12.0)
+        .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer })
+        .child(control)
 }
 
 fn check_control(checked: bool, mixed: bool, disabled: bool, k: &Theme) -> El {
@@ -250,10 +254,18 @@ impl ResizeHandle {
     }
 }
 
-impl Default for ResizeHandle {
-    fn default() -> Self {
-        ResizeHandle::new()
+/// Whether content is taller than a 21-point text line, making its row taller than 45 points.
+fn tall_content(el: &El) -> bool {
+    let h = el.style.size().height;
+    if h.tag() == 0 && h.value() > 21.0 {
+        return true;
     }
+    if let Some(t) = &el.text {
+        if t.style.line_px() > 21.0 {
+            return true;
+        }
+    }
+    el.children.iter().any(tall_content)
 }
 
 struct Row {
@@ -354,12 +366,7 @@ impl Table {
             let mut cell = match &column.head {
                 Head::Check(check) => {
                     let control = check_control(check.checked, check.mixed, check.disabled, k);
-                    let clickable = row()
-                        .w_full()
-                        .items_center()
-                        .padding(12.0)
-                        .cursor(if check.disabled { Cursor::NotAllowed } else { Cursor::Pointer })
-                        .child(control);
+                    let clickable = check_target(control, check.disabled);
                     let cb = checkbox(
                         check.checked,
                         check.mixed,
@@ -397,9 +404,16 @@ impl Table {
                     cell
                 }
             };
-            cell = header_shell(cell, column, head_bg, sticky_header);
+            if let Some(side) = column.sticky {
+                cell = sticky_shell(cell, side, head_bg, if column.resize.is_some() { 3 } else { 2 });
+                if sticky_header {
+                    cell = cell.sticky_top(0.0);
+                }
+            } else if sticky_header {
+                cell = cell.sticky_top(0.0).paint_order(1);
+            }
             if let Some(handle) = &column.resize {
-                cell = cell.child(handle.build(k));
+                cell = cell.paint_order(if column.sticky.is_some() { 3 } else { 1 }).child(handle.build(k));
             }
             grid = grid.child(cell.grid_place(c, 1, 0, 1));
         }
@@ -413,13 +427,16 @@ impl Table {
             } else {
                 k.base
             };
+            let tall = cells.iter().any(tall_content);
             let mut cells = cells.into_iter();
             for (c, column) in columns.iter().enumerate() {
                 let Some(content) = cells.next() else { break };
                 let cell = match &column.head {
                     Head::Check(_) => el().role("cell").fill(bg).items_center().child(content.w_full()),
                     Head::Text(_) => {
-                        let mut cell = row().items_center().padding(12.0).fill(bg).role("cell").child(content);
+                        // Rune rounds half-point flex centring down; taller rows need a quarter point to land on the browser's pixel.
+                        let cell = row().items_center().fill(bg).role("cell").child(content);
+                        let mut cell = if tall { cell.pt(12.25).pb(11.75).px(12.0) } else { cell.padding(12.0) };
                         cell = match column.align {
                             Edge::Start => cell,
                             Edge::Center => cell.justify_center(),
@@ -434,12 +451,16 @@ impl Table {
                         cell
                     }
                 };
-                let cell = body_shell(cell, column, bg);
+                let cell = match column.sticky {
+                    Some(side) => sticky_shell(cell, side, bg, 1),
+                    None => cell,
+                };
                 grid = grid.child(cell.grid_place(c, 1, r, 1));
             }
         }
         if let Some(cells) = footer {
             let r = body_rows + 1;
+            let tall = cells.iter().any(tall_content);
             let mut cells = cells.into_iter();
             for (c, column) in columns.iter().enumerate() {
                 let Some(content) = cells.next() else { break };
@@ -453,25 +474,6 @@ impl Table {
             }
         }
         grid
-    }
-}
-
-fn header_shell(mut cell: El, column: &Column, head_bg: Color, sticky_header: bool) -> El {
-    if let Some(side) = column.sticky {
-        cell = sticky_shell(cell, side, head_bg, 2);
-        if sticky_header {
-            cell = cell.sticky_top(0.0);
-        }
-    } else if sticky_header {
-        cell = cell.sticky_top(0.0).paint_order(1);
-    }
-    cell
-}
-
-fn body_shell(cell: El, column: &Column, bg: Color) -> El {
-    match column.sticky {
-        Some(side) => sticky_shell(cell, side, bg, 1),
-        None => cell,
     }
 }
 
