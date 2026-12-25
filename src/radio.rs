@@ -261,13 +261,11 @@ impl RadioGroup {
             let (style, color) = self.legend_style.unwrap_or((weight(BASE, 500.0), k.text_default));
             say(self.label.clone(), style, color)
         });
-        let error = self.error.map(|e| say(e, SM, k.text_danger));
+        let error = self.error.map(|e| say(e, SM, k.text_danger).wrap());
         let description = self.description.map(|d| say_pretty(d, SM.lh(17.875), k.text_subtle).wrap());
-        let mut root = col().gap(if matches!(self.appearance, RadioAppearance::Card | RadioAppearance::Segmented) {
-            8.0
-        } else {
-            16.0
-        });
+        let mut root = col().max_w_frac(1.0).gap(
+            if matches!(self.appearance, RadioAppearance::Card | RadioAppearance::Segmented) { 8.0 } else { 16.0 },
+        );
         if self.appearance == RadioAppearance::Card && self.horizontal {
             root = root.w_full();
         }
