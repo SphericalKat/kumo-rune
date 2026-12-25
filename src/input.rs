@@ -100,7 +100,7 @@ pub(crate) use field_setters;
 /// Input::new(&s.name).placeholder("Name").on_edit(|s: &mut App| &mut s.name).build(Theme::light());
 /// ```
 pub struct Input<'a> {
-    edit: &'a TextEdit,
+    pub(crate) edit: &'a TextEdit,
     placeholder: String,
     label: Option<String>,
     size: Size,
