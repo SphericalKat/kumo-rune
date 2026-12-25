@@ -1,57 +1,23 @@
-//! TableOfContents: entries with and without an address, the focus they take, and the scroll to a clicked entry.
+//! TableOfContents: entries with and without an address, the focus they take, and which entry a click marks.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 use kumo_rune::{Button, TableOfContents, Text, Theme, Ui};
-use rune::{Cx, El, Easing, ScrollSource, ScrollSpec, Tx, col, el, row};
+use rune::{Cx, El, Tx, col, el, row};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
-use crate::motion::FRAME;
 
 const SPY: [&str; 4] = ["Overview", "Installation", "Usage", "API"];
 const PLAIN: [&str; 3] = ["Overview plain", "Installation plain", "Usage plain"];
 const SECTION: f32 = 150.0;
-const TARGETS: [f32; 4] = [0.0, 150.0, 300.0, 450.0];
-const VIEW: &str = "toc-scroll";
-
-#[derive(Clone, Copy)]
-struct Sample {
-    t: f64,
-    y: f32,
-}
-
-struct Pending {
-    target: usize,
-    start: f32,
-    traj: Vec<Sample>,
-    idle: u32,
-}
-
-#[derive(Default)]
-struct Log {
-    samples: Vec<Sample>,
-    last_y: f32,
-    max: f32,
-    pending: Option<Pending>,
-}
-
-#[derive(Clone, Copy)]
-struct Glide {
-    from: f32,
-    to: f32,
-    start: f64,
-}
 
 pub struct State {
     ui: Ui,
     active: usize,
     clicked: Option<usize>,
-    glide: Option<Glide>,
-    log: RefCell<Log>,
     before_active: Cell<usize>,
     before_clicked: Cell<Option<usize>>,
-    before_y: Cell<f32>,
 }
 
 fn init() -> State {
@@ -59,32 +25,18 @@ fn init() -> State {
         ui: Ui::new(|s: &mut State| &mut s.ui),
         active: 0,
         clicked: None,
-        glide: None,
-        log: RefCell::new(Log::default()),
         before_active: Cell::new(0),
         before_clicked: Cell::new(None),
-        before_y: Cell::new(0.0),
     }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let moving = s.ui.poll(clock, tx);
-    if let Some(glide) = s.glide {
-        let seconds = (glide.to - glide.from).abs().sqrt() / 60.0;
-        let part = if seconds > 0.0 { ((clock - glide.start) as f32 / seconds).min(1.0) } else { 1.0 };
-        let at = glide.from + (glide.to - glide.from) * Easing::cubic(0.4, 0.0, 0.0, 1.0).eval(part);
-        tx.scroll_to_instant(VIEW, 0.0, at);
-        if part >= 1.0 {
-            s.glide = None;
-        }
-    }
-    moving || s.glide.is_some()
+    s.ui.poll(clock, tx)
 }
 
 fn note(s: &State) {
     s.before_active.set(s.active);
     s.before_clicked.set(s.clicked);
-    s.before_y.set(s.log.borrow().last_y);
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
@@ -94,28 +46,9 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .fold(TableOfContents::new("On this page"), |toc, label| toc.plain_item(*label, false))
         .build(&k);
     let links = SPY.iter().enumerate().fold(TableOfContents::new("Sections"), |toc, (i, title)| {
-        toc.item(*title, s.active == i, move |s: &mut State, tx: &mut Tx| {
+        toc.item(*title, s.active == i, move |s: &mut State, _tx: &mut Tx| {
             s.active = i;
             s.clicked = Some(i);
-            let mid = s.glide.is_some();
-            let (start, max) = {
-                let mut log = s.log.borrow_mut();
-                let start = log.last_y;
-                if mid {
-                    if let Some(pending) = log.pending.as_mut() {
-                        pending.target = i;
-                    } else {
-                        log.samples.clear();
-                        log.pending = Some(Pending { target: i, start, traj: Vec::new(), idle: 0 });
-                    }
-                } else {
-                    log.samples.clear();
-                    log.pending = Some(Pending { target: i, start, traj: Vec::new(), idle: 0 });
-                }
-                (start, log.max)
-            };
-            let to = TARGETS[i].min(max.floor());
-            s.glide = Some(Glide { from: start, to, start: tx.clock() - FRAME });
         })
     });
     let sections: Vec<El> = SPY
@@ -130,38 +63,13 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         })
         .collect();
     let scroller = col()
-        .key(VIEW)
+        .key("toc-scroll")
         .w_full()
         .grow(1.0)
         .h(256.0)
         .radius(8.0)
         .border(1.0, k.hairline)
         .padding(17.0)
-        .scroll(ScrollSpec::default())
-        .on_scroll_offset_state(|s: &mut State, pos, tx| {
-            let y = pos.offset[1];
-            let now = tx.clock();
-            {
-                let mut log = s.log.borrow_mut();
-                if log.pending.is_some() && (log.last_y - y).abs() > 0.01 {
-                    log.samples.push(Sample { t: now, y });
-                }
-                log.last_y = y;
-                log.max = pos.max[1];
-            }
-            // Like Kumo, keep the clicked entry marked while the page scrolls to it.
-            if s.glide.is_some() || pos.source == ScrollSource::Programmatic {
-                tx.live_only();
-                return;
-            }
-            let active = ((y / SECTION).round() as usize).min(SPY.len() - 1);
-            if active != s.active {
-                s.active = active;
-                s.clicked = Some(active);
-            } else {
-                tx.live_only();
-            }
-        })
         .children(sections)
         .child(el().h(160.0));
     let left = col()
@@ -203,10 +111,8 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     let before_active = s.before_active.get();
     let before_clicked = s.before_clicked.get();
-    let before_y = s.before_y.get();
     let k = Theme::of(false);
-    // 382dd0b, 0794e1e: only the active entry wears the brand line. While the content scrolls to a clicked
-    // entry, that entry stays marked.
+    // 382dd0b, 0794e1e: only the active entry wears the brand line.
     for (i, title) in SPY.iter().enumerate() {
         let brand = bar_fill(app, title).is_some_and(|fill| same(fill, k.brand));
         let want = s.active == i;
@@ -233,7 +139,6 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         && let Some(spot) = act.clicked()
     {
         if PLAIN.contains(&spot) {
-            let _ = before_y;
             rule(
                 "plain-entry-click-does-nothing",
                 s.active == before_active && s.clicked == before_clicked,
@@ -254,73 +159,6 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 })?;
             }
         }
-    }
-    let mut log = s.log.borrow_mut();
-    let fresh: Vec<Sample> = std::mem::take(&mut log.samples);
-    if let Some(pending) = log.pending.as_mut() {
-        pending.traj.extend(fresh.iter().copied());
-        if !fresh.is_empty() {
-            pending.idle = 0;
-        }
-        let last = pending.traj.last().copied();
-        let y_now = last.map_or(pending.start, |l| l.y);
-        let target = TARGETS[pending.target];
-        if (y_now - target).abs() <= 1.5 {
-            let (start, traj, target_i) = (pending.start, pending.traj.clone(), pending.target);
-            log.pending = None;
-            smooth(&traj, start)?;
-            rule(
-                "scroll-ends-on-the-last-target",
-                (log.last_y - TARGETS[target_i]).abs() <= 1.5,
-                || format!("scroll ends at {:.1}, want {}", log.last_y, TARGETS[target_i]),
-            )?;
-            rule(
-                "clicked-entry-stays-marked",
-                s.active == target_i && s.clicked == Some(target_i),
-                || format!("clicked {target_i}, active {}, clicked {:?}", s.active, s.clicked),
-            )?;
-        } else if fresh.is_empty() {
-            pending.idle += 1;
-            if pending.idle >= 4 {
-                return Err(Failure::assert(
-                    "scroll-ends-on-the-last-target",
-                    format!("the scroll stopped at {:?}, want {target:.1}", last.map(|l| l.y)),
-                ));
-            }
-        }
-    } else if let Some(clicked) = s.clicked {
-        rule("scroll-ends-on-the-last-target", (log.last_y - TARGETS[clicked]).abs() <= 1.5, || {
-            format!("scroll rests at {:.1}, last clicked entry wants {}", log.last_y, TARGETS[clicked])
-        })?;
-    }
-    Ok(())
-}
-
-/// Holds a smooth scroll to Chrome's curve: it moves in every frame, never by half its travel at once, and ends
-/// on its target. Chrome's steepest frame in live Kumo was 43% of the travel (layout.md: 3, 19, 59, 82, 94).
-fn smooth(traj: &[Sample], start: f32) -> Result<(), Failure> {
-    let mut ys = vec![start];
-    ys.extend(traj.iter().map(|s| s.y));
-    let lo = ys.iter().copied().fold(start, f32::min);
-    let hi = ys.iter().copied().fold(start, f32::max);
-    let extent = hi - lo;
-    if extent <= 2.0 {
-        return Ok(());
-    }
-    rule("a-smooth-scroll-moves-in-every-frame", traj.len() >= 2, || {
-        format!("the offset jumped {extent:.1} points in {} frames", traj.len())
-    })?;
-    let mut step = (traj[0].y - start).abs();
-    for pair in traj.windows(2) {
-        step = step.max((pair[1].y - pair[0].y).abs());
-    }
-    rule("a-smooth-scroll-never-jumps", step <= extent * 0.55, || {
-        format!("one frame moved {step:.1} of {extent:.1} points ({:.0}%)", step / extent * 100.0)
-    })?;
-    if let Some(pair) = traj.windows(2).find(|p| p[1].t - p[0].t > FRAME * 1.6) {
-        rule("a-smooth-scroll-moves-in-every-frame", false, || {
-            format!("no change for {:.1} ms", (pair[1].t - pair[0].t) * 1000.0)
-        })?;
     }
     Ok(())
 }

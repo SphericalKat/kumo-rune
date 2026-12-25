@@ -282,8 +282,11 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             }
             "Projects" => {
                 if steady(app, "Projects") {
-                    rule("group-trigger-toggles-the-group", s.group == !alpha_before, || {
-                        format!("group went {alpha_before} to {}", s.group)
+                    // sidebar.tsx:2299-2305, :2401-2408: the trigger calls toggle(), which flips the group's
+                    // own open state. isCollapsibleContentShown (:2295) only hides the content while the
+                    // sidebar is collapsed.
+                    rule("group-trigger-toggles-the-group", s.group == !was.group, || {
+                        format!("group went {} to {}", was.group, s.group)
                     })?;
                 }
             }
