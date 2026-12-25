@@ -1,4 +1,4 @@
-use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
+use rune::{Anim, Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
 use crate::base::{
@@ -400,12 +400,20 @@ impl Button {
             }
         };
         let outline = self.variant == ButtonVariant::Outline;
-        // An outline button has an outer box, so that its text keeps its fade when it turns off. Without a press or an
-        // address it can be a trigger. Then it has no box, because its press arrives on the element it returns.
-        let boxed = off && (emphasis || self.variant == ButtonVariant::Ghost)
-            || outline && (off || is_link || self.press.is_some());
+        // An outline button has an outer box, so that its text keeps its hover when it turns off. Without a press or an
+        // address it can be a trigger. Then it has no box, because its press arrives on the element it returns. Turning
+        // off must not change that: a different tree would cut the fade of the text.
+        let boxed =
+            off && (emphasis || self.variant == ButtonVariant::Ghost) || outline && (is_link || self.press.is_some());
+        // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
+        let colors = Curve::tween_proportional(FAST, EASE);
         if let Some(edge) = hover_ring_edge {
-            e = if boxed { e } else { e.hover_group_pointer() }.child(edge);
+            e = match boxed {
+                true => e,
+                false if outline && self.accent.is_none() => e.hover_group_pointer().hover_motion(colors, colors),
+                false => e.hover_group_pointer(),
+            }
+            .child(edge);
         }
 
         let icon_size = if self.refresh {
@@ -418,8 +426,6 @@ impl Button {
         } else {
             self.icon_size.unwrap_or(font.size)
         };
-        // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
-        let colors = Curve::tween_proportional(FAST, EASE);
         // The keys keep the icon and the label when a disabled button loses its hover ring.
         let lit = if off || self.accent.is_some() { ink } else { k.text_strong };
         let mut content = Vec::new();
@@ -473,6 +479,7 @@ impl Button {
                 }
             }
         };
+        let swap = |e: El, rest: f32, lit: f32| hover_swap(e, corners, rest, lit);
         // These two keep the border of the hover while the pointer stays after a click.
         let hover_wins = !off && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::SecondaryDestructive);
         e = e.no_focus_ring();
@@ -481,7 +488,7 @@ impl Button {
         } else {
             if let Some(color) = pointer {
                 let ring = ring_overlay(corners, 1.0, color).focus_ring_always();
-                e = e.child(if hover_wins { ring.group_opacity(1.0, 0.0) } else { ring });
+                e = e.child(if hover_wins { swap(ring, 1.0, 0.0) } else { ring });
             }
             let ring = ring_overlay(corners, 2.0, keyboard).ml(self.ring_left);
             if hover_wins && self.accent.is_none() {
@@ -497,8 +504,8 @@ impl Button {
                     .focus_ring(1.0, 0.0, hovered)
                     .inert()
                     .a11y_hidden();
-                e = e.children(keyboard_rings(ring).map(|r| r.group_opacity(1.0, 0.0)));
-                e = e.children(keyboard_rings(outer).map(|r| r.group_opacity(0.0, 1.0)));
+                e = e.children(keyboard_rings(ring).map(|r| swap(r, 1.0, 0.0)));
+                e = e.children(keyboard_rings(outer).map(|r| swap(r, 0.0, 1.0)));
             } else {
                 e = e.children(keyboard_rings(ring));
             }
@@ -543,7 +550,9 @@ impl Button {
             if let Some(w) = width.or((self.shape != Shape::Base).then_some(if compact { 14.0 } else { h })) {
                 frame = frame.w(w);
             }
-            e = frame.hover_group_pointer().child(e.w_full().h_full());
+            // The colour of the outline button's text follows this motion; its ring changes at once.
+            let motion = if outline { colors } else { Anim::INSTANT };
+            e = frame.hover_group_pointer().hover_motion(motion, motion).child(e.w_full().h_full());
         }
         e = wired(e, self.wire);
         match (tip, self.title.filter(|_| has_title)) {
@@ -591,11 +600,27 @@ pub(crate) fn instead_of(line: Color, color: Color, page: Color) -> Color {
 
 /// A ring that changes colour under the pointer, which a shadow can't do.
 fn hover_edge(rest: Color, hovered: Color, corners: [f32; 4]) -> El {
-    el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
-        .corners(corners.map(|r| if r > 0.0 { r + 1.0 } else { 0.0 }))
-        .border(1.0, rest)
-        .group_border(hovered)
-        .inert()
+    let edge = |color| {
+        el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+            .corners(corners.map(|r| if r > 0.0 { r + 1.0 } else { 0.0 }))
+            .border(1.0, color)
+            .inert()
+    };
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(corners)
+        .child(hover_swap(edge(rest), corners, 1.0, 0.0))
+        .child(hover_swap(edge(hovered), corners, 0.0, 1.0))
+}
+
+/// Shows `e` at the opacity `rest` or, under the pointer group, at `lit`, at once and whatever the group's own motion.
+///
+/// Rune gives an inert part with a `group_motion` no hover, so this puts `e` in a part with the button's shape.
+fn hover_swap(e: El, corners: [f32; 4], rest: f32, lit: f32) -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(corners)
+        .group_opacity(rest, lit)
+        .group_motion(Anim::INSTANT, Anim::INSTANT)
+        .child(e)
 }
 
 enum GroupItem<'a> {
