@@ -201,10 +201,17 @@ fn brand(ctx: &SidebarContext, k: &Theme) -> El {
     let motion = side_motion(ctx);
     let pad = if collapsed { 8.0 } else { 12.0 };
     row()
+        .key(format!("{}-{}", ctx.key(), "brand"))
         .w_full()
         .min_w(0.0)
         .items_center()
-        .child(el().shrink_by(0.0).animated_changes().animated_width(pad, motion))
+        .child(
+            el()
+                .key(format!("{}-{}", ctx.key(), "brand-pad-left"))
+                .shrink_by(0.0)
+                .animated_changes()
+                .animated_width(pad, motion),
+        )
         .child(
             row()
                 .grow(1.0)
@@ -212,10 +219,25 @@ fn brand(ctx: &SidebarContext, k: &Theme) -> El {
                 .min_w(0.0)
                 .items_center()
                 .gap(8.0)
-                .child(glyph(&icons::CUBE_DUOTONE, 16.0, k.brand).shrink_by(0.0))
-                .child(say("Company", weight(type_::SM, 600.0), k.text_strong).truncate().shrink()),
+                .child(
+                    glyph(&icons::CUBE_DUOTONE, 16.0, k.brand)
+                        .key(format!("{}-{}", ctx.key(), "brand-icon"))
+                        .shrink_by(0.0),
+                )
+                .child(
+                    say("Company", weight(type_::SM, 600.0), k.text_strong)
+                        .key(format!("{}-{}", ctx.key(), "brand-label"))
+                        .truncate()
+                        .shrink(),
+                ),
         )
-        .child(el().shrink_by(0.0).animated_changes().animated_width(pad, motion))
+        .child(
+            el()
+                .key(format!("{}-{}", ctx.key(), "brand-pad-right"))
+                .shrink_by(0.0)
+                .animated_changes()
+                .animated_width(pad, motion),
+        )
 }
 
 fn action_button(label: impl Into<String>, press: TxHandler, k: &Theme) -> El {
@@ -245,6 +267,7 @@ fn account_switcher(ctx: &SidebarContext, k: &Theme) -> El {
     let collapsed = !ctx.is_mobile() && ctx.is_collapsed();
     let motion = side_motion(ctx);
     let caret = el()
+        .key(format!("{}-{}", ctx.key(), "account-caret"))
         .h(16.0)
         .shrink_by(0.0)
         .clip_rounded(0.0)
@@ -252,6 +275,7 @@ fn account_switcher(ctx: &SidebarContext, k: &Theme) -> El {
         .animated_width(if collapsed { 0.0 } else { 16.0 }, motion)
         .child(glyph(&icons::CARET_UP_DOWN, 16.0, k.text_subtle));
     row()
+        .key(format!("{}-{}", ctx.key(), "account-switcher"))
         .w_full()
         .min_w(0.0)
         .items_center()
@@ -265,7 +289,11 @@ fn account_switcher(ctx: &SidebarContext, k: &Theme) -> El {
         .role("button")
         .focusable(true)
         .press_on_return()
-        .child(glyph(&icons::CUBE_DUOTONE, 16.0, k.brand).shrink_by(0.0))
+        .child(
+            glyph(&icons::CUBE_DUOTONE, 16.0, k.brand)
+                .key(format!("{}-{}", ctx.key(), "account-icon"))
+                .shrink_by(0.0),
+        )
         .child(
             row()
                 .min_w(0.0)
@@ -273,7 +301,12 @@ fn account_switcher(ctx: &SidebarContext, k: &Theme) -> El {
                 .shrink()
                 .items_center()
                 .clip_rounded(0.0)
-                .child(say("Company", weight(type_::SM, 500.0), k.text_default).nowrap().shrink()),
+                .child(
+                    say("Company", weight(type_::SM, 500.0), k.text_default)
+                        .key(format!("{}-{}", ctx.key(), "account-label"))
+                        .nowrap()
+                        .shrink(),
+                ),
         )
         .child(caret)
 }

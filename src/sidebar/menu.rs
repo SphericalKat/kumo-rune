@@ -657,6 +657,7 @@ impl<'a> SidebarMenuSubButton<'a> {
             .items_center()
             .gap(8.0)
             .clip_rounded(0.0)
+            .animated_changes()
             .child(
                 say(self.label.clone(), font, ink)
                     .truncate()
