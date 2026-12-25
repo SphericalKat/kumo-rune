@@ -66,7 +66,7 @@ fn check_typing(app: &App<State>, act: &Act) -> Result<(), Failure> {
         format!("{tags:?}")
     })?;
     let draft = &s.tags.edit.text;
-    rule("draft-becomes-a-tag-when-focus-leaves", app.is_focused("New tag") || draft.is_empty(), || {
+    rule("draft-becomes-a-tag-when-focus-leaves", app.is_focused("tags-field") || draft.is_empty(), || {
         format!("{draft:?} stays as plain text")
     })?;
     let page = s.page.page();
@@ -94,7 +94,7 @@ pub fn typing_model() -> Model<State> {
         init,
         view: typing,
         poll: None,
-        spots: &["New tag", "Remove a", "Page number", "Next page", "First page", "Last page", "Other"],
+        spots: &["tags-field", "Remove a", "Page number", "Next page", "First page", "Last page", "Other"],
         keys: &["Tab", "Enter", "Backspace"],
         texts: &["a", "b", "3", "0", ",", " "],
         pastes: &["b, c,b"],

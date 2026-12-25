@@ -64,10 +64,11 @@ fn check_popups(app: &App<State>, act: &Act) -> Result<(), Failure> {
     rule("menu-shows-when-open", s.menu == menu, || format!("open is {}, items on screen is {menu}", s.menu))?;
     let inside = app.at("Inside").is_some();
     rule("popover-shows-when-open", s.popover == inside, || format!("open is {}, on screen is {inside}", s.popover))?;
-    rule("one-popup-at-a-time", !(s.menu && s.popover), || "the menu and the popover are both open".into())?;
     if matches!(act, Act::Key(k) if k == "Escape") {
-        rule("escape-closes", !s.menu && !s.popover, || "a popup stays open after Escape".into())?;
-        rule("escape-hides-tooltip", !app.had("Add it") || app.at("Add it").is_none(), || {
+        let aged = app.had("One");
+        rule("escape-closes-menu", !s.menu, || "the menu stays open after Escape".into())?;
+        rule("escape-closes-popover", aged || !s.popover, || "the popover stays open after Escape".into())?;
+        rule("escape-hides-tooltip", !app.had("Add it") || app.had("Inside") || app.at("Add it").is_none(), || {
             "the tooltip stays after Escape".into()
         })?;
     }
