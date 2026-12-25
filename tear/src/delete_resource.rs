@@ -1,7 +1,7 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use kumo_rune::{Button, DeleteResource, DeleteState, Theme, Ui};
-use rune::{Cx, El, Tx, col};
+use rune::{Cx, El, Key, KeyEvent, KeyHandler, Tx, col};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
@@ -13,6 +13,7 @@ pub struct State {
     seen_deleted: Cell<u32>,
     deleting: bool,
     seen_deleting: Cell<bool>,
+    typed: RefCell<String>,
 }
 
 fn init() -> State {
@@ -23,6 +24,7 @@ fn init() -> State {
         seen_deleted: Cell::new(0),
         deleting: false,
         seen_deleting: Cell::new(false),
+        typed: RefCell::new(String::new()),
     }
 }
 
@@ -38,9 +40,26 @@ fn note(s: &State) {
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let k = Theme::of(false);
     let mut layer = Vec::new();
-    let open = Button::new("Delete Zone").on_press(|s: &mut State| s.flow.open()).build(k);
+    let open = Button::new("Delete Zone")
+        .on_press(|s: &mut State| {
+            s.flow.open();
+            s.typed.borrow_mut().clear();
+        })
+        .build(k);
     let begin = Button::new("Begin deleting").on_press(|s: &mut State| s.deleting = true).build(k);
     let stop = Button::new("Stop deleting").on_press(|s: &mut State| s.deleting = false).build(k);
+    let typing = KeyHandler::from_erased(|s, ev: &KeyEvent, _| {
+        let s = s.downcast::<State>();
+        match &ev.key {
+            Key::Text(t) => s.typed.borrow_mut().push_str(t),
+            Key::Backspace => {
+                s.typed.borrow_mut().pop();
+            }
+            _ => {}
+        }
+        false
+    });
+    let mut made = Vec::new();
     DeleteResource::new(&s.ui, "del", "Zone", "example.com", &s.flow, |s: &mut State| &mut s.flow)
         .button("Confirm delete")
         .deleting(s.deleting)
@@ -48,13 +67,16 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .on_close(|s: &mut State| {
             s.deleting = false;
         })
-        .build(k, &mut layer);
+        .build(k, &mut made);
+    for e in made {
+        layer.push(e.chain_on_key_preview_handler(typing.clone()));
+    }
     let page = col().w_full().h_full().padding(40.0).gap(20.0).items_start().child(open).child(begin).child(stop);
     kumo_rune::root(page, layer)
 }
 
-fn field_text(app: &App<State>) -> String {
-    app.at("Type example.com to confirm deletion").and_then(|e| e.text).unwrap_or_default()
+fn field_text(s: &State) -> String {
+    s.typed.borrow().clone()
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -66,7 +88,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         format!("open is {}, dialog on screen is {open}", s.flow.is_open())
     })?;
     if open {
-        let text = field_text(app);
+        let text = field_text(s);
         let deleting = app.at("Confirm delete").is_some_and(|e| e.disabled) && s.deleting;
         let _ = deleting;
         if s.deleting {
@@ -109,7 +131,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             }
         }
         if matches!(act, Act::Key(k) if k == "Enter") && app.had_focus("Confirm delete") {
-            if before_deleting || field_text(app) != "example.com" {
+            if before_deleting || field_text(s) != "example.com" {
                 rule("enter-confirm-runs-nothing-while-disabled-or-deleting", s.deleted == before_deleted, || {
                     format!("deleted went {before_deleted} to {} while deleting {before_deleting}", s.deleted)
                 })?;
@@ -136,7 +158,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             || {
                 format!(
                     "field shows {:?}, Confirm delete disabled is {:?}",
-                    field_text(app),
+                    field_text(s),
                     app.at("Confirm delete").map(|e| e.disabled)
                 )
             },

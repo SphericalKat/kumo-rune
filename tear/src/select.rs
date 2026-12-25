@@ -96,7 +96,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             FRUIT.iter().map(|(id, label, disabled)| kumo_rune::SelectOption::new(*id, *label).disabled(*disabled)),
         )
         .build(k, &mut layer)
-        .chain_on_key_handler(typing_on(s, true));
+        .chain_on_key_preview_handler(typing_on(s, true));
     let many = Select::new(&s.ui, "toppings", &s.many_open, |s: &mut State| &mut s.many_open)
         .label("Toppings")
         .placeholder("Pick toppings")
@@ -123,7 +123,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .option("r", "Red")
         .option("g", "Green")
         .options([kumo_rune::SelectOption::new("b", "Blue").disabled(true)]);
-    let many = many.build(k, &mut layer).chain_on_key_handler(typing_on(s, false));
+    let many = many.build(k, &mut layer).chain_on_key_preview_handler(typing_on(s, false));
     let page = col().w_full().h_full().padding(40.0).gap(40.0).items_start().child(single).child(many);
     kumo_rune::root(page, layer)
 }
