@@ -388,7 +388,8 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     })),
             );
         }
-        for item in &mut layer[first_layer..] {
+        // An open dialog keeps presses from the page's own watcher. Popovers and menus use the handler themselves.
+        for item in layer[first_layer..].iter_mut().filter(|item| item.handlers.on_any_press.is_none()) {
             let e = std::mem::replace(item, el());
             *item = crate::base::watch_presses(e);
         }

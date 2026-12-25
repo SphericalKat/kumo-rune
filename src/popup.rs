@@ -66,7 +66,7 @@ fn arrowed(
             }
         }
     };
-    let ring = if k.dark && show_arrow { -1.0 } else { 0.0 };
+    let ring = if k.dark { -1.0 } else { 0.0 };
     let edge = el()
         .pin(Some(-1.0 - ring), Some(-1.0 - ring), Some(-1.0 - ring), Some(-1.0 - ring))
         .radius(radius + 1.0 + ring)
@@ -386,14 +386,22 @@ pub(crate) fn pass_focus_on(trigger: El, ui: &Ui) -> El {
     }))
 }
 
-/// The trigger's side of [`tab_loop`]: Tab enters the open popover, and leaves for the stop after the trigger.
-fn tab_owner(trigger: El, ui: &Ui, key: &str, open: bool) -> El {
+/// The trigger's side of [`tab_loop`]: Tab enters the open popover and leaves for the stop after the trigger, and
+/// Shift+Tab closes it on the way to the stop before.
+fn tab_owner(trigger: El, ui: &Ui, key: &str, open: bool, close: Option<TxHandler>) -> El {
     let trigger = pass_focus_on(trigger, ui);
     if !open {
         return trigger;
     }
     let (lens, guard) = (Rc::clone(&ui.lens), guard_key(key));
-    trigger.chain_on_key_handler(KeyHandler::from_erased(move |s, ev, tx| {
+    trigger.chain_on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| {
+        if ev.key == Key::Tab
+            && ev.mods.shift
+            && let Some(close) = &close
+        {
+            tx.instant();
+            close.call(s.reborrow(), tx);
+        }
         let enter = ev.key == Key::Tab && !ev.mods.shift;
         if enter {
             lens(s).popups.entered_by_keys = true;
@@ -968,8 +976,9 @@ impl<'a> Popover<'a> {
                 if pressed_open || (hovered && !stick) { hide.call(s, tx) } else { show.call(s, tx) }
             }));
         }
+        let dismiss = on_close.or_else(|| close.clone());
         trigger = trigger.on_visible_handler(scrolled_away(&self.ui.lens, &self.key, false));
-        trigger = tab_owner(trigger, self.ui, &self.key, open && !hover_open);
+        trigger = tab_owner(trigger, self.ui, &self.key, open && !hover_open, dismiss.clone());
         if let Some(delay) = self.hover_delay {
             let (lens, key, close_delay) = (Rc::clone(&self.ui.lens), self.key.clone(), self.close_delay);
             let hover = BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
@@ -991,7 +1000,6 @@ impl<'a> Popover<'a> {
                 .margin(if self.fit { 4.5 } else { 5.0 })
                 .fit(self.fit),
         );
-        let dismiss = on_close.or_else(|| close.clone());
         if open {
             let line = BASE.lh(24.0);
             let name = self.label.or_else(|| self.title.clone());

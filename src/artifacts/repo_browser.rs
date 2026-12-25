@@ -40,7 +40,7 @@ use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::nav::tab_scroll_target;
 use crate::type_::{BASE, MD, SM, XS, weight};
-use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Popover, Theme, Ui, icons};
+use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Popover, Theme, Tooltip, Ui, icons};
 
 /// Where the tabs fade out when more of them lie beyond the edge.
 const TAB_FADE: f32 = 48.0;
@@ -1082,9 +1082,12 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 let item = headless::Button::new(focus_ring(still(visual), k))
                     .label(name.clone())
                     .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                        let ring = tx.by_keys();
                         moved(s, tx, &acc, |state| {
                             state.parents_open = false;
                             state.open_folder(path.clone());
+                            state.arrival = true;
+                            state.arrival_ring = ring;
                         });
                     }))
                     .build();
@@ -1094,7 +1097,9 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 pop.content(col().w_full().max_h(352.0).shrink().radius(8.0).scroll(ScrollSpec::default()).child(list));
         }
         let trigger = pop.build(trigger, k, layer);
-        tipped(self.ui, &self.key, self.labels.parent_folders.clone(), trigger, k, layer)
+        Tooltip::new(self.ui, format!("{}-tip", self.key), self.labels.parent_folders.clone())
+            .disabled(open)
+            .build(trigger, k, layer)
     }
 }
 
