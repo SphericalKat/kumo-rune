@@ -353,10 +353,19 @@ impl<'a> SidebarMenuButton<'a> {
         let shift = if collapsed { -3.0 } else { 0.0 };
         let shift_motion: Anim = Curve::tween_proportional(ctx.animation(), EASE).into();
         let label = self.label.clone();
+        let button_key = ctx.keyed(&format!("menu-button-{label}"));
+        let hover_key = ctx.keyed(&format!("menu-hover-{label}"));
+        let color_curve: Anim = Curve::tween_proportional(ctx.animation(), EASE).into();
 
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
-            extras.push(SidebarMenuChevron::new(ctx, open).named(&label).build(k));
+            extras.push(
+                SidebarMenuChevron::new(ctx, open)
+                    .named(&label)
+                    .hover_with(hover_key.clone())
+                    .focus_with(button_key.clone())
+                    .build(k),
+            );
         }
         let mut content = row()
             .key(ctx.keyed(&format!("menu-content-{label}")))
@@ -373,7 +382,10 @@ impl<'a> SidebarMenuButton<'a> {
                 glyph(icon, icon_size, ink)
                     .key(ctx.keyed(&format!("menu-icon-{label}")))
                     .shrink_by(0.0)
-                    .opacity(0.4),
+                    .opacity(0.4)
+                    .group_color(k.text_strong)
+                    .group_focus_within(button_key.clone())
+                    .group_motion(color_curve, color_curve),
             );
         }
         content = content.child(
@@ -385,12 +397,19 @@ impl<'a> SidebarMenuButton<'a> {
                 .items_center()
                 .gap(8.0)
                 .clip_rounded(0.0)
-                .child(say(self.label.clone(), font, ink).truncate().shrink())
+                .child(
+                    say(self.label.clone(), font, ink)
+                        .truncate()
+                        .shrink()
+                        .group_color(k.text_strong)
+                        .group_focus_within(button_key.clone())
+                        .group_motion(color_curve, color_curve),
+                )
                 .children(extras),
         );
 
         let mut button = row()
-            .key(ctx.keyed(&format!("menu-button-{label}")))
+            .key(button_key)
             .w_full()
             .min_w(0.0)
             .items_center()
@@ -407,9 +426,15 @@ impl<'a> SidebarMenuButton<'a> {
             .press_on_return()
             .cursor(Cursor::Pointer)
             .unselectable()
-            .hover_group_pointer()
             .role(if self.href.is_some() { "link" } else { "button" })
-            .child(content);
+            .child(content)
+            .child(
+                el()
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .hover_group_shared(hover_key)
+                    .paint_order(1)
+                    .a11y_hidden(),
+            );
         if let Some(url) = self.href.take() {
             button = button.href(url);
         }
@@ -611,9 +636,18 @@ impl<'a> SidebarMenuSubButton<'a> {
         let ink = k.text_default;
         let rest = if self.active { k.tint } else { Color::TRANSPARENT };
         let label = self.label.clone();
+        let button_key = ctx.keyed(&format!("sub-button-{label}"));
+        let hover_key = ctx.keyed(&format!("sub-hover-{label}"));
+        let color_curve: Anim = Curve::tween(0.15, EASE).into();
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
-            extras.push(SidebarMenuChevron::new(ctx, open).named(&label).build(k));
+            extras.push(
+                SidebarMenuChevron::new(ctx, open)
+                    .named(&label)
+                    .hover_with(hover_key.clone())
+                    .focus_with(button_key.clone())
+                    .build(k),
+            );
         }
         let content = row()
             .key(ctx.keyed(&format!("sub-content-{label}")))
@@ -623,10 +657,17 @@ impl<'a> SidebarMenuSubButton<'a> {
             .items_center()
             .gap(8.0)
             .clip_rounded(0.0)
-            .child(say(self.label.clone(), font, ink).truncate().shrink())
+            .child(
+                say(self.label.clone(), font, ink)
+                    .truncate()
+                    .shrink()
+                    .group_color(k.text_strong)
+                    .group_focus_within(button_key.clone())
+                    .group_motion(color_curve, color_curve),
+            )
             .children(extras);
         let mut button = row()
-            .key(ctx.keyed(&format!("sub-button-{label}")))
+            .key(button_key)
             .w_full()
             .min_w(0.0)
             .min_h(34.0)
@@ -643,9 +684,15 @@ impl<'a> SidebarMenuSubButton<'a> {
             .press_on_return()
             .cursor(Cursor::Pointer)
             .unselectable()
-            .hover_group_pointer()
             .role(if self.href.is_some() { "link" } else { "button" })
-            .child(content);
+            .child(content)
+            .child(
+                el()
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .hover_group_shared(hover_key)
+                    .paint_order(1)
+                    .a11y_hidden(),
+            );
         if let Some(url) = self.href.take() {
             button = button.href(url);
         }
@@ -676,15 +723,27 @@ pub struct SidebarMenuChevron<'a> {
     ctx: &'a SidebarContext,
     open: bool,
     name: Option<String>,
+    hover_key: Option<String>,
+    focus_key: Option<String>,
 }
 
 impl<'a> SidebarMenuChevron<'a> {
     pub fn new(ctx: &'a SidebarContext, open: bool) -> SidebarMenuChevron<'a> {
-        SidebarMenuChevron { ctx, open, name: None }
+        SidebarMenuChevron { ctx, open, name: None, hover_key: None, focus_key: None }
     }
 
     pub(crate) fn named(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
+        self
+    }
+
+    pub(crate) fn hover_with(mut self, key: String) -> Self {
+        self.hover_key = Some(key);
+        self
+    }
+
+    pub(crate) fn focus_with(mut self, key: String) -> Self {
+        self.focus_key = Some(key);
         self
     }
 
@@ -696,6 +755,12 @@ impl<'a> SidebarMenuChevron<'a> {
             .rotate_motion(curve)
             .group_opacity(0.4, 1.0)
             .group_motion(curve, curve);
+        if let Some(key) = self.focus_key {
+            icon = icon
+                .group_color(k.text_strong)
+                .group_focus_within(key)
+                .group_motion(curve, curve);
+        }
         let mut wrap = row()
             .grow(1.0)
             .shrink_by(0.0)
@@ -703,6 +768,9 @@ impl<'a> SidebarMenuChevron<'a> {
             .justify_end()
             .items_center()
             .hidden(collapsed(self.ctx));
+        if let Some(key) = self.hover_key {
+            wrap = wrap.hover_group_shared(key);
+        }
         if let Some(name) = self.name {
             wrap = wrap.key(self.ctx.keyed(&format!("menu-chevron-{name}")));
             icon = icon.key(self.ctx.keyed(&format!("menu-chevron-icon-{name}")));

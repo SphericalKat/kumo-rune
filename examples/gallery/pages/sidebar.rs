@@ -1000,7 +1000,9 @@ fn completion_demo(s: &crate::State, k: &'static Theme) -> El {
                     "Toggle the sidebar or open Compute to see the completion callback.",
                     type_::BASE,
                     k.text_subtle,
-                ),
+                )
+                .w_fit()
+                .wrap(),
             ],
             k,
         ))
