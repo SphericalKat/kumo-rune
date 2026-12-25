@@ -52,7 +52,6 @@ impl SuggestState {
         SuggestState { edit: TextEdit::new(text), ..SuggestState::default() }
     }
 
-    /// Returns whether the SuggestState is open.
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -75,7 +74,7 @@ impl SuggestState {
         self.reported = None;
     }
 
-    /// Configures the close of the SuggestState.
+    /// Shuts the list and clears the popup search. The field text stays.
     pub fn close(&mut self) {
         self.open = false;
         self.active = None;
@@ -84,7 +83,7 @@ impl SuggestState {
         self.reveal = None;
     }
 
-    /// Configures the toggle of the SuggestState.
+    /// Closes the list when open; when closed, opens it with an empty field.
     pub fn toggle(&mut self) {
         if self.open { self.close() } else { self.open() }
     }
@@ -689,13 +688,13 @@ impl<'a> Autocomplete<'a> {
         }
     }
 
-    /// Sets the placeholder of the Autocomplete.
+    /// The hint shown while the field is empty.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.body.placeholder = text.into();
         self
     }
 
-    /// Sets the options of the Autocomplete.
+    /// Adds suggestions at the end of the list.
     pub fn options<T: Into<String>>(mut self, options: impl IntoIterator<Item = T>) -> Self {
         for label in options {
             let sep = self.separator;
@@ -727,19 +726,16 @@ impl<'a> Autocomplete<'a> {
         self
     }
 
-    /// Sets the size of the Autocomplete.
     pub fn size(mut self, size: Size) -> Self {
         self.body.size = size;
         self
     }
 
-    /// Sets the invalid of the Autocomplete.
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.body.invalid = invalid;
         self
     }
 
-    /// Sets the disabled of the Autocomplete.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.body.disabled = disabled;
         self
@@ -751,19 +747,17 @@ impl<'a> Autocomplete<'a> {
         self
     }
 
-    /// Sets the description of the Autocomplete.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.body.description = Some(text.into());
         self
     }
 
-    /// Sets the error of the Autocomplete.
+    /// Shows `text` under the field and marks the field invalid. The text only appears when `field_label` is set.
     pub fn error(mut self, text: impl Into<String>) -> Self {
         self.body.error = Some(text.into());
         self
     }
 
-    /// Sets the width of the Autocomplete.
     pub fn width(mut self, points: f32) -> Self {
         self.body.width = Some(points);
         self
@@ -781,7 +775,6 @@ impl<'a> Autocomplete<'a> {
         self
     }
 
-    /// Builds the Autocomplete element for the theme.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let state = self.body.state;
         let invalid = self.body.invalid || self.body.error.is_some();
@@ -984,13 +977,12 @@ impl<'a> Combobox<'a> {
         }
     }
 
-    /// Sets the placeholder of the Combobox.
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.body.placeholder = text.into();
         self
     }
 
-    /// Sets the option of the Combobox.
+    /// Adds an option with `id` and `label`. `on_change` receives `id`; the trigger shows `label`.
     pub fn option(mut self, id: impl Into<String>, label: impl Into<String>) -> Self {
         self.push_option(id.into(), label.into(), None, false, false);
         self
@@ -1035,19 +1027,16 @@ impl<'a> Combobox<'a> {
         self
     }
 
-    /// Sets the size of the Combobox.
     pub fn size(mut self, size: Size) -> Self {
         self.body.size = size;
         self
     }
 
-    /// Sets the invalid of the Combobox.
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.body.invalid = invalid;
         self
     }
 
-    /// Sets the disabled of the Combobox.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.body.disabled = disabled;
         self
@@ -1065,13 +1054,12 @@ impl<'a> Combobox<'a> {
         self
     }
 
-    /// Sets the description of the Combobox.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.body.description = Some(text.into());
         self
     }
 
-    /// Sets the error of the Combobox.
+    /// Shows `text` under the field and marks the field invalid. The text only appears when `field_label` is set.
     pub fn error(mut self, text: impl Into<String>) -> Self {
         self.body.error = Some(text.into());
         self
@@ -1161,7 +1149,6 @@ impl<'a> Combobox<'a> {
         });
     }
 
-    /// Builds the Combobox element for the theme.
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) -> El {
         let state = self.body.state;
         let invalid = self.body.invalid || self.body.error.is_some();
