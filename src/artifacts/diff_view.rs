@@ -1,6 +1,5 @@
 //! Diff line rendering, toolbar, list and browser.
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
@@ -9,12 +8,13 @@ use rune::{
     Align, Color, Cursor, El, GrowthSpec, HasPopup, ImageFilter, Pixels, ScrollSpec, TextStyle, Tx, TxHandler, col, el,
     row,
 };
-use rune_headless::{self as headless, FloatingPlacement, Placement};
+use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use super::diff::{
     DiffHunk, DiffLine, DiffLineType, ParsedFileDiff, align_change_block, compute_file_diff,
     compute_word_diff_ranges, diff_source_lines, hunk_header, parse_unified_patch, utf16_to_byte,
 };
+use super::file_tree::FileTreeState;
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::types::{ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffStats, RenderDiffInput};
@@ -24,6 +24,7 @@ use crate::base::{
 };
 use crate::display::{Badge, BadgeVariant, Token};
 use crate::type_::{BASE, SM, XS, weight};
+use crate::ui::lens;
 use crate::{Button, Theme};
 
 /// Highlights one chunk of code, returning byte ranges and token kinds.
@@ -69,30 +70,38 @@ const FOLDER_FILL: rune::Icon = rune::Icon::svg(
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M216,72H131.31L97.66,38.34A15.86,15.86,0,0,0,86.34,34H40A16,16,0,0,0,24,50V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V88A16,16,0,0,0,216,72Z"/></svg>"##,
 );
 
-thread_local! {
-    static OPEN_MENUS: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
-    static BROWSERS: RefCell<HashMap<String, BrowserMemory>> = RefCell::new(HashMap::new());
+/// What the diff views remember between frames: the open options menu and the changed-files browser.
+///
+/// Keep one in your state and pass it to the builders with an accessor:
+/// `DiffViewState::new()`, then `|s: &mut App| &mut s.diff`.
+#[derive(Clone, Debug, Default)]
+pub struct DiffViewState {
+    menu: Option<String>,
+    browser: BrowserMemory,
+    trees: HashMap<String, FileTreeState>,
 }
 
+impl DiffViewState {
+    pub fn new() -> DiffViewState {
+        DiffViewState::default()
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 struct BrowserMemory {
     files_key: String,
     open: HashSet<String>,
     selected: Option<String>,
 }
 
-fn menu_open(key: &str) -> bool {
-    OPEN_MENUS.with(|menus| menus.borrow().contains(key))
-}
-
-fn set_menu_open(key: &str, open: bool) {
-    OPEN_MENUS.with(|menus| {
-        let mut menus = menus.borrow_mut();
-        if open {
-            menus.insert(key.to_owned());
+impl BrowserMemory {
+    fn for_key(&self, files_key: &str) -> BrowserMemory {
+        if self.files_key == files_key {
+            self.clone()
         } else {
-            menus.remove(key);
+            BrowserMemory { files_key: files_key.to_owned(), ..BrowserMemory::default() }
         }
-    });
+    }
 }
 
 /// What a gap row shows.
@@ -951,6 +960,8 @@ pub struct ArtifactsDiff<'a> {
     input: RenderDiffInput,
     mode: DiffMode,
     labels: &'a Labels,
+    state: &'a DiffViewState,
+    access: Lens<DiffViewState>,
     on_mode_change: Option<On<DiffMode>>,
     highlighter: Option<Highlighter>,
     expansions: Option<&'a HashMap<usize, Expansion>>,
@@ -959,12 +970,20 @@ pub struct ArtifactsDiff<'a> {
 }
 
 impl<'a> ArtifactsDiff<'a> {
-    pub fn new(input: RenderDiffInput, labels: &'a Labels) -> ArtifactsDiff<'a> {
+    /// `access` reaches the [`DiffViewState`] in your state.
+    pub fn new<S: 'static>(
+        input: RenderDiffInput,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut DiffViewState + 'static,
+    ) -> ArtifactsDiff<'a> {
         let mode = input.mode;
         ArtifactsDiff {
             input,
             mode,
             labels,
+            state,
+            access: lens(access),
             on_mode_change: None,
             highlighter: None,
             expansions: None,
@@ -1043,6 +1062,8 @@ impl<'a> ArtifactsDiff<'a> {
                 None,
                 None,
                 labels,
+                self.state,
+                &self.access,
                 k,
                 layer,
             );
@@ -1115,20 +1136,31 @@ fn diff_options_menu(
     any_expanded: Option<bool>,
     file_actions: Option<(On<()>, On<()>)>,
     labels: &Labels,
+    state: &DiffViewState,
+    access: &Lens<DiffViewState>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) -> El {
-    let open = menu_open(key);
+    let open = state.menu.as_deref() == Some(key);
     let key_owned = key.to_owned();
     let trigger_key = key_owned.clone();
+    let trigger_access = Rc::clone(access);
     let trigger = Button::icon_only(&DOTS_THREE_BOLD, &labels.diff_options)
         .ghost()
         .size(Size::Sm)
-        .on_press(TxHandler::from_erased(move |_s, _tx| set_menu_open(&trigger_key, true)))
+        .on_press(TxHandler::from_erased(move |s, _tx| {
+            trigger_access(s).menu = Some(trigger_key.clone());
+        }))
         .build(k)
         .press_on_return();
     let close_key = key_owned.clone();
-    let close = TxHandler::from_erased(move |_s, _tx| set_menu_open(&close_key, false));
+    let close_access = Rc::clone(access);
+    let close = TxHandler::from_erased(move |s, _tx| {
+        let state = close_access(s);
+        if state.menu.as_deref() == Some(close_key.as_str()) {
+            state.menu = None;
+        }
+    });
     let mut pop = headless::Popover::new(key_owned.clone())
         .open(open)
         .role("menu")
@@ -1150,10 +1182,8 @@ fn diff_options_menu(
             let target = target.unwrap_or(DiffMode::Unified);
             let change = on_mode_change.clone();
             let close = close.clone();
-            let key = key_owned.clone();
             let press = TxHandler::from_erased(move |mut s, tx| {
                 close.call(s.reborrow(), tx);
-                set_menu_open(&key, false);
                 change(target).call(s, tx);
             });
             rows = rows.child(menu_item_el(&label, &key_owned, at, count_items, Some(checked), Some(press), k));
@@ -1165,10 +1195,8 @@ fn diff_options_menu(
             let label = if expanded { &labels.collapse_all_files } else { &labels.expand_all_files };
             let action = if expanded { collapse_all } else { expand_all };
             let close = close.clone();
-            let key = key_owned.clone();
             let press = TxHandler::from_erased(move |mut s, tx| {
                 close.call(s.reborrow(), tx);
-                set_menu_open(&key, false);
                 action(()).call(s, tx);
             });
             rows = rows.child(menu_item_el(label, &key_owned, at, count_items, None, Some(press), k));
@@ -1233,10 +1261,29 @@ pub struct ArtifactsDiffToolbar<'a> {
     hide_controls: bool,
     labels: &'a Labels,
     menu_key: String,
+    state: &'a DiffViewState,
+    access: Lens<DiffViewState>,
 }
 
 impl<'a> ArtifactsDiffToolbar<'a> {
-    pub fn new(files: &'a [DiffFile], mode: DiffMode, labels: &'a Labels) -> ArtifactsDiffToolbar<'a> {
+    /// `access` reaches the [`DiffViewState`] in your state.
+    pub fn new<S: 'static>(
+        files: &'a [DiffFile],
+        mode: DiffMode,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut DiffViewState + 'static,
+    ) -> ArtifactsDiffToolbar<'a> {
+        ArtifactsDiffToolbar::from_lens(files, mode, labels, state, lens(access))
+    }
+
+    fn from_lens(
+        files: &'a [DiffFile],
+        mode: DiffMode,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: Lens<DiffViewState>,
+    ) -> ArtifactsDiffToolbar<'a> {
         ArtifactsDiffToolbar {
             files,
             stats: None,
@@ -1251,6 +1298,8 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             hide_controls: false,
             labels,
             menu_key: "artifacts-diff-list-options".into(),
+            state,
+            access,
         }
     }
 
@@ -1354,6 +1403,8 @@ impl<'a> ArtifactsDiffToolbar<'a> {
                     Some(self.any_expanded),
                     actions,
                     labels,
+                    self.state,
+                    &self.access,
                     k,
                     layer,
                 )
@@ -1514,10 +1565,29 @@ pub struct ArtifactsDiffList<'a> {
     width: f32,
     list_key: String,
     browser_list: bool,
+    state: &'a DiffViewState,
+    access: Lens<DiffViewState>,
 }
 
 impl<'a> ArtifactsDiffList<'a> {
-    pub fn new(files: &'a [DiffFile], mode: DiffMode, labels: &'a Labels) -> ArtifactsDiffList<'a> {
+    /// `access` reaches the [`DiffViewState`] in your state.
+    pub fn new<S: 'static>(
+        files: &'a [DiffFile],
+        mode: DiffMode,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut DiffViewState + 'static,
+    ) -> ArtifactsDiffList<'a> {
+        ArtifactsDiffList::from_lens(files, mode, labels, state, lens(access))
+    }
+
+    fn from_lens(
+        files: &'a [DiffFile],
+        mode: DiffMode,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: Lens<DiffViewState>,
+    ) -> ArtifactsDiffList<'a> {
         ArtifactsDiffList {
             files,
             mode,
@@ -1538,6 +1608,8 @@ impl<'a> ArtifactsDiffList<'a> {
             width: 0.0,
             list_key: "artifacts-diff-list".into(),
             browser_list: false,
+            state,
+            access,
         }
     }
 
@@ -1650,7 +1722,7 @@ impl<'a> ArtifactsDiffList<'a> {
         }
         if !self.hide_toolbar {
             list = list.child(
-                ArtifactsDiffToolbar::new(files, self.mode, labels)
+                ArtifactsDiffToolbar::from_lens(files, self.mode, labels, self.state, Rc::clone(&self.access))
                     .stats(self.stats)
                     .truncated(self.truncated)
                     .omitted_files(self.omitted_files)
@@ -1734,18 +1806,37 @@ impl<'a> ArtifactsDiffList<'a> {
 }
 
 /// The changed-files tree beside the diff list on wide screens.
-pub struct ArtifactsDiffBrowser<'a> {
+pub struct ArtifactsDiffBrowser<'a, S: 'static> {
     list: ArtifactsDiffList<'a>,
     width: f32,
     browser_key: String,
+    state: &'a DiffViewState,
+    access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut DiffViewState>,
 }
 
-impl<'a> ArtifactsDiffBrowser<'a> {
-    pub fn new(files: &'a [DiffFile], mode: DiffMode, labels: &'a Labels) -> ArtifactsDiffBrowser<'a> {
+impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
+    /// `access` reaches the [`DiffViewState`] in your state.
+    pub fn new(
+        files: &'a [DiffFile],
+        mode: DiffMode,
+        labels: &'a Labels,
+        state: &'a DiffViewState,
+        access: impl for<'b> Fn(&'b mut S) -> &'b mut DiffViewState + 'static,
+    ) -> ArtifactsDiffBrowser<'a, S> {
+        let access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut DiffViewState> = Rc::new(access);
+        let list_access = Rc::clone(&access);
         ArtifactsDiffBrowser {
-            list: ArtifactsDiffList::new(files, mode, labels),
+            list: ArtifactsDiffList::from_lens(
+                files,
+                mode,
+                labels,
+                state,
+                lens(move |s: &mut S| list_access(s)),
+            ),
             width: 0.0,
             browser_key: "artifacts-diff-browser".into(),
+            state,
+            access,
         }
     }
 
@@ -1837,6 +1928,7 @@ impl<'a> ArtifactsDiffBrowser<'a> {
         let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
         let files_key = paths.join("\n");
         let list_key = format!("{}-list", self.browser_key);
+        let list_access = Rc::clone(&self.list.access);
         let list = self.list.list_key(list_key.clone()).build_inner(k, layer, true);
         let mut outer = col().w_full().min_w(0.0).min_h(0.0).grow(1.0);
         if nav {
@@ -1847,6 +1939,8 @@ impl<'a> ArtifactsDiffBrowser<'a> {
                 &self.browser_key,
                 &list_key,
                 labels,
+                self.state,
+                &list_access,
                 k,
             );
             outer = outer
@@ -1867,22 +1961,13 @@ fn browser_tree(
     browser_key: &str,
     list_key: &str,
     labels: &Labels,
+    state: &DiffViewState,
+    access: &Lens<DiffViewState>,
     k: &Theme,
 ) -> El {
-    let (open, selected) = BROWSERS.with(|browsers| {
-        let mut browsers = browsers.borrow_mut();
-        let memory = browsers.entry(browser_key.to_owned()).or_insert_with(|| BrowserMemory {
-            files_key: files_key.to_owned(),
-            open: HashSet::new(),
-            selected: None,
-        });
-        if memory.files_key != files_key {
-            memory.files_key = files_key.to_owned();
-            memory.open.clear();
-            memory.selected = None;
-        }
-        (memory.open.clone(), memory.selected.clone())
-    });
+    let _ = browser_key;
+    let memory = state.browser.for_key(files_key);
+    let (open, selected) = (memory.open, memory.selected);
     let mut folders: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
     for path in paths {
         let parts: Vec<&str> = path.split('/').collect();
@@ -1948,25 +2033,20 @@ fn browser_tree(
             content = content.child(diff_stats_text(file.additions, file.deletions, labels, k));
         }
         let key = path.clone();
-        let browser = browser_key.to_owned();
+        let files_key = files_key.to_owned();
         let list_scope = list_key.to_owned();
-        let press = TxHandler::from_erased(move |_s, tx: &mut Tx| {
+        let press_access = Rc::clone(access);
+        let press = TxHandler::from_erased(move |s, tx: &mut Tx| {
+            let state = press_access(s);
+            if state.browser.files_key != files_key {
+                state.browser = BrowserMemory { files_key: files_key.clone(), ..BrowserMemory::default() };
+            }
             if directory {
-                BROWSERS.with(|browsers| {
-                    let mut browsers = browsers.borrow_mut();
-                    if let Some(memory) = browsers.get_mut(&browser) {
-                        if !memory.open.remove(&key) {
-                            memory.open.insert(key.clone());
-                        }
-                    }
-                });
+                if !state.browser.open.remove(&key) {
+                    state.browser.open.insert(key.clone());
+                }
             } else {
-                BROWSERS.with(|browsers| {
-                    let mut browsers = browsers.borrow_mut();
-                    if let Some(memory) = browsers.get_mut(&browser) {
-                        memory.selected = Some(key.clone());
-                    }
-                });
+                state.browser.selected = Some(key.clone());
                 tx.scroll_into_view_in(list_scope.clone(), format!("diff-file-{key}"));
             }
         });
