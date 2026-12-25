@@ -167,6 +167,11 @@ impl<'a> Input<'a> {
         self.width
     }
 
+    /// Whether this builder is disabled.
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
     /// The text element alone, with its padding, for a container that draws the surface.
     pub(crate) fn face(self, k: &Theme) -> El {
         let (h, pad, _, _, font) = metrics(self.size);

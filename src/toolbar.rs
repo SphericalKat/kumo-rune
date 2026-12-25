@@ -29,6 +29,7 @@ pub struct Toolbar<'a> {
     size: Size,
     orientation: ToolbarOrientation,
     disabled: bool,
+    focusable_when_disabled: bool,
     loop_focus: bool,
     tools: Vec<Tool<'a>>,
     focus: Option<FocusTrack>,
@@ -43,6 +44,7 @@ impl<'a> Toolbar<'a> {
             size: Size::Base,
             orientation: ToolbarOrientation::Horizontal,
             disabled: false,
+            focusable_when_disabled: true,
             loop_focus: true,
             tools: Vec::new(),
             focus: None,
@@ -66,6 +68,12 @@ impl<'a> Toolbar<'a> {
     /// but they do not respond to presses.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Whether a disabled button or input stays in the focus order. On by default. When off, Tab and the arrow keys skip it.
+    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
+        self.focusable_when_disabled = focusable;
         self
     }
 
@@ -135,10 +143,24 @@ impl<'a> Toolbar<'a> {
             });
             let border = if i > 0 { 1.0 } else { 0.0 };
             let mut e = match tool {
-                Tool::Button(b) => inert(b, self.disabled).in_toolbar(self.size, border).corners(corners).build(k),
+                Tool::Button(b) => lock_button(b, self.disabled, self.focusable_when_disabled)
+                    .in_toolbar(self.size, border)
+                    .corners(corners)
+                    .build(k),
                 Tool::Link(b) => b.in_toolbar(self.size, border).corners(corners).build(k),
                 Tool::Input(input) => {
-                    let input = input.size(self.size).read_only(self.disabled);
+                    let item_off = input.is_disabled();
+                    let input = input.size(self.size).disabled(false);
+                    let input = if self.disabled || item_off {
+                        input.read_only(true).with(|e| e.aria_disabled(true))
+                    } else {
+                        input
+                    };
+                    let input = if item_off && !self.focusable_when_disabled {
+                        input.with(|e| e.focusable(false))
+                    } else {
+                        input
+                    };
                     let width = input.width_of();
                     let face = input.face(k);
                     let line = still(row())
@@ -220,8 +242,16 @@ impl<'a> Toolbar<'a> {
     }
 }
 
-/// Stops a button from responding while its bar is disabled. The button keeps its look and its place in the focus order.
-fn inert(button: Button, bar_disabled: bool) -> Button {
+/// Locks a button in a disabled bar, or a disabled button. A disabled button dims and stays in the focus order
+/// unless `focusable` is off. A button in a disabled bar keeps its look and stops responding.
+fn lock_button(button: Button, bar_disabled: bool, focusable: bool) -> Button {
+    if button.is_hard_disabled() {
+        return if focusable {
+            button.disabled(false).with(|e| e.layer_opacity(0.5).cursor(Cursor::NotAllowed).aria_disabled(true))
+        } else {
+            button
+        };
+    }
     if bar_disabled { button.with(|e| e.aria_disabled(true)) } else { button }
 }
 
