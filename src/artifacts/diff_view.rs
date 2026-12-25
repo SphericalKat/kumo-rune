@@ -2110,7 +2110,6 @@ impl<'a> ArtifactsDiffList<'a> {
             &self.list_key,
             Rc::new(files.iter().map(|file| file.path.clone()).collect()),
             self.jump_to_path.clone(),
-            browser,
             moves,
         );
         list.child(probe)
@@ -2124,11 +2123,9 @@ fn diff_scroll_probe(
     list_key: &str,
     paths: Rc<Vec<String>>,
     jump: Option<String>,
-    browser: bool,
     moves: bool,
 ) -> El {
     let probe_access = Rc::clone(access);
-    let probe_list = list_key.to_owned();
     el().key(format!("{list_key}-scroll-probe"))
         .absolute(0.0, 0.0)
         .size(if moves { 2.0 } else { 1.0 }, 1.0)
@@ -2146,29 +2143,7 @@ fn diff_scroll_probe(
             }
             let Some(path) = target else { return };
             let Some(index) = paths.iter().position(|candidate| candidate == &path) else { return };
-            let card_key = format!("diff-file-{index}");
-            if !browser {
-                tx.scroll_into_view(card_key);
-                return;
-            }
-            let list_key = probe_list.clone();
-            let card_outer = card_key.clone();
-            tx.read_scroll_offset_erased(list_key.clone(), move |_s, pos, tx| {
-                let Some(pos) = pos else { return };
-                let offset = pos.offset[1].max(0.0);
-                let card_key = card_outer.clone();
-                let list_key = list_key.clone();
-                tx.read_layout_erased(list_key.clone(), move |_s, viewport, tx| {
-                    let Some(viewport) = viewport else { return };
-                    let card_key = card_key.clone();
-                    let list_key = list_key.clone();
-                    tx.read_layout_erased(card_key, move |_s, target, tx| {
-                        let Some(target) = target else { return };
-                        let y = (offset + (target[1] - viewport[1])).max(0.0);
-                        tx.scroll_to_instant(list_key, 0.0, y);
-                    });
-                });
-            });
+            tx.scroll_key_to(format!("diff-file-{index}"), 0.0);
         }))
 }
 
