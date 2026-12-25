@@ -220,7 +220,7 @@ impl<'a> Dialog<'a> {
             SHADOW_DIALOG,
         );
         let panel = match self.ui {
-            Some(ui) => ui.watch_dialog(&self.key, panel),
+            Some(ui) => ui.watch_dialog(&self.key, panel, 0.15, EASE),
             None => panel,
         };
         let curve = Curve::tween_proportional(0.15, EASE);
@@ -712,7 +712,7 @@ impl<'a> LayerDialog<'a> {
         let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
             lens(s.reborrow()).set_panel_rect(&key, rect);
         }));
-        let card = self.ui.watch_dialog(&self.key, card);
+        let card = self.ui.watch_dialog(&self.key, card, if desktop { 0.2 } else { 0.45 }, DRAWER);
         mount_with(
             dialog,
             card,
