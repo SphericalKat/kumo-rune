@@ -1,4 +1,6 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use rune::{StateAccess, Tx};
 use rune_headless::Lens;
@@ -23,6 +25,8 @@ pub struct Ui {
     pub(crate) tip: Option<(String, bool)>,
     pub(crate) copied: Option<(String, f64)>,
     pub(crate) arrows: HashMap<String, Arrow>,
+    /// The focused child of each button group or toolbar, and whether the keyboard focused it.
+    pub(crate) group_focus: Rc<RefCell<HashMap<String, (usize, bool)>>>,
     pub(crate) toasts: Vec<ToastItem>,
     pub(crate) toast_count: u64,
     pub(crate) toasts_open: bool,
@@ -62,6 +66,8 @@ pub(crate) struct ChartMemory {
     pub last_pointer: Option<[f32; 2]>,
 }
 
+pub(crate) type FocusTrack = (Rc<RefCell<HashMap<String, (usize, bool)>>>, String, Lens<Ui>);
+
 /// Where a popup landed beside its trigger.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Arrow {
@@ -80,6 +86,7 @@ impl Ui {
             tip: None,
             copied: None,
             arrows: HashMap::new(),
+            group_focus: Rc::new(RefCell::new(HashMap::new())),
             toasts: Vec::new(),
             toast_count: 0,
             toasts_open: false,
@@ -159,6 +166,17 @@ impl Ui {
 
     pub(crate) fn is_copied(&self, key: &str) -> bool {
         self.copied.as_ref().is_some_and(|(k, _)| k == key)
+    }
+
+    pub(crate) fn focus_child(&mut self, key: &str, child: usize, keyboard: bool) {
+        self.group_focus.borrow_mut().insert(key.to_owned(), (child, keyboard));
+    }
+
+    pub(crate) fn blur_child(&mut self, key: &str, child: usize) {
+        let mut focus = self.group_focus.borrow_mut();
+        if matches!(focus.get(key), Some((at, _)) if *at == child) {
+            focus.remove(key);
+        }
     }
 
     /// Keeps the content of a fold in the layout until its height reaches zero.

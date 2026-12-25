@@ -458,6 +458,7 @@ pub struct Select<'a> {
     width: Option<f32>,
     disabled: bool,
     invalid: bool,
+    bare: bool,
     choose: Option<headless::StrHandler>,
 }
 
@@ -481,6 +482,7 @@ impl<'a> Select<'a> {
             width: None,
             disabled: false,
             invalid: false,
+            bare: false,
             choose: None,
         }
     }
@@ -528,6 +530,12 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// Renders the trigger as a quiet toolbar control: no surface, ring or shadow.
+    pub fn in_toolbar(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
     /// Runs with the id of the option someone chooses.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
         self.choose = Some(Rc::new(move |s, id, _| f(s.downcast::<S>(), id)));
@@ -556,15 +564,21 @@ impl<'a> Select<'a> {
             .justify_between()
             .gap(gap)
             .px(pad)
-            .radius(radius)
-            .fill(if self.disabled { fade(k.control, 0.5) } else { k.control })
             .unselectable()
             .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer })
-            .focus_ring(2.0, -2.0, if self.invalid { k.danger } else { k.brand })
             .child(say(words, font, ink).truncate().shrink())
             .child(glyph(&icons::CARET_UP_DOWN, chevron, k.text_subtle));
-        trigger = ringed(trigger, 1.0, if self.invalid { k.danger } else { k.line }, SHADOW_XS);
-        trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
+        if self.bare {
+            trigger = trigger.focus_ring(2.0, -2.0, k.brand);
+            trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
+        } else {
+            trigger = trigger
+                .radius(radius)
+                .fill(if self.disabled { fade(k.control, 0.5) } else { k.control })
+                .focus_ring(2.0, -2.0, if self.invalid { k.danger } else { k.brand });
+            trigger = ringed(trigger, 1.0, if self.invalid { k.danger } else { k.line }, SHADOW_XS);
+            trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger.hover_fill(k.tint) };
+        }
         if let Some(width) = self.width {
             trigger = trigger.w(width);
         }
