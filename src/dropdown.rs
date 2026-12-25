@@ -4,11 +4,11 @@ use std::rc::Rc;
 use rune::{
     Align, Anim, AnyPressHandler, BoolHandler, Curve, DragHandler, El, HasPopup, IconSource, IntoPressHandler, Key,
     KeyEvent, KeyHandler, Phase, PointerButton, PointerHandler, ScrollSpec, Side, StateAccess, TextStyle, Tx,
-    TxHandler, col, el, row,
+    TxHandler, col, el, live::Property, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
-use crate::base::{EASE, FAST, On, fade, glyph, on, popup_motion, row_fill, say, watch_window};
+use crate::base::{EASE, FAST, On, fade, glyph, on, popup_motion, recolor, row_fill, say, watch_window};
 use crate::popup::{BRIDGE_WAIT, Bridge, Step, inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
 
@@ -1142,9 +1142,10 @@ fn item_visual(item: &DropdownItem, iconed: bool, lit: bool, k: &Theme) -> El {
     }
     if let Some(checked) = item.check {
         // The label comes first: its place among the children must not change with the tick, or it is laid out anew.
-        visual = visual.child(say(item.label.clone(), ITEM, ink).a11y_hidden());
+        let follow = |e| recolor(e, Property::TextColor, ink, motion);
+        visual = visual.child(follow(say(item.label.clone(), ITEM, ink).a11y_hidden()));
         if checked {
-            visual = visual.child(glyph(&icons::CHECK_BOLD, 12.0, ink).absolute(9.0, 10.5));
+            visual = visual.child(follow(glyph(&icons::CHECK_BOLD, 12.0, ink)).absolute(9.0, 10.5));
         }
         return visual;
     }
