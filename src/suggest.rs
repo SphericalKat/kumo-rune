@@ -54,8 +54,8 @@ impl SuggestState {
     }
 
     fn matches(&self, labels: &[String]) -> Vec<usize> {
-        let query = if self.all { String::new() } else { self.edit.text.trim().to_lowercase() };
-        (0..labels.len()).filter(|&i| labels[i].to_lowercase().contains(&query)).collect()
+        let query = if self.all { String::new() } else { folded(self.edit.text.trim()) };
+        (0..labels.len()).filter(|&i| folded(&labels[i]).contains(&query)).collect()
     }
 
     fn query(&self, popup_search: bool) -> String {
@@ -63,13 +63,66 @@ impl SuggestState {
             return String::new();
         }
         let text = if popup_search { &self.search.text } else { &self.edit.text };
-        text.trim().to_lowercase()
+        folded(text.trim())
     }
 
     fn matches_items(&self, items: &[MenuItem], popup_search: bool) -> Vec<usize> {
         let query = self.query(popup_search);
-        (0..items.len()).filter(|&i| items[i].label.to_lowercase().contains(&query)).collect()
+        (0..items.len()).filter(|&i| folded(&items[i].label).contains(&query)).collect()
     }
+}
+
+/// A search key that ignores case, accents and punctuation, as Kumo's filter does.
+fn folded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii() {
+            if c.is_ascii_alphanumeric() || c.is_ascii_whitespace() {
+                out.push(c);
+            }
+            continue;
+        }
+        if let Some(base) = accented(c) {
+            out.push_str(base);
+        } else if c.is_alphanumeric() || c.is_whitespace() {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn accented(c: char) -> Option<&'static str> {
+    Some(match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' | 'ạ' | 'ả' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'ắ' | 'ằ'
+        | 'ẳ' | 'ẵ' | 'ặ' => "a",
+        'æ' => "ae",
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
+        'ď' | 'đ' | 'ð' => "d",
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'ẹ' | 'ẻ' | 'ẽ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => {
+            "e"
+        }
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
+        'ĥ' | 'ħ' => "h",
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' | 'ỉ' | 'ị' => "i",
+        'ĵ' => "j",
+        'ķ' | 'ĸ' => "k",
+        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
+        'ñ' | 'ń' | 'ņ' | 'ň' => "n",
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' | 'ọ' | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ớ' | 'ờ'
+        | 'ở' | 'ỡ' | 'ợ' => "o",
+        'œ' => "oe",
+        'ŕ' | 'ŗ' | 'ř' => "r",
+        'ś' | 'ŝ' | 'ş' | 'š' | 'ſ' => "s",
+        'ß' => "ss",
+        'ţ' | 'ť' | 'ŧ' | 'þ' => "t",
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' | 'ụ' | 'ủ' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => {
+            "u"
+        }
+        'ŵ' => "w",
+        'ý' | 'ÿ' | 'ŷ' | 'ỳ' | 'ỵ' | 'ỷ' | 'ỹ' => "y",
+        'ź' | 'ż' | 'ž' => "z",
+        _ => return None,
+    })
 }
 
 type Choose = Rc<dyn Fn(StateAccess<'_>, usize, &mut Tx)>;
@@ -433,12 +486,13 @@ impl PopupWire {
                 match &ev.key {
                     Key::Escape => {
                         keys.close(s);
-                        tx.focus(trigger.clone(), false);
+                        tx.focus(trigger.clone(), true);
                     }
                     Key::Enter => keys.pick_active(s, tx),
                     Key::Tab => {
                         keys.close(s);
                         tx.focus(trigger.clone(), false);
+                        return false;
                     }
                     key => return keys.step(s, key, tx),
                 }
