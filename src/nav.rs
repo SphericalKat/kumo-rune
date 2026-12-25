@@ -179,11 +179,12 @@ impl<'a> Tabs<'a> {
                     k.text_default
                 })),
             };
-            e = if self.underline {
-                e.focus_ring(2.0, 0.0, k.brand).hover_fill(if tab.disabled { Color::TRANSPARENT } else { k.tint })
-            } else {
-                e.focus_ring(2.0, -2.0, k.brand)
-            };
+            if self.underline {
+                e = e.hover_fill(if tab.disabled { Color::TRANSPARENT } else { k.tint });
+            }
+            let ring = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).inert();
+            let ring = ring.focus_ring(2.0, if self.underline { 0.0 } else { -2.0 }, k.brand);
+            e = e.children(keyboard_rings(ring));
             if tab.disabled {
                 e = e.layer_opacity(0.5);
             }

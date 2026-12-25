@@ -399,8 +399,9 @@ impl Button {
                 }
             }
         };
+        let outline = self.variant == ButtonVariant::Outline;
         if let Some(edge) = hover_ring_edge {
-            e = e.hover_group_pointer().child(edge);
+            e = if outline { e } else { e.hover_group_pointer() }.child(edge);
         }
 
         let icon_size = if self.refresh {
@@ -416,7 +417,6 @@ impl Button {
         // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
         let colors = Curve::tween_proportional(FAST, EASE);
         // The keys keep the icon and the label when a disabled button loses its hover ring.
-        let outline = self.variant == ButtonVariant::Outline;
         let lit = if off || self.accent.is_some() { ink } else { k.text_strong };
         let mut content = Vec::new();
         if self.loading && !self.refresh {
@@ -448,9 +448,6 @@ impl Button {
             }
         }
 
-        if self.variant == ButtonVariant::Outline && !off {
-            e = e.hover_group_pointer();
-        }
         if is_link {
             e = e.selectable(true);
         } else {
@@ -536,7 +533,8 @@ impl Button {
         if self.disabled || off && emphasis {
             e = e.layer_opacity(0.5);
         }
-        if off && (emphasis || self.variant == ButtonVariant::Ghost) {
+        // The outline button always has the outer box, so that its text keeps its fade when it turns off.
+        if outline || off && (emphasis || self.variant == ButtonVariant::Ghost) {
             let compact = self.shape != Shape::Base && self.size == Size::Xs && self.fixed.is_none();
             let mut frame = row().h(if compact { 14.0 } else { h });
             if let Some(w) = width.or((self.shape != Shape::Base).then_some(if compact { 14.0 } else { h })) {
