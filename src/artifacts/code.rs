@@ -117,7 +117,8 @@ fn highlighted(code: &str, lang: CodeLang, k: &Theme) -> El {
     let runs = highlight_colors(code, lang, k);
     // The highlighter's web file may still load. The code is plain until then, in the same place.
     let ink = if runs.is_some() { k.code_text } else { k.text_subtle };
-    let spans = runs.iter().flat_map(|runs| runs.iter()).map(|(range, ink)| Span::new(range.start, range.end).color(*ink));
+    let spans =
+        runs.iter().flat_map(|runs| runs.iter()).map(|(range, ink)| Span::new(range.start, range.end).color(*ink));
     let words = plain_text(code.to_owned(), CODE, ink).nowrap().selectable(true).spans(spans.collect::<Vec<_>>());
     let line_count = code.split('\n').count();
     if line_count == 1 {

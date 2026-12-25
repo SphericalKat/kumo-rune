@@ -24,15 +24,14 @@ use super::types::{
     ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffRenderer, DiffStats, FileIconRenderer, RenderDiffInput,
 };
 use super::util::base_name;
-use crate::base::{On, SHADOW_LG, Size, fade, glyph, ringed, say, say_pretty, still};
 use crate::CodeLang;
+use crate::base::{On, SHADOW_LG, Size, fade, glyph, ringed, say, say_pretty, still};
 use crate::code::highlight_colors;
 use crate::display::{Badge, BadgeVariant};
 use crate::popup::Tips;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Button, Theme, Tooltip, Ui};
-
 
 /// Coloured byte ranges, as the highlighter hands them out.
 type TokenRuns = Rc<[(Range<usize>, Color)]>;
@@ -517,15 +516,7 @@ pub enum ExpandDirection {
 
 impl<'a> ArtifactsDiffLines<'a> {
     pub fn new(input: RenderDiffInput, labels: &'a Labels) -> ArtifactsDiffLines<'a> {
-        ArtifactsDiffLines {
-            input,
-            labels,
-            expansions: None,
-            on_expand: None,
-            width: 0.0,
-            tips: None,
-            stop: None,
-        }
+        ArtifactsDiffLines { input, labels, expansions: None, on_expand: None, width: 0.0, tips: None, stop: None }
     }
 
     /// Gives the gap controls the lens of the diff state that holds the stop key.
