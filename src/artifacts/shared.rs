@@ -1479,12 +1479,10 @@ impl<'a> ArtifactsSearchMorph<'a> {
         if open {
             let focus_key = input_key_for_layout;
             let focus_lens = self.lens.clone();
-            input = input.on_layout_handler(LayoutHandler::from_erased(move |mut s, [_, _, width, _], tx| {
-                if width > 1.0 {
-                    let focused = focus_lens.as_ref().is_some_and(|lens| lens.call(s.reborrow()).focused);
-                    if !focused {
-                        tx.focus(focus_key.clone(), false);
-                    }
+            input = input.on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
+                let focused = focus_lens.as_ref().is_some_and(|lens| lens.call(s.reborrow()).focused);
+                if !focused {
+                    tx.focus(focus_key.clone(), false);
                 }
             }));
         }
@@ -1494,7 +1492,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
         if open {
             input = input.grow(1.0).shrink().min_w(0.0);
         } else {
-            input = input.w(0.0).grow(0.0).inert().a11y_hidden();
+            input = input.w(0.0).grow(0.0).a11y_hidden();
         }
 
         let cancel_body = row()
