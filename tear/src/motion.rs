@@ -265,6 +265,7 @@ struct Still {
 
 #[derive(Default)]
 pub struct Watch {
+    model: &'static str,
     last: Option<Frame>,
     tracks: HashMap<(String, usize), Track>,
     runs: HashMap<(String, usize), Run>,
@@ -287,6 +288,10 @@ pub struct Watch {
 }
 
 impl Watch {
+    pub fn new(model: &'static str) -> Watch {
+        Watch { model, ..Watch::default() }
+    }
+
     pub fn see(&mut self, frame: Frame) {
         if self.touched {
             self.key_until = if self.by_key { frame.time + 0.1 } else { f64::NEG_INFINITY };
@@ -339,21 +344,28 @@ impl Watch {
         self.last.as_ref().map_or(frame.time, |l| l.time.max(self.quiet))
     }
 
+    /// Takes a motion fault. `TEAR_OWN` leaves the models' own rules alone in the run.
     fn fail(&mut self, name: &str, message: String) {
-        // `TEAR_OWN` leaves the models' own rules alone in the run.
-        if std::env::var_os("TEAR_OWN").is_some() {
+        if std::env::var_os("TEAR_OWN").is_none() {
+            self.report(name, message);
+        }
+    }
+
+    /// Keeps the first fault of a step, which ends the run. Two variables stop a fault from hiding the next one:
+    /// `TEAR_RULE` and `TEAR_PART` count only faults whose rule and message hold their text, and `TEAR_SURVEY` names a
+    /// file that collects every fault, and lets the run go on.
+    pub fn report(&mut self, name: &str, message: String) {
+        let asked = |var, text: &str| std::env::var(var).map_or(true, |want| text.contains(&want));
+        if !asked("TEAR_RULE", name) || !asked("TEAR_PART", &message) {
             return;
         }
-        // `TEAR_RULE` looks for one rule and `TEAR_PART` at some elements only, to find a fault behind another one.
-        let asked = |var, text: &str| std::env::var(var).map_or(true, |want| text.contains(&want));
-        let wanted = asked("TEAR_RULE", name) && asked("TEAR_PART", &message);
-        // `TEAR_SURVEY` names a file that collects every motion fault, and lets the run go on.
         if let Some(file) = std::env::var_os("TEAR_SURVEY") {
             use std::io::Write;
             let mut file =
                 std::fs::OpenOptions::new().append(true).create(true).open(file).expect("the survey file opens");
-            file.write_all(format!("{name}\t{message}\n").as_bytes()).expect("the survey is written");
-        } else if wanted && self.fault.is_none() {
+            let line = format!("{}\t{name}\t{}\n", self.model, message.replace(['\t', '\n'], " "));
+            file.write_all(line.as_bytes()).expect("the survey is written");
+        } else if self.fault.is_none() {
             self.fault = Some(Failure::assert(name, message));
         }
     }
