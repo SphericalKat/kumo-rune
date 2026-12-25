@@ -632,7 +632,9 @@ fn toggle_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
         .main(demo_main(
             vec![
                 toggle,
-                say("Click the button or the sidebar trigger to toggle", type_::BASE, k.text_subtle).w_fit().wrap(),
+                say("Click the button or the sidebar trigger to toggle", type_::BASE, k.text_subtle)
+                    .max_w_full()
+                    .wrap(),
             ],
             k,
         ))
@@ -719,7 +721,10 @@ fn resizable_demo(s: &crate::State, k: &'static Theme) -> El {
         )
         .footer(footer(&ctx, k))
         .resize_handle()
-        .main(demo_main(vec![say("Drag the sidebar edge to resize", type_::BASE, k.text_subtle).w_fit().wrap()], k))
+        .main(demo_main(
+            vec![say("Drag the sidebar edge to resize", type_::BASE, k.text_subtle).max_w_full().wrap()],
+            k,
+        ))
         .build(k)
         .h_full();
     container(sidebar, k)
@@ -804,7 +809,7 @@ fn peeking_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El 
         .main(demo_main(
             vec![
                 say(format!("State: {label}"), weight(type_::BASE, 500.0), k.text_default),
-                say("Collapse, then hover the sidebar to peek", type_::BASE, k.text_subtle).w_fit().wrap(),
+                say("Collapse, then hover the sidebar to peek", type_::BASE, k.text_subtle).max_w_full().wrap(),
             ],
             k,
         ))
@@ -897,7 +902,7 @@ fn auto_scroll_demo(s: &crate::State, k: &'static Theme) -> El {
         )
         .footer(footer(&ctx, k))
         .main(demo_main(
-            vec![say("Open Workers near the bottom of the list", type_::BASE, k.text_subtle).w_fit().wrap()],
+            vec![say("Open Workers near the bottom of the list", type_::BASE, k.text_subtle).max_w_full().wrap()],
             k,
         ))
         .build(k)
@@ -961,12 +966,14 @@ fn completion_demo(s: &crate::State, k: &'static Theme) -> El {
         )
         .footer(footer(&ctx, k))
         .main(demo_main(
-            vec![
-                say(text, type_::BASE, k.text_subtle).live_region(rune::LiveRegion::Polite),
-                say("Toggle the sidebar or open Compute to see the completion callback.", type_::BASE, k.text_subtle)
-                    .w_fit()
-                    .wrap(),
-            ],
+            vec![say(text, type_::BASE, k.text_subtle).live_region(rune::LiveRegion::Polite), {
+                let hint = say(
+                    "Toggle the sidebar or open Compute to see the completion callback.",
+                    type_::BASE,
+                    k.text_subtle,
+                );
+                if s.window.get().0 >= 768.0 && st.open() { hint.w_full().wrap() } else { hint }
+            }],
             k,
         ))
         .build(k)
@@ -1045,7 +1052,7 @@ fn scroll_demo(s: &crate::State, k: &'static Theme) -> El {
         .footer(footer(&ctx, k))
         .main(demo_main(
             vec![
-                say("Jump to any tagged item.", type_::BASE, k.text_subtle).w_fit().wrap(),
+                say("Jump to any tagged item.", type_::BASE, k.text_subtle).max_w_full().wrap(),
                 row().flex_wrap().justify_center().gap(8.0).children(buttons),
             ],
             k,
@@ -1145,7 +1152,7 @@ fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
         .main(demo_main(
             vec![
                 say(format!("Active: {active} surface"), weight(type_::BASE, 500.0), k.text_default),
-                say("Click the header button to slide between views", type_::BASE, k.text_subtle).w_fit().wrap(),
+                say("Click the header button to slide between views", type_::BASE, k.text_subtle).max_w_full().wrap(),
             ],
             k,
         ))
@@ -1209,8 +1216,8 @@ fn mobile_demo(s: &crate::State, k: &'static Theme) -> El {
         .main(demo_main(
             vec![
                 toggle,
-                say("Click the button to open the mobile sidebar", type_::BASE, k.text_subtle).w_fit().wrap(),
-                say("Press Escape or click the backdrop to close", type_::SM, k.text_subtle).w_fit().wrap(),
+                say("Click the button to open the mobile sidebar", type_::BASE, k.text_subtle).max_w_full().wrap(),
+                say("Press Escape or click the backdrop to close", type_::SM, k.text_subtle).max_w_full().wrap(),
             ],
             k,
         ))
