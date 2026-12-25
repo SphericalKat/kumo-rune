@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use rune::{
     Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, LayoutHandler, LiveRegion,
-    Sequence, Transition, Tx, TxHandler, col, el, row,
+    PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
 };
 
 use crate::base::{SHADOW_LG, Size, fade, glyph, ringed, say};
@@ -886,14 +886,23 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
     let pin_bottom = inset - bot;
 
     let lens_hover = Rc::clone(&ui.lens);
+    let lens_move = Rc::clone(&ui.lens);
     let lens_focus = Rc::clone(&ui.lens);
     let mut stack = el()
         .key("kumo-toast-stack")
         .pin(None, None, Some(inset), Some(bot))
         .w(stack_w)
         .h(box_h)
+        .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, _, _| {
+            let ui = lens_move(s.reborrow());
+            if !ui.toasts.hover {
+                set_hover(ui, true);
+            }
+        }))
         .on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
-            set_hover(lens_hover(s.reborrow()), on);
+            if !on {
+                set_hover(lens_hover(s.reborrow()), false);
+            }
         }))
         .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
             set_focus(lens_focus(s.reborrow()), on && tx.focus_visible());
