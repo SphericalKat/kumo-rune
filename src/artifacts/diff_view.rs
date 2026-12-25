@@ -27,7 +27,7 @@ use crate::type_::{BASE, SM, XS, weight};
 use crate::{Button, Theme};
 
 /// Highlights one chunk of code, returning byte ranges and token kinds.
-pub type Highlighter = Rc<dyn Fn(&str, &str) -> Vec<(Range<usize>, Token)>>;
+pub type Highlighter = super::code::Highlighter;
 
 const LINE_HEIGHT: f32 = 20.0;
 const GAP_HEIGHT: f32 = 32.0;
@@ -552,7 +552,7 @@ impl<'a> ArtifactsDiffLines<'a> {
             let last = diff.as_ref().and_then(last_number).unwrap_or(0);
             old_len.max(new_len).max(last).to_string().len()
         };
-        let lang = language_for(&input.path);
+        let lang = super::code::code_language(&input.path);
         let sparse = input.patch.as_ref().is_none_or(|p| p.len() <= MAX_HIGHLIGHT_CHARS);
         let fits = |text: Option<&str>, lines: Option<&Vec<String>>| match text {
             None => sparse,
@@ -602,11 +602,6 @@ impl OptionHunks for Option<&ParsedFileDiff> {
     fn map_or_empty(&self) -> &[DiffHunk] {
         self.and_then(|d| Some(d.hunks.as_slice())).unwrap_or(&[])
     }
-}
-
-fn language_for(path: &str) -> Option<&'static str> {
-    let _ = path;
-    None
 }
 
 fn last_number(diff: &ParsedFileDiff) -> Option<usize> {
