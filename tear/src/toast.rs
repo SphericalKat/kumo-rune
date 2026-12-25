@@ -79,9 +79,16 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         && *ms >= 4000
     {
         if hovered || focused_toast() {
-            rule("held-toasts-stay", now >= before, || {
+            let names = |list: &[ElementInfo]| -> Vec<String> {
+                list.iter().filter(|e| is_toast(e)).filter_map(|e| name(e).map(str::to_owned)).collect()
+            };
+            let (was, is) = (names(app.before_elements()), names(&elements));
+            let left: Vec<&String> = was.iter().filter(|n| !is.contains(n)).collect();
+            rule("held-toasts-stay", left.is_empty(), || {
                 format!(
-                    "{now} toasts remain, {before} before the wait (hovered {hovered}, focused {})",
+                    "{left:?} left during the wait, {} to {} (hovered {hovered}, focused {})",
+                    was.len(),
+                    is.len(),
                     focused_toast()
                 )
             })?;
