@@ -63,8 +63,8 @@ pub struct Ui {
     preview_shown: HashSet<String>,
     /// Open or closed JSON preview nodes, keyed by file path and node path.
     preview_json: HashMap<String, bool>,
-    /// The width each Markdown table was given, by key.
-    preview_tables: HashMap<String, f32>,
+    /// The width a table or a bar of the Artifacts block was given, by key.
+    measured_widths: HashMap<String, f32>,
     /// Layout and open files of patch previews, keyed by file path.
     preview_patches: HashMap<String, PatchMemory>,
 }
@@ -349,7 +349,7 @@ impl Ui {
             preview_images: PreviewImages::new(),
             preview_shown: HashSet::new(),
             preview_json: HashMap::new(),
-            preview_tables: HashMap::new(),
+            measured_widths: HashMap::new(),
             preview_patches: HashMap::new(),
         }
     }
@@ -751,12 +751,12 @@ impl Ui {
         self.preview_patches.entry(key.to_owned()).or_default()
     }
 
-    pub(crate) fn preview_table_width(&self, key: &str) -> Option<f32> {
-        self.preview_tables.get(key).copied()
+    pub(crate) fn measured_width(&self, key: &str) -> Option<f32> {
+        self.measured_widths.get(key).copied()
     }
 
-    pub(crate) fn set_preview_table_width(&mut self, key: &str, width: f32) {
-        self.preview_tables.insert(key.to_owned(), width);
+    pub(crate) fn set_measured_width(&mut self, key: &str, width: f32) {
+        self.measured_widths.insert(key.to_owned(), width);
     }
 
     fn wake(&self, tx: &mut Tx) {

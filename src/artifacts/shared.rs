@@ -15,7 +15,7 @@ use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
 use crate::InputGroup;
-use crate::base::{EASE, EASE_OUT, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, still};
+use crate::base::{EASE, EASE_OUT, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still};
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
 use crate::type_::{BASE, LG, SM, XS, weight};
@@ -109,6 +109,11 @@ pub fn row_classes(e: El, k: &Theme) -> El {
 /// Applies the shared row layout without the bottom divider, for the last row of a list.
 pub fn row_last_classes(e: El, k: &Theme) -> El {
     row_frame(e, k, false)
+}
+
+/// Drops the bottom divider of a built row when it is the last of its list.
+pub(super) fn drop_last_divider(row: El, index: usize, count: usize) -> El {
+    if index + 1 == count { row.border_sides([0.0; 4], Color::TRANSPARENT) } else { row }
 }
 
 /// Adds hover tint, pointer cursor and the inset brand focus ring to a row.
@@ -348,7 +353,7 @@ impl<'a> ArtifactsLoading<'a> {
             .px(20.0)
             .py(36.0)
             .child(Loader::new().build(k))
-            .child(say(label, SM, k.text_subtle).wrap().align(rune::Align::Center))
+            .child(say_pretty(label, SM, k.text_subtle).wrap().align(rune::Align::Center))
     }
 }
 
@@ -528,7 +533,7 @@ impl ArtifactsSkeletonRows {
     pub fn build(self, _k: &Theme) -> El {
         let total = self.rows.len();
         let items = self.rows.into_iter().enumerate().map(|(index, row)| {
-            let row = if index + 1 == total { row.border_sides([0.0; 4], Color::TRANSPARENT) } else { row };
+            let row = drop_last_divider(row, index, total);
             el().key(index.to_string()).role("listitem").position_in_set(index + 1, total).child(row)
         });
         list_classes(col()).role("list").children(items)
@@ -570,14 +575,15 @@ impl ArtifactsEmpty {
     /// Builds the empty state with 64-point vertical padding and no border or fill.
     pub fn build(self, k: &Theme) -> El {
         let heading = if self.description.is_some() {
-            say(self.title, weight(LG, 600.0), k.text_default)
+            say_pretty(self.title, weight(LG, 600.0), k.text_default)
         } else {
-            say(self.title, BASE, k.text_subtle)
+            say_pretty(self.title, BASE, k.text_subtle)
         };
         let heading = heading.role("heading").level(2).align(rune::Align::Center).wrap().wrap_anywhere();
         let mut words = col().items_center().gap(10.0).child(heading);
         if let Some(description) = self.description {
-            words = words.child(say(description, BASE, k.text_subtle).wrap().align(rune::Align::Center).max_w(560.0));
+            words = words
+                .child(say_pretty(description, BASE, k.text_subtle).wrap().align(rune::Align::Center).max_w(560.0));
         }
         col()
             .w_full()
@@ -1484,13 +1490,9 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .key(key)
             .h(26.0)
             .shrink()
-            .items_center()
             .radius(6.0)
-            .clip_rounded(6.0)
             .fill(if open { k.base } else { Color::TRANSPARENT })
             .hover_fill(if open { k.base } else { k.tint })
-            .pl(if open { 8.0 } else { 0.0 })
-            .pr(if open { 2.0 } else { 0.0 })
             .animated_changes()
             .motion(Spring::new(0.2, 0.0));
         container = match self.open_width {
@@ -1498,7 +1500,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
                 container.frame_motion(Anim::INSTANT).w(points).animated_width(points, curve)
             }
             OpenWidth::Fill if open => container.grow(1.0).shrink().min_w(0.0).frame_motion(curve),
-            _ => container.w(26.0).justify_center().frame_motion(Anim::INSTANT).animated_width(26.0, curve),
+            _ => container.w(26.0).frame_motion(Anim::INSTANT).animated_width(26.0, curve),
         };
         container = ringed(container, 1.0, if open { k.line } else { Color::TRANSPARENT }, &[]);
         container = if open {
@@ -1509,7 +1511,18 @@ impl<'a> ArtifactsSearchMorph<'a> {
         if disabled {
             container = container.layer_opacity(0.5).inert();
         }
-        container.child(trigger).child(input).child(cancel)
+        let mut inside = row()
+            .w_full()
+            .h_full()
+            .items_center()
+            .clip_rounded(6.0)
+            .pl(if open { 8.0 } else { 0.0 })
+            .pr(if open { 2.0 } else { 0.0 })
+            .frame_motion(Anim::INSTANT);
+        if !open {
+            inside = inside.justify_center();
+        }
+        container.child(inside.child(trigger).child(input).child(cancel))
     }
 }
 
@@ -1872,7 +1885,7 @@ fn directory_row(
     render: &Rc<dyn Fn(&TreeEntry) -> El>,
     windowed: bool,
 ) -> El {
-    let row = render(entry).key(format!("{list_key}-row-{index}"));
+    let row = drop_last_divider(render(entry), index, count).key(format!("{list_key}-row-{index}"));
     let scope = list_key.to_owned();
     let wrapper = el()
         .key(entry.name.clone())

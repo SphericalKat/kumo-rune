@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Color, Current, Cursor, Curve, Easing, EditLens, El, Icon, Key, KeyEvent, KeyHandler, ScrollSpec,
-    TextEdit, TextStyle, Tx, TxHandler, col, el, row,
+    Anim, AnimExt, Color, Current, Cursor, Curve, Easing, EditLens, El, Icon, Key, KeyEvent, KeyHandler, LayoutHandler,
+    ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -32,10 +32,10 @@ use super::types::{
     TokenScope,
 };
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
-use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, popup_motion, ringed, say, still};
+use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, popup_motion, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
-use crate::type_::{BASE, SM, XS, weight};
+use crate::type_::{BASE, MD, SM, XS, weight};
 use crate::{Banner, BannerVariant, Button, ButtonVariant, InputGroup, Theme, Ui, icons};
 
 const SWITCHER_LIMIT: usize = 50;
@@ -383,7 +383,7 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
         let mobile_words = description.is_some() && !hide_mobile_description;
 
         let heading_key = format!("{}-title", self.key);
-        let title_font = if compact { weight(BASE.lh(24.0), 600.0) } else { weight(BASE, 600.0) };
+        let title_font = if compact { weight(MD, 600.0) } else { weight(BASE, 600.0) };
         let heading = row()
             .key(heading_key.clone())
             .role("heading")
@@ -405,7 +405,7 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
         if let Some(description) = description {
             let expanded = self.state.description_expanded;
             let hidden = compact && hide_mobile_description;
-            let mut text = say(description, SM, k.text_subtle).wrap().wrap_anywhere();
+            let mut text = say_pretty(description, SM, k.text_subtle).wrap().wrap_anywhere();
             if expanded {
                 text = text.max_h(144.0).scroll(ScrollSpec::default());
             } else {
@@ -1112,20 +1112,43 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             })
         };
 
+        let commits = location.tab == Tab::Commits;
         let trigger = if self.compact {
             let name = if ref_label(&model.current).is_empty() {
                 labels.branch_or_tag.clone()
             } else {
                 ref_label(&model.current)
             };
-            let button = Button::icon_only(&icons::GIT_BRANCH, labels.ref_button(&name))
-                .variant(ButtonVariant::Secondary)
-                .size(Size::Sm)
-                .icon_size(14.0)
-                .key(trigger_key.clone())
+            let mut face = row().h(26.0).w(if commits { 176.0 } else { 26.0 }).items_center().child(
+                row().w(26.0).shrink_by(0.0).justify_center().child(glyph(&icons::GIT_BRANCH, 14.0, k.text_default)),
+            );
+            if commits {
+                face = face.pr(8.0).gap(0.0).child(
+                    row()
+                        .min_w(0.0)
+                        .grow(1.0)
+                        .shrink()
+                        .items_center()
+                        .gap(8.0)
+                        .child(
+                            ArtifactsFileLabel::new(name.clone())
+                                .style(weight(XS, 500.0).mono())
+                                .build(k)
+                                .grow(1.0)
+                                .min_w(0.0),
+                        )
+                        .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).shrink_by(0.0)),
+                );
+            }
+            let face =
+                ringed(face.radius(6.0).fill(k.base).hover_fill(k.tint), 1.0, k.line, &[crate::base::SHADOW_XS[0]]);
+            headless::Button::new(focus_ring(still(face), k).cursor(Cursor::Pointer).unselectable())
+                .label(labels.ref_button(&name))
                 .on_press(toggle)
-                .build(k);
-            button.role("combobox").press_on_return()
+                .build()
+                .key(trigger_key.clone())
+                .role("combobox")
+                .press_on_return()
         } else {
             let inner = ringed(
                 row().h(26.0).items_center().pl(8.0).pr(24.0).gap(6.0).radius(6.0).fill(k.control),
@@ -1478,7 +1501,7 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
         let name = if current_ref.is_empty() { labels.branch_or_tag.clone() } else { current_ref };
         let expanded = location.tab == Tab::Commits;
         let trigger_key = format!("{}-trigger", self.key);
-        let full_width = (self.width - 32.0).max(40.0);
+        let full_width = self.width.max(40.0);
         let target_width = if expanded { full_width } else { 40.0 };
 
         let acc = Rc::clone(&self.access);
@@ -1505,24 +1528,24 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                 ArtifactsFileLabel::new(name.clone()).style(weight(BASE.lh(20.0), 500.0)).build(k).grow(1.0).min_w(0.0),
             )
             .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle).shrink_by(0.0));
+        let face =
+            el().w_full().h(40.0).clip_rounded(8.0).child(
+                row().h(40.0).w(full_width).shrink_by(0.0).items_center().pr(12.0).child(icon_box).child(label_row),
+            );
         let visual = ringed(
-            row()
-                .h(40.0)
+            el().h(40.0)
                 .w(target_width)
                 .shrink_by(0.0)
-                .items_center()
-                .pr(12.0)
                 .radius(8.0)
                 .fill(k.base)
-                .clip_rounded(8.0)
+                .hover_fill(k.tint)
                 .animated_changes()
                 .animated_width(target_width, Curve::tween(0.2, DRAWER_EASE)),
             1.0,
             k.line,
             &[crate::base::SHADOW_XS[0]],
         );
-        let visual = focus_ring(still(visual), k).hover_fill(k.tint).cursor(Cursor::Pointer).unselectable();
-        let visual = visual.child(icon_box).child(label_row);
+        let visual = focus_ring(still(visual), k).cursor(Cursor::Pointer).unselectable().child(face);
         let trigger = headless::Button::new(visual)
             .label(labels.ref_button(&name))
             .on_press(trigger_open)
@@ -1799,6 +1822,19 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
             .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
             .border_layout();
 
+        let inner_width = self.ui.measured_width(&self.key).unwrap_or(width) - 32.0;
+        if compact {
+            let lens = Rc::clone(&self.ui.lens);
+            let key = self.key.clone();
+            bar = bar.on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+                let ui = lens(s);
+                if ui.measured_width(&key).is_some_and(|known| (known - rect[2]).abs() < 0.01) {
+                    tx.live_only();
+                } else {
+                    ui.set_measured_width(&key, rect[2]);
+                }
+            }));
+        }
         if !compact {
             let mut left = row().shrink_by(0.0).h(26.0).items_center();
             if has_sidebar {
@@ -1912,7 +1948,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
             group = group.child(
                 ArtifactsBranchSheet::new(self.ui, self.state, self.data, labels, Rc::clone(&self.access))
                     .key(format!("{}-branch-sheet", self.key))
-                    .width(width)
+                    .width(inner_width)
                     .viewport_width(self.viewport_width)
                     .viewport_height(self.viewport_height)
                     .build(k, layer),
@@ -1932,7 +1968,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 .viewport(self.viewport_width, self.viewport_height)
                 .build(k, layer)
                 .w_full();
-                group = group.child(el().absolute(48.0, 0.0).w((width - 80.0).max(0.0)).child(sheet));
+                group = group.child(el().absolute(48.0, 0.0).w((inner_width - 48.0).max(0.0)).child(sheet));
             }
             bar = bar.child(group);
         }

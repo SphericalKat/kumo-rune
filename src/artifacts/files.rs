@@ -35,8 +35,8 @@ use super::util::{
     parent_path, resolve_location, split_lines,
 };
 use crate::base::{
-    EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, on, ringed, say, still,
-    toward,
+    EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, on, ringed, say, say_pretty,
+    still, toward,
 };
 use crate::type_::{BASE, LG, SM, XS, weight};
 use crate::{Badge, BadgeVariant, Button, ButtonVariant, Theme, Ui, icons};
@@ -685,7 +685,8 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .labels(ctx.labels)
                             .ui(ctx.ui)
                             .on_link_handler(link)
-                            .highlighter(ctx.options.highlighter.clone());
+                            .highlighter(ctx.options.highlighter.clone())
+                            .on_download(download_handler(&ctx.on_download, data));
                         if let Some(open) = &ctx.on_view_raw {
                             let open = Rc::clone(open);
                             let file = data.clone();
@@ -1134,7 +1135,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                         .w_full()
                         .px(16.0)
                         .py(24.0)
-                        .child(say(text, SM, k.text_subtle).wrap().align(rune::Align::Center).w_full()),
+                        .child(say_pretty(text, SM, k.text_subtle).wrap().align(rune::Align::Center).w_full()),
                 );
             } else {
                 let all_matches =
@@ -1251,6 +1252,12 @@ fn section_title(k: &Theme, top: bool) -> El {
         .fill(k.elevated)
         .border_sides([if top { 1.0 } else { 0.0 }, 0.0, 1.0, 0.0], k.hairline)
         .border_layout()
+}
+
+fn download_handler<S: 'static>(download: &Option<FileActionFn<S>>, file: &FileData) -> Option<TxHandler> {
+    let download = Rc::clone(download.as_ref().filter(|_| can_download(file))?);
+    let file = file.clone();
+    Some(TxHandler::new(move |s: &mut S, tx: &mut Tx| download(s, &file, tx)))
 }
 
 fn files_skeleton(k: &Theme) -> El {
@@ -1373,6 +1380,7 @@ fn readme_section<S: 'static>(
             .ui(ctx.ui)
             .on_link_handler(link)
             .highlighter(ctx.options.highlighter.clone())
+            .on_download(download_handler(&ctx.on_download, file))
             .fallback(fallback);
         if let Some(open) = &ctx.on_view_raw {
             let open = Rc::clone(open);
@@ -1476,7 +1484,7 @@ fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: 
         .items_center()
         .gap(10.0)
         .child(
-            say(ctx.labels.open_as_plain_text.clone(), weight(LG, 600.0), k.text_default)
+            say_pretty(ctx.labels.open_as_plain_text.clone(), weight(LG, 600.0), k.text_default)
                 .role("heading")
                 .level(2)
                 .align(rune::Align::Center)
@@ -1484,7 +1492,7 @@ fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: 
                 .wrap_anywhere(),
         )
         .child(
-            say(format!("{} · {}", format_bytes(size), ctx.labels.lines(count)), BASE, k.text_subtle)
+            say_pretty(format!("{} · {}", format_bytes(size), ctx.labels.lines(count)), BASE, k.text_subtle)
                 .wrap()
                 .align(rune::Align::Center)
                 .max_w(560.0),
@@ -1499,7 +1507,7 @@ fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: 
         .child(ArtifactsFileIcon::new(&file.path).size(36.0).build(k))
         .child(words)
         .child(
-            say(ctx.labels.large_file_hint.clone(), SM, k.text_subtle)
+            say_pretty(ctx.labels.large_file_hint.clone(), SM, k.text_subtle)
                 .wrap()
                 .align(rune::Align::Center)
                 .max_w(288.0)
@@ -1699,7 +1707,7 @@ fn file_actions<S: 'static>(
             .pr(8.0)
             .py(8.0)
             .child(ArtifactsFileIcon::new(&file.path).size(14.0).build(k).absolute(8.0, 11.0))
-            .child(say(base_name(&file.path), weight(SM.lh(20.0), 500.0), k.text_default).wrap().wrap_anywhere())
+            .child(say_pretty(base_name(&file.path), weight(SM.lh(20.0), 500.0), k.text_default).wrap().wrap_anywhere())
             .child(say(file_details(file, labels), XS, k.text_subtle));
         header = header.key(format!("{menu_key}-label"));
         rows = rows.child(header).child(el().h(1.0).my(4.0).mx(-4.0).fill(k.hairline).role("separator"));

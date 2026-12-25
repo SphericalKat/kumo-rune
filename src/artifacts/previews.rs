@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Cursor, El, GridTrack, IconSource, Image, IntoPressHandler, LinkHandler, Shape, Span, SurfaceFit, TextStyle, Tx,
-    TxHandler, col, el, rich, row,
+    Cursor, El, IconSource, Image, IntoPressHandler, LinkHandler, Shape, Span, SurfaceFit, TextStyle, Tx, TxHandler,
+    col, el, rich, row,
 };
 
 use super::code::Highlighter;
@@ -18,7 +18,7 @@ use super::diff::{format_unified_patch, parse_unified_patch};
 use super::diff_view::{ArtifactsDiffList, DiffViewState, initially_expanded};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
-use super::markdown::{ArtifactsMarkdown, aligned_shift, say_aligned};
+use super::markdown::{ArtifactsMarkdown, ColumnSizes, aligned_shift, say_aligned, scroll_table};
 use super::shared::{ArtifactsEmpty, ArtifactsLoading, footer_classes};
 use super::types::{DiffFile, DiffFileKind, DiffMode, FileData};
 use super::util::{base_name, format_bytes};
@@ -104,6 +104,8 @@ pub struct PreviewInput<'a> {
     pub highlighter: Option<&'a Highlighter>,
     pub ui: Option<&'a Ui>,
     pub open: Option<&'a TxHandler>,
+    /// Saves the file, for a preview that shows only a part of it.
+    pub download: Option<&'a TxHandler>,
     /// The width the preview has.
     pub width: f32,
     /// Where menus and dialogs of the preview go.
@@ -583,8 +585,11 @@ fn render_json(input: &PreviewInput) -> Result<El, PreviewError> {
 fn preview_limit(text: &str, input: &PreviewInput) -> El {
     let k = input.theme;
     let bar = footer_classes(row().flex_wrap().items_center().gap(12.0).fill(k.base).sticky_bottom(0.0), k);
-    bar.child(say_aligned(text.to_owned(), XS, k.text_subtle).role("status"))
-        .child(Button::new(input.labels.download.clone()).size(Size::Sm).build(k))
+    let bar = bar.child(say_aligned(text.to_owned(), XS, k.text_subtle).role("status"));
+    let Some(download) = input.download else {
+        return bar;
+    };
+    bar.child(Button::new(input.labels.download.clone()).size(Size::Sm).on_press(download.clone()).build(k))
 }
 
 fn delimited_table(input: &PreviewInput) -> El {
@@ -600,54 +605,44 @@ fn delimited_table(input: &PreviewInput) -> El {
     let table = if columns == 0 {
         col().w_full()
     } else {
-        let mut widths = vec![0.0f32; columns];
-        for (column, width) in widths.iter_mut().enumerate() {
-            let text = head.get(column).map(String::as_str).unwrap_or("");
-            *width = advance(text, table_font(true));
-        }
-        for data in &shown {
-            for (column, width) in widths.iter_mut().enumerate() {
-                let text = data.get(column).map(String::as_str).unwrap_or("");
-                *width = width.max(advance(text, table_font(false)));
+        let mut sizes = ColumnSizes::new(columns);
+        for (data, header) in std::iter::once((&head, true)).chain(shown.iter().map(|data| (data, false))) {
+            for (column, text) in data.iter().enumerate() {
+                let font = table_font(header);
+                let word = text.split_whitespace().map(|word| advance(word, font)).fold(0.0, f32::max);
+                sizes.add(column, word, advance(text, font));
             }
         }
-        let tracks: Vec<GridTrack> = widths
-            .iter()
-            .map(|&width| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr((width + 24.0).max(1.0))))
-            .collect();
+        let mut hasher = DefaultHasher::new();
+        input.text.hash(&mut hasher);
+        let key = format!("{}:{:x}", input.path, hasher.finish());
         let mut cells: Vec<El> = Vec::with_capacity(columns * (shown.len() + 1));
         for column in 0..columns {
             let text = head.get(column).map(String::as_str).unwrap_or("");
-            let mut cell = row().w_full().items_center().padding(12.0).min_h(45.5).fill(k.base);
+            let mut cell = row().w_full().items_center().padding(12.0).pb(12.5).fill(k.base);
             if shown.is_empty() {
                 cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
             }
-            cells.push(cell.child(say_aligned(text.to_owned(), table_font(true), k.text_default).wrap()));
+            let words = say_aligned(text.to_owned(), table_font(true), k.text_default);
+            cells.push(cell.child(words.wrap().wrap_greedy().min_w(0.0).grow(1.0).shrink()));
         }
         for (index, data) in shown.iter().enumerate() {
             for column in 0..columns {
                 let text = data.get(column).map(String::as_str).unwrap_or("");
                 let mut cell = row().w_full().items_center().padding(12.0);
-                cell = cell.min_h(if index == 0 { 45.5 } else { 45.0 });
                 if index == 0 {
-                    cell = cell.border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
+                    cell = cell.pt(12.5).border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
                 }
                 if index % 2 == 1 {
                     cell = cell.fill(k.elevated);
                 }
-                cells.push(cell.child(say_aligned(text.to_owned(), table_font(false), k.text_default).wrap()));
+                let words = say_aligned(text.to_owned(), table_font(false), k.text_default);
+                cells.push(cell.child(words.wrap().wrap_greedy().min_w(0.0).grow(1.0).shrink()));
             }
         }
-        el().w_full().grid_columns(&tracks).children(cells)
+        scroll_table(key, &sizes, cells, labels, input.ui, k)
     };
-    let wrapper = el()
-        .w_full()
-        .scroll_x()
-        .focusable(true)
-        .focus_ring(2.0, -2.0, k.brand)
-        .role("group")
-        .label(labels.table.clone())
-        .child(table);
+    let wrapper = table;
     if shown.len() < rows.len() {
         col().w_full().child(wrapper).child(preview_limit(&labels.showing_rows(shown.len(), rows.len()), input))
     } else {
@@ -1090,10 +1085,9 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
         content.push_str(&scalar);
         let color = if matches!(value, Json::String(_)) { k.text_success } else { k.text_warning };
         spans.push(Span::new(start, content.len()).color(color));
-        return el()
-            .w_full()
-            .min_h(20.0)
-            .child(rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap());
+        return el().w_full().min_h(20.0).child(
+            rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap().wrap_greedy(),
+        );
     }
     let list = value.is_array();
     let entries = value.entries();
@@ -1112,7 +1106,8 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
     content.push_str(&input.labels.json_entries(entries.len(), list));
     content.push(' ');
     spans.push(Span::new(count_start, content.len()).color(k.text_subtle));
-    let summary_text = rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap();
+    let summary_text =
+        rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap().wrap_greedy();
     let triangle = if open { [[0.0, 7.0], [7.5, 7.0], [3.75, 13.5]] } else { [[0.0, 6.5], [6.5, 10.25], [0.0, 14.0]] };
     let color = k.text_subtle;
     let marker = el().w(12.7).h(20.0).shrink().shape_with(move |_, _| Shape::new().fill(triangle, color));
@@ -1142,9 +1137,13 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
             children = children.child(json_node(name, child, depth + 1, &child_key, input));
         }
         if depth > 0 && shown.len() < entries.len() {
-            children = children.child(el().w_full().min_h(20.0).child(
-                say_aligned(input.labels.more_json_entries(entries.len() - shown.len()), font, k.text_subtle).wrap(),
-            ));
+            children = children.child(
+                el().w_full().min_h(20.0).child(
+                    say_aligned(input.labels.more_json_entries(entries.len() - shown.len()), font, k.text_subtle)
+                        .wrap()
+                        .wrap_greedy(),
+                ),
+            );
         }
         node = node.child(
             el().ml(6.0).border_sides([0.0, 0.0, 0.0, 1.0], k.hairline).border_layout().pl(16.0).child(children),
@@ -1319,6 +1318,7 @@ pub struct PreviewSlot<'a> {
     loading: bool,
     ui: Option<&'a Ui>,
     open: Option<TxHandler>,
+    download: Option<TxHandler>,
     width: f32,
 }
 
@@ -1337,6 +1337,7 @@ impl<'a> PreviewSlot<'a> {
             loading: false,
             ui: None,
             open: None,
+            download: None,
             width: 1024.0,
         }
     }
@@ -1405,6 +1406,12 @@ impl<'a> PreviewSlot<'a> {
         self
     }
 
+    /// Saves the file from the note under a preview that is cut short.
+    pub fn on_download(mut self, handler: Option<TxHandler>) -> Self {
+        self.download = handler;
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let PreviewSlot {
             preview,
@@ -1419,6 +1426,7 @@ impl<'a> PreviewSlot<'a> {
             loading,
             ui,
             open,
+            download,
             width,
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
@@ -1458,6 +1466,7 @@ impl<'a> PreviewSlot<'a> {
             highlighter: highlighter.as_ref(),
             ui,
             open: open.as_ref(),
+            download: download.as_ref(),
             width,
             layer: &menus,
         };

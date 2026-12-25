@@ -73,7 +73,7 @@ pub struct State {
 impl Default for State {
     fn default() -> State {
         State {
-            width: 1024.0,
+            width: 0.0,
             load: LoadStates { select: SelectState::new(), mode: LoadMode::Ready, artifacts: ArtifactsState::new() },
             hero: DemoScene {
                 api: DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal),
@@ -133,7 +133,9 @@ fn measure() -> LayoutHandler {
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let page = &s.pages.artifacts;
-    let width = page.width;
+    let window = s.window.get();
+    // The first frame comes before the first measure.
+    let width = if page.width > 0.0 { page.width } else { (window.0 - 48.0).max(0.0) };
     let demo_options = |namespaces: Vec<String>| ArtifactsOptions {
         namespaces,
         has_tokens: true,
@@ -150,7 +152,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // 0. Hero: the whole block on the made-up API across two namespaces.
     let hero_options = demo_options(DEMO_NAMESPACES.iter().map(|ns| (*ns).to_owned()).collect());
     let hero_data = scene_data(&page.hero, &hero_options);
-    let hero = demo_artifacts(&s.ui, &page.hero, &hero_options, &hero_data, hero_scene, "artifacts-hero", None, width)
+    let hero = demo_artifacts(&s.ui, &page.hero, &hero_options, &hero_data, hero_scene, "artifacts-hero", None, width, window)
         .build(k, layer)
         .min_h(560.0);
     let hero = col().w_full().on_layout_handler(measure()).child(hero);
@@ -163,16 +165,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     })
     .key("artifacts-repository")
     .width(width)
+    .viewport_width(window.0)
+    .viewport_height(window.1)
     .build(k, layer);
     let repository = col().w_full().on_layout_handler(measure()).child(repository);
 
     // 2. Load states: the repository list with ready, loading, failed and empty data.
-    let load = load_states(page, &s.ui, k, layer);
+    let load = load_states(page, &s.ui, width, window, k, layer);
 
     // 3. State: the starter loaders with the place in plain app state.
     let state_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..base_options() };
     let state_data = starter_data(page.state_demo.location.as_ref(), "");
-    let state_demo = state_artifacts(&s.ui, page, &state_options, &state_data, k, layer);
+    let state_demo = state_artifacts(&s.ui, page, width, window, &state_options, &state_data, k, layer);
     let state_demo = col().w_full().on_layout_handler(measure()).child(state_demo.min_h(520.0));
 
     // 4. Hash: two namespaces, a fork that adds a row, and a message.
@@ -187,6 +191,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     })
     .key("artifacts-hash")
     .width(width)
+    .viewport_width(window.0)
+    .viewport_height(window.1)
     .on_fork_repo(|s: &mut crate::State, name, source| {
         let scene = &mut state(s).hash;
         scene.message = format!("Forked {} into {name}", source.repo);
@@ -220,6 +226,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         Artifacts::new(&s.ui, &page.router, &router_data, &router_options, |s: &mut crate::State| &mut state(s).router)
             .key("artifacts-router")
             .width(width)
+            .viewport_width(window.0)
+            .viewport_height(window.1)
             .build(k, layer)
             .min_h(520.0);
     let router = col().w_full().gap(12.0).on_layout_handler(measure()).child(router_words).child(router);
@@ -228,7 +236,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let french = french_labels();
     let composed_options = demo_options(Vec::new());
     let composed_data = scene_data(&page.composed, &composed_options);
-    let wide = s.window.get().0 >= 768.0;
+    let wide = window.0 >= 768.0;
     let composed = demo_artifacts(
         &s.ui,
         &page.composed,
@@ -238,8 +246,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         "artifacts-composed",
         Some(&french),
         width,
+        window,
     )
-    .repository(move |parts, k, layer| composed_layout(parts, page, wide, k, layer))
+    .repository(move |parts, k, layer| composed_layout(parts, page, width, wide, k, layer))
     .build(k, layer)
     .min_h(520.0);
     let composed = col().w_full().on_layout_handler(measure()).child(composed);
@@ -256,6 +265,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         "artifacts-renderers",
         None,
         width,
+        window,
     )
     .build(k, layer)
     .min_h(560.0);
@@ -276,6 +286,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
 fn state_artifacts(
     ui: &kumo_rune::Ui,
     page: &State,
+    width: f32,
+    window: (f32, f32),
     options: &ArtifactsOptions,
     data: &ArtifactsData,
     k: &Theme,
@@ -283,11 +295,13 @@ fn state_artifacts(
 ) -> El {
     Artifacts::new(ui, &page.state_demo, data, options, |s: &mut crate::State| &mut state(s).state_demo)
         .key("artifacts-state")
-        .width(page.width)
+        .width(width)
+        .viewport_width(window.0)
+        .viewport_height(window.1)
         .build(k, layer)
 }
 
-fn load_states(page: &State, ui: &kumo_rune::Ui, k: &Theme, layer: &mut Vec<El>) -> El {
+fn load_states(page: &State, ui: &kumo_rune::Ui, width: f32, window: (f32, f32), k: &Theme, layer: &mut Vec<El>) -> El {
     let select =
         Select::new(ui, "artifacts-load-select", &page.load.select, |s: &mut crate::State| &mut state(s).load.select)
             .label("Repository list")
@@ -309,7 +323,9 @@ fn load_states(page: &State, ui: &kumo_rune::Ui, k: &Theme, layer: &mut Vec<El>)
     let artifacts =
         Artifacts::new(ui, &page.load.artifacts, &data, &options, |s: &mut crate::State| &mut state(s).load.artifacts)
             .key("artifacts-load")
-            .width(page.width)
+            .width(width)
+            .viewport_width(window.0)
+            .viewport_height(window.1)
             .on_create_repo(|_s: &mut crate::State, input| {
                 Ok(Repo {
                     name: input.name.clone(),
@@ -498,11 +514,14 @@ fn demo_artifacts<'a>(
     key: &str,
     labels: Option<&'a Labels>,
     width: f32,
+    window: (f32, f32),
 ) -> Artifacts<'a, crate::State> {
     let mut artifacts =
         Artifacts::new(ui, &scene.artifacts, data, options, move |s: &mut crate::State| &mut field(s).artifacts)
             .key(key)
             .width(width)
+            .viewport_width(window.0)
+            .viewport_height(window.1)
             .on_create_repo(move |s, input| {
                 let scene = field(s);
                 let repo = scene.api.create_repo(input)?;
@@ -601,11 +620,12 @@ fn french_time_ago(ms: i64) -> String {
 fn composed_layout(
     parts: &ArtifactsRepoParts<'_, crate::State>,
     page: &State,
+    width: f32,
     wide: bool,
     k: &Theme,
     layer: &mut Vec<El>,
 ) -> El {
-    let action = if page.width < 640.0 {
+    let action = if width < 640.0 {
         parts.menu(k, layer)
     } else {
         parts.clone_button(|button| button.variant(ButtonVariant::Primary).size(Size::Sm), k, layer)

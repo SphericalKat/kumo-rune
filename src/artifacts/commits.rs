@@ -14,8 +14,8 @@ use super::labels::Labels;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsListFooter, ArtifactsSkeleton,
     ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, ResourceStateOptions,
-    SKELETON_WIDTHS, list_classes, on_row_key, resource_state, row_classes, stale_error, stale_list_error, status_of,
-    status_of_list,
+    SKELETON_WIDTHS, drop_last_divider, list_classes, on_row_key, resource_state, row_classes, stale_error,
+    stale_list_error, status_of, status_of_list,
 };
 use super::state::ArtifactsState;
 use super::types::{
@@ -23,7 +23,7 @@ use super::types::{
     DiffMode, Location, Person, RepoLocation, Resource, ShownAuthor, Tab, Timestamp,
 };
 use super::util::{ResolvedLocation, message_body, resolve_location, short_hash, subject_or, to_millis};
-use crate::base::{EASE, On, Size, glyph, ringed, say, still};
+use crate::base::{EASE, On, Size, glyph, ringed, say, say_pretty, still};
 use crate::display::{Badge, BadgeVariant};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::{Button, ButtonVariant, Link, LinkVariant, Theme, icons};
@@ -304,7 +304,7 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
                     el().key(commit.hash.clone())
                         .role("listitem")
                         .position_in_set(index + 1, items.len())
-                        .child(row.build(k)),
+                        .child(drop_last_divider(row.build(k), index, items.len())),
                 );
             }
             body.push(list);
@@ -782,13 +782,14 @@ fn avatar_view(
         .items_center()
         .justify_center()
         .radius(4.0)
-        .clip_rounded(4.0)
         .fill(fill)
         .child(say(initials, font, ink));
     if let Some(pixels) = photo {
         e = e.child(
             el().absolute(0.0, 0.0)
                 .size(size, size)
+                .radius(4.0)
+                .clip_rounded(4.0)
                 .pixels_fit(&pixels, SurfaceFit::Fill)
                 .transition(Transition::opacity())
                 .transition_motion(Curve::tween(0.15, EASE), Curve::tween(0.15, EASE)),
@@ -883,8 +884,8 @@ fn subject_link(label: &str, desktop: bool, press: TxHandler, nav: Option<&RowNa
     let ink = k.text_default;
     let len = label.len();
     let line = TextDecoration::underline(0..len).color(ink).thickness(style.size * 0.0625);
-    let mut words = say(label.to_owned(), style, ink).a11y_hidden();
-    let mut overlay = say(label.to_owned(), style, Color::TRANSPARENT)
+    let mut words = say_pretty(label.to_owned(), style, ink).a11y_hidden();
+    let mut overlay = say_pretty(label.to_owned(), style, Color::TRANSPARENT)
         .text_decoration(line)
         .a11y_hidden()
         .absolute(0.0, 0.0)
@@ -896,7 +897,7 @@ fn subject_link(label: &str, desktop: bool, press: TxHandler, nav: Option<&RowNa
         words = words.truncate();
         overlay = overlay.truncate();
     } else {
-        words = words.wrap().max_lines(2);
+        words = words.wrap().max_lines(2).min_w(0.0).max_w_frac(1.0).shrink();
         overlay = overlay.wrap().max_lines(2);
     }
     let mut content = el()
@@ -1169,12 +1170,12 @@ fn commit_path_files<S: 'static>(
                 .border_layout()
                 .px(16.0)
                 .py(8.0)
-                .child(say(labels.diff_truncated(files.len(), omitted_files), XS, k.text_subtle).wrap()),
+                .child(say_pretty(labels.diff_truncated(files.len(), omitted_files), XS, k.text_subtle).wrap()),
         );
     }
     if files.is_empty() {
         section = section.child(
-            say(labels.no_files_changed.clone(), SM, k.text_subtle)
+            say_pretty(labels.no_files_changed.clone(), SM, k.text_subtle)
                 .w_full()
                 .align(rune::Align::Center)
                 .px(16.0)
@@ -1191,6 +1192,7 @@ fn commit_path_files<S: 'static>(
                 index: position,
             });
             let row = changed_file_row(file, hash, parent.as_deref(), &location, labels, access, nav, k);
+            let row = drop_last_divider(row, index, files.len());
             list = list
                 .child(el().key(file.path.clone()).role("listitem").position_in_set(index + 1, files.len()).child(row));
         }

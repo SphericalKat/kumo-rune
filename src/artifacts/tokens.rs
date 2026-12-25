@@ -19,7 +19,7 @@ use super::types::{
     ArtifactsData, ArtifactsError, ArtifactsOptions, ErrorCode, RepoTarget, Timestamp, Token, TokenState,
 };
 use super::util::now_millis;
-use crate::base::{Size, glyph, say, still};
+use crate::base::{Size, glyph, say, say_pretty, still};
 use crate::dialog::{LayerDialog, LayerDialogAction};
 use crate::type_::{MONO, SM, XS, weight};
 use crate::{Badge, BadgeVariant, Button, Theme, Ui, icons};
@@ -216,14 +216,16 @@ impl<'a> ArtifactsTokens<'a> {
                 )
                 .wrap(),
             );
-            details = details
-                .child(say(self.labels.created(&token_time_value(&selected.created_at)), SM, k.text_subtle).wrap());
-            details = details
-                .child(say(self.labels.expires(&token_time_value(&selected.expires_at)), SM, k.text_subtle).wrap());
+            details = details.child(
+                say_pretty(self.labels.created(&token_time_value(&selected.created_at)), SM, k.text_subtle).wrap(),
+            );
+            details = details.child(
+                say_pretty(self.labels.expires(&token_time_value(&selected.expires_at)), SM, k.text_subtle).wrap(),
+            );
             sheet_body = sheet_body.child(details);
             if confirming {
                 sheet_body = sheet_body.child(
-                    say(self.labels.revoke_token_hint.clone(), SM, k.text_default)
+                    say_pretty(self.labels.revoke_token_hint.clone(), SM, k.text_default)
                         .wrap()
                         .mt(12.0)
                         .live_region(LiveRegion::Polite),
@@ -367,7 +369,7 @@ fn token_row(
                     )
                     .child(row().shrink().items_center().gap(8.0).child(badge)),
             )
-            .child(say(metadata, XS, k.text_subtle).wrap())
+            .child(say_pretty(metadata, XS, k.text_subtle).wrap())
     };
     let mut out = frame.child(summary);
     if token.state == TokenState::Active

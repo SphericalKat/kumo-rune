@@ -27,7 +27,9 @@ use super::util::{
     NAME_MAX_LENGTH, base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote,
     join_path, now_millis, repo_path, resolve_location, valid_name,
 };
-use crate::base::{EASE, SHADOW_LG, SHADOW_MD, Size, fade, focus_ring, glyph, popup_motion, ringed, say, still};
+use crate::base::{
+    EASE, SHADOW_LG, SHADOW_MD, Size, fade, focus_ring, glyph, popup_motion, ringed, say, say_pretty, still,
+};
 use crate::dialog::{LayerDialog, LayerDialogAction, LayerDialogSize};
 use crate::loader::Loader;
 use crate::type_::{BASE, MONO, SM, XS, weight};
@@ -289,7 +291,7 @@ impl<'a> ArtifactsForkButton<'a> {
                 open_fork(state, FORK_BUTTON_OWNER, &source);
             }));
         }
-        let trigger = button.build(k);
+        let trigger = row().shrink_by(0.0).child(button.build(k));
         if open && let Some(lens) = lens {
             fork_dialog(
                 self.ui,
@@ -962,7 +964,7 @@ impl<'a> ArtifactsCloneButton<'a> {
                         .key("clone-head")
                         .gap(2.0)
                         .child(say(title.clone(), weight(SM.lh(20.0), 600.0), k.text_default).key("clone-title"))
-                        .child(say(description, XS, k.text_subtle).wrap().key("clone-desc")),
+                        .child(say_pretty(description, XS, k.text_subtle).wrap().key("clone-desc")),
                 );
             for child in clone_body(
                 self.ui,
@@ -1768,7 +1770,7 @@ fn small_error_banner(text: String, k: &Theme) -> El {
                 .grow(1.0)
                 .shrink()
                 .pt(1.0)
-                .child(say(text, SM.lh(17.875), k.text_danger).wrap().key("clone-banner-text")),
+                .child(say_pretty(text, SM.lh(17.875), k.text_danger).wrap().key("clone-banner-text")),
         )
 }
 

@@ -983,7 +983,7 @@ fn code_block(code: &str, ink: Color, labels: &Labels, k: &Theme) -> El {
         .role("group")
         .label(labels.code.clone())
         .child(body);
-    ringed(pre, 1.0, k.hairline, &[])
+    ringed(el().w_full().radius(6.0).child(pre), 1.0, k.hairline, &[])
 }
 
 fn heading(line: &str) -> Option<(u8, &str)> {
@@ -1129,36 +1129,19 @@ fn table(
     ui: Option<&Ui>,
 ) -> El {
     let columns = head.len();
-    let mut widths = vec![0.0f32; columns];
-    let mut mins = vec![0.0f32; columns];
-    for (column, cell) in head.iter().enumerate() {
-        let pieces = inline_pieces(cell, path, &labels.image);
-        widths[column] = widths[column].max(inline_width(&pieces, table_font(true)));
-        mins[column] = mins[column].max(inline_min_width(&pieces, table_font(true)));
-    }
-    for row in rows {
-        for (column, width) in widths.iter_mut().enumerate() {
-            let text = row.get(column).map(String::as_str).unwrap_or("");
+    let mut sizes = ColumnSizes::new(columns);
+    for (data, header) in std::iter::once((head, true)).chain(rows.iter().map(|row| (row.as_slice(), false))) {
+        for (column, text) in data.iter().enumerate().take(columns) {
             let pieces = inline_pieces(text, path, &labels.image);
-            *width = width.max(inline_width(&pieces, table_font(false)));
-            mins[column] = mins[column].max(inline_min_width(&pieces, table_font(false)));
+            let font = table_font(header);
+            sizes.add(column, inline_min_width(&pieces, font), inline_width(&pieces, font));
         }
     }
-    let maxs: Vec<f32> = widths.iter().map(|width| (width + 24.0).max(1.0)).collect();
-    let mins: Vec<f32> = mins.iter().map(|width| (width + 24.0).max(1.0)).collect();
-    let key = table_key(path, head, rows);
-    let available = ui.and_then(|ui| ui.preview_table_width(&key));
-    let (tracks, grid_width) = match available {
-        Some(available) => table_tracks(&mins, &maxs, available),
-        None => {
-            (maxs.iter().map(|&width| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr(width))).collect(), 0.0)
-        }
-    };
     let mut cells: Vec<El> = Vec::with_capacity(columns * (rows.len() + 1));
     for (column, cell) in head.iter().enumerate() {
         let _ = column;
         let content = table_cell_text(cell, table_font(true), k.text_default, path, labels, handler, k);
-        let mut cell = row().items_center().padding(12.0).min_h(45.5).fill(k.base);
+        let mut cell = row().items_center().padding(12.0).pb(12.5).fill(k.base);
         if rows.is_empty() {
             cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
         }
@@ -1168,9 +1151,9 @@ fn table(
         for column in 0..columns {
             let text = data.get(column).map(String::as_str).unwrap_or("");
             let content = table_cell_text(text, table_font(false), k.text_default, path, labels, handler, k);
-            let mut cell_el = row().items_center().padding(12.0).min_h(if index == 0 { 45.5 } else { 45.0 });
+            let mut cell_el = row().items_center().padding(12.0);
             if index == 0 {
-                cell_el = cell_el.border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
+                cell_el = cell_el.pt(12.5).border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
             }
             if index % 2 == 1 {
                 cell_el = cell_el.fill(k.elevated);
@@ -1178,14 +1161,54 @@ fn table(
             cells.push(cell_el.child(content));
         }
     }
+    let scroll = scroll_table(table_key(path, head, rows), &sizes, cells, labels, ui, k).radius(6.0).clip_rounded(6.0);
+    ringed(el().w_full().radius(6.0).child(scroll), 1.0, k.hairline, &[])
+}
+
+/// The narrowest and widest each column of a table can be, with its padding.
+pub(super) struct ColumnSizes {
+    mins: Vec<f32>,
+    maxs: Vec<f32>,
+}
+
+impl ColumnSizes {
+    pub(super) fn new(columns: usize) -> ColumnSizes {
+        ColumnSizes { mins: vec![24.0; columns], maxs: vec![24.0; columns] }
+    }
+
+    /// Counts one cell: the width of its longest word and of its whole line.
+    pub(super) fn add(&mut self, column: usize, word: f32, line: f32) {
+        if let (Some(min), Some(max)) = (self.mins.get_mut(column), self.maxs.get_mut(column)) {
+            *min = min.max(word + 24.0);
+            *max = max.max(line + 24.0);
+        }
+    }
+}
+
+/// Lays cells out as a browser lays out a table as wide as its box, which scrolls when the words do not fit.
+///
+/// `ui` remembers the width of the box under `key`; without it, no cell wraps.
+pub(super) fn scroll_table(
+    key: String,
+    sizes: &ColumnSizes,
+    cells: Vec<El>,
+    labels: &Labels,
+    ui: Option<&Ui>,
+    k: &Theme,
+) -> El {
+    let (tracks, grid_width) = match ui.and_then(|ui| ui.measured_width(&key)) {
+        Some(available) => table_tracks(&sizes.mins, &sizes.maxs, available),
+        None => {
+            let track = |&width: &f32| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr(width));
+            (sizes.maxs.iter().map(track).collect(), 0.0)
+        }
+    };
     let mut grid = el().w_full().min_w(0.0).grid_columns(&tracks).children(cells);
     if grid_width > 0.0 {
         grid = grid.w(grid_width);
     }
     let mut scroll = el()
         .w_full()
-        .radius(6.0)
-        .clip_rounded(6.0)
         .scroll_x()
         .focusable(true)
         .focus_ring(2.0, -2.0, k.brand)
@@ -1194,18 +1217,17 @@ fn table(
         .child(grid);
     if let Some(ui) = ui {
         let lens = Rc::clone(&ui.lens);
-        let measure_key = key.clone();
         scroll = scroll.on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
             let width = rect[2];
             let ui = lens(s);
-            if ui.preview_table_width(&measure_key).is_some_and(|known| (known - width).abs() < 0.01) {
+            if ui.measured_width(&key).is_some_and(|known| (known - width).abs() < 0.01) {
                 tx.live_only();
             } else {
-                ui.set_preview_table_width(&measure_key, width);
+                ui.set_measured_width(&key, width);
             }
         }));
     }
-    ringed(el().w_full().radius(6.0).child(scroll), 1.0, k.hairline, &[])
+    scroll
 }
 
 fn table_cell_text(

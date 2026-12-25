@@ -22,7 +22,7 @@ use super::labels::Labels;
 use super::shared::ArtifactsFileLabel;
 use super::types::{ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffStats, RenderDiffInput};
 use super::util::base_name;
-use crate::base::{On, SHADOW_LG, Size, browser_shift, fade, glyph, popup_motion, ringed, say, still};
+use crate::base::{On, SHADOW_LG, Size, browser_shift, fade, glyph, popup_motion, ringed, say, say_pretty, still};
 use crate::code::Token;
 use crate::display::{Badge, BadgeVariant};
 use crate::type_::{BASE, SM, XS, weight};
@@ -632,7 +632,12 @@ fn last_number(diff: &ParsedFileDiff) -> Option<usize> {
 }
 
 fn placeholder_block(text: &str, k: &Theme) -> El {
-    col().w_full().px(16.0).py(24.0).items_center().child(say(text, SM, k.text_subtle).wrap().align(Align::Center))
+    col()
+        .w_full()
+        .px(16.0)
+        .py(24.0)
+        .items_center()
+        .child(say_pretty(text, SM, k.text_subtle).wrap().align(Align::Center))
 }
 
 fn note_block(text: &str, k: &Theme) -> El {
@@ -643,7 +648,7 @@ fn note_block(text: &str, k: &Theme) -> El {
         .fill(k.recessed)
         .px(12.0)
         .py(6.0)
-        .child(say(text, XS, k.text_subtle).wrap())
+        .child(say_pretty(text, XS, k.text_subtle).wrap())
 }
 
 fn split_body(
@@ -1814,12 +1819,9 @@ impl<'a> ArtifactsDiffList<'a> {
         }
         if self.truncated {
             list = list.child(
-                el().w_full()
-                    .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
-                    .border_layout()
-                    .px(16.0)
-                    .py(8.0)
-                    .child(say(labels.diff_truncated(files.len(), self.omitted_files), XS, k.text_subtle).wrap()),
+                el().w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout().px(16.0).py(8.0).child(
+                    say_pretty(labels.diff_truncated(files.len(), self.omitted_files), XS, k.text_subtle).wrap(),
+                ),
             );
         }
         if files.len() > VIRTUALIZE_FILES {
