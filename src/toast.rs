@@ -974,7 +974,7 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
             if !restore {
                 return false;
             }
-            let mut ui = lens_region(s.reborrow());
+            let ui = lens_region(s.reborrow());
             if ui.toasts.f6_spent {
                 return false;
             }
