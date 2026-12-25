@@ -1,7 +1,7 @@
 //! Artifacts: the file tree and code view, then the block's menus and tabs.
 
+use std::cell::Cell;
 use std::rc::Rc;
-
 
 use kumo_rune::artifacts::{
     Artifacts, ArtifactsData, ArtifactsOptions, ArtifactsState, FileContents, FileData, ListResource, Location, Page,
@@ -24,20 +24,39 @@ const LONG: &str = "artifacts-tree-row-long.rs";
 pub struct State {
     ui: Ui,
     artifacts: ArtifactsState,
+    before_tab: Cell<Option<Tab>>,
+    before_dropdown: Cell<bool>,
 }
 
 fn init_tree() -> State {
     let at = RepoLocation::new("docs").namespace("acme").file("src/main.rs");
-    State { ui: Ui::new(|s: &mut State| &mut s.ui), artifacts: ArtifactsState::at(Some(at.into())) }
+    State {
+        ui: Ui::new(|s: &mut State| &mut s.ui),
+        artifacts: ArtifactsState::at(Some(at.into())),
+        before_tab: Cell::new(None),
+        before_dropdown: Cell::new(false),
+    }
 }
 
 fn init_tabs() -> State {
     let at = RepoLocation::new("docs").namespace("acme").file("src/main.rs");
-    State { ui: Ui::new(|s: &mut State| &mut s.ui), artifacts: ArtifactsState::at(Some(at.into())) }
+    State {
+        ui: Ui::new(|s: &mut State| &mut s.ui),
+        artifacts: ArtifactsState::at(Some(at.into())),
+        before_tab: Cell::new(None),
+        before_dropdown: Cell::new(false),
+    }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
+}
+
+fn note(s: &State) {
+    s.before_tab.set(s.artifacts.repo_location().map(|l| l.tab));
+    s.before_dropdown.set(
+        s.artifacts.repo_dialog == Some(kumo_rune::artifacts::RepoDialog::Actions) || s.artifacts.file_menu_open,
+    );
 }
 
 fn entries(path: &str) -> Vec<TreeEntry> {
@@ -67,7 +86,7 @@ fn contents(path: &str) -> String {
         "src/lib.rs" => "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n".into(),
         "src/main.rs" => {
             let mut text = String::from("use crate::add;\n\nfn main() {\n");
-            for i in 1..=40 {
+            for i in 1..=14 {
                 text.push_str(&format!("    let value_{i} = add({i}, {i});\n"));
             }
             text.push_str("}\n");
@@ -75,7 +94,7 @@ fn contents(path: &str) -> String {
         }
         _ => {
             let mut text = String::new();
-            for i in 1..=160 {
+            for i in 1..=60 {
                 text.push_str(&format!("line {i}: the quick brown fox jumps over the lazy dog\n"));
             }
             text
@@ -230,7 +249,17 @@ fn check_tabs(app: &App<State>, act: &Act) -> Result<(), Failure> {
             _ => None,
         };
         if let Some(want) = want {
-            rule("clicking-a-tab-selects-it", tab == want, || format!("clicked {spot}, tab is {tab:?}"))?;
+            if s.before_dropdown.get() {
+                // Base UI DropdownMenu is modal: its outside press closes the menu and does not
+                // reach the control under the pointer (live Kumo, blocks/artifacts, 25 Dec).
+                rule(
+                    "clicking-a-tab-under-an-open-menu-keeps-the-tab",
+                    Some(tab) == s.before_tab.get(),
+                    || format!("clicked {spot} under an open menu; tab went {:?} to {tab:?}", s.before_tab.get()),
+                )?;
+            } else {
+                rule("clicking-a-tab-selects-it", tab == want, || format!("clicked {spot}, tab is {tab:?}"))?;
+            }
         }
     }
     let menu = app.at("Fork").is_some();
@@ -268,7 +297,7 @@ pub fn tree_model() -> Model<State> {
         init: init_tree,
         view: tree_view,
         poll: Some(poll),
-        note: |_| {},
+        note,
         spots: &[SIDE, DOCS, MAIN, LIB, GUIDE, LONG, "artifacts-tree-row-README.md", "artifacts-tree-row-config.json"],
         keys: &["Tab", "BackTab", "Enter", "Space", "Up", "Down", "Left", "Right"],
         texts: &[],
@@ -287,7 +316,7 @@ pub fn tabs_model() -> Model<State> {
         init: init_tabs,
         view: tabs_view,
         poll: Some(poll),
-        note: |_| {},
+        note,
         spots: &[
             "artifacts-tabs-tab-0",
             "artifacts-tabs-tab-1",
