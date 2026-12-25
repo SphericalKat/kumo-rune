@@ -221,11 +221,14 @@ pub fn finder_input_key_handler<S: 'static>(
                 return false;
             };
             let ring = tx.by_keys();
-            moved(s, tx, &access, |state| {
+            let refused = moved(s, tx, &access, |state| {
                 state.open_file(first.clone());
                 state.arrival = true;
                 state.arrival_ring = ring;
             });
+            if refused {
+                tx.blur();
+            }
             true
         }
         Key::Down => {
@@ -1841,11 +1844,14 @@ fn finder_row<S: 'static>(
     let target = path.to_owned();
     let press = TxHandler::new(move |s: &mut S, tx: &mut Tx| {
         let ring = tx.by_keys();
-        moved(s, tx, &acc, |state| {
+        let refused = moved(s, tx, &acc, |state| {
             state.open_file(target.clone());
             state.arrival = true;
             state.arrival_ring = ring;
         });
+        if refused {
+            tx.blur();
+        }
     });
     let trigger_key = finder_trigger_key(prefix);
     let input_key = finder_input_key(prefix);
