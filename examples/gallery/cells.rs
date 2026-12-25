@@ -64,7 +64,6 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             "Tag Input",
             TagInput::new("tags", &s.tags, |s: &mut State| &mut s.tags)
                 .placeholder("Add a label")
-                .label("Add tag")
                 .width(280.0)
                 .build(k),
         ),
