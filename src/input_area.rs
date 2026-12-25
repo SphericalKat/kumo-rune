@@ -56,11 +56,11 @@ pub struct InputArea<'a> {
     invalid: bool,
     disabled: bool,
     ui: Option<&'a Ui>,
-    key: Option<String>,
     wire: Vec<Wire>,
 }
 
 impl<'a> InputArea<'a> {
+    /// A textarea bound to `edit`.
     pub fn new(edit: &'a TextEdit) -> InputArea<'a> {
         InputArea {
             edit,
@@ -75,13 +75,13 @@ impl<'a> InputArea<'a> {
             invalid: false,
             disabled: false,
             ui: None,
-            key: None,
             wire: Vec::new(),
         }
     }
 
     field_setters!();
 
+    /// The text and padding size.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -93,6 +93,7 @@ impl<'a> InputArea<'a> {
         self
     }
 
+    /// The field's width.
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
@@ -104,6 +105,7 @@ impl<'a> InputArea<'a> {
         self
     }
 
+    /// The least number of lines shown while auto-resizing.
     pub fn min_rows(mut self, rows: usize) -> Self {
         self.min_rows = rows.max(1);
         self
@@ -121,16 +123,12 @@ impl<'a> InputArea<'a> {
         self
     }
 
-    pub fn resize_key(mut self, key: impl Into<String>) -> Self {
-        self.key = Some(key.into());
-        self
-    }
-
+    /// Draws the textarea.
     pub fn build(self, k: &Theme) -> El {
         let (line, px, radius, font) = metrics(self.size);
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
         let ink = if self.disabled { k.text_inactive } else { k.text_default };
-        let key = self.key.unwrap_or_else(|| format!("area-{:x}", self.edit as *const TextEdit as usize));
+        let key = format!("area-{:x}", self.edit as *const TextEdit as usize);
         let resized = self.ui.and_then(|ui| ui.resized(&key)).map(|(_, h)| h);
 
         let field = text_input(self.edit, font)
