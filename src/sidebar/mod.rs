@@ -465,7 +465,27 @@ impl SidebarContext {
         })
     }
 
-    pub(crate) fn toggle_handler(&self) -> TxHandler {
+    /// A control's press handler that opens the peek of a closed, peekable sidebar on a wide window.
+    pub fn start_peek_handler(&self) -> TxHandler {
+        let (access, peekable, is_mobile) = (self.access.clone(), self.config.peekable, self.is_mobile);
+        TxHandler::from_erased(move |mut s, _tx| {
+            let st = access(s.reborrow());
+            if peekable && !st.open && !is_mobile {
+                st.peeking = true;
+            }
+        })
+    }
+
+    /// A control's press handler that closes the peek.
+    pub fn stop_peek_handler(&self) -> TxHandler {
+        let access = self.access.clone();
+        TxHandler::from_erased(move |mut s, _tx| {
+            access(s.reborrow()).peeking = false;
+        })
+    }
+
+    /// A control's press handler that toggles the sidebar, or the mobile sheet on a narrow window. It ends a peek.
+    pub fn toggle_handler(&self) -> TxHandler {
         let (access, cb, is_mobile) = (self.access.clone(), self.on_open_change.clone(), self.is_mobile);
         TxHandler::from_erased(move |mut s, tx| {
             let next = {
