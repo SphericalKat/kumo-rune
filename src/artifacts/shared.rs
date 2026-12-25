@@ -16,7 +16,7 @@ use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, R
 use super::util::{find_paths, match_positions};
 use crate::InputGroup;
 use crate::base::{
-    EASE, EASE_OUT, POPUP, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still,
+    EASE, EASE_OUT, POPUP, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
 };
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
@@ -271,7 +271,12 @@ impl MatchedText {
                     spans.push(Span::new(range.start, range.end).color(k.text_strong));
                     decorations.push(mark_bg(range.clone(), size, k));
                     decorations
-                        .push(TextDecoration::underline(range).color(k.brand).offset(2.0 - size * 348.0 / 2048.0));
+                        .push(
+                            TextDecoration::underline(range)
+                                .color(k.brand)
+                                .thickness(whole_pixels(size * 0.0625))
+                                .offset(2.0 - size * 348.0 / 2048.0),
+                        );
                 }
                 start = i;
                 marked = next;
@@ -1962,7 +1967,12 @@ fn marked_spans(
                     spans.push(Span::new(range.start, range.end).color(k.text_strong));
                     decorations.push(mark_bg(range.clone(), size, k));
                     decorations
-                        .push(TextDecoration::underline(range).color(k.brand).offset(2.0 - size * 348.0 / 2048.0));
+                        .push(
+                            TextDecoration::underline(range)
+                                .color(k.brand)
+                                .thickness(whole_pixels(size * 0.0625))
+                                .offset(2.0 - size * 348.0 / 2048.0),
+                        );
                 } else {
                     spans.push(Span::new(range.start, range.end).color(ink));
                 }
