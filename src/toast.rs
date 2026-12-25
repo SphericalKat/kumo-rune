@@ -290,6 +290,8 @@ pub(crate) struct ToastItem {
     pub update_key: u32,
     pub auto_bump: bool,
     added_at: f64,
+    seq: u64,
+    arrived: bool,
     pub limited: bool,
     pub natural_h: f32,
     pub measured: bool,
@@ -350,6 +352,8 @@ impl ToastItem {
             update_key: 0,
             auto_bump: true,
             added_at: clock,
+            seq: 0,
+            arrived: false,
             limited: false,
             natural_h: 0.0,
             resized: false,
@@ -506,10 +510,21 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         offset_y += t.natural_h.max(0.0);
     }
 
-    // The stack waits for the height of an arriving toast, then moves as if it had started together with it.
-    let measuring = ui.toasts.items.iter().any(|t| !t.measured && !t.ending);
-    let start =
-        ui.toasts.items.iter().filter(|t| t.measured && !t.initialized).map(|t| t.added_at).fold(clock, f64::min);
+    while let Some((at, seq)) = ui
+        .toasts
+        .items
+        .iter()
+        .filter(|t| !t.arrived)
+        .min_by(|a, b| a.added_at.total_cmp(&b.added_at).then(a.seq.cmp(&b.seq)))
+        .map(|t| (t.added_at, t.seq))
+    {
+        if !ui.toasts.items.iter().any(|t| t.seq == seq && t.measured) {
+            break;
+        }
+        apply_arrival(&mut ui.toasts.items, seq, at, expanded);
+        changed = true;
+    }
+    let measuring = ui.toasts.items.iter().any(|t| !t.arrived);
     let mut active_anim = false;
     for (i, t) in ui.toasts.items.iter_mut().enumerate() {
         let (vis_idx, off_y, limited, idx_var) = meta[i];
@@ -573,7 +588,7 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
 
-        if !t.measured {
+        if !t.measured || !t.arrived {
             t.vis_opacity = 0.0;
             t.vis_h = 0.0;
             t.vis_content = 0.0;
@@ -590,10 +605,10 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             t.vis_content = 1.0;
             t.force_retarget = true;
             t.initialized = true;
-            t.retarget(target, start);
+            t.retarget(target, clock);
             changed = true;
         } else if !measuring {
-            t.retarget(target, start);
+            t.retarget(target, clock);
         }
 
         let (old_x, old_y, old_s, old_o, old_h, old_c) =
@@ -678,6 +693,61 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed
+}
+
+/// Starts an arriving toast at its add time and turns the older toasts toward their new places at that same time.
+fn apply_arrival(items: &mut [ToastItem], seq: u64, at: f64, expanded: bool) {
+    let Some(kpos) = items.iter().position(|t| t.seq == seq) else { return };
+    let k_h = items[kpos].natural_h.max(0.0);
+    let mut newer_count = 0usize;
+    let mut newer_h = 0.0f32;
+    let mut plan = Vec::new();
+    for t in items.iter() {
+        if t.seq > seq || t.ending {
+            continue;
+        }
+        if t.seq == seq {
+            newer_count += 1;
+            newer_h += t.natural_h.max(0.0);
+            continue;
+        }
+        plan.push((t.seq, newer_count, newer_h));
+        newer_count += 1;
+        newer_h += t.natural_h.max(0.0);
+    }
+    for (jseq, idx, off_y) in plan {
+        let Some(j) = items.iter_mut().find(|t| t.seq == jseq) else { continue };
+        if !j.initialized {
+            continue;
+        }
+        let own_h = j.natural_h.max(0.0);
+        let idxf = idx as f32;
+        let target = if expanded {
+            [0.0, -off_y - idxf * GAP, 1.0, 1.0, own_h, 1.0]
+        } else {
+            let hvar = if k_h > 0.0 { k_h } else { own_h };
+            let s = (1.0 - idxf * 0.1).max(0.0);
+            let o = if idx >= 3 { 0.0 } else { 1.0 };
+            let c = if idx == 0 { 1.0 } else { 0.0 };
+            [0.0, -idxf * PEEK - (1.0 - s) * hvar, s, o, hvar, c]
+        };
+        j.retarget(target, at);
+    }
+    if let Some(k) = items.iter_mut().find(|t| t.seq == seq) {
+        if !k.initialized {
+            let own_h = k.natural_h.max(0.0);
+            k.vis_x = 0.0;
+            k.vis_y = 1.5 * own_h;
+            k.vis_scale = 1.0;
+            k.vis_opacity = 1.0;
+            k.vis_h = own_h;
+            k.vis_content = 1.0;
+            k.force_retarget = true;
+            k.initialized = true;
+            k.retarget([0.0, 0.0, 1.0, 1.0, own_h, 1.0], at);
+        }
+        k.arrived = true;
+    }
 }
 
 pub(crate) fn start_drag(ui: &mut Ui, key: &str) {
@@ -811,6 +881,7 @@ pub(crate) fn add(ui: &mut Ui, toast: Toast, clock: f64) -> String {
     ui.toasts.count += 1;
     let key = toast.id.clone().unwrap_or_else(|| format!("toast-{}", ui.toasts.count));
     let mut item = ToastItem::new(key.clone(), toast, clock, expanded);
+    item.seq = ui.toasts.count;
     if item.bump_for(item.toast.bump, true) {
         item.bump_start = Some(clock);
     }
