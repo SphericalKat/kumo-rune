@@ -7,9 +7,7 @@
 
 use std::rc::Rc;
 
-use rune::{
-    Cursor, Curve, El, Icon, IconSource, LiveRegion, ScrollSpec, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
-};
+use rune::{Cursor, Curve, El, Icon, IconSource, LiveRegion, StateAccess, TextEdit, Tx, TxHandler, col, el, row};
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use super::files::{FileViewKind, can_download, file_view};
@@ -28,11 +26,13 @@ use super::util::{
     NAME_MAX_LENGTH, base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote,
     join_path, now_millis, repo_path, resolve_location, valid_name,
 };
-use crate::base::{EASE, SHADOW_LG, SHADOW_MD, Size, fade, focus_ring, glyph, ringed, say, say_pretty, still};
+use crate::base::{EASE, On, SHADOW_MD, Size, fade, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::{LayerDialog, LayerDialogAction, LayerDialogSize};
 use crate::loader::Loader;
 use crate::type_::{BASE, MONO, SM, XS, weight};
-use crate::{Banner, BannerVariant, Button, ButtonVariant, Field, Input, Theme, Ui, icons};
+use crate::{
+    Banner, BannerVariant, Button, ButtonVariant, Dropdown, DropdownItem, Field, Input, Theme, Tooltip, Ui, icons,
+};
 
 /// Reaches [`ArtifactsState`] inside your app state.
 pub type StateLens = Lens<ArtifactsState>;
@@ -669,29 +669,40 @@ impl<'a> ArtifactsRepoMenu<'a> {
                     }),
                 ));
             }
-            {
-                let lens = Rc::clone(&lens);
-                trigger_button = trigger_button.on_press(TxHandler::from_erased(move |mut s, _tx| {
-                    let state = lens(s.reborrow());
-                    state.create_form.error = None;
-                    state.create_form.pending = false;
-                    state.repo_dialog =
-                        if state.repo_dialog == Some(RepoDialog::Actions) { None } else { Some(RepoDialog::Actions) };
-                }));
-            }
-            let trigger = trigger_button.build(k).press_on_return();
-            let name = self.labels.repository_actions.clone();
-            let trigger = tipped(self.ui, &format!("{}-repo-menu", self.key), name, trigger, k, layer);
-            repo_menu(
-                &format!("{}-repo-menu", self.key),
+            let open_lens = Rc::clone(&lens);
+            let toggle: On<bool> = Rc::new(move |open| {
+                let (lens, close) = (Rc::clone(&open_lens), close.clone());
+                TxHandler::from_erased(move |mut s, tx| {
+                    if open {
+                        let state = lens(s.reborrow());
+                        state.create_form.error = None;
+                        state.create_form.pending = false;
+                        state.repo_dialog = Some(RepoDialog::Actions);
+                    } else {
+                        close.call(s, tx);
+                    }
+                })
+            });
+            let trigger = trigger_button.build(k);
+            let mut menu = Dropdown::new(
+                self.ui,
+                format!("{}-repo-menu", self.key),
                 self.labels.repository_actions.clone(),
                 menu_open,
-                items,
-                trigger,
-                Some(close),
-                k,
-                layer,
             )
+            .on_open_handler(toggle);
+            for (text, icon, danger, press) in items {
+                let mut item = DropdownItem::new(text).icon(icon).on_press(press);
+                if danger {
+                    item = item.danger();
+                }
+                menu = menu.item(item);
+            }
+            let trigger = menu.build(trigger, k, layer);
+            let name = self.labels.repository_actions.clone();
+            Tooltip::new(self.ui, format!("{}-repo-menu-tip", self.key), name)
+                .disabled(menu_open)
+                .build(trigger, k, layer)
         };
 
         if has_clone {
@@ -1732,67 +1743,6 @@ fn repo_action_rows(
         body = body.child(section.child(group));
     }
     body
-}
-
-#[expect(clippy::too_many_arguments, reason = "one menu with its items")]
-fn repo_menu(
-    key: &str,
-    label: String,
-    open: bool,
-    items: Vec<(String, &'static Icon, bool, TxHandler)>,
-    trigger: El,
-    close: Option<TxHandler>,
-    k: &Theme,
-    layer: &mut Vec<El>,
-) -> El {
-    let mut pop = headless::Popover::new(key.to_owned())
-        .open(open)
-        .role("menu")
-        .label(label)
-        .has_popup(Some(rune::HasPopup::Menu))
-        .trigger(trigger)
-        .floating(FloatingPlacement::new(Placement::BottomEnd).gap(8.0));
-    if let Some(close) = &close {
-        pop = pop.on_close_handler(closes_popup(close.clone()));
-    }
-    if open {
-        let count = items.len();
-        let mut rows = col().w_full().padding(6.0);
-        for (at, (text, icon, danger, press)) in items.into_iter().enumerate() {
-            let ink = if danger { k.text_danger } else { k.text_default };
-            let visual = still(row())
-                .items_center()
-                .gap(8.0)
-                .px(8.0)
-                .py(6.0)
-                .pl(32.0)
-                .unselectable()
-                .w_full()
-                .radius(6.0)
-                .focus_highlight(k.tint)
-                .no_focus_ring()
-                .child(glyph(icon, 16.0, ink).absolute(8.0, 8.5))
-                .child(say(text.clone(), BASE, ink).a11y_hidden().grow(1.0).shrink());
-            let item = headless::MenuItem::new(at.to_string(), text)
-                .visual(visual)
-                .build_menu_item(format!("{key}-item-{at}"), at == 0)
-                .position_in_set(at + 1, count)
-                .press_on_return();
-            let close = close.clone();
-            let item = item.on_press(TxHandler::from_erased(move |mut s, tx| {
-                if let Some(close) = &close {
-                    close.call(s.reborrow(), tx);
-                }
-                press.call(s, tx);
-            }));
-            rows = rows.child(item);
-        }
-        let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
-        let surface =
-            ringed(col().min_w(144.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG).focus_group().child(view);
-        pop = pop.content(popup_below(surface, true, 8.0, 33.0 * count as f32 + 12.0, 0.95));
-    }
-    pop.build(layer)
 }
 
 fn clone_url_row(ui: &Ui, key: String, remote: String, size: Size, copy_label: String, k: &Theme) -> El {
