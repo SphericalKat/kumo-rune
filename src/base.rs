@@ -2,6 +2,7 @@ use std::f32::consts::PI;
 use std::rc::Rc;
 
 use rune::{Anim, Color, Curve, Easing, El, IconSource, Shadow, TextStyle, Transition, TxHandler, icon, text};
+use std::collections::HashSet;
 
 use crate::Theme;
 
@@ -13,6 +14,18 @@ pub enum Size {
     #[default]
     Base,
     Lg,
+}
+
+impl Size {
+    /// The control height in points.
+    pub(crate) const fn points(self) -> f32 {
+        match self {
+            Size::Xs => 20.0,
+            Size::Sm => 26.0,
+            Size::Base => 36.0,
+            Size::Lg => 40.0,
+        }
+    }
 }
 
 pub(crate) const EASE: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
@@ -31,7 +44,9 @@ pub(crate) const SHADOW_XS: &[Shadow] = &[drop(1.0, 2.0, 0.0, 13.0 / 255.0)];
 pub(crate) const SHADOW_SM: &[Shadow] = &[drop(1.0, 3.0, 0.0, A10), drop(1.0, 2.0, -1.0, A10)];
 pub(crate) const SHADOW_MD: &[Shadow] = &[drop(4.0, 6.0, -1.0, A10), drop(2.0, 4.0, -2.0, A10)];
 pub(crate) const SHADOW_LG: &[Shadow] = &[drop(10.0, 15.0, -3.0, A10), drop(4.0, 6.0, -4.0, A10)];
-pub(crate) const SHADOW_DIALOG: &[Shadow] = &[drop(20.0, 25.0, -5.0, 8.0 / 255.0), drop(8.0, 10.0, -6.0, 8.0 / 255.0)];
+pub(crate) const SHADOW_DIALOG: &[Shadow] = &[drop(20.0, 25.0, -5.0, 0.03), drop(8.0, 10.0, -6.0, 0.03)];
+/// The drawer curve, `cubic-bezier(0.32, 0.72, 0, 1)`.
+pub(crate) const DRAWER: Easing = Easing::cubic(0.32, 0.72, 0.0, 1.0);
 
 /// A CSS `box-shadow: 0 0 0 <width> <color>` ring outside the box, over `shadows`.
 pub(crate) fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El {
@@ -112,6 +127,11 @@ pub(crate) fn toward(color: Color, lightness: f32, amount: f32) -> Color {
     Color::from_oklab_unclamped([l * keep + lightness * amount, a * keep, b * keep, alpha])
 }
 
+/// Chrome's default text selection highlight.
+pub(crate) fn selection_color(k: &Theme) -> Color {
+    if k.dark { Color::srgb(0x365373) } else { Color::srgb(0xb3d7fe) }
+}
+
 pub(crate) fn fade(color: Color, amount: f32) -> Color {
     color.alpha(color.a * amount)
 }
@@ -137,4 +157,139 @@ pub(crate) type Access<S, T> = Rc<dyn Fn(&mut S) -> &mut T>;
 
 pub(crate) fn wired(e: El, wire: Vec<Wire>) -> El {
     wire.into_iter().fold(e, |e, f| f(e))
+}
+
+/// Marks a layer element as part of a modal dialog so [`crate::root`] can order it against popups.
+#[derive(Clone)]
+pub(crate) struct ModalLayer {
+    pub id: String,
+    pub owner: Option<String>,
+    pub scrim: bool,
+}
+
+/// The anchor key an out-of-flow overlay follows, if it is anchored.
+fn anchor_key(e: &El) -> Option<String> {
+    e.cold.rare_get().and_then(|r| r.above.as_ref()).and_then(|a| a.scope_key()).map(str::to_owned)
+}
+
+fn modal_tag(e: &El) -> Option<ModalLayer> {
+    e.cold.rare_get().and_then(|r| r.data.iter().find_map(|d| d.downcast_ref::<ModalLayer>())).cloned()
+}
+
+fn collect_keys(e: &El, out: &mut HashSet<String>) {
+    if let Some(k) = e.key_ref() {
+        out.insert(k.to_owned());
+    }
+    for c in &e.children {
+        collect_keys(c, out);
+    }
+}
+
+struct ModalGroup {
+    id: String,
+    owner: Option<String>,
+    scrim: Option<El>,
+    panel: Option<El>,
+    order: usize,
+    overlays: Vec<El>,
+}
+
+/// Places page popups below dialogs and dialog popups above their own dialog, whatever order the
+/// app built them in.
+pub(crate) fn order_layers(layer: Vec<El>) -> Vec<El> {
+    if layer.iter().all(|e| modal_tag(e).is_none()) {
+        return layer;
+    }
+    let mut groups: Vec<ModalGroup> = Vec::new();
+    let mut loose: Vec<(usize, El)> = Vec::new();
+    let mut anchored: Vec<(usize, El)> = Vec::new();
+    for (i, e) in layer.into_iter().enumerate() {
+        if let Some(tag) = modal_tag(&e) {
+            let group = match groups.iter_mut().find(|g| g.id == tag.id) {
+                Some(g) => g,
+                None => {
+                    groups.push(ModalGroup {
+                        id: tag.id,
+                        owner: tag.owner,
+                        scrim: None,
+                        panel: None,
+                        order: i,
+                        overlays: Vec::new(),
+                    });
+                    groups.last_mut().unwrap()
+                }
+            };
+            if tag.scrim {
+                group.scrim = Some(e);
+            } else {
+                group.panel = Some(e);
+            }
+        } else if anchor_key(&e).is_some() {
+            anchored.push((i, e));
+        } else {
+            loose.push((i, e));
+        }
+    }
+    let keys: Vec<HashSet<String>> = groups
+        .iter()
+        .map(|g| {
+            let mut set = HashSet::new();
+            if let Some(p) = &g.panel {
+                collect_keys(p, &mut set);
+            }
+            set
+        })
+        .collect();
+    let mut page_overlays: Vec<(usize, El)> = Vec::new();
+    for (i, e) in anchored {
+        let key = anchor_key(&e);
+        match key.and_then(|k| keys.iter().position(|set| set.contains(&k))) {
+            Some(g) => groups[g].overlays.push(e),
+            None => page_overlays.push((i, e)),
+        }
+    }
+    let mut owned: Vec<Option<usize>> = vec![None; groups.len()];
+    for i in 0..groups.len() {
+        if let Some(owner) = &groups[i].owner
+            && let Some(parent) = keys.iter().position(|set| set.contains(owner))
+            && parent != i
+        {
+            owned[i] = Some(parent);
+        }
+    }
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
+    let mut roots: Vec<usize> = Vec::new();
+    for (i, owner) in owned.iter().enumerate() {
+        match owner {
+            Some(p) => children[*p].push(i),
+            None => roots.push(i),
+        }
+    }
+    roots.sort_by_key(|&i| groups[i].order);
+    for list in &mut children {
+        list.sort_by_key(|&i| groups[i].order);
+    }
+    let mut slots: Vec<Option<ModalGroup>> = groups.into_iter().map(Some).collect();
+    let mut out = Vec::new();
+    page_overlays.sort_by_key(|(i, _)| *i);
+    out.extend(page_overlays.into_iter().map(|(_, e)| e));
+    for r in roots {
+        if let Some(g) = slots[r].take() {
+            emit_group(g, r, &children, &mut slots, &mut out);
+        }
+    }
+    loose.sort_by_key(|(i, _)| *i);
+    out.extend(loose.into_iter().map(|(_, e)| e));
+    out
+}
+
+fn emit_group(g: ModalGroup, idx: usize, children: &[Vec<usize>], slots: &mut [Option<ModalGroup>], out: &mut Vec<El>) {
+    out.extend(g.scrim);
+    out.extend(g.panel);
+    out.extend(g.overlays);
+    for &c in &children[idx] {
+        if let Some(child) = slots[c].take() {
+            emit_group(child, c, children, slots, out);
+        }
+    }
 }

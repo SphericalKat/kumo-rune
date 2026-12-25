@@ -70,7 +70,8 @@ fn inputs(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ),
         (
             "Select",
-            Select::new("version", "Select version", &s.select, |s: &mut State| &mut s.select)
+            Select::new(&s.ui, "version", &s.select, |s: &mut State| &mut s.select)
+                .name("Select version")
                 .placeholder("Select version")
                 .width(200.0)
                 .option("all", "All deployed versions")
@@ -132,6 +133,7 @@ fn toggles(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     .action(Button::new("Cancel").on_press(|s: &mut State| s.dialog_open = false))
                     .action(Button::new("Delete").destructive().on_press(|s: &mut State| s.dialog_open = false))
                     .on_close(|s: &mut State| s.dialog_open = false)
+                    .ui(&s.ui)
                     .build(k, layer);
             Button::new("Delete").on_press(|s: &mut State| s.dialog_open = true).build(k)
         }),
@@ -194,6 +196,7 @@ fn surfaces(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ("LayerCard", el().w(200.0).child(LayerCard::new("Next Steps", Text::new("Hello").build(k), k).build(k))),
         ("LayerDialog", {
             LayerDialog::new(
+                &s.ui,
                 "layer-dialog",
                 shortcuts,
                 row()
@@ -309,17 +312,17 @@ fn controls(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                 say("Page", TextStyle { weight: 500.0, ..type_::SM }, k.text_default),
             ]),
         ),
-        ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k)),
+        ("ClipboardText", ClipboardText::new(&s.ui, "clipboard", "npx kumo add button").build(k, layer)),
         ("CommandPalette", {
             CommandPalette::new("commands", &s.palette, |s: &mut State| &mut s.palette)
                 .group("Commands")
-                .item(Some((&icons::FOLDER).into()), "Create New Project", idle)
-                .item(Some((&icons::GEAR).into()), "Open Settings", idle)
-                .item(Some((&icons::MAGNIFYING_GLASS).into()), "Search Files", idle)
+                .item(Some((&icons::FOLDER).into()), "Create New Project", |s: &mut State| s.palette.close())
+                .item(Some((&icons::GEAR).into()), "Open Settings", |s: &mut State| s.palette.close())
+                .item(Some((&icons::MAGNIFYING_GLASS).into()), "Search Files", |s: &mut State| s.palette.close())
                 .group("Pages")
-                .item(Some((&icons::HOUSE).into()), "Home", idle)
-                .item(Some((&icons::CHART_LINE).into()), "Dashboard", idle)
-                .item(Some((&icons::USERS).into()), "Users", idle)
+                .item(Some((&icons::HOUSE).into()), "Home", |s: &mut State| s.palette.close())
+                .item(Some((&icons::CHART_LINE).into()), "Dashboard", |s: &mut State| s.palette.close())
+                .item(Some((&icons::USERS).into()), "Users", |s: &mut State| s.palette.close())
                 .build(k, layer);
             Button::new("Open Command Palette").on_press(|s: &mut State| s.palette.open()).build(k)
         }),
@@ -350,13 +353,13 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             col()
                 .items_center()
                 .gap(4.0)
-                .child(Text::new("No results").size(Size::Sm).medium().build(k))
+                .child(Text::new("No results").size(Size::Sm).bold().build(k))
                 .child(Text::new("Try a different search").size(Size::Xs).secondary().build(k)),
         ),
         (
             "Grid",
             el().w(140.0).child(
-                Grid::new(GridVariant::SideBySide).gap(12.0).children(["1", "2", "3", "4"].map(quad)).build(0.0),
+                Grid::new(GridVariant::SideBySide).gap(12.0).children(["1", "2", "3", "4"].map(quad)).build(0.0, k),
             ),
         ),
         (
@@ -384,12 +387,8 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             Popover::new(&s.ui, "popover", s.popover_open)
                 .title("Popover Title")
                 .description("This is a popover.")
-                .on_close(|s: &mut State| s.popover_open = false)
-                .build(
-                    Button::new("Open Popover").on_press(|s: &mut State| s.popover_open = !s.popover_open).build(k),
-                    k,
-                    layer,
-                ),
+                .on_open_change(|s: &mut State, open| s.popover_open = open)
+                .build(Button::new("Open Popover").build(k), k, layer),
         ),
         (
             "Radio",
@@ -421,7 +420,7 @@ fn table(k: &'static Theme) -> Cells {
         (
             "Table",
             el().w(280.0).child(surface(
-                Table::new("Workers", [Column::new("Name").width(127.6), Column::new("Status").center()])
+                Table::new("Workers", [Column::new("Name").width(127.6), Column::new("Status").share(1.0).center()])
                     .compact()
                     .row(worker("Worker 1", StatusDot::Success))
                     .row(worker("Worker 2", StatusDot::Neutral))
@@ -443,7 +442,7 @@ fn table(k: &'static Theme) -> Cells {
         (
             "Text",
             col().gap(4.0).children([
-                Text::new("Large Bold Text").size(Size::Lg).medium().build(k),
+                Text::new("Large Bold Text").size(Size::Lg).bold().build(k),
                 Text::new("Regular text content").build(k),
                 Text::new("Small subtle text").size(Size::Sm).build(k),
             ]),

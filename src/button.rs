@@ -1,12 +1,11 @@
-use std::rc::Rc;
-
-use rune::{BoolHandler, Color, Cursor, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
+use rune::{Color, Cursor, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
 use crate::base::{SHADOW_XS, Size, Wire, fade, glyph, oklab_gradient, ringed, say, still, toward, wired};
 use crate::loader::spinner;
 use crate::popup::Tooltip;
 use crate::type_::{BASE, XS, weight};
+use crate::ui::FocusTrack;
 use crate::{Theme, Ui, icons};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,12 +50,15 @@ pub struct Button {
     corner_override: Option<[f32; 4]>,
     fixed: Option<(f32, f32, f32)>,
     ringless: bool,
-    keyboard_ring: bool,
+    focus: Option<(f32, Color)>,
     ink: Option<Color>,
+    tone: Option<Color>,
+    accent: Option<(Color, Color)>,
+    icon_sequence: Option<rune::Sequence>,
     href: Option<String>,
-    external: bool,
     title: Option<String>,
     refresh: bool,
+    align_start: bool,
 }
 
 impl Button {
@@ -77,12 +79,15 @@ impl Button {
             corner_override: None,
             fixed: None,
             ringless: false,
-            keyboard_ring: true,
+            focus: None,
             ink: None,
+            tone: None,
+            accent: None,
+            icon_sequence: None,
             href: None,
-            external: false,
             title: None,
             refresh: false,
+            align_start: false,
         }
     }
 
@@ -169,9 +174,8 @@ impl Button {
         self
     }
 
-    /// Opens an external link in a new tab.
-    pub fn external(mut self, external: bool) -> Self {
-        self.external = external;
+    /// Accepted for parity with Kumo's LinkButton; Rune opens every href the same way.
+    pub fn external(self, _external: bool) -> Self {
         self
     }
 
@@ -188,6 +192,12 @@ impl Button {
     }
 
     /// Changes the finished element: a width, a margin, a handler the builder doesn't offer.
+    /// Packs the label at the start of a stretched button.
+    pub fn justify_start(mut self) -> Self {
+        self.align_start = true;
+        self
+    }
+
     pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
         self.wire.push(Box::new(f));
         self
@@ -211,20 +221,38 @@ impl Button {
         self
     }
 
-    /// No keyboard focus ring: a joined control shows focus with its own ring.
-    pub(crate) fn no_keyboard_ring(mut self) -> Self {
-        self.keyboard_ring = false;
-        self
-    }
-
     /// A toast's close button: 20 points, tinted with the toast's own colour.
     pub(crate) fn toast_close(self, ink: Color) -> Self {
         let hovered = fade(ink, 0.15);
         self.ghost().size(Size::Sm).icon_size(12.0).ink(ink).fixed(20.0, 20.0, 4.0).with(move |e| e.hover_fill(hovered))
     }
 
-    pub(crate) fn ink(mut self, ink: Color) -> Self {
+    /// Replaces the default focus rings with one keyboard-only ring of `width` points.
+    pub fn focus_ring(mut self, width: f32, color: Color) -> Self {
+        self.focus = Some((width, color));
+        self
+    }
+
+    pub fn ink(mut self, ink: Color) -> Self {
         self.ink = Some(ink);
+        self
+    }
+
+    /// The colour a primary button's fill and ring are mixed from.
+    pub(crate) fn tone(mut self, tone: Color) -> Self {
+        self.tone = Some(tone);
+        self
+    }
+
+    /// An outline button in a toast's accent: its ring and text take the accent, and hover fills with a tenth of it.
+    pub(crate) fn accent(mut self, accent: Color, ink: Color) -> Self {
+        self.accent = Some((accent, ink));
+        self.ink = Some(ink);
+        self
+    }
+
+    pub(crate) fn icon_sequence(mut self, sequence: rune::Sequence) -> Self {
+        self.icon_sequence = Some(sequence);
         self
     }
 
@@ -253,13 +281,12 @@ impl Button {
     }
 
     fn build_inner(self, k: &Theme, tip: Option<(&Ui, String)>, layer: &mut Vec<El>) -> El {
-        let (mut h, pad, pad_icon, gap, radius, font) = match self.size {
+        let (mut h, pad, pad_icon, gap, mut radius, font) = match self.size {
             Size::Xs => (20.0, 6.0, 4.0, 4.0, 4.0, weight(XS, 500.0)),
             Size::Sm => (26.0, 8.0, 6.0, 4.0, 6.0, weight(XS, 500.0)),
             Size::Base => (36.0, 12.0, 10.0, 6.0, 8.0, weight(BASE, 500.0).lh(20.0)),
             Size::Lg => (40.0, 16.0, 14.0, 8.0, 8.0, weight(BASE, 500.0).lh(20.0)),
         };
-        let mut radius = radius;
         let mut width = None;
         if let Some((w, fh, r)) = self.fixed {
             width = Some(w);
@@ -267,18 +294,19 @@ impl Button {
             radius = r;
         }
         let has_title = self.title.as_deref().is_some_and(|t| !t.is_empty());
-        let off = self.disabled || self.loading;
+        // A refresh button keeps taking presses while its icon turns.
+        let loading = self.loading && !self.refresh;
+        let off = self.disabled || loading;
         let unavailable = has_title && off;
         let is_link = self.href.is_some();
         let link_like = is_link && !off;
-        let text_off = fade(k.text_default, 0.7);
         let ink = match self.variant {
             _ if self.ink.is_some() => self.ink.unwrap_or(k.text_default),
             ButtonVariant::Primary | ButtonVariant::Destructive => Color::WHITE,
             ButtonVariant::SecondaryDestructive if off => fade(k.text_danger, 0.7),
             ButtonVariant::SecondaryDestructive => k.text_danger,
             ButtonVariant::Ghost | ButtonVariant::Outline if off => k.text_subtle,
-            ButtonVariant::Secondary if off => text_off,
+            ButtonVariant::Secondary if off => fade(k.text_default, 0.7),
             _ => k.text_default,
         };
 
@@ -295,7 +323,8 @@ impl Button {
         if let Some(c) = self.corner_override {
             corners = c;
         }
-        let mut e = row().items_center().justify_center().gap(gap).h(h);
+        let mut e = row().items_center().gap(gap).h(h);
+        e = if self.align_start { e.justify_start() } else { e.justify_center() };
         e = match (self.shape, self.size) {
             (Shape::Base, _) => e.pl(if self.icon.is_some() || self.loading { pad_icon } else { pad }).pr(pad),
             (_, Size::Xs) => e.size(14.0, 14.0),
@@ -310,8 +339,8 @@ impl Button {
         let ring = |e: El, color: Color| if self.ringless { e } else { ringed(e, 1.0, color, drop) };
         let emphasis = matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive);
         let tone = match self.variant {
-            ButtonVariant::Primary => Some(k.brand),
-            ButtonVariant::Destructive => Some(k.danger),
+            ButtonVariant::Primary => Some(self.tone.unwrap_or(k.brand)),
+            ButtonVariant::Destructive => Some(self.tone.unwrap_or(k.danger)),
             _ => None,
         };
         let mut hover_ring_edge = None;
@@ -343,9 +372,16 @@ impl Button {
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
             ButtonVariant::Outline => {
-                let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
-                hover_ring_edge = Some(edge);
-                ring(e, k.line)
+                if let Some((accent, _)) = self.accent {
+                    let line = fade(accent, 0.5);
+                    let edge = hover_edge(line, line, corners);
+                    hover_ring_edge = Some(edge);
+                    ring(e, line).hover_fill(fade(accent, 0.1))
+                } else {
+                    let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
+                    hover_ring_edge = Some(edge);
+                    ring(e, k.line)
+                }
             }
         };
         if let Some(edge) = hover_ring_edge {
@@ -370,12 +406,18 @@ impl Button {
             if self.refresh && self.loading {
                 g = g.looping(LoopSpec::rotation(1.0));
             }
+            if let Some(sequence) = self.icon_sequence {
+                g = g.sequence(sequence);
+            }
             content.push(g);
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
-            let words =
-                if self.variant == ButtonVariant::Outline && !off { words.group_color(k.text_strong) } else { words };
+            let words = if self.variant == ButtonVariant::Outline && !off && self.accent.is_none() {
+                words.group_color(k.text_strong)
+            } else {
+                words
+            };
             content.push(words);
         }
         if emphasis {
@@ -397,9 +439,10 @@ impl Button {
         }
         e = e.cursor(if off { Cursor::NotAllowed } else { Cursor::Pointer });
 
-        let keyboard = if emphasis { toward(tone.unwrap_or(k.brand), 0.0, 0.1) } else { k.brand };
+        let edge = tone.map(|t| toward(t, 0.0, 0.1));
+        let keyboard = edge.unwrap_or(k.brand);
         let pointer = if emphasis {
-            Some(toward(tone.unwrap_or(k.brand), 0.0, 0.1))
+            edge
         } else {
             match self.variant {
                 ButtonVariant::Ghost => None,
@@ -407,11 +450,13 @@ impl Button {
             }
         };
         e = e.no_focus_ring();
-        if let Some(color) = pointer {
-            e = e.child(ring_overlay(corners, 1.0, color, true));
-        }
-        if self.keyboard_ring {
-            e = e.child(ring_overlay(corners, 2.0, keyboard, false));
+        if let Some((width, color)) = self.focus {
+            e = e.focus_ring(width, 0.0, color);
+        } else {
+            if let Some(color) = pointer {
+                e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
+            }
+            e = e.child(ring_overlay(corners, 2.0, keyboard));
         }
 
         let name = if self.label.is_empty() && has_title {
@@ -436,7 +481,7 @@ impl Button {
         if !link_like && let Some(press) = press.clone() {
             button = button.on_press(press);
         }
-        let mut e = button.build().busy(self.loading);
+        let mut e = button.build().busy(loading);
         if let Some(url) = self.href.clone().filter(|_| link_like) {
             e = e.href(url);
             e = e.role("link");
@@ -444,8 +489,7 @@ impl Button {
                 e = e.chain_on_press(press);
             }
         }
-        let _ = self.external;
-        if self.disabled && !self.loading || off && emphasis {
+        if self.disabled || off && emphasis {
             e = e.layer_opacity(0.5);
         }
         e = wired(e, self.wire);
@@ -465,14 +509,13 @@ impl Button {
     }
 }
 
-fn ring_overlay(corners: [f32; 4], width: f32, color: Color, always: bool) -> El {
-    let e = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+/// A focus ring that overlays the button instead of taking room in its layout.
+fn ring_overlay(corners: [f32; 4], width: f32, color: Color) -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .corners(corners)
         .focus_ring(width, 0.0, color)
         .inert()
-        .a11y_hidden();
-    if always { e.focus_ring_always() } else { e }
+        .a11y_hidden()
 }
 
 /// A ring that changes colour under the pointer, which a shadow can't do.
@@ -493,7 +536,7 @@ enum GroupItem<'a> {
 pub struct ButtonGroup<'a> {
     label: String,
     items: Vec<GroupItem<'a>>,
-    focus: Option<crate::ui::FocusTrack>,
+    focus: Option<FocusTrack>,
 }
 
 impl<'a> ButtonGroup<'a> {
@@ -515,7 +558,7 @@ impl<'a> ButtonGroup<'a> {
 
     /// Remembers which child the keyboard focused, so it can sit above its neighbours.
     pub fn track(mut self, ui: &Ui, key: impl Into<String>) -> Self {
-        self.focus = Some((Rc::clone(&ui.group_focus), key.into(), Rc::clone(&ui.lens)));
+        self.focus = Some(FocusTrack::new(ui, key));
         self
     }
 
@@ -525,7 +568,7 @@ impl<'a> ButtonGroup<'a> {
 
     pub fn build_with(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let last = self.items.len().saturating_sub(1);
-        let focused = self.focus.as_ref().and_then(|(map, key, _)| map.borrow().get(key).copied());
+        let focused = self.focus.as_ref().and_then(FocusTrack::at);
         let hard: Vec<bool> = self
             .items
             .iter()
@@ -551,27 +594,13 @@ impl<'a> ButtonGroup<'a> {
             let keyboard_focused = matches!(focused, Some((at, true)) if at == i);
             let clip = i < last && next_disabled && !keyboard_focused;
             let mut e = if clip {
-                let h = match size {
-                    Size::Xs => 20.0,
-                    Size::Sm => 26.0,
-                    Size::Base => 36.0,
-                    Size::Lg => 40.0,
-                };
                 let child = e.ml(1.0).mr(-1.0).mt(1.0);
-                row().clip_x().h(h + 2.0).mt(-1.0).mb(-1.0).ml(-1.0).mr(1.0).child(child)
+                row().clip_x().h(size.points() + 2.0).mt(-1.0).mb(-1.0).ml(-1.0).mr(1.0).child(child)
             } else {
                 e
             };
-            if let Some((_, _, lens)) = &self.focus {
-                let (lens, key) = (Rc::clone(lens), self.focus.as_ref().map(|f| f.1.clone()).unwrap_or_default());
-                e = e.on_focus_within_change_handler(BoolHandler::from_erased(move |s, focused, tx| {
-                    let ui = lens(s);
-                    if focused {
-                        ui.focus_child(&key, i, tx.focus_visible());
-                    } else {
-                        ui.blur_child(&key, i);
-                    }
-                }));
+            if let Some(track) = &self.focus {
+                e = e.on_focus_within_change_handler(track.watch(i));
             }
             if matches!(focused, Some((at, true)) if at == i) {
                 e = e.paint_order(1);

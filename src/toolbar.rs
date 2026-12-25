@@ -1,13 +1,11 @@
-use std::rc::Rc;
-
-use rune::{BoolHandler, Cursor, El, row};
+use rune::{Cursor, El, row};
 
 use crate::base::{SHADOW_XS, Size, Wire, ringed, still, wired};
+use crate::ui::FocusTrack;
 use crate::{Button, Input, InputGroup, Theme, Ui};
 
 enum Tool<'a> {
     Button(Button),
-    Link(Button),
     Input(Input<'a>),
     InputGroup(InputGroup<'a>),
     Control(El),
@@ -19,7 +17,7 @@ pub struct Toolbar<'a> {
     label: String,
     size: Size,
     tools: Vec<Tool<'a>>,
-    focus: Option<crate::ui::FocusTrack>,
+    focus: Option<FocusTrack>,
     wire: Vec<Wire>,
 }
 
@@ -40,8 +38,9 @@ impl<'a> Toolbar<'a> {
         self
     }
 
+    /// A link, styled and joined like a toolbar button.
     pub fn link(mut self, link: Button) -> Self {
-        self.tools.push(Tool::Link(link));
+        self.tools.push(Tool::Button(link));
         self
     }
 
@@ -69,7 +68,7 @@ impl<'a> Toolbar<'a> {
 
     /// Remembers which control holds focus, so it paints above its neighbours.
     pub fn track(mut self, ui: &Ui, key: impl Into<String>) -> Self {
-        self.focus = Some((Rc::clone(&ui.group_focus), key.into(), Rc::clone(&ui.lens)));
+        self.focus = Some(FocusTrack::new(ui, key));
         self
     }
 
@@ -81,65 +80,39 @@ impl<'a> Toolbar<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let last = self.tools.len().saturating_sub(1);
-        let focused = self.focus.as_ref().and_then(|(map, key, _)| map.borrow().get(key).copied());
+        let focused = self.focus.as_ref().and_then(FocusTrack::at);
         let mut children = Vec::new();
         for (i, tool) in self.tools.into_iter().enumerate() {
-            let corners = [
-                if i == 0 { 8.0 } else { 0.0 },
-                if i == last { 8.0 } else { 0.0 },
-                if i == last { 8.0 } else { 0.0 },
-                if i == 0 { 8.0 } else { 0.0 },
-            ];
-            let (h, e) = match tool {
-                Tool::Button(b) => {
-                    let h = height(b.size_of());
-                    (h, b.in_toolbar(self.size).corners(corners).build(k))
-                }
-                Tool::Link(b) => {
-                    let h = height(b.size_of());
-                    (h, b.in_toolbar(self.size).corners(corners).build(k))
-                }
+            let edge = |first: bool, last: bool| if first || last { 8.0 } else { 0.0 };
+            let corners =
+                [edge(i == 0, i == last), edge(i == last, i == 0), edge(i == last, i == 0), edge(i == 0, i == last)];
+            let mut e = match tool {
+                Tool::Button(b) => b.in_toolbar(self.size).corners(corners).build(k),
                 Tool::Input(input) => {
-                    let h = height(self.size);
                     let input = input.size(self.size);
                     let width = input.width_of();
                     let face = input.face(k);
-                    let mut line = still(row())
+                    let line = still(row())
                         .items_center()
-                        .h(h)
+                        .h(self.size.points())
                         .corners(corners)
                         .focus_within_ring(1.5, 0.0, k.focus_soft())
                         .cursor(Cursor::Text)
                         .child(face);
-                    line = match width {
+                    match width {
                         Some(w) => line.w(w),
                         None => line.grow(1.0).min_w(0.0),
-                    };
-                    (h, line)
-                }
-                Tool::InputGroup(group) => {
-                    let h = height(self.size);
-                    let e = group.size(self.size).build(k);
-                    (h, e.corners(corners).grow(1.0).min_w(0.0))
-                }
-                Tool::Control(e) => (height(self.size), e.corners(corners)),
-                Tool::Fill(e) => (height(self.size), e.corners(corners).grow(1.0).min_w(0.0)),
-            };
-            let _ = h;
-            let mut e = e;
-            if i > 0 {
-                e = e.border_sides([0.0, 0.0, 0.0, 1.0], k.line);
-            }
-            if let Some((_, _, lens)) = &self.focus {
-                let (lens, key) = (Rc::clone(lens), self.focus.as_ref().map(|f| f.1.clone()).unwrap_or_default());
-                e = e.on_focus_within_change_handler(BoolHandler::from_erased(move |s, inside, tx| {
-                    let ui = lens(s);
-                    if inside {
-                        ui.focus_child(&key, i, tx.focus_visible());
-                    } else {
-                        ui.blur_child(&key, i);
                     }
-                }));
+                }
+                Tool::InputGroup(group) => group.size(self.size).build(k).corners(corners).grow(1.0).min_w(0.0),
+                Tool::Control(e) => e.corners(corners),
+                Tool::Fill(e) => e.corners(corners).grow(1.0).min_w(0.0),
+            };
+            if i > 0 {
+                e = e.border_sides([0.0, 0.0, 0.0, 1.0], k.line).border_layout();
+            }
+            if let Some(track) = &self.focus {
+                e = e.on_focus_within_change_handler(track.watch(i));
             }
             if matches!(focused, Some((at, _)) if at == i) {
                 e = e.paint_order(1);
@@ -151,17 +124,7 @@ impl<'a> Toolbar<'a> {
             1.0,
             k.line,
             SHADOW_XS,
-        )
-        .children(children);
-        wired(bar, self.wire)
-    }
-}
-
-fn height(size: Size) -> f32 {
-    match size {
-        Size::Xs => 20.0,
-        Size::Sm => 26.0,
-        Size::Base => 36.0,
-        Size::Lg => 40.0,
+        );
+        wired(bar.children(children), self.wire)
     }
 }

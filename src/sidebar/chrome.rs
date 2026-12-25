@@ -1,0 +1,591 @@
+//! The header, content, footer, trigger, close button, rail and resize handle of a sidebar.
+
+use rune::{
+    Anim, Color, Cursor, Curve, Drag, DragHandler, El, Icon, Key, KeyEvent, KeyHandler, Phase, ScrollSpec, Tx, col, el,
+    row,
+};
+
+use crate::base::{Size, glyph, still};
+use crate::loader::shimmer_line;
+use crate::{Button, Theme, icons};
+
+use super::{SIDEBAR_EASE, SidebarCollapsible, SidebarContext, SidebarSide, SidebarVariant};
+
+static PANEL_FRAME: Icon = Icon::svg(
+    "sidebar_panel",
+    r##"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M21.25 6.72v10.56a2.97 2.97 0 0 1-2.97 2.97H5.72a2.97 2.97 0 0 1-2.97-2.97V6.72a2.97 2.97 0 0 1 2.97-2.97h12.56a2.97 2.97 0 0 1 2.97 2.97"/></svg>"##,
+);
+static PANEL_LINE: Icon = Icon::svg(
+    "sidebar_panel_line",
+    r##"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6.25 7.25v9.5"/></svg>"##,
+);
+
+/// The top section of a sidebar.
+pub struct SidebarHeader<'a> {
+    ctx: &'a SidebarContext,
+    gap: f32,
+    px: f32,
+    children: Vec<El>,
+}
+
+impl<'a> SidebarHeader<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarHeader<'a> {
+        SidebarHeader { ctx, gap: 4.0, px: 12.0, children: Vec::new() }
+    }
+
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap;
+        self
+    }
+
+    pub fn px(mut self, px: f32) -> Self {
+        self.px = px;
+        self
+    }
+
+    pub fn child(mut self, child: El) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        row()
+            .key(self.ctx.keyed("header"))
+            .w_full()
+            .h(58.0)
+            .shrink_by(0.0)
+            .items_center()
+            .gap(self.gap)
+            .px(self.px)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.line)
+            .border_layout()
+            .clip_rounded(0.0)
+            .children(self.children)
+    }
+}
+
+/// The scrollable middle section of a sidebar.
+pub struct SidebarContent<'a> {
+    ctx: &'a SidebarContext,
+    children: Vec<El>,
+}
+
+impl<'a> SidebarContent<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarContent<'a> {
+        SidebarContent { ctx, children: Vec::new() }
+    }
+
+    pub fn child(mut self, child: El) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let ctx = self.ctx;
+        let collapsed = ctx.is_collapsed();
+        let extra = if collapsed { 0.0 } else { 3.0 };
+        let pad_anim = ctx.ease_anim(ctx.animation());
+        let inner = col().key(ctx.keyed("content-inner")).grow(1.0).shrink().min_w(0.0).children(self.children);
+        let content_row = row()
+            .w_full()
+            .items_start()
+            .child(el().key(ctx.keyed("pad-left")).shrink_by(0.0).animated_width(extra, pad_anim))
+            .child(inner)
+            .child(el().key(ctx.keyed("pad-right")).shrink_by(0.0).animated_width(extra, pad_anim));
+
+        let (access, top_live, bottom_live) =
+            (ctx.access.clone(), ctx.state.fade_top.clone(), ctx.state.fade_bottom.clone());
+        let viewport = col()
+            .key(ctx.viewport_key())
+            .w_full()
+            .h_full()
+            .px(11.0)
+            .py(12.0)
+            .scroll(ScrollSpec::default())
+            .on_scroll_offset_handler(move |mut s, pos, tx| {
+                let st = access(s.reborrow());
+                let max = pos.max[1];
+                let norm = if max <= 0.0 {
+                    0.0
+                } else {
+                    let clamped = pos.offset[1].clamp(0.0, max);
+                    let start = clamped;
+                    let end = max - clamped;
+                    let within_start = start <= 1.0;
+                    let within_end = end <= 1.0;
+                    if within_start && within_end {
+                        if start <= end { 0.0 } else { max }
+                    } else if within_start {
+                        0.0
+                    } else if within_end {
+                        max
+                    } else {
+                        clamped
+                    }
+                };
+                let top = norm.min(24.0);
+                let bottom = (max - norm).min(24.0);
+                st.fade_top.set(top);
+                st.fade_bottom.set(bottom);
+                tx.live_only();
+            })
+            .child(content_row);
+
+        let top_fade = el()
+            .key(ctx.keyed("fade-top"))
+            .pin(Some(0.0), Some(0.0), Some(0.0), None)
+            .live_height(&top_live)
+            .linear_gradient(std::f32::consts::PI, [(0.0, k.base), (1.0, k.base.alpha(0.0))])
+            .inert()
+            .a11y_hidden();
+        let bottom_fade = el()
+            .key(ctx.keyed("fade-bottom"))
+            .pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .live_height(&bottom_live)
+            .linear_gradient(std::f32::consts::PI, [(0.0, k.base.alpha(0.0)), (1.0, k.base)])
+            .inert()
+            .a11y_hidden();
+
+        el().key(ctx.keyed("content"))
+            .min_w(0.0)
+            .min_h(0.0)
+            .grow(1.0)
+            .clip_rounded(0.0)
+            .child(viewport)
+            .child(top_fade)
+            .child(bottom_fade)
+    }
+}
+
+/// The bottom section of a sidebar.
+pub struct SidebarFooter<'a> {
+    ctx: &'a SidebarContext,
+    padding_x: Option<f32>,
+    children: Vec<El>,
+}
+
+impl<'a> SidebarFooter<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarFooter<'a> {
+        SidebarFooter { ctx, padding_x: None, children: Vec::new() }
+    }
+
+    /// Fixes the side padding in both open and collapsed states.
+    pub fn padding_x(mut self, padding: f32) -> Self {
+        self.padding_x = Some(padding);
+        self
+    }
+
+    pub fn child(mut self, child: El) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let ctx = self.ctx;
+        let collapsed = ctx.is_collapsed();
+        let mut border = [1.0, 0.0, 0.0, 0.0];
+        if collapsed && ctx.variant() == SidebarVariant::Inset {
+            border[1] = 1.0;
+        }
+        let width = if collapsed { super::SIDEBAR_ICON_WIDTH } else { ctx.expanded_width() };
+        let width_anim = ctx.side_curve();
+        let mut outer = row()
+            .key(ctx.keyed("footer"))
+            .animated_width(width, width_anim)
+            .h(48.0)
+            .shrink_by(0.0)
+            .items_center()
+            .fill(k.base)
+            .border_sides(border, k.line)
+            .border_layout()
+            .clip_rounded(0.0);
+        let inner = row()
+            .key(ctx.keyed("footer-inner"))
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .items_center()
+            .gap(16.0)
+            .children(self.children);
+        if let Some(padding) = self.padding_x {
+            outer = outer.px(padding).child(inner);
+        } else {
+            let extra = if collapsed { 0.0 } else { 5.0 };
+            let curve = ctx.side_curve();
+            outer = outer
+                .px(11.0)
+                .child(el().key(ctx.keyed("footer-pad-left")).shrink_by(0.0).animated_width(extra, curve));
+            outer = outer.child(inner);
+            outer = outer.child(el().key(ctx.keyed("footer-pad-right")).shrink_by(0.0).animated_width(extra, curve));
+        }
+        outer
+    }
+}
+
+/// Placeholder rows shown while a sidebar's navigation loads.
+pub struct SidebarLoading<'a> {
+    ctx: &'a SidebarContext,
+    label: String,
+}
+
+impl<'a> SidebarLoading<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarLoading<'a> {
+        SidebarLoading { ctx, label: "Loading".into() }
+    }
+
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let collapsed = self.ctx.is_collapsed();
+        let groups: [[f32; 3]; 2] = [[112.0, 160.0, 96.0], [96.0, 144.0, 128.0]];
+        let mut root = col()
+            .key(self.ctx.keyed("loading"))
+            .role("status")
+            .label(self.label)
+            .w_full()
+            .min_h(0.0)
+            .grow(1.0)
+            .gap(16.0)
+            .px(8.0)
+            .py(12.0);
+        for widths in groups {
+            let mut group = col().gap(2.0);
+            if !collapsed {
+                group = group.child(shimmer_line(64.0, 8.0, 4.0, k).mb(4.0).ml(8.0));
+            }
+            for width in widths {
+                let mut item = row().w_full().min_h(34.0).items_center().gap(12.0);
+                item = if collapsed { item.justify_center().px(0.0) } else { item.px(12.0) };
+                item = item.child(shimmer_line(18.0, 18.0, 6.0, k).shrink_by(0.0));
+                if !collapsed {
+                    item = item.child(shimmer_line(width, 10.0, 5.0, k));
+                }
+                group = group.child(item);
+            }
+            root = root.child(group);
+        }
+        root
+    }
+}
+
+/// A button that opens or closes its sidebar, with an animated panel icon.
+pub struct SidebarTrigger<'a> {
+    ctx: &'a SidebarContext,
+}
+
+impl<'a> SidebarTrigger<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarTrigger<'a> {
+        SidebarTrigger { ctx }
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let ctx = self.ctx;
+        let open = ctx.is_open();
+        let line_x = if open { 0.75 } else { 7.875 };
+        let curve = Curve::tween_proportional(ctx.animation(), SIDEBAR_EASE);
+        let line = glyph(&PANEL_LINE, 18.0, k.text_subtle)
+            .key(ctx.keyed("trigger-line"))
+            .absolute(0.0, 0.0)
+            .offset(line_x, 0.0)
+            .offset_motion(curve)
+            .animated_changes()
+            .frame_motion(Anim::INSTANT)
+            .group_color(k.text_default);
+        let frame = glyph(&PANEL_FRAME, 18.0, k.text_subtle).group_color(k.text_default);
+        let icon = el().size(18.0, 18.0).shrink_by(0.0).child(frame).child(line);
+        still(el())
+            .key(ctx.keyed("trigger"))
+            .role("button")
+            .label(if open { "Collapse sidebar" } else { "Expand sidebar" })
+            .expanded(open)
+            .focusable(true)
+            .press_on_return()
+            .hover_group_pointer()
+            .size(34.0, 34.0)
+            .shrink_by(0.0)
+            .center()
+            .radius(8.0)
+            .cursor(Cursor::Pointer)
+            .hover_fill(k.tint)
+            .focus_ring(2.0, -2.0, k.brand)
+            .on_press(ctx.toggle_handler())
+            .child(icon)
+    }
+}
+
+/// The close button for a mobile sidebar sheet.
+pub struct SidebarClose<'a> {
+    ctx: &'a SidebarContext,
+}
+
+impl<'a> SidebarClose<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarClose<'a> {
+        SidebarClose { ctx }
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let ctx = self.ctx;
+        Button::icon_only(&icons::X, "Close navigation")
+            .ghost()
+            .size(Size::Sm)
+            .icon_size(18.0)
+            .key(ctx.keyed("close"))
+            .on_press(ctx.set_open_mobile_handler(false))
+            .with(|e| e.shrink_by(0.0))
+            .build(k)
+    }
+}
+
+/// The thin strip at a sidebar's edge that toggles it when clicked.
+pub struct SidebarRail<'a> {
+    ctx: &'a SidebarContext,
+}
+
+impl<'a> SidebarRail<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarRail<'a> {
+        SidebarRail { ctx }
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let ctx = self.ctx;
+        let line = el().absolute(8.0, 0.0).w(2.0).h_full().fill(Color::TRANSPARENT).group_fill(k.brand.alpha(0.2));
+        let mut e = el()
+            .key(ctx.keyed("rail"))
+            .role("button")
+            .label("Toggle sidebar")
+            .focusable(false)
+            .hover_group()
+            .cursor(Cursor::Pointer)
+            .w(16.0)
+            .shrink_by(0.0)
+            .offset(-8.0, 0.0)
+            .paint_order(1)
+            .on_press(ctx.toggle_handler())
+            .child(line);
+        e = match ctx.side() {
+            SidebarSide::Left => e.pin(None, Some(0.0), Some(0.0), Some(0.0)),
+            SidebarSide::Right => e.pin(Some(0.0), Some(0.0), None, Some(0.0)),
+        };
+        if ctx.config.viewport_width < 640.0 { e.hidden(true) } else { e }
+    }
+}
+
+/// The drag and keyboard handle on a resizable sidebar's edge.
+pub struct SidebarResizeHandle<'a> {
+    ctx: &'a SidebarContext,
+}
+
+impl<'a> SidebarResizeHandle<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarResizeHandle<'a> {
+        SidebarResizeHandle { ctx }
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        let ctx = self.ctx;
+        if !ctx.config.resizable {
+            return el().key(ctx.keyed("resize")).hidden(true);
+        }
+        let mut_line = el().w(2.0).fill(Color::TRANSPARENT).group_fill(k.hairline);
+        let line = match ctx.side() {
+            SidebarSide::Left => mut_line.pin(None, Some(0.0), Some(0.0), Some(0.0)),
+            SidebarSide::Right => mut_line.pin(Some(0.0), Some(0.0), None, Some(0.0)),
+        };
+        let mut hit = el()
+            .key(ctx.keyed("resize"))
+            .role("button")
+            .label("Resize sidebar")
+            .focusable(true)
+            .focus_ring(0.0, 0.0, Color::TRANSPARENT)
+            .hover_group()
+            .cursor(Cursor::ResizeColumn)
+            .w(12.0)
+            .shrink_by(0.0)
+            .paint_order(2)
+            .on_drag_handler(drag_handler(ctx))
+            .on_key_handler(key_handler(ctx))
+            .child(line);
+        hit = match ctx.side() {
+            SidebarSide::Left => hit.pin(None, Some(0.0), Some(0.0), Some(0.0)),
+            SidebarSide::Right => hit.pin(Some(0.0), Some(0.0), None, Some(0.0)),
+        };
+        if ctx.config.viewport_width < 640.0 { hit.hidden(true) } else { hit }
+    }
+}
+
+fn drag_handler(ctx: &SidebarContext) -> DragHandler {
+    let (access, open_cb, width_cb) = (ctx.access.clone(), ctx.on_open_change.clone(), ctx.on_width_change.clone());
+    let side = ctx.config.side;
+    let collapsible = ctx.config.collapsible;
+    let (min_w, max_w) = (ctx.config.min_width, ctx.config.max_width);
+    let resizable = ctx.config.resizable;
+    DragHandler::from_erased(move |mut s, drag: &mut Drag, tx: &mut Tx| match drag.phase {
+        Phase::Down => {
+            let (start_width, was_collapsed) = {
+                let st = access(s.reborrow());
+                st.resizing = true;
+                let width = if st.open {
+                    if resizable { st.width } else { super::SIDEBAR_WIDTH }
+                } else {
+                    match collapsible {
+                        SidebarCollapsible::Icon => super::SIDEBAR_ICON_WIDTH,
+                        SidebarCollapsible::Offcanvas => 0.0,
+                        SidebarCollapsible::None => super::SIDEBAR_WIDTH,
+                    }
+                };
+                (width, !st.open)
+            };
+            drag.data = start_width;
+            drag.data_xy = [drag.window[0], if was_collapsed { 1.0 } else { 0.0 }];
+        }
+        Phase::Move => {
+            let delta = match side {
+                SidebarSide::Left => drag.window[0] - drag.data_xy[0],
+                SidebarSide::Right => drag.data_xy[0] - drag.window[0],
+            };
+            let raw = drag.data + delta;
+            let was_collapsed = drag.data_xy[1] > 0.5;
+            let mut opened: Option<bool> = None;
+            let mut new_width: Option<f32> = None;
+            {
+                let st = access(s.reborrow());
+                if was_collapsed {
+                    if raw >= min_w {
+                        drag.data_xy[1] = 0.0;
+                        st.open = true;
+                        st.armed_open = Some(true);
+                        opened = Some(true);
+                        let clamped = raw.clamp(min_w, max_w);
+                        st.width = clamped;
+                        new_width = Some(clamped);
+                    }
+                } else if raw < min_w {
+                    st.open = false;
+                    st.armed_open = Some(false);
+                    drag.data_xy[1] = 1.0;
+                    opened = Some(false);
+                } else {
+                    let clamped = raw.clamp(min_w, max_w);
+                    st.width = clamped;
+                    new_width = Some(clamped);
+                }
+            }
+            if opened.is_some() || new_width.is_some() {
+                tx.animated();
+            }
+            if let Some(open) = opened
+                && let Some(cb) = &open_cb
+            {
+                cb(open).call(s.reborrow(), tx);
+            }
+            if let Some(width) = new_width
+                && let Some(cb) = &width_cb
+            {
+                cb(width).call(s, tx);
+            }
+        }
+        Phase::Up => {
+            access(s.reborrow()).resizing = false;
+        }
+    })
+}
+
+fn key_handler(ctx: &SidebarContext) -> KeyHandler {
+    let (access, open_cb, width_cb) = (ctx.access.clone(), ctx.on_open_change.clone(), ctx.on_width_change.clone());
+    let side = ctx.config.side;
+    let (min_w, max_w) = (ctx.config.min_width, ctx.config.max_width);
+    KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx: &mut Tx| {
+        let grow = match side {
+            SidebarSide::Left => Key::Right,
+            SidebarSide::Right => Key::Left,
+        };
+        let shrink = match side {
+            SidebarSide::Left => Key::Left,
+            SidebarSide::Right => Key::Right,
+        };
+        let mut open_change: Option<bool> = None;
+        let mut width_change: Option<f32> = None;
+        if ev.key == grow {
+            let st = access(s.reborrow());
+            if !st.open {
+                st.open = true;
+                st.armed_open = Some(true);
+                st.width = min_w;
+                open_change = Some(true);
+                width_change = Some(min_w);
+            } else {
+                let next = (st.width + 10.0).min(max_w);
+                st.width = next;
+                width_change = Some(next);
+            }
+        } else if ev.key == shrink {
+            let st = access(s.reborrow());
+            let next = st.width - 10.0;
+            if next < min_w {
+                st.open = false;
+                st.armed_open = Some(false);
+                open_change = Some(false);
+            } else {
+                st.width = next;
+                width_change = Some(next);
+            }
+        } else if ev.key == Key::Home {
+            let st = access(s.reborrow());
+            st.open = false;
+            st.armed_open = Some(false);
+            open_change = Some(false);
+        } else if ev.key == Key::End {
+            let st = access(s.reborrow());
+            st.open = true;
+            st.armed_open = Some(true);
+            st.width = max_w;
+            open_change = Some(true);
+            width_change = Some(max_w);
+        } else {
+            return false;
+        }
+        if let Some(open) = open_change
+            && let Some(cb) = &open_cb
+        {
+            cb(open).call(s.reborrow(), tx);
+        }
+        if let Some(width) = width_change
+            && let Some(cb) = &width_cb
+        {
+            cb(width).call(s, tx);
+        }
+        true
+    })
+}
+
+/// A horizontal divider between sidebar sections.
+pub struct SidebarSeparator<'a> {
+    ctx: &'a SidebarContext,
+}
+
+impl<'a> SidebarSeparator<'a> {
+    pub fn new(ctx: &'a SidebarContext) -> SidebarSeparator<'a> {
+        SidebarSeparator { ctx }
+    }
+
+    pub fn build(self, k: &Theme) -> El {
+        col().key(self.ctx.keyed("separator")).w_full().my(12.0).px(8.0).child(el().w_full().h(1.0).fill(k.line))
+    }
+}

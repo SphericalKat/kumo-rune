@@ -1,17 +1,16 @@
 use std::rc::Rc;
 
 use rune::{Cursor, EditLens, El, IntoPressHandler, LiveRegion, TextEdit, TxHandler, col, el, rich, row};
-use rune_headless::{self as headless, Lens};
+use rune_headless::Lens;
 
 use crate::base::{Size, focus_ring, glyph, say, still};
-use crate::dialog::{mount, panel};
 use crate::type_::{BASE, MD, MONO, XXL, weight};
 use crate::ui::lens;
-use crate::{Banner, BannerVariant, Breadcrumbs, Button, DialogSize, Input, Tabs, Theme, Ui, icons};
+use crate::{Banner, BannerVariant, Breadcrumbs, Button, Dialog, DialogSize, Input, Tabs, Theme, Ui, icons};
 
 /// The top of a page: where it is, what it is, and its tabs.
 pub struct PageHeader<'a> {
-    breadcrumbs: Breadcrumbs,
+    breadcrumbs: Breadcrumbs<'a>,
     title: Option<String>,
     description: Option<String>,
     tabs: Option<Tabs<'a>>,
@@ -20,7 +19,7 @@ pub struct PageHeader<'a> {
 }
 
 impl<'a> PageHeader<'a> {
-    pub fn new(breadcrumbs: Breadcrumbs) -> PageHeader<'a> {
+    pub fn new(breadcrumbs: Breadcrumbs<'a>) -> PageHeader<'a> {
         PageHeader { breadcrumbs, title: None, description: None, tabs: None, actions: Vec::new(), gap: 8.0 }
     }
 
@@ -57,9 +56,9 @@ impl<'a> PageHeader<'a> {
         self
     }
 
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let lined = |e: El| e.w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.line).border_layout();
-        let mut e = col().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k)));
+        let mut e = col().gap(self.gap).child(lined(row()).child(self.breadcrumbs.build(k, layer)));
         if self.title.is_some() || self.description.is_some() {
             let title = self.title.map(|t| heading(t, k).wrap());
             let text = self.description.map(|d| say(d, BASE, k.text_subtle).wrap().max_w(PROSE));
@@ -197,6 +196,8 @@ pub struct DeleteResource<'a> {
     button: Option<String>,
     error: Option<String>,
     delete: Option<TxHandler>,
+    on_close: Option<TxHandler>,
+    viewport: (f32, f32),
 }
 
 impl<'a> DeleteResource<'a> {
@@ -221,7 +222,15 @@ impl<'a> DeleteResource<'a> {
             button: None,
             error: None,
             delete: None,
+            on_close: None,
+            viewport: (1024.0, 768.0),
         }
+    }
+
+    /// The window size, for the responsive dialog bounds.
+    pub fn viewport(mut self, width: f32, height: f32) -> Self {
+        self.viewport = (width, height);
+        self
     }
 
     /// Shows that the deletion runs, and turns off the field and the buttons.
@@ -254,13 +263,29 @@ impl<'a> DeleteResource<'a> {
         self
     }
 
+    /// Runs after the dialog closes, for state kept outside it.
+    pub fn on_close<M>(mut self, close: impl IntoPressHandler<M>) -> Self {
+        self.on_close = Some(close.into_tx_handler());
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         if !self.state.open {
             return;
         }
+        let copy_key = format!("{}-name", self.key);
+        let extra = self.on_close.clone();
         let close = {
             let lens = Rc::clone(&self.lens);
-            TxHandler::from_erased(move |s, _| lens(s).close())
+            let ui_lens = Rc::clone(&self.ui.lens);
+            let copy_key = copy_key.clone();
+            TxHandler::from_erased(move |mut s, tx| {
+                lens(s.reborrow()).close();
+                ui_lens(s.reborrow()).clear_copied(&copy_key);
+                if let Some(extra) = &extra {
+                    extra.call(s, tx);
+                }
+            })
         };
         let title = format!("Delete {}", self.name);
         let line = |e: El, sides| e.w_full().px(24.0).py(16.0).border_sides(sides, k.line).border_layout();
@@ -291,7 +316,6 @@ impl<'a> DeleteResource<'a> {
         } else {
             self.state.typed.text == self.name
         };
-        let copy_key = format!("{}-name", self.key);
         let ask = row()
             .flex_wrap()
             .items_center()
@@ -325,14 +349,13 @@ impl<'a> DeleteResource<'a> {
             .gap(12.0)
             .child(Button::new("Cancel").disabled(self.deleting).on_press(close.clone()).build(k))
             .child(delete.build(k));
-        let dialog = headless::Dialog::new(self.key).label(title).open(true);
-        mount(
-            dialog,
-            panel(DialogSize::Base, col().w_full().child(head).child(body).child(foot), k),
-            Some(close),
-            k,
-            layer,
-        );
+        Dialog::new(self.key.clone(), title, true)
+            .size(DialogSize::Base)
+            .content(col().w_full().child(head).child(body).child(foot))
+            .on_close(close)
+            .ui(self.ui)
+            .viewport(self.viewport.0, self.viewport.1)
+            .build(k, layer);
     }
 }
 
