@@ -104,9 +104,9 @@ pub struct InputGroup<'a> {
     invalid: bool,
     disabled: bool,
     start: Vec<El>,
-    start_button: Option<Button>,
+    start_button: Option<Box<Button>>,
     end: Vec<El>,
-    end_button: Option<Button>,
+    end_button: Option<Box<Button>>,
     end_action: Option<El>,
     buttons: Vec<Button>,
     suffix: Option<String>,
@@ -162,7 +162,7 @@ impl<'a> InputGroup<'a> {
 
     /// A small button in the addon before the text.
     pub fn start_button(mut self, button: Button) -> Self {
-        self.start_button = Some(button);
+        self.start_button = Some(Box::new(button));
         self
     }
 
@@ -186,7 +186,7 @@ impl<'a> InputGroup<'a> {
 
     /// A small button in the addon after the text.
     pub fn end_button(mut self, button: Button) -> Self {
-        self.end_button = Some(button);
+        self.end_button = Some(Box::new(button));
         self
     }
 
@@ -266,12 +266,11 @@ impl<'a> InputGroup<'a> {
         let addon = |els: Vec<El>, pad: (f32, f32)| row().items_center().gap(6.0).pl(pad.0).pr(pad.1).children(els);
 
         let start_button_el = self.start_button.map(|b| {
-            let mut b = b.ghost().size(compact(self.size)).icon_size(t.icon);
+            let mut b = (*b).ghost().size(compact(self.size)).icon_size(t.icon);
             if self.disabled {
                 b = b.disabled(true);
             }
-            let focus = k.focus_soft();
-            b.with(move |e| e.focus_ring(1.5, 0.0, focus).layer_opacity(1.0)).build(k)
+            b.focus_ring(1.5, k.focus_soft()).with(|e| e.layer_opacity(1.0)).build(k)
         });
         let start_contains_button = start_button_el.is_some();
         let start_pad = if start_contains_button { t.button_start } else { t.addon_start };
@@ -281,12 +280,11 @@ impl<'a> InputGroup<'a> {
         }
         let start_addon = has_start.then(|| addon(start_els, (start_pad, 0.0)));
         let end_button_el = self.end_button.map(|b| {
-            let mut b = b.ghost().size(compact(self.size)).icon_size(t.icon);
+            let mut b = (*b).ghost().size(compact(self.size)).icon_size(t.icon);
             if self.disabled {
                 b = b.disabled(true);
             }
-            let focus = k.focus_soft();
-            b.with(move |e| e.focus_ring(1.5, 0.0, focus).layer_opacity(1.0)).build(k)
+            b.focus_ring(1.5, k.focus_soft()).with(|e| e.layer_opacity(1.0)).build(k)
         });
         let contains_button = end_button_el.is_some() || self.end_action.is_some();
         let end_pad = if contains_button { t.button_end } else { t.addon_end };
@@ -437,14 +435,8 @@ fn direct_button(mut b: Button, size: Size, disabled: bool, invalid: bool, last:
     let focus = k.focus_soft();
     b.joined(true, !last)
         .ringless()
-        .with(move |e| {
-            e.ml(-1.0)
-                .border(1.0, line)
-                .border_layout()
-                .focus_ring(0.0, 0.0, Color::TRANSPARENT)
-                .focus_border(focus)
-                .layer_opacity(1.0)
-        })
+        .focus_ring(0.0, Color::TRANSPARENT)
+        .with(move |e| e.ml(-1.0).border(1.0, line).border_layout().focus_border(focus).layer_opacity(1.0))
         .build(k)
 }
 

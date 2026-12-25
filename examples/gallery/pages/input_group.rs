@@ -108,10 +108,13 @@ fn kbd(keys: &str, k: &Theme) -> El {
 }
 
 fn icon_button(icon: impl Into<rune::IconSource>, name: &str, k: &Theme) -> Button {
-    Button::icon_only(icon, name).ghost().size(Size::Sm).icon_size(18.0).ink(k.text_subtle).with({
-        let focus = k.focus.alpha(k.focus.a * 0.5);
-        move |e| e.focus_ring(1.5, 0.0, focus).layer_opacity(1.0)
-    })
+    Button::icon_only(icon, name)
+        .ghost()
+        .size(Size::Sm)
+        .icon_size(18.0)
+        .ink(k.text_subtle)
+        .focus_ring(1.5, k.focus.alpha(k.focus.a * 0.5))
+        .with(|e| e.layer_opacity(1.0))
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
