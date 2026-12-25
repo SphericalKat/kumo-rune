@@ -288,6 +288,10 @@ pub const CARET_DOWN_BOLD: Icon = Icon::svg(
     "caret_down_bold",
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z"/></svg>"##,
 );
+pub const CARET_RIGHT_BOLD: Icon = Icon::svg(
+    "caret_right_bold",
+    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M184.49,136.49l-80,80a12,12,0,0,1-17-17L159,128,87.51,56.49a12,12,0,1,1,17-17l80,80A12,12,0,0,1,184.49,136.49Z"/></svg>"##,
+);
 pub const PLUS_BOLD: Icon = Icon::svg(
     "plus_bold",
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M228,128a12,12,0,0,1-12,12H140v76a12,12,0,0,1-24,0V140H40a12,12,0,0,1,0-24h76V40a12,12,0,0,1,24,0v76h76A12,12,0,0,1,228,128Z"/></svg>"##,

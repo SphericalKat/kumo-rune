@@ -94,6 +94,12 @@ impl Text {
         self
     }
 
+    /// Any text style, such as a 10-point keycap.
+    pub fn font(mut self, style: TextStyle) -> Self {
+        self.style = style;
+        self
+    }
+
     pub fn wrap(mut self) -> Self {
         self.wrap = true;
         self
