@@ -93,8 +93,6 @@ pub struct SidebarConfig {
     pub max_width: f32,
     /// Opens the collapsed sidebar while the pointer is over it or focus is inside it on desktop. Off by default.
     pub peekable: bool,
-    /// Does nothing. The sidebar never reads this flag.
-    pub contained: bool,
     /// How long the expand, collapse and fold animations take, in milliseconds. 250 by default.
     pub animation_ms: f32,
     /// The window width below which the sidebar becomes a mobile sheet. 768 by default.
@@ -117,7 +115,6 @@ impl Default for SidebarConfig {
             min_width: 200.0,
             max_width: 480.0,
             peekable: false,
-            contained: false,
             animation_ms: 250.0,
             mobile_breakpoint: 768.0,
             full_screen_on_mobile: false,
@@ -172,12 +169,6 @@ impl SidebarConfig {
     /// Opens the collapsed sidebar while the pointer is over it or focus is inside it on desktop. Off by default.
     pub fn peekable(mut self, peekable: bool) -> Self {
         self.peekable = peekable;
-        self
-    }
-
-    /// Does nothing. The sidebar never reads this flag.
-    pub fn contained(mut self, contained: bool) -> Self {
-        self.contained = contained;
         self
     }
 
@@ -419,7 +410,11 @@ impl SidebarContext {
 
     /// The open width in points: `state.width` when resizable, otherwise 260 points.
     pub fn expanded_width(&self) -> f32 {
-        if self.config.resizable { self.state.width } else { SIDEBAR_WIDTH }
+        if self.config.resizable {
+            self.state.width.max(self.config.min_width).min(self.config.max_width)
+        } else {
+            SIDEBAR_WIDTH
+        }
     }
 
     /// The closed width in points: 57 for Icon, 0 for Offcanvas and 260 for None.
@@ -495,14 +490,16 @@ impl SidebarContext {
     }
 
     pub(crate) fn set_open_mobile_handler(&self, open: bool) -> TxHandler {
-        let (access, cb) = (self.access.clone(), self.on_open_change.clone());
+        let (access, cb, is_mobile) = (self.access.clone(), self.on_open_change.clone(), self.is_mobile);
         TxHandler::from_erased(move |mut s, tx| {
             {
                 let st = access(s.reborrow());
                 st.open_mobile = open;
-                st.armed_mobile = Some(open);
+                if is_mobile {
+                    st.armed_mobile = Some(open);
+                }
             }
-            if let Some(cb) = &cb {
+            if is_mobile && let Some(cb) = &cb {
                 cb(open).call(s, tx);
             }
         })

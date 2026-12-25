@@ -12,6 +12,7 @@ use super::SidebarScrollAlign;
 /// Scrolls the viewport so `target` lands at `align`, easing like the browser's smooth scroll.
 pub(crate) fn glide_to(tx: &mut Tx, viewport: String, target: String, align: SidebarScrollAlign) {
     let start = tx.clock();
+    let scale = tx.scale();
     // Each read inside the callback of another costs a frame, so ask for all three at once.
     let (view, item) = (Rc::new(Cell::new(None)), Rc::new(Cell::new(None)));
     for (key, rect) in [(viewport.clone(), &view), (target, &item)] {
@@ -35,7 +36,7 @@ pub(crate) fn glide_to(tx: &mut Tx, viewport: String, target: String, align: Sid
             }
         };
         if (desired.clamp(0.0, pos.max[1]) - offset).abs() >= 0.01 {
-            glide_from(viewport, 1, &pos, desired, start, tx);
+            glide_from(viewport, 1, &pos, desired, start, scale, tx);
         }
     });
 }
