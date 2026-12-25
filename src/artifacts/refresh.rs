@@ -70,14 +70,14 @@ impl ArtifactsRefresh {
                 entries.remove(&key);
                 continue;
             };
-            if entry.due_mark {
-                // The last tick's mark was never built as a refresh element: the block left.
-                tx.cancel_wake(entry.wake);
-                entries.remove(&key);
-                continue;
-            }
             let step = f64::from(seconds);
             if clock >= entry.due {
+                if entry.due_mark {
+                    // No build has used the last tick's mark: the block left.
+                    tx.cancel_wake(entry.wake);
+                    entries.remove(&key);
+                    continue;
+                }
                 let mut next = entry.due + step;
                 while next <= clock {
                     next += step;

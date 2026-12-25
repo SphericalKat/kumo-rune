@@ -375,14 +375,17 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         }
         if let (Some(ui_lens), Some(lens)) = (refresh_ui, refresh_lens) {
             root = root.child(
-                el().key("artifacts-refresh").absolute(0.0, 0.0).size(1.0, 1.0).inert().a11y_hidden().on_layout_handler(
-                    LayoutHandler::from_erased(move |mut s, _, tx| {
+                el().key("artifacts-refresh")
+                    .absolute(0.0, 0.0)
+                    .size(1.0, 1.0)
+                    .inert()
+                    .a11y_hidden()
+                    .on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
                         let ui = ui_lens(s.reborrow());
                         ui.artifacts_refresh.clear_due(&refresh_key);
                         lens(s.reborrow()).refresh();
                         tx.animated();
-                    }),
-                ),
+                    })),
             );
         }
         for item in &mut layer[first_layer..] {

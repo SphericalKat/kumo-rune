@@ -46,12 +46,12 @@ pub use previews::{
     ArtifactsPreview, ArtifactsPreviewMatch, Builtins, PreviewError, PreviewInput, PreviewNeeds, PreviewRender,
     PreviewState, PreviewTest, builtins, previews,
 };
+pub(crate) use refresh::ArtifactsRefresh;
 pub use refs::{
     RefChoice, RefChoiceGroup, RefChoiceGroupKind, RefChoiceKind, RefChoiceLabels, RefChoicesInput, RefChoicesModel,
     build_ref_choices, ref_for_location,
 };
 pub use root::{Artifacts, ArtifactsRepoParts};
-pub(crate) use refresh::ArtifactsRefresh;
 pub use state::{ActionResult, ArtifactsState, CompareView, CreateForm, RepoDialog, ToolbarMode};
 pub use types::*;
 pub use util::*;
