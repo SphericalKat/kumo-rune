@@ -1,14 +1,13 @@
 use kumo_rune::{
     Autocomplete, Badge, BadgeVariant, Banner, BannerVariant, Button, ButtonGroup, Checkbox, ClipboardText,
     CloudflareLogo, Code, Collapsible, Column, Combobox, CommandPalette, DatePicker, DateValue, Dialog, Dropdown,
-    DropdownItem, Flow, Grid, GridVariant, Input, InputArea, InputGroup, Label, LayerCard, LayerDialog, Link,
-    LinkVariant, Loader, Meter, Pagination, Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider,
-    StatusDot, Switch, Table, TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say,
-    surface, type_,
+    DropdownItem, Flow, Grid, GridVariant, Input, InputArea, Label, LayerCard, LayerDialog, Link, LinkVariant, Loader,
+    Meter, Pagination, Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider, StatusDot, Switch,
+    Table, TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say, surface, type_,
 };
 use rune::{El, TextStyle, col, el, row, text};
 
-use crate::State;
+use crate::{State, pages};
 
 type Cells = Vec<(&'static str, El)>;
 
@@ -282,17 +281,7 @@ fn navigation(s: &State, k: &'static Theme) -> Cells {
                 .on_edit(|s: &mut State| &mut s.area)
                 .build(k),
         ),
-        (
-            "InputGroup",
-            el().w(288.0).child(
-                InputGroup::new(&s.domain)
-                    .label("Subdomain")
-                    .suffix(".workers.dev")
-                    .end(rune::icon(&icons::CHECK_CIRCLE_DUOTONE, 18.0).color(k.text_success))
-                    .on_edit(|s: &mut State| &mut s.domain)
-                    .build(k),
-            ),
-        ),
+        ("InputGroup", pages::input_group::subdomain(&s.ui, "home-group-loading", &s.domain, |s| &mut s.domain, k)),
         ("Meter", Meter::new("My meter", 0.75).value_text("100 / 5,000").build(k)),
     ]
 }
