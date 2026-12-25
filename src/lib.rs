@@ -43,7 +43,7 @@ pub use code::{Code, CodeLang, CodeVariant, Token};
 pub use date::DatePicker;
 pub use dialog::{Dialog, DialogSize, LayerDialog};
 pub use display::{
-    Badge, BadgeVariant, Banner, BannerVariant, Breadcrumbs, Column, Empty, Flow, Grid, GridVariant, LayerCard, Link,
+    Badge, BadgeVariant, Banner, BannerVariant, Breadcrumbs, Column, Empty, Grid, GridVariant, LayerCard, Link,
     LinkVariant, Meter, StatusDot, Table, TableOfContents, Text, kbd, surface,
 };
 pub use field::{Field, Label};
