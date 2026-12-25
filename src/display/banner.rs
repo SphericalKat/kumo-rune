@@ -1,10 +1,10 @@
 use rune::{
     Color, Cursor, Curve, El, IconSource, IntoPressHandler, Link as TextLink, LinkPaint, Shadow, Span, TxHandler, col,
-    el, oklch, oklch_wide, row,
+    el, oklch, row,
 };
 
 use crate::Theme;
-use crate::base::{EASE, FAST, SHADOW_XS, Size, fade, glyph, ringed, say, still, toward};
+use crate::base::{EASE, FAST, SHADOW_XS, Size, fade, glyph, oklab_gradient, ringed, say, still, toward};
 use crate::popup::Tooltip;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::Ui;
@@ -82,7 +82,6 @@ impl BannerAction {
         self
     }
 
-    /// An icon before the label.
     /// An icon before the text.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
@@ -111,7 +110,7 @@ impl BannerAction {
         self
     }
 
-    /// A round action for an icon alone, as `circle`.
+    /// A round action for an icon alone.
     pub fn circle(mut self) -> Self {
         self.shape = ActionShape::Circle;
         self
@@ -120,11 +119,6 @@ impl BannerAction {
     /// Renders the action as a link to `url`.
     pub fn href(mut self, url: impl Into<String>) -> Self {
         self.url = Some(url.into());
-        self
-    }
-
-    /// Accepted for parity with Kumo's `LinkButton`; Rune opens every href the same way.
-    pub fn external(self, _external: bool) -> Self {
         self
     }
 
@@ -162,9 +156,8 @@ impl BannerAction {
         layer: &mut Vec<El>,
     ) -> El {
         let accent = match banner {
-            BannerVariant::Default => oklch_wide(0.623, 0.214, 259.815),
-            BannerVariant::Alert if k.dark => oklch_wide(0.645, 0.168, 50.0),
-            BannerVariant::Alert => oklch_wide(0.739, 0.177, 58.2),
+            BannerVariant::Default => k.info,
+            BannerVariant::Alert => k.warning,
             BannerVariant::Error => k.danger,
             BannerVariant::Secondary => oklch(0.371, 0.0, 0.0),
         };
@@ -197,19 +190,18 @@ impl BannerAction {
         });
         e = if compact_shape { e.w(w) } else { e.pl(pl).pr(pr) };
         let motion = Curve::tween_proportional(FAST, EASE);
-        let brand = if k.dark { oklch_wide(0.51948, 0.20916, 260.0) } else { k.brand };
         let focus_ink = match self.variant {
             BannerActionVariant::Primary => toward(accent, 0.0, 0.1),
-            _ => brand,
+            _ => k.brand,
         };
         e = match self.variant {
             BannerActionVariant::Primary => {
                 let bg = toward(accent, 1.0, 0.3);
                 let start = toward(accent, 1.0, 0.15);
                 let lit = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: bg, inset: true };
-                let e = ringed(gradient(e.fill(bg), start, accent), 1.0, focus_ink, SHADOW_XS).box_shadow(lit);
+                let e = ringed(oklab_gradient(e.fill(bg), start, accent), 1.0, focus_ink, SHADOW_XS).box_shadow(lit);
                 let hovered = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners([radius; 4]);
-                let hovered = gradient(hovered.fill(accent), bg, accent);
+                let hovered = oklab_gradient(hovered.fill(accent), bg, accent);
                 e.hover_group_pointer().child(hovered.group_opacity(0.0, 1.0).inert())
             }
             BannerActionVariant::Secondary => ringed(e.fill(Color::TRANSPARENT), 1.0, ring, SHADOW_XS)
@@ -256,16 +248,6 @@ impl BannerAction {
             _ => e,
         }
     }
-}
-
-/// CSS `linear-gradient(to bottom in oklab, top, bottom)`, with enough stops to stay within a colour step.
-fn gradient(e: El, top: Color, bottom: Color) -> El {
-    let (a, b) = (top.to_oklab(), bottom.to_oklab());
-    let stops: [(f32, Color); 16] = std::array::from_fn(|i| {
-        let t = i as f32 / 15.0;
-        (t, Color::from_oklab(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t)))
-    });
-    e.linear_gradient(std::f32::consts::PI, stops)
 }
 
 enum BannerItem {
