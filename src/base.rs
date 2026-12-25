@@ -536,6 +536,7 @@ pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
     let over = recolor(e, Property::TextColor, lit, motion)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .unselectable()
+        .a11y_hidden()
         .group_opacity(0.0, 1.0);
     row().dissolve().child(base).child(over)
 }

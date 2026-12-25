@@ -421,7 +421,8 @@ impl<'a> SidebarMenuButton<'a> {
             k.text_strong,
             color_curve,
         )
-        .live_opacity(focus_live.clone().smooth_with(color_curve));
+        .live_opacity(focus_live.clone().smooth_with(color_curve))
+        .a11y_hidden();
         content = content.child(landed(
             row()
                 .key(ctx.keyed(&format!("menu-label-{label}")))
@@ -698,7 +699,8 @@ impl<'a> SidebarMenuSubButton<'a> {
             k.text_strong,
             color_curve,
         )
-        .live_opacity(focus_live.clone().smooth_with(color_curve));
+        .live_opacity(focus_live.clone().smooth_with(color_curve))
+        .a11y_hidden();
         let content = row()
             .key(ctx.keyed(&format!("sub-content-{label}")))
             .grow(1.0)
