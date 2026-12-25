@@ -201,11 +201,19 @@ fn resolve_side(
             return side;
         }
     }
+    // No side has room. The one that runs out least wins, and a popup above or below never moves beside its trigger.
+    let sides = [preferred, opposite, fallback[0], fallback[1]];
+    let sides = &sides[..if matches!(preferred, Side::Top | Side::Bottom) { 2 } else { 4 }];
     let mut best = preferred;
     let mut best_cost = f32::INFINITY;
-    for side in [preferred, opposite, fallback[0], fallback[1]] {
-        let ov = side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad);
-        let cost: f32 = ov[0].max(0.0);
+    for &side in sides {
+        let mut rect = side_rect(side, align, anchor, size[0], size[1], gap);
+        // Kumo moves a centred popup along the edge of the window before it compares.
+        if align == rune::Align::Center {
+            let n = usize::from(matches!(side, Side::Left | Side::Right));
+            rect[n] = rect[n].min(win[n + 2] - pad - rect[n + 2]).max(win[n] + pad);
+        }
+        let cost: f32 = side_overflow(side, rect, win, pad).iter().map(|over| over.max(0.0)).sum();
         if cost < best_cost {
             best_cost = cost;
             best = side;
