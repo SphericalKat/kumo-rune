@@ -365,6 +365,7 @@ impl<'a> SidebarMenuButton<'a> {
         if let Some(open) = self.chevron {
             extras.push(
                 SidebarMenuChevron::new(ctx, open)
+                    .color_motion(color_curve)
                     .named(&label)
                     .hover_with(hover_key.clone())
                     .focus_with(button_key.clone())
@@ -674,6 +675,7 @@ impl<'a> SidebarMenuSubButton<'a> {
         if let Some(open) = self.chevron {
             extras.push(
                 SidebarMenuChevron::new(ctx, open)
+                    .color_motion(color_curve)
                     .named(&label)
                     .hover_with(hover_key.clone())
                     .focus_with(button_key.clone())
@@ -776,11 +778,19 @@ pub struct SidebarMenuChevron<'a> {
     name: Option<String>,
     hover_key: Option<String>,
     focus_key: Option<String>,
+    color_motion: Anim,
 }
 
 impl<'a> SidebarMenuChevron<'a> {
     pub fn new(ctx: &'a SidebarContext, open: bool) -> SidebarMenuChevron<'a> {
-        SidebarMenuChevron { ctx, open, name: None, hover_key: None, focus_key: None }
+        let color_motion = Curve::tween_proportional(ctx.animation(), EASE);
+        SidebarMenuChevron { ctx, open, name: None, hover_key: None, focus_key: None, color_motion }
+    }
+
+    /// The curve of the button's text colour, which the arrow follows. Main buttons take 250 ms, sub buttons 150 ms.
+    pub(crate) fn color_motion(mut self, motion: Anim) -> Self {
+        self.color_motion = motion;
+        self
     }
 
     pub(crate) fn named(mut self, name: impl Into<String>) -> Self {
@@ -800,13 +810,18 @@ impl<'a> SidebarMenuChevron<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let curve: Anim = Curve::tween_proportional(0.2, EASE);
-        let mut icon = glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
-            .animated_changes()
-            .instant_entrances()
-            .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
-            .rotate_motion(curve)
-            .group_opacity(0.4, 1.0)
-            .group_motion(curve, curve);
+        let mut icon = recolor(
+            glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
+                .animated_changes()
+                .instant_entrances()
+                .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
+                .rotate_motion(curve)
+                .group_opacity(0.4, 1.0)
+                .group_motion(curve, curve),
+            Property::TextColor,
+            k.text_default,
+            self.color_motion,
+        );
         if let Some(key) = self.focus_key {
             icon = icon.group_color(k.text_strong).group_focus_within(key).group_motion(curve, curve);
         }
