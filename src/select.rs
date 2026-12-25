@@ -1064,6 +1064,7 @@ impl<'a> Select<'a> {
                 el().key(format!("{key}-over"))
                     .size(w, h)
                     .anchored_rect([x, y, w, 0.0], Side::Bottom, Align::Start, 0.0)
+                    .anchored_margin(0.0)
                     .anchored_scope(content_key(&key))
                     .cursor(Cursor::Pointer)
                     .a11y_hidden()
