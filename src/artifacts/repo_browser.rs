@@ -409,17 +409,19 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
 
         let heading_key = format!("{}-title", self.key);
         let title_font = if compact { weight(MD, 600.0) } else { weight(BASE, 600.0) };
-        let heading = row()
-            .key(heading_key.clone())
-            .role("heading")
-            .level(2)
-            .min_w(0.0)
-            .items_center()
-            .gap(8.0)
-            .focusable(true)
-            .tab_index(-1)
-            .no_focus_ring()
-            .child(say(name.clone(), title_font, k.text_default).truncate());
+        let heading = crate::display::browser_outline(
+            row()
+                .key(heading_key.clone())
+                .role("heading")
+                .level(2)
+                .min_w(0.0)
+                .items_center()
+                .gap(8.0)
+                .focusable(true)
+                .tab_index(-1),
+            k,
+        )
+        .child(say(name.clone(), title_font, k.text_default).truncate());
 
         let mut words = col().min_w(0.0).max_w(576.0).gap(2.0).child(heading);
         if info.is_none() && self.data.repo.error.is_none() {
@@ -480,7 +482,9 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                 header = header.on_mount(move |s: &mut S, tx: &mut Tx| {
                     let state = access(s);
                     state.arrival = false;
-                    tx.focus(heading_key.clone(), false);
+                    let ring = state.arrival_ring;
+                    state.arrival_ring = false;
+                    tx.focus(heading_key.clone(), ring);
                 });
             }
             if mobile_words {
@@ -526,18 +530,33 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             row().grow(1.0)
         };
 
-        let top = row().w_full().min_w(0.0).items_center().gap(12.0).child(nav).child(actions);
-        let mut header = col().w_full().min_w(0.0).shrink_by(0.0).pt(12.0).pr(16.0).pb(8.0).pl(16.0).gap(8.0);
-        header = header.child(top).child(words);
+        let mut leading = col().min_w(0.0).grow(1.0).gap(8.0);
+        if self.back {
+            leading = leading.child(nav);
+        }
+        leading = leading.child(words);
+        let mut header = row()
+            .w_full()
+            .min_w(0.0)
+            .shrink_by(0.0)
+            .items_start()
+            .gap(12.0)
+            .pt(12.0)
+            .pr(16.0)
+            .pb(8.0)
+            .pl(16.0)
+            .child(leading)
+            .child(actions);
         if arrived {
             let access = Rc::clone(&self.access);
             header = header.on_mount(move |s: &mut S, tx: &mut Tx| {
                 let state = access(s);
                 state.arrival = false;
-                tx.focus(heading_key.clone(), false);
+                let ring = state.arrival_ring;
+                state.arrival_ring = false;
+                tx.focus(heading_key.clone(), ring);
             });
         }
-        let _ = top;
         header
     }
 }

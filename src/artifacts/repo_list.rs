@@ -464,9 +464,12 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         if state.arrival && status != ArtifactsStatus::Loading {
             let acc = Rc::clone(&access);
             outer = outer.on_mount(move |s: &mut S, tx: &mut Tx| {
-                acc(s).arrival = false;
+                let state = acc(s);
+                state.arrival = false;
+                let ring = state.arrival_ring;
+                state.arrival_ring = false;
                 if let Some(target) = &focus_target {
-                    tx.focus(target.clone(), false);
+                    tx.focus(target.clone(), ring);
                 }
             });
         }
@@ -548,7 +551,10 @@ fn create_dialog<S: 'static>(
                 Ok(ActionResult::Repo(created)) => {
                     let mut location = RepoLocation::new(created.name);
                     location.namespace = keep_namespace.then(|| namespace.clone());
-                    moved_lens(s, tx, &lens, |state| state.navigate(Some(location.into())));
+                    moved_lens(s, tx, &lens, |state| {
+                        let ring = state.arrival_ring;
+                        state.navigate_ring(Some(location.into()), ring);
+                    });
                 }
                 Ok(_) => {}
                 Err(cause) => {
@@ -587,6 +593,7 @@ fn create_dialog<S: 'static>(
                 url: if mode == CreateMode::Import { Some(url) } else { None },
                 branch: if mode == CreateMode::Import && !branch.is_empty() { Some(branch) } else { None },
             };
+            lens(s.reborrow()).arrival_ring = tx.by_keys();
             let reply = callback(s.reborrow().downcast::<S>(), &input);
             answer(s, &lens, reply, Rc::clone(&settle), tx);
         })
