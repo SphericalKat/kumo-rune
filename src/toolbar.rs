@@ -1,4 +1,4 @@
-use rune::{Cursor, El, Key, KeyEvent, KeyHandler, TextEdit, Tx, row};
+use rune::{Cursor, El, FocusGroupAxis, Key, KeyEvent, KeyHandler, Orientation, TextEdit, Tx, row};
 
 use crate::base::{SHADOW_XS, Size, Wire, is_chord, ringed, still, wired};
 use crate::ui::FocusTrack;
@@ -6,16 +6,30 @@ use crate::{Button, Input, InputGroup, Theme, Ui};
 
 enum Tool<'a> {
     Button(Button),
+    Link(Button),
     Input(Input<'a>),
     InputGroup(Box<InputGroup<'a>>),
     Control(El),
     Fill(El),
 }
 
+/// The direction in which the arrow keys move focus through a toolbar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToolbarOrientation {
+    /// Left and Right move focus.
+    #[default]
+    Horizontal,
+    /// Up and Down move focus. The items still sit in a row.
+    Vertical,
+}
+
 /// Buttons, links and fields joined in one bar.
 pub struct Toolbar<'a> {
     label: String,
     size: Size,
+    orientation: ToolbarOrientation,
+    disabled: bool,
+    loop_focus: bool,
     tools: Vec<Tool<'a>>,
     focus: Option<FocusTrack>,
     wire: Vec<Wire>,
@@ -24,7 +38,16 @@ pub struct Toolbar<'a> {
 impl<'a> Toolbar<'a> {
     /// Screen readers read `label` as the bar's name.
     pub fn new(label: impl Into<String>) -> Toolbar<'a> {
-        Toolbar { label: label.into(), size: Size::Base, tools: Vec::new(), focus: None, wire: Vec::new() }
+        Toolbar {
+            label: label.into(),
+            size: Size::Base,
+            orientation: ToolbarOrientation::Horizontal,
+            disabled: false,
+            loop_focus: true,
+            tools: Vec::new(),
+            focus: None,
+            wire: Vec::new(),
+        }
     }
 
     /// The size every control in the bar uses.
@@ -33,14 +56,33 @@ impl<'a> Toolbar<'a> {
         self
     }
 
+    /// The arrow keys that move focus through the bar: Left and Right, or Up and Down.
+    pub fn orientation(mut self, orientation: ToolbarOrientation) -> Self {
+        self.orientation = orientation;
+        self
+    }
+
+    /// Disables every control in the bar. The controls keep their look and stay in the focus order,
+    /// but they do not respond to presses.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Whether the arrow keys wrap from the last control back to the first. On by default.
+    pub fn loop_focus(mut self, loop_focus: bool) -> Self {
+        self.loop_focus = loop_focus;
+        self
+    }
+
     pub fn button(mut self, button: Button) -> Self {
         self.tools.push(Tool::Button(button));
         self
     }
 
-    /// A link, styled and joined like a toolbar button.
+    /// A link, styled and joined like a toolbar button. A disabled bar does not disable it.
     pub fn link(mut self, link: Button) -> Self {
-        self.tools.push(Tool::Button(link));
+        self.tools.push(Tool::Link(link));
         self
     }
 
@@ -91,10 +133,12 @@ impl<'a> Toolbar<'a> {
                 Tool::InputGroup(group) => Some(group.edit),
                 _ => None,
             });
+            let border = if i > 0 { 1.0 } else { 0.0 };
             let mut e = match tool {
-                Tool::Button(b) => b.in_toolbar(self.size, if i > 0 { 1.0 } else { 0.0 }).corners(corners).build(k),
+                Tool::Button(b) => inert(b, self.disabled).in_toolbar(self.size, border).corners(corners).build(k),
+                Tool::Link(b) => b.in_toolbar(self.size, border).corners(corners).build(k),
                 Tool::Input(input) => {
-                    let input = input.size(self.size);
+                    let input = input.size(self.size).read_only(self.disabled);
                     let width = input.width_of();
                     let face = input.face(k);
                     let line = still(row())
@@ -109,7 +153,7 @@ impl<'a> Toolbar<'a> {
                         None => line.grow(1.0).min_w(0.0),
                     }
                 }
-                Tool::InputGroup(group) => group.size(self.size).in_toolbar(corners, k),
+                Tool::InputGroup(group) => group.size(self.size).read_only(self.disabled).in_toolbar(corners, k),
                 Tool::Control(e) => e.corners(corners),
                 Tool::Fill(e) => e.corners(corners).grow(1.0).min_w(0.0),
             };
@@ -138,18 +182,36 @@ impl<'a> Toolbar<'a> {
                     key
                 })
                 .collect();
+            let wrap = self.loop_focus;
             children = children
                 .into_iter()
                 .zip(&fields)
                 .enumerate()
                 .map(|(i, (e, field))| match field {
-                    Some(edit) => leave_at_ends(e, edit, &keys[(i + count - 1) % count], &keys[(i + 1) % count]),
+                    Some(edit) => {
+                        let before = (wrap || i > 0).then(|| keys[(i + count - 1) % count].clone());
+                        let after = (wrap || i + 1 < count).then(|| keys[(i + 1) % count].clone());
+                        leave_at_ends(e, edit, before, after, self.orientation)
+                    }
                     None => e,
                 })
                 .collect();
         }
+        let (axis, orientation) = match self.orientation {
+            ToolbarOrientation::Horizontal => (FocusGroupAxis::Horizontal, Orientation::Horizontal),
+            ToolbarOrientation::Vertical => (FocusGroupAxis::Vertical, Orientation::Vertical),
+        };
         let bar = ringed(
-            row().role("toolbar").label(self.label).w_fit().radius(8.0).fill(k.control).focus_group(),
+            row()
+                .role("toolbar")
+                .label(self.label)
+                .orientation(orientation)
+                .w_fit()
+                .radius(8.0)
+                .fill(k.control)
+                .focus_group()
+                .focus_group_axis(axis)
+                .focus_group_wrap(self.loop_focus),
             1.0,
             k.line,
             SHADOW_XS,
@@ -158,19 +220,43 @@ impl<'a> Toolbar<'a> {
     }
 }
 
-/// Moves the focus to the tool keyed `before` or `after` when an arrow key can't move the caret any further.
-fn leave_at_ends(e: El, edit: &TextEdit, before: &str, after: &str) -> El {
+/// Stops a button from responding while its bar is disabled. The button keeps its look and its place in the focus order.
+fn inert(button: Button, bar_disabled: bool) -> Button {
+    if bar_disabled { button.with(|e| e.aria_disabled(true)) } else { button }
+}
+
+/// Moves the focus to the tool before or after this field when an arrow key can't move the caret any further.
+/// A horizontal bar uses Left and Right, a vertical one Up and Down.
+fn leave_at_ends(
+    e: El,
+    edit: &TextEdit,
+    before: Option<String>,
+    after: Option<String>,
+    orientation: ToolbarOrientation,
+) -> El {
     let caret = edit.anchor == edit.focus;
     let (at_start, at_end) = (caret && edit.focus == 0, caret && edit.focus == edit.text.len());
-    let (before, after) = (before.to_owned(), after.to_owned());
+    let (back, forward) = match orientation {
+        ToolbarOrientation::Horizontal => (Key::Left, Key::Right),
+        ToolbarOrientation::Vertical => (Key::Up, Key::Down),
+    };
     e.chain_on_key_preview_handler(KeyHandler::any(move |ev: &KeyEvent, tx: &mut Tx| {
-        let to = match ev.key {
-            _ if is_chord(ev) || ev.mods.shift => return false,
-            Key::Left if at_start => &before,
-            Key::Right if at_end => &after,
-            _ => return false,
+        if is_chord(ev) || ev.mods.shift {
+            return false;
+        }
+        let to = if ev.key == back && at_start {
+            before.as_deref()
+        } else if ev.key == forward && at_end {
+            after.as_deref()
+        } else {
+            None
         };
-        tx.focus(to.as_str(), true);
-        true
+        match to {
+            Some(to) => {
+                tx.focus(to, true);
+                true
+            }
+            None => false,
+        }
     }))
 }
