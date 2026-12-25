@@ -94,6 +94,7 @@ pub fn popups_model() -> Model<State> {
         texts: &[],
         pastes: &[],
         waits: &[800],
+        wheels: &[],
         check: check_popups,
     }
 }
@@ -161,6 +162,7 @@ pub fn dialogs_model() -> Model<State> {
         texts: &[],
         pastes: &[],
         waits: &[800],
+        wheels: &[],
         check: check_dialogs,
     }
 }
@@ -203,6 +205,7 @@ pub fn toasts_model() -> Model<State> {
         texts: &[],
         pastes: &[],
         waits: &[1000, 4000],
+        wheels: &[],
         check: check_toasts,
     }
 }

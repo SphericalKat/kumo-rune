@@ -99,6 +99,7 @@ pub fn typing_model() -> Model<State> {
         texts: &["a", "b", "3", "0", ",", " "],
         pastes: &["b, c,b"],
         waits: &[],
+        wheels: &[],
         check: check_typing,
     }
 }
@@ -162,6 +163,7 @@ pub fn picking_model() -> Model<State> {
         texts: &[],
         pastes: &[],
         waits: &[],
+        wheels: &[],
         check: check_picking,
     }
 }

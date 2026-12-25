@@ -64,6 +64,7 @@ pub fn fields_model() -> Model<State> {
         texts: &["b", "z"],
         pastes: &[],
         waits: &[],
+        wheels: &[],
         check: check_fields,
     }
 }
@@ -119,6 +120,7 @@ pub fn palette_model() -> Model<State> {
         texts: &["o", "z"],
         pastes: &[],
         waits: &[],
+        wheels: &[],
         check: check_palette,
     }
 }

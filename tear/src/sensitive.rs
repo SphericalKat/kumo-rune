@@ -73,6 +73,7 @@ pub fn model() -> Model<State> {
         texts: &["x"],
         pastes: &[],
         waits: &[2000],
+        wheels: &[],
         check,
     }
 }

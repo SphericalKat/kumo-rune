@@ -7,6 +7,7 @@ mod popups;
 mod select;
 mod sensitive;
 mod suggest;
+mod tooltip;
 
 fn main() -> std::io::Result<()> {
     tear_host::serve_tests(vec![
@@ -20,5 +21,6 @@ fn main() -> std::io::Result<()> {
         Box::new(fields::typing_model()),
         Box::new(fields::picking_model()),
         Box::new(select::model()),
+        Box::new(tooltip::model()),
     ])
 }
