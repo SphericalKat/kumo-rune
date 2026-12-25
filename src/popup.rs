@@ -312,6 +312,10 @@ impl DropdownItem {
         self.press = Some(press.into_tx_handler());
         self
     }
+
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled
+    }
 }
 
 /// A menu of commands under a button.
@@ -360,6 +364,11 @@ impl Dropdown {
     /// Opens and closes the menu: `.on_open_change(|s: &mut App, open| s.menu = open)`.
     pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(crate::base::on(f));
+        self
+    }
+
+    pub(crate) fn on_open_handler(mut self, toggle: crate::base::On<bool>) -> Self {
+        self.toggle = Some(toggle);
         self
     }
 

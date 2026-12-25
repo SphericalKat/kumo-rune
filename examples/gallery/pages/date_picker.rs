@@ -6,6 +6,6 @@ use super::Demos;
 #[derive(Default)]
 pub struct State {}
 
-pub fn demos(_: &crate::State, _: &'static Theme, _: &mut Vec<El>) -> Demos {
+pub fn demos(_: &crate::State, _: f32, _: f32, _: &'static Theme, _: &mut Vec<El>) -> Demos {
     vec![]
 }

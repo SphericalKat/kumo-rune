@@ -18,9 +18,9 @@ macro_rules! pages {
         /// The group, the slug and the title of every page.
         pub const PAGES: &[(&str, &str, &str)] = &[$($(($group, $slug, $title),)*)*];
 
-        pub fn demos(slug: &str, s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+        pub fn demos(slug: &str, s: &crate::State, width: f32, height: f32, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
             match slug {
-                $($($slug => $module::demos(s, k, layer),)*)*
+                $($($slug => $module::demos(s, width, height, k, layer),)*)*
                 _ => vec![],
             }
         }

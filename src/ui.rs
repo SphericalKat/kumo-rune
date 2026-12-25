@@ -28,6 +28,10 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// Dialogs whose description is condensed, and the measured height of each description.
+    condensed: HashMap<String, bool>,
+    desc_h: HashMap<String, f32>,
+    sheet_drag: HashMap<String, f32>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -52,6 +56,9 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            condensed: HashMap::new(),
+            desc_h: HashMap::new(),
+            sheet_drag: HashMap::new(),
         }
     }
 
@@ -112,6 +119,12 @@ impl Ui {
         self.copied.as_ref().is_some_and(|(k, _)| k == key)
     }
 
+    pub(crate) fn clear_copied(&mut self, key: &str) {
+        if self.copied.as_ref().is_some_and(|(k, _)| k == key) {
+            self.copied = None;
+        }
+    }
+
     /// Keeps the content of a fold in the layout until its height reaches zero.
     pub(crate) fn fold(&mut self, key: &str, open: bool, seconds: f32, tx: &mut Tx) {
         if open {
@@ -124,6 +137,45 @@ impl Ui {
 
     pub(crate) fn is_folding(&self, key: &str) -> bool {
         self.folding.contains_key(key)
+    }
+
+    /// Whether the dialog's description is condensed.
+    pub(crate) fn condensed(&self, key: &str) -> bool {
+        self.condensed.get(key).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn set_condensed(&mut self, key: &str, condensed: bool) {
+        if condensed {
+            self.condensed.insert(key.to_owned(), true);
+        } else {
+            self.condensed.remove(key);
+        }
+    }
+
+    pub(crate) fn desc_h(&self, key: &str) -> f32 {
+        self.desc_h.get(key).copied().unwrap_or(0.0)
+    }
+
+    pub(crate) fn set_desc_h(&mut self, key: &str, height: f32) {
+        self.desc_h.insert(key.to_owned(), height);
+    }
+
+    pub(crate) fn sheet_drag(&self, key: &str) -> f32 {
+        self.sheet_drag.get(key).copied().unwrap_or(0.0)
+    }
+
+    pub(crate) fn set_sheet_drag(&mut self, key: &str, y: f32) {
+        if y <= 0.0 {
+            self.sheet_drag.remove(key);
+        } else {
+            self.sheet_drag.insert(key.to_owned(), y);
+        }
+    }
+
+    pub(crate) fn clear_dialog(&mut self, key: &str) {
+        self.condensed.remove(key);
+        self.desc_h.remove(key);
+        self.sheet_drag.remove(key);
     }
 
     fn wake(&self, tx: &mut Tx) {

@@ -198,6 +198,7 @@ fn surfaces(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
         ("LayerCard", el().w(200.0).child(LayerCard::new("Next Steps", Text::new("Hello").build(k), k).build(k))),
         ("LayerDialog", {
             LayerDialog::new(
+                &s.ui,
                 "layer-dialog",
                 shortcuts,
                 row()

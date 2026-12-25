@@ -57,7 +57,7 @@ fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.collapsible
 }
 
-pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+pub fn demos(s: &crate::State, _: f32, _: f32, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let page = &s.pages.collapsible;
     let words = |t: &str| Text::new(t).wrap().build(k);
     let fold = |key: &str, title: &str, text: &str, open: bool, set: fn(&mut State, bool)| {
