@@ -190,7 +190,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
         self
     }
 
-    /// The field's width.
+    /// The field's width. Without it the field fills a column or a grid cell, and fits its tags elsewhere.
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self

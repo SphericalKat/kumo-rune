@@ -96,7 +96,8 @@ impl<'a> InputArea<'a> {
         self
     }
 
-    /// The field's width.
+    /// The field's width. Without it the field fills a column or a grid cell, and is as wide as a browser makes it
+    /// (about 20 characters) in a row or a plain [`el`](rune::el).
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
