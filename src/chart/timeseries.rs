@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use rune::{
     BoolHandler, Color, Cursor, Drag, El, LineCap, LineJoin, LocalTime, PointerEvent, PointerHandler, Shadow,
-    ShapeGradient, StateAccess, StrokeStyle, TextStyle, Tx, col, el, row,
+    ShapeGradient, StateAccess, StrokeStyle, TextStyle, Transition, Tx, col, el, row,
 };
 
 use crate::base::{On, SHADOW_MD, on, say};
@@ -373,6 +373,7 @@ impl<'a> TimeseriesChart<'a> {
         let origin = loaded.map_or([0.0, 0.0], |m| m.origin);
         let hover = loaded.and_then(|m| m.hover);
         let brush = loaded.and_then(|m| m.brush);
+        let undotted = loaded.and_then(|m| m.undotted);
 
         if self.loading {
             return self.build_loading(k, &key, &lens, now);
@@ -480,6 +481,7 @@ impl<'a> TimeseriesChart<'a> {
                     focused,
                     hover: axis_hover,
                     marker,
+                    undotted,
                     brush: brush.filter(|_| brush_active),
                 },
             );
@@ -546,7 +548,14 @@ impl<'a> TimeseriesChart<'a> {
                     Some((i, _)) => crate::ui::ChartTarget::Marker(i),
                     None => crate::ui::ChartTarget::Axis,
                 };
-                let shown = c.hover.filter(|h| matches!(h.target, crate::ui::ChartTarget::Axis)).map(|h| h.x);
+                if c.undotted.is_some_and(|at| at != lh.nearest_timestamp(&data_hover, &vis_hover, ev.x)) {
+                    c.undotted = None;
+                }
+                let shown = c
+                    .hover
+                    .filter(|_| c.undotted.is_none())
+                    .filter(|h| matches!(h.target, crate::ui::ChartTarget::Axis))
+                    .map(|h| h.x);
                 let focus = c.focus.map(|f| f.0);
                 c.hover = Some(ChartHover { target, x: ev.x, y: ev.y });
                 if let Some(b) = c.brush {
@@ -576,6 +585,8 @@ impl<'a> TimeseriesChart<'a> {
             let lens_drag = Rc::clone(&lens);
             let key_drag = key.clone();
             let lc2 = Rc::clone(&layout);
+            let data_drag = self.data.clone();
+            let vis_drag = visible.clone();
             let range2 = self.on_time_range_change.clone();
             root = root.cursor(Cursor::Crosshair).on_drag_handler(rune::DragHandler::from_erased(
                 move |mut s: StateAccess<'_>, drag: &mut Drag, tx: &mut Tx| {
@@ -603,8 +614,9 @@ impl<'a> TimeseriesChart<'a> {
                                 if let Some([a, b]) = c.brush {
                                     c.brush = None;
                                     done = Some(lc2.times_at(a.min(b), a.max(b)));
+                                    c.undotted = Some(lc2.nearest_timestamp(&data_drag, &vis_drag, drag.x));
                                 }
-                                c.hover = None;
+                                c.hover = hover;
                             }
                         }
                         set_focus(c, None);
@@ -694,7 +706,7 @@ fn focus_at(
                 let [cx, cy] = at(&[t, v]);
                 (x - cx).hypot(y - cy) <= dot_radius(focus.is_some_and(|f| f != i)) + if l.dark { 0.0 } else { 1.0 }
             };
-            let on_line = |i: usize| data[i].data.windows(2).any(|p| near_segment([x, y], at(&p[0]), at(&p[1]), 2.5));
+            let on_line = |i: usize| data[i].data.windows(2).any(|p| on_segment([x, y], at(&p[0]), at(&p[1]), 5.0));
             let in_area = |i: usize| {
                 l.gradient
                     && data[i].data.windows(2).any(|p| {
@@ -740,11 +752,13 @@ fn dot_radius(dimmed: bool) -> f32 {
     if dimmed { 3.0 } else { 3.3 }
 }
 
-fn near_segment([x, y]: [f32; 2], a: [f32; 2], b: [f32; 2], reach: f32) -> bool {
+/// Whether ECharts counts a point as on a line. Past its ends, a line reaches `width` further.
+fn on_segment([x, y]: [f32; 2], a: [f32; 2], b: [f32; 2], width: f32) -> bool {
+    let within = |v: f32, p: f32, q: f32| v >= p.min(q) - width && v <= p.max(q) + width;
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let length = dx * dx + dy * dy;
-    let t = if length > 1e-9 { (((x - a[0]) * dx + (y - a[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
-    (x - a[0] - dx * t).hypot(y - a[1] - dy * t) <= reach
+    within(x, a[0], b[0])
+        && within(y, a[1], b[1])
+        && (dx * (y - a[1]) - dy * (x - a[0])).abs() <= width / 2.0 * dx.hypot(dy)
 }
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
@@ -1160,8 +1174,9 @@ impl Layout {
             let bg = self.marker_label_bg;
             let style = label_style(false);
             let w = crate::chart::maps::measure_text(label, style);
-            let text = crate::chart::maps::arial_text(label.clone(), style, color).rotate(-PI / 2.0);
+            let text = crate::chart::maps::arial_text(label.clone(), style, color);
             let card = col()
+                .rotate(-PI / 2.0)
                 .px(4.0)
                 .py(2.0)
                 .radius(6.0)
@@ -1169,7 +1184,7 @@ impl Layout {
                 .shadow_outside()
                 .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 8.0, spread: 0.0, color: bg, inset: false })
                 .child(text);
-            let cx = x - 11.5;
+            let cx = x - 13.0;
             let cy = self.grid.y + 9.0 + w / 2.0;
             out.push(
                 col()
@@ -1230,6 +1245,7 @@ struct DrawOpts<'a> {
     hover: Option<ChartHover>,
     /// The marker cluster under the pointer.
     marker: Option<usize>,
+    undotted: Option<f64>,
     brush: Option<[f32; 2]>,
 }
 
@@ -1518,16 +1534,17 @@ fn draw_chart(
         let x = l.marker_label_y[idx];
         let hovered = o.marker == Some(idx);
         let color = lift(c.color.unwrap_or(o.axis_text), if hovered { 1.0 } else { 0.0 });
+        let width = if hovered { 2.0 } else { 1.0 };
         let dash = match c.line_style {
             MarkerLineStyle::Solid => None,
-            MarkerLineStyle::Dashed => Some([4.0, 2.0]),
-            MarkerLineStyle::Dotted => Some([1.0, 1.0]),
+            MarkerLineStyle::Dashed => Some([4.0 * width, 2.0 * width]),
+            MarkerLineStyle::Dotted => Some([width, width]),
         };
         let st = dash_style(LineCap::Butt, LineJoin::Round, dash);
         s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
             points: vec![[x, grid.bottom()], [x, grid.y]],
             closed: false,
-            width: if hovered { 2.0 } else { 1.0 },
+            width,
             style: st,
             color,
         })));
@@ -1554,7 +1571,7 @@ fn draw_chart(
                 color: Color::srgb(0x818288).alpha(0.2),
             });
             for (i, series) in data.iter().enumerate() {
-                if !visible.get(i).copied().unwrap_or(true) {
+                if !visible.get(i).copied().unwrap_or(true) || o.undotted == Some(ts) {
                     continue;
                 }
                 if let Some((t, v)) = find_nearest(&series.data, ts) {
@@ -1833,6 +1850,8 @@ fn build_tooltip(
         }
     };
     let mut content = col().w_full();
+    // Rune fades a colour when an element is reused, so each kind of content is its own element.
+    let mut identity = String::from("axis");
     let mut est_w: f32 = 0.0;
     let mut est_h: f32 = 16.0; // padding top+bottom
     let marker_idx = match h.target {
@@ -1840,6 +1859,7 @@ fn build_tooltip(
         _ => None,
     };
     if let Some(idx) = marker_idx {
+        identity = format!("marker-{idx}");
         if let Some(c) = l.marker_clusters.get(idx) {
             let state_color = c.color.unwrap_or(l.axis_text);
             if c.markers.len() == 1 {
@@ -1911,6 +1931,7 @@ fn build_tooltip(
                         best = i;
                     }
                 }
+                identity = format!("axis-{}", all[best].name);
                 (vec![all[best].clone()], 0)
             } else {
                 (Vec::new(), 0)
@@ -1941,7 +1962,10 @@ fn build_tooltip(
         .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: k.line, inset: false })
         .inert()
         .a11y_hidden()
-        .child(content.w_full());
+        .transition(Transition::none())
+        .instant_changes()
+        .instant_entrances()
+        .child(content.key(identity).transition(Transition::none()).w_full());
     for shadow in SHADOW_MD {
         tip = tip.box_shadow(*shadow);
     }

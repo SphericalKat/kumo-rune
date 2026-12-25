@@ -129,6 +129,8 @@ pub(crate) struct ChartMemory {
     pub last_pointer: Option<[f32; 2]>,
     /// The start and end of a time-series range drag, in local points.
     pub brush: Option<[f32; 2]>,
+    /// The time whose dots a finished range drag took away. They return at the next time.
+    pub undotted: Option<f64>,
     /// Colour, opacity and size changes between hover states.
     pub motion: Motion,
     /// Where a time series maps its data, and the move to a new mapping.
