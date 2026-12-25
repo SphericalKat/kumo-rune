@@ -641,11 +641,12 @@ impl<'a> GlobeMap<'a> {
             }
             content = content.child(panel);
         }
-        // Chrome's outline on an svg has a nearly square outer corner and a rounder inner corner.
+        // Chrome outlines a focused svg after a press too, with a nearly square outer corner and a rounder inner one.
         let ring = |radius: f32| {
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(radius)
                 .focus_ring(1.0, -1.0, crate::display::browser_focus(k))
+                .focus_ring_always()
                 .inert()
                 .a11y_hidden()
         };
