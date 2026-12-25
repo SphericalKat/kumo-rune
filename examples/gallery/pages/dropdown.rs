@@ -30,6 +30,12 @@ pub struct State {
     sub_default: bool,
     sub_disabled: bool,
     sub_esc: bool,
+    hover_root: bool,
+    hover_slow: bool,
+    sub_hover_off: bool,
+    sub_hover_off_open: bool,
+    sub_hover_delays: bool,
+    sub_hover_delays_open: bool,
 }
 
 impl Default for State {
@@ -61,6 +67,12 @@ impl Default for State {
             sub_default: false,
             sub_disabled: false,
             sub_esc: false,
+            hover_root: false,
+            hover_slow: false,
+            sub_hover_off: false,
+            sub_hover_off_open: false,
+            sub_hover_delays: false,
+            sub_hover_delays_open: false,
         }
     }
 }
@@ -298,6 +310,78 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .item(DropdownItem::new("Gamma"))
         .on_open_change(|s: &mut crate::State, open| state(s).sub_esc = open)
         .build(Button::new("Escape closes menu"), k, layer);
+    let hover_root = Dropdown::new(&s.ui, "dd-hover-root", "Open on hover", page.hover_root)
+        .item(DropdownItem::new("Alpha"))
+        .item(DropdownItem::new("Beta"))
+        .item(DropdownItem::new("Gamma"))
+        .open_on_hover(true)
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_root = open)
+        .build(Button::new("Open on hover"), k, layer);
+    let hover_root_demo = col().items_start().gap(8.0).child(hover_root).child(
+        row()
+            .child(Text::new("Open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_root { "true" } else { "false" }).size(Size::Sm).build(k)),
+    );
+    let hover_slow = Dropdown::new(&s.ui, "dd-hover-slow", "Hover delays", page.hover_slow)
+        .item(DropdownItem::new("Alpha"))
+        .item(DropdownItem::new("Beta"))
+        .item(DropdownItem::new("Gamma"))
+        .open_on_hover(true)
+        .delay(0.3)
+        .close_delay(0.2)
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_slow = open)
+        .build(Button::new("Hover delays"), k, layer);
+    let hover_slow_demo = col().items_start().gap(8.0).child(hover_slow).child(
+        row()
+            .child(Text::new("Open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_slow { "true" } else { "false" }).size(Size::Sm).build(k)),
+    );
+    let sub_hover_off = Dropdown::new(&s.ui, "dd-sub-hover-off", "Submenu hover off", page.sub_hover_off)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new()
+                .item(DropdownItem::new("Delta"))
+                .item(DropdownItem::new("Epsilon"))
+                .open_on_hover(false)
+                .on_open_change(|s: &mut crate::State, open| state(s).sub_hover_off_open = open),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .on_open_change(|s: &mut crate::State, open| state(s).sub_hover_off = open)
+        .build(Button::new("Submenu hover off"), k, layer);
+    let sub_hover_off_demo = col().items_start().gap(8.0).child(sub_hover_off).child(
+        row()
+            .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
+            .child(
+                Text::new(if page.sub_hover_off_open { "true" } else { "false" })
+                    .size(Size::Sm)
+                    .build(k),
+            ),
+    );
+    let sub_hover_delays =
+        Dropdown::new(&s.ui, "dd-sub-hover-delays", "Submenu delays", page.sub_hover_delays)
+            .item(DropdownItem::new("Alpha"))
+            .submenu(
+                DropdownItem::new("More"),
+                Submenu::new()
+                    .item(DropdownItem::new("Delta"))
+                    .item(DropdownItem::new("Epsilon"))
+                    .delay(0.3)
+                    .close_delay(0.2)
+                    .on_open_change(|s: &mut crate::State, open| state(s).sub_hover_delays_open = open),
+            )
+            .item(DropdownItem::new("Gamma"))
+            .on_open_change(|s: &mut crate::State, open| state(s).sub_hover_delays = open)
+            .build(Button::new("Submenu delays"), k, layer);
+    let sub_hover_delays_demo = col().items_start().gap(8.0).child(sub_hover_delays).child(
+        row()
+            .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
+            .child(
+                Text::new(if page.sub_hover_delays_open { "true" } else { "false" })
+                    .size(Size::Sm)
+                    .build(k),
+            ),
+    );
     vec![
         ("Default", basic),
         ("Basic Dropdown", basic2),
@@ -315,6 +399,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Default Open Submenu", sub_default),
         ("Disabled Submenu", sub_disabled),
         ("Close Parent On Esc", sub_esc),
+        ("Open On Hover", hover_root_demo),
+        ("Hover Delays", hover_slow_demo),
+        ("Submenu Hover Off", sub_hover_off_demo),
+        ("Submenu Hover Delays", sub_hover_delays_demo),
     ]
 }
 
