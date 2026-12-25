@@ -294,6 +294,7 @@ fn comparison<S: 'static>(
     .ui(view.ui)
     .leading(tabs)
     .hide_controls(shown_commits)
+    .width(view.width)
     .build(k, layer);
     body.push(toolbar);
 

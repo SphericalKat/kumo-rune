@@ -1149,7 +1149,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
     let summary_text = rich(content, spans).font(font).color(k.text_default).wrap().wrap_greedy();
     let triangle = if open { [[0.0, 7.0], [7.5, 7.0], [3.75, 13.5]] } else { [[0.0, 6.5], [6.5, 10.25], [0.0, 14.0]] };
     let color = k.text_subtle;
-    let marker = el().w(12.7).h(20.0).shrink().shape_with(move |_, _| Shape::new().fill(triangle, color));
+    let marker = el().w(10.2).h(20.0).shrink().shape_with(move |_, _| Shape::new().fill(triangle, color));
     let mut summary = row()
         .w_full()
         .min_h(20.0)

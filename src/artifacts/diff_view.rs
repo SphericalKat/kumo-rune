@@ -938,6 +938,7 @@ fn gutter(type_: DiffLineType, numbers: Vec<El>, k: &Theme) -> El {
 
 fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &Theme) -> El {
     let tokens = ctx.highlight.tokens_for(line);
+    let highlighted = ctx.highlight.highlighter.is_some() && ctx.highlight.lang.is_some();
     let ranges = if line.kind == DiffLineType::Context {
         Vec::new()
     } else {
@@ -959,7 +960,8 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
         DiffLineType::Del => Some((fade(k.danger, 0.2), k.text_danger)),
         DiffLineType::Context => None,
     };
-    let mut text = diff_say(line.text.clone(), DIFF_MONO, k.text_default).nowrap();
+    let base_ink = if highlighted { k.code_text } else { k.text_default };
+    let mut text = diff_say(line.text.clone(), DIFF_MONO, base_ink).nowrap();
     if !tokens.is_empty() || !ranges.is_empty() {
         let mut bounds: Vec<usize> = vec![0, line.text.len()];
         for (range, _) in &tokens {
@@ -1450,6 +1452,7 @@ pub struct ArtifactsDiffToolbar<'a> {
     on_collapse_all: Option<On<()>>,
     leading: Option<El>,
     hide_controls: bool,
+    width: f32,
     labels: &'a Labels,
     menu_key: String,
     state: &'a DiffViewState,
@@ -1488,6 +1491,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             on_collapse_all: None,
             leading: None,
             hide_controls: false,
+            width: 1024.0,
             labels,
             menu_key: "artifacts-diff-list-options".into(),
             state,
@@ -1541,6 +1545,12 @@ impl<'a> ArtifactsDiffToolbar<'a> {
         self
     }
 
+    /// The width the block lays itself out in, for its narrow layout. Default 1024.
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = points;
+        self
+    }
+
     pub fn menu_key(mut self, menu_key: impl Into<String>) -> Self {
         self.menu_key = menu_key.into();
         self
@@ -1567,12 +1577,14 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             labels.files_changed_at_least(self.files.len())
         };
         let has_leading = self.leading.is_some();
+        let narrow = self.width < 640.0;
         let mut bar = row()
             .w_full()
             .min_h(40.0)
             .shrink()
+            .flex_wrap()
             .items_center()
-            .gap(12.0)
+            .gaps(6.0, 12.0)
             .px(16.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
             .border_layout();
@@ -1611,6 +1623,10 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             });
             match (menu, has_leading) {
                 (Some(menu), false) => {
+                    controls = controls.w_full().min_w(0.0).justify_between().child(left).child(menu);
+                    bar = bar.child(controls);
+                }
+                (Some(menu), true) if narrow => {
                     controls = controls.w_full().min_w(0.0).justify_between().child(left).child(menu);
                     bar = bar.child(controls);
                 }
