@@ -582,7 +582,7 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
             span = span.color(if linked { k.text_link } else { ink });
             boxes.push((
                 start..end,
-                SpanBox::new().bg(k.recessed).radius(4.0).pad_x(CODE_PAD, CODE_PAD).pad_y(2.0, 2.0),
+                SpanBox::new().bg(k.recessed).radius(4.0).pad_x(CODE_PAD, CODE_PAD).pad_y(2.0, 2.25),
             ));
             any = true;
         } else if linked {
@@ -598,7 +598,10 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
             any = true;
         }
         if linked {
-            decorations.push(TextDecoration::underline(start..end).color(k.text_link).offset(-1.0));
+            let size = if piece.code { font.size * CODE_SIZE } else { font.size };
+            let font_base = if piece.code { 130.0 } else { 348.0 };
+            let offset = 1.0 - size * font_base / 2048.0;
+            decorations.push(TextDecoration::underline(start..end).color(k.text_link).offset(offset));
             any = true;
         }
         if any {
