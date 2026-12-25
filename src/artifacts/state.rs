@@ -207,6 +207,8 @@ pub struct ArtifactsState {
     pub description_expanded: bool,
     /// The text a refused clipboard copy offers to copy by hand.
     pub copy_failed: Option<CopyFailure>,
+    /// Whether the manual-copy dialog is open.
+    pub(crate) copy_failed_open: bool,
     /// The file tree remembers open folders, focus and scroll.
     pub tree: ArtifactsTreeState,
     /// The diff views remember the open options menu and changed-files browser.
@@ -293,6 +295,7 @@ impl Default for ArtifactsState {
             parents_open: false,
             description_expanded: false,
             copy_failed: None,
+            copy_failed_open: false,
             tree: ArtifactsTreeState::new(),
             diff: DiffViewState::new(),
             file_menu_open: false,
@@ -451,6 +454,7 @@ impl ArtifactsState {
             self.description_expanded = false;
         }
         self.copy_failed = None;
+        self.copy_failed_open = false;
         self.file_menu_open = false;
         self.repo_dialog = None;
         self.clone_open = false;

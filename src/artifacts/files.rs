@@ -1575,7 +1575,7 @@ fn copy_path_button<S: 'static>(ctx: &Ctx<'_, S>, path: &str, k: &Theme, layer: 
     let text = path.to_owned();
     let copy_key = key.clone();
     let press = TxHandler::from_erased(move |_s, tx| {
-        copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &copy_key, &text, tx);
+        copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &copy_key, &text, 1.6, tx);
     });
     let button =
         Button::icon_only(icon, label.clone()).variant(ButtonVariant::Ghost).size(Size::Sm).on_press(press).build(k);
@@ -1835,7 +1835,7 @@ fn file_actions<S: 'static>(
                 (&icons::COPY).into(),
                 labels.copy_path.clone(),
                 TxHandler::from_erased(move |_s, tx| {
-                    copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &path, tx);
+                    copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &path, 1.6, tx);
                 }),
             ));
         }

@@ -1246,7 +1246,7 @@ fn delete_dialog(
         let text = name.to_owned();
         let key = copy_key.clone();
         TxHandler::from_erased(move |_s, tx| {
-            copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &text, tx);
+            copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &text, 1.6, tx);
         })
     };
     let submit = {
@@ -1510,7 +1510,6 @@ fn clone_body(
                     } else {
                         clear_clone_copied(ui_done(s.reborrow()));
                         lens_done(s.reborrow()).create_form.error = Some(failed_label.clone());
-                        tx.wake_at(tx.clock() + 0.001);
                     }
                 });
             })
@@ -1706,7 +1705,7 @@ fn repo_action_rows(
                 .width(row_width)
                 .hint(file.path.clone())
                 .on_press(TxHandler::from_erased(move |_s, tx| {
-                    copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &path, tx);
+                    copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &path, 1.6, tx);
                 }))
                 .build(k),
         );
@@ -1799,22 +1798,7 @@ fn clone_url_row(
         .focus_ring(2.0, -2.0, k.brand)
         .cursor(Cursor::Pointer)
         .on_press(TxHandler::from_erased(move |_s, tx| {
-            let hole = Rc::clone(&lens);
-            let state_for_copy = Rc::clone(&state_for_copy);
-            let id = id.clone();
-            let hand = value.clone();
-            Ui::copy_then(value.clone(), tx, move |mut s, tx, worked| {
-                if worked {
-                    let ui = hole(s.reborrow());
-                    ui.copied = Some((id.clone(), tx.clock() + 1.5));
-                    tx.wake_at(tx.clock() + 1.5);
-                } else {
-                    clear_copied(hole(s.reborrow()), &id);
-                    state_for_copy(s.reborrow()).copy_failed =
-                        Some(super::state::CopyFailure { text: hand.clone(), edit: rune::TextEdit::new(&hand) });
-                    tx.wake_at(tx.clock() + 0.001);
-                }
-            });
+            copy_text(Rc::clone(&lens), Rc::clone(&state_for_copy), &id, &value, 1.5, tx);
         }))
         .child(face(&icons::CHECK, done, h))
         .child(face(&icons::COPY, !done, -h));
