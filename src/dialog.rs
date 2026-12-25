@@ -737,11 +737,12 @@ fn viewport_key(key: &str) -> String {
 /// The scrollbar over the content of the dialog with `key`. It shows while the pointer is there or the content scrolls.
 fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
     let [offset, max, viewport] = ui.scroll_pos(key).filter(|[_, max, viewport]| *max > 0.5 && *viewport > 30.0)?;
-    let track = viewport - 14.0;
+    let track = viewport - 12.0;
     let size = (track * viewport / (viewport + max)).max(16.0);
-    let room = track - size;
+    let room = track - size - 2.0;
     let fade = Curve::tween_proportional(FAST, EASE);
     let thumb = el()
+        .key(format!("{key}-thumb"))
         .pin(Some(1.0), Some(1.0 + (offset / max).clamp(0.0, 1.0) * room), None, None)
         .w(6.0)
         .h(size)
