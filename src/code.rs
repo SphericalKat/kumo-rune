@@ -336,18 +336,16 @@ pub(crate) fn highlight_colors(code: &str, lang: CodeLang, k: &Theme) -> Option<
     if let Some(runs) = CACHE.with_borrow(|cache| cache.lookup(lang, k.dark, code)) {
         return Some(runs);
     }
-    let (tokens, provisional) =
-        HIGHLIGHTER.with_borrow_mut(|highlighter| highlighter.highlight_checked(rune_lang(lang), code));
-    if provisional {
+    if still_loading() {
         WAITING.set(true);
         return None;
     }
     if !highlights_ready() {
         return None;
     }
+    let (tokens, _) = HIGHLIGHTER.with_borrow_mut(|highlighter| highlighter.highlight_checked(rune_lang(lang), code));
     let colours = token_colours(lang, k.dark);
-    let runs: ColouredRuns =
-        tokens.into_iter().map(|(range, token)| (range, colours[token.index()])).collect();
+    let runs: ColouredRuns = tokens.into_iter().map(|(range, token)| (range, colours[token.index()])).collect();
     CACHE.with_borrow_mut(|cache| cache.store(lang, k.dark, code, Rc::clone(&runs)));
     Some(runs)
 }
@@ -480,15 +478,9 @@ fn language_colors(lang: CodeLang) -> &'static [(&'static str, u32, u32)] {
         ],
         CodeLang::Shell => &[("string.special", 0x032F62FF, 0x99FFE4FF)],
         CodeLang::Sql => &[("type.builtin", 0xD73A49FF, 0xA0A0A0FF)],
-        CodeLang::Toml => &[
-            ("constant", 0x005CC5FF, 0xFFC799FF),
-            ("operator", 0x24292EFF, 0xFFFFFFFF),
-        ],
+        CodeLang::Toml => &[("constant", 0x005CC5FF, 0xFFC799FF), ("operator", 0x24292EFF, 0xFFFFFFFF)],
         CodeLang::Tsx => &[("constant.builtin", 0x005CC5FF, 0xFFFFFFFF)],
-        CodeLang::TypeScript => &[
-            ("keyword", 0xD73A49FF, 0xA0A0A0FF),
-            ("punctuation.special", 0xD73A49FF, 0xA0A0A0FF),
-        ],
+        CodeLang::TypeScript => &[("keyword", 0xD73A49FF, 0xA0A0A0FF), ("punctuation.special", 0xD73A49FF, 0xA0A0A0FF)],
         CodeLang::Yaml => &[("property", 0x22863AFF, 0xFFC799FF)],
         _ => &[],
     }
