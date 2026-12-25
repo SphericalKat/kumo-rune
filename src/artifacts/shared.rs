@@ -1053,7 +1053,7 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         let page = list.data.as_ref()?;
         let anchor = self.anchor.clone();
         if !page.has_more {
-            return anchor.map(focus_anchor);
+            return anchor.map(|key| col().w_full().child(focus_anchor(key)));
         }
         let labels = labels_or(self.labels);
         let failed_more = list.failed == Some(LoadFailure::More) && list.error.is_some();
