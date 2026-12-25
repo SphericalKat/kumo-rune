@@ -8,7 +8,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use rune::{
-    Align, Color, Cursor, El, GrowthSpec, HasPopup, ImageFilter, Pixels, ScrollSpec, TextStyle, TxHandler, col, el, row,
+    Align, Color, Cursor, El, GrowthSpec, HasPopup, ImageFilter, LayoutHandler, Pixels, ScrollPos, ScrollSpec,
+    StateAccess, TextStyle, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
@@ -94,6 +95,10 @@ pub struct DiffViewState {
     menu: Option<String>,
     browser: BrowserMemory,
     pending_scroll: Option<String>,
+    /// The last `jump_to_path` value a list scrolled for.
+    jump_seen: Option<String>,
+    /// Where the diff list viewport is scrolled to.
+    scroll_offset: f32,
     expansions: Expansions,
     /// The invisible stop that holds a gone gap control's place in the Tab order.
     pub(super) focus_stop: Option<String>,
@@ -2127,11 +2132,15 @@ impl<'a> ArtifactsDiffList<'a> {
         let on_expand = Some(expand_handler(&self.access, signature));
         let mut list = col().w_full().min_w(0.0).gap(0.0).key(self.list_key.clone());
         if browser {
+            let scroll_lens = Rc::clone(&self.access);
             list = list
                 .min_h(0.0)
                 .grow(1.0)
                 .scroll(ScrollSpec::default())
-                .overscroll_behavior(rune::OverscrollBehavior::Contain);
+                .overscroll_behavior(rune::OverscrollBehavior::Contain)
+                .on_scroll_offset_handler(move |mut s: StateAccess, pos: ScrollPos, _tx: &mut Tx| {
+                    scroll_lens(s.reborrow()).scroll_offset = pos.offset[1].max(0.0);
+                });
         }
         if !self.hide_toolbar {
             list = list.child(
@@ -2230,8 +2239,54 @@ impl<'a> ArtifactsDiffList<'a> {
                 list = list.child(card.key(format!("diff-file-{index}")));
             }
         }
-        list
+        let probe = diff_scroll_probe(
+            &self.access,
+            &self.list_key,
+            Rc::new(files.iter().map(|file| file.path.clone()).collect()),
+            self.jump_to_path.clone(),
+        );
+        col().w_full().min_w(0.0).child(probe).child(list)
     }
+}
+
+/// The invisible probe a diff list lays out: when `jump_to_path` changes, or the changed-files
+/// tree picks a path, it scrolls the card's top to the list's top.
+fn diff_scroll_probe(access: &Lens<DiffViewState>, list_key: &str, paths: Rc<Vec<String>>, jump: Option<String>) -> El {
+    let probe_access = Rc::clone(access);
+    let probe_list = list_key.to_owned();
+    el().key(format!("{list_key}-scroll-probe"))
+        .absolute(0.0, 0.0)
+        .size(1.0, 1.0)
+        .inert()
+        .a11y_hidden()
+        .on_layout_handler(LayoutHandler::from_erased(move |mut s, _rect, tx| {
+            let state = probe_access(s.reborrow());
+            let mut target: Option<String> = None;
+            if jump != state.jump_seen {
+                state.jump_seen = jump.clone();
+                target = jump.clone();
+            }
+            if let Some(path) = state.pending_scroll.take() {
+                target = Some(path);
+            }
+            let Some(path) = target else { return };
+            let Some(index) = paths.iter().position(|candidate| candidate == &path) else { return };
+            let card_key = format!("diff-file-{index}");
+            let list_key = probe_list.clone();
+            let follow = Rc::clone(&probe_access);
+            tx.read_layout_erased(list_key.clone(), move |s, viewport, tx| {
+                let Some(viewport) = viewport else { return };
+                let follow2 = Rc::clone(&follow);
+                let list_key = list_key.clone();
+                tx.read_layout_erased(card_key.clone(), move |s2, target, tx| {
+                    let Some(target) = target else { return };
+                    let state = follow2(s2);
+                    let y = (state.scroll_offset + (target[1] - viewport[1])).max(0.0);
+                    tx.scroll_to_instant(list_key.clone(), 0.0, y);
+                    let _ = s;
+                });
+            });
+        }))
 }
 
 /// The changed-files tree beside the diff list on wide screens.
@@ -2401,7 +2456,6 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         let list_key = format!("{}-list", self.browser_key);
         let memory = self.state.browser.for_key(&files_key);
         let selected = memory.selected.clone();
-        let pending = self.state.pending_scroll.clone();
         let list_access = Rc::clone(&self.list.access);
         let render_file_icon = self.list.render_file_icon.clone();
         let previews = self.list.previews.clone();
@@ -2420,27 +2474,10 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
                 &previews,
                 k,
             );
-            let probe_access = Rc::clone(&self.access);
-            let probe_key = list_key.clone();
-            let probe_paths: Rc<Vec<String>> = Rc::new(paths.clone());
-            let probe = el()
-                .key(format!("{}-scroll-probe", self.browser_key))
-                .absolute(0.0, 0.0)
-                .size(if pending.is_some() { 2.0 } else { 1.0 }, 1.0)
-                .inert()
-                .a11y_hidden()
-                .on_layout_tx(move |s: &mut S, _rect, tx| {
-                    let state = probe_access(s);
-                    if let Some(path) = state.pending_scroll.take()
-                        && let Some(index) = probe_paths.iter().position(|candidate| candidate == &path)
-                    {
-                        tx.scroll_into_view_in(probe_key.clone(), format!("diff-file-{index}"));
-                    }
-                });
             outer = outer
                 .grid_columns(&[rune::GridTrack::fixed(288.0), rune::GridTrack::new(0.0, 1.0)])
                 .child(tree)
-                .child(col().w_full().min_w(0.0).min_h(0.0).grow(1.0).child(probe).child(list));
+                .child(col().w_full().min_w(0.0).min_h(0.0).grow(1.0).child(list));
         } else {
             outer = outer.child(list);
         }
