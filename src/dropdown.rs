@@ -93,6 +93,7 @@ pub struct DropdownItem {
     danger: bool,
     disabled: bool,
     inset: bool,
+    close_on_click: Option<bool>,
     toggle: Option<On<bool>>,
     press: Option<TxHandler>,
 }
@@ -111,6 +112,7 @@ impl DropdownItem {
             danger: false,
             disabled: false,
             inset: false,
+            close_on_click: None,
             toggle: None,
             press: None,
         }
@@ -176,6 +178,12 @@ impl DropdownItem {
     /// Lines the label up with items that have an icon.
     pub fn inset(mut self) -> Self {
         self.inset = true;
+        self
+    }
+
+    /// Closes the menu when someone chooses this item. Plain items close by default; links, checkboxes and radios stay open.
+    pub fn close_on_click(mut self, close: bool) -> Self {
+        self.close_on_click = Some(close);
         self
     }
 
@@ -844,7 +852,10 @@ fn build_rows(
                     continue;
                 }
                 e = bind_hover(e, ctx, prefix, &id, false);
-                let keep_open = item.check.is_some() || item.radio || item.href.is_some();
+                let keep_open = match item.close_on_click {
+                    Some(close) => !close,
+                    None => item.check.is_some() || item.radio || item.href.is_some(),
+                };
                 let close = if keep_open { None } else { ctx.close.cloned() };
                 let toggle = item.toggle.clone();
                 let checked = item.check.unwrap_or(false);
@@ -885,9 +896,19 @@ fn build_rows(
                         e = track_focus(e.aria_disabled(true), ctx, &key_el);
                     } else {
                         e = bind_hover(e, ctx, prefix, &id, false);
-                        if let Some(press) = item.press.clone() {
-                            wires.presses.push((key_el, press.clone()));
-                            e = e.on_press(press);
+                        let close = if item.close_on_click == Some(true) { ctx.close.cloned() } else { None };
+                        let press = item.press.clone();
+                        if close.is_some() || press.is_some() {
+                            let wrapped = TxHandler::from_erased(move |mut s, tx| {
+                                if let Some(close) = &close {
+                                    close(s.reborrow(), tx);
+                                }
+                                if let Some(press) = &press {
+                                    press.call(s, tx);
+                                }
+                            });
+                            wires.presses.push((key_el, wrapped.clone()));
+                            e = e.on_press(wrapped);
                         }
                     }
                     group = group.child(e);

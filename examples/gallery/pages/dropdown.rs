@@ -19,6 +19,9 @@ pub struct State {
     avatar: bool,
     links: bool,
     long: bool,
+    close_on_click: bool,
+    close_check: bool,
+    close_radio: &'static str,
 }
 
 impl Default for State {
@@ -39,6 +42,9 @@ impl Default for State {
             avatar: false,
             links: false,
             long: false,
+            close_on_click: false,
+            close_check: true,
+            close_radio: "one",
         }
     }
 }
@@ -190,6 +196,21 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     })
     .on_open_change(|s: &mut crate::State, open| state(s).long = open)
     .build(Button::new("Open long list"), k, layer);
+    let close_on_click = Dropdown::new(&s.ui, "dd-close-on-click", "Close on click", page.close_on_click)
+        .item(DropdownItem::new("Plain closes"))
+        .item(DropdownItem::new("Plain stays open").close_on_click(false))
+        .item(DropdownItem::new("Link closes").href("/settings").close_on_click(true))
+        .item(
+            DropdownItem::new("Checkbox closes")
+                .checkbox(page.close_check)
+                .close_on_click(true)
+                .on_checked_change(|s: &mut crate::State, on| state(s).close_check = on),
+        )
+        .radio_group([DropdownItem::new("Radio stays open").radio(page.close_radio == "one").on_press(
+            |s: &mut crate::State| state(s).close_radio = "one",
+        )])
+        .on_open_change(|s: &mut crate::State, open| state(s).close_on_click = open)
+        .build(Button::new("Close on click"), k, layer);
     vec![
         ("Default", basic),
         ("Basic Dropdown", basic2),
@@ -200,6 +221,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Custom Trigger with Avatar", avatar),
         ("Navigation Links", links),
         ("Long List", long),
+        ("Close on Click", close_on_click),
     ]
 }
 
