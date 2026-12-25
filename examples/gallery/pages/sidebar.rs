@@ -89,6 +89,11 @@ pub struct State {
     toggle: SidebarState,
     loading: SidebarState,
     loading_on: bool,
+    resizable: SidebarState,
+    right: SidebarState,
+    peeking: SidebarState,
+    auto_scroll: SidebarState,
+    auto_workers: bool,
 }
 
 impl Default for State {
@@ -104,6 +109,11 @@ impl Default for State {
             toggle: SidebarState::new(),
             loading: SidebarState::new(),
             loading_on: true,
+            resizable: SidebarState::new().with_width(240.0),
+            right: SidebarState::new(),
+            peeking: SidebarState::new(),
+            auto_scroll: SidebarState::new(),
+            auto_workers: false,
         }
     }
 }
@@ -113,9 +123,13 @@ fn page(s: &mut crate::State) -> &mut State {
 }
 
 fn container(child: El, k: &Theme) -> El {
+    container_h(child, 540.0, k)
+}
+
+fn container_h(child: El, height: f32, k: &Theme) -> El {
     el()
         .w_full()
-        .h(540.0)
+        .h(height)
         .clip_rounded(8.0)
         .radius(8.0)
         .border(1.0, k.line)
@@ -238,6 +252,7 @@ fn compute_item(
     workers_open: bool,
     on_compute: fn(&mut crate::State, bool),
     on_workers: fn(&mut crate::State, bool),
+    containers: bool,
 ) -> El {
     let inner = sub_item(
         ctx,
@@ -264,13 +279,17 @@ fn compute_item(
             .content(sub(
                 ctx,
                 k,
-                vec![
-                    inner,
-                    SidebarMenuSubButton::new(ctx, "Durable Objects").build(k),
-                    SidebarMenuSubButton::new(ctx, "Containers")
-                        .child(SidebarMenuBadge::new(ctx, "Beta").build(k))
-                        .build(k),
-                ],
+                {
+                    let mut rows = vec![inner, SidebarMenuSubButton::new(ctx, "Durable Objects").build(k)];
+                    if containers {
+                        rows.push(
+                            SidebarMenuSubButton::new(ctx, "Containers")
+                                .child(SidebarMenuBadge::new(ctx, "Beta").build(k))
+                                .build(k),
+                        );
+                    }
+                    rows
+                },
             ))
             .on_toggle(move |s: &mut crate::State, open| on_compute(s, open))
             .build(k),
@@ -352,6 +371,7 @@ fn full_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
                             workers_open,
                             |s, open| page(s).full_compute = open,
                             |s, open| page(s).full_workers = open,
+                            true,
                         ),
                         SidebarMenuButton::new(&ctx, "Storage")
                             .icon(&icons::DATABASE)
@@ -499,6 +519,7 @@ fn basic_demo(s: &crate::State, k: &'static Theme) -> El {
                                     workers_open,
                                     |s, open| page(s).basic_compute = open,
                                     |s, open| page(s).basic_workers = open,
+                                    false,
                                 ),
                                 SidebarMenuButton::new(&ctx, "Storage")
                                     .icon(&icons::DATABASE)
@@ -627,11 +648,263 @@ fn loading_demo(s: &crate::State, k: &'static Theme) -> El {
     container(sidebar, k)
 }
 
+fn resizable_demo(s: &crate::State, k: &'static Theme) -> El {
+    let st = &s.pages.sidebar.resizable;
+    let cfg = SidebarConfig::new()
+        .contained(true)
+        .resizable(true)
+        .min_width(180.0)
+        .max_width(400.0);
+    let sb = Sidebar::new("resizable", st, |s: &mut crate::State| &mut page(s).resizable, cfg);
+    let ctx = sb.context();
+    let sidebar = sb
+        .header(SidebarHeader::new(&ctx).child(brand(&ctx, k)).build(k))
+        .body(
+            SidebarContent::new(&ctx)
+                .child(group(
+                    &ctx,
+                    k,
+                    vec![menu(
+                        &ctx,
+                        k,
+                        vec![
+                            SidebarMenuButton::new(&ctx, "Home")
+                                .icon(&icons::HOUSE)
+                                .active(true)
+                                .build(k),
+                            SidebarMenuButton::new(&ctx, "Analytics")
+                                .icon(&icons::CHART_BAR)
+                                .build(k),
+                            SidebarMenuButton::new(&ctx, "Storage")
+                                .icon(&icons::DATABASE)
+                                .build(k),
+                        ],
+                    )],
+                ))
+                .build(k),
+        )
+        .footer(footer(&ctx, k))
+        .resize_handle()
+        .main(demo_main(
+            vec![say("Drag the sidebar edge to resize", type_::BASE, k.text_subtle)],
+            k,
+        ))
+        .build(k)
+        .h_full();
+    container(sidebar, k)
+}
+
+fn right_demo(s: &crate::State, k: &'static Theme) -> El {
+    let st = &s.pages.sidebar.right;
+    let cfg = SidebarConfig::new().contained(true).side(kumo_rune::SidebarSide::Right);
+    let sb = Sidebar::new("right", st, |s: &mut crate::State| &mut page(s).right, cfg);
+    let ctx = sb.context();
+    let sidebar = sb
+        .body(
+            SidebarContent::new(&ctx)
+                .child(group(
+                    &ctx,
+                    k,
+                    vec![
+                        label_first(&ctx, k, "Details"),
+                        menu(
+                            &ctx,
+                            k,
+                            vec![
+                                SidebarMenuButton::new(&ctx, "Properties")
+                                    .icon(&icons::GEAR)
+                                    .active(true)
+                                    .build(k),
+                                SidebarMenuButton::new(&ctx, "Metrics")
+                                    .icon(&icons::CHART_BAR)
+                                    .build(k),
+                                SidebarMenuButton::new(&ctx, "Alerts")
+                                    .icon(&icons::BELL)
+                                    .build(k),
+                            ],
+                        ),
+                    ],
+                ))
+                .build(k),
+        )
+        .main(default_main(k))
+        .build(k)
+        .h_full();
+    container(sidebar, k)
+}
+
+fn peeking_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
+    let st = &s.pages.sidebar.peeking;
+    let status = st.status();
+    let label = match status {
+        SidebarStatus::Expanded => "Expanded",
+        SidebarStatus::Collapsed => "Collapsed",
+        SidebarStatus::Peeking => "Peeking",
+    };
+    let cfg = SidebarConfig::new().contained(true).peekable(true);
+    let sb = Sidebar::new("peeking", st, |s: &mut crate::State| &mut page(s).peeking, cfg);
+    let ctx = sb.context();
+    let content = SidebarContent::new(&ctx)
+        .child(group(
+            &ctx,
+            k,
+            vec![menu(
+                &ctx,
+                k,
+                vec![
+                    SidebarMenuButton::new(&ctx, "Home")
+                        .icon(&icons::HOUSE)
+                        .tooltip("Home")
+                        .active(true)
+                        .build_with(k, &s.ui, layer),
+                    SidebarMenuButton::new(&ctx, "Analytics")
+                        .icon(&icons::CHART_BAR)
+                        .tooltip("Analytics")
+                        .build_with(k, &s.ui, layer),
+                    SidebarMenuButton::new(&ctx, "Compute")
+                        .icon(&icons::CODE)
+                        .tooltip("Compute")
+                        .build_with(k, &s.ui, layer),
+                    SidebarMenuButton::new(&ctx, "Storage")
+                        .icon(&icons::DATABASE)
+                        .tooltip("Storage")
+                        .build_with(k, &s.ui, layer),
+                ],
+            )],
+        ))
+        .build(k);
+    let sidebar = sb
+        .header(SidebarHeader::new(&ctx).child(brand(&ctx, k)).build(k))
+        .body(content)
+        .footer(footer(&ctx, k))
+        .main(demo_main(
+            vec![
+                say(format!("State: {label}"), weight(type_::BASE, 500.0), k.text_default),
+                say("Collapse, then hover the sidebar to peek", type_::BASE, k.text_subtle),
+            ],
+            k,
+        ))
+        .build(k)
+        .h_full();
+    container(sidebar, k)
+}
+
+fn auto_scroll_demo(s: &crate::State, k: &'static Theme) -> El {
+    let st = &s.pages.sidebar.auto_scroll;
+    let workers_open = s.pages.sidebar.auto_workers;
+    let cfg = SidebarConfig::new().contained(true);
+    let sb = Sidebar::new("auto-scroll", st, |s: &mut crate::State| &mut page(s).auto_scroll, cfg);
+    let ctx = sb.context();
+    let workers = item(
+        &ctx,
+        k,
+        SidebarMenuCollapsible::new(&s.ui, &ctx, "auto-workers", workers_open)
+            .auto_scroll_on_open()
+            .trigger(SidebarMenuButton::new(&ctx, "Workers").icon(&icons::CODE).chevron(workers_open))
+            .content(sub(
+                &ctx,
+                k,
+                vec![
+                    SidebarMenuSubButton::new(&ctx, "Overview").build(k),
+                    SidebarMenuSubButton::new(&ctx, "Deployments").build(k),
+                    SidebarMenuSubButton::new(&ctx, "Observability").build(k),
+                    SidebarMenuSubButton::new(&ctx, "Settings").build(k),
+                ],
+            ))
+            .on_toggle(|s: &mut crate::State, open| page(s).auto_workers = open)
+            .build(k),
+    );
+    let sidebar = sb
+        .header(SidebarHeader::new(&ctx).child(brand(&ctx, k)).build(k))
+        .body(
+            SidebarContent::new(&ctx)
+                .child(group(
+                    &ctx,
+                    k,
+                    vec![
+                        label_first(&ctx, k, "Overview"),
+                        menu(
+                            &ctx,
+                            k,
+                            vec![
+                                SidebarMenuButton::new(&ctx, "Home")
+                                    .icon(&icons::HOUSE)
+                                    .active(true)
+                                    .build(k),
+                                SidebarMenuButton::new(&ctx, "Analytics")
+                                    .icon(&icons::CHART_BAR)
+                                    .build(k),
+                                SidebarMenuButton::new(&ctx, "Domains")
+                                    .icon(&icons::GLOBE)
+                                    .build(k),
+                            ],
+                        ),
+                    ],
+                ))
+                .child(group(
+                    &ctx,
+                    k,
+                    vec![
+                        label(&ctx, k, "Platform"),
+                        menu(
+                            &ctx,
+                            k,
+                            vec![
+                                SidebarMenuButton::new(&ctx, "Storage")
+                                    .icon(&icons::DATABASE)
+                                    .build(k),
+                                SidebarMenuButton::new(&ctx, "Security")
+                                    .icon(&icons::SHIELD_CHECK)
+                                    .build(k),
+                                SidebarMenuButton::new(&ctx, "Zero Trust")
+                                    .icon(&icons::LOCK)
+                                    .build(k),
+                                SidebarMenuButton::new(&ctx, "Settings")
+                                    .icon(&icons::GEAR)
+                                    .build(k),
+                            ],
+                        ),
+                    ],
+                ))
+                .child(group(
+                    &ctx,
+                    k,
+                    vec![
+                        label(&ctx, k, "Build"),
+                        menu(
+                            &ctx,
+                            k,
+                            vec![
+                                workers,
+                                SidebarMenuButton::new(&ctx, "Containers")
+                                    .icon(&icons::CUBE)
+                                    .child(SidebarMenuBadge::new(&ctx, "Beta").build(k))
+                                    .build(k),
+                            ],
+                        ),
+                    ],
+                ))
+                .build(k),
+        )
+        .footer(footer(&ctx, k))
+        .main(demo_main(
+            vec![say("Open Workers near the bottom of the list", type_::BASE, k.text_subtle)],
+            k,
+        ))
+        .build(k)
+        .h_full();
+    container_h(sidebar, 420.0, k)
+}
+
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     vec![
         ("Full", full_demo(s, k, layer)),
         ("Basic", basic_demo(s, k)),
         ("Toggle & Collapsed State", toggle_demo(s, k, layer)),
         ("Loading", loading_demo(s, k)),
+        ("Resizable", resizable_demo(s, k)),
+        ("Right Side", right_demo(s, k)),
+        ("Peeking", peeking_demo(s, k, layer)),
+        ("Auto Scroll", auto_scroll_demo(s, k)),
     ]
 }
