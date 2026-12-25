@@ -149,7 +149,7 @@ Forward the window's poll hook to `Ui::poll`.
 | `LayerCard` | A card with a quiet header and a raised body. |
 | `Meter` | A bar that shows how much of a limit is used. |
 | `Breadcrumbs` | Where a page sits in the app. |
-| `Code` | A block of code with optional token colours. |
+| `Code` | A block of code with token colours for the 18 languages Kumo bundles. |
 | `Empty` | What to show when there is nothing to list. |
 | `Grid` | Children in equal columns, chosen by the available width. |
 | `Column` | One column of a `Table`. |
@@ -200,6 +200,11 @@ kumo-rune does not include these Kumo components:
 
 On a two-thumb `Slider`, clicking the track does not move a thumb.
 An `InputArea` has no corner handle to resize it.
+Code blocks colour their tokens with Rune's highlighter, `rune-highlights`, not with Shiki.
+Token boundaries follow Rune's lexers, and the colours come from one table.
+On held-out sample files, about 12 to 14 % of the characters differ in light colour and 9 to 12 % in dark colour.
+The highlighter shows plain text until `highlights.wasm` loads on the web, as Kumo does while Shiki loads.
+On the web, serve `highlights.wasm` next to `app.js`.
 
 ## Run the gallery
 

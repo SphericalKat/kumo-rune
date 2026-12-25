@@ -123,6 +123,11 @@ pub(crate) fn to_pixel_edge(place: f32) -> f32 {
     (place * scale).round() / scale - place
 }
 
+/// The width of one pixel of the screen, in points.
+pub(crate) fn one_pixel() -> f32 {
+    1.0 / SCREEN_SCALE.get()
+}
+
 /// This many points, rounded to whole pixels of the screen, but at least one pixel.
 pub(crate) fn whole_pixels(points: f32) -> f32 {
     let scale = SCREEN_SCALE.get();

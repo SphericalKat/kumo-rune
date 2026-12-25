@@ -606,6 +606,7 @@ impl Ui {
             changed = true;
         }
         changed |= toast::poll(self, clock, tx);
+        changed |= crate::code::poll(tx);
         if self.copied.as_ref().is_some_and(|(_, until)| *until <= clock) {
             self.copied = None;
             tx.animated();
