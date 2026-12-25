@@ -332,15 +332,20 @@ impl ArtifactsState {
     ///
     /// This is the app moving the block, so `Artifacts::on_location_change` does not run.
     pub fn navigate(&mut self, location: Option<Location>) {
-        self.navigate_inner(location);
+        self.navigate_inner(location, false);
+    }
+
+    /// Goes somewhere and shows the arrival focus ring when `ring` is true.
+    pub fn navigate_ring(&mut self, location: Option<Location>, ring: bool) {
+        self.navigate_inner(location, ring);
     }
 
     /// Goes somewhere after a folder correction. The caller supplies `replace`.
     pub(crate) fn navigate_replacing(&mut self, location: Option<Location>) {
-        self.navigate_inner(location);
+        self.navigate_inner(location, false);
     }
 
-    fn navigate_inner(&mut self, location: Option<Location>) {
+    fn navigate_inner(&mut self, location: Option<Location>, ring: bool) {
         let same_repo = match (&self.location, &location) {
             (Some(Location::Repo(before)), Some(Location::Repo(after))) => {
                 before.repo == after.repo && before.namespace == after.namespace && before.git_ref == after.git_ref
@@ -369,7 +374,7 @@ impl ArtifactsState {
 
         self.new_repo_menu_open = false;
         self.arrival = true;
-        self.arrival_ring = false;
+        self.arrival_ring = ring;
         self.switcher_open = false;
         self.ref_picker_open = None;
         self.ref_query = TextEdit::default();

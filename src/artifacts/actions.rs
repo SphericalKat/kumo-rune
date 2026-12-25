@@ -1251,7 +1251,8 @@ fn delete_dialog(
                         state.create_form.name = TextEdit::default();
                         state.create_form.error = None;
                         state.create_form.description = TextEdit::default();
-                        state.navigate(None);
+                        let ring = state.arrival_ring;
+                        state.navigate_ring(None, ring);
                     });
                 }
                 Err(error) => {
@@ -1272,6 +1273,7 @@ fn delete_dialog(
                 return;
             };
             lens(s.reborrow()).create_form.error = None;
+            lens(s.reborrow()).arrival_ring = tx.by_keys();
             let reply = handler(s.reborrow(), &name, &target);
             answer(s, &lens, reply, Rc::clone(&settle), tx);
         })

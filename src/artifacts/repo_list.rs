@@ -464,9 +464,12 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         if state.arrival && status != ArtifactsStatus::Loading {
             let acc = Rc::clone(&access);
             outer = outer.on_mount(move |s: &mut S, tx: &mut Tx| {
-                acc(s).arrival = false;
+                let state = acc(s);
+                state.arrival = false;
+                let ring = state.arrival_ring;
+                state.arrival_ring = false;
                 if let Some(target) = &focus_target {
-                    tx.focus(target.clone(), false);
+                    tx.focus(target.clone(), ring);
                 }
             });
         }
