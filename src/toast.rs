@@ -293,6 +293,8 @@ pub(crate) struct ToastItem {
     pub limited: bool,
     pub natural_h: f32,
     pub measured: bool,
+    /// Its own content changed the height: this toast takes it at once, and the others move to it.
+    resized: bool,
     pub drag: Option<DragState>,
     pub timer: Timer,
     pub initialized: bool,
@@ -350,6 +352,7 @@ impl ToastItem {
             added_at: clock,
             limited: false,
             natural_h: 0.0,
+            resized: false,
             measured: false,
             drag: None,
             timer,
@@ -414,8 +417,10 @@ impl ToastItem {
             self.opacity = Trans::new(self.opacity.sample(start), to, start, FADE_SECS, Ease::Soft);
         }
         if (self.tgt[4] - th).abs() > 0.01 {
-            self.h = Trans::new(self.h.sample(start), th, start, HEIGHT_SECS, Ease::Soft);
+            let from = if self.resized { th } else { self.h.sample(start) };
+            self.h = Trans::new(from, th, start, HEIGHT_SECS, Ease::Soft);
         }
+        self.resized = false;
         if (self.tgt[5] - tc).abs() > 0.001 {
             self.content = Trans::new(self.content.sample(start), tc, start, CONTENT_SECS, Ease::Content);
         }
@@ -993,6 +998,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
             if let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == layout_key) {
                 let h = rect[3] + 24.0;
                 if !t.measured || (t.natural_h - h).abs() > 0.01 {
+                    t.resized = t.measured;
                     t.natural_h = h;
                     t.measured = true;
                     ui.toasts.dirty = true;
