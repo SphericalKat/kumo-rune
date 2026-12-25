@@ -203,7 +203,7 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
         k: &Theme,
         layer: &mut Vec<El>,
     ) -> El {
-        let mut button = ArtifactsForkButton::new(self.ui, self.state, self.data, self.options, self.labels)
+        let mut button = ArtifactsForkButton::new(self.ui, self.state, self.options, self.labels)
             .key(self.key.clone())
             .viewport(self.viewport_width, self.viewport_height)
             .state_lens(lens_of(&self.access));
@@ -220,7 +220,7 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
         k: &Theme,
         layer: &mut Vec<El>,
     ) -> El {
-        let mut button = ArtifactsDeleteButton::new(self.ui, self.state, self.data, self.options, self.labels)
+        let mut button = ArtifactsDeleteButton::new(self.ui, self.state, self.options, self.labels)
             .key(self.key.clone())
             .viewport(self.viewport_width, self.viewport_height)
             .state_lens(lens_of(&self.access));

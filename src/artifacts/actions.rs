@@ -181,7 +181,6 @@ impl<'a> ArtifactsForkButton<'a> {
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
-        _data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
         labels: &'a Labels,
     ) -> ArtifactsForkButton<'a> {
@@ -321,7 +320,6 @@ impl<'a> ArtifactsDeleteButton<'a> {
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
-        _data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
         labels: &'a Labels,
     ) -> ArtifactsDeleteButton<'a> {
