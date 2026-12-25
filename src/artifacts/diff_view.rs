@@ -24,7 +24,8 @@ use super::shared::ArtifactsFileLabel;
 use super::types::{ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffStats, RenderDiffInput};
 use super::util::base_name;
 use crate::base::{
-    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, fade, focus_ring, glyph, popup_motion, ringed, say, still,
+    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_shift, fade, focus_ring, glyph, popup_motion, ringed, say,
+    still,
 };
 use crate::display::{Badge, BadgeVariant, Token};
 use crate::type_::{BASE, SM, XS, weight};
@@ -50,6 +51,10 @@ const SMALL_FILE_LINES: u32 = 400;
 const HEADER_HEIGHT: f32 = 41.0;
 const MENLO_CH: f32 = 7.224609375;
 
+fn diff_say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
+    rune::text(words.into()).font(style).color(color).offset(0.0, browser_shift(style) + 0.5)
+}
+
 const DIFF_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(20.0).mono();
 const NAME_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 
@@ -63,7 +68,7 @@ const ARROW_LINE_UP: rune::Icon = rune::Icon::svg(
 );
 const ARROWS_OUT_LINE_VERTICAL: rune::Icon = rune::Icon::svg(
     "arrows_out_line_vertical",
-    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM117.66,90.34a8,8,0,0,0,11.32,0L136,83.31V144a8,8,0,0,0,16,0V83.31l7,7a8,8,0,0,0,11.32-11.32l-20-20a8,8,0,0,0-11.32,0Zm20.68,75.32a8,8,0,0,0-11.32,0L120,172.69V112a8,8,0,0,0-16,0v60.69l-7-7a8,8,0,0,0-11.32,11.32l20,20a8,8,0,0,0,11.32,0l20-20A8,8,0,0,0,138.34,165.66Z"/></svg>"##,
+    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM101.66,53.66,120,35.31V96a8,8,0,0,0,16,0V35.31l18.34,18.35a8,8,0,0,0,11.32-11.32l-32-32a8,8,0,0,0-11.32,0l-32,32a8,8,0,0,0,11.32,11.32Zm52.68,148.68L136,220.69V160a8,8,0,0,0-16,0v60.69l-18.34-18.35a8,8,0,0,0-11.32,11.32l32,32a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z"/></svg>"##,
 );
 const DOTS_THREE_BOLD: rune::Icon = rune::Icon::svg(
     "dots_three_bold",
@@ -688,7 +693,7 @@ fn split_body(
     let new = build_side("new", k);
     let grid = el()
         .w_full()
-        .grid_columns(&[rune::GridTrack::fr(1.0), rune::GridTrack::fr(1.0)])
+        .grid_columns(&[rune::GridTrack::new(0.0, 1.0), rune::GridTrack::new(0.0, 1.0)])
         .child(old)
         .child(new);
     el()
@@ -696,7 +701,6 @@ fn split_body(
         .label(ctx.borrow().labels.changes_to(&name))
         .tab_index(0)
         .w_full()
-        .scroll_x()
         .focus_ring(2.0, -2.0, k.brand)
         .child(grid)
 }
@@ -756,14 +760,15 @@ fn gap_row(diff_row: &DiffRow, width: f32, controls: bool, ctx: &RowCtx, on_expa
         .items_center()
         .border_sides([1.0, 0.0, 1.0, 0.0], k.hairline)
         .border_layout()
-        .fill(k.elevated);
+        .fill(k.elevated)
+        .offset(0.0, 0.5);
     if !controls {
         return bar.a11y_hidden();
     }
     let mut buttons = row().h_full().shrink().items_center().gap(2.0).px(4.0).w(width);
     let button = |icon: &'static rune::Icon, label: &str, direction: ExpandDirection, ctx_gap: usize| {
         let handler = on_expand.as_ref().map(|f| f((ctx_gap, direction)));
-        let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs);
+        let mut b = Button::icon_only(icon, label).ghost().size(Size::Xs).with(|e| e.offset(0.0, 0.5));
         if let Some(handler) = handler {
             b = b.on_press(handler);
         }
@@ -790,10 +795,10 @@ fn gap_row(diff_row: &DiffRow, width: f32, controls: bool, ctx: &RowCtx, on_expa
         .fill(k.elevated)
         .sticky_left(0.0)
         .paint_order(1)
+        .offset(0.0, -0.5)
         .child(buttons)
-        .child(el().px(8.0).min_w(0.0).shrink().child(say(text, DIFF_MONO, k.text_subtle).nowrap().truncate()));
-    bar = bar.child(content);
-    bar
+        .child(el().px(8.0).min_w(0.0).shrink().child(diff_say(text, DIFF_MONO, k.text_subtle).nowrap().truncate()));
+    bar.child(content)
 }
 
 fn line_number(value: Option<usize>, digits: usize, k: &Theme) -> El {
@@ -806,7 +811,7 @@ fn line_number(value: Option<usize>, digits: usize, k: &Theme) -> El {
         .items_center()
         .justify_end()
         .shrink()
-        .child(say(text, DIFF_MONO, k.text_subtle).nowrap())
+        .child(diff_say(text, DIFF_MONO, k.text_subtle).nowrap())
 }
 
 fn sign(type_: DiffLineType, k: &Theme) -> El {
@@ -822,7 +827,7 @@ fn sign(type_: DiffLineType, k: &Theme) -> El {
         .justify_center()
         .items_center()
         .a11y_hidden()
-        .child(say(symbol, DIFF_MONO, ink).nowrap())
+        .child(diff_say(symbol, DIFF_MONO, ink).nowrap())
 }
 
 fn gutter(type_: DiffLineType, numbers: Vec<El>, k: &Theme) -> El {
@@ -862,7 +867,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
         DiffLineType::Del => Some((fade(k.danger, 0.2), k.danger)),
         DiffLineType::Context => None,
     };
-    let mut text = say(line.text.clone(), DIFF_MONO, k.text_default).nowrap();
+    let mut text = diff_say(line.text.clone(), DIFF_MONO, k.text_default).nowrap();
     if !tokens.is_empty() || !ranges.is_empty() {
         let mut bounds: Vec<usize> = vec![0, line.text.len()];
         for (range, _) in &tokens {
@@ -887,7 +892,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
             if let Some((bg, ink)) = mark {
                 if marked {
                     color = Some(ink);
-                    spans.push(rune::Span::new(a, b).color(ink).bg(bg, 0.0));
+                    spans.push(rune::Span::new(a, b).mono().color(ink).bg(bg, 0.0));
                     continue;
                 }
             }
@@ -901,7 +906,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
                 color = Some(ink);
             }
             if let Some(ink) = color {
-                spans.push(rune::Span::new(a, b).color(ink));
+                spans.push(rune::Span::new(a, b).mono().color(ink));
             }
         }
         if !spans.is_empty() {
@@ -987,8 +992,8 @@ fn hatch_pixels(color: Color) -> Pixels {
     let mut rgba = Vec::with_capacity((size * size * 4) as usize);
     for py in 0..size {
         for px in 0..size {
-            let x = (px as f32 + 0.5) * 0.5;
-            let y = (py as f32 + 0.5) * 0.5;
+            let x = (px as f32 + 0.5) * 0.5 - 0.25;
+            let y = (py as f32 + 0.5) * 0.5 - 0.25;
             let sum = x + y;
             let rem = sum.rem_euclid(10.0);
             let distance = rem.min(10.0 - rem);
@@ -1425,7 +1430,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
             .border_layout();
         if !has_leading {
-            bar = bar.py(6.0);
+            bar = bar.pt(6.5).pb(5.5);
         }
         if let Some(leading) = self.leading {
             bar = bar.child(leading);
@@ -1436,7 +1441,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
                 .child(diff_stats_text(totals.additions, totals.deletions, labels, k));
             let mut controls = row().items_center().gap(12.0);
             if has_leading {
-                controls = controls.py(6.0);
+                controls = controls.pt(6.5).pb(5.5);
             }
             let menu = self.on_mode_change.map(|on_change| {
                 let actions = self
@@ -1536,17 +1541,12 @@ fn file_card(
         .focusable(true)
         .press_on_return()
         .focus_ring(2.0, -2.0, k.brand)
-        .child(glyph(caret, 16.0, k.text_subtle))
+        .child(glyph(caret, 13.0, k.text_subtle))
         .child(ArtifactsFileIcon::new(&file.path).build(k))
         .child(diff_file_name(&file.path, file.old_path.as_deref(), labels, k));
     if let Some(toggle) = toggle {
         button = button.on_press(toggle);
     }
-    let mut left = row().min_w(0.0).shrink().items_center().gap(8.0).child(button);
-    if file.approximate {
-        left = left.child(diff_badges(true, labels, k));
-    }
-    left = left.child(diff_stats_text(file.additions, file.deletions, labels, k));
     let mut header = row()
         .w_full()
         .min_h(40.0)
@@ -1560,7 +1560,11 @@ fn file_card(
     if expanded || !is_last {
         header = header.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
     }
-    header = header.child(left);
+    header = header.child(button);
+    if file.approximate {
+        header = header.child(diff_badges(true, labels, k));
+    }
+    header = header.child(diff_stats_text(file.additions, file.deletions, labels, k));
     let mut card = col().w_full().fill(k.base).child(header);
     if expanded {
         let mut map = HashMap::new();
@@ -2045,7 +2049,7 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
                     }
                 });
             outer = outer
-                .grid_columns(&[rune::GridTrack::fixed(288.0), rune::GridTrack::fr(1.0)])
+                .grid_columns(&[rune::GridTrack::fixed(288.0), rune::GridTrack::new(0.0, 1.0)])
                 .child(tree)
                 .child(col().w_full().min_w(0.0).min_h(0.0).grow(1.0).child(probe).child(list));
         } else {
