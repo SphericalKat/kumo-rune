@@ -382,6 +382,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(
                 Button::new("Discard changes")
                     .variant(ButtonVariant::SecondaryDestructive)
+                    .with(El::w_fit)
                     .key("discard-trigger")
                     .on_press(|s: &mut crate::State| page(s).nested = true)
                     .build(k),
