@@ -371,7 +371,10 @@ impl Button {
                     tone,
                 )
                 .box_shadow(lit);
-                base.hover_group_pointer().child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
+                // Kumo's `group-hover` on an emphasis button also lights it while disabled; Rune gives a
+                // disabled element no hover, so an unavailable button takes the group on an outer box.
+                let base = if off { base } else { base.hover_group_pointer() };
+                base.child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
             }
             ButtonVariant::Secondary if off => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::Secondary => ring(e.fill(k.base).hover_fill(k.tint), k.line),
@@ -381,6 +384,7 @@ impl Button {
                 hover_ring_edge = Some(edge);
                 shade(e.fill(k.base))
             }
+            ButtonVariant::Ghost if off => e.fill(Color::TRANSPARENT).group_fill(k.tint),
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
             ButtonVariant::Outline => {
@@ -536,6 +540,14 @@ impl Button {
         }
         if self.disabled || off && emphasis {
             e = e.layer_opacity(0.5);
+        }
+        if off && (emphasis || self.variant == ButtonVariant::Ghost) {
+            let compact = self.shape != Shape::Base && self.size == Size::Xs && self.fixed.is_none();
+            let mut frame = row().h(if compact { 14.0 } else { h });
+            if let Some(w) = width.or((self.shape != Shape::Base).then_some(if compact { 14.0 } else { h })) {
+                frame = frame.w(w);
+            }
+            e = frame.hover_group_pointer().child(e.w_full().h_full());
         }
         e = wired(e, self.wire);
         match (tip, self.title.filter(|_| has_title)) {
