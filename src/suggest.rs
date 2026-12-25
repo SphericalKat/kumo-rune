@@ -2,7 +2,8 @@ use std::rc::Rc;
 
 use rune::{
     BoolHandler, Color, Cursor, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler, Key, KeyEvent,
-    KeyHandler, LayoutHandler, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
+    KeyHandler, LayoutHandler, PointerHandler, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx, TxHandler,
+    col, el, row,
 };
 use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
 
@@ -347,11 +348,13 @@ impl PopupWire {
         if let Some(pos) = self.selected_pos(state) {
             return Some(pos);
         }
-        let shown = state.matches_items(&self.items, self.popup_search);
-        let enabled: Vec<usize> = (0..shown.len()).filter(|&pos| !self.items[shown[pos]].disabled).collect();
+        let count = state.matches_items(&self.items, self.popup_search).len();
+        if count == 0 {
+            return None;
+        }
         match key {
-            Key::Up => enabled.last().copied(),
-            _ => enabled.first().copied(),
+            Key::Up => Some(count - 1),
+            _ => Some(0),
         }
     }
 
@@ -368,19 +371,15 @@ impl PopupWire {
         if shown.is_empty() {
             return false;
         }
-        let enabled: Vec<usize> = (0..shown.len()).filter(|&pos| !self.items[shown[pos]].disabled).collect();
-        if enabled.is_empty() {
-            return false;
-        }
-        let at = state.active.and_then(|a| enabled.iter().position(|&p| p == a));
-        let last = enabled.len() - 1;
+        let at = state.active.filter(|&a| a < shown.len());
+        let last = shown.len() - 1;
         let next = match (key, at) {
-            (Key::Down, Some(k)) if k < last => Some(enabled[k + 1]),
+            (Key::Down, Some(a)) if a < last => Some(a + 1),
             (Key::Down, Some(_)) => None,
-            (Key::Down, None) => Some(enabled[0]),
-            (Key::Up, Some(k)) if k > 0 => Some(enabled[k - 1]),
+            (Key::Down, None) => Some(0),
+            (Key::Up, Some(a)) if a > 0 => Some(a - 1),
             (Key::Up, Some(_)) => None,
-            (Key::Up, None) => Some(enabled[last]),
+            (Key::Up, None) => Some(last),
             _ => return false,
         };
         state.active = next;
@@ -401,14 +400,17 @@ impl PopupWire {
 
     fn bind_row(&self, e: El, idx: usize, pos: usize, count: usize) -> El {
         let item = &self.items[idx];
-        let (hover, press) = (self.clone(), self.clone());
+        let (hover, moved, press) = (self.clone(), self.clone(), self.clone());
         let e = e
             .key(self.row_key(idx))
             .role("option")
             .label(item.label.clone())
             .position_in_set(pos + 1, count)
             .preserve_focus_on_press(true)
-            .on_hover_handler(TxHandler::from_erased(move |s, _| (hover.state)(s).active = Some(pos)));
+            .on_hover_handler(TxHandler::from_erased(move |s, _| (hover.state)(s).active = Some(pos)))
+            .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, _, _| {
+                (moved.state)(s.reborrow()).active = Some(pos);
+            }));
         if item.disabled { e } else { e.on_press(TxHandler::from_erased(move |s, tx| (press.choose)(s, idx, tx))) }
     }
 
@@ -1240,7 +1242,7 @@ impl<'a> Combobox<'a> {
                     field.close();
                 }
                 if let Some(key) = &restore_focus {
-                    tx.focus(key.clone(), false);
+                    tx.focus(key.clone(), tx.by_keys() || tx.focus_visible());
                 }
                 if let Some(f) = &change {
                     f(s, Some(&id));
