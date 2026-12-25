@@ -39,6 +39,9 @@ pub struct State {
     hover_both: bool,
     hover_both_open: bool,
     hover_both_sub: bool,
+    hover_close: bool,
+    hover_close_open: bool,
+    hover_close_sub: bool,
 }
 
 impl Default for State {
@@ -79,6 +82,9 @@ impl Default for State {
             hover_both: false,
             hover_both_open: false,
             hover_both_sub: false,
+            hover_close: false,
+            hover_close_open: false,
+            hover_close_sub: false,
         }
     }
 }
@@ -414,6 +420,32 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
             .child(Text::new(if page.hover_both_sub { "true" } else { "false" }).size(Size::Sm).build(k)),
     );
+    let hover_close = Dropdown::new(&s.ui, "dd-hover-close", "Hover close timer", page.hover_close)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new()
+                .item(DropdownItem::new("Delta"))
+                .item(DropdownItem::new("Epsilon"))
+                .delay(0.1)
+                .close_delay(0.5)
+                .on_open_change(|s: &mut crate::State, open| state(s).hover_close_sub = open),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .open_on_hover(true)
+        .delay(0.1)
+        .close_delay(0.5)
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_close_open = open)
+        .build(Button::new("Hover close timer"), k, layer);
+    let hover_close_demo = col().items_start().gap(8.0).child(hover_close).child(
+        row()
+            .child(Text::new("Open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_close_open { "true" } else { "false" }).size(Size::Sm).build(k)),
+    ).child(
+        row()
+            .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_close_sub { "true" } else { "false" }).size(Size::Sm).build(k)),
+    );
     vec![
         ("Default", basic),
         ("Basic Dropdown", basic2),
@@ -436,6 +468,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Submenu Hover Off", sub_hover_off_demo),
         ("Submenu Hover Delays", sub_hover_delays_demo),
         ("Hover Menu With Submenu", hover_both_demo),
+        ("Hover Close Timer", hover_close_demo),
     ]
 }
 

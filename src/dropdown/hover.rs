@@ -71,6 +71,14 @@ impl Reach {
         self.close_at = Some(due);
         Leave::After(due)
     }
+
+    /// Keeps a closing time that is already running, or starts one after `delay`.
+    pub(crate) fn keep_closing(&mut self, clock: f64, delay: f64) -> Leave {
+        if let Some(due) = self.close_at {
+            return Leave::After(due);
+        }
+        self.close_after(clock, delay)
+    }
 }
 
 /// Open, pending and hover state of a menu's submenu.
@@ -189,6 +197,22 @@ impl MenuMemory {
         }
     }
 
+    /// Closes the hovered submenu when its leave is due now, and reports whether it is closed.
+    fn apply_sub_leave(&mut self, leave: &Leave) -> bool {
+        if matches!(leave, Leave::Now) {
+            self.sub.id = None;
+        }
+        self.sub.id.is_none()
+    }
+
+    /// Starts closing the hovered submenu, keeping any closing time already running.
+    fn close_hovered_sub(&mut self, clock: f64) -> Leave {
+        let delay = self.sub.close_delay;
+        let leave = self.sub.reach.keep_closing(clock, delay);
+        self.apply_sub_leave(&leave);
+        leave
+    }
+
     /// Applies the pointer entering a row and returns when its hovered submenu should open.
     pub(crate) fn row_enter(
         &mut self,
@@ -245,11 +269,8 @@ impl MenuMemory {
         if sub_open && self.sub.hovered && ctl.is_some() {
             let geom = self.sub_geometry();
             let leave = self.sub.reach.step(self.pointer, clock, geom);
-            if matches!(leave, Leave::Now) {
-                self.sub.id = None;
-            }
+            out.closed = self.apply_sub_leave(&leave);
             out.leave = leave;
-            out.closed = self.sub.id.is_none();
         }
         out
     }
@@ -427,36 +448,22 @@ pub(crate) fn pointer_watcher(
                 touched = true;
                 let geom = m.sub_geometry();
                 let leave = m.sub.reach.step(at, tx.clock(), geom);
-                if matches!(leave, Leave::Now) {
-                    m.sub.id = None;
-                }
+                sub_closed = had_sub && m.apply_sub_leave(&leave);
                 sub_leave = Some(leave);
-                sub_closed = had_sub && m.sub.id.is_none();
             } else if m.hover.reach.bridge.is_some() {
                 touched = true;
                 let geom = m.hover_geometry(side, close_delay);
                 root_leave = Some(m.hover.reach.step(at, tx.clock(), geom));
-            } else if inside_root {
-                m.hover.reach.back();
+            } else if inside_root || (had_sub && m.sub.hovered) {
+                if inside_root {
+                    m.hover.reach.back();
+                }
                 if had_sub && m.sub.hovered {
-                    let delay = m.sub.close_delay;
-                    let leave = m.sub.reach.close_after(tx.clock(), delay);
-                    if matches!(leave, Leave::Now) {
-                        m.sub.id = None;
-                    }
-                    sub_leave = Some(leave);
+                    sub_leave = Some(m.close_hovered_sub(tx.clock()));
                     sub_closed = had_sub && m.sub.id.is_none();
                 }
-            } else if had_sub && m.sub.hovered {
-                let delay = m.sub.close_delay;
-                let leave = m.sub.reach.close_after(tx.clock(), delay);
-                if matches!(leave, Leave::Now) {
-                    m.sub.id = None;
-                }
-                sub_leave = Some(leave);
-                sub_closed = had_sub && m.sub.id.is_none();
             } else if m.sub.id.is_none() && m.hover.opened {
-                root_leave = Some(m.hover.reach.close_after(tx.clock(), close_delay));
+                root_leave = Some(m.hover.reach.keep_closing(tx.clock(), close_delay));
             }
         }
         let mut changed = touched;
