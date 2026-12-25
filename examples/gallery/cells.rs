@@ -1,9 +1,9 @@
 use kumo_rune::{
     Autocomplete, Badge, BadgeVariant, Banner, BannerVariant, Button, ButtonGroup, Checkbox, ClipboardText,
     CloudflareLogo, Code, Collapsible, Column, Combobox, DatePicker, Dialog, Dropdown, DropdownItem, Flow, Grid,
-    GridVariant, Input, InputArea, Label, LayerCard, LayerDialog, Link, LinkVariant, Loader, Meter, Pagination,
-    Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider, StatusDot, Switch, Table, TableOfContents,
-    Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say, surface, type_,
+    GridVariant, Input, InputArea, Label, LayerCard, LayerDialog, LayerDialogSize, Link, LinkVariant, Loader, Meter,
+    Pagination, Popover, RadioGroup, Select, SensitiveInput, Size, SkeletonLine, Slider, StatusDot, Switch, Table,
+    TableOfContents, Tabs, TagInput, Text, Theme, Token, Toolbar, Tooltip, icons, kbd, say, surface, type_,
 };
 use rune::{El, TextStyle, Tx, col, el, row, text};
 
@@ -133,6 +133,7 @@ fn toggles(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                     .action(Button::new("Delete").destructive().on_press(|s: &mut State| s.dialog_open = false))
                     .on_close(|s: &mut State| s.dialog_open = false)
                     .ui(&s.ui)
+                    .viewport(s.window.get().0, s.window.get().1)
                     .build(k, layer);
             Button::new("Delete").on_press(|s: &mut State| s.dialog_open = true).build(k)
         }),
@@ -216,6 +217,8 @@ fn surfaces(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
                 s.layer_dialog_open,
             )
             .description("Search components and jump to a page.")
+            .size(LayerDialogSize::Sm)
+            .viewport(s.window.get().0, s.window.get().1)
             .on_close(|s: &mut State| s.layer_dialog_open = false)
             .build(k, layer);
             Button::new("Open dialog").on_press(|s: &mut State| s.layer_dialog_open = true).build(k)
@@ -388,6 +391,7 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             Popover::new(&s.ui, "popover", s.popover_open)
                 .title("Popover Title")
                 .description("This is a popover.")
+                .legacy()
                 .on_open_change(|s: &mut State, open| s.popover_open = open)
                 .build(Button::new("Open Popover").build(k), k, layer),
         ),
