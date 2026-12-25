@@ -72,7 +72,7 @@ pub use palette::{
 };
 pub use popup::{Popover, Tooltip};
 pub use radio::{RadioAppearance, RadioControlPosition, RadioGroup};
-pub use rune_headless::{DateRange, DateValue, Placement, SelectState};
+pub use rune_headless::{DateRange, DateValue, Placement, SelectState, Weekday};
 pub use select::{Select, SelectOption};
 pub use sensitive::SensitiveInput;
 pub use sidebar::*;

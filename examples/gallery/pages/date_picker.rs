@@ -32,6 +32,7 @@ pub struct State {
     presets: DatePickerState,
     presets_open: bool,
     disabled: DatePickerState,
+    week: DatePickerState,
 }
 
 impl Default for State {
@@ -50,6 +51,7 @@ impl Default for State {
             presets: DatePickerState::with_range_focus(None, NOW),
             presets_open: false,
             disabled: DatePickerState::with_multiple_focus(Vec::new(), TODAY),
+            week: DatePickerState::with_focus(None, TODAY),
         }
     }
 }
@@ -289,6 +291,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .build(k);
 
+    let week = DatePicker::new("dp-week", &page.week, |s: &mut crate::State| &mut state(s).week)
+        .today(TODAY)
+        .week_starts_on(kumo_rune::Weekday::Monday)
+        .pad(12.0)
+        .build(k);
+
     vec![
         ("Single Date Selection", single_a),
         ("Single Date Selection", single_b),
@@ -300,5 +308,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Date Range with Popover", pop_range),
         ("Date Range with Presets", presets),
         ("Disabled Dates with Usage Limits", disabled),
+        ("Week Starts on Monday", week),
     ]
 }
