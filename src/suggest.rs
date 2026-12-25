@@ -7,7 +7,7 @@ use rune::{
 };
 use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
 
-use crate::base::{SHADOW_LG, Size, glyph, ringed, say, still};
+use crate::base::{SHADOW_LG, Size, browser_outline, glyph, ringed, say, selection_color, still};
 use crate::input::{bare, field_box, metrics};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -450,6 +450,7 @@ impl PopupWire {
             .pt(8.0)
             .pl(12.0)
             .pr(12.0)
+            .selection_color(selection_color(k))
             .autofocus()
             .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).search))
             .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
@@ -502,7 +503,7 @@ impl PopupWire {
         max_height: Option<f32>,
         trigger_key: &str,
     ) {
-        if !state.open || !state.visible {
+        if !state.open {
             return;
         }
         let shown = state.matches_items(&self.items, self.popup_search);
@@ -560,9 +561,17 @@ impl PopupWire {
             .instant_changes()
             .instant_entrances()
             .transition(Transition::none());
+        // The list leaves the window together with its field.
         let place = FloatingPlacement::new(Placement::BottomStart).gap(4.0).margin(4.5);
+        let place = place.shift(state.visible).fit(state.visible);
         layer.push(place.apply(popup, anchor));
     }
+}
+
+/// Leaves Escape to a dialog around the field. Without one Rune takes the focus from the field, so this asks for it back.
+fn pass_escape(tx: &mut Tx, field: &str) -> bool {
+    tx.focus(field.to_owned(), true);
+    false
 }
 
 fn group_box(name: String, kids: Vec<El>, first: bool, kind: Kind, k: &Theme) -> El {
@@ -780,6 +789,7 @@ impl<'a> Autocomplete<'a> {
         let (h, pad, _, radius, font) = metrics(self.body.size);
         let anchor = format!("{}-anchor", self.key);
         let field_key = format!("{}-field", self.key);
+        let escape_focus = field_key.clone();
         let (typed, keys, blur, measure, change) =
             (wire.clone(), wire.clone(), wire.clone(), Rc::clone(&self.access), changed);
         let changed_on_key = change.clone();
@@ -790,6 +800,7 @@ impl<'a> Autocomplete<'a> {
             .disabled(disabled)
             .w_full()
             .h(h)
+            .selection_color(selection_color(k))
             .select_all_on_focus(true)
             .pt((h - font.line_px()) / 2.0)
             .pl(pad)
@@ -811,15 +822,16 @@ impl<'a> Autocomplete<'a> {
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 let state = (keys.state)(s.reborrow());
                 match &ev.key {
+                    Key::Escape if state.open => keys.close(s),
+                    // Kumo clears the text and lets Escape close the dialog around the field too.
                     Key::Escape => {
-                        if state.open {
-                            keys.close(s);
-                        } else if !state.edit.text.is_empty() {
+                        if !state.edit.text.is_empty() {
                             state.edit.clear();
                             if let Some(f) = &changed_on_key {
                                 f(s, "");
                             }
                         }
+                        return pass_escape(tx, &escape_focus);
                     }
                     Key::Down | Key::Up if !state.open => {
                         state.all = false;
@@ -1208,9 +1220,11 @@ impl<'a> Combobox<'a> {
         let disabled = self.body.disabled;
         let (h, pad, _, radius, font) = metrics(self.body.size);
         let (pr, icon, clear_right, caret_right) = input_icons(self.body.size);
+        let escape_focus = field_key.to_owned();
         let (typed, keys, blur) = (wire.clone(), wire.clone(), wire.clone());
         let clear_change = self.choose.clone().filter(|_| has_value);
         let clear_change_input = clear_change.clone();
+        let clear_change_escape = clear_change.clone();
         let input = bare(&state.edit, font, k, &self.body.placeholder)
             .key(field_key)
             .color(if disabled { k.text_inactive } else { k.text_default })
@@ -1218,6 +1232,7 @@ impl<'a> Combobox<'a> {
             .disabled(disabled)
             .w_full()
             .h(h)
+            .selection_color(selection_color(k))
             // Only Tab selects the text. The arrow opens the list as it moves the focus here.
             .select_all_on_focus(!state.open)
             .pt((h - font.line_px()) / 2.0)
@@ -1238,6 +1253,14 @@ impl<'a> Combobox<'a> {
                 let state = (keys.state)(s.reborrow());
                 match &ev.key {
                     Key::Escape if state.open => keys.close(s),
+                    Key::Escape => {
+                        state.edit.clear();
+                        state.all = true;
+                        state.active = None;
+                        // With nothing to clear, Escape goes on to the dialog around the field.
+                        let Some(f) = &clear_change_escape else { return pass_escape(tx, &escape_focus) };
+                        f(s, None);
+                    }
                     Key::Down | Key::Up if !state.open => {
                         state.all = true;
                         state.open = true;
@@ -1545,6 +1568,14 @@ impl<'a> Combobox<'a> {
             Some(w) => outer.w(w),
             None => outer.w_full(),
         };
+        let chips: Vec<(MenuItem, String)> = self
+            .selected_many
+            .iter()
+            .filter_map(|id| wire.items.iter().find(|item| item.id == *id).map(|item| (item.clone(), id.clone())))
+            .collect();
+        let chip_keys: Vec<String> = chips.iter().map(|(_, id)| format!("{}-chip-{id}", self.key)).collect();
+        let last_chip = chip_keys.last().cloned();
+        let escape_focus = field_key.to_owned();
         let (typed, keys, blur) = (wire.clone(), wire.clone(), wire.clone());
         let change_many = self.choose_many.clone();
         let chosen_now = self.selected_many.clone();
@@ -1554,7 +1585,8 @@ impl<'a> Combobox<'a> {
             .invalid(invalid)
             .disabled(disabled)
             .h(font.line_px() + 8.0)
-            .select_all_on_focus(true)
+            .selection_color(selection_color(k))
+            .select_all_on_focus(!state.open)
             .pt(4.0)
             .pl(8.0)
             .pr(8.0)
@@ -1569,6 +1601,21 @@ impl<'a> Combobox<'a> {
                 let state = (keys.state)(s.reborrow());
                 match &ev.key {
                     Key::Escape if state.open => keys.close(s),
+                    Key::Escape => {
+                        state.edit.clear();
+                        state.all = true;
+                        state.active = None;
+                        if chosen_now.is_empty() {
+                            return pass_escape(tx, &escape_focus);
+                        }
+                        if let Some(f) = &change_many {
+                            f(s, &[]);
+                        }
+                    }
+                    Key::Left if state.edit.focus.min(state.edit.anchor) == 0 => {
+                        let Some(key) = &last_chip else { return false };
+                        tx.focus(key.clone(), true);
+                    }
                     Key::Down | Key::Up if !state.open => {
                         state.all = true;
                         state.open = true;
@@ -1610,9 +1657,7 @@ impl<'a> Combobox<'a> {
         }));
         input = if self.input_side_top { input.w_full() } else { input.grow(1.0).min_w(100.0).shrink() };
         let mut chips_row = row().w_full().flex_wrap().items_center().gap(6.0);
-        for id in &self.selected_many {
-            let Some(item) = wire.items.iter().find(|item| item.id == *id) else { continue };
-            let id = id.clone();
+        for (i, (item, id)) in chips.into_iter().enumerate() {
             let remove_change = self.choose_many.clone();
             let current = self.selected_many.clone();
             let focus = field_key.to_owned();
@@ -1628,15 +1673,16 @@ impl<'a> Combobox<'a> {
                 .py(4.0)
                 .child(glyph(&icons::X, 10.0, k.text_default));
             if !disabled {
+                let remove_id = id.clone();
                 remove = remove.on_press(TxHandler::from_erased(move |s, tx| {
-                    let next: Vec<String> = current.iter().filter(|x| **x != id).cloned().collect();
+                    let next: Vec<String> = current.iter().filter(|x| **x != remove_id).cloned().collect();
                     tx.focus(focus.clone(), false);
                     if let Some(f) = &remove_change {
                         f(s, &next);
                     }
                 }));
             }
-            let chip = ringed(
+            let mut chip = ringed(
                 row()
                     .items_center()
                     .gap(10.0)
@@ -1651,8 +1697,63 @@ impl<'a> Combobox<'a> {
                 1.0,
                 k.hairline,
                 &[],
-            );
-            chips_row = chips_row.child(chip);
+            )
+            .key(chip_keys[i].clone())
+            .focusable(!disabled)
+            .tab_index(-1)
+            .no_focus_ring();
+            if !disabled {
+                let nav_keys = chip_keys.clone();
+                let remove_change = self.choose_many.clone();
+                let current = self.selected_many.clone();
+                let field = field_key.to_owned();
+                let chip_id = id.clone();
+                let chip_wire = wire.clone();
+                chip = chip.on_key_handler(KeyHandler::from_erased(move |s, ev: &KeyEvent, tx| {
+                    match &ev.key {
+                        Key::Left => {
+                            let to = if i > 0 { nav_keys[i - 1].clone() } else { field.clone() };
+                            tx.focus(to, true);
+                        }
+                        Key::Right => {
+                            let to = if i + 1 < nav_keys.len() { nav_keys[i + 1].clone() } else { field.clone() };
+                            tx.focus(to, true);
+                        }
+                        Key::Backspace | Key::Delete => {
+                            let next: Vec<String> = current.iter().filter(|x| **x != chip_id).cloned().collect();
+                            let after = nav_keys.get(i + 1);
+                            let to = after.or_else(|| nav_keys.get(i.checked_sub(1)?)).unwrap_or(&field).clone();
+                            if let Some(f) = &remove_change {
+                                f(s, &next);
+                            }
+                            tx.focus(to, true);
+                        }
+                        // Any other key that does something goes back to the field, and a letter is typed there.
+                        Key::Enter => tx.focus(field.clone(), true),
+                        Key::Down | Key::Up => {
+                            let state = (chip_wire.state)(s);
+                            state.all = true;
+                            state.open = true;
+                            state.active = chip_wire.open_highlight(state, &ev.key);
+                            state.reveal = chip_wire.active_row(state);
+                            tx.focus(field.clone(), true);
+                        }
+                        Key::Text(text) if !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt) => {
+                            tx.focus(field.clone(), true);
+                            if text != " " {
+                                let state = (chip_wire.state)(s);
+                                state.edit.replace_text(text);
+                                state.all = false;
+                                state.active = None;
+                                state.open = true;
+                            }
+                        }
+                        _ => return false,
+                    }
+                    true
+                }));
+            }
+            chips_row = chips_row.child(browser_outline(chip, 4.0, false, k));
         }
         if self.input_side_top {
             outer = outer.child(col().w_full().gap(4.0).child(input).child(chips_row));
