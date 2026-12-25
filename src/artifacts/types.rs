@@ -16,9 +16,9 @@ use std::rc::Rc;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArtifactsError {
     pub message: String,
-    /// The machine-readable reason, when the loader gives one. It selects the hint the block shows.
+    /// The machine-readable reason, when the loader gives one. It picks the error copy and actions.
     pub code: Option<ErrorCode>,
-    /// The HTTP status, when the loader gives one.
+    /// The HTTP status, when the loader gives one. 403 means access denied and 413 a size limit.
     pub status: Option<u16>,
 }
 
@@ -120,7 +120,7 @@ impl std::error::Error for ArtifactsError {}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Repo {
     pub name: String,
-    /// The namespace the repository lives in. `None` uses the server default.
+    /// The namespace the repository lives in, when the list covers several.
     pub namespace: Option<String>,
     pub description: Option<String>,
     /// Stored metadata; prefer [`Refs::default_branch`].
@@ -397,7 +397,7 @@ pub struct CommitDiff {
     pub truncated: bool,
     /// How many changed files were left out, when known.
     pub omitted_files: Option<usize>,
-    /// The totals over all changed files, when known.
+    /// The aggregate totals over `files`, when the loader precomputes them.
     pub stats: Option<DiffStats>,
 }
 
@@ -417,7 +417,7 @@ pub struct CompareDiff {
     pub truncated: bool,
     /// How many changed files were left out, when known.
     pub omitted_files: Option<usize>,
-    /// The totals over all changed files, when known.
+    /// The aggregate totals over `files`, when the loader precomputes them.
     pub stats: Option<DiffStats>,
 }
 
@@ -448,11 +448,11 @@ pub struct RenderDiffInput {
     /// How the file changed.
     pub status: ChangeStatus,
     pub kind: DiffFileKind,
-    /// The unified diff patch, when available.
+    /// A unified diff patch for the file. Without one, the block diffs `old_contents` and `new_contents`.
     pub patch: Option<String>,
-    /// The old side's full text, when available.
+    /// The old side's full text, when available. With `new_contents`, it lets hidden lines expand.
     pub old_contents: Option<String>,
-    /// The new side's full text, when available.
+    /// The new side's full text, when available. With `old_contents`, it lets hidden lines expand.
     pub new_contents: Option<String>,
     /// The old side's git file mode, when known.
     pub old_mode: Option<String>,
@@ -552,7 +552,7 @@ pub struct Token {
 /// A token just minted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewToken {
-    /// The secret token text, used in the clone command.
+    /// The secret token text, used in the clone command. It is never shown on screen.
     pub plaintext: String,
     pub scope: TokenScope,
     /// When the token expires.
@@ -782,13 +782,13 @@ pub struct CreateRepoInput {
 /// How the block shows a commit author.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Author {
-    /// The name to show instead of the git name.
+    /// The display name; defaults to the git name.
     pub name: Option<String>,
-    /// The avatar image URL to show instead of initials.
+    /// The photo URL, passed to your `photos` callback for decoding. Initials show without a decoded photo.
     pub avatar_url: Option<String>,
-    /// Whether the author is an agent. Defaults to the `[bot]` name check.
+    /// Whether the author is an agent. Defaults to the `[bot]` name and email check.
     pub agent: Option<bool>,
-    /// The link to open when the author is pressed.
+    /// The profile URL. When set, the author's name becomes a link.
     pub href: Option<String>,
 }
 
@@ -796,11 +796,11 @@ pub struct Author {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShownAuthor {
     pub name: String,
-    /// The avatar image URL, when there is one.
+    /// The photo URL, when there is one.
     pub avatar_url: Option<String>,
     /// Whether the author is an agent.
     pub agent: bool,
-    /// The link to open when the author is pressed, when there is one.
+    /// The profile URL. When set, the author's name becomes a link.
     pub href: Option<String>,
 }
 
@@ -877,12 +877,12 @@ pub struct CloneCommands {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page<T> {
     pub items: Vec<T>,
-    /// The cursor for the next page, when there is one.
+    /// The cursor for the next page, when there is one. Pass it back to load the next page.
     pub cursor: Option<String>,
     pub has_more: bool,
     /// Some items could not be read. Retry without a cursor.
     pub partial: bool,
-    /// The total number of items across all pages, when known.
+    /// The total number of items across all pages, when known. Shown beside the repository list heading.
     pub total_count: Option<usize>,
 }
 

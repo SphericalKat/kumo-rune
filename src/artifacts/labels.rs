@@ -28,15 +28,15 @@ pub struct TokenStateLabels {
 #[derive(Clone, Debug)]
 pub struct Labels {
     // Shared
-    /// The label shown with a loading spinner.
+    /// The loading text shown in loading states and buttons.
     pub loading: String,
-    /// The fallback title of an error state or banner.
+    /// The fallback error title or message when no specific reason is known.
     pub something_went_wrong: String,
-    /// The title shown when a link asks for a create or import the viewer cannot do.
+    /// The title when the create form selects a mode the options do not allow.
     pub action_unavailable: String,
     /// The title of an access-denied error.
     pub permission_denied: String,
-    /// The title when the file tree is too large to search.
+    /// The title of a `SEARCH_LIMIT` error.
     pub search_unavailable: String,
     /// The description of an access-denied error.
     pub access_denied: String,
@@ -60,13 +60,13 @@ pub struct Labels {
     pub import_existing: String,
     /// The placeholder and label of the repository search field.
     pub search_repositories: String,
-    /// The retry button label in error banners and empty states.
+    /// The retry button label in error states, banners and retry rows.
     pub try_again: String,
     /// The button label when a list has another page to load.
     pub load_more: String,
 
     // Repository list
-    /// The heading of the repository list.
+    /// The heading of the repository list and its breadcrumb button.
     pub repositories: String,
     /// The button or menu title that starts a new repository.
     pub new_repository: String,
@@ -80,9 +80,9 @@ pub struct Labels {
     pub partial_search_title: String,
     /// The description under `partial_search_title`.
     pub partial_search_hint: String,
-    /// The error title when the repository list fails to load.
+    /// The error title when repositories fail to load.
     pub load_repositories_failed: String,
-    /// The error title when the next page of repositories fails to load.
+    /// The screen reader label when the next page of repositories fails.
     pub load_more_repositories_failed: String,
     /// The title of the empty repository list.
     pub no_repositories: String,
@@ -107,15 +107,15 @@ pub struct Labels {
     pub branch_placeholder: String,
     /// The label of the repository name field.
     pub name: String,
-    /// The error shown when the repository name is invalid.
+    /// The error shown when the repository or fork name is invalid.
     pub name_rule: String,
     /// The label of the description field.
     pub description: String,
     /// The dismiss button label of dialogs.
     pub cancel: String,
-    /// The submit button label for a new empty repository.
+    /// The title and submit button label for a new empty repository.
     pub create_repository: String,
-    /// The submit button label for an imported repository.
+    /// The title and submit button label for an imported repository.
     pub import_repository: String,
     /// The error title when creating a repository fails.
     pub create_failed: String,
@@ -130,7 +130,7 @@ pub struct Labels {
     pub repository_crumbs: String,
     /// The button label that returns to the repository list.
     pub back_to_repositories: String,
-    /// The button and sheet action label that forks the repository.
+    /// The label of the actions that fork the repository.
     pub fork: String,
     /// The label of the fork name field.
     pub fork_name: String,
@@ -138,7 +138,7 @@ pub struct Labels {
     pub fork_repository: String,
     /// The banner title when forking fails.
     pub fork_failed: String,
-    /// The button label that opens the delete repository dialog.
+    /// The menu item label that opens the delete repository dialog.
     pub delete: String,
     /// The accessible label of the repository actions button and menu.
     pub repository_actions: String,
@@ -158,7 +158,7 @@ pub struct Labels {
     pub show_less: String,
 
     // Clone menu
-    /// The Clone button label.
+    /// The Clone button and sheet action label.
     pub clone: String,
     /// The button that copies the git clone command.
     pub copy_clone_command: String,
@@ -170,6 +170,7 @@ pub struct Labels {
     pub git_url: String,
     /// The error shown when minting a clone token fails.
     pub token_failed: String,
+    /// The label shown after copying a file path.
     pub copied: String,
 
     // Tabs and path bar
@@ -227,13 +228,13 @@ pub struct Labels {
 
     // File view
     pub view: String,
-    /// The Preview tab label.
+    /// The Preview tab label and the accessible label of a preview region.
     pub preview: String,
-    /// The Code tab label.
+    /// The Code tab label and the accessible label of a code block.
     pub code: String,
     pub copy_failed: String,
     pub clone_copy_failed: String,
-    /// The accessible label of the button that copies the file path.
+    /// The label of the button that copies the file path.
     pub copy_path: String,
     /// The button label that downloads the file.
     pub download: String,
@@ -295,7 +296,7 @@ pub struct Labels {
     // Commits
     /// The error title when the commit history fails to load.
     pub load_commits_failed: String,
-    /// The error title when the next page of commits fails to load.
+    /// The screen reader label when the next page of commits fails.
     pub load_more_commits_failed: String,
     /// The title of the empty commit history.
     pub no_commits: String,
@@ -303,7 +304,7 @@ pub struct Labels {
     pub no_commits_hint: String,
     /// The button label that opens the files tab at a commit.
     pub browse_files: String,
-    /// The badge label for an author that is an agent.
+    /// The text beside an author's name when they are an agent.
     pub agent: String,
 
     // One commit
@@ -321,7 +322,7 @@ pub struct Labels {
     pub no_files_changed: String,
     /// The title shown when the changed-file list is too long to enumerate.
     pub too_many_files_changed: String,
-    /// The heading of the changed files list and the changed-files tree.
+    /// The accessible label of changed-file lists and the changed-files tree.
     pub changed_files: String,
     /// The badges for each change status.
     pub file_status: FileStatusLabels,
@@ -336,11 +337,11 @@ pub struct Labels {
     pub diff_split: String,
     pub line_added: String,
     pub line_removed: String,
-    /// The tooltip of the gap button that shows 20 more hidden lines above.
+    /// The label and tooltip of the gap button that shows 20 more hidden lines above.
     pub expand_up: String,
-    /// The tooltip of the gap button that shows 20 more hidden lines below.
+    /// The label and tooltip of the gap button that shows 20 more hidden lines below.
     pub expand_down: String,
-    /// The tooltip of the gap button that shows all hidden lines.
+    /// The label and tooltip of the gap button that shows all hidden lines.
     pub expand_all: String,
     /// The notice shown in place of a binary file's diff.
     pub diff_binary: String,
@@ -350,7 +351,7 @@ pub struct Labels {
     pub diff_rename_only: String,
     /// The notice shown when a file has no content changes.
     pub diff_empty: String,
-    /// The badge text shown when a diff is approximate.
+    /// The text beside ≈ in an approximate diff badge.
     pub approximate_diff: String,
     /// The note under a diff that fell back to a coarse delete and insert hunk.
     pub approximate_diff_note: String,
@@ -364,17 +365,17 @@ pub struct Labels {
     // Compare
     pub compare: String,
     pub compare_title: String,
-    /// The label of the base revision field.
+    /// The accessible label of the base revision picker.
     pub compare_base: String,
-    /// The label of the head revision field.
+    /// The accessible label of the head revision picker.
     pub compare_head: String,
     /// The error title when the comparison fails to load.
     pub compare_failed: String,
     /// The title of the empty comparison state.
     pub compare_empty: String,
-    /// The description when the two revisions are identical.
+    /// The description when both sides are the same revision or have no changes.
     pub compare_empty_hint: String,
-    /// The description when the repository has no commits to compare.
+    /// The description when there are no commits to compare.
     pub compare_nothing_hint: String,
     /// The tab label for the changed files list.
     pub compare_files: String,
@@ -402,7 +403,7 @@ pub struct Labels {
     pub revoke_token_hint: String,
     /// The action label that confirms revoking the token.
     pub revoke_token: String,
-    /// The dismiss button label in the revoke confirmation.
+    /// The button and dismiss label that cancels a revoke confirmation.
     pub keep: String,
     /// The error title when revoking the token fails.
     pub revoke_failed: String,
@@ -424,7 +425,7 @@ pub struct Labels {
     pub copy_to_clipboard: fn(&str) -> String,
     /// Formats the accessible label of the delete button. `repo` is the repository name.
     pub delete_label: fn(&str) -> String,
-    /// Formats the Clone button and sheet title. `repo` is the repository name.
+    /// Formats the clone popover and sheet title, and the popover's accessible label. `repo` is the repository name.
     pub clone_title: fn(&str) -> String,
     /// Formats the clone description for the token `scope` that Clone will mint.
     pub clone_description: fn(TokenScope) -> String,
@@ -432,11 +433,11 @@ pub struct Labels {
     pub copy_row: fn(&str) -> String,
     /// Formats the confirmation after copying a clone command. `time` is when the minted token expires.
     pub copied_until: fn(&str) -> String,
-    /// Formats the accessible label of the branch and tag switcher. `git_ref` is the shown ref label.
+    /// Formats the accessible label of the branch and tag switcher. `git_ref` is the picker's accessible name.
     pub ref_button: fn(&str) -> String,
-    /// Formats the accessible label of the file sheet trigger. `path` is the open folder path, or the repository name at the root.
+    /// Formats the accessible label of the file sheet trigger. `path` is the open file or folder path, or the repository name at the root.
     pub files_button: fn(&str) -> String,
-    /// Formats the header under the file sheet trigger. `git_ref` is the current ref and `count` the number of paths.
+    /// Formats the description of the file sheet dialog. `git_ref` is the current ref and `count` the number of paths.
     pub file_sheet_description: fn(&str, usize) -> String,
     /// Formats the error title when a folder fails to open. `path` is the folder path.
     pub open_folder_failed: fn(&str) -> String,
@@ -444,7 +445,7 @@ pub struct Labels {
     pub open_file_failed: fn(&str) -> String,
     /// Formats a line count beside a file size. `count` is the number of lines.
     pub lines: fn(usize) -> String,
-    /// Formats the accessible region label around a file's code. `name` is the file name.
+    /// Formats the accessible region label around the open file's contents. `name` is the file name.
     pub contents_of: fn(&str) -> String,
     /// Formats the table preview footer when rows are cut off. `shown` is the rows shown and `total` the row count.
     pub showing_rows: fn(usize, usize) -> String,
@@ -468,7 +469,7 @@ pub struct Labels {
     pub readme_failed: fn(&str) -> String,
     /// Formats the tooltip and accessible label of the button that reveals a file in the tree. `path` is the file path.
     pub reveal_in_tree: fn(&str) -> String,
-    /// Formats the file finder hint under a complete list. `count` is the number of files.
+    /// Formats the file finder hint shown when the file list is complete and the query is empty. `count` is the number of files.
     pub file_count: fn(usize) -> String,
     /// Formats the message when a file search has no matches. `query` is the trimmed search text.
     pub no_file_matches: fn(&str) -> String,
