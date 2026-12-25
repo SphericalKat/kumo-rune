@@ -42,64 +42,57 @@ mod ui;
 pub use base::{Size, say, say_pretty};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
-pub use chart::{
-    BubbleMap, ChartKind, ChartLegend, ChartPalette, ChartTooltip, ChoroplethMap, FollowCursor, GeoView, GlobeMap,
-    GlobeMarker, GlobeState, LegendItem, LinkColor, MapColors, MapFeature, MapGeoJson, MapProjection, MapTooltip,
-    MarkerLineStyle, NodeLabelLayout, PieChart, PieSlice, PieTooltipParams, SankeyChart, SankeyLink, SankeyNode,
-    SankeyTooltipParams, Semantic, Sequential, TextColor, TimeseriesChart, TimeseriesData, TimeseriesMarker,
-    TimeseriesThreshold, TooltipMode, TooltipValue, format_number,
-};
+pub use chart::{BubbleMap, ChartKind, ChartLegend, ChartPalette, ChartTooltip, ChoroplethMap, FollowCursor, GeoView, GlobeMap, GlobeMarker, GlobeState, LegendItem, LinkColor, MapColors, MapFeature, MapGeoJson, MapProjection, MapTooltip, MarkerLineStyle, NodeLabelLayout, PieChart, PieSlice, PieTooltipParams, SankeyChart, SankeyLink, SankeyNode, SankeyTooltipParams, Semantic, Sequential, TextColor, TimeseriesChart, TimeseriesData, TimeseriesMarker, TimeseriesThreshold, TooltipMode, TooltipValue, format_number};
 pub use checkbox::{Checkbox, CheckboxAppearance, CheckboxGroup};
 pub use clipboard::{ClipboardText, InlineCopyText};
 pub use code::{Code, CodeLang, CodeVariant, Token};
 pub use date::{CaptionLayout, DateMode, DatePicker, DatePickerState, NavLayout};
 pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
-pub use display::{
-    Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, Empty, Grid,
-    GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, kbd, surface,
-};
+pub use display::{Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, kbd, surface};
 pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{Input, pressable};
-pub use input_area::InputArea;
+pub use input_area::{InputArea};
 pub use input_group::{InputGroup, search_input};
 pub use loader::{Loader, SkeletonLine, SkeletonVariant};
 pub use logo::{CloudflareLogo, CloudflareLogoColor, CloudflareLogoVariant, PoweredByCloudflare, cloudflare_logo_svg};
 pub use nav::{Collapsible, PageSelector, PageState, Pagination, PaginationLabels, Parts, Tabs};
-pub use palette::{
-    CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightRange, HighlightedText, ResultItem,
-};
+pub use palette::{CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightRange, HighlightedText, ResultItem};
 pub use popup::{Popover, Tooltip};
 pub use radio::{RadioAppearance, RadioControlPosition, RadioGroup};
 pub use rune_headless::{DateRange, DateValue, Placement, SelectState};
 pub use select::{Select, SelectOption};
-pub use sensitive::SensitiveInput;
-pub use sidebar::*;
-pub use slider::Slider;
+pub use sensitive::{SensitiveInput};
+pub use slider::{Slider};
 pub use suggest::{Autocomplete, Combobox, SuggestState};
 pub use switch::{Switch, SwitchGroup};
 pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
 pub use tags::{TagInput, TagInputState};
-pub use theme::Theme;
+pub use theme::{Theme};
 pub use toast::{Toast, ToastAction, ToastVariant, toasts};
-pub use toolbar::Toolbar;
-pub use ui::Ui;
+pub use toolbar::{Toolbar};
+pub use ui::{Ui};
+pub use sidebar::*;
 
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.
 ///
 /// Colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
 /// [`rune::El::animated_changes`] on the element that moves.
+///
+/// People can select text by dragging, as on a web page, except inside buttons, links and other things to press.
+/// The highlight fits a dark page when `page` has a dark fill. Call [`rune::El::unselectable`] to keep text out.
 pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
-    let page =
-        base::colors_at_once(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    let highlight = base::page_highlight(page.vis.fill.a > 0.0 && page.vis.fill.luminance() < 0.2);
+    let finish = |e| base::selectable_texts(base::colors_at_once(e), highlight);
+    let page = finish(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     let watches = base::take_watches(&mut layer);
-    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(base::colors_at_once(e))).collect();
+    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(finish(e))).collect();
     if cfg!(target_arch = "wasm32") {
         layer.push(first_fade());
     }
     let layer = base::order_layers(layer).into_iter().map(base::watch_keys);
-    let root = base::watch_presses(base::watch_keys(rune_headless::root(page, layer)));
+    let root = base::watch_presses(base::watch_keys(rune_headless::root(page, layer))).selection_group(true);
     watches.into_iter().fold(root, |root, watch| root.chain_on_pointer_move_local_handler(watch))
 }
 

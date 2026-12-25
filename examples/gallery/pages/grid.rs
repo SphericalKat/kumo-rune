@@ -8,7 +8,7 @@ use super::Demos;
 pub struct State {}
 
 fn label(words: &str, k: &Theme) -> El {
-    text(words).font(type_::MD.lh(20.0)).color(k.text_subtle).offset(0.0, 0.18)
+    text(words).font(type_::MD.lh(19.5)).color(k.text_subtle).offset(0.0, 0.18)
 }
 
 fn card_item(title: &str, description: &str, k: &Theme) -> El {
