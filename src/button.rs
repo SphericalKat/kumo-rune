@@ -483,7 +483,25 @@ impl Button {
                 let ring = ring_overlay(corners, 1.0, color).focus_ring_always();
                 e = e.child(if hover_wins { ring.group_opacity(1.0, 0.0) } else { ring });
             }
-            e = e.children(keyboard_rings(ring_overlay(corners, 2.0, keyboard).ml(self.ring_left)));
+            let ring = ring_overlay(corners, 2.0, keyboard).ml(self.ring_left);
+            if hover_wins && self.accent.is_none() {
+                // The hover colour wins over the brand of the 2 px focus ring too. The hover edge draws its
+                // inner pixel, so draw only the outer one: a ring over the edge would blend the colour twice.
+                let hovered = match self.variant {
+                    ButtonVariant::Outline => fade(k.focus, 0.25),
+                    _ => fade(k.danger, 0.3),
+                };
+                let outer = el()
+                    .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+                    .corners(corners.map(|r| if r > 0.0 { r + 1.0 } else { 0.0 }))
+                    .focus_ring(1.0, 0.0, hovered)
+                    .inert()
+                    .a11y_hidden();
+                e = e.children(keyboard_rings(ring).map(|r| r.group_opacity(1.0, 0.0)));
+                e = e.children(keyboard_rings(outer).map(|r| r.group_opacity(0.0, 1.0)));
+            } else {
+                e = e.children(keyboard_rings(ring));
+            }
         }
 
         let name = if self.label.is_empty() && has_title {
