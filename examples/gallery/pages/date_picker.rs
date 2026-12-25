@@ -1,11 +1,304 @@
-use kumo_rune::Theme;
-use rune::El;
+use kumo_rune::{
+    Button, ButtonVariant, CaptionLayout, DatePicker, DatePickerState, DateRange, DateValue, Popover, Size, Text, Theme,
+    icons,
+};
+use rune::{Color, Cursor, El, col, el, row};
 
 use super::Demos;
 
-#[derive(Default)]
-pub struct State {}
+/// The day Kumo's rendered documentation marks as today.
+const TODAY: DateValue = match DateValue::new(2026, 12, 23) {
+    Some(d) => d,
+    None => unreachable!(),
+};
 
-pub fn demos(_: &crate::State, _: &'static Theme, _: &mut Vec<El>) -> Demos {
-    vec![]
+/// The day a calendar mounted in the browser marks as today.
+const NOW: DateValue = match DateValue::new(2026, 12, 25) {
+    Some(d) => d,
+    None => unreachable!(),
+};
+
+pub struct State {
+    single_a: DatePickerState,
+    single_b: DatePickerState,
+    multiple: DatePickerState,
+    range: DatePickerState,
+    range_min_max: DatePickerState,
+    dropdown: DatePickerState,
+    pop_single: DatePickerState,
+    pop_single_open: bool,
+    pop_range: DatePickerState,
+    pop_range_open: bool,
+    presets: DatePickerState,
+    presets_open: bool,
+    disabled: DatePickerState,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State {
+            single_a: DatePickerState::with_focus(None, TODAY),
+            single_b: DatePickerState::with_focus(None, TODAY),
+            multiple: DatePickerState::with_multiple_focus(Vec::new(), TODAY),
+            range: DatePickerState::with_range_focus(None, TODAY),
+            range_min_max: DatePickerState::with_range_focus(None, TODAY),
+            dropdown: DatePickerState::with_focus(None, TODAY),
+            pop_single: DatePickerState::with_focus(None, NOW),
+            pop_single_open: false,
+            pop_range: DatePickerState::with_range_focus(None, NOW),
+            pop_range_open: false,
+            presets: DatePickerState::with_range_focus(None, NOW),
+            presets_open: false,
+            disabled: DatePickerState::with_multiple_focus(Vec::new(), TODAY),
+        }
+    }
+}
+
+fn state(s: &mut crate::State) -> &mut State {
+    &mut s.pages.date_picker
+}
+
+fn day(year: i32, month: u8, day: u8) -> DateValue {
+    DateValue::new(year, month, day).expect("valid date")
+}
+
+fn fmt_date(d: DateValue) -> String {
+    format!("{}/{}/{}", d.month(), d.day(), d.year())
+}
+
+fn single_demo(
+    key: &str,
+    st: &DatePickerState,
+    pick: fn(&mut State) -> &mut DatePickerState,
+    k: &'static Theme,
+) -> El {
+    let words = match st.selected() {
+        Some(d) => format!("Selected: {}", fmt_date(d)),
+        None => "Selected: None".into(),
+    };
+    let picker = DatePicker::new(key, st, move |s: &mut crate::State| pick(state(s)))
+        .today(TODAY)
+        .pad(12.0)
+        .build(k);
+    col()
+        .w_fit()
+        .gap(16.0)
+        .child(picker)
+        .child(Text::new(words).size(Size::Sm).secondary().build(k).self_stretch())
+}
+
+fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
+    let last_of = |d: DateValue| day(d.year(), d.month(), DateValue::days_in_month(d.year(), d.month()));
+    let prev = day(today.year(), today.month(), 1).add_months(-1).unwrap_or(today);
+    let presets: Vec<(&'static str, DateRange)> = vec![
+        ("Today", DateRange::single(today)),
+        ("Last 7 days", DateRange::new(today.add_days(-6).unwrap_or(today), today)),
+        ("Last 30 days", DateRange::new(today.add_days(-29).unwrap_or(today), today)),
+        ("Last 90 days", DateRange::new(today.add_days(-89).unwrap_or(today), today)),
+        ("This month", DateRange::new(day(today.year(), today.month(), 1), last_of(today))),
+        ("Last month", DateRange::new(day(prev.year(), prev.month(), 1), last_of(prev))),
+    ];
+    let active = page.presets.selected_range();
+    let mut list = col().w_fit().gap(4.0).padding(8.0);
+    for (label, range) in presets {
+        let on = active.is_some_and(|r| r.start == range.start && r.end == range.end);
+        let mut item = row()
+            .instant_changes()
+            .px(12.0)
+            .py(6.0)
+            .radius(6.0)
+            .unselectable()
+            .cursor(Cursor::Pointer)
+            .fill(if on { k.contrast } else { Color::TRANSPARENT })
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .press_on_return()
+            .on_press(move |s: &mut crate::State| {
+                let page = state(s);
+                page.presets.set_selected_range(Some(range));
+                page.presets.set_view_month(range.start.year(), range.start.month());
+            })
+            .child(
+                Text::new(label)
+                    .size(Size::Sm)
+                    .color(if on { k.text_inverse } else { k.text_subtle })
+                    .build(k),
+            );
+        if !on {
+            item = item.hover_fill(k.control);
+        }
+        list = list.child(item);
+    }
+    row()
+        .w_fit()
+        .items_start()
+        .child(list)
+        .child(el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(1.0).fill(k.hairline).inert())
+}
+
+pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+    let page = &s.pages.date_picker;
+    let single_a = single_demo("dp-single-a", &page.single_a, |p| &mut p.single_a, k);
+    let single_b = single_demo("dp-single-b", &page.single_b, |p| &mut p.single_b, k);
+
+    let many_words = format!("Selected: {} date(s)", page.multiple.selected_dates().len());
+    let multiple = col()
+        .w_fit()
+        .gap(16.0)
+        .child(
+            DatePicker::new("dp-multiple", &page.multiple, |s: &mut crate::State| &mut state(s).multiple)
+                .today(TODAY)
+                .max(5)
+                .pad(12.0)
+                .build(k),
+        )
+        .child(Text::new(many_words).size(Size::Sm).secondary().build(k).self_stretch());
+
+    let range_words = match page.range.selected_range() {
+        Some(r) => format!("Range: {} - {}", fmt_date(r.start), fmt_date(r.end)),
+        None => "Range: None".into(),
+    };
+    let range = col()
+        .w_fit()
+        .gap(16.0)
+        .child(
+            DatePicker::new("dp-range", &page.range, |s: &mut crate::State| &mut state(s).range)
+                .today(TODAY)
+                .months(2)
+                .pad(12.0)
+                .build(k),
+        )
+        .child(Text::new(range_words).size(Size::Sm).secondary().build(k).self_stretch());
+
+    let range_min_max = DatePicker::new("dp-range-mm", &page.range_min_max, |s: &mut crate::State| {
+        &mut state(s).range_min_max
+    })
+    .today(TODAY)
+    .min(3)
+    .max(7)
+    .pad(12.0)
+    .footer(
+        row()
+            .h(18.5714)
+            .items_center()
+            .child(Text::new("Select 3-7 nights").size(Size::Xs).secondary().build(k)),
+    )
+    .build(k);
+
+    let dropdown = DatePicker::new("dp-dropdown", &page.dropdown, |s: &mut crate::State| &mut state(s).dropdown)
+        .today(TODAY)
+        .caption_layout(CaptionLayout::Dropdown)
+        .start_month(day(2020, 1, 1))
+        .end_month(day(2030, 12, 1))
+        .pad(12.0)
+        .build(k);
+
+    let single_label = page.pop_single.selected().map_or_else(|| "Pick a date".into(), fmt_date);
+    let pop_single = Popover::new(&s.ui, "dp-pop-single", page.pop_single_open)
+        .pad(12.0)
+        .content(
+            DatePicker::new("dp-pop-single-cal", &page.pop_single, |s: &mut crate::State| &mut state(s).pop_single)
+                .today(NOW)
+                .build(k),
+        )
+        .on_close(|s: &mut crate::State| state(s).pop_single_open = false)
+        .build(
+            Button::new(single_label)
+                .variant(ButtonVariant::Outline)
+                .icon(&icons::CALENDAR_DOTS)
+                .on_press(|s: &mut crate::State| {
+                    let page = state(s);
+                    page.pop_single_open = !page.pop_single_open;
+                })
+                .build(k),
+            k,
+            layer,
+        );
+
+    let range_label = match page.pop_range.selected_range() {
+        Some(r) => format!("{} \u{2013} {}", fmt_date(r.start), fmt_date(r.end)),
+        None => "Select dates".into(),
+    };
+    let pop_range = Popover::new(&s.ui, "dp-pop-range", page.pop_range_open)
+        .pad(12.0)
+        .content(
+            DatePicker::new("dp-pop-range-cal", &page.pop_range, |s: &mut crate::State| &mut state(s).pop_range)
+                .today(NOW)
+                .months(2)
+                .build(k),
+        )
+        .on_close(|s: &mut crate::State| state(s).pop_range_open = false)
+        .build(
+            Button::new(range_label)
+                .variant(ButtonVariant::Outline)
+                .icon(&icons::CALENDAR_DOTS)
+                .on_press(|s: &mut crate::State| {
+                    let page = state(s);
+                    page.pop_range_open = !page.pop_range_open;
+                })
+                .build(k),
+            k,
+            layer,
+        );
+
+    let preset_label = match page.presets.selected_range() {
+        Some(r) => format!("{} \u{2013} {}", fmt_date(r.start), fmt_date(r.end)),
+        None => "Select dates".into(),
+    };
+    let presets_content = row().w_fit().items_start().child(preset_list(page, NOW, k)).child(
+        el().padding(12.0).child(
+            DatePicker::new("dp-presets-cal", &page.presets, |s: &mut crate::State| &mut state(s).presets)
+                .today(NOW)
+                .months(2)
+                .build(k),
+        ),
+    );
+    let presets = Popover::new(&s.ui, "dp-presets", page.presets_open)
+        .pad(0.0)
+        .content(presets_content)
+        .on_close(|s: &mut crate::State| state(s).presets_open = false)
+        .build(
+            Button::new(preset_label)
+                .variant(ButtonVariant::Outline)
+                .icon(&icons::CALENDAR_DOTS)
+                .on_press(|s: &mut crate::State| {
+                    let page = state(s);
+                    page.presets_open = !page.presets_open;
+                })
+                .build(k),
+            k,
+            layer,
+        );
+
+    let disabled_words = format!(
+        "{}/5 days selected. Grayed dates are unavailable.",
+        page.disabled.selected_dates().len()
+    );
+    let disabled = DatePicker::new("dp-disabled", &page.disabled, |s: &mut crate::State| &mut state(s).disabled)
+        .today(TODAY)
+        .max(5)
+        .unavailable(|d| d.year() == 2026 && d.month() == 12 && matches!(d.day(), 5 | 12 | 18 | 25))
+        .fixed_weeks(true)
+        .pad(12.0)
+        .footer(
+            col()
+                .w_full()
+                .pt(8.0)
+                .child(Text::new(disabled_words).size(Size::Xs).secondary().wrap().build(k)),
+        )
+        .build(k);
+
+    vec![
+        ("Single Date Selection", single_a),
+        ("Single Date Selection", single_b),
+        ("Multiple Date Selection", multiple),
+        ("Date Range Selection", range),
+        ("Range with Min/Max Constraints", range_min_max),
+        ("Month and Year Dropdowns", dropdown),
+        ("With Popover", pop_single),
+        ("Date Range with Popover", pop_range),
+        ("Date Range with Presets", presets),
+        ("Disabled Dates with Usage Limits", disabled),
+    ]
 }

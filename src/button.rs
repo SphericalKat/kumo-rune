@@ -51,6 +51,8 @@ pub struct Button {
     fixed: Option<(f32, f32, f32)>,
     ringless: bool,
     ink: Option<Color>,
+    tone: Option<Color>,
+    accent: Option<(Color, Color)>,
     href: Option<String>,
     title: Option<String>,
     refresh: bool,
@@ -76,6 +78,8 @@ impl Button {
             fixed: None,
             ringless: false,
             ink: None,
+            tone: None,
+            accent: None,
             href: None,
             title: None,
             refresh: false,
@@ -224,6 +228,19 @@ impl Button {
         self
     }
 
+    /// The colour a primary button's fill and ring are mixed from.
+    pub(crate) fn tone(mut self, tone: Color) -> Self {
+        self.tone = Some(tone);
+        self
+    }
+
+    /// An outline button in a toast's accent: its ring and text take the accent, and hover fills with a tenth of it.
+    pub(crate) fn accent(mut self, accent: Color, ink: Color) -> Self {
+        self.accent = Some((accent, ink));
+        self.ink = Some(ink);
+        self
+    }
+
     pub(crate) fn size_of(&self) -> Size {
         self.size
     }
@@ -307,8 +324,8 @@ impl Button {
         let ring = |e: El, color: Color| if self.ringless { e } else { ringed(e, 1.0, color, drop) };
         let emphasis = matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive);
         let tone = match self.variant {
-            ButtonVariant::Primary => Some(k.brand),
-            ButtonVariant::Destructive => Some(k.danger),
+            ButtonVariant::Primary => Some(self.tone.unwrap_or(k.brand)),
+            ButtonVariant::Destructive => Some(self.tone.unwrap_or(k.danger)),
             _ => None,
         };
         let mut hover_ring_edge = None;
@@ -340,9 +357,16 @@ impl Button {
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
             ButtonVariant::Outline => {
-                let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
-                hover_ring_edge = Some(edge);
-                ring(e, k.line)
+                if let Some((accent, _)) = self.accent {
+                    let line = fade(accent, 0.5);
+                    let edge = hover_edge(line, line, corners);
+                    hover_ring_edge = Some(edge);
+                    ring(e, line).hover_fill(fade(accent, 0.1))
+                } else {
+                    let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
+                    hover_ring_edge = Some(edge);
+                    ring(e, k.line)
+                }
             }
         };
         if let Some(edge) = hover_ring_edge {
@@ -371,8 +395,11 @@ impl Button {
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
-            let words =
-                if self.variant == ButtonVariant::Outline && !off { words.group_color(k.text_strong) } else { words };
+            let words = if self.variant == ButtonVariant::Outline && !off && self.accent.is_none() {
+                words.group_color(k.text_strong)
+            } else {
+                words
+            };
             content.push(words);
         }
         if emphasis {

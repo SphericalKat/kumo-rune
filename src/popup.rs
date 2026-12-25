@@ -2,7 +2,8 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Cursor, Curve, El, Icon, ScrollSpec, Shape, Side, Transition, Tx, TxHandler, col, el, row,
+    BoolHandler, Color, Cursor, Curve, El, Icon, IntoPressHandler, ScrollSpec, Shape, Side, Transition, Tx, TxHandler,
+    col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -397,6 +398,8 @@ pub struct Popover<'a> {
     title: Option<String>,
     description: Option<String>,
     content: Option<El>,
+    close: Option<TxHandler>,
+    pad: Option<f32>,
     toggle: Option<crate::base::On<bool>>,
     hover_delay: Option<f64>,
     legacy: bool,
@@ -418,6 +421,8 @@ impl<'a> Popover<'a> {
             title: None,
             description: None,
             content: None,
+            close: None,
+            pad: None,
             toggle: None,
             hover_delay: None,
             legacy: false,
@@ -453,6 +458,18 @@ impl<'a> Popover<'a> {
     /// An element under the text.
     pub fn content(mut self, e: El) -> Self {
         self.content = Some(e);
+        self
+    }
+
+    /// Equal padding on every side. 16 by 12 unless you set it.
+    pub fn pad(mut self, points: f32) -> Self {
+        self.pad = Some(points);
+        self
+    }
+
+    /// Runs on Escape and on a press outside.
+    pub fn on_close<M>(mut self, close: impl IntoPressHandler<M>) -> Self {
+        self.close = Some(close.into_tx_handler());
         self
     }
 
@@ -516,6 +533,7 @@ impl<'a> Popover<'a> {
     }
 
     pub fn build(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
+        let on_close = self.close.clone();
         let visible = self.ui.is_visible(&self.key);
         let hover_open = self.ui.pop_hover_open(&self.key);
         let open = (self.open || hover_open) && visible;
@@ -577,11 +595,15 @@ impl<'a> Popover<'a> {
                 pop = pop.on_close_handler(close);
             }
         }
+        if let Some(handler) = on_close {
+            pop = pop.on_close_handler(handler);
+        }
         if open {
             let line = BASE.lh(24.0);
             let name = self.title.clone();
             let desc = self.description.clone();
-            let mut panel = col().px(16.0).py(12.0).max_w_full();
+            let (px, py) = self.pad.map_or((16.0, 12.0), |p| (p, p));
+            let mut panel = col().px(px).py(py).max_w_full();
             if let Some(t) = self.title {
                 panel = panel.child(say(t, weight(line, 500.0), k.text_default).wrap());
             }

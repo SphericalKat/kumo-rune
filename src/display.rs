@@ -33,6 +33,7 @@ enum Ink {
     Subtle,
     Success,
     Error,
+    Custom(Color),
 }
 
 #[derive(Clone, Copy)]
@@ -150,6 +151,12 @@ impl Text {
         self
     }
 
+    /// Any colour you choose.
+    pub fn color(mut self, color: Color) -> Self {
+        self.ink = Ink::Custom(color);
+        self
+    }
+
     /// Lets the text wrap at its width. Text wraps by default.
     pub fn wrap(mut self) -> Self {
         self.wrap = true;
@@ -177,6 +184,7 @@ impl Text {
             Ink::Subtle => k.text_subtle,
             Ink::Success => k.text_link,
             Ink::Error => k.text_danger,
+            Ink::Custom(color) => color,
         };
         let style = match self.heading {
             Some(Heading::Default) => weight(if self.size == Size::Lg { LG } else { MD }, 600.0),

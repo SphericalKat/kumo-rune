@@ -5,7 +5,7 @@ use std::rc::Rc;
 use rune::{BoolHandler, ScrollGlide, Spring, StateAccess, Tx};
 use rune_headless::Lens;
 
-use crate::toast::{Toast, ToastItem};
+use crate::toast::{self, Toast, ToastItem};
 
 /// What the library remembers for one window: the open tooltip, the toasts and the last copy.
 ///
@@ -33,7 +33,10 @@ pub struct Ui {
     pub(crate) group_focus: Rc<RefCell<HashMap<String, (usize, bool)>>>,
     pub(crate) toasts: Vec<ToastItem>,
     pub(crate) toast_count: u64,
-    pub(crate) toasts_open: bool,
+    pub(crate) toasts_hover: bool,
+    pub(crate) toasts_focus: bool,
+    pub(crate) toasts_leave_pending: bool,
+    pub(crate) toasts_dirty: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
     /// Dialogs whose description is condensed, and the measured height of each description.
@@ -226,7 +229,10 @@ impl Ui {
             group_focus: Rc::new(RefCell::new(HashMap::new())),
             toasts: Vec::new(),
             toast_count: 0,
-            toasts_open: false,
+            toasts_hover: false,
+            toasts_focus: false,
+            toasts_leave_pending: false,
+            toasts_dirty: false,
             folding: HashMap::new(),
             condensed: HashMap::new(),
             desc_h: HashMap::new(),
@@ -246,11 +252,7 @@ impl Ui {
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.now = clock;
         let mut changed = self.tick(clock, tx);
-        let before = self.toasts.len();
-        if !self.toasts_open {
-            self.toasts.retain(|t| t.due.is_none_or(|due| due > clock));
-        }
-        changed |= self.toasts.len() != before;
+        changed |= toast::poll(self, clock, tx);
         if self.copied.as_ref().is_some_and(|(_, until)| *until <= clock) {
             self.copied = None;
             changed = true;
@@ -306,33 +308,22 @@ impl Ui {
         self.wake(tx);
     }
 
-    /// Shows a toast. The three newest show at once.
-    pub fn toast(&mut self, toast: Toast, tx: &mut Tx) {
-        self.toast_count += 1;
-        let due = toast.seconds.map(|s| tx.clock() + s);
-        self.toasts.push(ToastItem { id: self.toast_count, due, toast });
-        if self.toasts.len() > 3 {
-            self.toasts.remove(0);
-        }
-        self.wake(tx);
+    /// Shows a toast and returns its id. A toast with the same id bumps instead of stacking a copy.
+    pub fn toast(&mut self, toast: Toast, tx: &mut Tx) -> String {
+        let clock = tx.clock();
+        toast::add(self, toast, clock)
     }
 
-    pub(crate) fn dismiss(&mut self, id: u64) {
-        self.toasts.retain(|t| t.id != id);
-        if self.toasts.is_empty() {
-            self.toasts_open = false;
-        }
+    /// Replaces the content of the toast with `id`, without bumping unless it asks to.
+    pub fn update(&mut self, id: &str, toast: Toast, tx: &mut Tx) {
+        let clock = tx.clock();
+        toast::update(self, id, toast, clock);
     }
 
-    /// Spreads the stack and holds its timers, or folds it and starts them again.
-    pub(crate) fn hold_toasts(&mut self, open: bool, tx: &mut Tx) {
-        self.toasts_open = open && !self.toasts.is_empty();
-        if !open {
-            for t in &mut self.toasts {
-                t.due = t.toast.seconds.map(|s| tx.clock() + s);
-            }
-        }
-        self.wake(tx);
+    /// Closes the toast with `id`, sliding it out.
+    pub fn dismiss(&mut self, id: &str, tx: &mut Tx) {
+        let clock = tx.clock();
+        toast::dismiss(self, id, clock);
     }
 
     pub(crate) fn copy(&mut self, key: &str, text: &str, tx: &mut Tx) {
@@ -677,12 +668,11 @@ impl Ui {
     }
 
     fn wake(&self, tx: &mut Tx) {
-        let toasts = self.toasts.iter().filter(|_| !self.toasts_open).filter_map(|t| t.due);
         let rest = self.copied.iter().map(|c| c.1).chain(self.folding.values().copied());
         let tip = self.tips.pending.iter().map(|t| t.1).chain(self.tips.closing.iter().map(|t| t.1));
         let pops = self.pop_hover.values().flat_map(|p| [p.due_open, p.due_close]).flatten();
         let scrolls = self.scrolls.iter().map(|s| s.due);
-        if let Some(due) = toasts.chain(rest).chain(tip).chain(pops).chain(scrolls).min_by(f64::total_cmp) {
+        if let Some(due) = rest.chain(tip).chain(pops).chain(scrolls).min_by(f64::total_cmp) {
             tx.wake_at(due);
         }
     }
