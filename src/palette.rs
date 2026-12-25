@@ -7,7 +7,8 @@ use rune::{
 use rune_headless::Lens;
 
 use crate::base::{
-    EASE, FAST, On, POPUP, SHADOW_XS, browser_outline_for, fade, glyph, on, recolor, ringed, row_fill, say, still,
+    EASE, FAST, On, POPUP, SHADOW_XS, browser_outline_for, fade, glyph, on, recolor, ringed, row_fill, row_fill_steady,
+    say, still,
 };
 use crate::input::bare;
 use crate::loader::Loader;
@@ -324,48 +325,57 @@ impl RowContext {
     }
 }
 
-fn entry_row(entry: &Entry, highlighted: bool, k: &Theme) -> El {
+fn entry_row(entry: &Entry, highlighted: bool, fade_on_mount: bool, k: &Theme) -> El {
     match &entry.body {
-        ItemBody::Simple { icon, label } => simple_row(icon.as_ref(), label, entry.disabled, highlighted, k),
-        ItemBody::Result(item) => result_row(item, highlighted, k),
-        ItemBody::Custom { content, .. } => item_row(content.clone(), entry.disabled, highlighted, k),
+        ItemBody::Simple { icon, label } => {
+            simple_row(icon.as_ref(), label, entry.disabled, highlighted, fade_on_mount, k)
+        }
+        ItemBody::Result(item) => result_row(item, highlighted, fade_on_mount, k),
+        ItemBody::Custom { content, .. } => item_row(content.clone(), entry.disabled, highlighted, fade_on_mount, k),
     }
 }
 
-fn simple_row(icon: Option<&IconSource>, label: &str, disabled: bool, highlighted: bool, k: &Theme) -> El {
+fn simple_row(
+    icon: Option<&IconSource>,
+    label: &str,
+    disabled: bool,
+    highlighted: bool,
+    fade_on_mount: bool,
+    k: &Theme,
+) -> El {
     let mut body = row().w_full().items_center().gap(12.0);
     if let Some(icon) = icon {
         body = body.child(glyph(icon.clone(), 16.0, k.text_subtle));
     }
     let label = say(label.to_owned(), BASE, k.text_default).a11y_hidden();
     body = body.child(recolor(label, Property::TextColor, k.text_default, item_motion()));
-    item_row(body, disabled, highlighted, k)
+    item_row(body, disabled, highlighted, fade_on_mount, k)
 }
 
-fn item_row(content: El, disabled: bool, highlighted: bool, k: &Theme) -> El {
-    let row = row_fill(
-        row().w_full().items_center().gap(12.0).px(8.0).py(6.0).radius(8.0).cursor(if disabled {
-            Cursor::Default
-        } else {
-            Cursor::Pointer
-        }),
-        highlighted && !disabled,
-        k.fill,
-        item_motion(),
-    )
+fn item_row(content: El, disabled: bool, highlighted: bool, fade_on_mount: bool, k: &Theme) -> El {
+    let shape = row().w_full().items_center().gap(12.0).px(8.0).py(6.0).radius(8.0).cursor(if disabled {
+        Cursor::Default
+    } else {
+        Cursor::Pointer
+    });
+    let row = if fade_on_mount {
+        row_fill(shape, highlighted && !disabled, k.fill, item_motion())
+    } else {
+        row_fill_steady(shape, highlighted && !disabled, k.fill, item_motion())
+    }
     .child(content);
     if disabled { row.layer_opacity(0.5) } else { row }
 }
 
-fn result_row(item: &ResultItem, highlighted: bool, k: &Theme) -> El {
+fn result_row(item: &ResultItem, highlighted: bool, fade_on_mount: bool, k: &Theme) -> El {
     let shown_highlight = highlighted && !item.non_interactive;
     let cursor = if item.non_interactive { Cursor::Default } else { Cursor::Pointer };
-    let mut content = row_fill(
-        row().w_full().items_center().gap(12.0).px(8.0).py(6.0).radius(8.0).cursor(cursor),
-        shown_highlight,
-        k.fill,
-        item_motion(),
-    );
+    let shape = row().w_full().items_center().gap(12.0).px(8.0).py(6.0).radius(8.0).cursor(cursor);
+    let mut content = if fade_on_mount {
+        row_fill(shape, shown_highlight, k.fill, item_motion())
+    } else {
+        row_fill_steady(shape, shown_highlight, k.fill, item_motion())
+    };
     if let Some(icon) = &item.icon {
         content = content.child(row().items_center().child(glyph(icon.clone(), 16.0, k.text_subtle)));
     }
@@ -731,6 +741,7 @@ impl<'a> CommandPalettePanel<'a> {
             .child(field)
             .children(trailing);
 
+        let fade_on_mount = state.reported.is_none();
         let rows = RowContext {
             key: key.clone(),
             state: Rc::clone(&access),
@@ -756,7 +767,7 @@ impl<'a> CommandPalettePanel<'a> {
                         let flat = shown[at];
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
-                        let row = entry_row(entry, highlighted, k);
+                        let row = entry_row(entry, highlighted, fade_on_mount, k);
                         children.push(rows.bind(row, flat, at, shown.len()));
                     }
                 } else {
@@ -766,7 +777,7 @@ impl<'a> CommandPalettePanel<'a> {
                         let flat = shown[at];
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
-                        let row = entry_row(entry, highlighted, k);
+                        let row = entry_row(entry, highlighted, fade_on_mount, k);
                         items = items.child(rows.bind(row, flat, at, shown.len()));
                     }
                     let heading = say(label.clone(), weight(XS, 600.0), k.text_subtle).px(8.0).pt(4.0).a11y_hidden();
