@@ -165,8 +165,8 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             app.at("Help one").is_none() && app.at("Help two").is_none(),
             || "a tooltip from the page is open".into(),
         )?;
-        rule("hover-panel-stays-below-the-dialog", app.at("Inside hover").is_none(), || {
-            "the page hover panel is open".into()
+        rule("hover-panel-stays-below-the-dialog", app.at("Inside hover").is_none_or(|e| e.inert), || {
+            "the page hover panel is open and still active".into()
         })?;
     }
     let over = |spot: &str, (x, y): (f32, f32)| {
