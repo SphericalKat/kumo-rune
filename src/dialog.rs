@@ -2,13 +2,13 @@ use std::rc::Rc;
 
 use rune::{
     Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
-    PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, row,
+    PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, live::Property, row,
 };
 use rune_headless as headless;
 
 use crate::base::{
-    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, ringed, say, say_pretty,
-    still, watch_keys,
+    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, recolor, ringed, say,
+    say_pretty, still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -206,7 +206,13 @@ impl<'a> Dialog<'a> {
         if let Some(text) = self.text {
             dialog = dialog.description(text);
         }
-        let view = still(col()).w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
+        let view = still(col())
+            .selection_group(true)
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(content);
         let panel = ringed(
             col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view),
             1.0,
@@ -224,6 +230,7 @@ impl<'a> Dialog<'a> {
             Transition::scale(0.9),
             curve,
             curve,
+            true,
             place,
             on_close,
             self.key.clone(),
@@ -730,6 +737,7 @@ impl<'a> LayerDialog<'a> {
             from,
             enter,
             exit,
+            false,
             place,
             close.filter(|_| !self.dismiss_disabled),
             self.key.clone(),
@@ -843,6 +851,7 @@ fn mount_with(
     from: Transition,
     enter: Anim,
     exit: Anim,
+    fade_scrim: bool,
     place: El,
     close: Option<TxHandler>,
     id: String,
@@ -850,11 +859,18 @@ fn mount_with(
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
+    let fill = k.recessed.alpha(0.8);
     let scrim = el()
-        .fill(k.recessed.alpha(0.8))
+        .fill(fill)
         .transition(Transition::opacity())
         .transition_motion(enter, exit)
         .transition_opacity_motion(enter, exit);
+    let scrim = if fade_scrim {
+        let curve = Curve::tween_proportional(0.15, EASE);
+        recolor(scrim.animated_changes(), Property::Fill, fill, curve)
+    } else {
+        scrim
+    };
     // Rune drops `fade_last` when a panel leaves while its opacity still enters. A sheet enters solid, so this ends at once.
     let solid = from.removal.opacity_window != (0.0, 1.0);
     let mut panel = moving(panel, from, enter, exit);

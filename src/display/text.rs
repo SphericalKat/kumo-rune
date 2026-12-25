@@ -189,16 +189,13 @@ impl Text {
         let style = if self.tabular { tabular(style) } else { style };
         let style = if let Some(px) = self.line { style.lh(px) } else { style };
         let e = match self.content {
-            Some(e) => {
-                let e = if self.truncate { e.truncate().min_w(0.0) } else { e };
-                return match self.level {
-                    Some(level) => e.role("heading").level(level.into()),
-                    None => e,
-                };
-            }
+            Some(e) if self.truncate => e.truncate().min_w(0.0),
+            Some(e) => e,
             None => {
+                let paragraph = matches!(self.heading, Heading::None) && !self.mono;
                 let e = if self.pretty { say_pretty(self.words, style, ink) } else { say(self.words, style, ink) };
-                if self.truncate { e.truncate().min_w(0.0) } else { e.wrap() }
+                let e = if self.truncate { e.truncate().min_w(0.0) } else { e.wrap() };
+                if paragraph { e.copy_breaks(2, 2) } else { e }
             }
         };
         match self.level {
