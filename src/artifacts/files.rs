@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rune::text::advance;
 use rune::{
     Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key, KeyEvent,
-    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Tx, TxHandler, col, el, row,
+    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -1592,6 +1592,7 @@ fn view_tabs<S: 'static>(
         .radius(6.0)
         .fill(k.base)
         .paint_order(1)
+        .transition(Transition::none())
         .animated_changes()
         .frame_motion(Anim::INSTANT)
         .inert()
