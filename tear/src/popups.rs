@@ -1,6 +1,5 @@
 use kumo_rune::{
-    Button, Dialog, Dropdown, DropdownItem, Popover, Select, SelectState, Text, Theme, Toast, Tooltip, Ui, icons, root,
-    toasts,
+    Button, Dialog, Dropdown, DropdownItem, Popover, Select, SelectState, Text, Theme, Tooltip, Ui, icons, root,
 };
 use rune::{Cx, El, Tx, row};
 use tear_host::Failure;
@@ -164,48 +163,5 @@ pub fn dialogs_model() -> Model<State> {
         waits: &[800],
         wheels: &[],
         check: check_dialogs,
-    }
-}
-
-fn toast_page(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
-    let mut layer = Vec::new();
-    let add = Button::new("Add").on_press(|s: &mut State, tx: &mut Tx| {
-        s.toasts += 1;
-        s.ui.toast(Toast::new(format!("Toast {}", s.toasts)).seconds(Some(2.0)), tx);
-    });
-    let copy = kumo_rune::ClipboardText::new(&s.ui, "clip", "hello").build(k, &mut layer);
-    toasts(&s.ui, k, &mut layer);
-    page(vec![add.build(k), copy], layer)
-}
-
-fn check_toasts(app: &App<State>, act: &Act) -> Result<(), Failure> {
-    let shown = app.count("status");
-    rule("three-toasts-at-most", shown <= 3, || format!("{shown} toasts"))?;
-    let held = app.rt.pointer().is_some_and(|(x, y)| x > 200.0 && y > 250.0) || app.is_focused("Close");
-    if matches!(act, Act::Wait(ms) if *ms >= 4000) && !held {
-        rule("toasts-go-away", shown == 0, || format!("{shown} toasts stay after 4 seconds"))?;
-        rule("copied-goes-away", app.at("Copied").is_none(), || "Copied stays after 4 seconds".into())?;
-    }
-    if act.clicked() == Some("Copy to clipboard") && app.hit {
-        rule("copy-copies", app.copied.as_deref() == Some("hello"), || format!("clipboard got {:?}", app.copied))?;
-    }
-    Ok(())
-}
-
-pub fn toasts_model() -> Model<State> {
-    Model {
-        id: "toasts",
-        steps: 12,
-        init,
-        view: toast_page,
-        poll: Some(poll),
-        spots: &["Add", "Toast 1", "Toast 2", "Close", "Copy to clipboard"],
-        keys: &["Tab", "Enter", "Escape"],
-        texts: &[],
-        pastes: &[],
-        waits: &[1000, 4000],
-        wheels: &[],
-        check: check_toasts,
     }
 }

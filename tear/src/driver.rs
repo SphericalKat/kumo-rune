@@ -81,6 +81,11 @@ impl<S> App<S> {
         self.before.iter().any(|e| shows(e, spot))
     }
 
+    /// The elements as they were before the last action.
+    pub fn before_elements(&self) -> &[ElementInfo] {
+        &self.before
+    }
+
     /// Whether the spot had focus before the last action.
     pub fn had_focus(&self, spot: &str) -> bool {
         self.before.iter().any(|e| e.focused && shows(e, spot))

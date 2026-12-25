@@ -8,6 +8,7 @@ mod popups;
 mod select;
 mod sensitive;
 mod suggest;
+mod toast;
 mod tooltip;
 
 fn main() -> std::io::Result<()> {
@@ -17,7 +18,7 @@ fn main() -> std::io::Result<()> {
         Box::new(suggest::palette_model()),
         Box::new(popups::popups_model()),
         Box::new(popups::dialogs_model()),
-        Box::new(popups::toasts_model()),
+        Box::new(toast::model()),
         Box::new(dropdown::model()),
         Box::new(fields::typing_model()),
         Box::new(fields::picking_model()),
