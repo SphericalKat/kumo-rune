@@ -3,7 +3,7 @@ use std::rc::Rc;
 use rune::{BoolHandler, Color, Cursor, El, IconSource, TextEdit, TextStyle, Tx, col, el, row, text};
 
 use crate::base::{Size, Wire, field_width, glyph, ringed, say, selection_color, still, wired};
-use crate::input::{bare, field_setters};
+use crate::input::{bare, field_line, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Button, Theme, Ui, icons};
 
@@ -240,11 +240,7 @@ impl<'a> InputGroup<'a> {
         let group_key = format!("group-{:x}", self.edit as *const TextEdit as usize);
         let focused = self.ui.is_some_and(|ui| ui.focus_within(&group_key));
 
-        let line = if t.font.size > 12.0 {
-            (0.96875 * t.font.size).round() + (0.2412 * t.font.size).round()
-        } else {
-            t.font.line_px()
-        };
+        let line = field_line(self.edit, t.font);
         let fitted = t.font.lh(line);
         let mut field = bare(self.edit, fitted, k, &self.placeholder)
             .label(name)

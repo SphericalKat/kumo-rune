@@ -138,6 +138,7 @@ impl<'a> InputArea<'a> {
         let field = text_input(self.edit, font)
             .color(ink)
             .caret_color(ink)
+            .caret_style(rune::CaretStyle::new().width(1.0))
             .placeholder(self.placeholder, k.text_placeholder)
             .focus_ring(0.0, 0.0, Color::TRANSPARENT)
             .return_inserts_newline(true)
