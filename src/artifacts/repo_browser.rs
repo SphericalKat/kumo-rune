@@ -1377,13 +1377,14 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         true
                     }
                     Key::Escape => {
+                        let ring = tx.by_keys();
                         {
                             let st = key_lens(s.reborrow());
                             st.ref_picker_open = None;
                             st.ref_query = TextEdit::default();
                             st.ref_highlight = 0;
                         }
-                        tx.focus(trigger_key.clone(), false);
+                        tx.focus(trigger_key.clone(), ring);
                         true
                     }
                     Key::Tab => {
@@ -1564,6 +1565,7 @@ fn make_pick<S: 'static>(
     let acc = Rc::clone(access);
     let key = key.to_owned();
     Rc::new(move |s: &mut S, next: &str, tx: &mut Tx| {
+        let ring = tx.by_keys();
         {
             let state = acc(s);
             if state.ref_picker_open.as_deref() == Some(key.as_str()) {
@@ -1572,6 +1574,7 @@ fn make_pick<S: 'static>(
             state.ref_query = TextEdit::default();
             state.ref_highlight = 0;
         }
+        tx.focus(format!("{key}-trigger"), ring);
         if next.is_empty() || next == current {
             return;
         }
