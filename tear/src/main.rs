@@ -1,5 +1,6 @@
 //! Tear models for kumo-rune. Run them with `tear test tear/Cargo.toml`.
 
+mod artifacts;
 mod date;
 mod driver;
 mod dropdown;
@@ -43,5 +44,7 @@ fn main() -> std::io::Result<()> {
         Box::new(layers::model()),
         Box::new(tooltip::model()),
         Box::new(folds::model()),
+        Box::new(artifacts::tree_model()),
+        Box::new(artifacts::tabs_model()),
     ])
 }

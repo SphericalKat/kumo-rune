@@ -6,12 +6,13 @@ use std::sync::LazyLock;
 
 use crate::motion::{Ease, Frame, Goal, Keys, Move, What};
 
+mod artifacts;
 mod controls;
 mod layout;
 mod popups;
 
 pub static KUMO: LazyLock<Vec<&'static Move>> =
-    LazyLock::new(|| [popups::MOVES, controls::MOVES, layout::MOVES].into_iter().flatten().collect());
+    LazyLock::new(|| [popups::MOVES, controls::MOVES, layout::MOVES, artifacts::MOVES].into_iter().flatten().collect());
 
 /// Tailwind's `ease-out`.
 const OUT: Ease = Ease(0.0, 0.0, 0.2, 1.0);
