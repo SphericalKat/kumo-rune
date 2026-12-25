@@ -113,6 +113,8 @@ pub(crate) struct ChartMemory {
     pub started: Cell<Option<f64>>,
     pub duration: Cell<f64>,
     pub until: Cell<f64>,
+    /// Whether the last build showed the loading placeholder.
+    pub loading: Cell<bool>,
     /// The colour scheme of the last build. ECharts plays the entrance again when it changes.
     pub dark: Cell<Option<bool>>,
     pub hover: Option<ChartHover>,
@@ -145,6 +147,14 @@ impl ChartMemory {
     pub(crate) fn enter(&self, clock: f64, seconds: f64) {
         if self.started.get().is_none() {
             self.duration.set(seconds);
+            self.restart(clock);
+        }
+    }
+
+    /// Starts the shimmer when the chart begins to load. It has no end, unless it stands `still`.
+    pub(crate) fn load(&self, clock: f64, still: bool) {
+        if !self.loading.replace(true) {
+            self.duration.set(if still { 0.0 } else { f64::INFINITY });
             self.restart(clock);
         }
     }

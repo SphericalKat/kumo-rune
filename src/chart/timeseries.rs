@@ -159,6 +159,7 @@ pub struct TimeseriesChart<'a> {
     height: f32,
     gradient: bool,
     loading: bool,
+    reduced_motion: bool,
     y_min_interval: Option<f64>,
     aria_description: Option<String>,
     highlighted: Option<String>,
@@ -201,6 +202,7 @@ impl<'a> TimeseriesChart<'a> {
             height: 350.0,
             gradient: false,
             loading: false,
+            reduced_motion: false,
             y_min_interval: None,
             aria_description: None,
             highlighted: None,
@@ -331,6 +333,12 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
+    /// Stops the loading shimmer when the user prefers reduced motion.
+    pub fn reduced_motion(mut self, on: bool) -> Self {
+        self.reduced_motion = on;
+        self
+    }
+
     pub fn y_min_interval(mut self, interval: f64) -> Self {
         self.y_min_interval = Some(interval);
         self
@@ -397,8 +405,7 @@ impl<'a> TimeseriesChart<'a> {
         });
         let mut looks: Vec<SeriesLook> = Vec::new();
         if let Some(mem) = loaded {
-            if mem.until.get().is_infinite() {
-                // The loading state just ended.
+            if mem.loading.replace(false) {
                 mem.duration.set(ENTER_SECONDS);
                 mem.restart(now);
             }
@@ -636,8 +643,12 @@ impl<'a> TimeseriesChart<'a> {
         let dark = k.dark;
         let bar = self.kind == ChartKind::Bar;
         let height = self.height;
-        let started = self.ui.charts.get(key).and_then(|m| m.started.get());
-        let phase = started.map_or(0.0, |s| ((((now - s) % 1.8) + 1.8) % 1.8) as f32 / 1.8);
+        let still = self.reduced_motion;
+        let started = self.ui.charts.get(key).and_then(|m| {
+            m.load(now, still);
+            m.started.get()
+        });
+        let phase = (!still).then(|| started.map_or(0.0, |s| ((((now - s) % 1.8) + 1.8) % 1.8) as f32 / 1.8));
         let shape =
             move |[w, h]: [f32; 2], _scale: f32| -> rune::Shape { loading_shape(w, h, bar, color, dark, phase) };
         let lens_layout = Rc::clone(lens);
@@ -658,7 +669,7 @@ impl<'a> TimeseriesChart<'a> {
                     c.origin = [x, y];
                     c.width = w;
                     c.height = h;
-                    c.enter(clock, f64::INFINITY);
+                    c.load(clock, still);
                 },
             ))
     }
@@ -2654,7 +2665,8 @@ fn ease_in_out(t: f32) -> f32 {
     by(u)
 }
 
-fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32) -> rune::Shape {
+/// The loading placeholder. `phase` is how far the shimmer is in its cycle, or none when it stands still.
+fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: Option<f32>) -> rune::Shape {
     let mut s = rune::Shape::new();
     let sx = w / 400.0;
     let stroke_op = if dark { 0.36 } else { 0.6 };
@@ -2663,18 +2675,13 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
     let bar_fill_op = if dark { 0.12 } else { 0.16 };
     let mid = h / 2.0;
     let amp = (h * 0.18).min(40.0);
-    let tx = -400.0 + ease_in_out(phase) * 800.0;
-    let band = |x: f32| -> f32 {
-        // Linear gradient across the moving 400-wide rect: 0 at ends, peak in the middle.
-        let t = (x - tx) / 400.0;
-        if !(0.0..=1.0).contains(&t) {
-            0.0
-        } else if t < 0.5 {
-            t * 2.0
-        } else {
-            (1.0 - t) * 2.0
-        }
-    };
+    let tx = phase.map_or(0.0, |phase| -400.0 + ease_in_out(phase) * 800.0);
+    // The shimmer is a band as wide as the chart, clear at both ends.
+    let shine = ShapeGradient::linear(
+        [tx * sx, 0.0],
+        [(tx + 400.0) * sx, 0.0],
+        [(0.0, color.alpha(0.0)), (0.5, color.alpha(shine_op)), (1.0, color.alpha(0.0))],
+    );
     if bar {
         let slot = 400.0 / 24.0;
         let bar_w = slot * 0.65;
@@ -2687,21 +2694,7 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
             let bw = bar_w * sx;
             let y = h - bar_h;
             s.ops.push(rune::shape::Op::Rect { rect: [x, y, bw, bar_h], radius: 0.0, color: color.alpha(bar_fill_op) });
-            // Shimmer strips clipped to this bar.
-            let steps = 32;
-            for k in 0..steps {
-                let x0 = i as f32 * slot + (slot - bar_w) / 2.0 + bar_w * k as f32 / steps as f32;
-                let x1 = i as f32 * slot + (slot - bar_w) / 2.0 + bar_w * (k + 1) as f32 / steps as f32;
-                let xm = (x0 + x1) / 2.0;
-                let a = band(xm);
-                if a > 0.0 {
-                    s.ops.push(rune::shape::Op::Rect {
-                        rect: [x0 * sx, y, (x1 - x0) * sx, bar_h],
-                        radius: 0.0,
-                        color: color.alpha(shine_op * a),
-                    });
-                }
-            }
+            s = s.rect_gradient([x, y, bw, bar_h], shine.clone());
         }
         return s;
     }
@@ -2719,28 +2712,7 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
     area_pts.push([0.0, h]);
     let grad = ShapeGradient::vertical(color.alpha(fill_op), color.alpha(0.0));
     let gi = s.push_gradient(grad);
-    s.ops.push(rune::shape::Op::FillGradient { points: area_pts, gradient: gi });
-    // Shimmer strips inside the wave area, following the wave edge.
-    let strips = 200usize;
-    for i in 0..strips {
-        let x0 = i as f32 / strips as f32 * 400.0;
-        let x1 = (i + 1) as f32 / strips as f32 * 400.0;
-        let xm = (x0 + x1) / 2.0;
-        let a = band(xm);
-        if a <= 0.0 {
-            continue;
-        }
-        let t0 = x0 / 400.0 * std::f32::consts::TAU;
-        let t1 = x1 / 400.0 * std::f32::consts::TAU;
-        let y0 = mid - wave(t0) * amp;
-        let y1 = mid - wave(t1) * amp;
-        s.ops.push(rune::shape::Op::Fill {
-            points: vec![[x0 * sx, y0], [x1 * sx, y1], [x1 * sx, h], [x0 * sx, h]],
-            color: color.alpha(shine_op * a),
-            anti_alias: true,
-        });
-    }
-    // Wave stroke on top.
+    s.ops.push(rune::shape::Op::FillGradient { points: area_pts.clone(), gradient: gi });
     s.ops.push(rune::shape::Op::Stroke {
         points: line_pts,
         closed: false,
@@ -2748,7 +2720,7 @@ fn loading_shape(w: f32, h: f32, bar: bool, color: Color, dark: bool, phase: f32
         cap: LineCap::Butt,
         color: color.alpha(stroke_op),
     });
-    s
+    s.fill_gradient(area_pts, shine)
 }
 
 fn cluster_markers(markers: &[TimeseriesMarker], interval: f64) -> Vec<MarkerCluster> {

@@ -6,8 +6,8 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use rune::{
-    Color, Cursor, El, Key, KeyEvent, LayoutHandler, LineCap, LineJoin, Shape, StateAccess, StrokeStyle, Tx, TxHandler,
-    col, el,
+    Anim, Color, Cursor, Curve, Easing, El, Key, KeyEvent, LayoutHandler, LineCap, LineJoin, Shape, StateAccess,
+    StrokeStyle, Transition, Tx, TxHandler, col, el,
 };
 use rune_headless::Lens;
 
@@ -373,49 +373,34 @@ impl<'a> GlobeMap<'a> {
         }));
 
         // The globe's own shapes.
-        let shape_markers = Rc::clone(&markers);
         let shape_rotation = rotation;
         let ocean_on = ocean.a > 0.0005;
-        let (line_color, base_color) = (k.line, k.base);
+        let line_color = k.line;
         content = content.shape_with(move |[w, h], _scale| {
-            build_globe_shape(
-                w,
-                h,
-                shape_rotation,
-                &shape_markers,
-                safe_radius,
-                marker_fill,
-                line_color,
-                base_color,
-                ocean,
-                ocean_on,
-                land,
-                hatch_spacing,
-                show_graticule,
-            )
+            build_globe_shape(w, h, shape_rotation, line_color, ocean, ocean_on, land, hatch_spacing, show_graticule)
         });
 
-        // Fading markers composite as a group, as an SVG circle with opacity does.
-        for marker in markers.iter() {
+        // Each marker composites as a group, as an SVG circle with opacity does, and fades towards the horizon.
+        for (index, marker) in markers.iter().enumerate() {
             if !marker_visible(center, marker) {
                 continue;
             }
             let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
-            let opacity = edge_opacity(pos);
-            if opacity >= 0.999 {
-                continue;
-            }
             let radius = marker_radius(marker, safe_radius);
             let fill = marker.color.unwrap_or(marker_fill);
             let base = k.base;
             let overlay = el()
+                .key(format!("globe-marker-{index}"))
+                .transition(Transition::none())
+                .frame_motion(Anim::INSTANT)
+                .opacity_motion(Curve::tween(0.1, Easing::cubic(0.4, 0.0, 0.2, 1.0)))
                 .absolute(0.0, 0.0)
                 .size(0.0, 0.0)
                 .w_full()
                 .h_full()
                 .inert()
                 .a11y_hidden()
-                .layer_opacity(opacity)
+                .layer_opacity(edge_opacity(pos))
                 .shape_with(move |[w, h], _| {
                     let mut shape = Shape::new();
                     let (scale, ox, oy) = viewbox_transform(w, h);
@@ -660,7 +645,7 @@ impl<'a> GlobeMap<'a> {
         e = e.child(content);
         if self.state.root_focused {
             e = e.child(
-                el().pin(Some(0.5), Some(0.5), Some(-0.5), Some(-0.5)).border(1.0, ring_color).inert().a11y_hidden(),
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).border(1.0, ring_color).inert().a11y_hidden(),
             );
         }
         e
@@ -732,11 +717,7 @@ fn build_globe_shape(
     w: f32,
     h: f32,
     rotation: [f32; 3],
-    markers: &[GlobeMarker],
-    default_radius: f32,
-    marker_fill: Color,
     line_color: Color,
-    base_color: Color,
     ocean: Color,
     ocean_on: bool,
     land: Color,
@@ -745,7 +726,6 @@ fn build_globe_shape(
 ) -> Shape {
     let (scale, ox, oy) = viewbox_transform(w, h);
     let projection = Orthographic::new(rotation);
-    let center = projection.invert(CENTER, CENTER);
     let at = |p: [f64; 2]| [ox + p[0] as f32 * scale, oy + p[1] as f32 * scale];
     let sphere = sphere_ring(&projection);
     let sphere: Vec<[f32; 2]> = sphere.into_iter().map(|p| at(round_point(p))).collect();
@@ -775,21 +755,6 @@ fn build_globe_shape(
         shape = shape.stroke_styled(points, false, 1.25 * scale, round_round(), land);
     }
     shape = shape.stroke_styled(sphere, true, 2.0 * scale, butt_miter(), line_color);
-    for marker in markers {
-        if !marker_visible(center, marker) {
-            continue;
-        }
-        let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
-        if edge_opacity(pos) < 0.999 {
-            continue;
-        }
-        let radius = marker_radius(marker, default_radius);
-        let fill = marker.color.unwrap_or(marker_fill);
-        let (cx, cy) = (ox + pos[0] as f32 * scale, oy + pos[1] as f32 * scale);
-        let r = radius * scale;
-        shape = shape.fill(circle_points(cx, cy, r, 128), fill);
-        shape = shape.stroke_styled(circle_points(cx, cy, r, 128), true, 2.0 * scale, round_round(), base_color);
-    }
     shape
 }
 
