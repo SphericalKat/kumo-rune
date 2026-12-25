@@ -454,18 +454,16 @@ impl PopupWire {
 
     /// After an edit: reset or move the highlight according to `auto_highlight`, then complete inline if needed.
     fn after_input(&self, mut s: StateAccess<'_>) {
-        let has_items = {
+        // Autocomplete closes its list when the field becomes empty, and live Kumo then clears the highlight
+        // even with autoHighlight true or "always". Combobox keeps its list open (including the search field
+        // inside its popup) and keeps the first row highlighted after the query is cleared.
+        let list_open_with_items = {
             let state = (self.state)(s.reborrow());
-            !self.shown(state).is_empty()
-        };
-        let typed = {
-            let state = (self.state)(s.reborrow());
-            !self.query_text(state).is_empty()
+            state.open && !self.shown(state).is_empty()
         };
         let next = match self.auto_highlight {
             AutoHighlight::Off => None,
-            AutoHighlight::Typing if typed => has_items.then_some(0),
-            AutoHighlight::Typing | AutoHighlight::Always => has_items.then_some(0),
+            AutoHighlight::Typing | AutoHighlight::Always => list_open_with_items.then_some(0),
         };
         self.set_active_at(s, next, HighlightFrom::Typing);
     }
