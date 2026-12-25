@@ -360,6 +360,7 @@ struct Ctx {
     max_count: Option<u32>,
     required: bool,
     months: usize,
+    paged: bool,
     start_month: Option<CalendarMonth>,
     end_month: Option<CalendarMonth>,
     today: Option<DateValue>,
@@ -624,6 +625,7 @@ impl DatePicker {
                 max_count: None,
                 required: false,
                 months: 1,
+                paged: false,
                 start_month: None,
                 end_month: None,
                 today: None,
@@ -722,6 +724,12 @@ impl DatePicker {
     /// Adds a week-number column.
     pub fn week_numbers(mut self, show: bool) -> Self {
         self.week_numbers = show;
+        self
+    }
+
+    /// The arrow buttons turn by as many months as are shown, not by one.
+    pub fn paged_navigation(mut self, paged: bool) -> Self {
+        self.ctx.paged = paged;
         self
     }
 
@@ -1230,7 +1238,8 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
 
 fn nav_button(ctx: &Ctx, view: CalendarMonth, next: bool, k: &Theme) -> El {
     let enabled = if next { ctx.can_next(view) } else { ctx.can_prev(view) };
-    let delta = if next { 1 } else { -1 };
+    let step = if ctx.paged { ctx.months as i32 } else { 1 };
+    let delta = if next { step } else { -step };
     let label = if next { "Go to the Next Month" } else { "Go to the Previous Month" };
     let mut b = still(row()).size(CELL, CELL).center().radius(6.0).role("button").label(label).child(glyph(
         if next { &icons::CARET_RIGHT } else { &icons::CARET_LEFT },
