@@ -584,7 +584,11 @@ impl<'a> Tooltip<'a> {
             .open(open)
             .trigger(trigger)
             .floating(
-                FloatingPlacement::new(centered(placed_side, self.align)).gap(self.gap).margin(5.0).fit(self.arrow),
+                FloatingPlacement::new(centered(placed_side, self.align))
+                    .gap(self.gap)
+                    .margin(5.0)
+                    // Kumo caps the tooltip's width, never its height, so it may overhang the window bottom.
+                    .fit(false),
             )
             .on_trigger_hover_handler(hover)
             .on_trigger_focus_handler(focus);
