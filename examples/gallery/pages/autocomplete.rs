@@ -212,7 +212,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k, layer)
     })
     .collect();
-    let sizes = row().w_full().flex_wrap().items_center().gap(16.0).children(sizes);
+    // The page makes the demo as wide as its four fields side by side.
+    let sizes = row().w_full().max_w(754.0).flex_wrap().items_center().gap(16.0).children(sizes);
 
     vec![
         ("Autocomplete", hero),
