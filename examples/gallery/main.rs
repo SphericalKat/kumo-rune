@@ -106,7 +106,6 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let k = Theme::of(s.dark.unwrap_or(cx.system_dark()));
     let mut layer = Vec::new();
     if let Some(slug) = &s.page {
-        pages::set_width(cx.window_width());
         let demos = pages::demos(slug, s, k, &mut layer);
         let page = match s.demo {
             Some(i) => el().w_full().h_full().padding(24.0).center().children(demos.into_iter().nth(i).map(|d| d.1)),

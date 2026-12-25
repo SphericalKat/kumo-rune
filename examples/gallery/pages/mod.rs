@@ -1,26 +1,12 @@
 //! One page for each component, with the demos of Kumo's documentation in the same order.
 
-use std::cell::Cell;
-
 use kumo_rune::Theme;
 use rune::El;
 
-thread_local! {
-    static WIDTH: Cell<f32> = const { Cell::new(689.0) };
-}
-
-/// The window width for responsive demos, set by the gallery before it builds them.
-pub fn set_width(width: f32) {
-    WIDTH.with(|w| w.set(width));
-}
-
-/// The width the demo is laid out at.
-pub fn width() -> f32 {
-    WIDTH.with(Cell::get)
-}
-
 /// A title and the demo.
 pub type Demos = Vec<(&'static str, El)>;
+
+mod layer_order;
 
 macro_rules! pages {
     ($($group:literal: { $($module:ident $slug:literal $title:literal),* $(,)? })*) => {
@@ -29,12 +15,16 @@ macro_rules! pages {
         #[derive(Default)]
         pub struct States {
             $($(pub $module: $module::State,)*)*
+            pub layer_order: layer_order::State,
         }
 
         /// The group, the slug and the title of every page.
         pub const PAGES: &[(&str, &str, &str)] = &[$($(($group, $slug, $title),)*)*];
 
         pub fn demos(slug: &str, s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+            if slug == "layer-order" {
+                return layer_order::demos(s, k, layer);
+            }
             match slug {
                 $($($slug => $module::demos(s, k, layer),)*)*
                 _ => vec![],

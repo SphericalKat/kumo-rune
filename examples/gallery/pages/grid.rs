@@ -1,4 +1,3 @@
-use std::sync::OnceLock;
 
 use kumo_rune::{Grid, GridVariant, Text, Theme, surface, type_};
 use rune::{El, col, el, text};
@@ -7,19 +6,6 @@ use super::Demos;
 
 #[derive(Default)]
 pub struct State {}
-
-fn width() -> f32 {
-    static WIDTH: OnceLock<f32> = OnceLock::new();
-    *WIDTH.get_or_init(|| {
-        let args: Vec<String> = std::env::args().collect();
-        args.iter()
-            .position(|a| a == "--size")
-            .and_then(|i| args.get(i + 1))
-            .and_then(|s| s.split('x').next())
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(1088.0)
-    })
-}
 
 fn label(words: &str, k: &Theme) -> El {
     text(words).font(type_::MD.lh(20.0)).color(k.text_subtle).offset(0.0, 0.18)
@@ -42,8 +28,8 @@ fn section(title: &str, grid: El, k: &Theme) -> El {
     col().child(label(title, k)).child(grid.mt(8.0))
 }
 
-pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
-    let w = width();
+pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+    let w = s.window.get().0;
     let basic = el().w_fit().child(
         Grid::new(GridVariant::TwoUp)
             .child(card_item("Item 1", "First grid item", k))

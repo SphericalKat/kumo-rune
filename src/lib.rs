@@ -40,7 +40,7 @@ pub use chart::{
 pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
 pub use clipboard::{ClipboardText, InlineCopyText};
 pub use date::DatePicker;
-pub use dialog::{Dialog, DialogSize, LayerDialog};
+pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
 pub use display::{
     Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, CloudflareLogo, Code,
     Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, Text, TocGroup, Token,
@@ -67,5 +67,6 @@ pub use ui::Ui;
 /// Hover colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
 /// [`rune::El::animated_changes`] on the element that moves.
 pub fn root(page: rune::El, layer: Vec<rune::El>) -> rune::El {
-    rune_headless::root(page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT), layer)
+    let page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    rune_headless::root(page, base::order_layers(layer))
 }

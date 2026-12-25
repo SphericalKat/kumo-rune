@@ -36,6 +36,12 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// Dialogs whose description is condensed, and the measured height of each description.
+    condensed: HashMap<String, bool>,
+    desc_h: HashMap<String, f32>,
+    sheet_drag: HashMap<String, f32>,
+    scroll: HashMap<String, [f32; 3]>,
+    panel: HashMap<String, [f32; 4]>,
     /// What each open menu remembers between frames.
     pub(crate) menus: HashMap<String, MenuMemory>,
     /// Scroll position and tab widths of each tab strip.
@@ -169,6 +175,11 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            condensed: HashMap::new(),
+            desc_h: HashMap::new(),
+            sheet_drag: HashMap::new(),
+            scroll: HashMap::new(),
+            panel: HashMap::new(),
             tabs: HashMap::new(),
             scrolls: Vec::new(),
             flow: HashMap::new(),
@@ -270,6 +281,12 @@ impl Ui {
 
     pub(crate) fn is_copied(&self, key: &str) -> bool {
         self.copied.as_ref().is_some_and(|(k, _)| k == key)
+    }
+
+    pub(crate) fn clear_copied(&mut self, key: &str) {
+        if self.copied.as_ref().is_some_and(|(k, _)| k == key) {
+            self.copied = None;
+        }
     }
 
     pub(crate) fn focus_child(&mut self, key: &str, child: usize, keyboard: bool) {
@@ -522,6 +539,75 @@ impl Ui {
             p.due_open = None;
             p.due_close = None;
         }
+    }
+
+    /// Whether the dialog's description is condensed.
+    pub(crate) fn condensed(&self, key: &str) -> bool {
+        self.condensed.get(key).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn set_condensed(&mut self, key: &str, condensed: bool) {
+        if condensed {
+            self.condensed.insert(key.to_owned(), true);
+        } else {
+            self.condensed.remove(key);
+        }
+    }
+
+    pub(crate) fn desc_h(&self, key: &str) -> f32 {
+        self.desc_h.get(key).copied().unwrap_or(0.0)
+    }
+
+    pub(crate) fn set_desc_h(&mut self, key: &str, height: f32) {
+        self.desc_h.insert(key.to_owned(), height);
+    }
+
+    pub(crate) fn sheet_drag(&self, key: &str) -> f32 {
+        self.sheet_drag.get(key).copied().unwrap_or(0.0)
+    }
+
+    pub(crate) fn set_sheet_drag(&mut self, key: &str, y: f32) {
+        if y <= 0.0 {
+            self.sheet_drag.remove(key);
+        } else {
+            self.sheet_drag.insert(key.to_owned(), y);
+        }
+    }
+
+    pub(crate) fn scroll_pos(&self, key: &str) -> Option<[f32; 3]> {
+        self.scroll.get(key).copied()
+    }
+
+    pub(crate) fn set_scroll_pos(&mut self, key: &str, pos: [f32; 3]) {
+        let same = self.scroll.get(key).is_some_and(|old| {
+            (old[0] - pos[0]).abs() < 0.01 && (old[1] - pos[1]).abs() < 0.01 && (old[2] - pos[2]).abs() < 0.01
+        });
+        if !same {
+            self.scroll.insert(key.to_owned(), pos);
+        }
+    }
+
+    pub(crate) fn panel_rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.panel.get(key).copied()
+    }
+
+    pub(crate) fn set_panel_rect(&mut self, key: &str, rect: [f32; 4]) {
+        let same = self.panel.get(key).is_some_and(|old| {
+            (old[0] - rect[0]).abs() < 0.01
+                && (old[1] - rect[1]).abs() < 0.01
+                && (old[2] - rect[2]).abs() < 0.01
+                && (old[3] - rect[3]).abs() < 0.01
+        });
+        if !same {
+            self.panel.insert(key.to_owned(), rect);
+        }
+    }
+
+    pub(crate) fn clear_dialog(&mut self, key: &str) {
+        self.condensed.remove(key);
+        self.desc_h.remove(key);
+        self.sheet_drag.remove(key);
+        self.scroll.remove(key);
     }
 
     fn wake(&self, tx: &mut Tx) {
