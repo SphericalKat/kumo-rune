@@ -275,6 +275,7 @@ fn comparison<S: 'static>(
         let diff_access = Rc::clone(&view.diff_access);
         move |s: &mut S| diff_access(s)
     })
+    .menu_key(format!("{}-diff-options", view.key))
     .stats(data.stats)
     .truncated(data.truncated)
     .omitted_files(data.omitted_files)
@@ -330,6 +331,7 @@ fn comparison<S: 'static>(
         let diff_access = Rc::clone(&view.diff_access);
         move |s: &mut S| diff_access(s)
     })
+    .browser_key(format!("{}-diff", view.key))
     .stats(data.stats)
     .truncated(data.truncated)
     .omitted_files(data.omitted_files)

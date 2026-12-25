@@ -126,6 +126,7 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
     /// The menu with Fork and Delete, and on narrow blocks also Clone, Tokens and the open file's actions.
     pub fn menu(&self, k: &Theme, layer: &mut Vec<El>) -> El {
         let mut menu = ArtifactsRepoMenu::new(self.ui, self.state, self.data, self.options, self.labels)
+            .key(self.key.clone())
             .width(self.width)
             .viewport(self.viewport_width, self.viewport_height)
             .state_lens(lens_of(&self.access));
@@ -152,6 +153,7 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
         layer: &mut Vec<El>,
     ) -> El {
         let mut clone = ArtifactsCloneButton::new(self.ui, self.state, self.data, self.options, self.labels)
+            .key(self.key.clone())
             .width(self.width)
             .viewport(self.viewport_width, self.viewport_height)
             .state_lens(lens_of(&self.access));
@@ -169,6 +171,7 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
         layer: &mut Vec<El>,
     ) -> El {
         let mut button = ArtifactsForkButton::new(self.ui, self.state, self.data, self.options, self.labels)
+            .key(self.key.clone())
             .viewport(self.viewport_width, self.viewport_height)
             .state_lens(lens_of(&self.access));
         if let Some(fork) = self.fork_repo.clone() {
@@ -575,7 +578,7 @@ impl<S: 'static> RepoSwitcher<'_, S> {
             let items = self.data.repos.data.as_ref();
             let error = self.data.repos.error.is_some();
             let rows = if items.is_none() && !error {
-                row().px(8.0).py(6.0).child(say(labels.loading.clone(), BASE, k.text_subtle))
+                col().padding(6.0).child(row().px(8.0).py(6.0).child(say(labels.loading.clone(), BASE, k.text_subtle)))
             } else {
                 let current_namespace = self.location.namespace.as_deref();
                 let others: Vec<&Repo> = items
@@ -1929,7 +1932,8 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 let key_acc = Rc::clone(&self.access);
                 let paths = FileSearch::of(self.data).paths;
                 let recent = self.state.recent_files.clone();
-                let key_handler = finder_input_key_handler(move |s: &mut S| key_acc(s), paths, recent);
+                let key_handler =
+                    finder_input_key_handler(controls_key.clone(), move |s: &mut S| key_acc(s), paths, recent);
                 let finder_key = format!("{}-finder", self.key);
                 let morph = ArtifactsSearchMorph::new(finder_key, self.state.finder_open, &self.state.finder_query)
                     .label(labels.find_file_by_name.clone())
@@ -1998,6 +2002,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     move |s: &mut S| &mut tree_access(s).tree,
                 )
                 .viewport(self.viewport_width, self.viewport_height)
+                .key(self.key.clone())
                 .on_retry(refresh_handler(&self.access))
                 .on_keep_searching(self.keep_searching.clone())
                 .preview_icon(preview_icon_of(self.options))
@@ -2076,6 +2081,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
         match location.tab {
             Tab::Tokens => {
                 let mut tokens = ArtifactsTokens::new(view.ui, view.state, view.data, view.options, labels)
+                    .key(view.key.clone())
                     .width(width)
                     .viewport(view.viewport_width, view.viewport_height)
                     .state_lens(lens);
@@ -2319,6 +2325,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         move |s: &mut S| block_access(s),
                         move |s: &mut S| &mut tree_access(s).tree,
                     )
+                    .key(view.key.clone())
                     .on_retry(refresh_handler(&access))
                     .preview_icon(preview_icon_of(view.options));
                     if let Some(current) = readme_current {

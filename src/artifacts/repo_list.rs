@@ -219,6 +219,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         .key(format!("{prefix}-new"));
                     let menu = Dropdown::new(self.ui, menu_key.clone(), labels.new_repository.clone(), open)
                         .width(208.0)
+                        .side_offset(6.0)
                         .on_open_change(move |s: &mut S, open| acc_menu(s).new_repo_menu_open = open)
                         .item(DropdownItem::new(labels.create_from_scratch.clone()).icon(&FILE_PLUS).on_press(
                             move |s: &mut S| {

@@ -24,8 +24,8 @@ use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsFileListRetry, ArtifactsMatches,
     ArtifactsSkeleton, ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus,
     DirectoryRows, MatchedText, ResourceStateOptions, SKELETON_WIDTHS, closes_popup, copy_text, footer_classes,
-    interactive_row_classes, is_copied, list_classes, on_row_key, popup_below, resource_state, row_classes,
-    search_morph_input_key, search_morph_trigger_key, stale_error, status_of,
+    interactive_row_classes, is_copied, list_classes, match_row_key, on_row_key, popup_below, resource_state,
+    row_classes, search_morph_input_key, search_morph_trigger_key, stale_error, status_of,
 };
 use super::state::{ArtifactsState, ToolbarMode};
 use super::types::{ArtifactsData, ArtifactsOptions, FileData, Location, RepoLocation, Tab, TreeEntry, TreeEntryType};
@@ -203,6 +203,7 @@ pub fn finder_trigger_key(prefix: &str) -> String {
 
 /// Keys in the finder field: Enter opens the best match, Arrow Down focuses the first row.
 pub fn finder_input_key_handler<S: 'static>(
+    controls_key: String,
     access: impl for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState + 'static,
     paths: Option<Vec<String>>,
     recent: Vec<String>,
@@ -225,7 +226,7 @@ pub fn finder_input_key_handler<S: 'static>(
             true
         }
         Key::Down => {
-            tx.focus("match-row-0", true);
+            tx.focus(match_row_key(&controls_key, 0), true);
             true
         }
         _ => false,
@@ -1104,7 +1105,8 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             .pt(12.0)
                             .pb(4.0),
                     );
-                    let keys: Rc<Vec<String>> = Rc::new((0..recent.len()).map(|i| format!("match-row-{i}")).collect());
+                    let keys: Rc<Vec<String>> =
+                        Rc::new((0..recent.len()).map(|i| match_row_key(&self.controls_key, i)).collect());
                     let mut list = list_classes(col()).role("list");
                     for (index, path) in recent.iter().enumerate() {
                         let item = finder_row(
@@ -1141,7 +1143,8 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let all_matches = find_paths(paths.unwrap_or(&[]), &query_raw, &ctx.state.recent_files);
                 let limit = if ctx.state.finder_limit_query == query_raw { ctx.state.finder_limit.max(1) } else { 50 };
                 let visible = all_matches.len().min(limit);
-                let keys: Rc<Vec<String>> = Rc::new((0..visible).map(|i| format!("match-row-{i}")).collect());
+                let keys: Rc<Vec<String>> =
+                    Rc::new((0..visible).map(|i| match_row_key(&self.controls_key, i)).collect());
                 let match_list: Rc<Vec<String>> = Rc::new(all_matches);
                 let row_keys = Rc::clone(&keys);
                 let row_matches = Rc::clone(&match_list);
@@ -1172,6 +1175,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             &theme,
                         )
                     })
+                    .key(self.controls_key.clone())
                     .limit(limit)
                     .complete(complete)
                     .folders_read(search.folders_read)
@@ -1822,7 +1826,7 @@ fn finder_row<S: 'static>(
         .label(path.to_owned())
         .on_press(press)
         .build()
-        .key(format!("match-row-{index}"))
+        .key(match_row_key(prefix, index))
         .on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
             if event.key == Key::Escape {
                 let state = key_access(s);

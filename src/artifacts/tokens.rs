@@ -29,11 +29,11 @@ use crate::{Badge, BadgeVariant, Button, Theme, Ui, icons};
 pub type RevokeHandler = Rc<dyn for<'a> Fn(StateAccess<'a>, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
 
 const TOKEN_FAIL_PREFIX: &str = "artifacts-token:";
-const TOKEN_SHEET_KEY: &str = "artifacts-token-sheet";
 
 /// The repository's tokens, with Revoke on active tokens and the token action
 /// sheet on phones.
 pub struct ArtifactsTokens<'a> {
+    key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
@@ -54,6 +54,7 @@ impl<'a> ArtifactsTokens<'a> {
         labels: &'a Labels,
     ) -> ArtifactsTokens<'a> {
         ArtifactsTokens {
+            key: "artifacts".into(),
             ui,
             state,
             data,
@@ -64,6 +65,12 @@ impl<'a> ArtifactsTokens<'a> {
             lens: None,
             revoke: None,
         }
+    }
+
+    /// The start of its keys. Give each block in a window its own.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
     }
 
     /// The width of the artifacts block, for the compact layout.
@@ -255,7 +262,7 @@ impl<'a> ArtifactsTokens<'a> {
             let trigger = format!("token-dots-{}", selected.id);
             let title =
                 if confirming { self.labels.revoke_token_title.clone() } else { self.labels.token_actions.clone() };
-            let mut dialog = LayerDialog::new(self.ui, TOKEN_SHEET_KEY, title, sheet_body, true)
+            let mut dialog = LayerDialog::new(self.ui, format!("{}-token-sheet", self.key), title, sheet_body, true)
                 .description(repo_name)
                 .close_label(self.labels.close.clone())
                 .dismiss_disabled(pending)

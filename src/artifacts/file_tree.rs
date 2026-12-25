@@ -1214,6 +1214,7 @@ fn project_query<S: 'static>(
 
 /// The desktop repository sidebar: a virtualized file tree with lazy folder fallback.
 pub struct ArtifactsFileTree<'a, S: 'static> {
+    key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
     tree_state: &'a ArtifactsTreeState,
@@ -1248,6 +1249,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             move |s: &mut S| tree_access(s)
         });
         ArtifactsFileTree {
+            key: "artifacts".into(),
             ui,
             state,
             tree_state,
@@ -1261,6 +1263,12 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             tree_access,
             tree_lens,
         }
+    }
+
+    /// The start of its keys. Give each block in a window its own.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
     }
 
     /// The file to mark as showing. The default is `location.file`; a layout showing a folder README passes it here.
@@ -1283,7 +1291,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
 
     pub fn build(self, k: &Theme) -> El {
         let Some(location) = self.state.repo_location().cloned() else {
-            return el().key("artifacts-file-tree").size(0.0, 0.0).a11y_hidden();
+            return el().key(format!("{}-file-tree", self.key)).size(0.0, 0.0).a11y_hidden();
         };
         let labels = self.labels;
         let git_ref = location.git_ref.clone();
@@ -1326,7 +1334,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
         let current = self.current.clone().or_else(|| location.file.clone());
 
         let mut nav = col()
-            .key("artifacts-file-tree")
+            .key(format!("{}-file-tree", self.key))
             .role("navigation")
             .label(labels.files.clone())
             .w_full()
@@ -1385,7 +1393,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
 
         if let Some(matches) = matches_index {
             let main = build_artifacts_tree(
-                "artifacts-tree",
+                &format!("{}-tree", self.key),
                 &self.tree_state.tree,
                 project_tree::<S>(Rc::clone(&self.tree_access)),
                 full_index.unwrap_or_default(),
@@ -1399,7 +1407,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                 k,
             );
             let matched = build_artifacts_tree(
-                "artifacts-tree-matches",
+                &format!("{}-tree-matches", self.key),
                 &self.tree_state.matches,
                 project_matches::<S>(Rc::clone(&self.tree_access)),
                 matches,
@@ -1416,7 +1424,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
         } else if ready {
             let paths = if let Some(index) = full_index { index } else { lazy };
             let main = build_artifacts_tree(
-                "artifacts-tree",
+                &format!("{}-tree", self.key),
                 &self.tree_state.tree,
                 project_tree::<S>(Rc::clone(&self.tree_access)),
                 paths,
@@ -1583,6 +1591,7 @@ fn build_artifacts_tree<'a, S: 'static>(
 
 /// The phone file sheet: a button naming the open file or folder and the sheet it opens.
 pub struct ArtifactsFileSheet<'a, S: 'static> {
+    key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
     tree_state: &'a ArtifactsTreeState,
@@ -1609,6 +1618,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
         tree_access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState + 'static,
     ) -> ArtifactsFileSheet<'a, S> {
         ArtifactsFileSheet {
+            key: "artifacts".into(),
             ui,
             state,
             tree_state,
@@ -1622,6 +1632,12 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             access: Rc::new(access),
             tree_access: Rc::new(tree_access),
         }
+    }
+
+    /// The start of its keys. Give each block in a window its own.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
     }
 
     /// The window size, for the sheet's height and its layout above 640 points. The default is 390 by 800.
@@ -1651,7 +1667,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
 
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location().cloned() else {
-            return el().key("artifacts-file-sheet").size(0.0, 0.0).a11y_hidden();
+            return el().key(format!("{}-file-sheet", self.key)).size(0.0, 0.0).a11y_hidden();
         };
         let labels = self.labels;
         let resolved = resolve_location(&location);
@@ -1692,7 +1708,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             None => reference,
         };
 
-        let trigger_key = "artifacts-file-sheet-trigger".to_owned();
+        let trigger_key = format!("{}-file-sheet-trigger", self.key);
         let trigger_aria = labels.files_button(if path.is_empty() { &location.repo } else { &path });
         let preview = |path: &str| -> Option<IconSource> { self.preview_icon.as_ref().and_then(|f| f(path)) };
         let trigger_icon = match &file {
@@ -2022,7 +2038,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 tx.focus(close_key.clone(), ring);
             }
         });
-        LayerDialog::new(self.ui, "artifacts-file-sheet", labels.files.clone(), body, true)
+        LayerDialog::new(self.ui, format!("{}-file-sheet", self.key), labels.files.clone(), body, true)
             .description(description)
             .close_label(labels.close.clone())
             .viewport(self.viewport_width, self.viewport_height)

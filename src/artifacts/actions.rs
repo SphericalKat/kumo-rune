@@ -84,17 +84,6 @@ const FORK_BUTTON_OWNER: &str = "fork-button";
 const DELETE_BUTTON_OWNER: &str = "delete-button";
 const CLONE_BUTTON_OWNER: &str = "clone-button";
 
-const MENU_TRIGGER_KEY: &str = "artifacts-repo-menu-trigger";
-const FORK_TRIGGER_KEY: &str = "artifacts-fork-trigger";
-const DELETE_TRIGGER_KEY: &str = "artifacts-delete-trigger";
-const CLONE_TRIGGER_KEY: &str = "artifacts-clone-trigger";
-
-const FORK_DIALOG_KEY: &str = "artifacts-fork-dialog";
-const DELETE_DIALOG_KEY: &str = "artifacts-delete-dialog";
-const CLONE_SHEET_KEY: &str = "artifacts-clone-sheet";
-const ACTIONS_SHEET_KEY: &str = "artifacts-repo-actions";
-const CLONE_POPOVER_KEY: &str = "artifacts-clone-popover";
-
 /// One row of a phone action sheet.
 pub struct SheetAction {
     icon: IconSource,
@@ -180,6 +169,7 @@ impl SheetAction {
 ///
 /// Shown when the options allow forking and the block is in a repository.
 pub struct ArtifactsForkButton<'a> {
+    key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
@@ -202,6 +192,7 @@ impl<'a> ArtifactsForkButton<'a> {
         labels: &'a Labels,
     ) -> ArtifactsForkButton<'a> {
         ArtifactsForkButton {
+            key: "artifacts".into(),
             ui,
             state,
             data,
@@ -214,6 +205,12 @@ impl<'a> ArtifactsForkButton<'a> {
             label: None,
             fork: None,
         }
+    }
+
+    /// The start of its keys. Give each block in a window its own.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
     }
 
     /// The window size, for dialogs and sheets.
@@ -282,7 +279,7 @@ impl<'a> ArtifactsForkButton<'a> {
         if self.size == Size::Sm || self.size == Size::Xs {
             button = button.with(|e| e.gap(6.0));
         }
-        button = button.key(FORK_TRIGGER_KEY);
+        button = button.key(format!("{}-fork-trigger", self.key));
         if let Some(lens) = lens.clone() {
             let source = source.clone();
             button = button.on_press(TxHandler::from_erased(move |mut s, _tx| {
@@ -300,7 +297,7 @@ impl<'a> ArtifactsForkButton<'a> {
                 &lens,
                 self.fork.clone(),
                 &source,
-                Some(FORK_TRIGGER_KEY),
+                Some(&format!("{}-fork-trigger", self.key)),
                 self.viewport,
                 k,
                 layer,
@@ -314,6 +311,7 @@ impl<'a> ArtifactsForkButton<'a> {
 ///
 /// Shown when the options allow deleting and the block is in a repository.
 pub struct ArtifactsDeleteButton<'a> {
+    key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
@@ -336,6 +334,7 @@ impl<'a> ArtifactsDeleteButton<'a> {
         labels: &'a Labels,
     ) -> ArtifactsDeleteButton<'a> {
         ArtifactsDeleteButton {
+            key: "artifacts".into(),
             ui,
             state,
             data,
@@ -348,6 +347,12 @@ impl<'a> ArtifactsDeleteButton<'a> {
             label: None,
             delete: None,
         }
+    }
+
+    /// The start of its keys. Give each block in a window its own.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
     }
 
     /// The window size, for dialogs and sheets.
@@ -418,7 +423,7 @@ impl<'a> ArtifactsDeleteButton<'a> {
             }
             None => Button::icon_only(&icons::TRASH, self.labels.delete_label(&name)).variant(variant).size(self.size),
         };
-        button = button.key(DELETE_TRIGGER_KEY);
+        button = button.key(format!("{}-delete-trigger", self.key));
         if let Some(lens) = lens.clone() {
             button = button.on_press(TxHandler::from_erased(move |mut s, _tx| {
                 let state = lens(s.reborrow());
@@ -435,7 +440,7 @@ impl<'a> ArtifactsDeleteButton<'a> {
                 &lens,
                 self.delete.clone(),
                 &name,
-                Some(DELETE_TRIGGER_KEY),
+                Some(&format!("{}-delete-trigger", self.key)),
                 self.viewport,
                 k,
                 layer,
@@ -449,6 +454,7 @@ impl<'a> ArtifactsDeleteButton<'a> {
 /// or below 640 points the action sheet with Clone, Fork, Tokens, the open file's
 /// actions and Delete.
 pub struct ArtifactsRepoMenu<'a> {
+    key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
@@ -472,6 +478,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
         labels: &'a Labels,
     ) -> ArtifactsRepoMenu<'a> {
         ArtifactsRepoMenu {
+            key: "artifacts".into(),
             ui,
             state,
             data,
@@ -490,6 +497,12 @@ impl<'a> ArtifactsRepoMenu<'a> {
     /// The width of the artifacts block, for the compact layout.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
+        self
+    }
+
+    /// The start of its keys. Give each block in a window its own.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
         self
     }
 
@@ -579,7 +592,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
         } else {
             trigger_button.size(Size::Sm)
         };
-        trigger_button = trigger_button.key(MENU_TRIGGER_KEY);
+        trigger_button = trigger_button.key(format!("{}-repo-menu-trigger", self.key));
 
         let trigger = if compact {
             {
@@ -609,12 +622,18 @@ impl<'a> ArtifactsRepoMenu<'a> {
                     sheet_action_width(self.viewport.0),
                     k,
                 );
-                LayerDialog::new(self.ui, ACTIONS_SHEET_KEY, self.labels.repository_actions.clone(), body, true)
-                    .close_label(self.labels.close.clone())
-                    .viewport(self.viewport.0, self.viewport.1)
-                    .trigger_key(MENU_TRIGGER_KEY)
-                    .on_close(close)
-                    .build(k, layer);
+                LayerDialog::new(
+                    self.ui,
+                    format!("{}-repo-actions", self.key),
+                    self.labels.repository_actions.clone(),
+                    body,
+                    true,
+                )
+                .close_label(self.labels.close.clone())
+                .viewport(self.viewport.0, self.viewport.1)
+                .trigger_key(format!("{}-repo-menu-trigger", self.key))
+                .on_close(close)
+                .build(k, layer);
             }
             trigger
         } else {
@@ -674,7 +693,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
             }
             let trigger = trigger_button.build(k).press_on_return();
             repo_menu(
-                "artifacts-repo-menu",
+                &format!("{}-repo-menu", self.key),
                 self.labels.repository_actions.clone(),
                 menu_open,
                 items,
@@ -696,7 +715,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
                 self.create_token.as_ref(),
                 MENU_OWNER,
                 &repo,
-                Some(MENU_TRIGGER_KEY),
+                Some(&format!("{}-repo-menu-trigger", self.key)),
                 self.viewport,
                 k,
                 layer,
@@ -712,7 +731,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
                 self.fork.as_ref(),
                 MENU_OWNER,
                 &repo,
-                Some(MENU_TRIGGER_KEY),
+                Some(&format!("{}-repo-menu-trigger", self.key)),
                 self.viewport,
                 k,
                 layer,
@@ -728,7 +747,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
                 self.delete.as_ref(),
                 MENU_OWNER,
                 &repo,
-                Some(MENU_TRIGGER_KEY),
+                Some(&format!("{}-repo-menu-trigger", self.key)),
                 self.viewport,
                 k,
                 layer,
@@ -742,6 +761,7 @@ impl<'a> ArtifactsRepoMenu<'a> {
 /// "Copy clone command" button that mints a token lazily on click, followed by
 /// the Git URL row.
 pub struct ArtifactsCloneButton<'a> {
+    key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
@@ -766,6 +786,7 @@ impl<'a> ArtifactsCloneButton<'a> {
         labels: &'a Labels,
     ) -> ArtifactsCloneButton<'a> {
         ArtifactsCloneButton {
+            key: "artifacts".into(),
             ui,
             state,
             data,
@@ -785,6 +806,12 @@ impl<'a> ArtifactsCloneButton<'a> {
     /// The width of the artifacts block, for the compact layout.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
+        self
+    }
+
+    /// The start of its keys. Give each block in a window its own.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
         self
     }
 
@@ -860,7 +887,11 @@ impl<'a> ArtifactsCloneButton<'a> {
         let empty_repo = is_empty_repo(self.state, self.data);
 
         if empty_repo {
-            let mut button = Button::new(text).primary().size(self.size).icon(&icons::TERMINAL).key(CLONE_TRIGGER_KEY);
+            let mut button = Button::new(text)
+                .primary()
+                .size(self.size)
+                .icon(&icons::TERMINAL)
+                .key(format!("{}-clone-trigger", self.key));
             {
                 let lens = Rc::clone(&lens);
                 button = button.on_press(TxHandler::from_erased(move |mut s, _tx| {
@@ -879,7 +910,7 @@ impl<'a> ArtifactsCloneButton<'a> {
                 self.create_token.as_ref(),
                 CLONE_BUTTON_OWNER,
                 &repo_name,
-                Some(CLONE_TRIGGER_KEY),
+                Some(&format!("{}-clone-trigger", self.key)),
                 self.viewport,
                 k,
                 layer,
@@ -902,7 +933,7 @@ impl<'a> ArtifactsCloneButton<'a> {
             }
             button
         };
-        button = button.disabled(disabled).key(CLONE_TRIGGER_KEY);
+        button = button.disabled(disabled).key(format!("{}-clone-trigger", self.key));
         if !disabled {
             let lens = Rc::clone(&lens);
             button = button.on_press(TxHandler::from_erased(move |mut s, _tx| {
@@ -929,7 +960,7 @@ impl<'a> ArtifactsCloneButton<'a> {
                 self.create_token.as_ref(),
                 CLONE_BUTTON_OWNER,
                 &repo_name,
-                Some(CLONE_TRIGGER_KEY),
+                Some(&format!("{}-clone-trigger", self.key)),
                 self.viewport,
                 k,
                 layer,
@@ -947,7 +978,7 @@ impl<'a> ArtifactsCloneButton<'a> {
                 state.create_form.pending = false;
             })
         };
-        let mut pop = headless::Popover::new(CLONE_POPOVER_KEY)
+        let mut pop = headless::Popover::new(format!("{}-clone-popover", self.key))
             .open(popover_open)
             .label(self.labels.clone_title(&repo_name))
             .trigger(trigger)
@@ -1106,13 +1137,19 @@ fn fork_dialog(
         .loading(pending)
         .disabled(!valid || pending)
         .on_press(submit);
-    let mut dialog = LayerDialog::new(ui, FORK_DIALOG_KEY, labels.fork_title(source), body, true)
-        .size(LayerDialogSize::Sm)
-        .dismiss_label(labels.cancel.clone())
-        .dismiss_disabled(pending)
-        .action(action)
-        .viewport(viewport.0, viewport.1)
-        .on_close(close);
+    let mut dialog = LayerDialog::new(
+        ui,
+        format!("{}-fork-dialog", trigger.unwrap_or("artifacts")),
+        labels.fork_title(source),
+        body,
+        true,
+    )
+    .size(LayerDialogSize::Sm)
+    .dismiss_label(labels.cancel.clone())
+    .dismiss_disabled(pending)
+    .action(action)
+    .viewport(viewport.0, viewport.1)
+    .on_close(close);
     if let Some(trigger) = trigger {
         dialog = dialog.trigger_key(trigger);
     }
@@ -1263,15 +1300,21 @@ fn delete_dialog(
         .loading(pending)
         .disabled(!confirmed || pending)
         .on_press(submit);
-    let mut dialog = LayerDialog::new(ui, DELETE_DIALOG_KEY, labels.delete_repository.clone(), body, true)
-        .description(labels.delete_description.clone())
-        .size(LayerDialogSize::Sm)
-        .alert(true)
-        .dismiss_label(labels.cancel.clone())
-        .dismiss_disabled(pending)
-        .action(action)
-        .viewport(viewport.0, viewport.1)
-        .on_close(close);
+    let mut dialog = LayerDialog::new(
+        ui,
+        format!("{}-delete-dialog", trigger.unwrap_or("artifacts")),
+        labels.delete_repository.clone(),
+        body,
+        true,
+    )
+    .description(labels.delete_description.clone())
+    .size(LayerDialogSize::Sm)
+    .alert(true)
+    .dismiss_label(labels.cancel.clone())
+    .dismiss_disabled(pending)
+    .action(action)
+    .viewport(viewport.0, viewport.1)
+    .on_close(close);
     if let Some(trigger) = trigger {
         dialog = dialog.trigger_key(trigger);
     }
@@ -1311,11 +1354,17 @@ fn clone_sheet_if_open(
         Size::Lg,
         k,
     ));
-    let mut dialog = LayerDialog::new(ui, CLONE_SHEET_KEY, labels.clone_title(repo_name), body, true)
-        .description(labels.clone_description(clone_scope(options.allow_write_tokens)))
-        .close_label(labels.close.clone())
-        .viewport(viewport.0, viewport.1)
-        .on_close(close);
+    let mut dialog = LayerDialog::new(
+        ui,
+        format!("{}-clone-sheet", trigger.unwrap_or("artifacts")),
+        labels.clone_title(repo_name),
+        body,
+        true,
+    )
+    .description(labels.clone_description(clone_scope(options.allow_write_tokens)))
+    .close_label(labels.close.clone())
+    .viewport(viewport.0, viewport.1)
+    .on_close(close);
     if let Some(trigger) = trigger {
         dialog = dialog.trigger_key(trigger);
     }

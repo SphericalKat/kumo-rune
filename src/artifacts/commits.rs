@@ -1365,6 +1365,7 @@ fn commit_diff_files<S: 'static>(
         let diff_access = Rc::clone(ctx.diff_access);
         move |s: &mut S| diff_access(s)
     })
+    .menu_key(format!("{}-diff-options", ctx.key))
     .stats(data.stats)
     .truncated(data.truncated)
     .omitted_files(data.omitted_files)
@@ -1377,6 +1378,7 @@ fn commit_diff_files<S: 'static>(
         let diff_access = Rc::clone(ctx.diff_access);
         move |s: &mut S| diff_access(s)
     })
+    .browser_key(format!("{}-diff", ctx.key))
     .stats(data.stats)
     .truncated(data.truncated)
     .omitted_files(data.omitted_files)

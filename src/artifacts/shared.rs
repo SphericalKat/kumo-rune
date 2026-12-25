@@ -1613,6 +1613,7 @@ impl Default for ArtifactsFileListRetry<'_> {
 
 /// Ranked file matches in pages of 50, with a match count and Show more.
 pub struct ArtifactsMatches<'a> {
+    key: String,
     paths: Option<&'a [String]>,
     recent: &'a [String],
     query: String,
@@ -1630,6 +1631,7 @@ impl<'a> ArtifactsMatches<'a> {
     /// `paths` are every known path, `recent` breaks ties and `query` is the search text.
     pub fn new(paths: Option<&'a [String]>, recent: &'a [String], query: impl Into<String>) -> ArtifactsMatches<'a> {
         ArtifactsMatches {
+            key: "artifacts".into(),
             paths,
             recent,
             query: query.into(),
@@ -1642,6 +1644,12 @@ impl<'a> ArtifactsMatches<'a> {
             keep_searching: None,
             labels: None,
         }
+    }
+
+    /// The start of its keys. Give each block in a window its own.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
     }
 
     /// Builds a row for a matching path.
@@ -1723,7 +1731,8 @@ impl<'a> ArtifactsMatches<'a> {
         let count = visible.len();
         let mut list = list_classes(col()).role("list");
         for (index, path) in visible.iter().enumerate() {
-            let row_key = format!("match-row-{index}");
+            let row_key = match_row_key(&self.key, index);
+            let keys = self.key.clone();
             let row = render(path.as_str()).key(row_key.clone());
             list = list.child(
                 el().key(index.to_string())
@@ -1737,7 +1746,7 @@ impl<'a> ArtifactsMatches<'a> {
                             Key::Up => index.saturating_sub(1),
                             _ => return false,
                         };
-                        tx.focus(format!("match-row-{next}"), true);
+                        tx.focus(match_row_key(&keys, next), true);
                         true
                     })
                     .child(row),
@@ -1961,4 +1970,9 @@ pub(super) fn closes_popup(close: TxHandler) -> TxHandler {
         }
         close.call(s, tx);
     })
+}
+
+/// The key of a file search result, shared by the list and the search field's arrow keys.
+pub(super) fn match_row_key(prefix: &str, index: usize) -> String {
+    format!("{prefix}-match-row-{index}")
 }
