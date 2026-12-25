@@ -435,10 +435,10 @@ impl Banner {
         } else {
             let mut stack = col().shrink().gap(2.0);
             if let Some(title) = title {
-                stack = stack.child(say(title, weight(BASE, 500.0).lh(19.25), ink).wrap());
+                stack = stack.child(say(title, weight(BASE, 500.0).lh(19.25), ink).wrap().copy_breaks(2, 2));
             }
             if let Some(description) = description {
-                stack = stack.child(say(description, small, ink).wrap());
+                stack = stack.child(say(description, small, ink).wrap().copy_breaks(2, 2));
             }
             if let Some(e) = description_el {
                 stack = stack.child(e);

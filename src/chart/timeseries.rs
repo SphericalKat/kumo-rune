@@ -460,7 +460,7 @@ impl<'a> TimeseriesChart<'a> {
             self.keep_dropped(mem);
         }
         let hover = loaded.and_then(|m| m.hover.get());
-        let brush = loaded.and_then(|m| m.brush);
+        let brush = loaded.and_then(|m| m.brush.get());
         let undotted = loaded.and_then(|m| m.undotted);
 
         let visible = self.visible();
@@ -522,11 +522,11 @@ impl<'a> TimeseriesChart<'a> {
             }
             looks.extend(strands.iter().enumerate().map(|(i, strand)| {
                 let line = self.kind == ChartKind::Line;
-                let [mut glow, dot] = glows.look(i);
+                let [mut glow, mut area, dot] = glows.look(i);
                 if hover.is_none() && highlight == Some(strand.series) {
-                    glow = Glow::Lifted;
+                    (glow, area) = (Glow::Lifted, Glow::Lifted);
                 } else if dimmed(strand.series) {
-                    glow = Glow::Faded;
+                    (glow, area) = (Glow::Faded, Glow::Faded);
                 }
                 let lifted = glow == Glow::Lifted;
                 let bars: &[[f64; 2]] = if line { &[] } else { &strand.data };
@@ -535,6 +535,14 @@ impl<'a> TimeseriesChart<'a> {
                     dot,
                     lifted,
                     lift: mem.motion.state(Channel::Lift, i, if line && lifted { 1.0 } else { 0.0 }, now),
+                    area_lifted: area == Glow::Lifted,
+                    area_lift: mem.motion.state(
+                        Channel::AreaLift,
+                        i,
+                        if area == Glow::Lifted { 1.0 } else { 0.0 },
+                        now,
+                    ),
+                    top_bar: bars.iter().position(|point| lifted && glows.time() == Some(point[0])),
                     bar_lifts: bars
                         .iter()
                         .enumerate()
@@ -629,10 +637,9 @@ impl<'a> TimeseriesChart<'a> {
         let data_hover = self.data.clone();
         let vis_hover = visible.clone();
         let markers_hover = self.markers.clone();
-        let kind_hover = self.kind;
         let strands_hover = Rc::clone(&strands);
         root = root.on_pointer_move_local_handler(PointerHandler::from_erased(
-            move |mut s: StateAccess<'_>, ev: PointerEvent, _: &mut Tx| {
+            move |mut s: StateAccess<'_>, ev: PointerEvent, tx: &mut Tx| {
                 let ui = lens_hover(s.reborrow());
                 let c = ui.charts.entry(key_hover.clone()).or_default();
                 if c.stale.get().is_some() {
@@ -655,15 +662,16 @@ impl<'a> TimeseriesChart<'a> {
                     c.undotted = None;
                 }
                 c.point_at(Some(ChartHover { target, x: ev.x, y: ev.y }));
-                if let Some(b) = c.brush {
-                    c.brush = Some([b[0], ev.x]);
+                if let Some(b) = c.brush.get() {
+                    c.brush.set(Some([b[0], ev.x]));
                 }
                 let glows = c.glows.get_mut();
                 if m.is_some() {
                     glows.go(None, None, &strands_hover);
                 } else {
                     let dots = c.undotted.is_none();
-                    let next = part_at(kind_hover, &lh, &strands_hover, &vis_hover, glows, dots, [ev.x, ev.y]);
+                    let drawn = c.scene.at(&strands_hover, tx.clock());
+                    let next = part_at(&lh, &strands_hover, &drawn, glows, dots, [ev.x, ev.y]);
                     glows.go(next, Some(time), &strands_hover);
                 }
             },
@@ -706,18 +714,17 @@ impl<'a> TimeseriesChart<'a> {
                         });
                         match drag.phase {
                             rune::Phase::Down => {
-                                c.brush = Some([drag.x, drag.x]);
+                                c.brush.set(Some([drag.x, drag.x]));
                                 c.point_at(hover);
                             }
                             rune::Phase::Move => {
-                                if let Some(b) = c.brush {
-                                    c.brush = Some([b[0], drag.x]);
+                                if let Some(b) = c.brush.get() {
+                                    c.brush.set(Some([b[0], drag.x]));
                                 }
                                 c.point_at(hover);
                             }
                             rune::Phase::Up => {
-                                if let Some([a, b]) = c.brush {
-                                    c.brush = None;
+                                if let Some([a, b]) = c.brush.take() {
                                     done = Some(lc2.times_at(a.min(b), a.max(b)));
                                     c.undotted = Some(lc2.nearest_timestamp(&data_drag, &vis_drag, drag.x));
                                 }
@@ -772,51 +779,62 @@ impl<'a> TimeseriesChart<'a> {
     }
 }
 
-/// The part of a series under the pointer. `dots` says whether the dots of the time under the pointer show.
+/// The part of a series under the pointer, where the chart draws it at this moment. `dots` says whether the dots of the
+/// time under the pointer show.
 fn part_at(
-    kind: ChartKind,
     l: &Layout,
     strands: &[Strand],
-    visible: &[bool],
+    drawn: &[StrandView],
     glows: &Glows,
     dots: bool,
     [x, y]: [f32; 2],
 ) -> Option<(usize, Part)> {
-    if kind == ChartKind::Bar {
-        // The last bar lies over the others.
-        let hit = |&[left, base, w, h]: &[f32; 4]| {
-            x >= left && x <= left + w && y >= base.min(base + h) && y <= base.max(base + h)
-        };
-        return strands
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(i, strand)| l.bars.get(strand.series)?.iter().rposition(hit).map(|bar| (i, Part::Bar(bar))));
+    // The last bar lies over the others.
+    let on_bar = |&[left, base, w, h]: &[f32; 4]| {
+        x >= left && x <= left + w && y >= base.min(base + h) && y <= base.max(base + h)
+    };
+    if let Some(hit) =
+        drawn.iter().rev().find_map(|view| Some((view.index, Part::Bar(view.bars.iter().rposition(on_bar)?))))
+    {
+        return Some(hit);
     }
-    let mut order: Vec<usize> =
-        (0..strands.len()).filter(|&i| visible.get(strands[i].series).copied().unwrap_or(true)).collect();
-    order.sort_by_key(|&i| glows.look(i)[0] == Glow::Lifted);
-    let at = |p: &[f64; 2]| [l.map_x(p[0]), l.map_y(p[1])];
+    let mut order: Vec<&StrandView> = drawn.iter().filter(|view| !view.points.is_empty()).collect();
+    order.sort_by_key(|view| glows.look(view.index)[0] == Glow::Lifted);
     let dot = glows.time().filter(|_| dots);
     let on_dot = |i: usize| {
         let Some(point) = dot.and_then(|time| strands[i].at(time)) else { return false };
-        let [cx, cy] = at(&point);
-        (x - cx).hypot(y - cy) <= dot_radius(glows.look(i)[1]) + if l.dark { 0.0 } else { 1.0 }
+        let [cx, cy] = [l.map_x(point[0]), l.map_y(point[1])];
+        (x - cx).hypot(y - cy) <= dot_radius(glows.look(i)[2]) + if l.dark { 0.0 } else { 1.0 }
     };
-    let on_line = |i: usize| strands[i].data.windows(2).any(|p| on_segment([x, y], at(&p[0]), at(&p[1]), 5.0));
-    let in_area = |i: usize| {
+    if let Some(view) = order.iter().rev().find(|view| on_dot(view.index)) {
+        return Some((view.index, Part::Dot(dot.unwrap_or_default().to_bits())));
+    }
+    let on_line = |view: &StrandView| view.points.windows(2).any(|p| on_segment([x, y], p[0], p[1], 5.0));
+    let in_area = |view: &StrandView| {
         l.gradient
-            && !strands[i].unfinished
-            && strands[i].data.windows(2).any(|p| {
-                let (a, b) = (at(&p[0]), at(&p[1]));
+            && !view.unfinished
+            && view.points.windows(2).any(|p| {
+                let (a, b) = (p[0], p[1]);
                 a[0] <= x && x < b[0] && y >= a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
             })
     };
-    let top =
-        |hit: &dyn Fn(usize) -> bool, part: Part| order.iter().rev().copied().find(|&i| hit(i)).map(|i| (i, part));
-    top(&on_dot, Part::Dot(dot.unwrap_or_default().to_bits()))
-        .or_else(|| top(&on_line, Part::Line))
-        .or_else(|| top(&in_area, Part::Area))
+    let mut shapes: Vec<(u8, &StrandView, Part)> = Vec::new();
+    for view in drawn.iter().filter(|view| !view.points.is_empty()) {
+        let [line, area, _] = glows.look(view.index);
+        shapes.push((layer(false, line == Glow::Lifted), view, Part::Line));
+        shapes.push((layer(true, area == Glow::Lifted), view, Part::Area));
+    }
+    shapes.sort_by_key(|shape| shape.0);
+    let hit = |view: &StrandView, part: Part| if part == Part::Area { in_area(view) } else { on_line(view) };
+    shapes.iter().rev().find(|&&(_, view, part)| hit(view, part)).map(|&(_, view, part)| (view.index, part))
+}
+
+/// The CSS blur of the glow around a marker label. Kumo asks for 8, and the canvas of a browser blurs less than CSS.
+const LABEL_GLOW: f32 = 5.12;
+
+/// The layer of a line or an area. A lifted area lies over a line that is not lifted.
+fn layer(area: bool, lifted: bool) -> u8 {
+    u8::from(!area) + u8::from(lifted)
 }
 
 /// How large the dot of a series is under the pointer.
@@ -1262,7 +1280,7 @@ impl Layout {
                 .radius(6.0)
                 .fill(bg)
                 .shadow_outside()
-                .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 8.0, spread: 0.0, color: bg, inset: false })
+                .box_shadow(Shadow { x: 0.0, y: 0.0, blur: LABEL_GLOW, spread: 0.0, color: bg, inset: false })
                 .child(text);
             let cx = x - 13.0;
             let cy = self.grid.y + 9.0 + w / 2.0;
@@ -1378,7 +1396,11 @@ struct SeriesLook {
     lifted: bool,
     dot: Glow,
     lift: f32,
+    area_lifted: bool,
+    area_lift: f32,
     bar_lifts: Vec<f32>,
+    /// The bar under the pointer.
+    top_bar: Option<usize>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1419,18 +1441,7 @@ fn draw_chart(
         })));
     }
 
-    // Areas first.
     let clip_right = |strand: &StrandView| grid.x - 1.0 + (grid.w + 2.0).ceil() * strand.reveal;
-    // A lifted series lies over the others.
-    let mut strands: Vec<&StrandView> = o.scene.strands.iter().collect();
-    strands.sort_by_key(|strand| o.looks.get(strand.index).is_some_and(|look| look.lifted));
-    for strand in &strands {
-        let (Some(series), Some(look)) = (data.get(strand.series), o.looks.get(strand.index)) else { continue };
-        if o.kind == ChartKind::Line && o.gradient && !strand.unfinished {
-            draw_area(s, strand, lift(series.color, look.lift), look.opacity, clip_right(strand));
-        }
-    }
-
     // Axis ticks.
     for &[_, y, left, _] in across {
         s.ops.push(rune::shape::Op::Segment {
@@ -1454,15 +1465,38 @@ fn draw_chart(
         });
     }
 
-    // Lines or bars.
-    for strand in &strands {
+    // Areas, and lines or bars.
+    let mut shapes: Vec<(u8, &StrandView, bool)> = Vec::new();
+    for strand in &o.scene.strands {
+        let Some(look) = o.looks.get(strand.index) else { continue };
+        shapes.push((layer(false, o.kind == ChartKind::Line && look.lifted), strand, false));
+        if o.kind == ChartKind::Line && o.gradient && !strand.unfinished {
+            shapes.push((layer(true, look.area_lifted), strand, true));
+        }
+    }
+    shapes.sort_by_key(|shape| shape.0);
+    let mut top_bar = None;
+    for (_, strand, area) in shapes {
         let (Some(series), Some(look)) = (data.get(strand.series), o.looks.get(strand.index)) else { continue };
+        if area {
+            draw_area(s, strand, lift(series.color, look.area_lift), look.opacity, clip_right(strand));
+            continue;
+        }
         for (i, bar) in strand.bars.iter().enumerate() {
             let lifted = look.bar_lifts.get(i).copied().unwrap_or(0.0);
-            draw_bar(s, *bar, lift(series.color, lifted).alpha(look.opacity));
+            let color = lift(series.color, lifted).alpha(look.opacity);
+            if look.top_bar == Some(i) {
+                top_bar = Some((*bar, color));
+            } else {
+                draw_bar(s, *bar, color);
+            }
         }
         let color = lift(series.color, look.lift).alpha(look.opacity);
         draw_line(s, strand, color, clip_right(strand));
+    }
+    // Only the bar under the pointer lies over the others, not its whole series.
+    if let Some((bar, color)) = top_bar {
+        draw_bar(s, bar, color);
     }
     for (bar, color) in &o.scene.leaving {
         draw_bar(s, *bar, *color);
@@ -1472,7 +1506,7 @@ fn draw_chart(
     for (t, y) in thresholds.iter().zip(&l.threshold_y) {
         let st = dash_style(LineCap::Butt, LineJoin::Round, Some([4.0, 2.0]));
         s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
-            points: vec![[grid.x, *y], [grid.right(), *y]],
+            points: vec![[grid.x, on_pixels(*y, 1.0)], [grid.right(), on_pixels(*y, 1.0)]],
             closed: false,
             width: 1.0,
             style: st,
@@ -1492,6 +1526,7 @@ fn draw_chart(
             MarkerLineStyle::Dotted => Some([width, width]),
         };
         let st = dash_style(LineCap::Butt, LineJoin::Round, dash);
+        let x = on_pixels(x, width);
         s.ops.push(rune::shape::Op::StrokeStyled(Box::new(rune::shape::StyledStrokeOp {
             points: vec![[x, grid.bottom()], [x, grid.y]],
             closed: false,
@@ -1609,6 +1644,12 @@ fn clip_poly_x(poly: &[[f32; 2]], right: f32) -> Vec<[f32; 2]> {
     out
 }
 
+/// The place of a level or upright line whose edges lie on whole points: ECharts' `subPixelOptimize`.
+fn on_pixels(place: f32, width: f32) -> f32 {
+    let halves = (place * 2.0 + 0.5).floor();
+    if (halves + width.round()) % 2.0 == 0.0 { halves / 2.0 } else { (halves + 1.0) / 2.0 }
+}
+
 fn draw_area(s: &mut rune::Shape, strand: &StrandView, color: Color, dim: f32, clip_right: f32) {
     let (pts, bottom) = (&strand.points, strand.base);
     if pts.len() < 2 {
@@ -1621,7 +1662,15 @@ fn draw_area(s: &mut rune::Shape, strand: &StrandView, color: Color, dim: f32, c
     if clipped.len() < 3 {
         return;
     }
-    let grad = ShapeGradient::vertical(color.alpha(0.4 * 0.7 * dim), color.alpha(0.0));
+    let top = clipped.iter().fold(f32::INFINITY, |top, p| top.min(p[1]));
+    let bottom = clipped.iter().fold(top, |low, p| low.max(p[1]));
+    // Rune fills a gradient in bands, too few for the eye on a dark page. One stop per colour level gives
+    // the bands of a browser. Rune drops the stops after the 64th.
+    let strong = 0.4 * 0.7 * dim;
+    let levels = (strong * 255.0).ceil().clamp(1.0, 63.0);
+    let stops: Vec<(f32, Color)> =
+        (0..=levels as u32).map(|i| i as f32 / levels).map(|t| (t, color.alpha(strong * (1.0 - t)))).collect();
+    let grad = ShapeGradient::linear([0.0, top], [0.0, bottom], stops);
     let idx = s.push_gradient(grad);
     s.ops.push(rune::shape::Op::FillGradient { points: clipped, gradient: idx });
 }
@@ -1718,12 +1767,14 @@ struct TooltipRow {
     color: Color,
 }
 
-/// What the tooltip says: a time, the series rows it shows, and how many more there are.
+/// What the tooltip says: a time, the series rows it shows, how many more there are, and its markers.
 #[derive(Clone, Default)]
 pub(crate) struct TooltipRows {
     time: f64,
     rows: Vec<TooltipRow>,
     hidden: usize,
+    /// The reference markers it lists, and the colour of those without one.
+    marker: Option<(MarkerCluster, Color)>,
 }
 
 fn tooltip_rows(data: &[TimeseriesData], visible: &[bool], ts: f64) -> Vec<TooltipRow> {
@@ -1797,8 +1848,14 @@ fn build_tooltip(
     };
     if let Some(idx) = marker_idx {
         identity = format!("marker-{idx}");
-        if let Some(c) = l.marker_clusters.get(idx) {
-            let state_color = c.color.unwrap_or(l.axis_text);
+        let TooltipRows { rows, hidden, marker, .. } = latest(&|| {
+            let Some(c) = l.marker_clusters.get(idx) else { return TooltipRows::default() };
+            let all = tooltip_rows(&chart.data, &own, c.timestamp);
+            let (rows, hidden) = limit_rows(all, chart.tooltip_max_items);
+            let marker = Some((c.clone(), c.color.unwrap_or(l.axis_text)));
+            TooltipRows { time: c.timestamp, rows, hidden, marker }
+        });
+        if let Some((c, state_color)) = marker {
             if c.markers.len() == 1 {
                 let ts_text = format_ts(c.markers[0].timestamp);
                 est_w = est_w.max(inter_width(&ts_text, 600));
@@ -1834,11 +1891,6 @@ fn build_tooltip(
                 list = list.child(item);
             }
             content = content.child(list);
-            let TooltipRows { rows, hidden, .. } = latest(&|| {
-                let all = tooltip_rows(&chart.data, &own, c.timestamp);
-                let (rows, hidden) = limit_rows(all, chart.tooltip_max_items);
-                TooltipRows { time: c.timestamp, rows, hidden }
-            });
             if !rows.is_empty() {
                 est_h += 17.0; // mt8 + border 1 + pt8
                 let section = series_rows(&rows, hidden, &format_val, k, &mut est_w, &mut est_h);
@@ -1852,7 +1904,7 @@ fn build_tooltip(
             }
         }
     } else {
-        let TooltipRows { time, rows, hidden } = latest(&|| {
+        let TooltipRows { time, rows, hidden, .. } = latest(&|| {
             let time = l.nearest_timestamp(&chart.data, &visible, h.x);
             let all = tooltip_rows(&chart.data, &own, time);
             let (rows, hidden) = if chart.tooltip_mode == TooltipMode::Single {
@@ -1863,7 +1915,7 @@ fn build_tooltip(
             } else {
                 limit_rows(all, chart.tooltip_max_items)
             };
-            TooltipRows { time, rows, hidden }
+            TooltipRows { time, rows, hidden, marker: None }
         });
         if let ([row], TooltipMode::Single) = (rows.as_slice(), chart.tooltip_mode) {
             identity = format!("axis-{}", row.name);

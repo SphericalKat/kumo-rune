@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnimExt, AnyPressHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live,
+    Anim, AnyPressHandler, BoolHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, Pick,
     PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, row,
     text,
 };
@@ -90,6 +90,26 @@ pub(crate) fn browser_outline(e: El, radius: f32, always: bool, k: &Theme) -> El
         if always { e.focus_ring_always() } else { e }.motion(Spring::NONE).inert()
     };
     e.child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
+}
+
+/// The two [`browser_outline`] layers, drawn over a sibling of the control keyed `key` so a
+/// scrolling box does not clip them.
+pub(crate) fn browser_outline_for(key: &str, corners: [f32; 4], always: bool, k: &Theme) -> El {
+    let (accent, halo) = if k.dark {
+        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
+    } else {
+        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
+    };
+    let layer = |width: f32, offset: f32, color: Color| {
+        let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring_for(
+            key.to_string(),
+            width,
+            offset,
+            color,
+        );
+        if always { e.focus_ring_always() } else { e }.motion(Spring::NONE).inert()
+    };
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
 /// Remembers the screen's scale, and says whether it changed.
@@ -318,6 +338,12 @@ thread_local! {
 
 /// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
 pub(crate) fn watch_keys(e: El) -> El {
+    // The key that brings the focus in from nowhere reaches no handler.
+    let e = e.chain_on_focus_within_change_handler(BoolHandler::from_erased(|_, inside, tx| {
+        if inside && tx.focus_visible() {
+            KEYED_AT.set(tx.focused_path().map(str::to_owned));
+        }
+    }));
     e.chain_on_key_preview_handler(KeyHandler::any(|ev: &KeyEvent, tx: &mut Tx| {
         if tx.focus_visible() {
             KEYED.set(0.0);
@@ -326,6 +352,11 @@ pub(crate) fn watch_keys(e: El) -> El {
         }
         if !is_chord(ev) {
             KEYED_AT.set(tx.focused_path().map(str::to_owned));
+            // Tab and the arrows move the focus after this. The read asks for nothing; it is the call that Rune answers
+            // after the layout.
+            tx.read_highlights_after_layout_erased("", [""; 0], |_, _, tx| {
+                KEYED_AT.set(tx.focused_path().map(str::to_owned));
+            });
         }
         false
     }))
@@ -336,15 +367,20 @@ pub(crate) fn is_chord(ev: &KeyEvent) -> bool {
     ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo
 }
 
-/// Ends what [`watch_keys`] started, unless the press is on the control that had the ring. Rune has moved the focus
-/// by now, and does not say from where, so a click straight after Tab still ends the ring.
+/// Ends what [`watch_keys`] started, unless the press is on the control that had the ring. Rune moves the focus only
+/// after this, so the place of the press has to tell.
 pub(crate) fn watch_presses(e: El) -> El {
-    e.on_any_press_handler(AnyPressHandler::any(|_, _, tx| {
-        let again = KEYED_AT.with_borrow(|at| at.is_some() && at.as_deref() == tx.focused_path());
-        KEYED.set(if again { 1.0 } else { 0.0 });
-        if !again {
-            KEYED_AT.take();
-        }
+    e.on_any_press_handler(AnyPressHandler::any(|_, press, tx| {
+        KEYED.set(0.0);
+        let Some(ringed) = KEYED_AT.take().filter(|at| tx.focused_path() == Some(at)) else { return };
+        tx.element_at_with_erased(press.x, press.y, Pick::new().interactive(true), move |_, hit, _| {
+            let inside =
+                |path: &str| path.strip_prefix(&ringed).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+            if hit.is_some_and(|hit| inside(hit.path.as_str())) {
+                KEYED.set(1.0);
+                KEYED_AT.set(Some(ringed));
+            }
+        });
     }))
 }
 
@@ -398,11 +434,44 @@ pub(crate) fn page_highlight(dark: bool) -> Color {
 
 /// Paints a row's highlight behind its content: `color` while `on`, clear otherwise.
 ///
-/// A row with a motion moves between the two as CSS `transition-colors` does, from whatever colour it has.
+/// A row with a motion fades between the two as CSS `transition-colors` does, from whatever colour it has.
+/// It starts clear when it mounts highlighted.
 pub(crate) fn row_fill(e: El, on: bool, color: Color, motion: Anim) -> El {
+    row_fill_with(e, on, color, motion, true)
+}
+
+/// Like [`row_fill`], but a row that already mounts highlighted keeps it without a fade.
+pub(crate) fn row_fill_steady(e: El, on: bool, color: Color, motion: Anim) -> El {
+    row_fill_with(e, on, color, motion, false)
+}
+
+fn row_fill_with(e: El, on: bool, color: Color, motion: Anim, fade_on_mount: bool) -> El {
     let target = if on { color } else { Color::TRANSPARENT };
-    let e = e.fill(target);
-    if motion.is_instant() { e } else { recolor(e, Property::Fill, target, motion) }
+    if motion.is_instant() {
+        return e.fill(target);
+    }
+    thread_local!(static OPACITIES: RefCell<HashMap<u32, Live<f32>>> = RefCell::default());
+    let value: f32 = if on { 1.0 } else { 0.0 };
+    let live = OPACITIES.with_borrow_mut(|map| map.entry(value.to_bits()).or_insert_with(|| Live::new(value)).clone());
+    let mut bound = Bound::new(live.smooth_with(motion), Property::Opacity);
+    bound.mark_pending_set();
+    let mut tint = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(e.vis.radii())
+        .fill(color)
+        .opacity(value)
+        .animated_changes();
+    if fade_on_mount {
+        tint = tint
+            .transition(Transition::opacity())
+            .transition_motion(motion, Anim::INSTANT)
+            .enter_in_instant()
+            // A plain fade rides an entering palette; a tiny delay gives the row its own fade.
+            .enter_delay(0.0001);
+    }
+    let mut tint = tint.inert().a11y_hidden();
+    tint.bind_live(bound);
+    e.child(recolor(tint, Property::Fill, color, motion))
 }
 
 /// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.
@@ -434,20 +503,18 @@ pub(crate) fn hover_wash(corners: [f32; 4], color: Color, motion: Anim) -> El {
     )
 }
 
-/// A text or icon at `rest`, with a copy in `lit` over it that fades in under the pointer group. Both colours also
-/// move when they change themselves, as with the theme. The lower one goes once the upper one is there, because two
-/// layers would thicken the edges.
+/// A text or icon that goes from `rest` to `lit` under the pointer group. Both colours also move when they change
+/// themselves, as with the theme.
+///
+/// These are two copies that fade against each other. They add up inside `dissolve`; laid over each other, they
+/// would thicken the edges of the letters on the way.
 pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
-    let land = Curve::tween(0.001, Easing::Linear);
-    let base = recolor(e.clone(), Property::TextColor, rest, motion)
-        .group_opacity(1.0, 0.0)
-        .group_motion(land.delay(FAST), land);
+    let base = recolor(e.clone(), Property::TextColor, rest, motion).group_opacity(1.0, 0.0);
     let over = recolor(e, Property::TextColor, lit, motion)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .unselectable()
-        .group_opacity(0.0, 1.0)
-        .group_motion(motion, motion);
-    row().child(base).child(over)
+        .group_opacity(0.0, 1.0);
+    row().dissolve().child(base.group_motion(motion, motion)).child(over.group_motion(motion, motion))
 }
 
 /// A callback that takes one value, with the app's state type erased.
