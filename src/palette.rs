@@ -2,11 +2,11 @@ use std::rc::Rc;
 
 use rune::{
     Anim, Color, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
-    PointerHandler, ScrollSpec, TextHighlight, TextStyle, Transition, TxHandler, col, el, row,
+    PointerHandler, ScrollSpec, TextHighlight, TextStyle, Transition, TxHandler, col, el, live::Property, row,
 };
 use rune_headless::Lens;
 
-use crate::base::{EASE, FAST, On, POPUP, SHADOW_XS, fade, glyph, on, ringed, row_fill, say, still};
+use crate::base::{EASE, FAST, On, POPUP, SHADOW_XS, fade, glyph, on, recolor, ringed, row_fill, say, still};
 use crate::input::bare;
 use crate::loader::Loader;
 use crate::suggest::SuggestState;
@@ -829,15 +829,19 @@ fn mount_dialog(
     let curve = Curve::tween_proportional(POPUP, EASE);
     let mut host = col().key(format!("{key}-layer")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center();
     if let Some(content) = content {
-        let scrim = el()
-            .key(format!("{key}-scrim"))
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .fill(k.overlay)
-            .opacity(0.8)
-            .a11y_hidden()
-            .animated_changes()
-            .transition(Transition::opacity())
-            .transition_motion(curve, curve);
+        let scrim = recolor(
+            el().key(format!("{key}-scrim"))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(k.overlay)
+                .opacity(0.8)
+                .a11y_hidden()
+                .animated_changes()
+                .transition(Transition::opacity())
+                .transition_motion(curve, curve),
+            Property::Fill,
+            k.overlay,
+            Curve::tween_proportional(0.15, EASE),
+        );
         let mut panel = content
             .animated_changes()
             .frame_motion(Anim::INSTANT)
