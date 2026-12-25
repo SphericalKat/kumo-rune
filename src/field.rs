@@ -53,8 +53,17 @@ impl<'a> Label<'a> {
         key: impl Into<String>,
         text: impl Into<String>,
     ) -> Self {
-        self.tooltip = Some((ui, layer, key.into(), text.into()));
+        let text = text.into();
+        self.tooltip = (!text.is_empty()).then(|| (ui, layer, key.into(), text));
         self
+    }
+
+    fn is_blank(&self) -> bool {
+        self.text.is_empty()
+            && self.content.is_none()
+            && self.note.is_none()
+            && self.trailing.is_none()
+            && self.tooltip.is_none()
     }
 
     pub fn build(self, k: &Theme) -> El {
@@ -108,13 +117,14 @@ impl<'a> Field<'a> {
     }
 
     pub fn description(mut self, text: impl Into<String>) -> Self {
-        self.description = Some(text.into());
+        let text = text.into();
+        self.description = (!text.is_empty()).then_some(text);
         self
     }
 
     /// Replaces the description. Also call `invalid(true)` on the control to colour its ring.
     pub fn error(mut self, text: Option<impl Into<String>>) -> Self {
-        self.error = text.map(Into::into);
+        self.error = text.map(Into::into).filter(|text| !text.is_empty());
         self
     }
 
@@ -166,7 +176,7 @@ impl<'a> Field<'a> {
             (None, Some(text)) => Some(say(text, small, k.text_subtle).wrap()),
             (None, None) => None,
         };
-        let label = (!self.hide_label).then(|| self.label.build(k));
+        let label = (!self.hide_label && !self.label.is_blank()).then(|| self.label.build(k).unselectable());
         if !self.horizontal {
             return col().w_full().gap(8.0).children(label).child(self.control).children(under);
         }
