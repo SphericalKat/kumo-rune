@@ -610,6 +610,11 @@ impl<'a> TimeseriesChart<'a> {
             }
         }));
 
+        // ECharts shows a hand over its bars, and the arrow over its lines.
+        if self.kind == ChartKind::Bar && ui.charts.get(&key).is_some_and(|c| c.focus.is_some()) {
+            root = root.cursor(Cursor::Pointer);
+        }
+
         // Brush selection.
         if brush_active {
             let lens_drag = Rc::clone(&lens);

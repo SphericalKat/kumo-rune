@@ -3,10 +3,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::el::handlers::{BoolHandler, LayoutHandler, PointerHandler, WheelHandler};
+use rune::el::handlers::{BoolHandler, LayoutHandler, MagnifyHandler, PointerHandler, WheelHandler};
 use rune::{
-    Color, El, Family, FillRule, LineCap, LineJoin, Path, PointerEvent, Shadow, Shape, StrokeStyle, TextStyle, Tx,
-    TxHandler, WheelEvent, col, el, row, text,
+    Color, Cursor, El, Family, FillRule, LineCap, LineJoin, MagnifyEvent, Path, PointerEvent, Shadow, Shape,
+    StrokeStyle, TextStyle, Tx, TxHandler, WheelEvent, col, el, row, text,
 };
 
 use crate::base::{On, on};
@@ -408,33 +408,24 @@ impl<'a, T> BubbleMap<'a, T> {
         let hover_cb = self.on_bubble_hover.clone();
         let pointer_hits = Rc::clone(&hits);
         let pointer = PointerHandler::from_erased(move |mut s, p: PointerEvent, tx: &mut Tx| {
+            if roam {
+                tx.set_cursor(p.pressing.then_some(Cursor::Grabbing));
+            }
             let target = {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
-                let pan = memory.pan;
-                let zoom_extra = zoom_factor(memory);
-                if roam && p.pressing {
-                    if let Some(last) = memory.last_pointer {
-                        memory.pan[0] += p.x - last[0];
-                        memory.pan[1] += p.y - last[1];
-                    }
-                    memory.last_pointer = Some([p.x, p.y]);
-                    (None, true)
-                } else {
-                    memory.last_pointer = Some([p.x, p.y]);
-                    let view = map_view(
-                        pointer_projection.as_ref(),
-                        [p.w, p.h],
-                        pointer_center,
-                        pointer_zoom,
-                        pan,
-                        zoom_extra,
-                    );
-                    let hit = hit_bubble(&pointer_hits, &view, [p.x, p.y]);
-                    (hit, false)
-                }
+                // As in ECharts, a drag looks for the part under the pointer before it moves the map.
+                let view = map_view(
+                    pointer_projection.as_ref(),
+                    [p.w, p.h],
+                    pointer_center,
+                    pointer_zoom,
+                    memory.pan,
+                    zoom_factor(memory),
+                );
+                drag_map(memory, &p, roam);
+                hit_bubble(&pointer_hits, &view, [p.x, p.y])
             };
-            let target = target.0;
             let old;
             {
                 let ui = lens(s.reborrow());
@@ -455,6 +446,9 @@ impl<'a, T> BubbleMap<'a, T> {
         let leave = BoolHandler::from_erased(move |mut s, inside, tx: &mut Tx| {
             if inside {
                 return;
+            }
+            if roam {
+                tx.set_cursor(None);
             }
             let old;
             {
@@ -497,6 +491,8 @@ impl<'a, T> BubbleMap<'a, T> {
         });
 
         root = root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press);
+        let on_data = mem.is_some_and(|memory| memory.hover.is_some());
+        root = root.cursor(map_cursor(on_data, self.roam));
         if self.roam {
             let wheel_key = key.clone();
             let lens = Rc::clone(&ui.lens);
@@ -504,9 +500,17 @@ impl<'a, T> BubbleMap<'a, T> {
             let wheel = WheelHandler::from_erased(move |mut s, ev: WheelEvent, _: &mut Tx| {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(wheel_key.clone()).or_default();
-                wheel_zoom(memory, &ev, base_zoom)
+                // 40 points count as one notch.
+                zoom_by(memory, ev.ticks.unwrap_or(ev.dy / 40.0), [ev.x, ev.y], base_zoom)
             });
-            root = root.on_wheel_handler(wheel);
+            let pinch_key = key.clone();
+            let lens = Rc::clone(&ui.lens);
+            let pinch = MagnifyHandler::from_erased(move |mut s, ev: MagnifyEvent, _: &mut Tx| {
+                let ui = lens(s.reborrow());
+                let memory = ui.charts.entry(pinch_key.clone()).or_default();
+                zoom_by(memory, ev.ticks.unwrap_or(ev.delta), [ev.x, ev.y], base_zoom)
+            });
+            root = root.on_wheel_handler(wheel).on_magnify_handler(pinch);
         }
         root
     }
@@ -940,31 +944,23 @@ impl<'a, T> ChoroplethMap<'a, T> {
         let roam = self.roam;
         let hover_cb = self.on_region_hover.clone();
         let pointer = PointerHandler::from_erased(move |mut s, p: PointerEvent, tx: &mut Tx| {
+            if roam {
+                tx.set_cursor(p.pressing.then_some(Cursor::Grabbing));
+            }
             let (target, old_target) = {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
                 let old = memory.hover.and_then(|h| h.bubble());
-                let target = if roam && p.pressing {
-                    if let Some(last) = memory.last_pointer {
-                        memory.pan[0] += p.x - last[0];
-                        memory.pan[1] += p.y - last[1];
-                    }
-                    memory.last_pointer = Some([p.x, p.y]);
-                    None
-                } else {
-                    memory.last_pointer = Some([p.x, p.y]);
-                    let pan = memory.pan;
-                    let zoom_extra = zoom_factor(memory);
-                    let view = map_view(
-                        pointer_projection.as_ref(),
-                        [p.w, p.h],
-                        pointer_center,
-                        pointer_zoom,
-                        pan,
-                        zoom_extra,
-                    );
-                    hit_region(&geo_hit, &view, [p.x, p.y])
-                };
+                let view = map_view(
+                    pointer_projection.as_ref(),
+                    [p.w, p.h],
+                    pointer_center,
+                    pointer_zoom,
+                    memory.pan,
+                    zoom_factor(memory),
+                );
+                drag_map(memory, &p, roam);
+                let target = hit_region(&geo_hit, &view, [p.x, p.y]);
                 memory.hover = target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y });
                 let on_data = target.is_some_and(|index| rows_hit.get(index).is_some_and(Option::is_some));
                 memory.point_tip(memory.hover.filter(|_| on_data), tx);
@@ -987,6 +983,9 @@ impl<'a, T> ChoroplethMap<'a, T> {
         let leave = BoolHandler::from_erased(move |mut s, inside, tx: &mut Tx| {
             if inside {
                 return;
+            }
+            if roam {
+                tx.set_cursor(None);
             }
             let old_row;
             {
@@ -1031,6 +1030,9 @@ impl<'a, T> ChoroplethMap<'a, T> {
             }
         });
         root = root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press);
+        let region = mem.and_then(|memory| memory.hover).and_then(|hover| hover.bubble());
+        let on_data = region.is_some_and(|index| feature_row.get(index).is_some_and(Option::is_some));
+        root = root.cursor(map_cursor(on_data, self.roam));
         if self.roam {
             let wheel_key = key.clone();
             let lens = Rc::clone(&ui.lens);
@@ -1038,11 +1040,28 @@ impl<'a, T> ChoroplethMap<'a, T> {
             let wheel = WheelHandler::from_erased(move |mut s, ev: WheelEvent, _: &mut Tx| {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(wheel_key.clone()).or_default();
-                wheel_zoom(memory, &ev, base_zoom)
+                // 40 points count as one notch.
+                zoom_by(memory, ev.ticks.unwrap_or(ev.dy / 40.0), [ev.x, ev.y], base_zoom)
             });
-            root = root.on_wheel_handler(wheel);
+            let pinch_key = key.clone();
+            let lens = Rc::clone(&ui.lens);
+            let pinch = MagnifyHandler::from_erased(move |mut s, ev: MagnifyEvent, _: &mut Tx| {
+                let ui = lens(s.reborrow());
+                let memory = ui.charts.entry(pinch_key.clone()).or_default();
+                zoom_by(memory, ev.ticks.unwrap_or(ev.delta), [ev.x, ev.y], base_zoom)
+            });
+            root = root.on_wheel_handler(wheel).on_magnify_handler(pinch);
         }
         root
+    }
+}
+
+/// ECharts' pointer shapes: a hand over data, and an open or closed hand over a map that moves.
+fn map_cursor(on_data: bool, roam: bool) -> Cursor {
+    match (on_data, roam) {
+        (true, _) => Cursor::Pointer,
+        (false, true) => Cursor::Grab,
+        (false, false) => Cursor::Default,
     }
 }
 
@@ -1061,20 +1080,37 @@ fn map_view(
     GeoView::new(projection, [size[0].floor(), size[1].floor()], center, zoom, (pan, zoom_extra))
 }
 
-fn wheel_zoom(memory: &mut ChartMemory, ev: &WheelEvent, base_zoom: f32) -> bool {
-    if ev.dy == 0.0 {
+/// Moves a map with the pressed pointer.
+fn drag_map(memory: &mut ChartMemory, p: &PointerEvent, roam: bool) {
+    if let Some(last) = memory.last_pointer.replace([p.x, p.y])
+        && roam
+        && p.pressing
+    {
+        memory.pan[0] += p.x - last[0];
+        memory.pan[1] += p.y - last[1];
+    }
+}
+
+/// Zooms a map around `at`. ECharts zooms in steps that follow the notches of the wheel only roughly.
+fn zoom_by(memory: &mut ChartMemory, turned: f32, at: [f32; 2], base_zoom: f32) -> bool {
+    if turned == 0.0 {
         return false;
     }
+    let step: f32 = match turned.abs() {
+        far if far > 3.0 => 1.4,
+        some if some > 1.0 => 1.2,
+        _ => 1.1,
+    };
+    let step = if turned > 0.0 { step } else { 1.0 / step };
     let old = zoom_factor(memory);
-    let total = (base_zoom * old * (-ev.dy * 0.01).exp()).clamp(1.0f32.min(base_zoom), base_zoom * MAX_ZOOM_FACTOR);
+    let total = (base_zoom * old * step).clamp(1.0f32.min(base_zoom), base_zoom * MAX_ZOOM_FACTOR);
     let next = total / base_zoom;
     let ratio = next / old;
     let cx = memory.width / 2.0;
     let cy = memory.height / 2.0;
-    memory.pan[0] = ev.x - cx - (ev.x - cx - memory.pan[0]) * ratio;
-    memory.pan[1] = ev.y - cy - (ev.y - cy - memory.pan[1]) * ratio;
+    memory.pan[0] = at[0] - cx - (at[0] - cx - memory.pan[0]) * ratio;
+    memory.pan[1] = at[1] - cy - (at[1] - cy - memory.pan[1]) * ratio;
     memory.zoom = next;
-    memory.hover = None;
     true
 }
 

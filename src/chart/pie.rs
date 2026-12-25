@@ -5,7 +5,7 @@ use std::f64::consts::PI;
 use std::rc::Rc;
 
 use rune::el::handlers::{BoolHandler, LayoutHandler};
-use rune::{Color, El, LineCap, PointerHandler, Shape, TextStyle, el, row, text};
+use rune::{Color, Cursor, El, LineCap, PointerHandler, Shape, TextStyle, el, row, text};
 
 use crate::chart::color::ChartPalette;
 use crate::chart::motion::{
@@ -228,7 +228,9 @@ impl<'a> PieChart<'a> {
                 }
             }
         });
-        root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave)
+        // ECharts shows a hand over its slices.
+        let cursor = if hovered.is_some() { Cursor::Pointer } else { Cursor::Default };
+        root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).cursor(cursor)
     }
 
     /// Where every slice and label belongs.

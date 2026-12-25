@@ -3,7 +3,9 @@
 use std::rc::Rc;
 
 use rune::el::handlers::{BoolHandler, LayoutHandler};
-use rune::{Color, El, Family, PointerHandler, Shadow, Shape, StateAccess, TextStyle, TxHandler, col, el, row, text};
+use rune::{
+    Color, Cursor, El, Family, PointerHandler, Shadow, Shape, StateAccess, TextStyle, TxHandler, col, el, row, text,
+};
 
 use crate::chart::color::{ChartPalette, TextColor};
 use crate::chart::motion::{Channel, lift};
@@ -439,7 +441,10 @@ impl<'a> SankeyChart<'a> {
                 _ => {}
             }
         });
-        root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press)
+        // ECharts shows a hand over its links, and the arrow over its nodes.
+        let on_link = mem.and_then(|m| m.hover).is_some_and(|hover| matches!(hover.target, ChartTarget::Link(_)));
+        let cursor = if on_link { Cursor::Pointer } else { Cursor::Default };
+        root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press).cursor(cursor)
     }
 
     fn compute(&self, width: f32, k: &Theme, hover: &Option<ChartHover>) -> Chart {
