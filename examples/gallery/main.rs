@@ -20,6 +20,8 @@ pub struct State {
     demo: Option<usize>,
     /// Show pages and the home grid without the documentation shell.
     bare: bool,
+    /// The page the browser's address names.
+    address: Option<String>,
     /// The sidebar's open state and width.
     sidebar: SidebarState,
     /// Which sidebar groups are open.
@@ -64,9 +66,13 @@ pub struct State {
 fn init() -> State {
     let page = std::env::var("GALLERY_PAGE").ok();
     let bare = page.is_some() || std::env::var("GALLERY_BARE").ok().as_deref() == Some("1");
+    let demo = std::env::var("GALLERY_DEMO").ok().and_then(|d| d.parse().ok());
+    #[cfg(target_arch = "wasm32")]
+    let (page, demo) = rune::web::current_url().map_or((page, demo), |url| route(&url));
     State {
+        address: page.clone(),
         page,
-        demo: std::env::var("GALLERY_DEMO").ok().and_then(|d| d.parse().ok()),
+        demo,
         bare,
         sidebar: SidebarState::new().with_width(256.0),
         groups: [true; shell::GROUPS],
@@ -106,8 +112,20 @@ fn init() -> State {
     }
 }
 
+/// The page and the demo an address names: `#switch` is a page, `#switch/0` its first demo alone.
+fn route(url: &str) -> (Option<String>, Option<usize>) {
+    let place = url.split_once('#').map_or("", |parts| parts.1);
+    let (page, demo) = place.split_once('/').unwrap_or((place, ""));
+    let page = pages::PAGES.iter().any(|known| known.1 == page).then(|| page.to_owned());
+    (page, demo.parse().ok())
+}
+
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = pages::poll(s, clock, tx);
+    if s.address != s.page {
+        s.address.clone_from(&s.page);
+        let _ = tx.push_url(&format!("#{}", s.page.as_deref().unwrap_or_default()));
+    }
     let width = shell::sidebar_width(s.window.get().0);
     if (s.sidebar.width() - width).abs() > 0.01 {
         s.sidebar.set_width(width);
@@ -183,6 +201,7 @@ pub(crate) fn goto(s: &mut State, page: Option<String>) {
         s.groups[index] = true;
     }
     s.page = page;
+    s.demo = None;
     s.sidebar.scroll_item_into_view(id);
     s.sidebar.set_open_mobile(false);
 }
@@ -303,6 +322,12 @@ fn main() {
         scenes: SCENES,
         poll: Some(poll),
         ..AppSpec::new("Kumo for Rune", (1088.0, 800.0), init, view)
+    })
+    .on_url_change(|s: &mut State, url, _| {
+        let (page, demo) = route(url);
+        goto(s, page);
+        s.demo = demo;
+        s.address.clone_from(&s.page);
     })
     .srgb_blend(true)
     .font_smoothing(rune::FontSmoothing::Off)
