@@ -4,25 +4,30 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    col, el, row, Anim, AnimExt, Color, Current, Cursor, Curve, Easing, EditLens, El, Icon, Key, KeyEvent, KeyHandler,
-    ScrollSpec, TextEdit, TextStyle, Tx, TxHandler,
+    Anim, AnimExt, Color, Current, Cursor, Curve, Easing, EditLens, El, Icon, Key, KeyEvent, KeyHandler, ScrollSpec,
+    TextEdit, TextStyle, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use super::actions::{
-    layer_dialog, state_lens, ArtifactsCloneButton, ArtifactsRepoMenu, DialogSpec, DialogWidth, StateLens,
+    ArtifactsCloneButton, ArtifactsRepoMenu, DialogSpec, DialogWidth, StateLens, layer_dialog, state_lens,
 };
 use super::commits::{ArtifactsCommitView, ArtifactsCommits};
+use super::compare::ArtifactsCompare;
 use super::file_tree::{ArtifactsFileSheet, ArtifactsFileTree};
-use super::files::{displayed_file_path, ArtifactsFileControls, ArtifactsFileView, ArtifactsFiles, ArtifactsFinder};
+use super::files::{
+    ArtifactsFileControls, ArtifactsFileView, ArtifactsFiles, ArtifactsFinder, displayed_file_path,
+    finder_input_key_handler,
+};
+use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::refs::{
-    build_ref_choices, ref_for_location, RefChoice, RefChoiceGroup, RefChoiceLabels, RefChoicesInput, RefChoicesModel,
+    RefChoice, RefChoiceGroup, RefChoiceLabels, RefChoicesInput, RefChoicesModel, build_ref_choices, ref_for_location,
 };
-use super::root::{Access, RepoView};
+use super::root::{Access, RepoView, RevokeTokenFn};
 use super::shared::{
-    sheet_body_classes, sheet_row_classes, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph,
-    ArtifactsSheetGroup, ArtifactsSheetSearch, ArtifactsSkeletonText,
+    ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSheetSearch,
+    ArtifactsSkeletonText, sheet_body_classes, sheet_row_classes,
 };
 use super::state::{ArtifactsState, ToolbarMode};
 use super::tokens::ArtifactsTokens;
@@ -32,13 +37,14 @@ use super::types::{
 };
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
 use crate::base::{
-    fade, focus_ring, glyph, popup_motion, ringed, say, still, Size, EASE, EASE_OUT, SHADOW_LG, SHADOW_SM,
+    EASE, EASE_OUT, SHADOW_LG, SHADOW_SM, Size, fade, focus_ring, glyph, popup_motion, ringed, say, still,
 };
 use crate::input::bare;
-use crate::type_::{weight, BASE, MONO, SM, XS};
-use crate::{icons, Banner, BannerVariant, Button, ButtonVariant, Theme, Ui};
+use crate::type_::{BASE, MONO, SM, XS, weight};
+use crate::{Banner, BannerVariant, Button, ButtonVariant, Theme, Ui, icons};
 
 const SWITCHER_LIMIT: usize = 50;
+const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
 const SHEET_VIEWPORT_HEIGHT: f32 = 768.0;
 const DOTS_THREE_BOLD: Icon = Icon::svg(
@@ -184,7 +190,6 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
                     )
                     .key(format!("{prefix}-path-bar"))
                     .width(width)
-                    .button_size(Size::Sm)
                     .menu(self.view.create_token.clone())
                     .build(k, layer),
                 );
@@ -201,6 +206,7 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
                     width,
                     arrived: self.view.arrived,
                     create_token: self.view.create_token.clone(),
+                    revoke_token: self.view.revoke_token.clone(),
                     load_more: self.view.load_more.clone(),
                 }
                 .build(k, layer),
@@ -998,7 +1004,6 @@ fn crumb_link<S: 'static>(label: String, path: String, labels: &Labels, access: 
 // RefPicker: the branch and tag combobox
 // =============================================================================
 
-const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const SHEET_MONO: TextStyle = TextStyle::new(13.0, 400.0).lh(18.57).mono();
 
 type PickHandler<S> = Rc<dyn Fn(&mut S, &str)>;
@@ -1169,7 +1174,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                     .items_center()
                     .gap(6.0)
                     .child(glyph(&icons::GIT_BRANCH, 14.0, k.text_subtle).shrink_by(0.0))
-                    .child(say(shown.clone(), weight(XS, 400.0), k.text_default).truncate().min_w(0.0)),
+                    .child(say(shown.clone(), XS_MONO, k.text_default).truncate().min_w(0.0)),
             )
             .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).pin(None, Some(6.0), Some(6.0), None));
             let mut visual = still(inner);
@@ -1380,7 +1385,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
         if self.compact {
             el().w_fit().min_w(0.0).child(popup_el)
         } else if self.fit {
-            let mut wrap = el().w_fit().min_w(0.0).grow(0.0);
+            let mut wrap = el().w_fit().min_w(0.0);
             if let Some(min) = self.min_width {
                 wrap = wrap.min_w(min);
             }
@@ -1715,16 +1720,17 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
     }
 }
 
+/// The branch picker, breadcrumbs and file finder under the tabs.
 pub(crate) struct ArtifactsPathBar<'a, S: 'static> {
-    _ui: &'a Ui,
-    _state: &'a ArtifactsState,
-    _data: &'a ArtifactsData,
-    _options: &'a ArtifactsOptions,
-    _labels: &'a Labels,
-    _access: Access<S>,
-    _key: String,
-    _width: f32,
-    _menu: Option<TokenFn<S>>,
+    ui: &'a Ui,
+    state: &'a ArtifactsState,
+    data: &'a ArtifactsData,
+    options: &'a ArtifactsOptions,
+    labels: &'a Labels,
+    access: Access<S>,
+    key: String,
+    width: f32,
+    create_token: Option<TokenFn<S>>,
 }
 
 impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
@@ -1737,40 +1743,230 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
         access: Access<S>,
     ) -> ArtifactsPathBar<'a, S> {
         ArtifactsPathBar {
-            _ui: ui,
-            _state: state,
-            _data: data,
-            _options: options,
-            _labels: labels,
-            _access: access,
-            _key: String::new(),
-            _width: 0.0,
-            _menu: None,
+            ui,
+            state,
+            data,
+            options,
+            labels,
+            access,
+            key: "artifacts-path-bar".into(),
+            width: 1024.0,
+            create_token: None,
         }
     }
 
     pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
-        self._key = key.into();
+        self.key = key.into();
         self
     }
 
-    pub(crate) fn width(mut self, width: f32) -> Self {
-        self._width = width;
-        self
-    }
-
-    pub(crate) fn button_size(self, _size: Size) -> Self {
+    pub(crate) fn width(mut self, points: f32) -> Self {
+        self.width = points;
         self
     }
 
     pub(crate) fn menu(mut self, create_token: Option<TokenFn<S>>) -> Self {
-        self._menu = create_token;
+        self.create_token = create_token;
         self
     }
 
-    pub(crate) fn build(self, _k: &Theme, _layer: &mut Vec<El>) -> El {
-        el()
+    pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let _ = (self.ui, self.options, self.create_token);
+        let Some(location) = self.state.repo_location().cloned() else {
+            return el();
+        };
+        let labels = self.labels;
+        let width = self.width;
+        let compact = is_compact(width);
+        let mode = toolbar_mode(width);
+        let files = location.tab == Tab::Files;
+        let resolved = resolve_location(&location);
+        let readme = self.data.tree.data.as_deref().and_then(find_readme);
+        let repo_state = derive_repo_state(
+            Some(&resolved),
+            self.data.refs.data.as_ref(),
+            self.data.repo.data.as_ref(),
+            readme,
+            self.data.file.data.as_ref(),
+        );
+        let has_bar = location.tab == Tab::Commits || (files && !repo_state.is_empty_repo);
+        if !has_bar {
+            return el();
+        }
+        let has_sidebar = has_file_sidebar(self.state, self.data);
+        let sidebar_open = self.state.sidebar_open;
+
+        let mut bar = row()
+            .w_full()
+            .min_w(0.0)
+            .shrink_by(0.0)
+            .h(if compact { 56.0 } else { 44.0 })
+            .items_center()
+            .gap(8.0)
+            .px(16.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
+            .border_layout();
+
+        if !compact {
+            let mut left = row().shrink_by(0.0).h(26.0).items_center();
+            if has_sidebar {
+                let acc = Rc::clone(&self.access);
+                let toggle_open = sidebar_open;
+                let label = if sidebar_open {
+                    labels.collapse_file_sidebar.clone()
+                } else {
+                    labels.expand_file_sidebar.clone()
+                };
+                let icon = sidebar_icon(sidebar_open, k);
+                let visual = ringed(
+                    row()
+                        .size(26.0, 26.0)
+                        .items_center()
+                        .justify_center()
+                        .radius(6.0)
+                        .fill(k.base)
+                        .hover_fill(k.tint)
+                        .hover_group_pointer(),
+                    1.0,
+                    k.line,
+                    &[crate::base::SHADOW_XS[0]],
+                )
+                .child(icon);
+                let toggle = headless::Button::new(focus_ring(still(visual), k))
+                    .label(label)
+                    .expanded(sidebar_open)
+                    .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
+                        acc(s).sidebar_open = !toggle_open;
+                    }))
+                    .build()
+                    .absolute(0.0, 0.0);
+                left = left.child(toggle);
+            }
+            let picker = ArtifactsRefPicker::new(self.ui, self.state, self.data, labels, Rc::clone(&self.access))
+                .key(format!("{}-ref", self.key))
+                .compact(mode == ToolbarMode::Narrow)
+                .fit(true)
+                .max_width(176.0)
+                .build(k, layer);
+            left = left.child(el().ml(if has_sidebar { 34.0 } else { 0.0 }).child(picker));
+            bar = bar.child(left);
+        }
+
+        if files && !compact {
+            let control_access = Rc::clone(&self.access);
+            let mut controls =
+                ArtifactsFileControls::new(self.ui, self.state, self.data, self.options, labels, move |s: &mut S| {
+                    control_access(s)
+                })
+                .key(format!("{}-controls", self.key))
+                .width(width);
+            if has_sidebar {
+                let edit_acc = Rc::clone(&self.access);
+                let open_acc = Rc::clone(&self.access);
+                let key_acc = Rc::clone(&self.access);
+                let paths = self.data.paths.data.clone();
+                let recent = self.state.recent_files.clone();
+                let key_handler = finder_input_key_handler(move |s: &mut S| key_acc(s), paths, recent);
+                let finder_key = format!("{}-finder", self.key);
+                let morph = ArtifactsSearchMorph::new(finder_key, self.state.finder_open, &self.state.finder_query)
+                    .label(labels.find_file_by_name.clone())
+                    .placeholder(labels.find_file_by_name.clone())
+                    .cancel_label(labels.cancel_search.clone())
+                    .open_fill()
+                    .on_edit(move |s: &mut S| &mut edit_acc(s).finder_query)
+                    .on_open_change(move |s: &mut S, open| {
+                        let state = open_acc(s);
+                        state.finder_open = open;
+                        if !open {
+                            state.finder_query = TextEdit::default();
+                        }
+                    })
+                    .on_key(key_handler)
+                    .build(k);
+                controls = controls.finder(morph);
+            }
+            let file = location.file.clone().filter(|file| !file.is_empty());
+            let deep = file.is_some() || !location.path.is_empty();
+            if deep {
+                controls = controls.child(
+                    ArtifactsBreadcrumbs::new(self.state, labels, Rc::clone(&self.access))
+                        .key(format!("{}-crumbs", self.key))
+                        .build(k, layer),
+                );
+            } else if let Some(path) = displayed_file_path(self.state, self.data) {
+                controls = controls.child(
+                    row()
+                        .min_w(0.0)
+                        .grow(1.0)
+                        .shrink()
+                        .items_center()
+                        .gap(6.0)
+                        .child(ArtifactsFileIcon::new(path.clone()).size(14.0).build(k))
+                        .child(ArtifactsFileLabel::new(base_name(&path)).style(weight(SM, 500.0)).build(k)),
+                );
+            }
+            bar = bar.child(controls.build(k, layer));
+        }
+
+        if compact {
+            let mut group = row().min_w(0.0).grow(1.0).shrink().items_center();
+            group = group.child(
+                ArtifactsBranchSheet::new(self.state, self.data, labels, Rc::clone(&self.access))
+                    .key(format!("{}-branch-sheet", self.key))
+                    .width(width)
+                    .build(k, layer),
+            );
+            if has_sidebar {
+                let sheet_access = Rc::clone(&self.access);
+                let tree_access = Rc::clone(&self.access);
+                let sheet = ArtifactsFileSheet::new(
+                    self.ui,
+                    self.state,
+                    &self.state.tree,
+                    self.data,
+                    labels,
+                    move |s: &mut S| sheet_access(s),
+                    move |s: &mut S| &mut tree_access(s).tree,
+                )
+                .viewport_height(SHEET_VIEWPORT_HEIGHT)
+                .build(k, layer)
+                .w_full();
+                group = group.child(el().absolute(48.0, 0.0).w((width - 80.0).max(0.0)).child(sheet));
+            }
+            bar = bar.child(group);
+        }
+
+        if compact && self.state.finder_open && files && has_sidebar {
+            let acc = Rc::clone(&self.access);
+            bar = bar.child(
+                el().key(format!("{}-close-finder", self.key))
+                    .absolute(0.0, 0.0)
+                    .size(1.0, 1.0)
+                    .inert()
+                    .a11y_hidden()
+                    .on_layout_tx(move |s: &mut S, _, _| {
+                        let state = acc(s);
+                        state.finder_open = false;
+                        state.finder_query = TextEdit::default();
+                    }),
+            );
+        }
+        bar
     }
+}
+
+/// The split-panel icon: the divider nudges one point when hovered.
+fn sidebar_icon(open: bool, k: &Theme) -> El {
+    let ink = k.text_default;
+    let curve = Curve::tween(0.2, EASE);
+    let divider = |x: f32, rest: f32, hovered: f32| {
+        el().absolute(x, 2.25).w(0.75).h(7.5).fill(ink).group_opacity(rest, hovered).group_motion(curve, curve)
+    };
+    let nudge = if open { -1.0 } else { 1.0 };
+    el().size(12.0, 12.0)
+        .child(el().absolute(1.5, 2.25).size(9.0, 7.5).radius(0.375).border(0.75, ink))
+        .child(divider(3.75, 1.0, 0.0))
+        .child(divider(3.75 + nudge, 0.0, 1.0))
 }
 
 struct ArtifactsRepoContent<'a, S: 'static> {
@@ -1784,12 +1980,274 @@ struct ArtifactsRepoContent<'a, S: 'static> {
     width: f32,
     arrived: bool,
     create_token: Option<TokenFn<S>>,
+    revoke_token: Option<RevokeTokenFn<S>>,
     load_more: Option<TxHandler>,
 }
 
-impl<S: 'static> ArtifactsRepoContent<'_, S> {
+impl<'a, S: 'static> ArtifactsRepoContent<'a, S> {
     fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
-        let _ = (self.state, self.data, self.options, self.labels, k, layer);
-        el()
+        let Some(location) = self.state.repo_location().cloned() else {
+            return el();
+        };
+        let labels = self.labels;
+        let width = self.width;
+        let prefix = self.key;
+        let access = self.access;
+        let lens = lens_of(&access);
+
+        match location.tab {
+            Tab::Tokens => {
+                let mut tokens = ArtifactsTokens::new(self.ui, self.state, self.data, self.options, labels)
+                    .width(width)
+                    .viewport(width, SHEET_VIEWPORT_HEIGHT)
+                    .state_lens(lens);
+                if let Some(revoke) = self.revoke_token.clone() {
+                    tokens = tokens.on_revoke(move |s, id, target| revoke(s, id, target));
+                }
+                tokens.build(k, layer)
+            }
+            Tab::Compare => {
+                let base_location = location.clone();
+                let acc_base = Rc::clone(&access);
+                let base_picker = ArtifactsRefPicker::new(self.ui, self.state, self.data, labels, Rc::clone(&access))
+                    .key(format!("{prefix}-compare-base"))
+                    .label(labels.compare_base.clone())
+                    .value(location.base.clone())
+                    .fit(true)
+                    .min_width(128.0)
+                    .max_width(256.0)
+                    .on_value_change(move |s: &mut S, next: &str| {
+                        let mut next_location = base_location.clone();
+                        next_location.base = next.to_owned();
+                        let state = acc_base(s);
+                        state.navigate(Some(Location::Repo(next_location)));
+                        state.arrival = false;
+                    })
+                    .build(k, layer);
+                let head_location = location.clone();
+                let acc_head = Rc::clone(&access);
+                let head_picker = ArtifactsRefPicker::new(self.ui, self.state, self.data, labels, Rc::clone(&access))
+                    .key(format!("{prefix}-compare-head"))
+                    .label(labels.compare_head.clone())
+                    .value(location.head.clone())
+                    .fit(true)
+                    .min_width(128.0)
+                    .max_width(256.0)
+                    .on_value_change(move |s: &mut S, next: &str| {
+                        let mut next_location = head_location.clone();
+                        next_location.head = next.to_owned();
+                        let state = acc_head(s);
+                        state.navigate(Some(Location::Repo(next_location)));
+                        state.arrival = false;
+                    })
+                    .build(k, layer);
+                let view_access = Rc::clone(&access);
+                let diff_access = Rc::clone(&access);
+                ArtifactsCompare::new(
+                    self.state,
+                    self.data,
+                    self.options,
+                    labels,
+                    &self.state.diff,
+                    move |s: &mut S| view_access(s),
+                    move |s: &mut S| &mut diff_access(s).diff,
+                )
+                .key(format!("{prefix}-compare"))
+                .width(width)
+                .arrived(self.arrived)
+                .base_picker(base_picker)
+                .head_picker(head_picker)
+                .build(k, layer)
+            }
+            Tab::Commits => {
+                let commit = location.commit.clone().filter(|hash| !hash.is_empty());
+                if let Some(_hash) = commit {
+                    let view_access = Rc::clone(&access);
+                    let diff_access = Rc::clone(&access);
+                    ArtifactsCommitView::new(
+                        self.state,
+                        self.data,
+                        self.options,
+                        labels,
+                        &self.state.diff,
+                        move |s: &mut S| view_access(s),
+                        move |s: &mut S| &mut diff_access(s).diff,
+                    )
+                    .key(format!("{prefix}-commit"))
+                    .width(width)
+                    .arrived(self.arrived)
+                    .build(k, layer)
+                } else {
+                    let view_access = Rc::clone(&access);
+                    let mut commits =
+                        ArtifactsCommits::new(self.state, self.data, labels, move |s: &mut S| view_access(s))
+                            .key(format!("{prefix}-commits"))
+                            .width(width)
+                            .arrived(self.arrived);
+                    if let Some(load_more) = self.load_more.clone() {
+                        commits = commits.on_load_more(load_more);
+                    }
+                    commits.build(k)
+                }
+            }
+            Tab::Files => {
+                let resolved = resolve_location(&location);
+                let readme = self.data.tree.data.as_deref().and_then(find_readme);
+                let repo_state = derive_repo_state(
+                    Some(&resolved),
+                    self.data.refs.data.as_ref(),
+                    self.data.repo.data.as_ref(),
+                    readme,
+                    self.data.file.data.as_ref(),
+                );
+                let file = location.file.clone().filter(|file| !file.is_empty());
+                let has_sidebar = file.is_some() || !repo_state.is_empty_repo;
+                let finder_open = self.state.finder_open;
+
+                if !has_sidebar {
+                    if !repo_state.is_empty_repo && finder_open {
+                        let view_access = Rc::clone(&access);
+                        return ArtifactsFinder::new(
+                            self.ui,
+                            self.state,
+                            self.data,
+                            self.options,
+                            labels,
+                            move |s: &mut S| view_access(s),
+                        )
+                        .key(format!("{prefix}-finder-page"))
+                        .width(width)
+                        .build(k);
+                    }
+                    if file.is_some() {
+                        let view_access = Rc::clone(&access);
+                        return ArtifactsFileView::new(
+                            self.ui,
+                            self.state,
+                            self.data,
+                            self.options,
+                            labels,
+                            move |s: &mut S| view_access(s),
+                        )
+                        .key(format!("{prefix}-file-view"))
+                        .width(width)
+                        .arrived(self.arrived)
+                        .toolbar(false)
+                        .build(k);
+                    }
+                    let view_access = Rc::clone(&access);
+                    let mut files =
+                        ArtifactsFiles::new(self.ui, self.state, self.data, self.options, labels, move |s: &mut S| {
+                            view_access(s)
+                        })
+                        .key(format!("{prefix}-files"))
+                        .width(width)
+                        .arrived(self.arrived);
+                    if repo_state.is_empty_repo {
+                        let view_lens = lens_of(&access);
+                        let mut clone = ArtifactsCloneButton::new(self.ui, self.state, self.data, self.options, labels)
+                            .width(width)
+                            .viewport(width, SHEET_VIEWPORT_HEIGHT)
+                            .size(Size::Base)
+                            .variant(ButtonVariant::Primary)
+                            .state_lens(view_lens);
+                        if let Some(create_token) = self.create_token.clone() {
+                            clone = clone.on_create_token(move |s, scope, target| create_token(s, scope, target));
+                        }
+                        files = files.empty_actions(clone.build(k, layer));
+                    }
+                    return files.build(k);
+                }
+
+                let compact = is_compact(width);
+                let readme_current = if file.is_none() { repo_state.readme_path.clone() } else { None };
+                let as_readme = file.is_none()
+                    && (readme_current.is_some() || (self.data.tree.data.is_none() && self.data.tree.error.is_none()));
+
+                let main = {
+                    let mut column = col().h_full().min_h(0.0).min_w(0.0).grow(1.0).shrink();
+                    if finder_open {
+                        let view_access = Rc::clone(&access);
+                        let finder = ArtifactsFinder::new(
+                            self.ui,
+                            self.state,
+                            self.data,
+                            self.options,
+                            labels,
+                            move |s: &mut S| view_access(s),
+                        )
+                        .key(format!("{prefix}-finder-page"))
+                        .width(width)
+                        .build(k)
+                        .h_full()
+                        .scroll(ScrollSpec::default());
+                        column = column.child(finder);
+                    }
+                    let pane: El = if file.is_some() || as_readme {
+                        let view_access = Rc::clone(&access);
+                        ArtifactsFileView::new(
+                            self.ui,
+                            self.state,
+                            self.data,
+                            self.options,
+                            labels,
+                            move |s: &mut S| view_access(s),
+                        )
+                        .key(format!("{prefix}-file-view"))
+                        .width(width)
+                        .arrived(self.arrived)
+                        .readme(file.is_none())
+                        .toolbar(false)
+                        .build(k)
+                        .h_full()
+                    } else {
+                        let view_access = Rc::clone(&access);
+                        ArtifactsFiles::new(self.ui, self.state, self.data, self.options, labels, move |s: &mut S| {
+                            view_access(s)
+                        })
+                        .key(format!("{prefix}-files"))
+                        .width(width)
+                        .arrived(self.arrived)
+                        .build(k)
+                        .h_full()
+                        .scroll(ScrollSpec::default())
+                    };
+                    let hidden = el().hidden(finder_open).h_full().min_h(0.0).child(pane);
+                    column.child(hidden)
+                };
+
+                if compact {
+                    return col().w_full().min_w(0.0).grow(1.0).min_h(0.0).child(main);
+                }
+                let mut grid = row().w_full().min_w(0.0).grow(1.0).min_h(0.0);
+                if self.state.sidebar_open {
+                    let tree_access = Rc::clone(&access);
+                    let block_access = Rc::clone(&access);
+                    let mut tree = ArtifactsFileTree::new(
+                        self.ui,
+                        self.state,
+                        &self.state.tree,
+                        self.data,
+                        self.options,
+                        labels,
+                        move |s: &mut S| block_access(s),
+                        move |s: &mut S| &mut tree_access(s).tree,
+                    );
+                    if let Some(current) = readme_current {
+                        tree = tree.current(current);
+                    }
+                    let column = col()
+                        .w(256.0)
+                        .h_full()
+                        .min_h(0.0)
+                        .shrink_by(0.0)
+                        .border_sides([0.0, 1.0, 0.0, 0.0], k.hairline)
+                        .border_layout()
+                        .child(tree.build(k));
+                    grid = grid.child(column);
+                }
+                grid.child(main)
+            }
+        }
     }
 }
