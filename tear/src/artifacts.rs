@@ -8,7 +8,7 @@ use kumo_rune::artifacts::{
     RefEntry, Refs, Repo, RepoLocation, Resource, Tab, TreeEntry, TreeEntryType,
 };
 use kumo_rune::{CodeLang, Theme, Ui, highlight};
-use rune::{Cx, El, Tx, col, row};
+use rune::{Cx, El, Tx, col};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
@@ -204,9 +204,15 @@ fn check_tree(app: &App<State>, act: &Act) -> Result<(), Failure> {
         && path.ends_with(".rs")
     {
         let label = format!("Contents of {}", base_name(path));
-        rule("an-open-code-file-shows-its-contents", app.at(&label).is_some(), || {
+        let section = app.at(&label);
+        rule("an-open-code-file-shows-its-contents", section.is_some(), || {
             format!("no {label} on screen for {path}")
         })?;
+        rule(
+            "an-open-code-file-has-a-scroll-view",
+            section.is_some_and(|e| e.scroll_axes[0] && e.scroll_axes[1]),
+            || format!("{label} does not scroll both ways"),
+        )?;
     }
     Ok(())
 }
@@ -262,11 +268,13 @@ pub fn tree_model() -> Model<State> {
         init: init_tree,
         view: tree_view,
         poll: Some(poll),
+        note: |_| {},
         spots: &[SIDE, DOCS, MAIN, LIB, GUIDE, LONG, "artifacts-tree-row-README.md", "artifacts-tree-row-config.json"],
         keys: &["Tab", "BackTab", "Enter", "Space", "Up", "Down", "Left", "Right"],
         texts: &[],
         pastes: &[],
         waits: &[],
+        drags: &[],
         wheels: &[120.0, -120.0, 480.0],
         check: check_tree,
     }
@@ -279,6 +287,7 @@ pub fn tabs_model() -> Model<State> {
         init: init_tabs,
         view: tabs_view,
         poll: Some(poll),
+        note: |_| {},
         spots: &[
             "artifacts-tabs-tab-0",
             "artifacts-tabs-tab-1",
@@ -294,6 +303,7 @@ pub fn tabs_model() -> Model<State> {
         texts: &[],
         pastes: &[],
         waits: &[],
+        drags: &[],
         wheels: &[],
         check: check_tabs,
     }
