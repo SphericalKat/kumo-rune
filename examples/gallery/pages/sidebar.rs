@@ -1,8 +1,8 @@
 use kumo_rune::{
-    Sidebar, SidebarConfig, SidebarContent, SidebarContext, SidebarFooter, SidebarGroup, SidebarGroupLabel,
-    SidebarHeader, SidebarLoading, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuCollapsible,
-    SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarSlidingViews, SidebarState,
-    SidebarStatus, SidebarTrigger, Theme, icons, type_,
+    Breadcrumbs, Sidebar, SidebarClose, SidebarConfig, SidebarContent, SidebarContext, SidebarFooter, SidebarGroup,
+    SidebarGroupLabel, SidebarHeader, SidebarLoading, SidebarMenu, SidebarMenuBadge, SidebarMenuButton,
+    SidebarMenuCollapsible, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem,
+    SidebarSlidingViews, SidebarState, SidebarStatus, SidebarTrigger, Size, Theme, Ui, icons, type_,
 };
 use rune::{Anim, Color, Cursor, Curve, Easing, El, IconSource, Shadow, TextStyle, TxHandler, col, el, icon, row, text};
 
@@ -100,6 +100,11 @@ pub struct State {
     scroll: SidebarState,
     sliding: SidebarState,
     sliding_surface: ZoneSurface,
+    mobile: SidebarState,
+    full_mobile: SidebarState,
+    full_mobile_width: f32,
+    full_mobile_selected: Vec<String>,
+    full_mobile_open: [bool; 5],
 }
 
 impl Default for State {
@@ -126,6 +131,11 @@ impl Default for State {
             scroll: SidebarState::new(),
             sliding: SidebarState::new(),
             sliding_surface: ZoneSurface::Account,
+            mobile: SidebarState::new(),
+            full_mobile: SidebarState::new(),
+            full_mobile_width: 390.0,
+            full_mobile_selected: vec!["Analytics".into(), "Account analytics".into()],
+            full_mobile_open: [false, true, false, false, false],
         }
     }
 }
@@ -1165,6 +1175,478 @@ fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
     container(sidebar, k)
 }
 
+fn mobile_demo(s: &crate::State, k: &'static Theme) -> El {
+    let st = &s.pages.sidebar.mobile;
+    let open = st.is_open_mobile();
+    let cfg = SidebarConfig::new().contained(true).mobile_breakpoint(9999.0);
+    let sb = Sidebar::new("mobile", st, |s: &mut crate::State| &mut page(s).mobile, cfg);
+    let ctx = sb.context();
+    let toggle = action_button(
+        if open { "Close sidebar" } else { "Open sidebar" },
+        TxHandler::new(|s: &mut crate::State, _| {
+            let open = page(s).mobile.is_open_mobile();
+            page(s).mobile.set_open_mobile(!open);
+        }),
+        k,
+    );
+    let sidebar = sb
+        .header(SidebarHeader::new(&ctx).child(brand(&ctx, k)).build(k))
+        .body(
+            SidebarContent::new(&ctx)
+                .child(group(
+                    &ctx,
+                    k,
+                    vec![
+                        label_first(&ctx, k, "Overview"),
+                        menu(
+                            &ctx,
+                            k,
+                            vec![
+                                SidebarMenuButton::new(&ctx, "Home")
+                                    .icon(&icons::HOUSE)
+                                    .active(true)
+                                    .build(k),
+                                SidebarMenuButton::new(&ctx, "Analytics")
+                                    .icon(&icons::CHART_BAR)
+                                    .build(k),
+                                SidebarMenuButton::new(&ctx, "Domains")
+                                    .icon(&icons::GLOBE)
+                                    .build(k),
+                            ],
+                        ),
+                    ],
+                ))
+                .child(group(
+                    &ctx,
+                    k,
+                    vec![
+                        label(&ctx, k, "Build"),
+                        menu(
+                            &ctx,
+                            k,
+                            vec![
+                                SidebarMenuButton::new(&ctx, "Compute")
+                                    .icon(&icons::CODE)
+                                    .build(k),
+                                SidebarMenuButton::new(&ctx, "Storage")
+                                    .icon(&icons::DATABASE)
+                                    .build(k),
+                            ],
+                        ),
+                    ],
+                ))
+                .build(k),
+        )
+        .footer(footer(&ctx, k))
+        .main(demo_main(
+            vec![
+                toggle,
+                say("Click the button to open the mobile sidebar", type_::BASE, k.text_subtle),
+                say("Press Escape or click the backdrop to close", type_::SM, k.text_subtle),
+            ],
+            k,
+        ))
+        .build(k)
+        .h_full();
+    container(sidebar, k)
+}
+
+fn nav_badge(text: &str, k: &Theme) -> El {
+    let font = TextStyle { size: 10.0, weight: 500.0, ..type_::SM }.lh(15.0);
+    row()
+        .w_fit()
+        .shrink_by(0.0)
+        .items_center()
+        .ml(6.0)
+        .px(6.0)
+        .py(1.0)
+        .radius(999.0)
+        .border(1.0, k.line)
+        .border_dash(3.0, 2.0)
+        .border_layout()
+        .unselectable()
+        .child(say(text, font, k.text_subtle))
+}
+
+fn quick_search(k: &Theme) -> El {
+    let shadow = Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: Color::BLACK.alpha(13.0 / 255.0), inset: false };
+    let e = row()
+        .w_full()
+        .h(32.0)
+        .shrink_by(0.0)
+        .items_center()
+        .gap(8.0)
+        .px(12.0)
+        .radius(8.0)
+        .fill(k.base)
+        .hover_fill(k.tint)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .focusable(true)
+        .press_on_return()
+        .child(glyph(&icons::MAGNIFYING_GLASS, 16.0, k.text_default).shrink_by(0.0))
+        .child(say("Quick search...", type_::SM, k.text_default).grow(1.0).truncate().shrink())
+        .child(say("\u{2318}K", type_::XS, k.text_subtle).shrink_by(0.0));
+    ringed(e, 1.0, k.line, &[shadow])
+}
+
+fn viewport_range(width: f32, k: &Theme) -> El {
+    let track_w = 255.72;
+    let at = ((width - 280.0) / 440.0).clamp(0.0, 1.0) * (track_w - 16.0);
+    let track = el().pin(Some(0.0), Some(6.0), Some(0.0), None).h(4.0).radius(2.0).fill(k.fill);
+    let thumb_shadow = Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: Color::BLACK.alpha(0.18), inset: false };
+    let thumb = el()
+        .pin(Some(at), Some(0.0), None, None)
+        .size(16.0, 16.0)
+        .radius(8.0)
+        .fill(k.base)
+        .border(1.0, k.line)
+        .box_shadow(thumb_shadow);
+    row().grow(1.0).shrink().min_w(0.0).h(16.0).child(track).child(thumb)
+}
+
+fn compact_account(k: &Theme) -> El {
+    let font = TextStyle { size: 11.2, weight: 600.0, ..type_::SM }.lh(11.2).tracking(-0.28);
+    let shadow = Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: Color::BLACK.alpha(13.0 / 255.0), inset: false };
+    let avatar = row()
+        .size(28.0, 28.0)
+        .center()
+        .radius(8.4)
+        .fill(k.control)
+        .child(say("CO", font, k.text_default));
+    let avatar = ringed(avatar, 1.0, k.line, &[shadow]);
+    let curve = Curve::tween(0.1, Easing::EASE);
+    el()
+        .shrink_by(0.0)
+        .radius(14.0)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label("Account: Company")
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2.0, 0.0, k.line)
+        .hover_group_pointer()
+        .child(
+            avatar
+                .animated_changes()
+                .group_opacity(0.8, 1.0)
+                .group_motion(curve, curve),
+        )
+}
+
+fn trail(selected: &[String], k: &Theme) -> El {
+    let ancestors = &selected[..selected.len().saturating_sub(1)];
+    let current = selected.last().map(String::as_str).unwrap_or("");
+    let mut crumbs = Breadcrumbs::new().size(Size::Sm);
+    for label in ancestors {
+        crumbs = crumbs.link(label.clone(), |_: &mut crate::State| {});
+    }
+    crumbs.page(current).build(k)
+}
+
+fn is_selected(selected: &[String], path: &[&str]) -> bool {
+    selected.len() == path.len() && path.iter().zip(selected).all(|(want, got)| *want == got.as_str())
+}
+
+fn select_path(path: &[&str]) -> TxHandler {
+    let path: Vec<String> = path.iter().map(|s| (*s).to_owned()).collect();
+    TxHandler::new(move |s: &mut crate::State, _| {
+        page(s).full_mobile_selected = path.clone();
+        page(s).full_mobile.set_open_mobile(false);
+    })
+}
+
+fn branch_idx(branch: &str) -> usize {
+    match branch {
+        "Investigate" => 0,
+        "Analytics" => 1,
+        "Compute" => 2,
+        "Storage & Databases" => 3,
+        _ => 4,
+    }
+}
+
+fn nav_subtree(
+    ctx: &SidebarContext,
+    k: &Theme,
+    selected: &[String],
+    branch: &'static str,
+    leaves: &[(&'static str, Option<&'static str>)],
+) -> El {
+    let rows: Vec<El> = leaves
+        .iter()
+        .map(|(label, badge)| {
+            let active = is_selected(selected, &[branch, label]);
+            let mut button = SidebarMenuSubButton::new(ctx, *label)
+                .active(active)
+                .on_press(select_path(&[branch, label]));
+            if let Some(badge) = badge {
+                button = button.child(nav_badge(badge, k));
+            }
+            sub_item(ctx, k, button.build(k))
+        })
+        .collect();
+    sub(ctx, k, rows)
+}
+
+fn nav_branch(
+    ui: &Ui,
+    ctx: &SidebarContext,
+    k: &Theme,
+    branch: &'static str,
+    icon: &'static rune::Icon,
+    leaves: &[(&'static str, Option<&'static str>)],
+    selected: &[String],
+    open_flags: [bool; 5],
+) -> El {
+    let idx = branch_idx(branch);
+    let open = open_flags[idx];
+    let content = nav_subtree(ctx, k, selected, branch, leaves);
+    let collapsible = SidebarMenuCollapsible::new(ui, ctx, format!("fm-{branch}"), open)
+        .trigger(SidebarMenuButton::new(ctx, branch).icon(icon).chevron(open))
+        .content(content)
+        .on_toggle(move |s: &mut crate::State, open| page(s).full_mobile_open[idx] = open)
+        .build(k);
+    item(ctx, k, collapsible)
+}
+
+fn nav_tree(
+    ui: &Ui,
+    ctx: &SidebarContext,
+    k: &Theme,
+    selected: &[String],
+    open_flags: [bool; 5],
+) -> Vec<El> {
+    let root = group(
+        ctx,
+        k,
+        vec![menu(
+            ctx,
+            k,
+            vec![
+                SidebarMenuButton::new(ctx, "Account home")
+                    .icon(&icons::HOUSE)
+                    .active(is_selected(selected, &["Account home"]))
+                    .on_press(select_path(&["Account home"]))
+                    .build(k),
+                SidebarMenuButton::new(ctx, "Recents")
+                    .icon(&icons::CLOCK_COUNTER_CLOCKWISE)
+                    .active(is_selected(selected, &["Recents"]))
+                    .on_press(select_path(&["Recents"]))
+                    .build(k),
+                SidebarMenuButton::new(ctx, "Domains")
+                    .icon(&icons::GLOBE)
+                    .active(is_selected(selected, &["Domains"]))
+                    .on_press(select_path(&["Domains"]))
+                    .build(k),
+            ],
+        )],
+    );
+    let observe = group(
+        ctx,
+        k,
+        vec![
+            label(ctx, k, "Observe"),
+            menu(
+                ctx,
+                k,
+                vec![
+                    nav_branch(
+                        ui,
+                        ctx,
+                        k,
+                        "Investigate",
+                        &icons::FILE_MAGNIFYING_GLASS,
+                        &[("Log Explorer", None), ("Trace", Some("Beta")), ("Logpush", None)],
+                        selected,
+                        open_flags,
+                    ),
+                    nav_branch(
+                        ui,
+                        ctx,
+                        k,
+                        "Analytics",
+                        &icons::CHART_PIE,
+                        &[
+                            ("Dashboards", Some("New")),
+                            ("Account analytics", None),
+                            ("Web analytics", None),
+                        ],
+                        selected,
+                        open_flags,
+                    ),
+                ],
+            ),
+        ],
+    );
+    let build = group(
+        ctx,
+        k,
+        vec![
+            label(ctx, k, "Build"),
+            menu(
+                ctx,
+                k,
+                vec![
+                    nav_branch(
+                        ui,
+                        ctx,
+                        k,
+                        "Compute",
+                        &icons::CODE,
+                        &[
+                            ("Workers & Pages", None),
+                            ("Observability", None),
+                            ("Workers for Platforms", None),
+                            ("Containers", None),
+                            ("Durable Objects", None),
+                            ("Queues", None),
+                            ("Workflows", None),
+                            ("Browser Run", None),
+                            ("VPC", Some("Beta")),
+                        ],
+                        selected,
+                        open_flags,
+                    ),
+                    nav_branch(
+                        ui,
+                        ctx,
+                        k,
+                        "Storage & Databases",
+                        &icons::DATABASE,
+                        &[
+                            ("R2 Object Storage", None),
+                            ("KV", None),
+                            ("D1 SQL Database", None),
+                            ("Hyperdrive", None),
+                        ],
+                        selected,
+                        open_flags,
+                    ),
+                ],
+            ),
+        ],
+    );
+    let secure = group(
+        ctx,
+        k,
+        vec![
+            label(ctx, k, "Secure"),
+            menu(
+                ctx,
+                k,
+                vec![
+                    nav_branch(
+                        ui,
+                        ctx,
+                        k,
+                        "Access",
+                        &icons::LOCK,
+                        &[("Applications", None), ("Service Auth", None)],
+                        selected,
+                        open_flags,
+                    ),
+                    SidebarMenuButton::new(ctx, "WAF")
+                        .icon(&icons::SHIELD_CHECK)
+                        .active(is_selected(selected, &["WAF"]))
+                        .on_press(select_path(&["WAF"]))
+                        .build(k),
+                ],
+            ),
+        ],
+    );
+    vec![root, observe, build, secure]
+}
+
+fn full_screen_mobile_demo(s: &crate::State, k: &'static Theme) -> El {
+    let st = &s.pages.sidebar.full_mobile;
+    let width = s.pages.sidebar.full_mobile_width;
+    let selected = &s.pages.sidebar.full_mobile_selected;
+    let open_flags = s.pages.sidebar.full_mobile_open;
+    let current = selected.last().map(String::as_str).unwrap_or("");
+    let cfg = SidebarConfig::new()
+        .contained(true)
+        .mobile_breakpoint(9999.0)
+        .full_screen_on_mobile(true)
+        .container_width(width);
+    let sb = Sidebar::new("full-mobile", st, |s: &mut crate::State| &mut page(s).full_mobile, cfg);
+    let ctx = sb.context();
+    let header = SidebarHeader::new(&ctx)
+        .gap(8.0)
+        .px(14.0)
+        .child(compact_account(k))
+        .child(
+            col()
+                .min_w(0.0)
+                .grow(1.0)
+                .shrink()
+                .child(trail(selected, k)),
+        )
+        .child(SidebarClose::new(&ctx).build(k))
+        .build(k);
+    let content = SidebarContent::new(&ctx)
+        .child(col().w_full().pt(4.0).pb(8.0).child(quick_search(k)))
+        .children(nav_tree(&s.ui, &ctx, k, selected, open_flags))
+        .build(k);
+    let main_header = row()
+        .w_full()
+        .h(48.0)
+        .shrink_by(0.0)
+        .items_center()
+        .gap(8.0)
+        .px(12.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.line)
+        .border_layout()
+        .child(SidebarTrigger::new(&ctx).build(k))
+        .child(
+            col()
+                .min_w(0.0)
+                .grow(1.0)
+                .shrink()
+                .child(trail(selected, k)),
+        );
+    let main = col()
+        .min_w(0.0)
+        .grow(1.0)
+        .shrink()
+        .child(main_header)
+        .child(demo_main(
+            vec![
+                say(current, type_::BASE, k.text_default),
+                say(
+                    "Drill into the nav \u{2014} the trail is derived from the tree, so it always matches where you are.",
+                    type_::SM,
+                    k.text_subtle,
+                )
+                .wrap(),
+            ],
+            k,
+        ));
+    let sidebar = sb.header(header).body(content).main(main).build(k).h_full();
+    let inner = el()
+        .w(width)
+        .h(540.0)
+        .clip_rounded(8.0)
+        .radius(8.0)
+        .border(1.0, k.line)
+        .border_layout()
+        .fill(k.base)
+        .child(sidebar);
+    let label = row()
+        .w_full()
+        .items_center()
+        .gap(12.0)
+        .child(say("Viewport", type_::SM, k.text_subtle).shrink_by(0.0))
+        .child(viewport_range(width, k))
+        .child(
+            say(format!("{width:.0}px"), type_::SM, k.text_subtle)
+                .w(56.0)
+                .shrink_by(0.0)
+                .align(rune::Align::End),
+        );
+    col().w(width).gap(12.0).child(label).child(inner)
+}
+
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     vec![
         ("Full", full_demo(s, k, layer)),
@@ -1178,5 +1660,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Transition Completion", completion_demo(s, k)),
         ("Scroll to Item", scroll_demo(s, k)),
         ("Sliding Views", sliding_views_demo(s, k)),
+        ("Mobile", mobile_demo(s, k)),
+        ("Full-screen mobile", full_screen_mobile_demo(s, k)),
     ]
 }
