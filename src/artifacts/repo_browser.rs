@@ -4,13 +4,15 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Blend, Current, Cursor, Curve, Easing, EditLens, El, Icon, IconSource, Key, KeyEvent, KeyHandler,
-    LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx,
-    TxHandler, Velocity, col, el, row,
+    Anim, AnimExt, Blend, Current, Cursor, Curve, Easing, EditLens, El, Icon, Key, KeyEvent, KeyHandler, LayoutHandler,
+    OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx, TxHandler, Velocity,
+    col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use super::actions::{ArtifactsCloneButton, ArtifactsForkButton, ArtifactsRepoMenu, StateLens, state_lens};
+use super::actions::{
+    ArtifactsCloneButton, ArtifactsDeleteButton, ArtifactsForkButton, ArtifactsRepoMenu, StateLens, state_lens,
+};
 use super::commits::{ArtifactsCommitView, ArtifactsCommits};
 use super::compare::ArtifactsCompare;
 use super::file_tree::{ArtifactsFileSheet, ArtifactsFileTree, FileSearch};
@@ -18,9 +20,8 @@ use super::files::{
     ArtifactsFileControls, ArtifactsFileView, ArtifactsFiles, ArtifactsFinder, displayed_file_path, finder_cell_key,
     finder_input_key_handler,
 };
-use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
-use super::previews::find_preview_icon;
+use super::previews::options_file_icon;
 use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_location};
 use super::root::{Access, ArtifactsRepoParts, FileActionFn};
 use super::shared::{
@@ -186,6 +187,23 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
             .state_lens(lens_of(&self.access));
         if let Some(fork) = self.fork_repo.clone() {
             button = button.on_fork(move |s, name, target| fork(s, name, target));
+        }
+        style(button).build(k, layer)
+    }
+
+    /// Delete, outside the menu. `style` sets its variant, size and label.
+    pub fn delete_button(
+        &self,
+        style: impl FnOnce(ArtifactsDeleteButton<'a>) -> ArtifactsDeleteButton<'a>,
+        k: &Theme,
+        layer: &mut Vec<El>,
+    ) -> El {
+        let mut button = ArtifactsDeleteButton::new(self.ui, self.state, self.data, self.options, self.labels)
+            .key(self.key.clone())
+            .viewport(self.viewport_width, self.viewport_height)
+            .state_lens(lens_of(&self.access));
+        if let Some(delete) = self.delete_repo.clone() {
+            button = button.on_delete(move |s, name, target| delete(s, name, target));
         }
         style(button).build(k, layer)
     }
@@ -2032,7 +2050,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                         .shrink()
                         .items_center()
                         .gap(6.0)
-                        .child(ArtifactsFileIcon::new(path.clone()).size(14.0).build(k))
+                        .child(options_file_icon(&path, self.options, 14.0, k))
                         .child(ArtifactsFileLabel::new(base_name(&path)).style(weight(SM, 500.0)).build(k)),
                 );
             }
@@ -2061,6 +2079,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     self.state,
                     &self.state.tree,
                     self.data,
+                    self.options,
                     labels,
                     move |s: &mut S| sheet_access(s),
                     move |s: &mut S| &mut tree_access(s).tree,
@@ -2069,7 +2088,6 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 .key(self.key.clone())
                 .on_retry(refresh_handler(&self.access))
                 .on_keep_searching(self.keep_searching.clone())
-                .preview_icon(preview_icon_of(self.options))
                 .build(k, layer)
                 .w_full();
                 sheet_slot = sheet_slot.child(sheet.instant_changes());
@@ -2392,8 +2410,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         move |s: &mut S| &mut tree_access(s).tree,
                     )
                     .key(view.key.clone())
-                    .on_retry(refresh_handler(&access))
-                    .preview_icon(preview_icon_of(view.options));
+                    .on_retry(refresh_handler(&access));
                     if let Some(current) = readme_current {
                         tree = tree.current(current);
                     }
@@ -2416,9 +2433,4 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
 fn refresh_handler<S: 'static>(access: &Access<S>) -> TxHandler {
     let access = Rc::clone(access);
     TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).refresh())
-}
-
-fn preview_icon_of(options: &ArtifactsOptions) -> impl Fn(&str) -> Option<IconSource> + 'static {
-    let previews = options.previews.clone();
-    move |path| find_preview_icon(&previews, path)
 }

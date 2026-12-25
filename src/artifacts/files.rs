@@ -12,12 +12,11 @@ use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use super::code::{MAX_LINES, artifacts_code};
 use super::file_tree::FileSearch;
-use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::markdown::ArtifactsMarkdown;
 use super::previews::{
     ArtifactsPreview, MAX_PREVIEW_BYTES, PreviewSlot, file_byte_size, find_preview_for_file, find_preview_for_path,
-    find_preview_icon, preview_byte_limit,
+    options_file_icon, preview_byte_limit,
 };
 use super::root::FileActionFn;
 use super::shared::{
@@ -463,10 +462,10 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
                     let labels = ctx.labels;
                     let access = Rc::clone(&ctx.access);
                     let labels = labels.clone();
-                    let previews = ctx.options.previews.clone();
+                    let options = ctx.options.clone();
                     let theme = *k;
                     let rows = DirectoryRows::new(entries)
-                        .render(move |entry| entry_row(entry, &folder, &labels, &access, &previews, &theme))
+                        .render(move |entry| entry_row(entry, &folder, &labels, &access, &options, &theme))
                         .key(list_key)
                         .build(k);
                     body = body.child(rows);
@@ -646,12 +645,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .min_w(0.0)
                             .items_center()
                             .gap(6.0)
-                            .child(
-                                ArtifactsFileIcon::new(&path)
-                                    .preview(find_preview_icon(&ctx.options.previews, &path))
-                                    .size(14.0)
-                                    .build(k),
-                            )
+                            .child(options_file_icon(&path, ctx.options, 14.0, k))
                             .child(ArtifactsFileLabel::new(&name).style(weight(XS, 600.0)).build(k)),
                     );
                 }
@@ -700,6 +694,9 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .ui(ctx.ui)
                             .on_link_handler(link)
                             .highlighter(ctx.options.highlighter.clone())
+                            .render_file_icon(ctx.options.render_file_icon.clone())
+                            .render_diff(ctx.options.render_diff.clone())
+                            .previews(ctx.options.previews.clone())
                             .on_download(download_handler(&ctx.on_download, data));
                         if let Some(open) = &ctx.on_view_raw {
                             let open = Rc::clone(open);
@@ -727,12 +724,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                     };
                     parts.push(
                         ArtifactsEmpty::new(ctx.labels.binary_file.clone())
-                            .icon(
-                                ArtifactsFileIcon::new(&data.path)
-                                    .preview(find_preview_icon(&ctx.options.previews, &data.path))
-                                    .size(32.0)
-                                    .build(k),
-                            )
+                            .icon(options_file_icon(&data.path, ctx.options, 32.0, k))
                             .description(description)
                             .build(k),
                     );
@@ -1130,6 +1122,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             index + 1 == recent.len(),
                             &self.on_reveal,
                             &tips,
+                            ctx.options,
                             k,
                         );
                         list = list.child(
@@ -1167,6 +1160,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let row_tips = tips.clone();
                 let show_sidebar = has_sidebar && self.on_reveal.is_some();
                 let theme = *k;
+                let row_options = ctx.options.clone();
                 let access = Rc::clone(&ctx.access);
                 let query_for_limit = query_raw.clone();
                 let matches = ArtifactsMatches::new(paths, &ctx.state.recent_files, query_raw.clone())
@@ -1184,6 +1178,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             index + 1 == row_total,
                             &row_reveal,
                             &row_tips,
+                            &row_options,
                             &theme,
                         )
                     })
@@ -1331,9 +1326,9 @@ fn file_view_skeleton(k: &Theme, toolbar: bool, readme: bool, width: f32) -> El 
     out.child(rows)
 }
 
-fn readme_title(name: &str, path: &str, k: &Theme) -> El {
+fn readme_title(name: &str, path: &str, options: &ArtifactsOptions, k: &Theme) -> El {
     section_title(k, true)
-        .child(ArtifactsFileIcon::new(path).size(14.0).build(k))
+        .child(options_file_icon(path, options, 14.0, k))
         .child(ArtifactsFileLabel::new(name).style(weight(XS, 600.0)).build(k))
 }
 
@@ -1373,7 +1368,7 @@ fn readme_section<S: 'static>(
         return Some(
             ArtifactsSkeleton::new()
                 .labels(ctx.labels)
-                .child(readme_title(&entry.name, readme_path, k))
+                .child(readme_title(&entry.name, readme_path, ctx.options, k))
                 .child(body)
                 .build(k),
         );
@@ -1392,6 +1387,9 @@ fn readme_section<S: 'static>(
             .ui(ctx.ui)
             .on_link_handler(link)
             .highlighter(ctx.options.highlighter.clone())
+            .render_file_icon(ctx.options.render_file_icon.clone())
+            .render_diff(ctx.options.render_diff.clone())
+            .previews(ctx.options.previews.clone())
             .on_download(download_handler(&ctx.on_download, file))
             .fallback(fallback);
         if let Some(open) = &ctx.on_view_raw {
@@ -1407,7 +1405,7 @@ fn readme_section<S: 'static>(
             .label(entry.name.clone())
             .w_full()
             .min_w(0.0)
-            .child(readme_title(&entry.name, readme_path, k))
+            .child(readme_title(&entry.name, readme_path, ctx.options, k))
             .child(body),
     )
 }
@@ -1417,7 +1415,7 @@ fn entry_row<S: 'static>(
     folder: &str,
     labels: &Labels,
     access: &Access<S>,
-    previews: &[ArtifactsPreview],
+    options: &ArtifactsOptions,
     k: &Theme,
 ) -> El {
     let is_folder = entry.kind == TreeEntryType::Tree;
@@ -1429,7 +1427,7 @@ fn entry_row<S: 'static>(
             .child(say(entry.name.clone(), SM, k.text_default).truncate().min_w(0.0).grow(1.0).shrink());
     } else {
         inner = inner
-            .child(ArtifactsFileIcon::new(&path).preview(find_preview_icon(previews, &path)).size(16.0).build(k))
+            .child(options_file_icon(&path, options, 16.0, k))
             .child(ArtifactsFileLabel::new(&entry.name).style(SM).build(k).min_w(0.0).grow(1.0).shrink());
     }
     if entry.kind == TreeEntryType::Gitlink {
@@ -1526,12 +1524,7 @@ fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: 
         .gap(20.0)
         .px(16.0)
         .py(if ctx.width >= 640.0 { 80.0 } else { 48.0 })
-        .child(
-            ArtifactsFileIcon::new(&file.path)
-                .preview(find_preview_icon(&ctx.options.previews, &file.path))
-                .size(36.0)
-                .build(k),
-        )
+        .child(options_file_icon(&file.path, ctx.options, 36.0, k))
         .child(words)
         .child(
             say_pretty(ctx.labels.large_file_hint.clone(), SM, k.text_subtle)
@@ -1743,13 +1736,7 @@ fn file_actions<S: 'static>(
             .pl(32.0)
             .pr(8.0)
             .py(8.0)
-            .child(
-                ArtifactsFileIcon::new(&file.path)
-                    .preview(find_preview_icon(&ctx.options.previews, &file.path))
-                    .size(14.0)
-                    .build(k)
-                    .absolute(8.0, 11.0),
-            )
+            .child(options_file_icon(&file.path, ctx.options, 14.0, k).absolute(8.0, 11.0))
             .child(say_pretty(base_name(&file.path), weight(SM.lh(20.0), 500.0), k.text_default).wrap().wrap_anywhere())
             .child(say(file_details(file, labels), XS, k.text_subtle));
         header = header.key(format!("{menu_key}-label"));
@@ -1801,6 +1788,7 @@ fn finder_row<S: 'static>(
     last: bool,
     on_reveal: &Option<RevealFn<S>>,
     tips: &Tips,
+    options: &ArtifactsOptions,
     k: &Theme,
 ) -> El {
     let folder = parent_path(path);
@@ -1813,7 +1801,7 @@ fn finder_row<S: 'static>(
         .cursor(Cursor::Pointer)
         .hover_fill(k.tint)
         .focus_ring(2.0, -2.0, k.brand)
-        .child(ArtifactsFileIcon::new(path).size(16.0).build(k));
+        .child(options_file_icon(path, options, 16.0, k));
     let mut text = row().min_w(0.0).grow(1.0).shrink().items_center();
     if !folder.is_empty() {
         text = text.child(

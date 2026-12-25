@@ -628,6 +628,9 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
                         diff_access: &self.diff_access,
                         key: &changed_key,
                         highlighter: self.options.highlighter.clone(),
+                        render_diff: self.options.render_diff.clone(),
+                        render_file_icon: self.options.render_file_icon.clone(),
+                        previews: self.options.previews.clone(),
                         width: self.width,
                         ui: self.ui,
                     };
@@ -713,6 +716,9 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
 /// What a diff view inside a commit or compare view reads.
 struct DiffCtx<'a, S: 'static> {
     highlighter: Option<super::code::Highlighter>,
+    render_diff: Option<super::types::DiffRenderer>,
+    render_file_icon: Option<super::types::FileIconRenderer>,
+    previews: Vec<super::previews::ArtifactsPreview>,
     state: &'a ArtifactsState,
     labels: &'a Labels,
     access: &'a Access<S>,
@@ -1411,6 +1417,9 @@ fn commit_diff_files<S: 'static>(
     .hide_toolbar(true)
     .ui(ctx.ui)
     .highlighter(ctx.highlighter.clone())
+    .render_diff(ctx.render_diff.clone())
+    .render_file_icon(ctx.render_file_icon.clone())
+    .previews(ctx.previews.clone())
     .width(ctx.width)
     .build(k, layer);
 

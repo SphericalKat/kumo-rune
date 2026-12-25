@@ -6,13 +6,13 @@ use std::rc::Rc;
 
 use rune::{
     Anim, Autocapitalize, BoolHandler, Color, Current, Cursor, Curve, Drag, Easing, EditLens, El, EnterKeyHint,
-    HasPopup, Icon, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, Phase, ScrollSpec,
-    StateAccess, TextEdit, TextStyle, Transition, Tx, TxHandler, Vec2, col, el, row,
+    HasPopup, Icon, IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, Phase, ScrollSpec, StateAccess,
+    TextEdit, TextStyle, Transition, Tx, TxHandler, Vec2, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
-use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
+use super::previews::options_file_icon;
 use super::shared::{
     ArtifactsFileLabel, ArtifactsMatches, ArtifactsSheetGroup, ArtifactsSkeletonText, DirectoryRows, MatchedText,
     ResourceStateOptions, SKELETON_WIDTHS, closed_dialog, resource_state,
@@ -1120,7 +1120,6 @@ fn measure_label(label: &str, density: FileTreeDensity) -> f32 {
     rune::text::measure(label, &[], density.style(), None).0
 }
 
-type PreviewIcon = Option<Rc<dyn Fn(&str) -> Option<IconSource>>>;
 type PickPath<S> = Rc<dyn Fn(&mut S, &str)>;
 type GoPath<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
 
@@ -1215,7 +1214,6 @@ fn project_query<S: 'static>(
 /// The desktop repository sidebar: a virtualized file tree with lazy folder fallback.
 pub struct ArtifactsFileTree<'a, S: 'static> {
     key: String,
-    ui: &'a Ui,
     state: &'a ArtifactsState,
     tree_state: &'a ArtifactsTreeState,
     data: &'a ArtifactsData,
@@ -1223,17 +1221,15 @@ pub struct ArtifactsFileTree<'a, S: 'static> {
     labels: &'a Labels,
     current: Option<String>,
     retry: Option<TxHandler>,
-    preview_icon: PreviewIcon,
     access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
     tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
-    tree_lens: Lens<ArtifactsTreeState>,
 }
 
 impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
     /// `access` and `tree_access` reach the block state and [`ArtifactsTreeState`] in your state.
     #[expect(clippy::too_many_arguments, reason = "the tree reads every resource and writes through two accessors")]
     pub fn new(
-        ui: &'a Ui,
+        _ui: &'a Ui,
         state: &'a ArtifactsState,
         tree_state: &'a ArtifactsTreeState,
         data: &'a ArtifactsData,
@@ -1244,13 +1240,8 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
     ) -> ArtifactsFileTree<'a, S> {
         let access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState> = Rc::new(access);
         let tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState> = Rc::new(tree_access);
-        let tree_lens = lens({
-            let tree_access = Rc::clone(&tree_access);
-            move |s: &mut S| tree_access(s)
-        });
         ArtifactsFileTree {
             key: "artifacts".into(),
-            ui,
             state,
             tree_state,
             data,
@@ -1258,10 +1249,8 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             labels,
             current: None,
             retry: None,
-            preview_icon: None,
             access,
             tree_access,
-            tree_lens,
         }
     }
 
@@ -1280,12 +1269,6 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
     /// Runs when the toast's "Try again" is pressed.
     pub fn on_retry<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.retry = Some(handler.into_tx_handler());
-        self
-    }
-
-    /// A preview's own icon for a path, such as `find_preview_icon(previews, path)`. It wins over the kind glyph.
-    pub fn preview_icon(mut self, f: impl Fn(&str) -> Option<IconSource> + 'static) -> Self {
-        self.preview_icon = Some(Rc::new(f));
         self
     }
 
@@ -1403,7 +1386,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                 location.path.clone(),
                 labels,
                 Rc::clone(&self.access),
-                self.preview_icon.clone(),
+                self.options,
                 k,
             );
             let matched = build_artifacts_tree(
@@ -1417,7 +1400,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                 location.path.clone(),
                 labels,
                 Rc::clone(&self.access),
-                self.preview_icon.clone(),
+                self.options,
                 k,
             );
             nav = nav.child(col().w_full().grow(1.0).min_h(0.0).hidden(true).child(main)).child(matched);
@@ -1434,7 +1417,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                 location.path.clone(),
                 labels,
                 Rc::clone(&self.access),
-                self.preview_icon.clone(),
+                self.options,
                 k,
             );
             nav = nav.child(main);
@@ -1547,10 +1530,11 @@ fn build_artifacts_tree<'a, S: 'static>(
     directory: String,
     labels: &'a Labels,
     block: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
-    preview_icon: PreviewIcon,
+    options: &ArtifactsOptions,
     k: &Theme,
 ) -> El {
     let theme = *k;
+    let icon_options = options.clone();
     let select_access = Rc::clone(&block);
     let expanded_access = Rc::clone(&block);
     let selected_label = current.clone();
@@ -1564,12 +1548,7 @@ fn build_artifacts_tree<'a, S: 'static>(
         .on_select(move |s: &mut S, path: String| {
             (select_access)(s).open_file(path);
         })
-        .render_icon(move |item| {
-            (!item.directory).then(|| {
-                let preview = preview_icon.as_ref().and_then(|f| f(&item.path));
-                ArtifactsFileIcon::new(item.path.clone()).preview(preview).size(16.0).build(&theme)
-            })
-        })
+        .render_icon(move |item| (!item.directory).then(|| options_file_icon(&item.path, &icon_options, 16.0, &theme)))
         .render_label(move |item| {
             (!item.directory).then(|| {
                 let selected = selected_label.as_deref() == Some(item.path.as_str());
@@ -1601,23 +1580,25 @@ pub struct ArtifactsFileSheet<'a, S: 'static> {
     state: &'a ArtifactsState,
     tree_state: &'a ArtifactsTreeState,
     data: &'a ArtifactsData,
+    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     viewport_width: f32,
     viewport_height: f32,
     retry: Option<TxHandler>,
     keep_searching: Option<TxHandler>,
-    preview_icon: PreviewIcon,
     access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState>,
     tree_access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState>,
 }
 
 impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
     /// `access` and `tree_access` reach the block state and [`ArtifactsTreeState`] in your state.
+    #[expect(clippy::too_many_arguments, reason = "the sheet reads every resource and writes through two accessors")]
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
         tree_state: &'a ArtifactsTreeState,
         data: &'a ArtifactsData,
+        options: &'a ArtifactsOptions,
         labels: &'a Labels,
         access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
         tree_access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsTreeState + 'static,
@@ -1633,7 +1614,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             viewport_height: 800.0,
             retry: None,
             keep_searching: None,
-            preview_icon: None,
+            options,
             access: Rc::new(access),
             tree_access: Rc::new(tree_access),
         }
@@ -1661,12 +1642,6 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
     /// Runs when an incomplete folder search asks to keep searching.
     pub fn on_keep_searching(mut self, handler: Option<TxHandler>) -> Self {
         self.keep_searching = handler;
-        self
-    }
-
-    /// A preview's own icon for a path, such as `find_preview_icon(previews, path)`.
-    pub fn preview_icon(mut self, f: impl Fn(&str) -> Option<IconSource> + 'static) -> Self {
-        self.preview_icon = Some(Rc::new(f));
         self
     }
 
@@ -1715,9 +1690,8 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
 
         let trigger_key = format!("{}-file-sheet-trigger", self.key);
         let trigger_aria = labels.files_button(if path.is_empty() { &location.repo } else { &path });
-        let preview = |path: &str| -> Option<IconSource> { self.preview_icon.as_ref().and_then(|f| f(path)) };
         let trigger_icon = match &file {
-            Some(file) => ArtifactsFileIcon::new(file.clone()).preview(preview(file)).size(20.0).build(k),
+            Some(file) => options_file_icon(file, self.options, 20.0, k),
             None => glyph(&icons::FOLDER, 20.0, k.text_default),
         };
         let label_el = artifacts_label_build(&name, k);
@@ -1807,12 +1781,11 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             let current = current.clone();
             let query = query.clone();
             let theme = *k;
-            let previews = self.preview_icon.clone();
+            let icon_options = self.options.clone();
             move |row_path: &str, folder_path: Option<String>, full_label: bool| -> El {
                 let pressed = Rc::clone(&pick);
                 let row_path_owned = row_path.to_owned();
-                let preview = previews.as_ref().and_then(|f| f(row_path));
-                let icon = ArtifactsFileIcon::new(row_path.to_owned()).preview(preview).size(20.0).build(&theme);
+                let icon = options_file_icon(row_path, &icon_options, 20.0, &theme);
                 let mut label_col = col()
                     .min_w(0.0)
                     .grow(1.0)
@@ -1956,7 +1929,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                     let row_pick = Rc::clone(&pick);
                     let row_current = current_name.clone();
                     let row_theme = *k;
-                    let row_previews = self.preview_icon.clone();
+                    let row_options = self.options.clone();
                     let list = DirectoryRows::new(&entries)
                         .key(list_key)
                         .current(current_name.clone().unwrap_or_default())
@@ -1982,9 +1955,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                             } else {
                                 let path = join_path(&row_base, &entry.name);
                                 let pressed = Rc::clone(&row_pick);
-                                let preview = row_previews.as_ref().and_then(|f| f(&path));
-                                let icon =
-                                    ArtifactsFileIcon::new(path.clone()).preview(preview).size(20.0).build(&row_theme);
+                                let icon = options_file_icon(&path, &row_options, 20.0, &row_theme);
                                 let shown = row_current.as_deref() == Some(entry.name.as_str());
                                 let mut content = sheet_row(&row_theme).child(icon).child(
                                     ArtifactsFileLabel::new(entry.name.clone())

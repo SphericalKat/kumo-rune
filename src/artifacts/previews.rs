@@ -20,7 +20,7 @@ use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::markdown::{ArtifactsMarkdown, ColumnSizes, plain_text, scroll_table};
 use super::shared::{ArtifactsEmpty, ArtifactsLoading, footer_classes};
-use super::types::{DiffFile, DiffFileKind, DiffMode, FileData};
+use super::types::{ArtifactsOptions, DiffFile, DiffFileKind, DiffMode, DiffRenderer, FileData, FileIconRenderer};
 use super::util::{base_name, format_bytes};
 
 use rune_headless::Lens;
@@ -110,6 +110,12 @@ pub struct PreviewInput<'a> {
     pub width: f32,
     /// Where menus and dialogs of the preview go.
     pub layer: &'a RefCell<Vec<El>>,
+    /// The app's custom file icon renderer, when the block has one.
+    pub render_file_icon: Option<&'a FileIconRenderer>,
+    /// The app's custom diff renderer, when the block has one.
+    pub render_diff: Option<&'a DiffRenderer>,
+    /// The previews whose icons file icons fall back to.
+    pub previews: &'a [ArtifactsPreview],
 }
 
 /// Renders one preview, or returns an error the slot shows with a code button.
@@ -252,6 +258,23 @@ pub fn find_preview_icon(previews: &[ArtifactsPreview], path: &str) -> Option<Ic
         best_score = score;
     }
     best.and_then(|preview| preview.icon.clone())
+}
+
+/// A file's icon with the app's custom renderer first, then a matching preview icon, then the built-in glyph.
+pub(crate) fn file_icon(
+    path: &str,
+    render: Option<&FileIconRenderer>,
+    previews: &[ArtifactsPreview],
+    size: f32,
+    k: &Theme,
+) -> El {
+    let custom = render.and_then(|render| render(path));
+    ArtifactsFileIcon::new(path).custom(custom).preview(find_preview_icon(previews, path)).size(size).build(k)
+}
+
+/// A file's icon from the block's options.
+pub(crate) fn options_file_icon(path: &str, options: &ArtifactsOptions, size: f32, k: &Theme) -> El {
+    file_icon(path, options.render_file_icon.as_ref(), &options.previews, size, k)
 }
 
 fn path_extensions(name: &str) -> Vec<String> {
@@ -480,7 +503,7 @@ fn hex_value(byte: u8) -> Option<u8> {
 fn render_file_card(input: &PreviewInput) -> Result<El, PreviewError> {
     let k = input.theme;
     let mut card = ArtifactsEmpty::new(base_name(input.path))
-        .icon(ArtifactsFileIcon::new(input.path).size(32.0).build(k))
+        .icon(file_icon(input.path, input.render_file_icon, input.previews, 32.0, k))
         .description(format_bytes(input.size));
     if let Some(open) = input.open {
         card = card.contents(Button::new("Open".to_owned()).size(Size::Sm).on_press(open.clone()).build(k));
@@ -508,6 +531,9 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
         let list = ArtifactsDiffList::new(&files, DiffMode::Split, input.labels, &state, |s: &mut DiffViewState| s)
             .hide_toolbar(true)
             .highlighter(input.highlighter.cloned())
+            .render_diff(input.render_diff.cloned())
+            .render_file_icon(input.render_file_icon.cloned())
+            .previews(input.previews.to_vec())
             .width(input.width);
         return Ok(list.build(k, &mut input.layer.borrow_mut()).inert());
     };
@@ -559,6 +585,9 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
         .on_collapse_all(Some(Rc::new(move |()| close_all.clone())))
         .ui(Some(ui))
         .highlighter(input.highlighter.cloned())
+        .render_diff(input.render_diff.cloned())
+        .render_file_icon(input.render_file_icon.cloned())
+        .previews(input.previews.to_vec())
         .width(input.width);
     Ok(list.build(k, &mut input.layer.borrow_mut()))
 }
@@ -1330,6 +1359,9 @@ pub struct PreviewSlot<'a> {
     open: Option<TxHandler>,
     download: Option<TxHandler>,
     width: f32,
+    render_file_icon: Option<FileIconRenderer>,
+    render_diff: Option<DiffRenderer>,
+    previews: Vec<ArtifactsPreview>,
 }
 
 impl<'a> PreviewSlot<'a> {
@@ -1349,6 +1381,9 @@ impl<'a> PreviewSlot<'a> {
             open: None,
             download: None,
             width: 1024.0,
+            render_file_icon: None,
+            render_diff: None,
+            previews: Vec::new(),
         }
     }
 
@@ -1422,6 +1457,24 @@ impl<'a> PreviewSlot<'a> {
         self
     }
 
+    /// Draws file icons in the preview cards with the app's custom renderer.
+    pub fn render_file_icon(mut self, render: Option<FileIconRenderer>) -> Self {
+        self.render_file_icon = render;
+        self
+    }
+
+    /// Draws diff previews with the app's custom diff renderer.
+    pub fn render_diff(mut self, render: Option<DiffRenderer>) -> Self {
+        self.render_diff = render;
+        self
+    }
+
+    /// The previews whose icons file icons fall back to.
+    pub fn previews(mut self, previews: Vec<ArtifactsPreview>) -> Self {
+        self.previews = previews;
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let PreviewSlot {
             preview,
@@ -1438,6 +1491,9 @@ impl<'a> PreviewSlot<'a> {
             open,
             download,
             width,
+            render_file_icon,
+            render_diff,
+            previews,
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
         let consent_key =
@@ -1453,7 +1509,7 @@ impl<'a> PreviewSlot<'a> {
                 }));
             }
             return ArtifactsEmpty::new(labels.too_large_to_preview(&format_bytes(size)))
-                .icon(ArtifactsFileIcon::new(file.path.clone()).size(32.0).build(k))
+                .icon(file_icon(&file.path, render_file_icon.as_ref(), &previews, 32.0, k))
                 .contents(button.build(k))
                 .build(k);
         }
@@ -1479,6 +1535,9 @@ impl<'a> PreviewSlot<'a> {
             download: download.as_ref(),
             width,
             layer: &menus,
+            render_file_icon: render_file_icon.as_ref(),
+            render_diff: render_diff.as_ref(),
+            previews: &previews,
         };
         let drawn = (preview.render)(&input);
         layer.append(&mut menus.borrow_mut());
@@ -1487,7 +1546,7 @@ impl<'a> PreviewSlot<'a> {
             Err(_) => {
                 let mut empty = ArtifactsEmpty::new(labels.preview_failed.clone())
                     .description(labels.something_went_wrong.clone())
-                    .icon(ArtifactsFileIcon::new(file.path.clone()).size(32.0).build(k));
+                    .icon(file_icon(&file.path, render_file_icon.as_ref(), &previews, 32.0, k));
                 if let Some(on_show_code) = on_show_code {
                     empty = empty
                         .contents(Button::new(labels.show_code.clone()).size(Size::Sm).on_press(on_show_code).build(k));

@@ -17,11 +17,13 @@ use super::diff::{
     diff_source_lines, hunk_header, parse_unified_patch, utf16_to_byte,
 };
 use super::file_tree::{FileTree, FileTreeState};
-use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
+use super::previews::{ArtifactsPreview, file_icon};
 use super::shared::ArtifactsFileLabel;
 use super::shared::{closes_popup, popup_below, tipped};
-use super::types::{ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffStats, RenderDiffInput};
+use super::types::{
+    ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffRenderer, DiffStats, FileIconRenderer, RenderDiffInput,
+};
 use super::util::base_name;
 use crate::base::{On, SHADOW_LG, Size, fade, glyph, ringed, say, say_pretty, still};
 use crate::code::Token;
@@ -56,6 +58,16 @@ fn diff_say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     rune::text(words.into()).font(style).color(color)
 }
 
+fn diff_file_icon(
+    path: &str,
+    size: f32,
+    k: &Theme,
+    render_file_icon: &Option<FileIconRenderer>,
+    previews: &[ArtifactsPreview],
+) -> El {
+    file_icon(path, render_file_icon.as_ref(), previews, size, k)
+}
+
 const DIFF_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(20.0).mono();
 const NAME_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 
@@ -75,11 +87,6 @@ const DOTS_THREE_BOLD: rune::Icon = rune::Icon::svg(
     "dots_three_bold",
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M144,128a16,16,0,1,1-16-16A16,16,0,0,1,144,128ZM60,112a16,16,0,1,0,16,16A16,16,0,0,0,60,112Zm136,0a16,16,0,1,0,16,16A16,16,0,0,0,196,112Z"/></svg>"##,
 );
-const FOLDER_FILL: rune::Icon = rune::Icon::svg(
-    "folder_fill",
-    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M216,72H131.31L97.66,38.34A15.86,15.86,0,0,0,86.34,34H40A16,16,0,0,0,24,50V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V88A16,16,0,0,0,216,72Z"/></svg>"##,
-);
-
 /// What the diff views remember between frames: the open options menu and the changed-files browser.
 ///
 /// Keep one in your state and pass it to the builders with an accessor:
@@ -532,6 +539,7 @@ impl<'a> ArtifactsDiffLines<'a> {
         self
     }
 
+    /// The hidden lines the built-in viewer opens.
     pub fn expansions(mut self, expansions: Option<&'a HashMap<usize, Expansion>>) -> Self {
         self.expansions = expansions;
         self
@@ -643,15 +651,6 @@ impl<'a> ArtifactsDiffLines<'a> {
             out = out.child(note_block(&labels.approximate_diff_note, k));
         }
         out.child(body)
-    }
-}
-
-trait OptionHunks {
-    fn map_or_empty(&self) -> &[DiffHunk];
-}
-impl OptionHunks for Option<&ParsedFileDiff> {
-    fn map_or_empty(&self) -> &[DiffHunk] {
-        self.and_then(|d| Some(d.hunks.as_slice())).unwrap_or(&[])
     }
 }
 
@@ -1079,6 +1078,9 @@ pub struct ArtifactsDiff<'a> {
     access: Lens<DiffViewState>,
     on_mode_change: Option<On<DiffMode>>,
     highlighter: Option<Highlighter>,
+    render_diff: Option<DiffRenderer>,
+    render_file_icon: Option<FileIconRenderer>,
+    previews: Vec<ArtifactsPreview>,
     expansions: Option<&'a HashMap<usize, Expansion>>,
     on_expand: Option<On<(usize, ExpandDirection)>>,
     width: f32,
@@ -1102,6 +1104,9 @@ impl<'a> ArtifactsDiff<'a> {
             access: lens(access),
             on_mode_change: None,
             highlighter: None,
+            render_diff: None,
+            render_file_icon: None,
+            previews: Vec::new(),
             expansions: None,
             on_expand: None,
             width: 0.0,
@@ -1121,6 +1126,24 @@ impl<'a> ArtifactsDiff<'a> {
 
     pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
         self.highlighter = highlighter;
+        self
+    }
+
+    /// Draws the file's diff lines instead of the built-in viewer. The header stays drawn by the block.
+    pub fn render_diff(mut self, render: Option<DiffRenderer>) -> Self {
+        self.render_diff = render;
+        self
+    }
+
+    /// Draws the file icon in the header, before a matching preview icon or the built-in glyph.
+    pub fn render_file_icon(mut self, render: Option<FileIconRenderer>) -> Self {
+        self.render_file_icon = render;
+        self
+    }
+
+    /// The previews whose icons the header falls back to. Default none.
+    pub fn previews(mut self, previews: Vec<ArtifactsPreview>) -> Self {
+        self.previews = previews;
         self
     }
 
@@ -1155,15 +1178,24 @@ impl<'a> ArtifactsDiff<'a> {
             open_gap_tip(ui, &tips, labels, k, layer);
             tips
         });
-        let lines = ArtifactsDiffLines::new(lines_input, labels)
-            .highlighter(self.highlighter)
-            .expansions(self.expansions)
-            .on_expand(self.on_expand)
-            .width(self.width)
-            .tips(tips)
-            .build(k);
-        let mut left =
-            row().min_w(0.0).shrink().items_center().gap(8.0).child(ArtifactsFileIcon::new(&input.path).build(k));
+        let lines = if let Some(render) = &self.render_diff {
+            render(&lines_input)
+        } else {
+            ArtifactsDiffLines::new(lines_input, labels)
+                .highlighter(self.highlighter.clone())
+                .expansions(self.expansions)
+                .on_expand(self.on_expand.clone())
+                .width(self.width)
+                .tips(tips)
+                .build(k)
+        };
+        let mut left = row().min_w(0.0).shrink().items_center().gap(8.0).child(diff_file_icon(
+            &input.path,
+            16.0,
+            k,
+            &self.render_file_icon,
+            &self.previews,
+        ));
         left = left.child(diff_file_name(&input.path, input.old_path.as_deref(), labels, k));
         if let (Some(additions), Some(deletions)) = (input.additions, input.deletions) {
             left = left.child(diff_stats_text(additions, deletions, labels, k));
@@ -1574,16 +1606,6 @@ impl<'a> ArtifactsDiffToolbar<'a> {
     }
 }
 
-fn estimate_height(file: &DiffFile, expanded: bool) -> f32 {
-    if !expanded {
-        return HEADER_HEIGHT;
-    }
-    if file.kind != DiffFileKind::Text {
-        return HEADER_HEIGHT + 80.0;
-    }
-    HEADER_HEIGHT + (file.additions + file.deletions + 8) as f32 * LINE_HEIGHT
-}
-
 fn diff_input(file: &DiffFile, mode: DiffMode) -> RenderDiffInput {
     RenderDiffInput {
         path: file.path.clone(),
@@ -1615,6 +1637,9 @@ fn file_card(
     on_expand: &Option<On<(String, usize, ExpandDirection)>>,
     width: f32,
     tips: &Option<Tips>,
+    render_diff: &Option<DiffRenderer>,
+    render_file_icon: &Option<FileIconRenderer>,
+    previews: &[ArtifactsPreview],
     k: &Theme,
 ) -> El {
     let caret = if expanded { &crate::icons::CARET_DOWN } else { &crate::icons::CARET_RIGHT };
@@ -1635,7 +1660,7 @@ fn file_card(
         .focus_ring(2.0, -2.0, k.brand)
         .focus_ring_radius(4.0)
         .child(glyph(caret, 13.0, k.text_subtle))
-        .child(ArtifactsFileIcon::new(&file.path).build(k))
+        .child(diff_file_icon(&file.path, 16.0, k, render_file_icon, previews))
         .child(diff_file_name(&file.path, file.old_path.as_deref(), labels, k));
     if let Some(toggle) = toggle {
         button = button.on_press(toggle);
@@ -1673,13 +1698,18 @@ fn file_card(
                 Rc::new(move |(gap, dir): (usize, ExpandDirection)| f((path.clone(), gap, dir)));
             erased
         });
-        let lines = ArtifactsDiffLines::new(diff_input(file, mode), labels)
-            .highlighter(highlighter.clone())
-            .expansions(Some(&map))
-            .on_expand(handler)
-            .width(width)
-            .tips(tips.clone())
-            .build(k);
+        let input = diff_input(file, mode);
+        let lines = if let Some(render) = render_diff {
+            render(&input)
+        } else {
+            ArtifactsDiffLines::new(input, labels)
+                .highlighter(highlighter.clone())
+                .expansions(Some(&map))
+                .on_expand(handler)
+                .width(width)
+                .tips(tips.clone())
+                .build(k)
+        };
         let mut body = col().w_full().child(lines);
         if !is_last {
             body = body.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
@@ -1705,9 +1735,11 @@ pub struct ArtifactsDiffList<'a> {
     hide_toolbar: bool,
     labels: &'a Labels,
     highlighter: Option<Highlighter>,
+    render_diff: Option<DiffRenderer>,
+    render_file_icon: Option<FileIconRenderer>,
+    previews: Vec<ArtifactsPreview>,
     width: f32,
     list_key: String,
-    browser_list: bool,
     forced_open: Option<String>,
     state: &'a DiffViewState,
     access: Lens<DiffViewState>,
@@ -1748,9 +1780,11 @@ impl<'a> ArtifactsDiffList<'a> {
             hide_toolbar: false,
             labels,
             highlighter: None,
+            render_diff: None,
+            render_file_icon: None,
+            previews: Vec::new(),
             width: 0.0,
             list_key: "artifacts-diff-list".into(),
-            browser_list: false,
             forced_open: None,
             state,
             access,
@@ -1821,6 +1855,24 @@ impl<'a> ArtifactsDiffList<'a> {
 
     pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
         self.highlighter = highlighter;
+        self
+    }
+
+    /// Draws each file's diff lines instead of the built-in viewer. File headers stay drawn by the list.
+    pub fn render_diff(mut self, render: Option<DiffRenderer>) -> Self {
+        self.render_diff = render;
+        self
+    }
+
+    /// Draws file icons in headers and the changed-files tree, before preview icons and built-in glyphs.
+    pub fn render_file_icon(mut self, render: Option<FileIconRenderer>) -> Self {
+        self.render_file_icon = render;
+        self
+    }
+
+    /// The previews whose icons file headers and the changed-files tree fall back to. Default none.
+    pub fn previews(mut self, previews: Vec<ArtifactsPreview>) -> Self {
+        self.previews = previews;
         self
     }
 
@@ -1967,6 +2019,9 @@ impl<'a> ArtifactsDiffList<'a> {
                         &on_expand,
                         width,
                         &card_tips,
+                        &self.render_diff,
+                        &self.render_file_icon,
+                        &self.previews,
                         &theme,
                     );
                     card.key(format!("diff-file-{i}"))
@@ -1988,6 +2043,9 @@ impl<'a> ArtifactsDiffList<'a> {
                     &on_expand,
                     self.width,
                     &tips,
+                    &self.render_diff,
+                    &self.render_file_icon,
+                    &self.previews,
                     k,
                 );
                 list = list.child(card.key(format!("diff-file-{index}")));
@@ -2086,6 +2144,24 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
+    /// Draws each file's diff lines instead of the built-in viewer. File headers stay drawn by the browser.
+    pub fn render_diff(mut self, render: Option<DiffRenderer>) -> Self {
+        self.list = self.list.render_diff(render);
+        self
+    }
+
+    /// Draws file icons in headers and the changed-files tree, before preview icons and built-in glyphs.
+    pub fn render_file_icon(mut self, render: Option<FileIconRenderer>) -> Self {
+        self.list = self.list.render_file_icon(render);
+        self
+    }
+
+    /// The previews whose icons file headers and the changed-files tree fall back to. Default none.
+    pub fn previews(mut self, previews: Vec<ArtifactsPreview>) -> Self {
+        self.list = self.list.previews(previews);
+        self
+    }
+
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self.list = self.list.width(width);
@@ -2114,10 +2190,23 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         let selected = memory.selected.clone();
         let pending = self.state.pending_scroll.clone();
         let list_access = Rc::clone(&self.list.access);
+        let render_file_icon = self.list.render_file_icon.clone();
+        let previews = self.list.previews.clone();
         let list = self.list.list_key(list_key.clone()).forced_open(selected).build_inner(k, layer, true);
         let mut outer = col().w_full().min_w(0.0).min_h(0.0).grow(1.0);
         if nav {
-            let tree = browser_tree(files, &paths, &files_key, &self.browser_key, labels, self.state, &self.access, k);
+            let tree = browser_tree(
+                files,
+                &paths,
+                &files_key,
+                &self.browser_key,
+                labels,
+                self.state,
+                &self.access,
+                &render_file_icon,
+                &previews,
+                k,
+            );
             let probe_access = Rc::clone(&self.access);
             let probe_key = list_key.clone();
             let probe_paths: Rc<Vec<String>> = Rc::new(paths.clone());
@@ -2156,6 +2245,8 @@ fn browser_tree<S: 'static>(
     labels: &Labels,
     state: &DiffViewState,
     access: &Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut DiffViewState>,
+    render_file_icon: &Option<FileIconRenderer>,
+    previews: &[ArtifactsPreview],
     k: &Theme,
 ) -> El {
     let mut hasher = DefaultHasher::new();
@@ -2173,47 +2264,52 @@ fn browser_tree<S: 'static>(
     let labels_owned: Rc<Labels> = Rc::new(labels.clone());
     let theme = *k;
     let selected_label = selected.clone();
-    let mut tree =
-        FileTree::new(tree_key, tree_state, move |s: &mut S| {
-            let state = access_for_tree(s);
-            state.trees.entry(key_for_access.clone()).or_default()
-        })
-        .paths(paths.to_vec())
-        .default_expand_all(true)
-        .compact_folders(true)
-        .sticky_folders(true)
-        .label(labels.changed_files.clone())
-        .on_select(move |s: &mut S, path: String| {
-            let state = select_access(s);
-            state.browser.files_key = files_key_owned.clone();
-            state.browser.selected = Some(path.clone());
-            state.pending_scroll = Some(path);
-        })
-        .render_icon(move |item| {
-            if item.directory { None } else { Some(ArtifactsFileIcon::new(&item.path).size(16.0).build(&theme)) }
-        })
-        .render_label(move |item| {
-            if item.directory {
-                None
-            } else {
-                let ink = if selected_label.as_deref() == Some(item.path.as_str()) { 500.0 } else { 400.0 };
-                let style = weight(SM, ink);
-                Some(
-                    row()
-                        .min_w(0.0)
-                        .grow(1.0)
-                        .shrink()
-                        .child(ArtifactsFileLabel::new(&item.label).style(style).build(&theme)),
-                )
-            }
-        })
-        .render_trailing(move |item| {
-            if item.directory {
-                return None;
-            }
-            let (additions, deletions) = *stats.get(&item.path)?;
-            Some(diff_stats_text(additions, deletions, labels_owned.as_ref(), &theme))
-        });
+    let icon_render = render_file_icon.clone();
+    let previews_owned = previews.to_vec();
+    let mut tree = FileTree::new(tree_key, tree_state, move |s: &mut S| {
+        let state = access_for_tree(s);
+        state.trees.entry(key_for_access.clone()).or_default()
+    })
+    .paths(paths.to_vec())
+    .default_expand_all(true)
+    .compact_folders(true)
+    .sticky_folders(true)
+    .label(labels.changed_files.clone())
+    .on_select(move |s: &mut S, path: String| {
+        let state = select_access(s);
+        state.browser.files_key = files_key_owned.clone();
+        state.browser.selected = Some(path.clone());
+        state.pending_scroll = Some(path);
+    })
+    .render_icon(move |item| {
+        if item.directory {
+            None
+        } else {
+            Some(diff_file_icon(&item.path, 16.0, &theme, &icon_render, &previews_owned))
+        }
+    })
+    .render_label(move |item| {
+        if item.directory {
+            None
+        } else {
+            let ink = if selected_label.as_deref() == Some(item.path.as_str()) { 500.0 } else { 400.0 };
+            let style = weight(SM, ink);
+            Some(
+                row()
+                    .min_w(0.0)
+                    .grow(1.0)
+                    .shrink()
+                    .child(ArtifactsFileLabel::new(&item.label).style(style).build(&theme)),
+            )
+        }
+    })
+    .render_trailing(move |item| {
+        if item.directory {
+            return None;
+        }
+        let (additions, deletions) = *stats.get(&item.path)?;
+        Some(diff_stats_text(additions, deletions, labels_owned.as_ref(), &theme))
+    });
     if let Some(path) = selected {
         tree = tree.selected(path);
     } else {
