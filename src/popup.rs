@@ -852,7 +852,8 @@ impl<'a> Popover<'a> {
         self
     }
 
-    /// Equal padding on every side. 16 by 12 unless you set it.
+    /// Sets the same padding on every side in points. Without it the padding is 16 points across and
+    /// 12 down.
     pub fn pad(mut self, points: f32) -> Self {
         self.pad = Some(points);
         self
