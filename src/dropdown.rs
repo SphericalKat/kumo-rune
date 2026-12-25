@@ -202,6 +202,21 @@ impl DropdownItem {
 type Close = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
 
 /// A menu of commands under a trigger.
+///
+/// Keep whether the menu is open and any result in your app state between frames.
+///
+/// ```
+/// # use kumo_rune::{Button, Dropdown, DropdownItem, Theme, Ui};
+/// struct App { ui: Ui, open: bool, last: Option<String> }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), open: false, last: None };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Dropdown::new(&app.ui, "actions", "Actions", app.open)
+///     .item(DropdownItem::new("Rename").on_press(|s: &mut App| s.last = Some("Rename".into())))
+///     .item(DropdownItem::new("Delete"))
+///     .on_open_change(|s: &mut App, open| s.open = open)
+///     .build(Button::new("Actions"), k, &mut layer);
+/// ```
 pub struct Dropdown<'a> {
     ui: &'a Ui,
     key: String,

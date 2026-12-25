@@ -629,6 +629,22 @@ fn field_ring(k: &Theme, invalid: bool) -> (Color, Color) {
 }
 
 /// A text field that suggests ways to finish what you type.
+///
+/// Keep a `SuggestState` and the chosen text in your app state between frames.
+///
+/// ```
+/// # use kumo_rune::{Autocomplete, SuggestState, Theme};
+/// # use rune::El;
+/// struct App { open: SuggestState, chosen: String }
+/// let app = App { open: SuggestState::new(""), chosen: String::new() };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Autocomplete::new("fruit", "Fruit", &app.open, |s: &mut App| &mut s.open)
+///     .placeholder("Search fruit")
+///     .options(["Apple", "Apricot", "Banana"])
+///     .on_change(|s: &mut App, value| s.chosen = value.to_string())
+///     .build(k, &mut layer);
+/// ```
 pub struct Autocomplete<'a> {
     key: String,
     access: Lens<SuggestState>,
@@ -890,6 +906,24 @@ impl<'a> Autocomplete<'a> {
 }
 
 /// One choice from a long list that you search by typing.
+///
+/// Keep a `SuggestState` and the chosen option id in your app state between frames.
+///
+/// ```
+/// # use kumo_rune::{Combobox, SuggestState, Theme};
+/// # use rune::El;
+/// struct App { open: SuggestState, chosen: Option<String> }
+/// let app = App { open: SuggestState::new(""), chosen: None };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Combobox::new("fruit", "Fruit", &app.open, |s: &mut App| &mut s.open)
+///     .placeholder("Search fruit")
+///     .option("apple", "Apple")
+///     .option("apricot", "Apricot")
+///     .selected(["apple"])
+///     .on_change(|s: &mut App, id| s.chosen = id.map(str::to_string))
+///     .build(k, &mut layer);
+/// ```
 pub struct Combobox<'a> {
     key: String,
     access: Lens<SuggestState>,
