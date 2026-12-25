@@ -11,7 +11,7 @@ use rune::{
 
 use crate::base::{On, SHADOW_MD, on, say};
 use crate::chart::color::{ChartPalette, TextColor};
-use crate::chart::motion::{Channel, Ease, lift};
+use crate::chart::motion::{Channel, Ease, START_DELAY, lift};
 use crate::type_::{XS, weight};
 use crate::ui::ChartHover;
 use crate::{Theme, Ui};
@@ -402,8 +402,28 @@ impl<'a> TimeseriesChart<'a> {
                 mem.restart(now);
             }
             mem.entrance(k.dark, now);
-            let to = Mapping::new(&layout);
-            let views = mem.glide.step_to(to, [width, height], &visible, mem.started.get(), now);
+            // Series hide and return one at a time, in order, so a line starts from the scale before the last step.
+            let mut steps = Vec::new();
+            let mut shown = mem.glide.visible(visible.len());
+            for i in 0..visible.len() {
+                if shown[i] != visible[i] {
+                    shown[i] = visible[i];
+                    let step = Layout::new(
+                        &self,
+                        &shown,
+                        width,
+                        height,
+                        axis_text,
+                        axis_line,
+                        grid_line,
+                        marker_label_bg,
+                        k.dark,
+                    );
+                    steps.push(Mapping::new(&step));
+                }
+            }
+            steps.push(Mapping::new(&layout));
+            let views = mem.glide.step_to(&steps, [width, height], &visible, mem.started.get(), now);
             let dimmed =
                 |i: usize| focused.is_some_and(|f| f != i) || (highlight.is_none() && self.highlighted.is_some());
             looks.extend(views.into_iter().enumerate().map(|(i, (mapping, progress))| {
@@ -1260,20 +1280,34 @@ pub(crate) struct Glide {
 }
 
 impl Glide {
-    /// The mapping and the revealed share of every series at `now`.
+    /// Which series show, as of the last build.
+    fn visible(&self, count: usize) -> Vec<bool> {
+        let shown = self.shown.borrow();
+        (0..count).map(|i| shown.get(i).is_some_and(Option::is_some)).collect()
+    }
+
+    /// The mapping and the revealed share of every series at `now`, after a change through `steps`.
     fn step_to(
         &self,
-        to: Mapping,
+        steps: &[Mapping],
         size: [f32; 2],
         visible: &[bool],
         started: Option<f64>,
         now: f64,
     ) -> Vec<(Mapping, f32)> {
+        let Some(&to) = steps.last() else { return Vec::new() };
         let scale = match self.scale.get() {
             Some(old) if old.size == size && old.to == to => old,
             Some(old) if old.size == size => {
-                self.until.set(self.until.get().max(now + UPDATE_SECONDS));
-                Move { size, from: old.now(now), to, at: now }
+                // ECharts starts from where the previous change ends, even when that is still in motion.
+                let mut next = Move { size, from: old.from, to: old.to, at: now + START_DELAY };
+                for &step in steps {
+                    if step != next.to {
+                        next = Move { from: next.to, to: step, ..next };
+                    }
+                }
+                self.until.set(self.until.get().max(next.at + UPDATE_SECONDS));
+                next
             }
             _ => Move { size, from: to, to, at: now - UPDATE_SECONDS },
         };
@@ -1295,8 +1329,9 @@ impl Glide {
                     Some(at) => at.max(started),
                     None if first => started,
                     None => {
-                        self.until.set(self.until.get().max(now + ENTER_SECONDS));
-                        now
+                        let at = now + START_DELAY;
+                        self.until.set(self.until.get().max(at + ENTER_SECONDS));
+                        at
                     }
                 };
                 *shown = Some(at);
@@ -2371,7 +2406,8 @@ fn create_interval_ticks(bottom_unit: &str, approx: f64, extent0: f64, extent1: 
                 if tick_count as f64 > target * 1.5 && last_level_tick_count as f64 > target / 1.5 {
                     break;
                 }
-                levels_ticks.push(dedup.iter().filter(|t| !t.not_add).map(|t| t.value).collect());
+                // The tick past the end stays: the next level fills the space up to it.
+                levels_ticks.push(dedup.iter().map(|t| t.value).collect());
                 if tick_count as f64 > target || bottom_unit == *unit {
                     break;
                 }
@@ -2535,40 +2571,9 @@ fn sans_char(c: char) -> f32 {
     }
 }
 
-const INTER_400: [f32; 95] = [
-    3.22, 3.30, 5.44, 7.45, 7.55, 11.63, 7.58, 3.45, 4.22, 4.22, 5.86, 7.78, 3.31, 5.38, 3.31, 4.17, 7.42, 4.73, 7.17,
-    7.27, 7.59, 6.97, 7.30, 6.64, 7.27, 7.30, 3.31, 3.47, 7.78, 7.78, 7.78, 5.98, 11.44, 8.13, 7.70, 8.61, 8.52, 7.06,
-    6.94, 8.80, 8.77, 3.08, 6.70, 7.91, 6.64, 10.69, 8.89, 9.03, 7.52, 9.03, 7.58, 7.55, 7.59, 8.78, 8.13, 11.67, 8.03,
-    8.00, 7.39, 4.22, 4.17, 4.22, 5.50, 5.33, 3.72, 6.59, 7.20, 6.70, 7.20, 6.84, 4.30, 7.20, 6.94, 2.75, 2.75, 6.44,
-    2.75, 10.36, 6.94, 7.05, 7.20, 7.20, 4.36, 6.19, 3.78, 6.94, 6.59, 9.67, 6.41, 6.59, 6.47, 4.97, 3.84, 4.97, 7.78,
-];
-const INTER_500: [f32; 95] = [
-    3.05, 3.50, 5.78, 7.52, 7.59, 11.77, 7.69, 3.59, 4.28, 4.28, 6.09, 7.86, 3.48, 5.41, 3.48, 4.28, 7.59, 4.83, 7.25,
-    7.38, 7.72, 7.08, 7.41, 6.70, 7.41, 7.41, 3.48, 3.64, 7.86, 7.86, 7.86, 6.17, 11.64, 8.36, 7.73, 8.66, 8.52, 7.09,
-    6.92, 8.81, 8.78, 3.13, 6.75, 8.09, 6.64, 10.80, 8.92, 9.05, 7.55, 9.08, 7.63, 7.59, 7.69, 8.73, 8.36, 11.88, 8.27,
-    8.20, 7.53, 4.28, 4.28, 4.28, 5.56, 5.41, 3.89, 6.66, 7.27, 6.77, 7.27, 6.89, 4.41, 7.28, 7.06, 2.88, 2.88, 6.56,
-    2.88, 10.50, 7.06, 7.09, 7.27, 7.27, 4.48, 6.31, 3.92, 7.06, 6.75, 9.80, 6.53, 6.75, 6.56, 5.14, 4.00, 5.14, 7.86,
-];
-const INTER_600: [f32; 95] = [
-    2.88, 3.70, 6.13, 7.58, 7.66, 11.91, 7.80, 3.75, 4.33, 4.33, 6.33, 7.92, 3.67, 5.44, 3.67, 4.39, 7.77, 4.92, 7.33,
-    7.48, 7.84, 7.20, 7.53, 6.77, 7.53, 7.53, 3.67, 3.80, 7.92, 7.92, 7.92, 6.38, 11.84, 8.58, 7.77, 8.69, 8.52, 7.11,
-    6.91, 8.84, 8.80, 3.17, 6.81, 8.28, 6.64, 10.92, 8.95, 9.06, 7.59, 9.13, 7.67, 7.66, 7.77, 8.69, 8.58, 12.09, 8.48,
-    8.41, 7.67, 4.33, 4.39, 4.33, 5.63, 5.48, 4.06, 6.73, 7.34, 6.84, 7.34, 6.94, 4.52, 7.36, 7.19, 2.98, 2.98, 6.69,
-    2.98, 10.66, 7.19, 7.16, 7.34, 7.34, 4.61, 6.44, 4.08, 7.19, 6.89, 9.92, 6.67, 6.91, 6.64, 5.31, 4.16, 5.31, 7.92,
-];
-
-fn inter_width(s: &str, weight: u32) -> f32 {
-    let table = match weight {
-        600.. => &INTER_600,
-        500.. => &INTER_500,
-        _ => &INTER_400,
-    };
-    s.chars()
-        .map(|c| {
-            let i = c as u32;
-            if (32..127).contains(&i) { table[(i - 32) as usize] } else { 7.0 }
-        })
-        .sum()
+/// The width of one line of tooltip text.
+fn inter_width(words: &str, thickness: u32) -> f32 {
+    rune::text::measure(words, &[], weight(XS, thickness as f32), None).0
 }
 
 fn hide_overlapping(ticks: &mut [XTick]) {

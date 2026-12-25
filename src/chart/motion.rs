@@ -7,6 +7,8 @@ use rune::Color;
 
 /// How long ECharts takes to change between hover states, in seconds.
 pub(crate) const STATE_SECONDS: f64 = 0.3;
+/// ECharts starts an animation on the frame after the change.
+pub(crate) const START_DELAY: f64 = 1.0 / 60.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Ease {
@@ -70,8 +72,9 @@ impl Motion {
         let mut tracks = self.tracks.borrow_mut();
         let track = tracks.entry((channel, part)).or_insert(Track { from: to, to, at: now });
         if track.to != to {
-            *track = Track { from: track.value(now), to, at: now };
-            self.until.set(now + STATE_SECONDS);
+            let at = now + START_DELAY;
+            *track = Track { from: track.value(now), to, at };
+            self.until.set(at + STATE_SECONDS);
         }
         track.value(now)
     }

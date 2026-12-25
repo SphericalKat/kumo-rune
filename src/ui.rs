@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{Anim, BoolHandler, Curve, Easing, El, ScrollGlide, Spring, StateAccess, Tx};
+use rune::{Anim, BoolHandler, Curve, Easing, El, ScrollGlide, Spring, StateAccess, Transition, Tx};
 use rune_headless::Lens;
 
 use crate::chart::motion::Motion;
@@ -170,6 +170,7 @@ impl ChartMemory {
             .offset(x.round(), y.round())
             .opacity(if self.tip_shown { 1.0 } else { 0.0 })
             .animated_changes()
+            .transition(Transition::none())
             .frame_motion(Anim::INSTANT)
             .opacity_motion(curve(0.2));
         if self.tip_glide { tip.offset_motion(curve(0.4)) } else { tip.offset_motion(Anim::INSTANT) }
@@ -375,6 +376,7 @@ impl Ui {
                     chart.hide_at = 0.0;
                     chart.tip_shown = false;
                     chart.tip_hidden_at = clock;
+                    tx.animated();
                     changed = true;
                 } else {
                     wake_tip = Some(wake_tip.map_or(chart.hide_at, |w: f64| w.min(chart.hide_at)));
