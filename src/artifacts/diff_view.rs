@@ -938,7 +938,6 @@ fn gutter(type_: DiffLineType, numbers: Vec<El>, k: &Theme) -> El {
 
 fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &Theme) -> El {
     let tokens = ctx.highlight.tokens_for(line);
-    let highlighted = ctx.highlight.highlighter.is_some() && ctx.highlight.lang.is_some();
     let ranges = if line.kind == DiffLineType::Context {
         Vec::new()
     } else {
@@ -960,8 +959,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
         DiffLineType::Del => Some((fade(k.danger, 0.2), k.text_danger)),
         DiffLineType::Context => None,
     };
-    let base_ink = if highlighted { k.code_text } else { k.text_default };
-    let mut text = diff_say(line.text.clone(), DIFF_MONO, base_ink).nowrap();
+    let mut text = diff_say(line.text.clone(), DIFF_MONO, k.text_default).nowrap();
     if !tokens.is_empty() || !ranges.is_empty() {
         let mut bounds: Vec<usize> = vec![0, line.text.len()];
         for (range, _) in &tokens {
