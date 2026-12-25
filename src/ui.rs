@@ -867,7 +867,8 @@ impl Ui {
         self.wake(tx);
     }
 
-    /// Swallows presses while a dialog plays its closing animation, as its fading scrim does on the web.
+    /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it swallows
+    /// presses and holds the focus, which goes back to the trigger when the panel is gone.
     pub(crate) fn closing_shield(&self, key: &str, layer: &mut Vec<rune::El>) {
         if self.dialogs.closing.contains_key(key) {
             layer.push(
@@ -877,6 +878,9 @@ impl Ui {
                     .w_full()
                     .h_full()
                     .role("none")
+                    .modal_trap()
+                    .focusable(true)
+                    .no_focus_ring()
                     .on_press(rune::TxHandler::any(|tx| tx.live_only())),
             );
         }
