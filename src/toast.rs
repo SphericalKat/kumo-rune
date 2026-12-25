@@ -1044,29 +1044,30 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
     let view = el().key("kumo-toast-layer").absolute(0.0, 0.0).w_full().h_full().child(stack);
     layer.push(view);
     for toast in &ui.toasts.clipboard {
-        let mut panel = ringed(
-            row()
-                .items_center()
-                .px(12.0)
-                .py(6.0)
-                .radius(6.0)
-                .fill(k.base)
-                .child(say(toast.text.clone(), XS, k.text_default))
-                .transition(Transition::none()),
-            1.0,
-            k.line,
-            SHADOW_LG,
-        );
-        if toast.bumps > 0 {
-            panel = panel.sequence(Sequence::new(BUMP));
-        }
-        layer.push(
-            panel
-                .key(format!("clipboard-toast-{}-{}", toast.anchor, toast.bumps))
-                .anchored(toast.anchor.clone(), toast.side, Align::Center, 8.0)
-                .inert(),
-        );
+        layer.push(ringed(clipboard_panel(toast, &toast.anchor, k), 1.0, k.line, &[]).inert());
     }
+}
+
+/// The shadow of the "Copied" toast at `anchor`. In Kumo the copy button covers it, so it draws in the page while the
+/// toast itself stays in the layer, where no scroll area cuts it. `spot` lies where the button is.
+pub(crate) fn clipboard_shadow(ui: &Ui, anchor: &str, spot: &str, k: &Theme) -> Option<El> {
+    let toast = ui.toasts.clipboard.iter().find(|t| t.anchor == anchor)?;
+    Some(ringed(clipboard_panel(toast, spot, k), 0.0, k.line, SHADOW_LG).inert())
+}
+
+fn clipboard_panel(toast: &ClipboardToast, spot: &str, k: &Theme) -> El {
+    let mut panel = row()
+        .items_center()
+        .px(12.0)
+        .py(6.0)
+        .radius(6.0)
+        .fill(k.base)
+        .child(say(toast.text.clone(), XS, k.text_default))
+        .transition(Transition::none());
+    if toast.bumps > 0 {
+        panel = panel.sequence(Sequence::new(BUMP));
+    }
+    panel.key(format!("clipboard-toast-{spot}-{}", toast.bumps)).anchored(spot, toast.side, Align::Center, 8.0)
 }
 
 fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> El {

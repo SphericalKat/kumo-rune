@@ -261,6 +261,11 @@ impl<'a> ClipboardText<'a> {
                 )));
             e = e.child(visibility);
         }
+        let spot = format!("{anchor}-spot");
+        if let Some(shadow) = crate::toast::clipboard_shadow(self.ui, &anchor, &spot, k) {
+            let place = el().key(spot).pin(None, Some(0.0), Some(0.0), None).size(icon_size + 25.0, h).inert();
+            e = e.child(place).child(shadow);
+        }
         e.child(copy)
     }
 }
