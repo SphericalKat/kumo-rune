@@ -110,6 +110,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .button(Button::new("Visit"))
         .build(k);
+    let widths = [157.0, 161.0, 190.0, 198.0];
     let sizes = col().gap(12.0).children(SIZES.into_iter().enumerate().map(|(i, (name, size))| {
         let label = el().w(40.0).child(Text::new(name).size(Size::Sm).secondary().build(k));
         let bar = Toolbar::new(format!("{name} controls"))
@@ -119,6 +120,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 Input::new(&page.sizes[i])
                     .label(format!("{name} search"))
                     .placeholder("Search...")
+                    .width(widths[i])
                     .on_edit(move |s: &mut crate::State| &mut state(s).sizes[i]),
             )
             .button(Button::new("Apply"))
