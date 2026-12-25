@@ -10,7 +10,6 @@ pub struct State {
     ui: Ui,
     added: u32,
     pending: Cell<Option<(f64, usize)>>,
-    clock: Cell<f64>,
     dismiss_pressed: Cell<bool>,
     seen_dismiss: Cell<bool>,
 }
@@ -20,14 +19,12 @@ fn init() -> State {
         ui: Ui::new(|s: &mut State| &mut s.ui),
         added: 0,
         pending: Cell::new(None),
-        clock: Cell::new(0.0),
         dismiss_pressed: Cell::new(false),
         seen_dismiss: Cell::new(false),
     }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    s.clock.set(clock);
     s.ui.poll(clock, tx)
 }
 
@@ -108,11 +105,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         && *ms >= 4000
     {
         if dismiss_before {
-            if before > 0 {
-                rule("dismissed-toast-goes-away", now < before, || {
-                    format!("{now} of {before} toasts remain after a dismissal")
-                })?;
-            }
+            // The rule above has looked at this.
         } else if hovered || focused_toast() {
             let names = |list: &[ElementInfo]| -> Vec<String> {
                 list.iter().filter(|e| is_toast(e)).filter_map(|e| name(e).map(str::to_owned)).collect()

@@ -487,7 +487,9 @@ fn smooth(traj: &[Sample], start: f32) -> Result<(), Failure> {
     rule("a-smooth-scroll-never-jumps", step <= extent * 0.55, || {
         format!("one frame moved {step:.1} of {extent:.1} points ({:.0}%)", step / extent * 100.0)
     })?;
-    if let Some(pair) = traj.windows(2).find(|p| p[1].t - p[0].t > FRAME * 1.6) {
+    // A browser scrolls by whole points, so it also stands still for a frame before a last step of less than one.
+    let stalls = |p: &&[Sample]| p[1].t - p[0].t > FRAME * 1.6 && (p[1].y - p[0].y).abs() >= 1.0;
+    if let Some(pair) = traj.windows(2).find(stalls) {
         rule("a-smooth-scroll-moves-in-every-frame", false, || {
             format!("no change for {:.1} ms", (pair[1].t - pair[0].t) * 1000.0)
         })?;

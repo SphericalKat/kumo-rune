@@ -84,7 +84,7 @@ impl Frame {
                 layer: false,
             });
         }
-        mix_layers(&mut parts, |i| words[i].0, |a, b| words[a] == words[b]);
+        mix_layers(&mut parts, |i| words[i].0, |a, b| words[a] == words[b], |i| words[i].1.is_some());
         let holders: Vec<usize> = parts.iter().filter(|p| p.paints).filter_map(|p| p.parent).collect();
         for mut at in holders {
             while !std::mem::replace(&mut parts[at].paints, true) {
@@ -115,8 +115,10 @@ impl Frame {
         let place = |r: [f32; 4], base: [f32; 4], outer: f32, own: f32| {
             [(r[0] - base[0]) / outer, (r[1] - base[1]) / outer, r[2] / own, r[3] / own]
         };
-        let (base, goal, outer) = up.map_or(([0.0; 4], [0.0; 4], 1.0), |u| (u.rect, u.goal, u.scale));
-        (place(p.rect, base, outer.max(0.01), p.scale.max(0.01)), place(p.goal, goal, 1.0, 1.0))
+        // Where it would be if nothing were scrolled. A scroll is judged by the models.
+        let still = |p: &Part| [p.rect[0] + p.scrolled[0], p.rect[1] + p.scrolled[1], p.rect[2], p.rect[3]];
+        let (base, goal, outer) = up.map_or(([0.0; 4], [0.0; 4], 1.0), |u| (still(u), u.goal, u.scale));
+        (place(still(p), base, outer.max(0.01), p.scale.max(0.01)), place(p.goal, goal, 1.0, 1.0))
     }
 
     /// The first child, by order in the tree.
@@ -569,6 +571,10 @@ impl Watch {
             run.moved = frame.time;
             used(n);
         }
+        // One still frame is a new target that takes over, as when a toast makes room again. Two are the end.
+        if run.on && !moves && frame.time - run.moved < 1.5 * FRAME {
+            return;
+        }
         let ended = run.on && !moves;
         run.on = moves;
         if moves {
@@ -643,9 +649,13 @@ impl Watch {
             !has(&[What::TextColor]) && far(&old.4, &look.4, 0.004),
             !has(&[What::Border]) && far(&old.5, &look.5, 0.004),
         ];
+        // A popup goes where its anchor goes, and that may sit in a dialog that still grows. At rest the place is
+        // compared with a fresh window.
+        let carried =
+            fits("*-content", &part.path) && frame.parts.iter().any(|p| fits("*-dialog", &p.path) && p.scale < 0.999);
         let mut fault = None;
         for (n, (run, changed)) in still.runs.iter_mut().zip(changed).enumerate() {
-            *run = if changed && !self.touched { *run + 1 } else { 0 };
+            *run = if changed && !self.touched && !(n == 0 && carried) { *run + 1 } else { 0 };
             if *run > 2 {
                 fault = Some(n);
             }
@@ -688,7 +698,12 @@ impl Watch {
 /// Gives every part the colour a person sees. Rune fades a colour by laying it over the old one: a highlight is a
 /// child of the size of its row, and a text that changes its colour is there twice. Neither is a part of its own.
 /// A layer that Kumo's table names stays one.
-fn mix_layers(parts: &mut [Part], writes: impl Fn(usize) -> bool, same: impl Fn(usize, usize) -> bool) {
+fn mix_layers(
+    parts: &mut [Part],
+    writes: impl Fn(usize) -> bool,
+    same: impl Fn(usize, usize) -> bool,
+    text: impl Fn(usize) -> bool,
+) {
     let mut below: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
     for (i, part) in parts.iter().enumerate() {
         if let Some(up) = part.parent {
@@ -710,6 +725,8 @@ fn mix_layers(parts: &mut [Part], writes: impl Fn(usize) -> bool, same: impl Fn(
             && starts(parts[a].goal, parts[b].goal)
             && below[a].is_empty()
             && below[b].is_empty()
+            // Nothing says which icon it is. Two that are both there in full are two halves of one picture.
+            && (text(a) || share(parts, a) + share(parts, b) < 1.02)
         {
             // Two copies that fade against each other add up, `dissolve` in Rune. Otherwise the second covers the first.
             let (low, high) = (share(parts, a), share(parts, b));
@@ -783,12 +800,11 @@ pub fn same_as_fresh(now: &Frame, fresh: &Frame) -> Result<(), Failure> {
             continue;
         }
         let Some(&j) = there.get(part.path.as_str()) else { continue };
-        let unscrolled = |f: &Frame, i: usize| {
-            let up = f.up(i).map_or([0.0; 2], |p| p.scrolled);
-            let (own, own_scroll) = (f.boxes(i).0, f.parts[i].scrolled);
-            [own[0] + own_scroll[0] - up[0], own[1] + own_scroll[1] - up[1], own[2], own[3]]
-        };
-        let (a, b) = (unscrolled(now, i), unscrolled(fresh, j));
+        // Neither is drawn, or it is a thumb that takes its place only once the library has seen a scroll.
+        if part.hidden && fresh.parts[j].hidden || fits("*-scrollbar-thumb", &part.path) {
+            continue;
+        }
+        let (a, b) = (now.boxes(i).0, fresh.boxes(j).0);
         let (o, p) = (part.opacity, fresh.parts[j].opacity);
         if a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.6) || (!skip[i] && (o - p).abs() > 0.01) {
             return Err(Failure::assert(
