@@ -9,7 +9,7 @@ use tear_host::Failure;
 use crate::driver::{Act, App, Model, rule};
 
 const WIDTH: f32 = 240.0;
-/// Track distance a thumb travels from 0 to 100 in this model (live slider check, $T/live/slider.mjs).
+/// Track distance a thumb travels from 0 to 100 in this model.
 const TRACK: f32 = 220.0;
 
 pub struct State {
@@ -90,8 +90,6 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     rule("disabled-slider-keeps-its-value", close(s.locked, plock), || format!("{plock} to {}", s.locked))?;
     if let Act::Drag(spot, off, by) = act {
         let by = *by;
-        let focus_low = app.had_focus("range-low") || app.had_focus("Minimum");
-        let focus_high = app.had_focus("range-high") || app.had_focus("Maximum");
         match spot.as_str() {
             "Volume" | "vol" => {
                 if by == 0 {
@@ -113,8 +111,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                     })?;
                 } else {
                     // Base UI push: with both thumbs on one value the last used thumb lies on top
-                    // and takes the press; it keeps focus, so focus before the action names it.
-                    let _ = (focus_low, focus_high);
+                    // and takes the press.
                     let moves_low = if (pl - ph).abs() < 0.01 { s.last.get() == 0 } else { named_low };
                     let (want_low, want_high) = if moves_low {
                         let low = want_value(pl, by);
@@ -135,25 +132,10 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                             )
                         },
                     )?;
-                    let (old, want, key) = if moves_low {
-                        (pl, want_low, if named_low { spot.clone() } else { "range-low".into() })
-                    } else {
-                        (ph, want_high, if named_low { spot.clone() } else { "range-high".into() })
-                    };
-                    let _ = key;
-                    let spot_moved = if moves_low {
-                        if app.had_element(spot).is_some() && matches!(spot.as_str(), "range-low" | "Minimum") {
-                            spot.clone()
-                        } else {
-                            "range-low".to_string()
-                        }
-                    } else if app.had_element(spot).is_some() && matches!(spot.as_str(), "range-high" | "Maximum") {
-                        spot.clone()
-                    } else {
-                        "range-high".to_string()
-                    };
+                    let (old, want, thumb) =
+                        if moves_low { (pl, want_low, "range-low") } else { (ph, want_high, "range-high") };
                     if let (Some(before), Some(after)) =
-                        (app.had_element(&spot_moved).map(|e| e.rect[0]), app.at(&spot_moved).map(|e| e.rect[0]))
+                        (app.had_element(thumb).map(|e| e.rect[0]), app.at(thumb).map(|e| e.rect[0]))
                     {
                         let should = (want - old) / 100.0 * TRACK;
                         let missed = (after - before) - should;
@@ -263,6 +245,8 @@ pub fn model() -> Model<State> {
         poll: None,
         note: |s| s.before.set((s.volume, s.low, s.high, s.locked)),
         drags: &[
+            ("Volume", 0, 40),
+            ("Volume", 5, 0),
             ("range-low", 0, 110),
             ("range-low", 4, 0),
             ("range-high", 0, -110),
