@@ -400,8 +400,12 @@ impl Button {
             }
         };
         let outline = self.variant == ButtonVariant::Outline;
+        // An outline button has an outer box, so that its text keeps its fade when it turns off. Without a press or an
+        // address it can be a trigger. Then it has no box, because its press arrives on the element it returns.
+        let boxed = off && (emphasis || self.variant == ButtonVariant::Ghost)
+            || outline && (off || is_link || self.press.is_some());
         if let Some(edge) = hover_ring_edge {
-            e = if outline { e } else { e.hover_group_pointer() }.child(edge);
+            e = if boxed { e } else { e.hover_group_pointer() }.child(edge);
         }
 
         let icon_size = if self.refresh {
@@ -533,8 +537,7 @@ impl Button {
         if self.disabled || off && emphasis {
             e = e.layer_opacity(0.5);
         }
-        // The outline button always has the outer box, so that its text keeps its fade when it turns off.
-        if outline || off && (emphasis || self.variant == ButtonVariant::Ghost) {
+        if boxed {
             let compact = self.shape != Shape::Base && self.size == Size::Xs && self.fixed.is_none();
             let mut frame = row().h(if compact { 14.0 } else { h });
             if let Some(w) = width.or((self.shape != Shape::Base).then_some(if compact { 14.0 } else { h })) {
