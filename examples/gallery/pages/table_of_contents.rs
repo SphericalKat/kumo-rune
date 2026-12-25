@@ -118,7 +118,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let scrollspy = row()
         .w_full()
         .max_w(576.0)
-        .ml(0.5)
         .gap(24.0)
         .items_start()
         .child(el().w(160.0).child(spy.build(k)))

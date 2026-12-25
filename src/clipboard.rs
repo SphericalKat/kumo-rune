@@ -169,15 +169,15 @@ impl<'a> ClipboardText<'a> {
         } else {
             copy
         };
-        let words =
+        let mut words =
             say(if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() }, font, k.text_default)
                 .truncate()
                 .selectable(true)
-                .grow(1.0)
                 .shrink()
                 .pl(16.0)
                 .pr(8.0);
-        let mut e = row().key(self.key.clone()).h(h).items_center().radius(radius).fill(k.base);
+        words.style.set_flex_grow(1.0);
+        let mut e = row().key(self.key.clone()).h(h).items_center().radius(radius).fill(k.base).shrink();
         e = ringed(e, 1.0, k.line, &[]).child(words);
         if self.masked {
             let (lens, id) = (Rc::clone(&self.ui.lens), self.key.clone());
