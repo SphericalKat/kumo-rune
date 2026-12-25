@@ -16,6 +16,7 @@ mod glyphs;
 mod labels;
 mod markdown;
 mod previews;
+mod refs;
 mod repo_browser;
 mod repo_list;
 mod root;
@@ -25,5 +26,11 @@ mod tokens;
 pub mod types;
 mod util;
 
+pub use labels::{FileStatusLabels, Labels, TokenStateLabels};
+pub use refs::{
+    RefChoice, RefChoiceGroup, RefChoiceGroupKind, RefChoiceKind, RefChoiceLabels, RefChoicesInput, RefChoicesModel,
+    build_ref_choices, ref_for_location,
+};
 pub use state::{ArtifactsState, CompareView, CreateForm, RepoDialog, ToolbarMode};
 pub use types::*;
+pub use util::*;
