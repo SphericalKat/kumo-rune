@@ -621,7 +621,8 @@ fn home_scroll(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     };
     let grid = el()
         .w_full()
-        .grid_columns(&vec![GridTrack::fr(1.0); columns])
+        // Equal columns, also when a cell cannot get that narrow.
+        .grid_columns(&vec![GridTrack::minmax(GridTrack::fixed(0.0), GridTrack::fr(1.0)); columns])
         .gap(1.0)
         .fill(k.hairline)
         .children(home_cells(s, k, layer));
