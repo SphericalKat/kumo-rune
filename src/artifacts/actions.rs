@@ -1217,9 +1217,15 @@ pub(super) fn layer_dialog(spec: DialogSpec<'_>, viewport: (f32, f32), k: &Theme
         .fill(k.recessed.alpha(0.8))
         .animated_changes()
         .transition(Transition::opacity())
-        .transition_motion(enter, exit);
+        .transition_motion(enter, exit)
+        .enter_in_instant();
     dialog
-        .content(card.animated_changes().transition(from).transition_motion(enter, exit))
+        .content(
+            card.animated_changes()
+                .transition(from)
+                .transition_motion(enter, exit)
+                .enter_in_instant(),
+        )
         .scrim(scrim)
         .layer_box(place)
         .build(layer);
@@ -1345,6 +1351,7 @@ fn fork_dialog(
         );
     }
     let primary = Button::new(labels.fork_repository.clone())
+        .primary()
         .loading(pending)
         .disabled(!valid || pending)
         .on_press(submit)
@@ -1525,7 +1532,7 @@ fn delete_dialog(
             description: Some(labels.delete_description.clone()),
             body,
             primary: Some(primary),
-            dismiss: Some(labels.keep_repository.clone()),
+            dismiss: Some(labels.cancel.clone()),
             close_label: labels.close.clone(),
             alert: true,
             dismiss_disabled: pending,
