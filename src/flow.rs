@@ -604,8 +604,9 @@ impl<'a> Flow<'a> {
                 if !can_x && !can_y {
                     return false;
                 }
-                let nx = if can_x { (pan.0 - ev.dx).clamp(min_x, 0.0) } else { pan.0 };
-                let ny = if can_y { (pan.1 - ev.dy).clamp(min_y, 0.0) } else { pan.1 };
+                // `WheelEvent` says how far the content moves, the opposite sign of `deltaX` in a browser.
+                let nx = if can_x { (pan.0 + ev.dx).clamp(min_x, 0.0) } else { pan.0 };
+                let ny = if can_y { (pan.1 + ev.dy).clamp(min_y, 0.0) } else { pan.1 };
                 if nx != pan.0 || ny != pan.1 {
                     let (lens, key) = (Rc::clone(&lens), key.clone());
                     tx.read_layout_erased("", move |s, _, _| {
