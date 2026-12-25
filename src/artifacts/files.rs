@@ -692,7 +692,13 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         let mut slot = PreviewSlot::new(Some(preview), data)
                             .size(view_state.size)
                             .labels(ctx.labels)
+                            .ui(ctx.ui)
                             .on_link_handler(link);
+                        if let Some(open) = &ctx.on_view_raw {
+                            let open = Rc::clone(open);
+                            let file = data.clone();
+                            slot = slot.on_open(move |s: &mut S| open(s, &file));
+                        }
                         if view_state.kind == Some(FileKind::Text) {
                             let access = Rc::clone(&ctx.access);
                             let target = path.clone();
@@ -1329,12 +1335,18 @@ fn readme_section<S: 'static>(
             .plain(true)
             .labels(ctx.labels)
             .build(k);
-        PreviewSlot::new(state.preview.as_ref(), file)
+        let mut slot = PreviewSlot::new(state.preview.as_ref(), file)
             .size(state.size)
             .labels(ctx.labels)
+            .ui(ctx.ui)
             .on_link_handler(link)
-            .fallback(fallback)
-            .build(k)
+            .fallback(fallback);
+        if let Some(open) = &ctx.on_view_raw {
+            let open = Rc::clone(open);
+            let file = file.clone();
+            slot = slot.on_open(move |s: &mut S| open(s, &file));
+        }
+        slot.build(k)
     };
     Some(
         el()
