@@ -174,6 +174,20 @@ fn demo_main(children: Vec<El>, k: &Theme) -> El {
         .children(children)
 }
 
+fn demo_main_fill(children: Vec<El>, k: &Theme) -> El {
+    let _ = k;
+    col()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .min_h(0.0)
+        .items_center()
+        .justify_center()
+        .gap(8.0)
+        .padding(32.0)
+        .children(children)
+}
+
 fn default_main(k: &Theme) -> El {
     demo_main(vec![say("Main content area", type_::BASE, k.text_subtle)], k)
 }
@@ -327,7 +341,7 @@ fn full_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     let sb = Sidebar::new("full", st, |s: &mut crate::State| &mut page(s).full, cfg);
     let ctx = sb.context();
     let collapsed = !ctx.is_mobile() && ctx.is_collapsed();
-    let search_motion = Curve::tween_proportional(ctx.animation(), SIDEBAR_EASE);
+    let search_motion = Curve::tween_proportional(ctx.animation(), Easing::EASE);
 
     let search = SidebarMenuButton::new(&ctx, "Quick search\u{2026}")
         .icon(&icons::MAGNIFYING_GLASS)
@@ -1293,15 +1307,31 @@ fn quick_search(k: &Theme) -> El {
 fn viewport_range(width: f32, k: &Theme) -> El {
     let track_w = 255.72;
     let at = ((width - 280.0) / 440.0).clamp(0.0, 1.0) * (track_w - 16.0);
-    let track = el().pin(Some(0.0), Some(6.0), Some(0.0), None).h(4.0).radius(2.0).fill(k.fill);
-    let thumb_shadow = Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: Color::BLACK.alpha(0.18), inset: false };
+    let (fill, border, blue) = if k.dark {
+        (Color::srgb(0x3b3b3b), Color::srgb(0x858585), Color::srgb(0x99c8ff))
+    } else {
+        (Color::srgb(0xefefef), Color::srgb(0xb2b2b2), Color::srgb(0x0075ff))
+    };
+    let thumb_blue = if k.dark { blue } else { Color::srgb(0x0a7aff) };
+    let track = el()
+        .pin(Some(0.0), Some(4.0), Some(0.0), None)
+        .h(8.0)
+        .radius(4.0)
+        .clip_rounded(4.0)
+        .fill(fill)
+        .border(1.0, border)
+        .border_layout()
+        .child(
+            el()
+                .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                .w(at + 8.0)
+                .fill(blue),
+        );
     let thumb = el()
         .pin(Some(at), Some(0.0), None, None)
         .size(16.0, 16.0)
         .radius(8.0)
-        .fill(k.base)
-        .border(1.0, k.line)
-        .box_shadow(thumb_shadow);
+        .fill(thumb_blue);
     row().grow(1.0).shrink().min_w(0.0).h(16.0).child(track).child(thumb)
 }
 
@@ -1606,11 +1636,12 @@ fn full_screen_mobile_demo(s: &crate::State, k: &'static Theme) -> El {
                 .child(trail(selected, k)),
         );
     let main = col()
+        .h_full()
         .min_w(0.0)
         .grow(1.0)
         .shrink()
         .child(main_header)
-        .child(demo_main(
+        .child(demo_main_fill(
             vec![
                 say(current, type_::BASE, k.text_default),
                 say(
@@ -1618,6 +1649,7 @@ fn full_screen_mobile_demo(s: &crate::State, k: &'static Theme) -> El {
                     type_::SM,
                     k.text_subtle,
                 )
+                .w_full()
                 .wrap(),
             ],
             k,

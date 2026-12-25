@@ -96,6 +96,7 @@ impl<'a> SidebarGroupLabel<'a> {
         let font = weight(SM, 500.0);
 
         let inner = row()
+            .key(ctx.keyed(&format!("group-label-inner-{}", self.label)))
             .w_full()
             .px(12.0)
             .pt(top)
@@ -103,6 +104,7 @@ impl<'a> SidebarGroupLabel<'a> {
             .frame_motion(Anim::INSTANT)
             .child(say(self.label.clone(), font, k.text_subtle).truncate().shrink());
         let clip = col()
+            .key(ctx.keyed(&format!("group-label-clip-{}", self.label)))
             .w_full()
             .min_w(0.0)
             .clip_rounded(0.0)
@@ -110,9 +112,16 @@ impl<'a> SidebarGroupLabel<'a> {
             .animated_changes()
             .animated_height(clip_h, motion)
             .child(inner);
-        let line =
-            el().w_full().h(1.0).fill(k.line).opacity(line_opacity).opacity_motion(motion).frame_motion(Anim::INSTANT);
+        let line = el()
+            .key(ctx.keyed(&format!("group-label-line-{}", self.label)))
+            .w_full()
+            .h(1.0)
+            .fill(k.line)
+            .opacity(line_opacity)
+            .opacity_motion(motion)
+            .frame_motion(Anim::INSTANT);
         let border_box = col()
+            .key(ctx.keyed(&format!("group-label-box-{}", self.label)))
             .w_full()
             .offset(0.0, offset_y)
             .offset_motion(motion)
@@ -343,12 +352,14 @@ impl<'a> SidebarMenuButton<'a> {
         let rest = if self.active && !self.has_active_child { k.tint } else { Color::TRANSPARENT };
         let shift = if collapsed { -3.0 } else { 0.0 };
         let shift_motion: Anim = Curve::tween_proportional(ctx.animation(), EASE).into();
+        let label = self.label.clone();
 
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
-            extras.push(SidebarMenuChevron::new(ctx, open).build(k));
+            extras.push(SidebarMenuChevron::new(ctx, open).named(&label).build(k));
         }
         let mut content = row()
+            .key(ctx.keyed(&format!("menu-content-{label}")))
             .grow(1.0)
             .shrink()
             .min_w(0.0)
@@ -358,10 +369,16 @@ impl<'a> SidebarMenuButton<'a> {
             .offset_motion(shift_motion)
             .animated_changes();
         if let Some(icon) = self.icon.take() {
-            content = content.child(glyph(icon, icon_size, ink).shrink_by(0.0).opacity(0.4));
+            content = content.child(
+                glyph(icon, icon_size, ink)
+                    .key(ctx.keyed(&format!("menu-icon-{label}")))
+                    .shrink_by(0.0)
+                    .opacity(0.4),
+            );
         }
         content = content.child(
             row()
+                .key(ctx.keyed(&format!("menu-label-{label}")))
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
@@ -373,6 +390,7 @@ impl<'a> SidebarMenuButton<'a> {
         );
 
         let mut button = row()
+            .key(ctx.keyed(&format!("menu-button-{label}")))
             .w_full()
             .min_w(0.0)
             .items_center()
@@ -431,6 +449,7 @@ impl<'a> SidebarMenuBadge<'a> {
     pub fn build(self, k: &Theme) -> El {
         let font = TextStyle { size: 11.0, weight: 500.0, ..SM }.lh(11.0);
         row()
+            .key(self.ctx.keyed(&format!("menu-badge-{}", self.text)))
             .w_fit()
             .shrink_by(0.0)
             .items_center()
@@ -591,11 +610,13 @@ impl<'a> SidebarMenuSubButton<'a> {
         let font = weight(SM, 500.0);
         let ink = k.text_default;
         let rest = if self.active { k.tint } else { Color::TRANSPARENT };
+        let label = self.label.clone();
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
-            extras.push(SidebarMenuChevron::new(ctx, open).build(k));
+            extras.push(SidebarMenuChevron::new(ctx, open).named(&label).build(k));
         }
         let content = row()
+            .key(ctx.keyed(&format!("sub-content-{label}")))
             .grow(1.0)
             .shrink()
             .min_w(0.0)
@@ -605,6 +626,7 @@ impl<'a> SidebarMenuSubButton<'a> {
             .child(say(self.label.clone(), font, ink).truncate().shrink())
             .children(extras);
         let mut button = row()
+            .key(ctx.keyed(&format!("sub-button-{label}")))
             .w_full()
             .min_w(0.0)
             .min_h(34.0)
@@ -653,22 +675,39 @@ impl<'a> SidebarMenuSubButton<'a> {
 pub struct SidebarMenuChevron<'a> {
     ctx: &'a SidebarContext,
     open: bool,
+    name: Option<String>,
 }
 
 impl<'a> SidebarMenuChevron<'a> {
     pub fn new(ctx: &'a SidebarContext, open: bool) -> SidebarMenuChevron<'a> {
-        SidebarMenuChevron { ctx, open }
+        SidebarMenuChevron { ctx, open, name: None }
+    }
+
+    pub(crate) fn named(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
     }
 
     pub fn build(self, k: &Theme) -> El {
         let curve: Anim = Curve::tween(0.2, EASE).into();
-        let icon = glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
+        let mut icon = glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
             .animated_changes()
             .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
             .rotate_motion(curve)
             .group_opacity(0.4, 1.0)
             .group_motion(curve, curve);
-        row().grow(1.0).shrink_by(0.0).min_w(12.0).justify_end().items_center().hidden(collapsed(self.ctx)).child(icon)
+        let mut wrap = row()
+            .grow(1.0)
+            .shrink_by(0.0)
+            .min_w(12.0)
+            .justify_end()
+            .items_center()
+            .hidden(collapsed(self.ctx));
+        if let Some(name) = self.name {
+            wrap = wrap.key(self.ctx.keyed(&format!("menu-chevron-{name}")));
+            icon = icon.key(self.ctx.keyed(&format!("menu-chevron-icon-{name}")));
+        }
+        wrap.child(icon)
     }
 }
 
@@ -940,7 +979,12 @@ impl<'a> SidebarSlidingViews<'a> {
             .offset_motion(motion);
         for (value, content) in self.views {
             let active = value == self.active;
-            let mut view = col().w_full().min_h(0.0).shrink_by(0.0).child(content);
+            let mut view = col()
+                .key(ctx.keyed(&format!("sliding-view-{value}")))
+                .w_full()
+                .min_h(0.0)
+                .shrink_by(0.0)
+                .child(content);
             if !active {
                 view = view.inert().a11y_hidden();
             }
