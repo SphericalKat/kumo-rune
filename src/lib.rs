@@ -47,7 +47,7 @@ pub use chart::{BubbleMap, ChartKind, ChartLegend, ChartPalette, ChartTooltip, C
 pub use checkbox::{Checkbox, CheckboxAppearance, CheckboxGroup};
 pub use clipboard::{ClipboardText, InlineCopyText};
 pub use code::{Code, CodeLang, CodeVariant, Token, highlight};
-pub use date::{CaptionLayout, DateMode, DatePicker, DatePickerState, NavLayout};
+pub use date::{CaptionLayout, DateMode, DatePicker, DatePickerState, NavLayout, WeekNumberLabels};
 pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
 pub use display::{Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, TableOfContentsActive, Text, TocGroup, kbd, surface};
 pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
@@ -62,7 +62,7 @@ pub use nav::{Collapsible, PageSelector, PageState, Pagination, PaginationLabels
 pub use palette::{CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightRange, HighlightedText, ResultItem};
 pub use popup::{Popover, Tooltip};
 pub use radio::{RadioAppearance, RadioControlPosition, RadioGroup};
-pub use rune_headless::{DateRange, DateValue, Placement, SelectState};
+pub use rune_headless::{DateLabels, DateRange, DateValue, Placement, SelectState, Weekday};
 pub use select::{Select, SelectOption};
 pub use sensitive::{SensitiveInput};
 pub use slider::{Slider};
