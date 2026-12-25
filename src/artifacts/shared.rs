@@ -399,7 +399,14 @@ impl ArtifactsSkeletonShape {
     /// Builds the bar.
     pub fn build(self, k: &Theme) -> El {
         let percent = self.width.round().clamp(0.0, 100.0);
-        let mut e = SkeletonLine::new().width(percent / 100.0).timing(1.5, self.delay).build(k);
+        let mut e = SkeletonLine::new()
+            .min_width(percent)
+            .max_width(percent)
+            .min_duration(1.5)
+            .max_duration(1.5)
+            .min_delay(self.delay)
+            .max_delay(self.delay)
+            .build(k);
         if let Some((width, height)) = self.size {
             e = e.w(width).h(height);
         }

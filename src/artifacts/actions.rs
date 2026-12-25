@@ -1937,7 +1937,7 @@ fn clone_url_row(ui: &Ui, key: String, remote: String, size: Size, copy_label: S
         .focus_ring(2.0, -2.0, k.brand)
         .cursor(Cursor::Pointer)
         .on_press(TxHandler::from_erased(move |mut s, tx| {
-            lens(s.reborrow()).copy(&id, &value, tx);
+            lens(s.reborrow()).copy_for(&id, &value, 1.5, tx);
         }))
         .child(face(&icons::CHECK, done, h))
         .child(face(&icons::COPY, !done, -h));
