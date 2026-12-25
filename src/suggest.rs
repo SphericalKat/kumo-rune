@@ -166,6 +166,36 @@ impl From<&String> for SelectOption {
     }
 }
 
+/// The byte offset in `label` just after the letters covering `typed` at its start, ignoring case.
+/// Walks whole letters so a lowercase expansion of another length cannot leave a byte inside a letter.
+fn prefix_end(label: &str, typed: &str) -> Option<usize> {
+    if typed.is_empty() {
+        return None;
+    }
+    let folded_typed = typed.to_lowercase();
+    if !label.to_lowercase().starts_with(&folded_typed) {
+        return None;
+    }
+    let mut need = folded_typed.len();
+    let mut bytes = 0;
+    for letter in label.chars() {
+        if need == 0 {
+            break;
+        }
+        bytes += letter.len_utf8();
+        need = need.saturating_sub(letter.to_lowercase().map(char::len_utf8).sum::<usize>());
+    }
+    (need == 0).then_some(bytes)
+}
+
+/// What moved the highlight, which decides how inline completion writes the field.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HighlightFrom {
+    Typing,
+    Keys,
+    Pointer,
+}
+
 type Choose = Rc<dyn Fn(StateAccess<'_>, usize, &mut Tx)>;
 /// Gets the id of the chosen option, or `None` when someone clears it.
 type Change = Rc<dyn Fn(StateAccess<'_>, Option<&str>)>;
@@ -340,16 +370,12 @@ impl PopupWire {
     }
 
     /// Points the highlight at `next` in the shown list and reports a change of option to `on_item_highlighted`.
-    fn set_active_at(&self, mut s: StateAccess<'_>, next: Option<usize>, pointer: bool) {
+    fn set_active_at(&self, mut s: StateAccess<'_>, next: Option<usize>, from: HighlightFrom) {
         let (changed, abs) = {
             let state = (self.state)(s.reborrow());
             let abs = next.and_then(|at| self.shown(state).get(at).copied());
             state.active = next;
-            if next.is_some() {
-                state.pointer_active = pointer;
-            } else {
-                state.pointer_active = false;
-            }
+            state.pointer_active = next.is_some() && from == HighlightFrom::Pointer;
             let changed = state.reported != abs;
             if changed {
                 state.reported = abs;
@@ -360,8 +386,12 @@ impl PopupWire {
             let id = abs.map(|i| self.items[i].id.clone());
             cb(s.reborrow(), id.as_deref());
         }
-        if !pointer && self.mode.completes() {
-            self.apply_inline(s, next);
+        if self.mode.completes() {
+            match from {
+                HighlightFrom::Typing => self.apply_inline(s, next, true),
+                HighlightFrom::Keys => self.apply_inline(s, next, false),
+                HighlightFrom::Pointer => {}
+            }
         }
     }
 
@@ -371,7 +401,7 @@ impl PopupWire {
             let state = (self.state)(s.reborrow());
             self.shown(state).get(at).map(|&idx| self.row_key(idx))
         });
-        self.set_active_at(s.reborrow(), next, false);
+        self.set_active_at(s.reborrow(), next, HighlightFrom::Keys);
         if let Some(row) = reveal {
             let state = (self.state)(s.reborrow());
             state.reveal = Some(row);
@@ -394,33 +424,31 @@ impl PopupWire {
         true
     }
 
-    /// Fills the field with the highlighted option when the typed text is its prefix, selecting the rest.
-    fn apply_inline(&self, mut s: StateAccess<'_>, at: Option<usize>) {
-        let completion = {
+    /// Writes an inline completion into the field.
+    ///
+    /// With `typing` (a highlight set automatically after a keystroke), only a prefix label completes and its
+    /// suffix is selected; any other label leaves the typed text. Without it (arrow keys and opening), any
+    /// highlighted label fills the field and the caret goes to its end, as live Kumo does.
+    fn apply_inline(&self, mut s: StateAccess<'_>, at: Option<usize>, typing: bool) {
+        let (text, start, end) = {
             let state = (self.state)(s.reborrow());
             let typed = state.typed.clone();
             let label = at.and_then(|p| self.shown(state).get(p).copied()).map(|i| self.items[i].label.clone());
-            let typed_fold = typed.to_lowercase();
-            (typed, label.filter(|label| !typed_fold.is_empty() && label.to_lowercase().starts_with(&typed_fold)))
-        };
-        let (typed, label) = completion;
-        let state = (self.state)(s.reborrow());
-        match label {
-            Some(label) => {
-                if state.edit.text != label {
-                    state.edit.replace_text(&label);
-                }
-                let start = typed.len().min(label.len());
-                state.edit.set_selection(start, label.len());
-            }
-            None => {
-                if state.edit.text != typed {
-                    state.edit.replace_text(&typed);
-                }
+            let selected = match label {
+                Some(label) if typing => prefix_end(&label, &typed).map(|start| (label.clone(), start, label.len())),
+                Some(label) => Some((label.clone(), label.len(), label.len())),
+                None => None,
+            };
+            selected.unwrap_or_else(|| {
                 let end = typed.len();
-                state.edit.set_selection(end, end);
-            }
+                (typed, end, end)
+            })
+        };
+        let state = (self.state)(s.reborrow());
+        if state.edit.text != text {
+            state.edit.replace_text(&text);
         }
+        state.edit.set_selection(start, end);
     }
 
     /// After an edit: reset or move the highlight according to `auto_highlight`, then complete inline if needed.
@@ -436,14 +464,9 @@ impl PopupWire {
         let next = match self.auto_highlight {
             AutoHighlight::Off => None,
             AutoHighlight::Typing if typed => has_items.then_some(0),
-            AutoHighlight::Typing => None,
-            AutoHighlight::Always => has_items.then_some(0),
+            AutoHighlight::Typing | AutoHighlight::Always => has_items.then_some(0),
         };
-        if next.is_none() && self.mode.completes() {
-            self.set_active_at(s, None, false);
-        } else {
-            self.set_active_at(s, next, false);
-        }
+        self.set_active_at(s, next, HighlightFrom::Typing);
     }
 
     fn selected_pos(&self, state: &SuggestState) -> Option<usize> {
@@ -452,14 +475,21 @@ impl PopupWire {
     }
 
     fn close(&self, mut s: StateAccess<'_>) {
-        let reported = {
+        let (reported, typed) = {
             let state = (self.state)(s.reborrow());
-            state.reported.is_some()
+            let typed = (self.kind == Kind::Autocomplete && self.mode.completes()).then(|| state.typed.clone());
+            (state.reported.is_some(), typed)
         };
         {
             let state = (self.state)(s.reborrow());
             state.close();
-            if self.kind == Kind::Combobox {
+            if let Some(typed) = typed {
+                if state.edit.text != typed {
+                    state.edit.replace_text(&typed);
+                }
+                let end = typed.len();
+                state.edit.set_selection(end, end);
+            } else if self.kind == Kind::Combobox {
                 let label = self.restore.as_deref().unwrap_or("");
                 if label != state.edit.text {
                     state.edit.replace_text(label);
@@ -511,7 +541,7 @@ impl PopupWire {
             (Key::Up, None) => Some(last),
             _ => return false,
         };
-        self.set_active_at(s.reborrow(), next, false);
+        self.set_active_at(s.reborrow(), next, HighlightFrom::Keys);
         if let Some(next) = next {
             tx.scroll_into_view_in(self.list_key(), self.row_key(shown[next]));
         }
@@ -540,10 +570,10 @@ impl PopupWire {
             let (hover, moved) = (self.clone(), self.clone());
             e = e
                 .on_hover_handler(TxHandler::from_erased(move |mut s, _| {
-                    hover.set_active_at(s.reborrow(), Some(pos), true)
+                    hover.set_active_at(s.reborrow(), Some(pos), HighlightFrom::Pointer)
                 }))
                 .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, _, _| {
-                    moved.set_active_at(s.reborrow(), Some(pos), true);
+                    moved.set_active_at(s.reborrow(), Some(pos), HighlightFrom::Pointer);
                 }));
         }
         if item.disabled { e } else { e.on_press(TxHandler::from_erased(move |s, tx| (press.choose)(s, idx, tx))) }
@@ -767,7 +797,7 @@ impl PopupWire {
                             !leave.keep_highlight && state.pointer_active
                         };
                         if clear {
-                            leave.set_active_at(s.reborrow(), None, false);
+                            leave.set_active_at(s.reborrow(), None, HighlightFrom::Pointer);
                         }
                     }
                 }),
@@ -1165,7 +1195,7 @@ impl<'a> Autocomplete<'a> {
                 }
                 typed.after_input(s.reborrow());
                 if let Some(f) = &change {
-                    let now = (typed.state)(s.reborrow()).edit.text.clone();
+                    let now = (typed.state)(s.reborrow()).typed.clone();
                     f(s, &now);
                 }
             }))
@@ -1803,7 +1833,7 @@ impl<'a> Combobox<'a> {
                             state.edit.clear();
                             state.all = true;
                         }
-                        keys.set_active_at(s.reborrow(), None, false);
+                        keys.set_active_at(s.reborrow(), None, HighlightFrom::Keys);
                         // With nothing to clear, Escape goes on to the dialog around the field.
                         let Some(f) = &clear_change_escape else { return pass_escape(tx, &escape_focus) };
                         f(s, None);
@@ -1875,7 +1905,7 @@ impl<'a> Combobox<'a> {
                     let state = (clear_state)(s.reborrow());
                     state.edit.clear();
                     state.all = true;
-                    clear_wire.set_active_at(s.reborrow(), None, false);
+                    clear_wire.set_active_at(s.reborrow(), None, HighlightFrom::Keys);
                     tx.focus(clear_focus.clone(), false);
                     if let Some(f) = &clear_change {
                         f(s, None);
@@ -2167,7 +2197,7 @@ impl<'a> Combobox<'a> {
                             state.edit.clear();
                             state.all = true;
                         }
-                        keys.set_active_at(s.reborrow(), None, false);
+                        keys.set_active_at(s.reborrow(), None, HighlightFrom::Keys);
                         if chosen_now.is_empty() {
                             return pass_escape(tx, &escape_focus);
                         }
@@ -2208,7 +2238,7 @@ impl<'a> Combobox<'a> {
                         } =>
                     {
                         let next = chosen_now[..chosen_now.len() - 1].to_vec();
-                        keys.set_active_at(s.reborrow(), None, false);
+                        keys.set_active_at(s.reborrow(), None, HighlightFrom::Keys);
                         if let Some(f) = &change_many {
                             f(s, &next);
                         }

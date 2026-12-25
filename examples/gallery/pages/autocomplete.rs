@@ -107,6 +107,7 @@ pub struct State {
     highlight_cb: SuggestState,
     highlighted_text: String,
     inline_mode: SuggestState,
+    inline_typed: String,
 }
 
 impl Default for State {
@@ -128,6 +129,7 @@ impl Default for State {
             highlight_cb: SuggestState::default(),
             highlighted_text: "none".into(),
             inline_mode: SuggestState::default(),
+            inline_typed: String::new(),
         }
     }
 }
@@ -318,14 +320,23 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k),
     );
 
-    let inline_mode = Autocomplete::new("ac-inline-mode", "Fruit", &page.inline_mode, |s: &mut crate::State| {
-        &mut state(s).inline_mode
-    })
-    .placeholder("Search fruits…")
-    .options(FRUITS)
-    .mode(SuggestMode::Both)
-    .auto_highlight(true)
-    .build(k, layer);
+    let inline_mode = col().w_fit().gap(12.0).child(el().w(320.0).child(
+        Autocomplete::new("ac-inline-mode", "Fruit", &page.inline_mode, |s: &mut crate::State| {
+            &mut state(s).inline_mode
+        })
+        .placeholder("Search fruits…")
+        .options(FRUITS)
+        .mode(SuggestMode::Both)
+        .auto_highlight(true)
+        .on_change(|s: &mut crate::State, text| state(s).inline_typed = text.to_owned())
+        .build(k, layer),
+    ));
+    let inline_mode = inline_mode.child(
+        Text::new(format!("Typed: {}", page.inline_typed))
+            .size(Size::Sm)
+            .secondary()
+            .build(k),
+    );
 
     vec![
         ("Autocomplete", hero),
