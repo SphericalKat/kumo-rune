@@ -276,9 +276,6 @@ impl<'a> ArtifactsForkButton<'a> {
         if let Some(variant) = self.variant {
             button = button.variant(variant);
         }
-        if self.size == Size::Sm || self.size == Size::Xs {
-            button = button.with(|e| e.gap(6.0));
-        }
         button = button.key(format!("{}-fork-trigger", self.key));
         if let Some(lens) = lens.clone() {
             let source = source.clone();
@@ -417,13 +414,7 @@ impl<'a> ArtifactsDeleteButton<'a> {
         let lens = self.lens.clone();
         let variant = self.variant.unwrap_or(ButtonVariant::SecondaryDestructive);
         let mut button = match &self.label {
-            Some(label) => {
-                let mut button = Button::new(label.clone()).icon(&icons::TRASH).variant(variant).size(self.size);
-                if self.size == Size::Sm || self.size == Size::Xs {
-                    button = button.with(|e| e.gap(6.0));
-                }
-                button
-            }
+            Some(label) => Button::new(label.clone()).icon(&icons::TRASH).variant(variant).size(self.size),
             None => Button::icon_only(&icons::TRASH, self.labels.delete_label(&name)).variant(variant).size(self.size),
         };
         button = button.key(format!("{}-delete-trigger", self.key));
@@ -944,11 +935,7 @@ impl<'a> ArtifactsCloneButton<'a> {
                 .icon_size(20.0)
                 .with(|e| e.radius(6.0))
         } else {
-            let mut button = Button::new(text.clone()).variant(self.variant).size(self.size).icon(&icons::TERMINAL);
-            if self.size == Size::Sm || self.size == Size::Xs {
-                button = button.with(|e| e.gap(6.0));
-            }
-            button
+            Button::new(text.clone()).variant(self.variant).size(self.size).icon(&icons::TERMINAL)
         };
         button = button.disabled(disabled).key(format!("{}-clone-trigger", self.key));
         if !disabled {
