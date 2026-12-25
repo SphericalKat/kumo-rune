@@ -122,7 +122,8 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         let was_y = app.had_element("code-block").map(|e| e.rect[1]);
         let now_y = app.at("code-block").map(|e| e.rect[1]);
         let moved = was_y.zip(now_y).map_or(0.0, |(was, now)| was - now);
-        let ok = if *dy > 0.0 {
+        // In Rune a positive wheel delta scrolls up (offset falls); a negative one scrolls down.
+        let ok = if *dy < 0.0 {
             y > before + 0.5 || moved > 0.5 || (max > 0.0 && before >= max - 0.5)
         } else {
             y < before - 0.5 || moved < -0.5 || before <= 0.5
