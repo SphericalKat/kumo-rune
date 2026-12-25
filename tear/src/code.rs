@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 use kumo_rune::{Button, Code, CodeLang, Theme, Ui};
-use rune::{BoolHandler, Cx, El, Tx, col, el, row};
+use rune::{BoolHandler, Cx, El, ScrollSpec, Tx, col, el, row};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
@@ -50,7 +50,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .key("code-view")
         .w_full()
         .h_full()
-        .scroll_xy()
+        .scroll(ScrollSpec::default())
         .padding(20.0)
         .gap(12.0)
         .on_scroll_offset_state(|s: &mut State, pos, _tx| {
