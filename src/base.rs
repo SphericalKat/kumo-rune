@@ -532,13 +532,23 @@ pub(crate) fn hover_wash(corners: [f32; 4], color: Color, motion: Anim) -> El {
 ///
 /// These are two copies that fade against each other. They add up inside `dissolve`; laid over each other, they
 /// would thicken the edges of the letters on the way.
+///
+/// The group needs `motion` as its `hover_motion`. With a `group_motion` of their own, the copies would lose the hover
+/// inside a disabled element (`member_flip` in Rune).
 pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
     let base = recolor(e.clone(), Property::TextColor, rest, motion).group_opacity(1.0, 0.0);
     let over = recolor(e, Property::TextColor, lit, motion)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .unselectable()
         .group_opacity(0.0, 1.0);
-    row().dissolve().child(base.group_motion(motion, motion)).child(over.group_motion(motion, motion))
+    row().dissolve().child(base).child(over)
+}
+
+/// A disabled control that leaves the focus where it was when pressed, as Kumo's switch, radio and checkbox do.
+///
+/// Rune takes no press on a disabled element and moves the focus away, unless the element has a press of its own.
+pub(crate) fn keeps_focus(e: El, disabled: bool) -> El {
+    if disabled { e.preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})) } else { e }
 }
 
 /// A callback that takes one value, with the app's state type erased.
