@@ -781,8 +781,16 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         }
         let order: Vec<Tab> = items.iter().map(|(tab, _, _)| *tab).collect();
         let selected = order.iter().position(|tab| *tab == location.tab).unwrap_or(0);
-        let tab_count = order.len();
-        let mark_place = format!("{}-{}", location.namespace.as_deref().unwrap_or(""), location.repo);
+        // Leaving Tokens on a phone is still a move inside the same tab row. The Tokens
+        // slot appears by a class change, so the row only starts fresh when it appears.
+        let tokens_slot = order.len() == 4;
+        let keep_tokens_slot = tokens_slot || (compact && self.state.tab_before == Some(Tab::Tokens));
+        let mark_place = format!(
+            "{}-{}-{}",
+            location.namespace.as_deref().unwrap_or(""),
+            location.repo,
+            if keep_tokens_slot { 4 } else { 3 }
+        );
         let font = weight(BASE, 500.0);
         // Padding, a 14-point icon, a 6-point gap and the text; the tabs stand 16 points apart.
         let widths: Vec<f32> = items.iter().map(|(_, text, _)| advance(text, font) + 36.0).collect();
@@ -851,7 +859,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         // A new repository is a new tab bar in Kumo, and the Tokens tab appears and
         // disappears with a class; start the indicator fresh when either changes.
         let mark = el()
-            .key(format!("{}-mark-{}-{}", self.key, mark_place, tab_count))
+            .key(format!("{}-mark-{}", self.key, mark_place))
             .absolute(12.0, 35.0)
             .h(2.0)
             .w(mark_w)
@@ -861,6 +869,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .animated_changes()
             .frame_motion(Anim::INSTANT)
             .fill(k.brand)
+            .transition(Transition::none())
             .inert()
             .a11y_hidden();
         let strip = self.state.tab_strip;
