@@ -25,9 +25,14 @@ mod tokens;
 pub mod types;
 mod util;
 
-pub use actions::{ArtifactsCloneButton, ArtifactsForkButton};
+pub use crate::base::On;
+pub use actions::{ArtifactsCloneButton, ArtifactsDeleteButton, ArtifactsForkButton};
 pub use code::Highlighter;
 pub use commits::AvatarPhotos;
+pub use compare::ArtifactsCompare;
+pub use diff_view::{
+    ArtifactsDiff, ArtifactsDiffBrowser, ArtifactsDiffList, DiffViewState, ExpandDirection, Expansion,
+};
 pub use file_tree::FileTreeIndex;
 pub use labels::{FileStatusLabels, Labels, TokenStateLabels};
 pub(crate) use previews::PatchMemory;

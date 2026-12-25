@@ -40,6 +40,7 @@ pub mod type_;
 mod ui;
 
 pub use artifacts::{ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsState, Location};
+pub use base::On;
 pub use base::{Size, say, say_pretty};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
