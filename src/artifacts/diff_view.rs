@@ -8,8 +8,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use rune::{
-    Align, Color, Cursor, El, GrowthSpec, HasPopup, ImageFilter, LayoutHandler, Pixels, ScrollPos, ScrollSpec,
-    StateAccess, TextStyle, Tx, TxHandler, col, el, row,
+    Align, Color, Cursor, El, GrowthSpec, HasPopup, ImageFilter, LayoutHandler, Pixels, ScrollSpec, TextStyle,
+    TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
@@ -97,8 +97,6 @@ pub struct DiffViewState {
     pending_scroll: Option<String>,
     /// The last `jump_to_path` value a list scrolled for.
     jump_seen: Option<String>,
-    /// Where the diff list viewport is scrolled to.
-    scroll_offset: f32,
     expansions: Expansions,
     /// The invisible stop that holds a gone gap control's place in the Tab order.
     pub(super) focus_stop: Option<String>,
@@ -2024,6 +2022,10 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
+    /// Opens the file at `jump_to_path`, or closes that card when `None`, and scrolls the card to
+    /// the top of the list whenever the value changes.
+    /// Opens the file at `jump_to_path`, or closes that card when `None`, and scrolls the card to
+    /// the top of the list whenever the value changes.
     pub fn jump_to_path(mut self, jump_to_path: Option<String>) -> Self {
         self.jump_to_path = jump_to_path;
         self
@@ -2132,15 +2134,11 @@ impl<'a> ArtifactsDiffList<'a> {
         let on_expand = Some(expand_handler(&self.access, signature));
         let mut list = col().w_full().min_w(0.0).gap(0.0).key(self.list_key.clone());
         if browser {
-            let scroll_lens = Rc::clone(&self.access);
             list = list
                 .min_h(0.0)
                 .grow(1.0)
                 .scroll(ScrollSpec::default())
-                .overscroll_behavior(rune::OverscrollBehavior::Contain)
-                .on_scroll_offset_handler(move |mut s: StateAccess, pos: ScrollPos, _tx: &mut Tx| {
-                    scroll_lens(s.reborrow()).scroll_offset = pos.offset[1].max(0.0);
-                });
+                .overscroll_behavior(rune::OverscrollBehavior::Contain);
         }
         if !self.hide_toolbar {
             list = list.child(
@@ -2239,24 +2237,34 @@ impl<'a> ArtifactsDiffList<'a> {
                 list = list.child(card.key(format!("diff-file-{index}")));
             }
         }
+        let moves = self.state.pending_scroll.is_some() || self.jump_to_path != self.state.jump_seen;
         let probe = diff_scroll_probe(
             &self.access,
             &self.list_key,
             Rc::new(files.iter().map(|file| file.path.clone()).collect()),
             self.jump_to_path.clone(),
+            browser,
+            moves,
         );
-        col().w_full().min_w(0.0).child(probe).child(list)
+        list.child(probe)
     }
 }
 
 /// The invisible probe a diff list lays out: when `jump_to_path` changes, or the changed-files
 /// tree picks a path, it scrolls the card's top to the list's top.
-fn diff_scroll_probe(access: &Lens<DiffViewState>, list_key: &str, paths: Rc<Vec<String>>, jump: Option<String>) -> El {
+fn diff_scroll_probe(
+    access: &Lens<DiffViewState>,
+    list_key: &str,
+    paths: Rc<Vec<String>>,
+    jump: Option<String>,
+    browser: bool,
+    moves: bool,
+) -> El {
     let probe_access = Rc::clone(access);
     let probe_list = list_key.to_owned();
     el().key(format!("{list_key}-scroll-probe"))
         .absolute(0.0, 0.0)
-        .size(1.0, 1.0)
+        .size(if moves { 2.0 } else { 1.0 }, 1.0)
         .inert()
         .a11y_hidden()
         .on_layout_handler(LayoutHandler::from_erased(move |mut s, _rect, tx| {
@@ -2272,18 +2280,26 @@ fn diff_scroll_probe(access: &Lens<DiffViewState>, list_key: &str, paths: Rc<Vec
             let Some(path) = target else { return };
             let Some(index) = paths.iter().position(|candidate| candidate == &path) else { return };
             let card_key = format!("diff-file-{index}");
+            if !browser {
+                tx.scroll_into_view(card_key);
+                return;
+            }
             let list_key = probe_list.clone();
-            let follow = Rc::clone(&probe_access);
-            tx.read_layout_erased(list_key.clone(), move |s, viewport, tx| {
-                let Some(viewport) = viewport else { return };
-                let follow2 = Rc::clone(&follow);
+            let card_outer = card_key.clone();
+            tx.read_scroll_offset_erased(list_key.clone(), move |_s, pos, tx| {
+                let Some(pos) = pos else { return };
+                let offset = pos.offset[1].max(0.0);
+                let card_key = card_outer.clone();
                 let list_key = list_key.clone();
-                tx.read_layout_erased(card_key.clone(), move |s2, target, tx| {
-                    let Some(target) = target else { return };
-                    let state = follow2(s2);
-                    let y = (state.scroll_offset + (target[1] - viewport[1])).max(0.0);
-                    tx.scroll_to_instant(list_key.clone(), 0.0, y);
-                    let _ = s;
+                tx.read_layout_erased(list_key.clone(), move |_s, viewport, tx| {
+                    let Some(viewport) = viewport else { return };
+                    let card_key = card_key.clone();
+                    let list_key = list_key.clone();
+                    tx.read_layout_erased(card_key, move |_s, target, tx| {
+                        let Some(target) = target else { return };
+                        let y = (offset + (target[1] - viewport[1])).max(0.0);
+                        tx.scroll_to_instant(list_key, 0.0, y);
+                    });
                 });
             });
         }))
