@@ -817,7 +817,7 @@ fn gap_row(
 ) -> El {
     let DiffRow::Gap { gap, hidden, up, down, header } = diff_row else { return el() };
     let anchor_key = format!("{}{}", ctx.gap_key_prefix, gap);
-    if *hidden == 0 {
+    if *hidden == 0 && header.is_none() {
         if !controls {
             return el().a11y_hidden();
         }
