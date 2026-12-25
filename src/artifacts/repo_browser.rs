@@ -2026,7 +2026,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 let paths = FileSearch::of(self.data).paths;
                 let recent = self.state.recent_files.clone();
                 let key_handler =
-                    finder_input_key_handler(controls_key.clone(), move |s: &mut S| key_acc(s), paths, recent);
+                    finder_input_key_handler(self.key.clone(), move |s: &mut S| key_acc(s), paths, recent);
                 let finder_key = format!("{}-finder", self.key);
                 let morph = ArtifactsSearchMorph::new(finder_key, self.state.finder_open, &self.state.finder_query)
                     .label(labels.find_file_by_name.clone())
