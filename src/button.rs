@@ -1,8 +1,10 @@
+use rune::live::Property;
 use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
 use crate::base::{
-    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, ringed, say, still, toward, wired,
+    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, keyboard_rings, oklab_gradient, recolor, ringed, say, still,
+    toward, wired,
 };
 use crate::loader::spinner;
 use crate::popup::Tooltip;
@@ -339,13 +341,15 @@ impl Button {
 
         let drop: &[Shadow] = if self.joined.is_some() { &[] } else { SHADOW_XS };
         let ring = |e: El, color: Color| if self.ringless { e } else { ringed(e, 1.0, color, drop) };
+        // For a border that `hover_edge` draws: a second one under it would darken both.
+        let shade =
+            |e: El| if self.ringless { e } else { drop.iter().fold(e.shadow_outside(), |e, s| e.box_shadow(*s)) };
         let emphasis = matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive);
         let tone = match self.variant {
             ButtonVariant::Primary => Some(self.tone.unwrap_or(k.brand)),
             ButtonVariant::Destructive => Some(self.tone.unwrap_or(k.danger)),
             _ => None,
         };
-        // A ring that changes under the pointer is drawn by its own layer alone: the line is see-through in light mode.
         let mut hover_ring_edge = None;
         e = match self.variant {
             ButtonVariant::Primary | ButtonVariant::Destructive => {
@@ -356,13 +360,14 @@ impl Button {
                 let base = ring(e.fill(toward(tone, 1.0, 0.3)), ring_color);
                 let gradient =
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).inert().a11y_hidden();
-                let rest = oklab_gradient(gradient.fill(tone), start, tone);
+                let rest = oklab_gradient(gradient.fill(tone), start, tone).box_shadow(lit);
                 let hovered = oklab_gradient(
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).inert().a11y_hidden(),
                     top,
                     tone,
-                );
-                base.box_shadow(lit).hover_group_pointer().child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
+                )
+                .box_shadow(lit);
+                base.hover_group_pointer().child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
             }
             ButtonVariant::Secondary if off => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::Secondary => ring(e.fill(k.base).hover_fill(k.tint), k.line),
@@ -370,17 +375,20 @@ impl Button {
             ButtonVariant::SecondaryDestructive => {
                 let edge = hover_edge(k.line, fade(k.danger, 0.3), corners);
                 hover_ring_edge = Some(edge);
-                ring(e.fill(k.base), Color::TRANSPARENT)
+                shade(e.fill(k.base))
             }
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
             ButtonVariant::Outline => {
                 if let Some((accent, _)) = self.accent {
-                    ring(e, fade(accent, 0.5)).hover_fill(fade(accent, 0.1))
+                    let line = fade(accent, 0.5);
+                    let edge = hover_edge(line, line, corners);
+                    hover_ring_edge = Some(edge);
+                    shade(e).hover_fill(fade(accent, 0.1))
                 } else {
                     let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
                     hover_ring_edge = Some(edge);
-                    ring(e, Color::TRANSPARENT)
+                    shade(e)
                 }
             }
         };
@@ -400,7 +408,9 @@ impl Button {
         };
         // Only the outline button has `transition-colors`. Its ring is a shadow, which that leaves out.
         let colors = Curve::tween_proportional(FAST, EASE);
-        let hover_ink = self.variant == ButtonVariant::Outline && !off && self.accent.is_none();
+        // The keys keep the icon and the label when a disabled button loses its hover ring.
+        let outline = self.variant == ButtonVariant::Outline;
+        let hover_ink = outline && !off && self.accent.is_none();
         let mut content = Vec::new();
         if self.loading && !self.refresh {
             content.push(spinner(if self.size == Size::Lg { 16.0 } else { 14.0 }, ink));
@@ -412,6 +422,9 @@ impl Button {
             if hover_ink {
                 g = g.group_color(k.text_strong).group_motion(colors, colors);
             }
+            if outline {
+                g = recolor(g.key("icon"), Property::TextColor, ink, colors);
+            }
             if let Some(sequence) = self.icon_sequence {
                 g = g.sequence(sequence);
             }
@@ -420,6 +433,7 @@ impl Button {
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
             let words = if hover_ink { words.group_color(k.text_strong).group_motion(colors, colors) } else { words };
+            let words = if outline { recolor(words.key("label"), Property::TextColor, ink, colors) } else { words };
             content.push(words);
         }
         if emphasis {

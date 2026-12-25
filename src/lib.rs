@@ -81,7 +81,8 @@ pub use sidebar::*;
 /// Hover colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
 /// [`rune::El::animated_changes`] on the element that moves.
 pub fn root(page: rune::El, layer: Vec<rune::El>) -> rune::El {
-    let page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
-    let layer = base::order_layers(layer).into_iter().map(base::watch_keys);
+    let page =
+        base::colors_at_once(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    let layer = base::order_layers(layer).into_iter().map(|e| base::watch_keys(base::colors_at_once(e)));
     base::watch_presses(base::watch_keys(rune_headless::root(page, layer)))
 }
