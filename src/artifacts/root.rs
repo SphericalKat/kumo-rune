@@ -395,7 +395,12 @@ impl MoveMemory {
 /// Runs a block move and calls the app's location hook in the same handler.
 ///
 /// Returns true when the app put the place back, refusing the move.
-pub(crate) fn moved<S: 'static>(s: &mut S, tx: &mut Tx, access: &Access<S>, change: impl FnOnce(&mut ArtifactsState)) -> bool {
+pub(crate) fn moved<S: 'static>(
+    s: &mut S,
+    tx: &mut Tx,
+    access: &Access<S>,
+    change: impl FnOnce(&mut ArtifactsState),
+) -> bool {
     moved_details(s, tx, access, ArtifactsNavigateDetails::default(), change)
 }
 
@@ -446,7 +451,12 @@ fn moved_details<S: 'static>(
 }
 
 /// Runs a block move from an erased handler and calls the app's location hook. Returns true when refused.
-pub(crate) fn moved_lens(s: StateAccess<'_>, tx: &mut Tx, lens: &StateLens, change: impl FnOnce(&mut ArtifactsState)) -> bool {
+pub(crate) fn moved_lens(
+    s: StateAccess<'_>,
+    tx: &mut Tx,
+    lens: &StateLens,
+    change: impl FnOnce(&mut ArtifactsState),
+) -> bool {
     moved_lens_details(s, tx, lens, ArtifactsNavigateDetails::default(), change)
 }
 

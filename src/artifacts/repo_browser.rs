@@ -2531,7 +2531,8 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         .scroll(ScrollSpec::default())
                     };
                     // `El::hidden` would lose the scroll position, which a browser keeps.
-                    let mut under = el().key(format!("{prefix}-under-finder")).opacity_motion(Anim::INSTANT).child(pane);
+                    let mut under =
+                        el().key(format!("{prefix}-under-finder")).opacity_motion(Anim::INSTANT).child(pane);
                     under = if finder_open {
                         under.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).opacity(0.0).inert().a11y_hidden()
                     } else {
