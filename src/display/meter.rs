@@ -48,7 +48,8 @@ impl Meter {
             .radius(4.0)
             .fill(k.brand)
             .animated_changes()
-            .frame_motion(Curve::tween(0.3, EASE_OUT));
+            .instant_entrances()
+            .frame_motion(Curve::tween_proportional(0.3, EASE_OUT));
         let track = row().w_full().h(8.0).radius(4.0).clip_rounded(4.0).fill(k.fill).child(fill);
         col()
             .role("meter")

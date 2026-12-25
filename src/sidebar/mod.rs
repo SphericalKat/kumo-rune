@@ -8,14 +8,16 @@ pub use chrome::*;
 #[allow(unused_imports)]
 pub use menu::*;
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::LazyLock;
 
-use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Tx, TxHandler, Velocity, col, el, row};
+use rune::{Anim, AnimExt, BoolHandler, Curve, Easing, El, Live, Tx, TxHandler, col, el, row};
 use rune_headless::Lens;
 
 use crate::Theme;
-use crate::base::{EASE, On, on};
+use crate::base::{EASE, On, landed, on};
 use crate::ui::lens;
 
 /// How the sidebar sits in the page.
@@ -191,16 +193,16 @@ pub struct SidebarState {
     pointer_in_peek: bool,
     armed_open: Option<bool>,
     armed_mobile: Option<bool>,
+    /// The control that had focus when the mobile sheet opened.
+    return_focus: Option<String>,
     keyboard_expanded: HashSet<String>,
     auto_scroll_pending: HashSet<String>,
     pending_scroll: Option<(String, SidebarScrollAlign)>,
     measured_width: f32,
-    scroll_offset: f32,
-    scroll_max: f32,
-    scroll_view_h: f32,
-    fade_top: Live<f32>,
-    fade_bottom: Live<f32>,
-    scrollbar_thumb: Live<[f32; 4]>,
+    /// The scroll state of each content part, by the sliding view it belongs to.
+    scrolls: Rc<RefCell<HashMap<String, ContentScroll>>>,
+    /// How much of each folding part shows, by key.
+    folds: Rc<RefCell<HashMap<String, Live<f32>>>>,
 }
 
 impl Default for SidebarState {
@@ -214,16 +216,13 @@ impl Default for SidebarState {
             pointer_in_peek: false,
             armed_open: None,
             armed_mobile: None,
+            return_focus: None,
             keyboard_expanded: HashSet::new(),
             auto_scroll_pending: HashSet::new(),
             pending_scroll: None,
             measured_width: 0.0,
-            scroll_offset: 0.0,
-            scroll_max: 0.0,
-            scroll_view_h: 0.0,
-            fade_top: Live::new(0.0),
-            fade_bottom: Live::new(0.0),
-            scrollbar_thumb: Live::new([1.0, 1.0, 4.0, 0.0]),
+            scrolls: Rc::default(),
+            folds: Rc::default(),
         }
     }
 }
@@ -302,6 +301,14 @@ impl SidebarState {
 }
 
 pub(crate) const SIDEBAR_EASE: Easing = Easing::cubic(0.77, 0.0, 0.175, 1.0);
+/// [`SIDEBAR_EASE`] squared, for content that opens or shuts. See [`SidebarContext::fold_clip`].
+static FOLD_OPEN: LazyLock<Vec<[f32; 2]>> = LazyLock::new(|| fold_stops(|e| e * e));
+static FOLD_SHUT: LazyLock<Vec<[f32; 2]>> = LazyLock::new(|| fold_stops(|e| 1.0 - (1.0 - e) * (1.0 - e)));
+
+fn fold_stops(shown: impl Fn(f32) -> f32) -> Vec<[f32; 2]> {
+    (0..=64u8).map(|i| f32::from(i) / 64.0).map(|x| [x, shown(SIDEBAR_EASE.eval(x))]).collect()
+}
+
 pub(crate) const SIDEBAR_WIDTH: f32 = 260.0;
 pub(crate) const SIDEBAR_ICON_WIDTH: f32 = 57.0;
 
@@ -398,14 +405,25 @@ impl SidebarContext {
         if self.state.resizing { Anim::INSTANT } else { self.side_curve() }
     }
 
-    /// The sidebar's width curve without the drag override. A resizable width can retarget to
-    /// a third value mid-flight, which CSS runs for the full duration.
+    /// The sidebar's width curve without the drag override.
     pub(crate) fn side_curve(&self) -> Anim {
-        if self.config.resizable {
-            Curve::tween(self.animation(), SIDEBAR_EASE).merge().velocity(Velocity::Zero)
-        } else {
-            Curve::tween_proportional(self.animation(), SIDEBAR_EASE)
-        }
+        Curve::tween_proportional(self.animation(), SIDEBAR_EASE)
+    }
+
+    /// Clips `content` inside a part whose height folds with [`Self::side_curve`].
+    ///
+    /// Kumo folds with `grid-template-rows: 0fr`. CSS applies the fraction twice: the part keeps `f` of its
+    /// height, and the content shows only `f * f` of it.
+    pub(crate) fn fold_clip(&self, key: String, shown: bool, content: El) -> El {
+        let target = if shown { 1.0 } else { 0.0 };
+        let mut folds = self.state.folds.borrow_mut();
+        let live = folds.entry(key).or_insert_with(|| Live::new(target));
+        live.set(target);
+        let easing = Easing::Piecewise(if shown { FOLD_OPEN.as_slice() } else { FOLD_SHUT.as_slice() });
+        content
+            .clip_rounded(0.0)
+            .origin(0.5, 0.0)
+            .live_h_frac(live.smooth_with(Curve::tween_proportional(self.animation(), easing)))
     }
 
     /// A transition that uses the default ease.
@@ -431,6 +449,18 @@ impl SidebarContext {
             }
             if let Some(cb) = &cb {
                 cb(open).call(s, tx);
+            }
+        })
+    }
+
+    /// Shuts the mobile sheet with Escape or a press outside it, and gives focus back.
+    fn dismiss_handler(&self) -> TxHandler {
+        let (access, shut) = (self.access.clone(), self.set_open_mobile_handler(false));
+        TxHandler::from_erased(move |mut s, tx| {
+            let to = access(s.reborrow()).return_focus.take();
+            shut.call(s, tx);
+            if let Some(to) = to {
+                tx.focus(to, tx.by_keys());
             }
         })
     }
@@ -780,11 +810,12 @@ fn build_mobile(
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(k.recessed)
         .animated_changes()
+        .instant_entrances()
         .frame_motion(Anim::INSTANT)
         .opacity(if open && !full { 0.8 } else { 0.0 })
         .opacity_motion(curve)
         .a11y_hidden()
-        .on_press(ctx.set_open_mobile_handler(false));
+        .on_press(ctx.dismiss_handler());
     let backdrop = if open { backdrop } else { backdrop.inert() };
     let backdrop = backdrop.paint_order(40);
 
@@ -809,6 +840,7 @@ fn build_mobile(
         .fill(k.base)
         .clip_rounded(0.0)
         .animated_changes()
+        .instant_entrances()
         .offset(offset, 0.0)
         .offset_motion(nav_anim)
         .frame_motion(Anim::INSTANT)
@@ -827,7 +859,15 @@ fn build_mobile(
     if !open {
         nav = nav.inert().a11y_hidden();
     } else {
-        nav = nav.on_escape_handler(ctx.set_open_mobile_handler(false));
+        let (access, scope) = (ctx.access.clone(), ctx.keyed("nav"));
+        // This part is there only while the sheet is open, so its first layout is the moment the sheet opens.
+        let opened = el().key(ctx.keyed("opened")).absolute(0.0, 0.0).size(1.0, 1.0).inert().a11y_hidden();
+        nav = nav.on_escape_handler(ctx.dismiss_handler()).child(opened.on_layout_handler(
+            rune::LayoutHandler::from_erased(move |mut s, _rect: [f32; 4], tx: &mut Tx| {
+                access(s.reborrow()).return_focus = tx.focused().map(str::to_owned);
+                tx.focus_next_in(scope.clone(), tx.focus_visible());
+            }),
+        ));
     }
     if let Some((access, cb)) = completion {
         nav = nav.on_anim_complete_handler(move |mut s, token, finished, tx| {
@@ -844,12 +884,12 @@ fn build_mobile(
             cb(token == 2).call(s, tx);
         });
     }
-    nav = nav.children(header).children(body);
+    nav = nav.children(header.map(landed)).children(body.into_iter().map(landed));
     if let Some(footer) = footer {
-        nav = nav.child(footer);
+        nav = nav.child(landed(footer));
     }
     if resize_handle {
-        nav = nav.child(SidebarResizeHandle::new(ctx).build(k));
+        nav = nav.child(landed(SidebarResizeHandle::new(ctx).build(k)));
     }
     vec![backdrop, nav]
 }

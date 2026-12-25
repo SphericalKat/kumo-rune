@@ -1,13 +1,14 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase, ScrollSpec,
-    Transition, Tx, TxHandler, col, el, row,
+    Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
+    PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
 use crate::base::{
-    DRAWER, EASE, EASE_OUT, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, ringed, say_pretty,
+    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, ringed, say, say_pretty,
+    still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -51,12 +52,13 @@ pub struct Dialog<'a> {
     icon: Option<(IconSource, bool)>,
     max_width: Option<f32>,
     content: Option<El>,
-    viewport: (f32, f32),
+    viewport: Option<(f32, f32)>,
     trigger_key: Option<String>,
     ui: Option<&'a Ui>,
 }
 
 impl<'a> Dialog<'a> {
+    /// Build it while `open` is false too, so that it can play its exit.
     pub fn new(key: impl Into<String>, title: impl Into<String>, open: bool) -> Dialog<'a> {
         Dialog {
             key: key.into(),
@@ -71,13 +73,13 @@ impl<'a> Dialog<'a> {
             icon: None,
             max_width: None,
             content: None,
-            viewport: (1024.0, 768.0),
+            viewport: None,
             trigger_key: None,
             ui: None,
         }
     }
 
-    /// The window's [`Ui`], so a closing dialog scales from its panel's centre.
+    /// The window's [`Ui`], so that nothing below reacts to presses while the dialog closes.
     pub fn ui(mut self, ui: &'a Ui) -> Self {
         self.ui = Some(ui);
         self
@@ -136,9 +138,9 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// The window size, for the responsive bounds.
+    /// The size to fit the dialog to. The window's, unless you set it.
     pub fn viewport(mut self, width: f32, height: f32) -> Self {
-        self.viewport = (width, height);
+        self.viewport = Some((width, height));
         self
     }
 
@@ -149,7 +151,12 @@ impl<'a> Dialog<'a> {
     }
 
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) {
+        let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
+        let desktop = w >= 640.0;
+        let top = if desktop { 64.0 } else { 32.0 };
+        let place = col().w_full().h_full().items_center().px(16.0).pt(top);
         if !self.open {
+            layer.push(closed(place, self.key.clone(), self.trigger_key));
             if let Some(ui) = self.ui {
                 ui.closing_shield(&self.key, layer);
             }
@@ -166,9 +173,6 @@ impl<'a> Dialog<'a> {
                 close
             }
         });
-        let (w, h) = self.viewport;
-        let desktop = w >= 640.0;
-        let top = if desktop { 64.0 } else { 32.0 };
         let cap_h = (h - if desktop { 96.0 } else { 64.0 }).max(0.0);
         let width = self.max_width.map_or_else(|| self.size.width(), |m| m.min(self.size.width()));
         let max_w = width.min((w - 32.0).max(0.0));
@@ -212,36 +216,14 @@ impl<'a> Dialog<'a> {
         if let Some(text) = self.text {
             dialog = dialog.description(text);
         }
-        let view = col().w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
-        let mut panel = ringed(
-            col()
-                .w_full()
-                .max_w(max_w)
-                .shrink()
-                .min_h(0.0)
-                .max_h(cap_h)
-                .radius(12.0)
-                .fill(k.base)
-                .child(focus_anchor())
-                .child(view),
+        let view = still(col()).w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
+        let panel = ringed(
+            col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view),
             1.0,
             k.line,
             SHADOW_DIALOG,
         );
-        let exact = (w - max_w) / 2.0;
-        let delta = exact.round() - exact;
-        panel = panel.offset(delta, 0.0);
-        if let Some(lens) = self.ui.map(|ui| Rc::clone(&ui.lens)) {
-            let key = self.key.clone();
-            panel = panel.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
-                lens(s.reborrow()).set_panel_rect(&key, rect);
-            }));
-        }
-        let anchor = self.ui.and_then(|ui| ui.panel_rect(&self.key)).map_or([0.5, 0.5], |r| {
-            [((r[0] + r[2] / 2.0) / w).clamp(0.0, 1.0), ((r[1] + r[3] / 2.0) / h).clamp(0.0, 1.0)]
-        });
-        let place = col().w_full().h_full().items_center().px(16.0).pt(top);
-        let curve = Curve::tween(0.15, EASE);
+        let curve = Curve::tween_proportional(0.15, EASE);
         mount_with(
             dialog,
             panel,
@@ -252,7 +234,6 @@ impl<'a> Dialog<'a> {
             on_close,
             self.key.clone(),
             self.trigger_key,
-            RootExit::Scale(anchor),
             k,
             layer,
         );
@@ -374,11 +355,12 @@ pub struct LayerDialog<'a> {
     dismiss_label: Option<String>,
     close_label: Option<String>,
     action: Option<LayerDialogAction>,
-    viewport: (f32, f32),
+    viewport: Option<(f32, f32)>,
     trigger_key: Option<String>,
 }
 
 impl<'a> LayerDialog<'a> {
+    /// Build it while `open` is false too, so that it can play its exit.
     pub fn new(ui: &'a Ui, key: impl Into<String>, title: impl Into<String>, body: El, open: bool) -> LayerDialog<'a> {
         LayerDialog {
             ui,
@@ -396,7 +378,7 @@ impl<'a> LayerDialog<'a> {
             dismiss_label: None,
             close_label: None,
             action: None,
-            viewport: (1024.0, 768.0),
+            viewport: None,
             trigger_key: None,
         }
     }
@@ -456,9 +438,9 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
-    /// The window size, for the responsive sheet and height cap.
+    /// The size to fit the dialog to. The window's, unless you set it.
     pub fn viewport(mut self, width: f32, height: f32) -> Self {
-        self.viewport = (width, height);
+        self.viewport = Some((width, height));
         self
     }
 
@@ -474,11 +456,18 @@ impl<'a> LayerDialog<'a> {
     }
 
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) {
+        let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
+        let desktop = w >= 640.0;
+        let place = col().w_full().h_full().items_center();
+        let place = match self.align {
+            _ if !desktop => place.justify_end(),
+            LayerDialogAlign::Center => place.px(16.0).justify_center().py(24.0),
+            LayerDialogAlign::Top => place.px(16.0).justify_start().pt(64.0).pb(24.0),
+        };
         if !self.open {
+            layer.push(closed(place, self.key.clone(), self.trigger_key));
             return;
         }
-        let (w, h) = self.viewport;
-        let desktop = w >= 640.0;
         let condensed = self.ui.condensed(&self.key);
         let close_label = self.close_label.take().unwrap_or_else(|| "Close".into());
         let dismiss_label =
@@ -493,13 +482,11 @@ impl<'a> LayerDialog<'a> {
                 close.call(s, tx);
             })
         });
-        let drag_y = self.ui.sheet_drag(&self.key);
+        let sheet = self.ui.sheet(&self.key);
 
         let px = if desktop { 18.0 } else { 16.0 };
-        let desc_el = self
-            .description_el
-            .take()
-            .or_else(|| self.description.clone().map(|d| say_pretty(d, BASE, k.text_subtle).wrap()));
+        let desc_el =
+            self.description_el.take().or_else(|| self.description.clone().map(|d| say(d, BASE, k.text_subtle).wrap()));
         let desc = desc_el.map(|d| {
             let clip_key = format!("{}-desc", self.key);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
@@ -512,8 +499,9 @@ impl<'a> LayerDialog<'a> {
                     }
                 }),
             );
-            let curve = Curve::tween(0.2, EASE_OUT);
+            let curve = Curve::tween_proportional(0.2, EASE_OUT);
             col()
+                .key(format!("{}-fold", self.key))
                 .w_full()
                 .animated_changes()
                 .animated_height_auto(!condensed, curve)
@@ -553,17 +541,16 @@ impl<'a> LayerDialog<'a> {
             head = head.child(b.build(k));
         }
         let content = col().w_full().pt(2.0).px(px).pb(if desktop { 18.0 } else { 16.0 }).child(self.body);
-        let viewport_key = format!("{}-viewport", self.key);
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
         let scroller = col()
-            .key(viewport_key)
+            .key(viewport_key(&self.key))
             .w_full()
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
-            .on_scroll_offset_handler(move |mut s, pos, _tx| {
+            .on_scroll_offset_handler(move |mut s, pos, tx| {
                 let ui = lens(s.reborrow());
-                ui.set_scroll_pos(&key, [pos.offset[1], pos.max[1], pos.viewport[1]]);
+                ui.set_scroll_pos(&key, [pos.offset[1], pos.max[1], pos.viewport[1]], tx);
                 let scrolled = pos.offset[1] > 8.0;
                 let now = ui.condensed(&key);
                 let next = if !scrolled {
@@ -575,37 +562,36 @@ impl<'a> LayerDialog<'a> {
                 };
                 if next != now {
                     ui.set_condensed(&key, next);
+                    tx.animated();
                 }
             })
             .child(content);
-        let mut body_view = col().w_full().shrink().min_h(0.0).child(scroller);
-        if let Some([offset, max, viewport]) = self.ui.scroll_pos(&self.key)
-            && max > 0.5
-            && viewport > 12.0
-        {
-            let track = (viewport - 12.0).max(1.0);
-            let thumb = (track * viewport / (viewport + max)).max(1.0).min(track);
-            let y = (offset / max).clamp(0.0, 1.0) * (track - thumb);
-            let bar = el().pin(None, Some(6.0), Some(2.0), Some(6.0)).w(8.0).inert().a11y_hidden().child(
-                el().pin(Some(1.0), Some(y), None, None).w(6.0).h(thumb).radius(3.0).fill(k.contrast.alpha(0.1)),
-            );
-            body_view = body_view.child(bar);
-        }
-        let mut primary = ringed(
-            col()
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .radius(8.0)
-                .clip_rounded(8.0)
-                .fill(k.base)
-                .child(head)
-                .child(body_view),
-            1.0,
-            k.fill,
-            &[],
-        );
+        // The scrollbar waits for a move of the pointer: a dialog that opens under it does not show the bar.
+        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+        let enter = PointerHandler::from_erased(move |s, _, _| lens(s).set_bar_hover(&key, true));
+        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+        let leave = BoolHandler::from_erased(move |s, on, _| {
+            if !on {
+                lens(s).set_bar_hover(&key, false);
+            }
+        });
+        let body_view = col()
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .child(scroller)
+            .children(scrollbar(self.ui, &self.key, k))
+            .on_pointer_move_local_handler(enter)
+            .on_hover_change_handler(leave);
+        let mut primary = still(col())
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .radius(8.0)
+            .clip_rounded(8.0)
+            .fill(k.base)
+            .child(head)
+            .child(body_view);
         let mut dismiss = Button::new(dismiss_label).disabled(self.dismiss_disabled);
         if let Some(close) = &close {
             dismiss = dismiss.on_press(close.clone());
@@ -615,8 +601,13 @@ impl<'a> LayerDialog<'a> {
         let action_el = self.action.take().map(|a| build_action(a, self.ui, &self.key, k, layer));
         let mut card_actions = None;
         if let Some(primary_action) = action_el {
-            let actions =
-                row().w_full().items_center().justify_between().gap(8.0).child(dismiss.build(k)).child(primary_action);
+            let actions = still(row())
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap(8.0)
+                .child(dismiss.build(k))
+                .child(primary_action);
             if desktop {
                 card_actions = Some(actions.shrink().pt(7.0));
             } else {
@@ -662,37 +653,42 @@ impl<'a> LayerDialog<'a> {
                 .child(el().size(40.0, 4.0).radius(2.0).fill(k.fill).a11y_hidden());
             card = card.child(handle);
         }
-        card = card.child(primary);
+        // The clip would cut off the ring, so the ring is on an element around it.
+        let ring = col().w_full().grow(1.0).shrink().min_h(0.0).radius(8.0).child(primary);
+        card = card.child(ringed(still(ring), 1.0, k.fill, &[]));
         if let Some(actions) = card_actions {
             card = card.child(actions);
         }
-        let exact = (w - max_w) / 2.0;
-        let delta = if desktop { exact.round() - exact } else { 0.0 };
-        card = card.offset(delta, drag_y);
+        card = card.offset(0.0, sheet.y);
         if !desktop
             && !self.alert
             && !self.dismiss_disabled
             && let Some(close_handler) = close.clone()
         {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let sheet_h = self.ui.panel_rect(&self.key).map_or(0.0, |r| r[3]);
-            card = card.offset_motion(Anim::INSTANT).on_drag_handler(DragHandler::from_erased(
-                move |mut s, d: &mut Drag, tx: &mut Tx| {
-                    let ui = lens(s.reborrow());
-                    let travel = (d.dy - 16.0).max(0.0);
+            let back = if sheet.swiping { Anim::INSTANT } else { Curve::tween_proportional(0.45, DRAWER) };
+            card = card.offset_motion(back).on_drag_handler(DragHandler::from_erased(
+                move |s, d: &mut Drag, tx: &mut Tx| {
+                    let sheet = lens(s).sheet_mut(&key);
                     match d.phase {
-                        Phase::Down => ui.set_sheet_drag(&key, 0.0),
-                        Phase::Move => ui.set_sheet_drag(&key, travel),
-                        Phase::Up => {
-                            let dismiss = travel > sheet_h * 0.5;
-                            ui.set_sheet_drag(&key, 0.0);
-                            if dismiss {
-                                close_handler.call(s, tx);
-                            }
+                        Phase::Down if d.touch() || on_rim(d) => sheet.grab(),
+                        Phase::Move if sheet.swiping => sheet.pull(d.dy, tx.clock()),
+                        Phase::Up if sheet.swiping => {
+                            sheet.release(d.h, tx.clock());
+                            tx.animated();
                         }
+                        _ => {}
                     }
                 },
             ));
+            // The swipe that closes the sheet sets how it leaves, so the sheet closes one build later.
+            if sheet.leaving.is_some() {
+                let leave = TxHandler::from_erased(move |s, tx| {
+                    tx.animated();
+                    close_handler.call(s, tx);
+                });
+                card = card.child(el().key("leaving").size(0.0, 0.0).a11y_hidden().on_mount_handler(leave));
+            }
         }
         let mut dialog = headless::Dialog::new(self.key.clone()).label(self.title.clone()).open(true);
         if self.alert {
@@ -704,46 +700,87 @@ impl<'a> LayerDialog<'a> {
         if let Some(desc) = self.description.clone() {
             dialog = dialog.description(desc);
         }
-        let place = if desktop {
-            let base = col().w_full().h_full().items_center().px(16.0);
-            match self.align {
-                LayerDialogAlign::Center => base.justify_center().py(24.0),
-                LayerDialogAlign::Top => base.justify_start().pt(64.0).pb(24.0),
-            }
-        } else {
-            col().w_full().h_full().items_center().justify_end()
-        };
-        let enter = if desktop { Curve::tween(0.2, DRAWER) } else { Curve::tween(0.45, DRAWER) };
-        let exit = if desktop { Curve::tween(0.2, DRAWER) } else { Curve::tween(0.4, DRAWER) };
+        let enter =
+            if desktop { Curve::tween_proportional(0.2, DRAWER) } else { Curve::tween_proportional(0.45, DRAWER) };
+        let exit = Curve::tween_proportional(if desktop { 0.2 } else { sheet.leaving.unwrap_or(0.4) }, DRAWER);
         let from = if desktop {
             Transition::offset(0.0, 8.0).combined(Transition::opacity())
         } else {
-            Transition::move_edge(Edge::Bottom).fade_last(0.001)
+            let from = Transition::move_edge(Edge::Bottom).fade_last(0.001);
+            let height = self.ui.panel_rect(&self.key).map(|r| r[3]);
+            match height.filter(|_| sheet.leaving.is_some()) {
+                Some(height) => {
+                    Transition::asymmetric(from, Transition::offset(0.0, (height - sheet.y).max(0.0)).fade_last(0.001))
+                }
+                None => from,
+            }
         };
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
         let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
             lens(s.reborrow()).set_panel_rect(&key, rect);
         }));
-        let root_exit = if desktop {
-            RootExit::Offset { dy: 8.0, opaque: false }
-        } else {
-            RootExit::Offset { dy: self.ui.panel_rect(&self.key).map_or(0.0, |r| r[3]), opaque: true }
-        };
         mount_with(
             dialog,
-            card.transition(from).transition_motion(enter, exit).transition_opacity_motion(enter, exit),
+            card,
             from,
             enter,
             exit,
             place,
-            close,
+            close.filter(|_| !self.dismiss_disabled),
             self.key.clone(),
             self.trigger_key.clone(),
-            root_exit,
             k,
             layer,
         );
     }
+}
+
+fn viewport_key(key: &str) -> String {
+    format!("{key}-viewport")
+}
+
+/// The scrollbar over the content of the dialog with `key`. It shows while the pointer is there or the content scrolls.
+fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
+    let [offset, max, viewport] = ui.scroll_pos(key).filter(|[_, max, viewport]| *max > 0.5 && *viewport > 30.0)?;
+    let track = viewport - 14.0;
+    let size = (track * viewport / (viewport + max)).max(16.0);
+    let room = track - size;
+    let fade = Curve::tween_proportional(FAST, EASE);
+    let thumb = el()
+        .pin(Some(1.0), Some(1.0 + (offset / max).clamp(0.0, 1.0) * room), None, None)
+        .w(6.0)
+        .h(size)
+        .radius(3.0)
+        .fill(k.contrast.alpha(0.1))
+        .hover_fill(k.contrast.alpha(0.2))
+        .press_fill(k.contrast.alpha(0.3))
+        .hover_motion(fade, fade)
+        .press_motion(fade, fade);
+    let viewport_key = viewport_key(key);
+    let bar = el()
+        .pin(None, Some(6.0), Some(2.0), Some(6.0))
+        .w(8.0)
+        .a11y_hidden()
+        .animated_changes()
+        .opacity(if ui.bar_shown(key) { 1.0 } else { 0.0 })
+        .opacity_motion(fade)
+        .on_drag_handler(DragHandler::from_erased(move |_, d: &mut Drag, tx: &mut Tx| {
+            if d.phase == Phase::Down {
+                // A press beside the thumb brings its middle there.
+                let thumb = 1.0 + offset / max * room;
+                let on_thumb = (thumb..thumb + size).contains(&d.start_y);
+                d.data = if on_thumb { d.start_y - thumb } else { size / 2.0 };
+            }
+            let at = ((d.y - 1.0 - d.data) / room).clamp(0.0, 1.0);
+            tx.scroll_to_instant(viewport_key.clone(), 0.0, at * max);
+        }))
+        .child(still(thumb));
+    Some(bar)
+}
+
+/// Whether a mouse press is on the handle or the edge of a sheet. In its content, only a finger moves the sheet.
+fn on_rim(d: &Drag) -> bool {
+    d.start_y < 29.0 || d.start_y > d.h - 6.0 || d.start_x < 6.0 || d.start_x > d.w - 6.0
 }
 
 fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -778,9 +815,14 @@ fn focus_anchor() -> El {
         .a11y_hidden()
 }
 
-enum RootExit {
-    Scale([f32; 2]),
-    Offset { dy: f32, opaque: bool },
+/// The place of a closed dialog. It stays, so that the panel can leave it and turn back halfway.
+fn closed(place: El, id: String, owner: Option<String>) -> El {
+    place.key(headless::dialog_layer_key(&id)).absolute(0.0, 0.0).data(ModalLayer { id, owner, scrim: false })
+}
+
+/// Lets a panel enter and leave on its own, though [`crate::root`] tells the layers to change at once.
+fn moving(panel: El, from: Transition, enter: Anim, exit: Anim) -> El {
+    panel.animated_changes().transition(from).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
 }
 
 /// Puts a panel over the window.
@@ -789,13 +831,12 @@ fn mount_with(
     mut dialog: headless::Dialog,
     panel: El,
     from: Transition,
-    enter: Curve,
-    exit: Curve,
+    enter: Anim,
+    exit: Anim,
     place: El,
     close: Option<TxHandler>,
     id: String,
     owner: Option<String>,
-    root_exit: RootExit,
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
@@ -804,30 +845,15 @@ fn mount_with(
         .transition(Transition::opacity())
         .transition_motion(enter, exit)
         .transition_opacity_motion(enter, exit);
+    let panel = watch_keys(moving(panel, from, enter, exit));
     if let Some(close) = close {
         dialog = dialog.on_close_handler(close);
     }
     let start = layer.len();
-    dialog
-        .content(panel.transition(from).transition_motion(enter, exit).transition_opacity_motion(enter, exit))
-        .scrim(scrim)
-        .layer_box(place)
-        .build(layer);
-    let root_from = match root_exit {
-        RootExit::Scale(anchor) => Transition::scale_anchor(0.9, rune::Vec2::new(anchor[0], anchor[1])),
-        RootExit::Offset { dy, opaque: true } => Transition::offset(0.0, dy).fade_last(0.001),
-        RootExit::Offset { dy, opaque: false } => Transition::offset(0.0, dy).combined(Transition::opacity()),
-    };
-    let root_transition = Transition::asymmetric(Transition::identity(), root_from);
+    dialog.content(panel).scrim(scrim).layer_box(place).build(layer);
     let pushed: Vec<El> = layer.drain(start..).collect();
     let last = pushed.len();
     for (i, e) in pushed.into_iter().enumerate() {
-        let scrim = i + 1 < last;
-        let e = e.data(ModalLayer { id: id.clone(), owner: owner.clone(), scrim });
-        layer.push(if scrim {
-            e
-        } else {
-            e.transition(root_transition).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
-        });
+        layer.push(e.data(ModalLayer { id: id.clone(), owner: owner.clone(), scrim: i + 1 < last }));
     }
 }

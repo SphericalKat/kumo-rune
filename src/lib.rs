@@ -86,11 +86,34 @@ pub use ui::Ui;
 
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.
 ///
-/// Hover colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
+/// Colours and layout changes land at once, as Kumo's do. For motion of your own inside the page, call
 /// [`rune::El::animated_changes`] on the element that moves.
-pub fn root(page: rune::El, layer: Vec<rune::El>) -> rune::El {
+pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
     let page =
         base::colors_at_once(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
-    let layer = base::order_layers(layer).into_iter().map(|e| base::watch_keys(base::colors_at_once(e)));
-    base::watch_presses(base::watch_keys(rune_headless::root(page, layer)))
+    let watches = base::take_watches(&mut layer);
+    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(base::colors_at_once(e))).collect();
+    if cfg!(target_arch = "wasm32") {
+        layer.push(first_fade());
+    }
+    let layer = base::order_layers(layer).into_iter().map(base::watch_keys);
+    let root = base::watch_presses(base::watch_keys(rune_headless::root(page, layer)));
+    watches.into_iter().fold(root, |root, watch| root.chain_on_pointer_move_local_handler(watch))
+}
+
+/// A see-through point that Rune draws as a group from the first frame on.
+///
+/// A browser takes a frame or two to accept what Rune needs for the first see-through group, and Rune draws that group
+/// opaque until then. Without this point, the first popup of a page shows finished for one frame before it fades in.
+fn first_fade() -> rune::El {
+    let dot = || rune::el().absolute(0.0, 0.0).size(1.0, 1.0).fill(rune::Color::BLACK.alpha(0.003));
+    rune::el()
+        .key("first-fade")
+        .absolute(0.0, 0.0)
+        .size(1.0, 1.0)
+        .inert()
+        .a11y_hidden()
+        .opacity(0.5)
+        .child(dot())
+        .child(dot())
 }
