@@ -1161,7 +1161,7 @@ pub struct ArtifactsTreeState {
     ref_key: String,
     query_key: String,
     sheet: SheetState,
-    toast: Option<u64>,
+    toast: Option<String>,
     toast_key: String,
 }
 
@@ -1393,20 +1393,15 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                             } else {
                                 labels_owned.open_folder_failed(&path)
                             };
-                            let before = (ui_lens)(s.reborrow()).toast_count;
-                            {
+                            let id = {
                                 let mut toast = Toast::new(title).variant(ToastVariant::Error).seconds(None);
                                 if let Some(retry) = retry.clone().filter(|_| !error.is_size_limit()) {
                                     toast = toast.action(labels_owned.try_again.clone(), retry);
                                 }
-                                (ui_lens)(s.reborrow()).toast(toast, tx);
-                            }
-                            let id = {
-                                let ui = (ui_lens)(s.reborrow());
-                                (ui.toast_count > before).then_some(ui.toast_count)
+                                (ui_lens)(s.reborrow()).toast(toast, tx)
                             };
                             let st = (tree_lens)(s);
-                            st.toast = id;
+                            st.toast = Some(id);
                             st.toast_key = error_key.clone();
                         })),
                 );
@@ -1417,7 +1412,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                         .size(1.0, 1.0)
                         .inert()
                         .a11y_hidden()
-                        .on_layout_handler(LayoutHandler::from_erased(move |mut s, _, _| {
+                        .on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
                             let id = {
                                 let st = (tree_lens)(s.reborrow());
                                 let id = st.toast.take();
@@ -1427,7 +1422,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
                                 id
                             };
                             if let Some(id) = id {
-                                (ui_lens)(s).dismiss(id);
+                                (ui_lens)(s).dismiss(&id, tx);
                             }
                         })),
                 );
