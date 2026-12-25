@@ -46,6 +46,8 @@ pub(crate) struct RepoView<'a, S: 'static> {
     pub access: Access<S>,
     pub key: String,
     pub width: f32,
+    pub viewport_width: f32,
+    pub viewport_height: f32,
     pub arrived: bool,
     pub create_repo: Option<CreateRepoFn<S>>,
     pub fork_repo: Option<ForkRepoFn<S>>,
@@ -77,6 +79,8 @@ pub struct Artifacts<'a, S: 'static> {
     access: Access<S>,
     key: String,
     width: f32,
+    viewport_width: f32,
+    viewport_height: f32,
     repository: Option<El>,
     create_repo: Option<CreateRepoFn<S>>,
     import_repo: Option<CreateRepoFn<S>>,
@@ -105,6 +109,8 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             access: Rc::new(access),
             key: "artifacts".into(),
             width: 1024.0,
+            viewport_width: 1024.0,
+            viewport_height: 768.0,
             repository: None,
             create_repo: None,
             import_repo: None,
@@ -131,6 +137,18 @@ impl<'a, S: 'static> Artifacts<'a, S> {
     /// The width the block lays itself out in, for its narrow layouts.
     pub fn width(mut self, points: f32) -> Self {
         self.width = points;
+        self
+    }
+
+    /// The window width in points, for sheets and dialogs. Default 1024.
+    pub fn viewport_width(mut self, points: f32) -> Self {
+        self.viewport_width = points;
+        self
+    }
+
+    /// The window height in points, for sheets and dialogs. Default 768.
+    pub fn viewport_height(mut self, points: f32) -> Self {
+        self.viewport_height = points;
         self
     }
 
@@ -211,7 +229,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         }
         let content = match &self.state.location {
             Some(Location::Repo(_)) => self.repository.unwrap_or_else(|| {
-                repository_browser(RepoView {
+                super::repo_browser::ArtifactsRepoBrowser::new(RepoView {
                     ui: self.ui,
                     state: self.state,
                     data: self.data,
@@ -220,6 +238,8 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     access: self.access,
                     key: self.key,
                     width: self.width,
+                    viewport_width: self.viewport_width,
+                    viewport_height: self.viewport_height,
                     arrived,
                     create_repo: self.create_repo,
                     fork_repo: self.fork_repo,
@@ -228,6 +248,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     revoke_token: self.revoke_token,
                     load_more: self.load_more,
                 })
+                .build(k, layer)
             }),
             _ => ArtifactsRepoList::new(self.ui, self.state, self.data, self.options, labels, self.access)
                 .key(self.key)
@@ -238,31 +259,6 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         };
         root.child(content)
     }
-}
-
-/// The repository browser lives in `repo_browser.rs`, owned by another worker.
-///
-/// Replace the body with `super::repo_browser::ArtifactsRepoBrowser::new(view).build(k, layer)`
-/// once that file exists. `view` already carries everything the browser needs.
-fn repository_browser<S: 'static>(view: RepoView<'_, S>) -> El {
-    let RepoView {
-        ui: _,
-        state: _,
-        data: _,
-        options: _,
-        labels: _,
-        access: _,
-        key: _,
-        width: _,
-        arrived: _,
-        create_repo: _,
-        fork_repo: _,
-        delete_repo: _,
-        create_token: _,
-        revoke_token: _,
-        load_more: _,
-    } = view;
-    col()
 }
 
 /// True when the files view has a sidebar, so the root fills its parent's height.

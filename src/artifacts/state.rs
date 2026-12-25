@@ -7,6 +7,8 @@ use std::collections::HashSet;
 
 use rune::TextEdit;
 
+use super::diff_view::DiffViewState;
+use super::file_tree::ArtifactsTreeState;
 use super::types::{CompareMode, CreateMode, DiffMode, Location, RepoLocation, Tab};
 
 /// How wide the file toolbar lays itself out.
@@ -66,6 +68,8 @@ pub struct ArtifactsState {
     /// Open folders in the file tree.
     pub expanded: HashSet<String>,
     pub sidebar_open: bool,
+    /// The sidebar is open in the narrow desktop layout. It starts closed there.
+    pub narrow_sidebar_open: bool,
     pub toolbar_mode: ToolbarMode,
     /// The repository menu's open dialog.
     pub repo_dialog: Option<RepoDialog>,
@@ -73,6 +77,24 @@ pub struct ArtifactsState {
     pub clone_open: bool,
     /// The repository list's New repository menu is open.
     pub new_repo_menu_open: bool,
+    /// The repository switcher menu in the header is open.
+    pub switcher_open: bool,
+    /// The key of the branch and tag picker that is open.
+    pub ref_picker_open: Option<String>,
+    /// What you typed into the branch picker or the phone branch sheet.
+    pub ref_query: TextEdit,
+    /// The phone branch sheet is open.
+    pub branch_sheet_open: bool,
+    /// The highlighted row in the branch picker or sheet, counted across groups.
+    pub ref_highlight: usize,
+    /// The parent folders popover above the breadcrumbs is open.
+    pub parents_open: bool,
+    /// The repository description shows every line.
+    pub description_expanded: bool,
+    /// The file tree remembers open folders, focus and scroll.
+    pub tree: ArtifactsTreeState,
+    /// The diff views remember the open options menu and changed-files browser.
+    pub diff: DiffViewState,
     /// The file actions menu is open.
     pub file_menu_open: bool,
     /// The last navigation asked the next view to take focus.
@@ -111,10 +133,20 @@ impl Default for ArtifactsState {
             recent_key: String::new(),
             expanded: HashSet::new(),
             sidebar_open: true,
+            narrow_sidebar_open: false,
             toolbar_mode: ToolbarMode::Wide,
             repo_dialog: None,
             clone_open: false,
             new_repo_menu_open: false,
+            switcher_open: false,
+            ref_picker_open: None,
+            ref_query: TextEdit::default(),
+            branch_sheet_open: false,
+            ref_highlight: 0,
+            parents_open: false,
+            description_expanded: false,
+            tree: ArtifactsTreeState::new(),
+            diff: DiffViewState::new(),
             file_menu_open: false,
             arrival: false,
             arrival_ring: false,
@@ -158,11 +190,27 @@ impl ArtifactsState {
             }
             _ => false,
         };
+        let same_place = match (&self.location, &location) {
+            (Some(Location::Repo(before)), Some(Location::Repo(after))) => {
+                before.repo == after.repo && before.namespace == after.namespace
+            }
+            _ => false,
+        };
         let leaving_create = matches!(&self.location, Some(Location::Create(_)));
         self.location = location;
+
         self.new_repo_menu_open = false;
         self.arrival = true;
         self.arrival_ring = false;
+        self.switcher_open = false;
+        self.ref_picker_open = None;
+        self.ref_query = TextEdit::default();
+        self.ref_highlight = 0;
+        self.branch_sheet_open = false;
+        self.parents_open = false;
+        if !same_place {
+            self.description_expanded = false;
+        }
         self.file_menu_open = false;
         self.repo_dialog = None;
         self.clone_open = false;
@@ -246,6 +294,11 @@ impl ArtifactsState {
         location.commit = None;
         self.expanded.clear();
         self.sync_recent();
+        self.branch_sheet_open = false;
+        self.ref_picker_open = None;
+        self.ref_query = TextEdit::default();
+        self.ref_highlight = 0;
+        self.parents_open = false;
     }
 
     /// Opens one commit on the commits tab.
