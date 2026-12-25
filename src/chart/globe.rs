@@ -360,15 +360,20 @@ impl<'a> GlobeMap<'a> {
         let notify = self.on_user_rotation_change;
         let click = self.on_marker_click;
 
-        let mut e = el().w_full().clip_rounded(0.0);
+        let mut e = el().w_full();
         e = match self.height {
             Some(height) => e.h(height),
             None => e.aspect_ratio(1.0),
         };
         if draggable {
-            e = e.focusable(true).cursor(if self.state.drag.is_some() { Cursor::Grabbing } else { Cursor::Grab });
+            e = e
+                .focusable(true)
+                .no_focus_ring()
+                .cursor(if self.state.drag.is_some() { Cursor::Grabbing } else { Cursor::Grab });
         }
         e = e.role("group").label(self.aria_label.clone());
+        let ring_color = if k.dark { Color::srgb(0x99C8FF) } else { Color::srgb(0x005FCC) };
+        let mut content = el().absolute(0.0, 0.0).w_full().h_full().clip_rounded(0.0);
         if draggable {
             e = e.description("Use the arrow keys to rotate the globe.");
         }
@@ -391,7 +396,7 @@ impl<'a> GlobeMap<'a> {
         let shape_rotation = rotation;
         let ocean_on = ocean.a > 0.0005;
         let (line_color, base_color) = (k.line, k.base);
-        e = e.shape_with(move |[w, h], _scale| {
+        content = content.shape_with(move |[w, h], _scale| {
             build_globe_shape(
                 w,
                 h,
@@ -446,7 +451,7 @@ impl<'a> GlobeMap<'a> {
                     );
                     shape
                 });
-            e = e.child(overlay);
+            content = content.child(overlay);
         }
 
         // Pointer, keyboard and hover handlers.
@@ -626,9 +631,17 @@ impl<'a> GlobeMap<'a> {
             for shadow in SHADOW_LG {
                 panel = panel.box_shadow(*shadow);
             }
-            e = e.child(panel);
+            content = content.child(panel);
         }
-
+        e = e.child(content);
+        if self.state.focused {
+            e = e.child(
+                el().pin(Some(0.5), Some(0.5), Some(-0.5), Some(-0.5))
+                    .border(1.0, ring_color)
+                    .inert()
+                    .a11y_hidden(),
+            );
+        }
         e
     }
 }
