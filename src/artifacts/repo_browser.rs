@@ -1271,22 +1271,27 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                 .press_on_return()
         } else {
             let inner = ringed(
-                row().h(26.0).items_center().pl(8.0).pr(24.0).gap(6.0).radius(6.0).fill(k.control),
+                row().w_full().h(26.0).items_center().pl(8.0).pr(24.0).gap(6.0).radius(6.0).fill(k.control),
                 1.0,
                 k.line,
                 &[],
             )
             .child(
                 row()
+                    .grow(1.0)
                     .min_w(0.0)
                     .items_center()
                     .gap(6.0)
                     .child(glyph(&icons::GIT_BRANCH, 14.0, k.text_subtle).shrink_by(0.0))
-                    .child(say(shown.clone(), XS_MONO, k.text_default).truncate().min_w(0.0)),
+                    .child(say(shown.clone(), XS_MONO, k.text_default).truncate().grow(1.0).shrink().min_w(0.0)),
             )
             .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).pin(None, Some(6.0), Some(6.0), None));
             let mut visual = still(inner);
-            visual = if self.fit { visual.min_w(self.min_width.unwrap_or(0.0)) } else { visual.w_full() };
+            visual = if self.fit {
+                visual.min_w(self.min_width.unwrap_or(0.0)).max_w(self.max_width.unwrap_or(176.0))
+            } else {
+                visual.w_full()
+            };
             let visual = visual.focus_within_flat().focus_ring(1.5, 0.0, k.focus_soft()).focus_ring_always();
             headless::Button::new(visual)
                 .label(name.clone())
