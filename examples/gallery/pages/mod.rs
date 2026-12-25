@@ -1,5 +1,7 @@
 //! One page for each component, with the demos of Kumo's documentation in the same order.
 
+mod artifacts_data;
+
 use kumo_rune::Theme;
 use rune::El;
 

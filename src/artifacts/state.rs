@@ -1,0 +1,287 @@
+//! What the Artifacts block remembers between frames.
+//!
+//! Keep one in your state and pass it to [`crate::artifacts::Artifacts`]. The
+//! app owns the data; this holds the place in the block and the open controls.
+
+use std::collections::HashSet;
+
+use rune::TextEdit;
+
+use super::types::{CompareMode, CreateMode, DiffMode, Location, RepoLocation, Tab};
+
+/// How wide the file toolbar lays itself out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToolbarMode {
+    #[default]
+    Wide,
+    Narrow,
+    Mobile,
+}
+
+/// A dialog the repository menu can open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RepoDialog {
+    /// The phone action sheet.
+    Actions,
+    Clone,
+    Fork,
+    Delete,
+}
+
+/// The open tab on the compare view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CompareView {
+    #[default]
+    Files,
+    Commits,
+}
+
+/// The fields of the create or import form.
+#[derive(Clone, Debug, Default)]
+pub struct CreateForm {
+    pub name: TextEdit,
+    pub description: TextEdit,
+    pub url: TextEdit,
+    pub branch: TextEdit,
+    pub pending: bool,
+    pub error: Option<String>,
+}
+
+/// The place in the block and the open controls.
+#[derive(Clone, Debug)]
+pub struct ArtifactsState {
+    /// Where the block shows. `None` is the repository list.
+    pub location: Option<Location>,
+    /// The repository list's search text.
+    pub filter: TextEdit,
+    pub filtering: bool,
+    /// The file finder is open.
+    pub finder_open: bool,
+    /// What someone typed into the file finder.
+    pub finder_query: TextEdit,
+    /// Files opened lately, newest first.
+    pub recent_files: Vec<String>,
+    /// Open folders in the file tree.
+    pub expanded: HashSet<String>,
+    pub sidebar_open: bool,
+    pub toolbar_mode: ToolbarMode,
+    /// The repository menu's open dialog.
+    pub repo_dialog: Option<RepoDialog>,
+    /// The clone popover or sheet is open.
+    pub clone_open: bool,
+    /// The token whose action sheet is open.
+    pub token_sheet: Option<String>,
+    /// The token whose revoke confirmation is open.
+    pub token_confirm: Option<String>,
+    /// The diff layout on the commit and compare views.
+    pub diff_mode: DiffMode,
+    /// Files opened in a diff list, by path.
+    pub expanded_files: HashSet<String>,
+    pub compare_view: CompareView,
+    pub create_form: CreateForm,
+    /// Bump this to reload the current place from the app's data.
+    pub generation: u64,
+}
+
+impl Default for ArtifactsState {
+    fn default() -> ArtifactsState {
+        ArtifactsState {
+            location: None,
+            filter: TextEdit::default(),
+            filtering: false,
+            finder_open: false,
+            finder_query: TextEdit::default(),
+            recent_files: Vec::new(),
+            expanded: HashSet::new(),
+            sidebar_open: true,
+            toolbar_mode: ToolbarMode::Wide,
+            repo_dialog: None,
+            clone_open: false,
+            token_sheet: None,
+            token_confirm: None,
+            diff_mode: DiffMode::Split,
+            expanded_files: HashSet::new(),
+            compare_view: CompareView::Files,
+            create_form: CreateForm::default(),
+            generation: 0,
+        }
+    }
+}
+
+impl ArtifactsState {
+    /// The repository list, with the sidebar open and the split diff layout.
+    pub fn new() -> ArtifactsState {
+        ArtifactsState::default()
+    }
+
+    /// Starts at `location`, or at the repository list for `None`.
+    pub fn at(location: impl Into<Option<Location>>) -> ArtifactsState {
+        ArtifactsState { location: location.into(), ..ArtifactsState::default() }
+    }
+
+    /// The open repository and where in it, if the block is in one.
+    pub fn repo_location(&self) -> Option<&RepoLocation> {
+        self.location.as_ref().and_then(Location::repo)
+    }
+
+    /// Goes somewhere. Closes transient controls and clears the finder when it leaves the files view.
+    pub fn navigate(&mut self, location: Option<Location>) {
+        let same_repo = match (&self.location, &location) {
+            (Some(Location::Repo(before)), Some(Location::Repo(after))) => {
+                before.repo == after.repo && before.namespace == after.namespace && before.git_ref == after.git_ref
+            }
+            _ => false,
+        };
+        let leaving_create = matches!(&self.location, Some(Location::Create(_)));
+        self.location = location;
+        self.repo_dialog = None;
+        self.clone_open = false;
+        self.token_sheet = None;
+        self.token_confirm = None;
+        if leaving_create {
+            self.create_form = CreateForm::default();
+        }
+        if !self.on_files() {
+            self.finder_open = false;
+            self.finder_query = TextEdit::default();
+        }
+        if !same_repo {
+            self.expanded_files.clear();
+        }
+    }
+
+    /// Opens a repository at its root on the files tab.
+    pub fn open_repo(&mut self, namespace: Option<String>, repo: impl Into<String>) {
+        let mut location = RepoLocation::new(repo);
+        location.namespace = namespace;
+        self.navigate(Some(location.into()));
+    }
+
+    /// Opens a file at the current repository and revision.
+    pub fn open_file(&mut self, path: impl Into<String>) {
+        let Some(location) = self.location.as_mut().and_then(Location::repo_mut) else {
+            return;
+        };
+        let path = path.into();
+        location.tab = Tab::Files;
+        location.path = path.rsplit_once('/').map_or("", |(folder, _)| folder).to_owned();
+        location.file = Some(path.clone());
+        location.plain = false;
+        self.remember_file(path);
+    }
+
+    /// Opens a folder at the current repository and revision.
+    pub fn open_folder(&mut self, path: impl Into<String>) {
+        let Some(location) = self.location.as_mut().and_then(Location::repo_mut) else {
+            return;
+        };
+        location.tab = Tab::Files;
+        location.path = path.into();
+        location.file = None;
+        location.plain = false;
+    }
+
+    /// Switches the open tab, keeping the repository and revision.
+    pub fn set_tab(&mut self, tab: Tab) {
+        let Some(location) = self.location.as_mut().and_then(Location::repo_mut) else {
+            return;
+        };
+        location.tab = tab;
+        if tab != Tab::Compare {
+            location.base.clear();
+            location.head.clear();
+        }
+        if tab != Tab::Commits {
+            location.commit = None;
+        }
+        self.finder_open = false;
+    }
+
+    /// Switches branch, tag or commit, going back to the repository root.
+    pub fn set_ref(&mut self, git_ref: impl Into<String>) {
+        let Some(location) = self.location.as_mut().and_then(Location::repo_mut) else {
+            return;
+        };
+        location.git_ref = git_ref.into();
+        location.path.clear();
+        location.file = None;
+        location.commit = None;
+        self.expanded.clear();
+    }
+
+    /// Opens one commit on the commits tab.
+    pub fn open_commit(&mut self, hash: impl Into<String>) {
+        let Some(location) = self.location.as_mut().and_then(Location::repo_mut) else {
+            return;
+        };
+        location.tab = Tab::Commits;
+        location.commit = Some(hash.into());
+    }
+
+    /// Leaves the commit view for the history list.
+    pub fn back_to_commits(&mut self) {
+        if let Some(location) = self.location.as_mut().and_then(Location::repo_mut) {
+            location.commit = None;
+        }
+    }
+
+    /// Goes back to the repository list.
+    pub fn back_to_list(&mut self) {
+        self.navigate(None);
+    }
+
+    pub fn toggle_sidebar(&mut self) {
+        self.sidebar_open = !self.sidebar_open;
+    }
+
+    /// Opens or closes a folder in the tree.
+    pub fn toggle_folder(&mut self, path: impl Into<String>) {
+        let path = path.into();
+        if !self.expanded.remove(&path) {
+            self.expanded.insert(path);
+        }
+    }
+
+    /// Opens or closes one file in a diff list.
+    pub fn toggle_file_expanded(&mut self, path: impl Into<String>) {
+        let path = path.into();
+        if !self.expanded_files.remove(&path) {
+            self.expanded_files.insert(path);
+        }
+    }
+
+    /// Closes the file finder and clears its text.
+    pub fn close_finder(&mut self) {
+        self.finder_open = false;
+        self.finder_query = TextEdit::default();
+    }
+
+    /// Starts the create form in `mode`.
+    pub fn start_create(&mut self, mode: CreateMode) {
+        let namespace = self.location.as_ref().and_then(Location::namespace).map(str::to_owned);
+        self.create_form = CreateForm::default();
+        self.location = Some(Location::Create(super::types::CreateLocation { mode: Some(mode), namespace }));
+    }
+
+    /// Asks for a reload of the current place.
+    pub fn refresh(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Switches the compare view between files and commits.
+    pub fn set_compare_mode(&mut self, mode: CompareMode) {
+        if let Some(location) = self.location.as_mut().and_then(Location::repo_mut) {
+            location.compare_mode = mode;
+        }
+    }
+
+    fn on_files(&self) -> bool {
+        self.location.as_ref().and_then(Location::repo).is_some_and(|location| location.tab == Tab::Files)
+    }
+
+    fn remember_file(&mut self, path: String) {
+        self.recent_files.retain(|recent| recent != &path);
+        self.recent_files.insert(0, path);
+        self.recent_files.truncate(20);
+    }
+}
