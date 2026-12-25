@@ -8,6 +8,7 @@ use rune::El;
 use super::commits::AvatarPhotos;
 use super::file_tree::FileTreeIndex;
 use super::previews::ArtifactsPreview;
+use crate::Theme;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
@@ -444,6 +445,10 @@ pub type FileIconRenderer = Rc<dyn Fn(&str) -> Option<El>>;
 
 /// Draws a file's diff lines instead of the built-in viewer. The block keeps drawing the file header.
 pub type DiffRenderer = Rc<dyn Fn(&RenderDiffInput) -> El>;
+
+/// Draws a file's code instead of the built-in viewer. Return [`artifacts_code`](super::artifacts_code) to keep the
+/// built-in one for some files.
+pub type CodeRenderer = Rc<dyn Fn(&RenderCodeInput, &Theme) -> El>;
 
 /// What a token may do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1033,6 +1038,9 @@ pub struct ArtifactsOptions {
     pub render_file_icon: Option<FileIconRenderer>,
     /// Draws a file's diff lines instead of the built-in viewer. The block keeps the file header.
     pub render_diff: Option<DiffRenderer>,
+    /// Draws a file's code instead of the built-in viewer. Previews and diffs do not use it.
+    /// A file over 5,000 lines arrives with its start only and `truncated` set, until "Show all" is pressed.
+    pub render_code: Option<CodeRenderer>,
 }
 
 impl Default for ArtifactsOptions {
@@ -1054,6 +1062,7 @@ impl Default for ArtifactsOptions {
             photos: None,
             render_file_icon: None,
             render_diff: None,
+            render_code: None,
         }
     }
 }

@@ -745,12 +745,14 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         if truncated { lines.iter().take(MAX_LINES).cloned().collect() } else { lines.clone() };
                     let contents = if truncated { shown.join("\n") } else { data.file.contents.clone() };
                     let input = super::types::RenderCodeInput { path: path.clone(), contents, lines: shown, truncated };
-                    let code = artifacts_code(&input, k);
+                    let code = match &ctx.options.render_code {
+                        Some(render) => render(&input, k),
+                        None => artifacts_code(&input, k),
+                    };
                     let section = el()
                         .key(section_key.clone())
                         .role("region")
                         .label(ctx.labels.contents_of(&name))
-                        .focusable(true)
                         .focusable(true)
                         .tab_index(0)
                         .focus_ring(2.0, -2.0, k.brand)
