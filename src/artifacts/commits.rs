@@ -312,6 +312,7 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
                 .retry_label(labels.retry_commits.clone())
                 .retry_icon(&icons::ARROWS_CLOCKWISE)
                 .labels(labels)
+                .anchor(format!("{list_key}-load-anchor"))
                 .on_retry(refresh);
             if let Some(load_more) = self.load_more.clone() {
                 footer = footer.on_load_more(load_more);

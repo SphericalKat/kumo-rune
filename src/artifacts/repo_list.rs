@@ -428,8 +428,9 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         card = card.child(body);
 
         if can_page {
-            let mut footer =
-                ArtifactsListFooter::new(Some(repos), labels.load_more_repositories_failed.clone()).labels(labels);
+            let mut footer = ArtifactsListFooter::new(Some(repos), labels.load_more_repositories_failed.clone())
+                .labels(labels)
+                .anchor(format!("{prefix}-load-anchor"));
             footer = footer.on_retry(refresh.clone());
             if let Some(load_more) = self.load_more.clone() {
                 footer = footer.on_load_more(load_more);

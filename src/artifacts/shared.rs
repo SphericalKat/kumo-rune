@@ -118,7 +118,15 @@ pub fn row_last_classes(e: El, k: &Theme) -> El {
 /// Focus it with `Tx::focus(key, false)` before the control disappears: no ring shows, and Tab
 /// goes on from this place. It is outside the Tab order.
 pub fn focus_anchor(key: impl Into<String>) -> El {
-    el().key(key.into()).size(0.0, 0.0).focusable(true).tab_index(-1).no_focus_ring().a11y_hidden()
+    el().key(key.into())
+        .absolute(0.0, 0.0)
+        .offset(10000.0, 10000.0)
+        .size(1.0, 1.0)
+        .fill(Color::TRANSPARENT)
+        .focusable(true)
+        .tab_index(-1)
+        .no_focus_ring()
+        .a11y_hidden()
 }
 
 /// Drops the bottom divider of a built row when it is the last of its list.
@@ -977,6 +985,7 @@ pub struct ArtifactsListFooter<'a, T> {
     retry_icon: Option<IconSource>,
     retry: Option<TxHandler>,
     load_more: Option<TxHandler>,
+    anchor: Option<String>,
     labels: Option<&'a Labels>,
 }
 
@@ -991,6 +1000,7 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
             retry_icon: None,
             retry: None,
             load_more: None,
+            anchor: None,
             labels: None,
         }
     }
@@ -1031,12 +1041,19 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         self
     }
 
+    /// Keeps the place of the button for the keyboard with an invisible stop keyed `key`.
+    pub fn anchor(mut self, key: impl Into<String>) -> Self {
+        self.anchor = Some(key.into());
+        self
+    }
+
     /// Builds the footer, or `None` when the list has no more pages.
     pub fn build(self, k: &Theme) -> Option<El> {
         let list = self.list?;
         let page = list.data.as_ref()?;
+        let anchor = self.anchor.clone();
         if !page.has_more {
-            return None;
+            return anchor.map(focus_anchor);
         }
         let labels = labels_or(self.labels);
         let failed_more = list.failed == Some(LoadFailure::More) && list.error.is_some();
@@ -1065,9 +1082,22 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         }
         let handler = if failed_more { self.retry } else { self.load_more };
         if let Some(handler) = handler {
-            button = button.on_press(handler);
+            button = match &self.anchor {
+                Some(anchor) => {
+                    let anchor = anchor.clone();
+                    button.on_press(TxHandler::from_erased(move |mut s, tx| {
+                        tx.focus(anchor.clone(), false);
+                        handler.call(s.reborrow(), tx);
+                    }))
+                }
+                None => button.on_press(handler),
+            };
         }
-        Some(footer.child(button.build(k)))
+        let row = footer.child(button.build(k));
+        Some(match self.anchor {
+            Some(key) => col().w_full().child(focus_anchor(key)).child(row),
+            None => row,
+        })
     }
 }
 
