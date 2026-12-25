@@ -348,13 +348,15 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
-    /// Formats each series value in the tooltip. Whole numbers show as integers by default; others round to three decimals.
+    /// Formats each series value in the tooltip. Whole numbers show as integers by default; others round to
+    /// three decimals.
     pub fn tooltip_value_format(mut self, f: impl Fn(f64) -> String + 'static) -> Self {
         self.tooltip_value_format = Some(Rc::new(f));
         self
     }
 
-    /// Formats the tooltip timestamp, given in milliseconds. The default shows a month, day and time such as "Jan 1, 12:00:00".
+    /// Formats the tooltip timestamp, given in milliseconds. The default shows a month, day and time such as
+    /// "Jan 1, 12:00:00".
     pub fn tooltip_timestamp_format(mut self, f: impl Fn(f64) -> String + 'static) -> Self {
         self.tooltip_timestamp_format = Some(Rc::new(f));
         self
@@ -408,7 +410,8 @@ impl<'a> TimeseriesChart<'a> {
         self
     }
 
-    /// Does nothing. The chart never reads this flag; hide series from your own legend with [`TimeseriesChart::hidden`].
+    /// Does nothing. The chart never reads this flag; hide series from your own legend with
+    /// [`TimeseriesChart::hidden`].
     pub fn enable_legend_selection(mut self, on: bool) -> Self {
         self.enable_legend_selection = on;
         self
