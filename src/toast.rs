@@ -89,6 +89,27 @@ impl ToastAction {
 
 /// A short message in the corner of the window. Show it with [`Ui::toast`].
 #[derive(Clone)]
+///
+/// Keep one `Ui` in your app state; `Ui::toast` adds a toast and returns its id.
+///
+/// ```
+/// # use kumo_rune::{Theme, Toast, ToastAction, Ui};
+/// # use rune::Tx;
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// fn saved(s: &mut App, tx: &mut Tx) {
+///     s.ui.toast(
+///         Toast::new("Saved")
+///             .description("Your changes are stored.")
+///             .action_with(ToastAction::new("Undo").on_press(|_: &mut App, _: &mut Tx| {})),
+///         tx,
+///     );
+/// }
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// kumo_rune::toasts(&app.ui, k, &mut layer);
+/// let _ = saved;
+/// ```
 pub struct Toast {
     title: Option<String>,
     description: Option<String>,
