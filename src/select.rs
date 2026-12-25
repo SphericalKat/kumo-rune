@@ -1052,6 +1052,10 @@ impl<'a> Select<'a> {
         let dismiss =
             Dismiss::modal_handler(scrim_key(&key), TxHandler::from_erased(move |mut s, _| close.close(s.reborrow())));
         let mut surface = dismiss.mount_anchored(surface, &anchor_key, layer);
+        let room = |y: f32, h: f32| {
+            let window = rune::memo::window_size().map_or(f32::INFINITY, |(_, h)| h);
+            (window - y - h).max(y) - self.side_offset - 5.0
+        };
         if self.align_item_with_trigger
             && let Some(rect) = anchor_rect
         {
@@ -1061,8 +1065,7 @@ impl<'a> Select<'a> {
             let x = ax + pad - 14.0;
             let y = ay + ah / 2.0 - 6.0 - index as f32 * row_height - row_height / 2.0;
             // Kumo caps the list at the room under the trigger, though it lies over the trigger.
-            let window = rune::memo::window_size().map_or(f32::INFINITY, |(_, h)| h);
-            let room = (window - ay - ah).max(ay) - self.side_offset - 5.0;
+            let room = room(ay, ah);
             surface = surface
                 .max_h(room.max(0.0))
                 .anchored_rect([x, y, 0.0, 0.0], Side::Bottom, Align::Start, 0.0)
@@ -1071,6 +1074,10 @@ impl<'a> Select<'a> {
                 .anchored_flip_align(false)
                 .anchored_margin(5.0);
         } else {
+            // Rune rounds the room for a list that does not fit down to whole points, so the exact room is set here.
+            if let Some([_, y, _, h]) = anchor_rect.filter(|_| matches!(self.side, Side::Top | Side::Bottom)) {
+                surface = surface.max_h((room(y, h) - 0.01).max(0.0));
+            }
             let placement = Placement::from_parts(self.side, self.align);
             let floating = FloatingPlacement::new(placement).gap(self.side_offset).margin(5.0);
             surface = floating.apply(surface, &anchor_key);
