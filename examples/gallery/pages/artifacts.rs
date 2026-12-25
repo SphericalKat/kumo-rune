@@ -277,7 +277,7 @@ impl Default for State {
         State {
             width: 0.0,
             load: LoadStates { select: SelectState::new(), mode: LoadMode::Ready, artifacts: ArtifactsState::new() },
-            hero: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], hero_mode()), hero_location()),
+            hero: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal), RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0])),
             repository: ArtifactsState::at(Some(RepoLocation::new("docs").into())),
             state_demo: ArtifactsState::new(),
             hash: HashScene {
@@ -696,183 +696,7 @@ fn scene_data(scene: &DemoScene, options: &ArtifactsOptions) -> ArtifactsData {
         Err(error) => ListResource::failed(error),
     };
     scene.hold_back(&mut data);
-    case_fixture(scene, &mut data);
     data
-}
-
-fn art_case() -> String { std::env::var("ART_CASE").unwrap_or_default() }
-
-fn hero_mode() -> DemoMode {
-    match art_case().as_str() {
-        "fails" | "cmp_error" => DemoMode::Normal,
-        _ => DemoMode::Normal,
-    }
-}
-
-fn hero_location() -> RepoLocation {
-    let ns = DEMO_NAMESPACES[0];
-    let case = art_case();
-    let base = |tab: Tab| RepoLocation::new("agent-checkout-app").namespace(ns).tab(tab);
-    match case.as_str() {
-        "fails" | "cmp_error" | "cmp_none" | "cmp_same" | "cmp_both" | "cmp_commits_only" | "cmp_files_only" | "cmp_truncated" | "cmp_loading" | "cmp_base_open" | "cmp_head_open" | "cmp_file_closed" | "cmp_split" | "cmp_unified" => {
-            let (b, h) = match case.as_str() {
-                "cmp_none" => ("", ""),
-                "cmp_same" => ("main", "main"),
-                "cmp_commits_only" => ("main", "feature/stripe-webhooks"),
-                "cmp_loading" => ("main", "feature/stripe-webhooks"),
-                _ => ("main", "feature/stripe-webhooks"),
-            };
-            base(Tab::Compare).git_ref("main").base(b).head(h)
-        }
-        "cmp_empty_repo" => RepoLocation::new("empty-repo").namespace(ns).tab(Tab::Compare).git_ref("main"),
-        "pv_md" => base(Tab::Files).file("README.md"),
-        "pv_svg" => base(Tab::Files).file("assets/logo.svg"),
-        "pv_png" => base(Tab::Files).file("assets/dot.png"),
-        "pv_csv_short" => base(Tab::Files).file("data/orders.csv"),
-        "pv_csv_wide" => base(Tab::Files).file("data/wide.csv"),
-        "pv_csv_long" => base(Tab::Files).file("data/long.csv"),
-        "pv_json_ok" => base(Tab::Files).file("data/prices.json"),
-        "pv_json_bad" => base(Tab::Files).file("data/broken.json"),
-        "pv_patch" => base(Tab::Files).file("patches/tax-by-region.patch"),
-        "pv_unknown" => base(Tab::Files).file("docs/notes.xyz"),
-        "pv_binary" => base(Tab::Files).file("assets/receipt.png"),
-        "pv_empty" => base(Tab::Files).file("empty.txt"),
-        "pv_toobig" | "pv_toobig_show" => base(Tab::Files).file("data/sample.small"),
-        "pv_fail" => base(Tab::Files).file("data/failing.fail"),
-        "pv_loaderr" => base(Tab::Files).file("docs/architecture.md"),
-        "pv_loading" => base(Tab::Files).file("docs/architecture.md"),
-        "pv_switch" => base(Tab::Files).file("README.md"),
-        "card_pdf" => base(Tab::Files).file("docs/runbook.pdf"),
-        "card_audio" => base(Tab::Files).file("assets/chime.wav"),
-        "card_video" => base(Tab::Files).file("assets/clip.webm"),
-        "card_html" => base(Tab::Files).file("public/receipt.html"),
-        "card_unknown" => base(Tab::Files).file("assets/unknown.xyz"),
-        _ => base(Tab::Files),
-    }
-}
-
-fn case_fixture(scene: &DemoScene, data: &mut ArtifactsData) {
-    use kumo_rune::artifacts::{CompareDiff, DiffFile, DiffFileContents, DiffFileKind, DiffStats, Person};
-    let case = art_case();
-    let text_file = |path: &str, contents: &str, size: Option<u64>| FileData {
-        path: path.into(),
-        file: FileContents { contents: contents.into() },
-        size,
-        ..FileData::default()
-    };
-    let _ = (CompareDiff::default(), DiffStats::default());
-    let commit = |message: &str, name: &str| Commit {
-        hash: "1111111111111111111111111111111111111111".into(),
-        message: message.into(),
-        author: Person { name: name.into(), email: "dev@example.com".into() },
-        committed_at: Timestamp::iso("2026-12-01T12:00:00Z"),
-        ..Commit::default()
-    };
-    match case.as_str() {
-        "cmp_both" | "cmp_base_open" | "cmp_head_open" | "cmp_file_closed" | "cmp_split" | "cmp_unified" => {
-            if data.compare.data.is_none() {
-                let f1 = DiffFile {
-                    path: "src/app.ts".into(),
-                    status: ChangeStatus::Modified,
-                    kind: DiffFileKind::Text,
-                    additions: 2,
-                    deletions: 1,
-                    patch: "@@ -1,1 +1,2 @@\n-const a = 1;\n+const a = 2;\n+const b = 3;\n".into(),
-                    old_file: Some(DiffFileContents { contents: "const a = 1;\n".into(), ..DiffFileContents::default() }),
-                    new_file: Some(DiffFileContents { contents: "const a = 2;\nconst b = 3;\n".into(), ..DiffFileContents::default() }),
-                    ..DiffFile::default()
-                };
-                let f2 = DiffFile {
-                    path: "src/new.ts".into(),
-                    status: ChangeStatus::Added,
-                    kind: DiffFileKind::Text,
-                    additions: 2,
-                    deletions: 0,
-                    patch: "@@ -0,0 +1,2 @@\n+line one\n+line two\n".into(),
-                    ..DiffFile::default()
-                };
-                data.compare = Resource::ready(CompareDiff {
-                    base: commit("Base commit", "Sam"),
-                    head: commit("Feature commit", "Maya"),
-                    files: vec![f1, f2],
-                    commits: Some(vec![commit("First", "Sam"), commit("Second", "Maya")]),
-                    stats: Some(DiffStats { files_changed: 2, additions: 4, deletions: 1 }),
-                    ..CompareDiff::default()
-                });
-            }
-        }
-        "cmp_commits_only" => {
-            if let Some(diff) = data.compare.data.as_mut() {
-                diff.files.clear();
-                diff.stats = Some(DiffStats::default());
-            }
-        }
-        "cmp_files_only" => {
-            if let Some(diff) = data.compare.data.as_mut() {
-                diff.commits = Some(Vec::new());
-            }
-        }
-        "cmp_truncated" => {
-            if let Some(diff) = data.compare.data.as_mut() {
-                diff.truncated = true;
-            }
-        }
-        "cmp_loading" => {
-            data.compare = Resource::loading();
-        }
-        "cmp_error" => {
-            if scene.artifacts.generation == 0 {
-                data.compare = Resource::failed(ArtifactsError::new("503 Service Unavailable").status(503));
-            }
-        }
-        "cmp_empty_repo" => {
-            data.compare = Resource::loading();
-        }
-        "pv_csv_wide" => {
-            let header: Vec<String> = (0..24).map(|i| format!("column_{i:02}")).collect();
-            let row: Vec<String> = (0..24).map(|i| format!("value_{i:02}")).collect();
-            let body = format!("{}\n{}\n", header.join(","), row.join(","));
-            data.file = Resource::ready(text_file("data/wide.csv", &body, None));
-        }
-        "pv_csv_long" => {
-            let mut t = String::from("id,name\n");
-            for i in 0..1500 {
-                t.push_str(&format!("{i},item {i}\n"));
-            }
-            data.file = Resource::ready(text_file("data/long.csv", &t, None));
-        }
-        "pv_json_bad" => {
-            data.file = Resource::ready(text_file("data/broken.json", "{ \"a\": 1, \"b\": }", None));
-        }
-        "pv_unknown" => {
-            data.file = Resource::ready(text_file("docs/notes.xyz", "just some notes\nsecond line\n", None));
-        }
-        "pv_empty" => {
-            data.file = Resource::ready(text_file("empty.txt", "", Some(0)));
-        }
-        "pv_toobig" | "pv_toobig_show" => {
-            data.file = Resource::ready(text_file("data/sample.small", "a,b\n1,2\n3,4\n", Some(18)));
-        }
-        "pv_fail" => {
-            data.file = Resource::ready(text_file("data/failing.fail", "fail me\n", None));
-        }
-        "pv_loaderr" => {
-            data.file = Resource::failed(ArtifactsError::new("404 Not Found: there is no file docs/architecture.md."));
-        }
-        "pv_loading" => {
-            data.file = Resource::loading();
-        }
-        "card_unknown" => {
-            data.file = Resource::ready(FileData {
-                path: "assets/unknown.xyz".into(),
-                is_binary: true,
-                size: Some(48_213),
-                url: Some("data:application/octet-stream;base64,AAAA".into()),
-                ..FileData::default()
-            });
-        }
-        _ => {}
-    }
 }
 
 #[expect(clippy::too_many_arguments, reason = "the demos share one builder")]
@@ -1031,34 +855,13 @@ fn composed_layout(
 }
 
 /// What every demo shares: code coloured by the library's own small highlighter.
-fn failing_preview(input: &kumo_rune::artifacts::PreviewInput) -> Result<El, PreviewError> {
-    let _ = input;
-    Err(PreviewError::new("preview exploded"))
-}
-
 fn base_options() -> ArtifactsOptions {
-    let case = art_case();
-    let mut opts = ArtifactsOptions {
+    ArtifactsOptions {
         highlighter: Some(std::rc::Rc::new(|code, language| {
             CodeLang::from_name(language).map_or_else(Vec::new, |lang| highlight(code, lang))
         })),
         ..ArtifactsOptions::default()
-    };
-    if case == "card_html" {
-        opts.previews.push(builtins().html);
     }
-    if case == "pv_fail" {
-        opts.previews.push(ArtifactsPreview::new("failing", ArtifactsPreviewMatch::new().extensions(["fail"]), failing_preview));
-    }
-    if case == "pv_toobig" || case == "pv_toobig_show" {
-        let mut small = builtins().csv;
-        small.id = "small".into();
-        small.label = Some("Table".into());
-        small.r#match = ArtifactsPreviewMatch::new().extensions(["small"]);
-        small.max_bytes = Some(10);
-        opts.previews.push(small);
-    }
-    opts
 }
 
 fn download(file: &FileData, tx: &mut Tx) {
