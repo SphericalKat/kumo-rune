@@ -1,4 +1,4 @@
-use rune::{Cursor, El, FocusGroupAxis, Key, KeyEvent, KeyHandler, Orientation, TextEdit, Tx, row};
+use rune::{Color, Cursor, El, FocusGroupAxis, Key, KeyEvent, KeyHandler, Orientation, TextEdit, Tx, el, row};
 
 use crate::base::{SHADOW_XS, Size, Wire, is_chord, ringed, still, wired};
 use crate::ui::FocusTrack;
@@ -129,14 +129,14 @@ impl<'a> Toolbar<'a> {
             let (left, right) = (if i == 0 { 8.0 } else { 0.0 }, if i == last { 8.0 } else { 0.0 });
             let corners = [left, right, right, left];
             fields.push(match &tool {
-                Tool::Input(input) => Some(input.edit),
-                Tool::InputGroup(group) => Some(group.edit),
+                Tool::Input(input) => Some((input.edit, self.disabled || input.is_disabled())),
+                Tool::InputGroup(group) => Some((group.edit, self.disabled)),
                 _ => None,
             });
             let border = if i > 0 { 1.0 } else { 0.0 };
             let mut e = match tool {
                 Tool::Button(b) => {
-                    lock_button(b, self.disabled).in_toolbar(self.size, border).corners(corners).build(k)
+                    lock_button(b, self.disabled, corners, k).in_toolbar(self.size, border).corners(corners).build(k)
                 }
                 Tool::Link(b) => b.in_toolbar(self.size, border).corners(corners).build(k),
                 Tool::Input(input) => {
@@ -184,7 +184,7 @@ impl<'a> Toolbar<'a> {
         // A field keeps the arrow keys while the caret can move. At its end they lead to the next tool, as from a button.
         // The field's address tells apart two bars with the same label.
         let count = children.len();
-        if let Some(field) = fields.iter().flatten().next().filter(|_| count > 1) {
+        if let Some((field, _)) = fields.iter().flatten().next().filter(|_| count > 1) {
             let scope = *field as *const TextEdit as usize;
             let keys: Vec<String> = children
                 .iter_mut()
@@ -201,10 +201,10 @@ impl<'a> Toolbar<'a> {
                 .zip(&fields)
                 .enumerate()
                 .map(|(i, (e, field))| match field {
-                    Some(edit) => {
+                    Some((edit, locked)) => {
                         let before = (wrap || i > 0).then(|| keys[(i + count - 1) % count].clone());
                         let after = (wrap || i + 1 < count).then(|| keys[(i + 1) % count].clone());
-                        leave_at_ends(e, edit, before, after, self.orientation)
+                        leave_at_ends(e, edit, before, after, self.orientation, *locked)
                     }
                     None => e,
                 })
@@ -233,14 +233,44 @@ impl<'a> Toolbar<'a> {
     }
 }
 
-/// Locks a disabled or loading button, or a button in a disabled bar, as a toolbar item. It stays in the focus
-/// order unless it was told not to. The button keeps its look and stops responding through `aria-disabled`.
-fn lock_button(button: Button, bar_disabled: bool) -> Button {
-    if !button.is_off() && !bar_disabled {
+/// Locks a disabled or loading button, or a button in a disabled bar, as a toolbar item. Kumo keeps it in the
+/// focus order by default, announced through `aria-disabled`, with its enabled look and a hover tint. A button
+/// that is not focusable is left as built, which is natively disabled.
+fn lock_button(button: Button, bar_disabled: bool, corners: [f32; 4], k: &Theme) -> Button {
+    let off = button.is_off();
+    if !off && !bar_disabled {
         return button;
     }
     let keeps_focus = button.keeps_focus_when_disabled();
-    button.locked_in_toolbar(keeps_focus)
+    if off && !button.is_hard_disabled() {
+        // A titled button builds itself unavailable and focusable. A toolbar only takes it out of the focus order.
+        return if keeps_focus { button } else { button.with(|e| e.focusable(false)) };
+    }
+    if off && !keeps_focus {
+        return button;
+    }
+    // An untitled item that stays focusable looks enabled. Only `disabled` dims it and blocks the pointer.
+    let (disabled, tint) = (button.is_disabled(), k.tint);
+    let button = if off { button.disabled(false).loading_look_enabled() } else { button };
+    button.with(move |e| {
+        let e = e.aria_disabled(true);
+        let e = if disabled { e.cursor(Cursor::NotAllowed) } else { e };
+        let e = tint_on_hover(e, corners, tint);
+        if disabled { e.layer_opacity(0.5) } else { e }
+    })
+}
+
+/// Adds Kumo's hover tint to a toolbar button announced as disabled. Rune gives an `aria-disabled` element no
+/// hover of its own, so an inert layer takes the tint while the pointer is over the button's hover group.
+fn tint_on_hover(e: El, corners: [f32; 4], tint: Color) -> El {
+    let layer = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(corners)
+        .fill(Color::TRANSPARENT)
+        .group_fill(tint)
+        .inert()
+        .a11y_hidden();
+    row().hover_group_pointer().child(layer).child(e)
 }
 
 /// Moves the focus to the tool before or after this field when an arrow key can't move the caret any further.
@@ -251,9 +281,11 @@ fn leave_at_ends(
     before: Option<String>,
     after: Option<String>,
     orientation: ToolbarOrientation,
+    locked: bool,
 ) -> El {
+    // A disabled input has no caret: an arrow key always leaves it, as in Kumo.
     let caret = edit.anchor == edit.focus;
-    let (at_start, at_end) = (caret && edit.focus == 0, caret && edit.focus == edit.text.len());
+    let (at_start, at_end) = (locked || caret && edit.focus == 0, locked || caret && edit.focus == edit.text.len());
     let (back, forward) = match orientation {
         ToolbarOrientation::Horizontal => (Key::Left, Key::Right),
         ToolbarOrientation::Vertical => (Key::Up, Key::Down),
@@ -274,6 +306,7 @@ fn leave_at_ends(
                 tx.focus(to, true);
                 true
             }
+            None if locked => true,
             None => false,
         }
     }))
