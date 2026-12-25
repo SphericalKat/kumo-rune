@@ -364,20 +364,20 @@ impl LayerDialogAction {
 /// A dialog with a raised page inside a tinted frame.
 ///
 /// Your app keeps the open flag and one `Ui` between frames.
-/// ///
-/// /// ```
-/// /// # use kumo_rune::{LayerDialog, LayerDialogAction, Text, Theme, Ui};
-/// /// struct App { ui: Ui, open: bool }
-/// /// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), open: false };
-/// /// let k = Theme::light();
-/// /// let mut layer = Vec::new();
-/// /// let body = Text::new("Update the Worker settings.").build(k);
-/// /// let _ = LayerDialog::new(&app.ui, "edit-worker", "Edit Worker", body, app.open)
-/// ///     .description("Changes apply on the next request.")
-/// ///     .action(LayerDialogAction::new("Save").on_press(|s: &mut App| s.open = false))
-/// ///     .on_close(|s: &mut App| s.open = false)
-/// ///     .build(k, &mut layer);
-/// /// ```
+///
+/// ```
+/// # use kumo_rune::{LayerDialog, LayerDialogAction, Text, Theme, Ui};
+/// struct App { ui: Ui, open: bool }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), open: false };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let body = Text::new("Update the Worker settings.").build(k);
+/// let _ = LayerDialog::new(&app.ui, "edit-worker", "Edit Worker", body, app.open)
+///     .description("Changes apply on the next request.")
+///     .action(LayerDialogAction::new("Save").on_press(|s: &mut App| s.open = false))
+///     .on_close(|s: &mut App| s.open = false)
+///     .build(k, &mut layer);
+/// ```
 pub struct LayerDialog<'a> {
     ui: &'a Ui,
     key: String,
