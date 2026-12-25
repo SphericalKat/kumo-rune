@@ -1593,7 +1593,7 @@ fn file_card(
         }
         card = card.child(body);
     }
-    el().w_full().shrink().key(format!("diff-file-{}", file.path)).child(card)
+    el().w_full().shrink_by(0.0).child(card)
 }
 
 /// Every changed file of a commit or compare, with totals, expansion and the layout switch.
@@ -1845,7 +1845,6 @@ impl<'a> ArtifactsDiffList<'a> {
             let width = self.width;
             let theme = *k;
             let count = files.len();
-            let key_list = self.list_key.clone();
             let key_files = Rc::clone(&files_owned);
             let cards = col().w_full().growth(GrowthSpec::default()).virtual_rows_erased(
                 count,
@@ -1854,7 +1853,7 @@ impl<'a> ArtifactsDiffList<'a> {
                 move |_s, i| {
                     let file = &files_owned[i];
                     let open = expanded_owned.contains(&file.path);
-                    let mut card = file_card(
+                    let card = file_card(
                         file,
                         open,
                         i == count - 1,
@@ -1867,15 +1866,14 @@ impl<'a> ArtifactsDiffList<'a> {
                         width,
                         &theme,
                     );
-                    card = card.key(format!("{key_list}-{}", file.path));
-                    card
+                    card.key(format!("diff-file-{i}"))
                 },
             );
             list = list.child(cards);
         } else {
             for (index, file) in files.iter().enumerate() {
                 let open = expanded.contains(&file.path) || forced_open.as_deref() == Some(file.path.as_str());
-                list = list.child(file_card(
+                let card = file_card(
                     file,
                     open,
                     index == files.len() - 1,
@@ -1887,7 +1885,8 @@ impl<'a> ArtifactsDiffList<'a> {
                     &self.on_expand,
                     self.width,
                     k,
-                ));
+                );
+                list = list.child(card.key(format!("diff-file-{index}")));
             }
         }
         list
@@ -2037,6 +2036,7 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
             );
             let probe_access = Rc::clone(&self.access);
             let probe_key = list_key.clone();
+            let probe_paths: Rc<Vec<String>> = Rc::new(paths.clone());
             let probe = el()
                 .key(format!("{}-scroll-probe", self.browser_key))
                 .absolute(0.0, 0.0)
@@ -2045,8 +2045,10 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
                 .a11y_hidden()
                 .on_layout_tx(move |s: &mut S, _rect, tx| {
                     let state = probe_access(s);
-                    if let Some(path) = state.pending_scroll.take() {
-                        tx.scroll_into_view_in(probe_key.clone(), format!("diff-file-{path}"));
+                    if let Some(path) = state.pending_scroll.take()
+                        && let Some(index) = probe_paths.iter().position(|candidate| candidate == &path)
+                    {
+                        tx.scroll_into_view_in(probe_key.clone(), format!("diff-file-{index}"));
                     }
                 });
             outer = outer
@@ -2087,6 +2089,7 @@ fn browser_tree<S: 'static>(
         Rc::new(files.iter().map(|f| (f.path.clone(), (f.additions, f.deletions))).collect());
     let labels_owned: Rc<Labels> = Rc::new(labels.clone());
     let theme = *k;
+    let selected_label = selected.clone();
     let mut tree = FileTree::new(tree_key, tree_state, move |s: &mut S| {
         let state = access_for_tree(s);
         state.trees.entry(key_for_access.clone()).or_default()
@@ -2113,7 +2116,15 @@ fn browser_tree<S: 'static>(
         if item.directory {
             None
         } else {
-            Some(row().min_w(0.0).grow(1.0).shrink().child(ArtifactsFileLabel::new(&item.label).build(&theme)))
+            let ink = if selected_label.as_deref() == Some(item.path.as_str()) { 500.0 } else { 400.0 };
+            let style = weight(SM, ink);
+            Some(
+                row()
+                    .min_w(0.0)
+                    .grow(1.0)
+                    .shrink()
+                    .child(ArtifactsFileLabel::new(&item.label).style(style).build(&theme)),
+            )
         }
     })
     .render_trailing(move |item| {
