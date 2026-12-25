@@ -79,9 +79,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .build(k),
         )
         .child(
-            row().h(18.56).items_start().child(Text::new("Current value: ").size(Size::Sm).secondary().build(k)).child(
+            row().h(18.57).items_start().child(Text::new("Current value: ").size(Size::Sm).secondary().build(k)).child(
                 row()
-                    .h(20.0)
+                    .h(19.0)
+                    .mt(0.5)
                     .px(6.0)
                     .items_center()
                     .radius(4.0)
