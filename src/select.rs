@@ -824,7 +824,7 @@ impl<'a> Select<'a> {
                     label = label.trailing(trigger);
                 }
             }
-            body = body.child(label.build(k));
+            body = body.child(label.build(k).unselectable());
         }
         body = body.child(anchor);
         let small = SM.lh(13.0 * 1.375);
