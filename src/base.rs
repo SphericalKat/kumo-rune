@@ -55,13 +55,17 @@ pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
 
 /// How far a browser draws a line of text below where Rune does.
 ///
-/// A browser rounds the font's ascent and descent to whole points, and rounds the space above the line down.
+/// Both round the font's ascent and descent, and round the space above the line down. A browser rounds to whole points,
+/// Rune to the pixels of the screen, so the two agree on a 1x screen and can differ by half a point on a 2x screen.
 pub(crate) fn browser_shift(style: TextStyle) -> f32 {
     // The ascent and descent of Inter and of Menlo, for a font size of 1.
     let (up, down) = if style.family == rune::Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
-    let (up, down, line) = (up * style.size, down * style.size, style.line_px());
-    let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
-    browser - ((line - up - down) / 2.0 + up)
+    let baseline = |scale: f32| {
+        let (up, down) = ((up * style.size * scale).round(), (down * style.size * scale).round());
+        (up + ((style.line_px() * scale - up - down) / 2.0).floor()) / scale
+    };
+    // Rune rounds the shifted baseline again. Three quarters of the way reaches the right pixel on both screens.
+    (baseline(1.0) - baseline(2.0)) * 0.75
 }
 
 pub(crate) fn glyph(i: impl Into<IconSource>, size: f32, color: Color) -> El {
