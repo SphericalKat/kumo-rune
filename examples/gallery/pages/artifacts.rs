@@ -885,7 +885,7 @@ fn download(file: &FileData, tx: &mut Tx) {
 fn demo_previews() -> Vec<ArtifactsPreview> {
     let mut list: Vec<ArtifactsPreview> = previews().into_iter().filter(|preview| preview.id != "markdown").collect();
     let mut markdown = builtins().markdown;
-    markdown.render = markdown_preview;
+    markdown.render = std::rc::Rc::new(|input| markdown_preview(input).map(Into::into));
     list.push(markdown);
     list.push(builtins().html);
     list.push(

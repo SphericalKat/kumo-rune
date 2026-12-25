@@ -125,7 +125,8 @@ pub struct PreviewInput<'a> {
 pub enum PreviewState {
     /// The preview is ready; the slot shows this element.
     Ready(El),
-    /// The preview is not ready yet; the slot shows its loading state and calls the renderer again on the next frame.
+    /// The preview is not ready yet; the slot shows its loading state. The renderer runs again when the app
+    /// draws the next frame.
     Loading,
 }
 
@@ -153,7 +154,14 @@ pub struct ArtifactsPreview {
 }
 
 impl ArtifactsPreview {
-    pub fn new(id: impl Into<String>, r#match: ArtifactsPreviewMatch, render: PreviewRender) -> ArtifactsPreview {
+    /// A preview for the files that `match` accepts. `render` returns an [`El`], or a [`PreviewState`] when its data
+    /// may still be on the way.
+    pub fn new<S: Into<PreviewState>>(
+        id: impl Into<String>,
+        r#match: ArtifactsPreviewMatch,
+        render: impl Fn(&PreviewInput<'_>) -> Result<S, PreviewError> + 'static,
+    ) -> ArtifactsPreview {
+        let render: PreviewRender = Rc::new(move |input| render(input).map(Into::into));
         ArtifactsPreview { id: id.into(), r#match, needs: None, max_bytes: None, label: None, icon: None, render }
     }
 
@@ -339,47 +347,43 @@ pub fn builtins() -> Builtins {
         markdown: ArtifactsPreview::new(
             "markdown",
             ArtifactsPreviewMatch::new().extensions(["md", "markdown", "mdx"]),
-            ready(render_markdown),
+            render_markdown,
         ),
-        svg: ArtifactsPreview::new("svg", ArtifactsPreviewMatch::new().extensions(["svg"]), ready(render_svg)),
+        svg: ArtifactsPreview::new("svg", ArtifactsPreviewMatch::new().extensions(["svg"]), render_svg),
         image: ArtifactsPreview::new(
             "image",
             ArtifactsPreviewMatch::new()
                 .extensions(["png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "apng"]),
-            ready(render_image),
+            render_image,
         )
         .needs(PreviewNeeds::Url),
-        csv: ArtifactsPreview::new("csv", ArtifactsPreviewMatch::new().extensions(["csv", "tsv"]), ready(render_csv))
+        csv: ArtifactsPreview::new("csv", ArtifactsPreviewMatch::new().extensions(["csv", "tsv"]), render_csv)
             .max_bytes(2 * 1024 * 1024),
         json: ArtifactsPreview::new(
             "json",
             ArtifactsPreviewMatch::new().extensions(["json", "jsonc", "geojson", "webmanifest"]),
-            ready(render_json),
+            render_json,
         ),
         diff: ArtifactsPreview::new(
             "diff",
             ArtifactsPreviewMatch::new().extensions(["diff", "patch"]).test(looks_like_unified_patch),
-            ready(render_diff),
+            render_diff,
         ),
-        pdf: ArtifactsPreview::new("pdf", ArtifactsPreviewMatch::new().extensions(["pdf"]), ready(render_file_card))
+        pdf: ArtifactsPreview::new("pdf", ArtifactsPreviewMatch::new().extensions(["pdf"]), render_file_card)
             .needs(PreviewNeeds::Url),
         audio: ArtifactsPreview::new(
             "audio",
             ArtifactsPreviewMatch::new().extensions(["mp3", "wav", "ogg", "oga", "m4a", "flac", "aac", "opus"]),
-            ready(render_file_card),
+            render_file_card,
         )
         .needs(PreviewNeeds::Url),
         video: ArtifactsPreview::new(
             "video",
             ArtifactsPreviewMatch::new().extensions(["mp4", "webm", "mov", "m4v", "ogv"]),
-            ready(render_file_card),
+            render_file_card,
         )
         .needs(PreviewNeeds::Url),
-        html: ArtifactsPreview::new(
-            "html",
-            ArtifactsPreviewMatch::new().extensions(["html", "htm"]),
-            ready(render_file_card),
-        ),
+        html: ArtifactsPreview::new("html", ArtifactsPreviewMatch::new().extensions(["html", "htm"]), render_file_card),
     }
 }
 
@@ -387,11 +391,6 @@ pub fn builtins() -> Builtins {
 pub fn previews() -> Vec<ArtifactsPreview> {
     let b = builtins();
     vec![b.markdown, b.svg, b.image, b.csv, b.json, b.diff, b.pdf, b.audio, b.video]
-}
-
-/// Wraps a built-in renderer, which draws an element at once, as a [`PreviewRender`].
-fn ready(render: for<'a> fn(&PreviewInput<'a>) -> Result<El, PreviewError>) -> PreviewRender {
-    Rc::new(move |input| render(input).map(PreviewState::Ready))
 }
 
 fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
