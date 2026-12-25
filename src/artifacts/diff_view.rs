@@ -723,7 +723,7 @@ fn split_body(
         } else {
             ctx.borrow().labels.diff_new_side(&name)
         };
-        let mut view = el()
+        let view = el()
             .role("group")
             .label(label)
             .focusable(true)
@@ -731,10 +731,13 @@ fn split_body(
             .min_w(0.0)
             .scroll_x()
             .focus_ring(2.0, -2.0, k.brand);
+        let view = view.child(inner);
         if side == "new" {
-            view = view.border_sides([0.0, 0.0, 0.0, 1.0], k.hairline).border_layout();
+            // The focus ring lies inside this line.
+            el().min_w(0.0).border_sides([0.0, 0.0, 0.0, 1.0], k.hairline).border_layout().child(view.w_full())
+        } else {
+            view
         }
-        view.child(inner)
     };
     let old = build_side("old", k);
     let new = build_side("new", k);

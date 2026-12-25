@@ -24,7 +24,7 @@ use super::types::{
 };
 use super::util::{ResolvedLocation, message_body, resolve_location, short_hash, subject_or, to_millis};
 use crate::base::{EASE, On, Size, glyph, ringed, say, say_pretty, still};
-use crate::display::{Badge, BadgeVariant};
+use crate::display::{Badge, BadgeVariant, browser_outline};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::{Button, ButtonVariant, Link, LinkVariant, Theme, Ui, icons};
 
@@ -865,11 +865,12 @@ fn back_link(label: String, press: TxHandler, k: &Theme) -> El {
         .unselectable()
         .child(glyph(&icons::ARROW_LEFT, 14.0, ink))
         .child(hover_underline(label.clone(), SM, ink));
-    headless::Button::new(content).label(label).on_press(press).build()
+    headless::Button::new(browser_outline(content, k)).label(label).on_press(press).build()
 }
 
-fn simple_link(label: String, style: TextStyle, ink: Color, press: TxHandler, nav: Option<RowNav>) -> El {
-    let mut content = row()
+fn simple_link(label: String, style: TextStyle, press: TxHandler, k: &Theme) -> El {
+    let ink = k.text_link;
+    let content = row()
         .w_fit()
         .min_w(0.0)
         .shrink()
@@ -879,11 +880,7 @@ fn simple_link(label: String, style: TextStyle, ink: Color, press: TxHandler, na
         .cursor(Cursor::Pointer)
         .unselectable()
         .child(hover_underline(label.clone(), style, ink));
-    if let Some(nav) = nav {
-        let RowNav { key, rows, index } = nav;
-        content = content.key(key).on_key_any(move |event, tx| on_row_key(event, rows.as_slice(), index, tx));
-    }
-    headless::Button::new(content).label(label).on_press(press).build()
+    headless::Button::new(browser_outline(content, k)).label(label).on_press(press).build()
 }
 
 /// The subject of a commit as a pressable link: one truncated line, or two wrapped lines on phones.
@@ -1070,7 +1067,7 @@ fn commit_meta<S: 'static>(
         let mut row_parts = row().items_center().child(say(format!("{} ", labels.parent), XS, k.text_subtle));
         let target = location_with(location, Some(parent.clone()));
         let press = navigate_handler(access, target);
-        row_parts = row_parts.child(simple_link(short, XS.mono(), k.text_link, press, None));
+        row_parts = row_parts.child(simple_link(short, XS.mono(), press, k));
         let extra = commit.parents.len().saturating_sub(1);
         if extra > 0 {
             row_parts = row_parts.child(say(format!(" +{extra}"), XS, k.text_subtle));
