@@ -541,8 +541,7 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
     let mut boxes: Vec<(std::ops::Range<usize>, SpanBox)> = Vec::new();
     let mut links: Vec<Link> = Vec::new();
     let mut current_link: Option<(Target, usize, usize)> = None;
-    let focus_paint =
-        rune::LinkPaint::new().ring(crate::display::browser_focus(k), 2.0);
+    let focus_paint = rune::LinkPaint::new().ring(crate::display::browser_focus(k), 2.0);
     let flush = |target: &Target, start: usize, end: usize, links: &mut Vec<Link>| {
         if start >= end {
             return;

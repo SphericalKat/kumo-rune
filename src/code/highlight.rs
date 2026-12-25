@@ -475,7 +475,7 @@ impl Lexer<'_> {
             if i >= end {
                 return i;
             }
-            if self.src[i..].starts_with("/>") {
+            if self.bytes[i..].starts_with(b"/>") {
                 self.push(i, i + 2, Token::TagPunctuation);
                 return i + 2;
             }
