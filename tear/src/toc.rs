@@ -104,7 +104,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     let before_active = s.before_active.get();
     let before_clicked = s.before_clicked.get();
-    let k = Theme::of(false);
+    let k = Theme::of(app.rt.env().system_dark);
     // 382dd0b, 0794e1e: only the active entry wears the brand line.
     for (i, title) in SPY.iter().enumerate() {
         let brand = bar_fill(app, title).is_some_and(|fill| same(fill, k.brand));
