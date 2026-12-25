@@ -317,7 +317,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     }
     {
         let close = close_handler(7);
-        let mut select = Select::new("dialog-select", "Region", &p.select, |s: &mut crate::State| &mut page(s).select)
+        let mut select = Select::new(&s.ui, "dialog-select", &p.select, |s: &mut crate::State| &mut page(s).select)
+            .name("Region")
             .placeholder("Select region...")
             .width(320.0)
             .current(p.region.as_deref())

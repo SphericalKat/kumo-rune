@@ -102,7 +102,8 @@ fn dialogs(s: &State, _: &mut Cx<State>) -> El {
     let mut layer = Vec::new();
     let open = Button::new("Open").on_press(|s: &mut State| s.dialog = true).build(k);
     let mut inner = Vec::new();
-    let select = Select::new("version", "Version", &s.select, |s: &mut State| &mut s.select)
+    let select = Select::new(&s.ui, "version", &s.select, |s: &mut State| &mut s.select)
+        .name("Version")
         .option("a", "Alpha")
         .option("b", "Beta")
         .current(s.version.as_deref())

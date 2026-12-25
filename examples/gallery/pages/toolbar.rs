@@ -59,7 +59,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .track(&s.ui, "toolbar-select")
         .button(Button::new("Filter").icon(&icons::FUNNEL_SIMPLE))
         .control(
-            Select::new("toolbar-select", "Sort records", &page.select, |s: &mut crate::State| &mut state(s).select)
+            Select::new(&s.ui, "toolbar-select", &page.select, |s: &mut crate::State| &mut state(s).select)
+                .name("Sort records")
                 .in_toolbar()
                 .option("name", "Name")
                 .option("created", "Created date")

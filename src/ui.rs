@@ -52,6 +52,8 @@ pub struct Ui {
     /// Small named booleans the library or a page remembers, and when each changes.
     flags: HashMap<String, bool>,
     timers: Vec<(String, bool, f64)>,
+    /// What each select remembers while it is open or being typed into.
+    pub(crate) selects: HashMap<String, SelectMem>,
     /// What each open menu remembers between frames.
     pub(crate) menus: HashMap<String, MenuMemory>,
     /// Scroll position and tab widths of each tab strip.
@@ -75,6 +77,20 @@ pub(crate) enum ChartTarget {
     Link(usize),
     Slice(usize),
     Bubble(usize),
+}
+
+/// A select's highlight, typeahead prefix, anchor rect and focus modality.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct SelectMem {
+    pub active: bool,
+    pub highlight: Option<usize>,
+    pub opened_by_key: bool,
+    pub typing: String,
+    pub typing_at: f64,
+    pub anchor: Option<[f32; 4]>,
+    pub pointer_focus: bool,
+    pub keyboard_focus: bool,
+    pub force_ring: bool,
 }
 
 /// A chart's hovered item and the pointer's local position.
@@ -259,6 +275,7 @@ impl Ui {
             now: 0.0,
             charts: HashMap::new(),
             menus: HashMap::new(),
+            selects: HashMap::new(),
         }
     }
 

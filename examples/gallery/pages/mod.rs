@@ -97,9 +97,12 @@ pages! {
     }
 }
 
-/// Runs the page-owned timers of the toast demos.
+/// Runs the timers of the demos.
 pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     toast::poll(s, clock, tx)
+        | (s.page.as_deref() == Some("select") && select::poll(s, clock, tx))
+        | s.pages.command_palette.poll(clock)
+        | s.pages.maps.poll(clock, tx)
 }
 
 /// The window width the pages lay out for.

@@ -98,10 +98,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         );
         changed = true;
     }
-    if s.pages.command_palette.poll(clock) {
-        changed = true;
-    }
-    s.ui.poll(clock, tx) || s.pages.maps.poll(clock, tx) || changed
+    s.ui.poll(clock, tx) || changed
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
