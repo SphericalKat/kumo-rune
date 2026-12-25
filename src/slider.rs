@@ -130,15 +130,14 @@ impl Slider {
         };
         // The indicator spans the thumb centres, then extends a full thumb to the right.
         let indicator = |l: f32, r: f32| {
-            let travel = row().pin(Some(0.0), Some(0.0), Some(THUMB), Some(0.0)).child(
+            row().pin(Some(0.0), Some(0.0), Some(THUMB), Some(0.0)).child(
                 row().pin_frac(Some(l), Some(0.0), Some(1.0 - r), Some(0.0)).child(ringed(
                     row().pin(Some(0.0), Some(0.0), Some(-THUMB), Some(0.0)).radius(inner).fill(k.overlay),
                     1.0,
                     k.line,
                     SHADOW_SM,
                 )),
-            );
-            travel
+            )
         };
 
         let mut root = col().gap(8.0);

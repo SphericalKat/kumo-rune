@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use rune::{ClipboardContent, El, Key, KeyEvent, TextEdit, col, el, row};
+use rune::{ClipboardContent, El, Key, KeyEvent, TextEdit, col, row};
 
 use crate::base::{Access, Size, fade, ringed, say};
 use crate::input::bare;
@@ -34,23 +34,23 @@ impl TagInputState {
             if next.iter().any(|t| t == entry) {
                 continue;
             }
-            if let Some(max) = rules.max {
-                if next.len() >= max {
-                    let rest = entries[index..].join(", ");
-                    self.edit.replace_text(&rest);
-                    self.message = Some((rules.max_label)(max));
-                    self.tags = next;
-                    return false;
-                }
+            if let Some(max) = rules.max
+                && next.len() >= max
+            {
+                let rest = entries[index..].join(", ");
+                self.edit.replace_text(&rest);
+                self.message = Some((rules.max_label)(max));
+                self.tags = next;
+                return false;
             }
-            if let Some(validate) = &rules.validate {
-                if !validate(entry, &next) {
-                    let rest = entries[index..].join(", ");
-                    self.edit.replace_text(&rest);
-                    self.message = Some((rules.invalid_label)(entry));
-                    self.tags = next;
-                    return false;
-                }
+            if let Some(validate) = &rules.validate
+                && !validate(entry, &next)
+            {
+                let rest = entries[index..].join(", ");
+                self.edit.replace_text(&rest);
+                self.message = Some((rules.invalid_label)(entry));
+                self.tags = next;
+                return false;
             }
             next.push(entry.clone());
         }
