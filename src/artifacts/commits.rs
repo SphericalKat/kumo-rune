@@ -808,7 +808,7 @@ fn avatar_view(
 
 /// Two letters fit from 24 points; smaller avatars show one, and the colour tells people apart.
 fn initials_of(name: &str, size: f32) -> String {
-    let words: Vec<&str> = name.trim().split_whitespace().collect();
+    let words: Vec<&str> = name.split_whitespace().collect();
     let first = words.first().and_then(|word| word.chars().next()).map(String::from).unwrap_or_default();
     let last = if words.len() > 1 && size >= 24.0 {
         words.last().and_then(|word| word.chars().next()).map(String::from).unwrap_or_default()
@@ -1138,10 +1138,7 @@ fn commit_path_files<S: 'static>(
     truncated: bool,
     omitted_files: Option<usize>,
     k: &Theme,
-) -> El
-where
-    S: 'static,
-{
+) -> El {
     let Some(location) = state.repo_location().map(resolve_location) else {
         return el();
     };
@@ -1214,6 +1211,7 @@ fn at_commit(file: &ChangedFile, hash: &str, parent: Option<&str>) -> Option<Str
     if file.status == ChangeStatus::Deleted { parent.map(str::to_owned) } else { Some(hash.to_owned()) }
 }
 
+#[expect(clippy::too_many_arguments, reason = "one changed file row with its link target")]
 fn changed_file_row<S: 'static>(
     file: &ChangedFile,
     hash: &str,
@@ -1329,7 +1327,6 @@ fn first_changed_row(prefix: &str, files: Option<&[ChangedFile]>, parent: Option
 }
 
 /// The commit's diffs from the diff loader.
-#[expect(clippy::too_many_arguments, reason = "one diff area inside a commit view")]
 fn commit_diff_files<S: 'static>(
     ctx: &DiffCtx<'_, S>,
     resource: &Resource<CommitDiff>,
@@ -1338,10 +1335,7 @@ fn commit_diff_files<S: 'static>(
     parent: Option<String>,
     layer: &mut Vec<El>,
     k: &Theme,
-) -> El
-where
-    S: 'static,
-{
+) -> El {
     let labels = ctx.labels;
     if data.files.is_empty() {
         return commit_path_files(
