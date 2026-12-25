@@ -11,3 +11,4 @@ mod timeseries;
 pub use color::ChartPalette;
 pub use geo::{GeoView, MapFeature, MapGeoJson, MapProjection};
 pub use maps::{BubbleMap, ChoroplethMap, MapTooltip, format_number};
+pub use globe::{GlobeMap, GlobeMarker, GlobeState};
