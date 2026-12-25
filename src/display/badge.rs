@@ -7,8 +7,8 @@ use crate::type_::{XS, weight};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BadgeVariant {
     #[default]
-    Secondary,
     Primary,
+    Secondary,
     Inverted,
     Outline,
     Beta,
@@ -29,14 +29,21 @@ pub enum BadgeVariant {
 /// A small label for a state or a count.
 pub struct Badge {
     label: String,
+    content: Option<El>,
     variant: BadgeVariant,
     icon: Option<IconSource>,
     dot: Option<StatusDot>,
 }
 
 impl Badge {
+    /// A badge in `variant`.
     pub fn new(label: impl Into<String>, variant: BadgeVariant) -> Badge {
-        Badge { label: label.into(), variant, icon: None, dot: None }
+        Badge { label: label.into(), content: None, variant, icon: None, dot: None }
+    }
+
+    /// A badge in Kumo's default variant, primary.
+    pub fn primary(label: impl Into<String>) -> Badge {
+        Badge::new(label, BadgeVariant::Primary)
     }
 
     /// A bordered badge with a coloured dot.
@@ -44,6 +51,13 @@ impl Badge {
         Badge { dot: Some(dot), ..Badge::new(label, BadgeVariant::Secondary) }
     }
 
+    /// Replaces the label with content of your own.
+    pub fn content(mut self, content: El) -> Self {
+        self.content = Some(content);
+        self
+    }
+
+    /// An icon before the label. Kumo's dot appearance shows no icon.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -103,7 +117,7 @@ impl Badge {
         if has_icon && let Some(i) = self.icon {
             e = e.child(glyph(i, 12.0, ink));
         }
-        e = e.child(say(self.label, weight(XS, 500.0), ink));
+        e = e.child(self.content.unwrap_or_else(|| say(self.label, weight(XS, 500.0), ink)));
         // Kumo rings the badge in its text colour while its link is hovered.
         let out = if outlined { 2.0 } else { 1.0 };
         e.child(
