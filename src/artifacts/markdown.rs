@@ -7,7 +7,7 @@ use rune::{
 
 use super::labels::Labels;
 use super::util::parent_path;
-use crate::base::{ringed, say};
+use crate::base::{browser_shift, ringed, say};
 use crate::type_::{BASE, weight};
 use crate::Theme;
 
@@ -595,7 +595,11 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
     if let Some((target, start, end)) = current_link.take() {
         flush(&target, start, end, &mut links);
     }
-    let text = if content.is_empty() { say(String::new(), font, ink) } else { rich(content, spans).font(font).color(ink) };
+    let text = if content.is_empty() {
+        say(String::new(), font, ink)
+    } else {
+        rich(content, spans).font(font).color(ink).offset(0.0, browser_shift(font))
+    };
     let text = if boxes.is_empty() { text } else { text.span_boxes(boxes) };
     if links.is_empty() {
         text
