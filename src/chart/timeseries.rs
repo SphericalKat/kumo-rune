@@ -138,6 +138,15 @@ impl TimeseriesMarker {
 }
 
 /// A horizontal threshold line on the value axis.
+///
+/// A threshold is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{ChartPalette, Semantic, Theme, TimeseriesThreshold};
+/// let k = Theme::light();
+/// let limit = TimeseriesThreshold::new(100.0, ChartPalette::semantic(Semantic::Warning, &k)).label("Limit");
+/// # let _ = limit;
+/// ```
 #[derive(Clone, Debug)]
 pub struct TimeseriesThreshold {
     /// The value value.
