@@ -7,6 +7,8 @@ use std::collections::HashSet;
 
 use rune::TextEdit;
 
+use super::diff_view::DiffViewState;
+use super::file_tree::ArtifactsTreeState;
 use super::types::{CompareMode, CreateMode, DiffMode, Location, RepoLocation, Tab};
 
 /// How wide the file toolbar lays itself out.
@@ -71,6 +73,20 @@ pub struct ArtifactsState {
     pub clone_open: bool,
     /// The repository list's New repository menu is open.
     pub new_repo_menu_open: bool,
+    /// The repository switcher menu in the header is open.
+    pub switcher_open: bool,
+    /// The branch and tag picker is open.
+    pub ref_picker_open: bool,
+    /// What you typed into the branch picker or the phone branch sheet.
+    pub ref_query: TextEdit,
+    /// The phone branch sheet is open.
+    pub branch_sheet_open: bool,
+    /// The repository description shows every line.
+    pub description_expanded: bool,
+    /// The file tree remembers open folders, focus and scroll.
+    pub tree: ArtifactsTreeState,
+    /// The diff views remember the open options menu and changed-files browser.
+    pub diff: DiffViewState,
     /// The file actions menu is open.
     pub file_menu_open: bool,
     /// The last navigation asked the next view to take focus.
@@ -110,6 +126,13 @@ impl Default for ArtifactsState {
             repo_dialog: None,
             clone_open: false,
             new_repo_menu_open: false,
+            switcher_open: false,
+            ref_picker_open: false,
+            ref_query: TextEdit::default(),
+            branch_sheet_open: false,
+            description_expanded: false,
+            tree: ArtifactsTreeState::new(),
+            diff: DiffViewState::new(),
             file_menu_open: false,
             arrival: false,
             show_all_lines: None,
@@ -150,10 +173,23 @@ impl ArtifactsState {
             }
             _ => false,
         };
+        let same_place = match (&self.location, &location) {
+            (Some(Location::Repo(before)), Some(Location::Repo(after))) => {
+                before.repo == after.repo && before.namespace == after.namespace
+            }
+            _ => false,
+        };
         let leaving_create = matches!(&self.location, Some(Location::Create(_)));
         self.location = location;
         self.arrival = true;
         self.new_repo_menu_open = false;
+        self.switcher_open = false;
+        self.ref_picker_open = false;
+        self.ref_query = TextEdit::default();
+        self.branch_sheet_open = false;
+        if !same_place {
+            self.description_expanded = false;
+        }
         self.file_menu_open = false;
         self.repo_dialog = None;
         self.clone_open = false;
@@ -234,6 +270,9 @@ impl ArtifactsState {
         location.file = None;
         location.commit = None;
         self.expanded.clear();
+        self.branch_sheet_open = false;
+        self.ref_picker_open = false;
+        self.ref_query = TextEdit::default();
     }
 
     /// Opens one commit on the commits tab.
