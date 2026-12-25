@@ -6,7 +6,7 @@ use std::fmt;
 
 use rune::text::advance;
 use rune::{
-    Cursor, El, GridTrack, IconSource, IntoPressHandler, LinkHandler, Shape, Span, TextStyle, Tx,
+    Cursor, El, GridTrack, IconSource, Image, IntoPressHandler, LinkHandler, Shape, Span, SurfaceFit, TextStyle, Tx,
     TxHandler, col, el, rich, row,
 };
 
@@ -301,12 +301,12 @@ pub fn builtins() -> Builtins {
             ArtifactsPreviewMatch::new().extensions(["md", "markdown", "mdx"]),
             render_markdown,
         ),
-        svg: ArtifactsPreview::new("svg", ArtifactsPreviewMatch::new().extensions(["svg"]), render_neutral),
+        svg: ArtifactsPreview::new("svg", ArtifactsPreviewMatch::new().extensions(["svg"]), render_svg),
         image: ArtifactsPreview::new(
             "image",
             ArtifactsPreviewMatch::new()
                 .extensions(["png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "apng"]),
-            render_neutral,
+            render_image,
         )
         .needs(PreviewNeeds::Url),
         csv: ArtifactsPreview::new(
@@ -364,6 +364,128 @@ fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
         markdown = markdown.on_link_handler(link.clone());
     }
     Ok(markdown.build(input.theme))
+}
+
+fn render_svg(input: &PreviewInput) -> Result<El, PreviewError> {
+    let Some(images) = crate::ui::preview_images() else {
+        return Err(PreviewError::new("Image cache unavailable"));
+    };
+    let key = format!("svg:{}:{}", input.path, input.text.len());
+    let bytes: std::sync::Arc<[u8]> = std::sync::Arc::from(input.text.as_bytes());
+    let image = images.svg(&key, bytes, 480.0, 2.0);
+    picture(images.as_ref(), &key, &image, base_name(input.path).as_str(), input)
+}
+
+fn render_image(input: &PreviewInput) -> Result<El, PreviewError> {
+    let Some(images) = crate::ui::preview_images() else {
+        return Err(PreviewError::new("Image cache unavailable"));
+    };
+    let url = input.url.ok_or_else(|| PreviewError::new("Image URL unavailable"))?;
+    let bytes = data_url_bytes(url).ok_or_else(|| PreviewError::new("Only data URLs can be drawn"))?;
+    let key = format!("raster:{}:{}", input.path, bytes.len());
+    let image = images.raster(&key, bytes.into());
+    picture(images.as_ref(), &key, &image, base_name(input.path).as_str(), input)
+}
+
+fn picture(
+    images: &crate::ui::PreviewImages,
+    key: &str,
+    image: &Image,
+    name: &str,
+    input: &PreviewInput,
+) -> Result<El, PreviewError> {
+    let k = input.theme;
+    if let Some(error) = image.error() {
+        images.drawn(key);
+        return Err(PreviewError::new(error.to_string()));
+    }
+    if !image.is_ready() {
+        return Ok(ArtifactsLoading::new().label(input.labels.loading_preview.clone()).build(k));
+    }
+    images.drawn(key);
+    let [width, height] = image.intrinsic_size().ok_or_else(|| PreviewError::new("Image has no size"))?;
+    if !(width > 0.0 && height > 0.0) {
+        return Err(PreviewError::new("Image has no size"));
+    }
+    let scale = (480.0 / height).min(1.0);
+    let (shown_w, shown_h) = (width * scale, height * scale);
+    let frame = row()
+        .w_full()
+        .justify_center()
+        .items_center()
+        .fill(k.recessed)
+        .padding(24.0)
+        .child(
+            el()
+                .w(shown_w)
+                .h(shown_h)
+                .pixels_fit(image.pixels(), SurfaceFit::Fit)
+                .role("img")
+                .label(name.to_owned()),
+        );
+    Ok(frame)
+}
+
+fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
+    let rest = url.strip_prefix("data:")?;
+    let (meta, payload) = rest.split_once(',')?;
+    if meta.ends_with(";base64") {
+        decode_base64(payload)
+    } else {
+        Some(percent_decode(payload))
+    }
+}
+
+fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let mut carry = 0u32;
+    let mut bits = 0u32;
+    for byte in text.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' => break,
+            b'\n' | b'\r' | b' ' | b'\t' => continue,
+            _ => return None,
+        };
+        carry = (carry << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((carry >> bits) & 0xFF) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn percent_decode(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (hex_value(bytes[index + 1]), hex_value(bytes[index + 2])) {
+                out.push(high * 16 + low);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    out
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }
 
 fn render_neutral(input: &PreviewInput) -> Result<El, PreviewError> {

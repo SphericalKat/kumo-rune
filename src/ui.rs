@@ -1,6 +1,9 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
-use rune::{StateAccess, Tx};
+use rune::{Image, ImageCache, StateAccess, Tx};
 use rune_headless::Lens;
 
 use crate::toast::{Toast, ToastItem};
@@ -28,6 +31,89 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// Decoded pictures for the Artifacts previews.
+    preview_images: Rc<PreviewImages>,
+}
+
+static SVG_FONTS: std::sync::Once = std::sync::Once::new();
+
+/// Gives the SVG rasterizer the app's bundled fonts as OpenType bytes, since it cannot read WOFF2.
+fn seed_svg_fonts() {
+    SVG_FONTS.call_once(|| {
+        let mut options = rune::SvgRasterOptions::new(4096).fallback_family(crate::type_::FAMILIES.0);
+        for blob in crate::type_::FONTS {
+            if let Ok(sfnt) = rune::text::decode_woff2(blob) {
+                options = options.font_bytes(sfnt);
+            }
+        }
+        let _ = rune::ImageCache::set_default_svg_fonts(&options);
+    });
+}
+
+/// Pictures decoded for previews, owned by the window's [`Ui`].
+pub(crate) struct PreviewImages {
+    cache: ImageCache,
+    pictures: RefCell<HashMap<String, Picture>>,
+}
+
+struct Picture {
+    image: Image,
+    drawn: bool,
+}
+
+impl PreviewImages {
+    fn new() -> PreviewImages {
+        seed_svg_fonts();
+        PreviewImages {
+            cache: ImageCache::new(Arc::new(|| {})),
+            pictures: RefCell::new(HashMap::new()),
+        }
+    }
+
+    /// Decodes raster bytes, or reuses the last decode for `key`.
+    pub(crate) fn raster(&self, key: &str, bytes: Arc<[u8]>) -> Image {
+        if let Some(picture) = self.pictures.borrow().get(key) {
+            return picture.image.clone();
+        }
+        let image = self.cache.load(bytes);
+        self.pictures.borrow_mut().insert(key.to_owned(), Picture { image: image.clone(), drawn: false });
+        image
+    }
+
+    /// Rasterizes SVG text at `size` points and `scale` device pixels per point.
+    pub(crate) fn svg(&self, key: &str, bytes: Arc<[u8]>, size: f32, scale: f32) -> Image {
+        if let Some(picture) = self.pictures.borrow().get(key) {
+            return picture.image.clone();
+        }
+        let image = self.cache.svg(bytes, size, scale);
+        self.pictures.borrow_mut().insert(key.to_owned(), Picture { image: image.clone(), drawn: false });
+        image
+    }
+
+    /// Marks the picture shown ready or failed, so the next poll stops asking for a repaint.
+    pub(crate) fn drawn(&self, key: &str) {
+        if let Some(picture) = self.pictures.borrow_mut().get_mut(key) {
+            picture.drawn = true;
+        }
+    }
+
+    /// True while a requested picture is still decoding. Keeps the frame loop awake until it lands.
+    fn pending(&self, tx: &mut Tx) -> bool {
+        let pending = self.pictures.borrow().values().any(|picture| !picture.drawn);
+        if pending {
+            tx.wake_after(std::time::Duration::ZERO);
+        }
+        pending
+    }
+}
+
+std::thread_local! {
+    static PREVIEW_IMAGES: RefCell<Weak<PreviewImages>> = RefCell::new(Weak::new());
+}
+
+/// The current window's preview picture memory, when a [`Ui`] exists.
+pub(crate) fn preview_images() -> Option<Rc<PreviewImages>> {
+    PREVIEW_IMAGES.with(|cell| cell.borrow().upgrade())
 }
 
 /// Where a popup landed beside its trigger.
@@ -43,6 +129,8 @@ const COPIED_SECS: f64 = 1.5;
 impl Ui {
     /// `access` reaches this value in your state.
     pub fn new<S: 'static>(access: impl for<'a> Fn(&'a mut S) -> &'a mut Ui + 'static) -> Ui {
+        let preview_images = Rc::new(PreviewImages::new());
+        PREVIEW_IMAGES.with(|cell| *cell.borrow_mut() = Rc::downgrade(&preview_images));
         Ui {
             lens: std::rc::Rc::new(pin(move |s| access(s.downcast::<S>()))),
             tip: None,
@@ -52,6 +140,7 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            preview_images,
         }
     }
 
@@ -70,6 +159,8 @@ impl Ui {
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
         self.wake(tx);
+        let pending = self.preview_images.pending(tx);
+        changed |= pending;
         changed
     }
 
