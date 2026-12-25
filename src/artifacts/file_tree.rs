@@ -1738,7 +1738,11 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle));
         let trigger_content = ringed(trigger_content, 1.0, k.line, SHADOW_XS);
         let (ta_open, place_open, start_open) = (Rc::clone(&self.tree_access), place.clone(), start.clone());
+        let open_access = Rc::clone(&self.access);
         let open_press = TxHandler::new(move |s: &mut S, _tx| {
+            if !start_open.is_empty() {
+                (open_access)(s).expanded.insert(start_open.clone());
+            }
             let st = (ta_open)(s);
             let sheet = &mut st.sheet;
             sheet.picked = false;
@@ -1790,7 +1794,11 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             (pick_access)(s).open_file(path);
         });
         let go_access = Rc::clone(&self.tree_access);
+        let go_block = Rc::clone(&self.access);
         let go: GoPath<S> = Rc::new(move |s: &mut S, next: &str, tx: &mut Tx| {
+            if !next.is_empty() {
+                (go_block)(s).expanded.insert(next.to_owned());
+            }
             {
                 let st = (go_access)(s);
                 st.sheet.base = next.to_owned();
