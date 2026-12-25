@@ -9,6 +9,7 @@ use rune_headless::{self as headless, Lens};
 use crate::base::{
     EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glide, glyph, landed, oklab_stops, on, ringed, say, still,
 };
+use crate::display::browser_outline;
 use crate::input::bare;
 use crate::type_::{BASE, SM, XS, tabular, weight};
 use crate::ui::lens;
@@ -1021,12 +1022,11 @@ impl<'a> Collapsible<'a> {
                 .instant_entrances()
                 .rotate(if self.open { std::f32::consts::PI } else { 0.0 })
                 .rotate_motion(curve);
-            row()
+            browser_outline(row(), k)
                 .items_center()
                 .gap(4.0)
                 .unselectable()
                 .cursor(Cursor::Pointer)
-                .focus_ring(2.0, 0.0, k.brand)
                 .child(say(self.title.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden())
                 .child(caret)
         });

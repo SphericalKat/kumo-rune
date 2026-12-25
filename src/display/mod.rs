@@ -60,7 +60,12 @@ pub(crate) fn fading_outline(e: El, radius: f32, ink: Color, k: &Theme) -> El {
         .child(ring.focus_ring(2.0, 0.0, browser_focus(k)).live_opacity(fade).inert())
 }
 
-/// The browser's own keyboard focus outline colour for links.
+/// Outlines `e` on keyboard focus as Chrome does by itself: CSS `outline: auto`.
+pub(crate) fn browser_outline(e: El, k: &Theme) -> El {
+    e.focus_ring(2.0, -1.0, browser_focus(k)).focus_ring_radius(3.0)
+}
+
+/// The browser's own keyboard focus outline colour.
 pub(crate) fn browser_focus(k: &Theme) -> Color {
     if k.dark { Color::srgb_u8(153, 200, 255) } else { Color::srgb_u8(0, 95, 204) }
 }
