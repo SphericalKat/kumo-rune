@@ -173,7 +173,8 @@ impl Button {
         self
     }
 
-    /// Whether a disabled or loading button stays in the focus order. On by default. Only a `Toolbar` uses it.
+    /// Whether a disabled or loading button stays in the focus order inside a `Toolbar`. On by default.
+    /// Outside a toolbar the option has no effect.
     pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
         self.focusable_when_disabled = focusable;
         self

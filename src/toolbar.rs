@@ -28,7 +28,7 @@ pub enum ToolbarOrientation {
 /// ```
 /// # use kumo_rune::{Button, Theme, Toolbar};
 /// let k = Theme::light();
-/// let _ = Toolbar::new("Format").button(Button::new("Bold")).build(k);
+/// let _ = Toolbar::new("Format").button(Button::new("Bold")).disabled(true).build(k);
 /// ```
 pub struct Toolbar<'a> {
     label: String,
@@ -68,8 +68,8 @@ impl<'a> Toolbar<'a> {
         self
     }
 
-    /// Disables every control in the bar. The controls keep their look and stay in the focus order,
-    /// but they do not respond to presses.
+    /// Disables the buttons and fields the bar builds itself. They stay in the focus order and ignore
+    /// presses. Links, and elements you add with `control` or `fill`, are not disabled.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self

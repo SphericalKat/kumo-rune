@@ -96,8 +96,12 @@ impl<'a> Label<'a> {
 
 /// The message under a field: text of your own, or an element for rich content.
 pub enum FieldError {
+    /// No error. `Field::error` shows the description instead, if there is one, and a field from `Input` or
+    /// `InputArea` shows nothing.
     Empty,
+    /// Plain text in the danger colour, marked for screen readers as an alert. Empty text counts as `Empty`.
     Text(String),
+    /// Your own element, marked for screen readers as an alert.
     Content(El),
 }
 

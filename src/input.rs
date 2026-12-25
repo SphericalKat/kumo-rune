@@ -109,7 +109,8 @@ pub(crate) use field_setters;
 /// # use rune::TextEdit;
 /// struct App { name: TextEdit }
 /// # let s = App { name: TextEdit::default() };
-/// Input::new(&s.name).placeholder("Name").on_edit(|s: &mut App| &mut s.name).build(Theme::light());
+/// Input::new(&s.name).placeholder("Name").error("A name is required").on_edit(|s: &mut App| &mut s.name)
+///     .build(Theme::light());
 /// ```
 pub struct Input<'a> {
     pub(crate) edit: &'a TextEdit,
@@ -151,7 +152,8 @@ impl<'a> Input<'a> {
         self
     }
 
-    /// Whether a disabled input stays in the focus order. On by default. Only a `Toolbar` uses it.
+    /// Whether a disabled input stays in the focus order inside a `Toolbar`. On by default.
+    /// Outside a toolbar the option has no effect.
     pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
         self.focusable_when_disabled = focusable;
         self
