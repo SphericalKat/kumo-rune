@@ -4,11 +4,13 @@
 mod cells;
 mod pages;
 
+use std::cell::Cell;
+
 use kumo_rune::{
-    DatePickerState, DateValue, PageState, SelectState, SuggestState, TagInputState, Theme, Toast, ToastVariant, Ui,
-    toasts, type_,
+    DatePickerState, DateValue, Link, PageState, SelectState, SuggestState, TagInputState, Text, Theme, Toast,
+    ToastVariant, Ui, toasts, type_,
 };
-use rune::{App, AppSpec, Cx, El, GridTrack, ScrollSpec, TextEdit, Tx, col, el, text};
+use rune::{App, AppSpec, Cursor, Cx, El, GridTrack, ScrollSpec, TextEdit, Tx, col, el, row, text};
 
 pub struct State {
     /// The open page, or nothing for the grid of every component.
@@ -45,6 +47,7 @@ pub struct State {
     date: DatePickerState,
     palette: SuggestState,
     popover_open: bool,
+    window: Cell<(f32, f32)>,
 }
 
 fn init() -> State {
@@ -81,6 +84,7 @@ fn init() -> State {
         date: DatePickerState::with_focus(None, DateValue::new(2026, 12, 25).unwrap()),
         palette: SuggestState::default(),
         popover_open: false,
+        window: Cell::new((0.0, 0.0)),
     }
 }
 
@@ -94,10 +98,14 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         );
         changed = true;
     }
-    s.ui.poll(clock, tx) || changed
+    if s.pages.command_palette.poll(clock) {
+        changed = true;
+    }
+    s.ui.poll(clock, tx) || s.pages.maps.poll(clock, tx) || changed
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
+    s.window.set(cx.window_size());
     let k = Theme::of(s.dark.unwrap_or(cx.system_dark()));
     let mut layer = Vec::new();
     if let Some(slug) = &s.page {
@@ -118,11 +126,21 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let side = (cx.window_width() - (columns - 1) as f32) / columns as f32;
     let grid = el().w_full().grid_columns(&vec![GridTrack::fr(1.0); columns]).gap(1.0).fill(k.hairline).children(
         cells::all(s, k, &mut layer).into_iter().map(|(name, body)| {
-            let title = text(name).font(rune::TextStyle { weight: 500.0, ..type_::BASE }).color(k.text_subtle);
+            let slug = slug(name);
+            let title = row()
+                .absolute(16.0, 16.0)
+                .hover_group_pointer()
+                .cursor(Cursor::Pointer)
+                .role("link")
+                .label(name)
+                .focusable(true)
+                .press_on_return()
+                .on_press(move |s: &mut State| s.page = Some(slug.clone()))
+                .child(Text::new(name).bold().secondary().build(k).a11y_hidden().group_color(k.text_default));
             el().w_full()
                 .h(side)
                 .fill(k.canvas)
-                .child(title.absolute(16.0, 16.0))
+                .child(title)
                 .child(el().w_full().h_full().padding(32.0).center().child(body))
         }),
     );
@@ -133,13 +151,31 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 /// The demos of one component, one under the other.
 fn page(demos: pages::Demos, k: &Theme) -> El {
+    let back = Link::action("All components", |s: &mut State| s.page = None).font(type_::SM).build(k);
     let demos = demos.into_iter().map(|(name, demo)| {
         let title = text(name).font(rune::TextStyle { weight: 500.0, ..type_::BASE }).color(k.text_subtle);
         let stage = el().w_full().min_h(120.0).padding(24.0).center().child(demo);
         col().w_full().gap(8.0).child(title).child(stage.radius(8.0).border(1.0, k.hairline).border_layout())
     });
-    let list = col().w_full().max_w(736.0).gap(32.0).px(24.0).py(48.0).children(demos);
+    let list = col().w_full().max_w(736.0).gap(32.0).px(24.0).py(48.0).child(back).children(demos);
     col().w_full().h_full().items_center().scroll(ScrollSpec::default()).child(list)
+}
+
+fn slug(name: &str) -> String {
+    let mut slug = String::new();
+    for (i, c) in name.chars().enumerate() {
+        if c == ' ' {
+            slug.push('-');
+        } else if c.is_ascii_uppercase() {
+            if i > 0 {
+                slug.push('-');
+            }
+            slug.push(c.to_ascii_lowercase());
+        } else {
+            slug.push(c);
+        }
+    }
+    slug
 }
 
 fn open_select(s: &mut State) {

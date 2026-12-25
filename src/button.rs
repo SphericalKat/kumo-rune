@@ -1,10 +1,12 @@
-use rune::{Color, Cursor, El, IconSource, IntoPressHandler, Shadow, TxHandler, el, row};
+use rune::{Color, Cursor, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
 use rune_headless as headless;
 
-use crate::base::{SHADOW_XS, Size, Wire, fade, focus_ring, glyph, oklab_gradient, ringed, say, still, toward, wired};
+use crate::base::{SHADOW_XS, Size, Wire, fade, glyph, oklab_gradient, ringed, say, still, toward, wired};
 use crate::loader::spinner;
+use crate::popup::Tooltip;
 use crate::type_::{BASE, XS, weight};
-use crate::{Theme, icons};
+use crate::ui::FocusTrack;
+use crate::{Theme, Ui, icons};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -37,6 +39,7 @@ pub struct Button {
     icon: Option<IconSource>,
     icon_size: Option<f32>,
     variant: ButtonVariant,
+    variant_set: bool,
     size: Size,
     shape: Shape,
     loading: bool,
@@ -44,10 +47,18 @@ pub struct Button {
     press: Option<TxHandler>,
     wire: Vec<Wire>,
     joined: Option<(bool, bool)>,
+    corner_override: Option<[f32; 4]>,
+    fixed: Option<(f32, f32, f32)>,
     ringless: bool,
+    focus: Option<(f32, Color)>,
     ink: Option<Color>,
     tone: Option<Color>,
     accent: Option<(Color, Color)>,
+    icon_sequence: Option<rune::Sequence>,
+    href: Option<String>,
+    title: Option<String>,
+    refresh: bool,
+    align_start: bool,
 }
 
 impl Button {
@@ -57,6 +68,7 @@ impl Button {
             icon: None,
             icon_size: None,
             variant: ButtonVariant::default(),
+            variant_set: false,
             size: Size::default(),
             shape: Shape::Base,
             loading: false,
@@ -64,10 +76,18 @@ impl Button {
             press: None,
             wire: Vec::new(),
             joined: None,
+            corner_override: None,
+            fixed: None,
             ringless: false,
+            focus: None,
             ink: None,
             tone: None,
             accent: None,
+            icon_sequence: None,
+            href: None,
+            title: None,
+            refresh: false,
+            align_start: false,
         }
     }
 
@@ -78,7 +98,11 @@ impl Button {
 
     /// A button with the refresh icon, which turns while `loading`.
     pub fn refresh(label: impl Into<String>) -> Button {
-        Button::icon_only(&icons::ARROWS_CLOCKWISE, label)
+        Button {
+            icon: Some((&icons::ARROWS_CLOCKWISE).into()),
+            refresh: true,
+            ..Button::icon_only(&icons::ARROWS_CLOCKWISE, label)
+        }
     }
 
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
@@ -94,6 +118,7 @@ impl Button {
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
+        self.variant_set = true;
         self
     }
 
@@ -141,9 +166,24 @@ impl Button {
     }
 
     /// Opens `url` when pressed, and reads as a link.
-    pub fn href(self, url: impl Into<String>) -> Self {
-        let url = url.into();
-        self.with(move |e| e.href(url))
+    pub fn href(mut self, url: impl Into<String>) -> Self {
+        self.href = Some(url.into());
+        if !self.variant_set {
+            self.variant = ButtonVariant::Ghost;
+        }
+        self
+    }
+
+    /// Accepted for parity with Kumo's LinkButton; Rune opens every href the same way.
+    pub fn external(self, _external: bool) -> Self {
+        self
+    }
+
+    /// A tooltip shown on hover and keyboard focus. While disabled or loading, the button stays
+    /// focusable so the tooltip can explain why it is unavailable.
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
     }
 
     pub fn key(self, key: impl Into<String>) -> Self {
@@ -152,6 +192,12 @@ impl Button {
     }
 
     /// Changes the finished element: a width, a margin, a handler the builder doesn't offer.
+    /// Packs the label at the start of a stretched button.
+    pub fn justify_start(mut self) -> Self {
+        self.align_start = true;
+        self
+    }
+
     pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
         self.wire.push(Box::new(f));
         self
@@ -160,6 +206,12 @@ impl Button {
     /// Square corners on the joined sides, as `(left, right)`, and no drop shadow.
     pub(crate) fn joined(mut self, left: bool, right: bool) -> Self {
         self.joined = Some((left, right));
+        self
+    }
+
+    /// The corner radii of a control inside a group or toolbar.
+    pub(crate) fn corners(mut self, corners: [f32; 4]) -> Self {
+        self.corner_override = Some(corners);
         self
     }
 
@@ -172,14 +224,16 @@ impl Button {
     /// A toast's close button: 20 points, tinted with the toast's own colour.
     pub(crate) fn toast_close(self, ink: Color) -> Self {
         let hovered = fade(ink, 0.15);
-        self.ghost()
-            .size(Size::Sm)
-            .icon_size(12.0)
-            .ink(ink)
-            .with(move |e| e.size(20.0, 20.0).radius(4.0).hover_fill(hovered))
+        self.ghost().size(Size::Sm).icon_size(12.0).ink(ink).fixed(20.0, 20.0, 4.0).with(move |e| e.hover_fill(hovered))
     }
 
-    pub(crate) fn ink(mut self, ink: Color) -> Self {
+    /// Replaces the default focus rings with one keyboard-only ring of `width` points.
+    pub fn focus_ring(mut self, width: f32, color: Color) -> Self {
+        self.focus = Some((width, color));
+        self
+    }
+
+    pub fn ink(mut self, ink: Color) -> Self {
         self.ink = Some(ink);
         self
     }
@@ -197,82 +251,165 @@ impl Button {
         self
     }
 
-    pub fn build(self, k: &Theme) -> El {
-        let (h, pad, pad_icon, gap, radius, font) = match self.size {
+    pub(crate) fn icon_sequence(mut self, sequence: rune::Sequence) -> Self {
+        self.icon_sequence = Some(sequence);
+        self
+    }
+
+    pub(crate) fn size_of(&self) -> Size {
+        self.size
+    }
+
+    pub(crate) fn is_hard_disabled(&self) -> bool {
+        (self.disabled || self.loading) && self.title.as_deref().is_none_or(str::is_empty)
+    }
+
+    /// The button as a quiet toolbar control: ghost, the toolbar's size, square when icon-only.
+    pub(crate) fn in_toolbar(mut self, size: Size) -> Self {
+        self.variant = ButtonVariant::Ghost;
+        self.variant_set = true;
+        self.size = size;
+        if self.shape == Shape::Base && self.label.is_empty() && self.icon.is_some() {
+            self.shape = Shape::Square;
+        }
+        self
+    }
+
+    fn fixed(mut self, w: f32, h: f32, radius: f32) -> Self {
+        self.fixed = Some((w, h, radius));
+        self
+    }
+
+    fn build_inner(self, k: &Theme, tip: Option<(&Ui, String)>, layer: &mut Vec<El>) -> El {
+        let (mut h, pad, pad_icon, gap, mut radius, font) = match self.size {
             Size::Xs => (20.0, 6.0, 4.0, 4.0, 4.0, weight(XS, 500.0)),
             Size::Sm => (26.0, 8.0, 6.0, 4.0, 6.0, weight(XS, 500.0)),
             Size::Base => (36.0, 12.0, 10.0, 6.0, 8.0, weight(BASE, 500.0).lh(20.0)),
             Size::Lg => (40.0, 16.0, 14.0, 8.0, 8.0, weight(BASE, 500.0).lh(20.0)),
         };
-        let off = self.disabled || self.loading;
-        let text_off = fade(k.text_default, 0.7);
+        let mut width = None;
+        if let Some((w, fh, r)) = self.fixed {
+            width = Some(w);
+            h = fh;
+            radius = r;
+        }
+        let has_title = self.title.as_deref().is_some_and(|t| !t.is_empty());
+        // A refresh button keeps taking presses while its icon turns.
+        let loading = self.loading && !self.refresh;
+        let off = self.disabled || loading;
+        let unavailable = has_title && off;
+        let is_link = self.href.is_some();
+        let link_like = is_link && !off;
         let ink = match self.variant {
             _ if self.ink.is_some() => self.ink.unwrap_or(k.text_default),
             ButtonVariant::Primary | ButtonVariant::Destructive => Color::WHITE,
             ButtonVariant::SecondaryDestructive if off => fade(k.text_danger, 0.7),
             ButtonVariant::SecondaryDestructive => k.text_danger,
             ButtonVariant::Ghost | ButtonVariant::Outline if off => k.text_subtle,
-            ButtonVariant::Secondary if off => text_off,
+            ButtonVariant::Secondary if off => fade(k.text_default, 0.7),
             _ => k.text_default,
         };
 
-        let mut e = row().items_center().justify_center().gap(gap).h(h);
+        let mut corners = match self.shape {
+            Shape::Circle => [h / 2.0; 4],
+            _ => match self.joined {
+                Some((left, right)) => {
+                    let (l, r) = (if left { 0.0 } else { radius }, if right { 0.0 } else { radius });
+                    [l, r, r, l]
+                }
+                None => [radius; 4],
+            },
+        };
+        if let Some(c) = self.corner_override {
+            corners = c;
+        }
+        let mut e = row().items_center().gap(gap).h(h);
+        e = if self.align_start { e.justify_start() } else { e.justify_center() };
         e = match (self.shape, self.size) {
             (Shape::Base, _) => e.pl(if self.icon.is_some() || self.loading { pad_icon } else { pad }).pr(pad),
             (_, Size::Xs) => e.size(14.0, 14.0),
             _ => e.w(h),
         };
-        let corners = match self.joined {
-            _ if self.shape == Shape::Circle => [h / 2.0; 4],
-            Some((left, right)) => {
-                let (l, r) = (if left { 0.0 } else { radius }, if right { 0.0 } else { radius });
-                [l, r, r, l]
-            }
-            None => [radius; 4],
-        };
+        if let Some(w) = width {
+            e = e.w(w);
+        }
         e = e.corners(corners);
 
         let drop: &[Shadow] = if self.joined.is_some() { &[] } else { SHADOW_XS };
         let ring = |e: El, color: Color| if self.ringless { e } else { ringed(e, 1.0, color, drop) };
+        let emphasis = matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive);
+        let tone = match self.variant {
+            ButtonVariant::Primary => Some(self.tone.unwrap_or(k.brand)),
+            ButtonVariant::Destructive => Some(self.tone.unwrap_or(k.danger)),
+            _ => None,
+        };
+        let mut hover_ring_edge = None;
         e = match self.variant {
             ButtonVariant::Primary | ButtonVariant::Destructive => {
-                let tone = self.tone.unwrap_or(if self.variant == ButtonVariant::Primary { k.brand } else { k.danger });
+                let tone = tone.unwrap_or(k.brand);
                 let (top, start) = (toward(tone, 1.0, 0.3), toward(tone, 1.0, 0.15));
                 let lit = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: top, inset: true };
-                e = ring(oklab_gradient(e.fill(tone), start, tone), toward(tone, 0.0, 0.1));
-                if off {
-                    e.box_shadow(lit)
-                } else {
-                    let hovered = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners);
-                    let hovered = oklab_gradient(hovered.fill(tone), top, tone);
-                    e.box_shadow(lit).hover_group_pointer().child(hovered.group_opacity(0.0, 1.0).inert())
-                }
+                let ring_color = toward(tone, 0.0, 0.1);
+                let base = ring(e.fill(toward(tone, 1.0, 0.3)), ring_color);
+                let gradient =
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).inert().a11y_hidden();
+                let rest = oklab_gradient(gradient.fill(tone), start, tone);
+                let hovered = oklab_gradient(
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).inert().a11y_hidden(),
+                    top,
+                    tone,
+                );
+                base.box_shadow(lit).hover_group_pointer().child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
             }
             ButtonVariant::Secondary if off => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::Secondary => ring(e.fill(k.base).hover_fill(k.tint), k.line),
             ButtonVariant::SecondaryDestructive if off => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::SecondaryDestructive => {
-                hover_ring(ringed(e.fill(k.base), 0.0, Color::TRANSPARENT, drop), k.line, fade(k.danger, 0.3), corners)
+                let edge = hover_edge(k.line, fade(k.danger, 0.3), corners);
+                hover_ring_edge = Some(edge);
+                ring(e.fill(k.base), k.line)
             }
-            ButtonVariant::Ghost if off => e,
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
             ButtonVariant::Outline => {
                 if let Some((accent, _)) = self.accent {
                     let line = fade(accent, 0.5);
-                    e = hover_ring(ringed(e.fill(Color::TRANSPARENT), 0.0, Color::TRANSPARENT, drop), line, line, corners);
-                    e.hover_fill(fade(accent, 0.1))
+                    let edge = hover_edge(line, line, corners);
+                    hover_ring_edge = Some(edge);
+                    ring(e, line).hover_fill(fade(accent, 0.1))
                 } else {
-                    hover_ring(ringed(e, 0.0, Color::TRANSPARENT, drop), k.line, fade(k.focus, 0.25), corners)
+                    let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
+                    hover_ring_edge = Some(edge);
+                    ring(e, k.line)
                 }
             }
         };
+        if let Some(edge) = hover_ring_edge {
+            e = e.hover_group_pointer().child(edge);
+        }
 
-        let icon_size = self.icon_size.unwrap_or(font.size);
-        if self.loading {
-            e = e.child(spinner(if self.size == Size::Base || self.size == Size::Lg { 14.0 } else { 12.0 }, ink));
+        let icon_size = if self.refresh {
+            match self.size {
+                Size::Xs => 12.0,
+                Size::Sm => 16.0,
+                Size::Base => 18.0,
+                Size::Lg => 20.0,
+            }
+        } else {
+            self.icon_size.unwrap_or(font.size)
+        };
+        let mut content = Vec::new();
+        if self.loading && !self.refresh {
+            content.push(spinner(if self.size == Size::Lg { 16.0 } else { 14.0 }, ink));
         } else if let Some(i) = self.icon {
-            e = e.child(glyph(i, icon_size, ink));
+            let mut g = glyph(i, icon_size, ink);
+            if self.refresh && self.loading {
+                g = g.looping(LoopSpec::rotation(1.0));
+            }
+            if let Some(sequence) = self.icon_sequence {
+                g = g.sequence(sequence);
+            }
+            content.push(g);
         }
         if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
@@ -281,57 +418,195 @@ impl Button {
             } else {
                 words
             };
-            e = e.child(words);
+            content.push(words);
         }
-        e = e.unselectable().cursor(if off { Cursor::NotAllowed } else { Cursor::Pointer });
-        let mut button = headless::Button::new(focus_ring(still(e), k)).label(self.label).disabled(off);
-        if let Some(press) = self.press {
+        if emphasis {
+            let inner = row().items_center().gap(6.0).children(content);
+            e = e.child(inner);
+        } else {
+            for child in content {
+                e = e.child(child);
+            }
+        }
+
+        if self.variant == ButtonVariant::Outline && !off {
+            e = e.hover_group_pointer();
+        }
+        if is_link {
+            e = e.selectable(true);
+        } else {
+            e = e.unselectable();
+        }
+        e = e.cursor(if off { Cursor::NotAllowed } else { Cursor::Pointer });
+
+        let edge = tone.map(|t| toward(t, 0.0, 0.1));
+        let keyboard = edge.unwrap_or(k.brand);
+        let pointer = if emphasis {
+            edge
+        } else {
+            match self.variant {
+                ButtonVariant::Ghost => None,
+                _ => Some(k.focus_soft()),
+            }
+        };
+        e = e.no_focus_ring();
+        if let Some((width, color)) = self.focus {
+            e = e.focus_ring(width, 0.0, color);
+        } else {
+            if let Some(color) = pointer {
+                e = e.child(ring_overlay(corners, 1.0, color).focus_ring_always());
+            }
+            e = e.child(ring_overlay(corners, 2.0, keyboard));
+        }
+
+        let name = if self.label.is_empty() && has_title {
+            self.title.clone().unwrap_or_default()
+        } else {
+            self.label.clone()
+        };
+        let mut button = headless::Button::new(still(e)).label(name);
+        if unavailable {
+            button = button.aria_disabled(true);
+        } else {
+            button = button.disabled(off);
+        }
+        let repeats_name = self.title.as_deref().is_some_and(|t| t == self.label);
+        if unavailable
+            && !repeats_name
+            && let Some(title) = self.title.clone()
+        {
+            button = button.description(title);
+        }
+        let press = self.press.clone();
+        if !link_like && let Some(press) = press.clone() {
             button = button.on_press(press);
         }
-        let mut e = button.build().busy(self.loading);
-        if self.disabled && !self.loading
-            || off && matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Destructive)
-        {
+        let mut e = button.build().busy(loading);
+        if let Some(url) = self.href.clone().filter(|_| link_like) {
+            e = e.href(url);
+            e = e.role("link");
+            if let Some(press) = press {
+                e = e.chain_on_press(press);
+            }
+        }
+        if self.disabled || off && emphasis {
             e = e.layer_opacity(0.5);
         }
-        wired(e, self.wire)
+        e = wired(e, self.wire);
+        match (tip, self.title.filter(|_| has_title)) {
+            (Some((ui, key)), Some(title)) => Tooltip::new(ui, key, title).build(e, k, layer),
+            _ => e,
+        }
     }
+
+    pub fn build(self, k: &Theme) -> El {
+        self.build_inner(k, None, &mut Vec::new())
+    }
+
+    /// Builds the button with its `title` tooltip, keyed in the window for `ui`.
+    pub fn build_with(self, ui: &Ui, key: impl Into<String>, k: &Theme, layer: &mut Vec<El>) -> El {
+        self.build_inner(k, Some((ui, key.into())), layer)
+    }
+}
+
+/// A focus ring that overlays the button instead of taking room in its layout.
+fn ring_overlay(corners: [f32; 4], width: f32, color: Color) -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .corners(corners)
+        .focus_ring(width, 0.0, color)
+        .inert()
+        .a11y_hidden()
 }
 
 /// A ring that changes colour under the pointer, which a shadow can't do.
-fn hover_ring(e: El, rest: Color, hovered: Color, corners: [f32; 4]) -> El {
-    let edge = el()
-        .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+fn hover_edge(rest: Color, hovered: Color, corners: [f32; 4]) -> El {
+    el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
         .corners(corners.map(|r| if r > 0.0 { r + 1.0 } else { 0.0 }))
         .border(1.0, rest)
         .group_border(hovered)
-        .inert();
-    e.hover_group_pointer().child(edge)
+        .inert()
+}
+
+enum GroupItem<'a> {
+    Button(Button),
+    Dropdown(crate::Dropdown<'a>, Button),
 }
 
 /// Buttons joined into one control.
-pub struct ButtonGroup {
+pub struct ButtonGroup<'a> {
     label: String,
-    buttons: Vec<Button>,
+    items: Vec<GroupItem<'a>>,
+    focus: Option<FocusTrack>,
 }
 
-impl ButtonGroup {
+impl<'a> ButtonGroup<'a> {
     /// Screen readers read `label` as the group's name.
-    pub fn new(label: impl Into<String>) -> ButtonGroup {
-        ButtonGroup { label: label.into(), buttons: Vec::new() }
+    pub fn new(label: impl Into<String>) -> ButtonGroup<'a> {
+        ButtonGroup { label: label.into(), items: Vec::new(), focus: None }
     }
 
     pub fn child(mut self, button: Button) -> Self {
-        self.buttons.push(button);
+        self.items.push(GroupItem::Button(button));
+        self
+    }
+
+    /// A dropdown menu with its trigger button joined into the group.
+    pub fn dropdown(mut self, menu: crate::Dropdown<'a>, trigger: Button) -> Self {
+        self.items.push(GroupItem::Dropdown(menu, trigger));
+        self
+    }
+
+    /// Remembers which child the keyboard focused, so it can sit above its neighbours.
+    pub fn track(mut self, ui: &Ui, key: impl Into<String>) -> Self {
+        self.focus = Some(FocusTrack::new(ui, key));
         self
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let last = self.buttons.len().saturating_sub(1);
-        row()
-            .role("group")
-            .label(self.label)
-            .w_fit()
-            .children(self.buttons.into_iter().enumerate().map(|(i, b)| b.joined(i > 0, i < last).build(k)))
+        self.build_with(k, &mut Vec::new())
+    }
+
+    pub fn build_with(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let last = self.items.len().saturating_sub(1);
+        let focused = self.focus.as_ref().and_then(FocusTrack::at);
+        let hard: Vec<bool> = self
+            .items
+            .iter()
+            .map(|item| match item {
+                GroupItem::Button(b) => b.is_hard_disabled(),
+                GroupItem::Dropdown(_, trigger) => trigger.is_hard_disabled(),
+            })
+            .collect();
+        let mut children = Vec::new();
+        for (i, item) in self.items.into_iter().enumerate() {
+            let size = match &item {
+                GroupItem::Button(b) => b.size_of(),
+                GroupItem::Dropdown(_, trigger) => trigger.size_of(),
+            };
+            let e = match item {
+                GroupItem::Button(b) => b.joined(i > 0, i < last).build(k),
+                GroupItem::Dropdown(menu, trigger) => {
+                    let trigger = trigger.joined(i > 0, i < last);
+                    menu.build(trigger, k, layer)
+                }
+            };
+            let next_disabled = hard.get(i + 1).copied().unwrap_or(false);
+            let keyboard_focused = matches!(focused, Some((at, true)) if at == i);
+            let clip = i < last && next_disabled && !keyboard_focused;
+            let mut e = if clip {
+                let child = e.ml(1.0).mr(-1.0).mt(1.0);
+                row().clip_x().h(size.points() + 2.0).mt(-1.0).mb(-1.0).ml(-1.0).mr(1.0).child(child)
+            } else {
+                e
+            };
+            if let Some(track) = &self.focus {
+                e = e.on_focus_within_change_handler(track.watch(i));
+            }
+            if matches!(focused, Some((at, true)) if at == i) {
+                e = e.paint_order(1);
+            }
+            children.push(e);
+        }
+        row().role("group").label(self.label).w_fit().children(children)
     }
 }

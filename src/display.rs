@@ -1,24 +1,30 @@
 use std::rc::Rc;
 
 use rune::{
-    Color, Cursor, Curve, El, GridTrack, IconSource, IntoPressHandler, Shape, Span, TextDecoration, TextStyle,
-    TxHandler, col, el, row,
+    Beat, BoolHandler, Color, Cursor, Curve, Easing, El, GridTrack, IconSource, IntoPressHandler, Link as TextLink,
+    LinkPaint, Sequence, Shadow, Shape, Side, Span, TextDecoration, TextStyle, Transition, TxHandler, col, el, oklch,
+    row,
 };
-use rune_headless as headless;
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, POPUP, SHADOW_SM, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, ringed, say, still, wired,
+    EASE, EASE_OUT, FAST, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, oklab_gradient, ringed, say, still, toward,
+    wired,
 };
-use crate::type_::{BASE, LG, MD, MONO, SM, XL, XS, XXL, tabular, weight};
-use crate::{Button, Theme, Ui, icons};
+use crate::type_::{BASE, LG, MD, MONO, MONO_LG, SM, XS, tabular, weight};
+use crate::{Theme, Ui, icons};
 
-/// Text in Kumo's sizes and colours. One line until [`Text::wrap`].
+/// Text in Kumo's sizes and colours. Wraps by default; one line with [`Text::truncate`].
 pub struct Text {
     words: String,
-    style: TextStyle,
     ink: Ink,
-    wrap: bool,
-    heading: Option<u8>,
+    size: Size,
+    mono: bool,
+    heading: bool,
+    weight: f32,
+    tabular: bool,
+    truncate: bool,
+    level: Option<u8>,
+    line: Option<f32>,
 }
 
 enum Ink {
@@ -31,46 +37,59 @@ enum Ink {
 
 impl Text {
     pub fn new(words: impl Into<String>) -> Text {
-        Text { words: words.into(), style: BASE, ink: Ink::Default, wrap: false, heading: None }
+        Text {
+            words: words.into(),
+            ink: Ink::Default,
+            size: Size::Base,
+            mono: false,
+            heading: false,
+            weight: 400.0,
+            tabular: false,
+            truncate: false,
+            level: None,
+            line: None,
+        }
     }
 
-    fn heading(mut self, level: u8, style: TextStyle) -> Self {
-        self.heading = Some(level);
-        self.style = weight(style, 600.0);
+    /// A heading at 16 on 24, weight 600. Pass [`Text::level`] for a semantic heading.
+    pub fn heading(mut self) -> Self {
+        self.heading = true;
         self
     }
 
-    /// 30 points.
-    pub fn heading1(self) -> Self {
-        self.heading(1, XXL)
+    /// Makes this a semantic heading at `level` (1 to 6).
+    pub fn level(mut self, level: u8) -> Self {
+        self.level = Some(level);
+        self
     }
 
-    /// 24 points.
-    pub fn heading2(self) -> Self {
-        self.heading(2, XL)
-    }
-
-    /// 16 points.
-    pub fn heading3(self) -> Self {
-        self.heading(3, MD)
-    }
-
-    /// 12, 13, 14 or 16 points.
+    /// 12, 13, 14 or 16 points. Headings grow only at `Lg`; mono grows to 14 on 21 at `Lg`.
     pub fn size(mut self, size: Size) -> Self {
-        let weight = self.style.weight;
-        self.style = match size {
-            Size::Xs => XS,
-            Size::Sm => SM,
-            Size::Base => BASE,
-            Size::Lg => MD,
-        };
-        self.style.weight = weight;
+        self.size = size;
         self
     }
 
-    /// Weight 500.
-    pub fn medium(mut self) -> Self {
-        self.style.weight = 500.0;
+    /// Tabular digits, so numbers keep their width as they change.
+    pub fn tabular(mut self) -> Self {
+        self.tabular = true;
+        self
+    }
+
+    /// Kumo's `bold` prop: weight 500.
+    pub fn bold(mut self) -> Self {
+        self.weight = 500.0;
+        self
+    }
+
+    /// Weight 600.
+    pub fn semibold(mut self) -> Self {
+        self.weight = 600.0;
+        self
+    }
+
+    /// The line height in points.
+    pub fn leading(mut self, px: f32) -> Self {
+        self.line = Some(px);
         self
     }
 
@@ -90,8 +109,9 @@ impl Text {
         self
     }
 
+    /// Monospaced text. At `Lg` it is 14 on 21; otherwise 13 on 18.57.
     pub fn mono(mut self) -> Self {
-        self.style = MONO;
+        self.mono = true;
         self
     }
 
@@ -101,8 +121,9 @@ impl Text {
         self
     }
 
-    pub fn wrap(mut self) -> Self {
-        self.wrap = true;
+    /// Cuts the text with an ellipsis when it overflows its container.
+    pub fn truncate(mut self) -> Self {
+        self.truncate = true;
         self
     }
 
@@ -114,9 +135,24 @@ impl Text {
             Ink::Error => k.text_danger,
             Ink::Custom(color) => color,
         };
-        let e = say(self.words, self.style, ink);
-        let e = if self.wrap { e.wrap() } else { e };
-        match self.heading {
+        let style = if self.heading {
+            weight(if self.size == Size::Lg { LG } else { MD }, 600.0)
+        } else if self.mono {
+            if self.size == Size::Lg { MONO_LG } else { MONO }
+        } else {
+            let style = match self.size {
+                Size::Xs => XS,
+                Size::Sm => SM,
+                Size::Base => BASE,
+                Size::Lg => MD,
+            };
+            weight(style, self.weight)
+        };
+        let style = if self.tabular { crate::type_::tabular(style) } else { style };
+        let style = if let Some(px) = self.line { style.lh(px) } else { style };
+        let e = say(self.words, style, ink);
+        let e = if self.truncate { e.truncate().min_w(0.0) } else { e.wrap() };
+        match self.level {
             Some(level) => e.role("heading").level(level.into()),
             None => e,
         }
@@ -139,7 +175,10 @@ pub struct Link {
     variant: LinkVariant,
     style: TextStyle,
     color: Option<Color>,
-    icon: Option<IconSource>,
+    external: bool,
+    content: Option<El>,
+    pill: bool,
+    url: Option<String>,
     wire: Vec<Wire>,
 }
 
@@ -147,14 +186,36 @@ impl Link {
     /// Pressing the link opens `url`.
     pub fn new(label: impl Into<String>, url: impl Into<String>) -> Link {
         let url = url.into();
-        let wire: Vec<Wire> = vec![Box::new(move |e| e.href(url))];
-        Link { label: label.into(), variant: LinkVariant::Default, style: BASE, color: None, icon: None, wire }
+        let target = url.clone();
+        let wire: Vec<Wire> = vec![Box::new(move |e| e.href(target))];
+        Link {
+            label: label.into(),
+            variant: LinkVariant::Default,
+            style: BASE,
+            color: None,
+            external: false,
+            content: None,
+            pill: false,
+            url: Some(url),
+            wire,
+        }
     }
 
     /// Runs `press` instead of opening an address.
     pub fn action<M>(label: impl Into<String>, press: impl IntoPressHandler<M>) -> Link {
         let press = press.into_tx_handler();
-        Link { wire: vec![Box::new(move |e| e.on_press(press).press_on_return())], ..Link::new(label, "") }
+        let wire: Vec<Wire> = vec![Box::new(move |e| e.on_press(press).press_on_return())];
+        Link {
+            label: label.into(),
+            variant: LinkVariant::Default,
+            style: BASE,
+            color: None,
+            external: false,
+            content: None,
+            pill: false,
+            url: None,
+            wire,
+        }
     }
 
     pub fn variant(mut self, variant: LinkVariant) -> Self {
@@ -172,9 +233,28 @@ impl Link {
         self
     }
 
-    /// An icon after the words, such as `icons::ARROW_SQUARE_OUT`.
-    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
-        self.icon = Some(icon.into());
+    /// The external-link arrow after the words. Its stroke is thicker in dark mode.
+    pub fn external(mut self) -> Self {
+        self.external = true;
+        self
+    }
+
+    /// Shows `content` instead of the words, such as a [`Badge`].
+    pub fn content(mut self, content: El) -> Self {
+        self.content = Some(content);
+        self
+    }
+
+    /// Round corners, as a link that wraps a badge has.
+    pub fn pill(mut self) -> Self {
+        self.pill = true;
+        self
+    }
+
+    /// A stable name for this link, for tracing and tests.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        let key = key.into();
+        self.wire.push(Box::new(move |e| e.key(key)));
         self
     }
 
@@ -186,29 +266,40 @@ impl Link {
         };
         let motion = Curve::tween(FAST, EASE);
         let em = self.style.size;
-        let len = self.label.len();
-        let line = |color: Color| TextDecoration::underline(0..len).color(color).thickness(em * 0.0625);
-        let words = say(self.label.clone(), self.style, ink).a11y_hidden();
-        let words = if self.variant == LinkVariant::Plain {
-            words.group_color(fade(ink, 0.7)).group_motion(motion, motion)
-        } else {
-            let solid =
-                say(self.label.clone(), self.style, Color::TRANSPARENT).text_decoration(line(ink)).a11y_hidden();
-            el().child(words.text_decoration(line(fade(ink, k.link_line))))
-                .child(solid.absolute(0.0, 0.0).group_opacity(0.0, 1.0).group_motion(motion, motion).inert())
-        };
-        let e = focus_ring(row(), k)
+        let line = |color: Color| underline(0..self.label.len(), em).color(color);
+        let plain = self.variant == LinkVariant::Plain;
+        let hover_ink = fade(ink, 0.7);
+        let body = self.content.or_else(|| {
+            let words = say(self.label.clone(), self.style, ink).a11y_hidden();
+            Some(if plain {
+                words.group_color(hover_ink).group_motion(motion, motion)
+            } else {
+                let solid =
+                    say(self.label.clone(), self.style, Color::TRANSPARENT).text_decoration(line(ink)).a11y_hidden();
+                el().child(words.text_decoration(line(fade(ink, k.link_line))))
+                    .child(solid.absolute(0.0, 0.0).group_opacity(0.0, 1.0).group_motion(motion, motion).inert())
+            })
+        });
+        let mut e = row()
             .w_fit()
             .items_center()
             .gap(em * 0.1875)
-            .radius(2.0)
+            .radius(if self.pill { 999.0 } else { 3.0 })
+            .focus_ring(2.0, 0.0, browser_focus(k))
             .role("link")
             .label(self.label)
             .focusable(true)
+            .press_on_return()
             .cursor(Cursor::Pointer)
-            .hover_group_pointer()
-            .child(words)
-            .children(self.icon.map(|i| glyph(i, em, ink)));
+            .hover_group_pointer();
+        if let Some(body) = body {
+            e = e.child(body);
+        }
+        if self.external {
+            let i = if k.dark { &icons::EXTERNAL_DARK } else { &icons::EXTERNAL };
+            let g = glyph(i, em, ink);
+            e = e.child(if plain { g.group_color(hover_ink).group_motion(motion, motion) } else { g });
+        }
         wired(e, self.wire)
     }
 }
@@ -217,6 +308,7 @@ impl Link {
 pub enum BadgeVariant {
     #[default]
     Secondary,
+    Primary,
     Inverted,
     Outline,
     Beta,
@@ -229,6 +321,7 @@ pub enum BadgeVariant {
     Orange,
     Green,
     Teal,
+    TealSubtle,
     Blue,
     Purple,
 }
@@ -257,49 +350,73 @@ impl Badge {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let (fill, ink) = match self.variant {
-            _ if self.dot.is_some() => (Color::TRANSPARENT, k.text_default),
-            BadgeVariant::Secondary => (k.badge_secondary, k.badge_secondary_text),
-            BadgeVariant::Inverted => (k.badge_inverted, k.badge_inverted_text),
-            BadgeVariant::Outline => (k.base, k.text_default),
-            BadgeVariant::Beta => (Color::TRANSPARENT, k.text_link),
-            BadgeVariant::Info => (k.info_tint, k.text_info),
-            BadgeVariant::Success => (k.success_tint, k.text_success),
-            BadgeVariant::Warning => (k.warning_tint, k.text_warning),
-            BadgeVariant::Error => (k.danger_tint, k.text_danger),
-            BadgeVariant::Neutral => (k.badge_neutral, Color::WHITE),
-            BadgeVariant::Red => (k.badge_red, Color::WHITE),
-            BadgeVariant::Orange => (k.badge_orange, Color::BLACK),
-            BadgeVariant::Green => (k.badge_green, Color::WHITE),
-            BadgeVariant::Teal => (k.badge_teal, Color::WHITE),
-            BadgeVariant::Blue => (k.badge_blue, Color::WHITE),
-            BadgeVariant::Purple => (k.badge_purple, Color::WHITE),
+        let is_dot = self.dot.is_some();
+        let outlined = !is_dot && matches!(self.variant, BadgeVariant::Outline | BadgeVariant::Beta);
+        let (fill, ink) = if is_dot {
+            (Color::TRANSPARENT, k.text_default)
+        } else {
+            match self.variant {
+                BadgeVariant::Primary | BadgeVariant::Inverted => (k.badge_inverted, k.badge_inverted_text),
+                BadgeVariant::Secondary => (k.badge_secondary, k.badge_secondary_text),
+                BadgeVariant::Outline => (k.base, k.text_default),
+                BadgeVariant::Beta => (Color::TRANSPARENT, k.text_link),
+                BadgeVariant::Info => (k.info_tint, k.text_info),
+                BadgeVariant::Success => (k.success_tint, k.text_success),
+                BadgeVariant::Warning => (k.warning_tint, k.text_warning),
+                BadgeVariant::Error => (k.danger_tint, k.text_danger),
+                BadgeVariant::Neutral => (k.badge_neutral, Color::WHITE),
+                BadgeVariant::Red => (k.badge_red, Color::WHITE),
+                BadgeVariant::Orange => (k.badge_orange, Color::BLACK),
+                BadgeVariant::Green => (k.badge_green, Color::WHITE),
+                BadgeVariant::Teal => (k.badge_teal, Color::WHITE),
+                BadgeVariant::TealSubtle => (Color::TRANSPARENT, k.badge_teal_subtle),
+                BadgeVariant::Blue => (k.badge_blue, Color::WHITE),
+                BadgeVariant::Purple => (k.badge_purple, Color::WHITE),
+            }
         };
+        let has_icon = self.icon.is_some() && !is_dot;
+        let radius = if outlined { 11.0 } else { 10.0 };
         let mut e = row()
             .w_fit()
             .items_center()
-            .gap(if self.dot.is_some() { 6.0 } else { 4.0 })
-            .pl(if self.icon.is_some() { 6.0 } else { 8.0 })
+            .gap(if is_dot { 6.0 } else { 4.0 })
+            .pl(if has_icon { 6.0 } else { 8.0 })
             .pr(8.0)
             .py(2.0)
-            .fill(fill);
-        e = match self.variant {
-            BadgeVariant::Outline => e.radius(11.0).border(1.0, k.fill).border_layout(),
-            BadgeVariant::Beta => e.radius(11.0).border(1.0, k.brand).border_dash(3.0, 2.0).border_layout(),
-            _ => e.radius(10.0),
-        };
-        if self.dot.is_some() {
+            .fill(fill)
+            .radius(radius);
+        if outlined {
+            e = match self.variant {
+                BadgeVariant::Outline => e.border(1.0, k.fill),
+                _ => e.border(1.0, k.brand).border_dash(3.0, 2.0),
+            }
+            .border_layout();
+        }
+        if is_dot {
             e = ringed(e, 1.0, k.hairline, &[]);
         }
-        e.children(self.dot.map(|d| d.build(k))).children(self.icon.map(|i| glyph(i, 12.0, ink))).child(say(
-            self.label,
-            weight(XS, 500.0),
-            ink,
-        ))
+        if let Some(d) = self.dot
+            && d != StatusDot::Info
+        {
+            e = e.child(d.build(k));
+        }
+        if has_icon && let Some(i) = self.icon {
+            e = e.child(glyph(i, 12.0, ink));
+        }
+        e = e.child(say(self.label, weight(XS, 500.0), ink));
+        // Kumo rings the badge in its text colour while its link is hovered.
+        let out = if outlined { 2.0 } else { 1.0 };
+        e.child(
+            el().pin(Some(-out), Some(-out), Some(-out), Some(-out))
+                .corners([radius + 1.0; 4])
+                .border(1.0, ink)
+                .group_opacity(0.0, 1.0)
+                .inert(),
+        )
     }
 }
 
-/// A 7-point dot that shows a state.
+/// A 7-point dot that shows a state. Kumo's `info` dot is empty.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StatusDot {
     #[default]
@@ -314,7 +431,7 @@ impl StatusDot {
     pub fn build(self, k: &Theme) -> El {
         let fill = match self {
             StatusDot::Neutral => k.badge_neutral,
-            StatusDot::Info => k.info,
+            StatusDot::Info => return el().size(0.0, 0.0).a11y_hidden(),
             StatusDot::Success => k.success,
             StatusDot::Warning => k.badge_orange,
             StatusDot::Error => k.badge_red,
@@ -332,13 +449,176 @@ pub enum BannerVariant {
     Error,
 }
 
+/// The visual style of a [`BannerAction`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BannerActionVariant {
+    #[default]
+    Primary,
+    Secondary,
+    Ghost,
+}
+
+/// A banner call to action in the banner's accent colour. With [`BannerAction::href`] it is a link.
+pub struct BannerAction {
+    label: String,
+    icon: Option<IconSource>,
+    variant: BannerActionVariant,
+    icon_only: bool,
+    url: Option<String>,
+    press: Option<TxHandler>,
+    disabled: bool,
+    key: Option<String>,
+}
+
+impl BannerAction {
+    pub fn new(label: impl Into<String>) -> BannerAction {
+        BannerAction {
+            label: label.into(),
+            icon: None,
+            variant: BannerActionVariant::Primary,
+            icon_only: false,
+            url: None,
+            press: None,
+            disabled: false,
+            key: None,
+        }
+    }
+
+    /// An action that shows only `icon`. Screen readers read `label`.
+    pub fn icon_only(icon: impl Into<IconSource>, label: impl Into<String>) -> BannerAction {
+        BannerAction { icon: Some(icon.into()), icon_only: true, ..BannerAction::new(label) }
+    }
+
+    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    pub fn variant(mut self, variant: BannerActionVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    pub fn secondary(self) -> Self {
+        self.variant(BannerActionVariant::Secondary)
+    }
+
+    pub fn ghost(self) -> Self {
+        self.variant(BannerActionVariant::Ghost)
+    }
+
+    /// Renders the action as a link to `url`.
+    pub fn href(mut self, url: impl Into<String>) -> Self {
+        self.url = Some(url.into());
+        self
+    }
+
+    pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
+        self.press = Some(press.into_tx_handler());
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// A stable name for this action, for tracing and tests.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    fn build(self, banner: BannerVariant, size: Size, ink: Color, k: &Theme) -> El {
+        let accent = match banner {
+            BannerVariant::Default => k.info,
+            BannerVariant::Alert => k.warning,
+            BannerVariant::Error => k.danger,
+            BannerVariant::Secondary => oklch(0.371, 0.0, 0.0),
+        };
+        let (ring, hover_bg) = match banner {
+            BannerVariant::Secondary => (fade(k.focus, 0.2), fade(k.contrast, 0.1)),
+            _ => (fade(accent, 0.5), fade(accent, 0.1)),
+        };
+        let (h, pad, lead, radius) = match size {
+            Size::Xs => (20.0, 6.0, 4.0, 4.0),
+            _ => (26.0, 8.0, 6.0, 6.0),
+        };
+        let font = weight(XS, 500.0);
+        let emphasis = self.variant == BannerActionVariant::Primary;
+        let action_ink = if emphasis { Color::WHITE } else { ink };
+        let has_label = !self.label.is_empty() && !self.icon_only;
+        let has_icon = self.icon.is_some();
+        let (pl, pr) = if has_label && has_icon { (lead, pad) } else { (pad, pad) };
+        let mut e = row()
+            .items_center()
+            .justify_center()
+            .gap(4.0)
+            .h(h)
+            .pl(pl)
+            .pr(pr)
+            .corners([radius; 4])
+            .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Pointer });
+        let motion = Curve::tween(FAST, EASE);
+        let focus_ink = match self.variant {
+            BannerActionVariant::Primary => toward(accent, 0.0, 0.1),
+            _ => k.brand,
+        };
+        e = match self.variant {
+            BannerActionVariant::Primary => {
+                let bg = toward(accent, 1.0, 0.3);
+                let start = toward(accent, 1.0, 0.15);
+                let lit = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: bg, inset: true };
+                let e = ringed(oklab_gradient(e.fill(bg), start, accent), 1.0, focus_ink, SHADOW_XS).box_shadow(lit);
+                let hovered = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners([radius; 4]);
+                let hovered = oklab_gradient(hovered.fill(accent), bg, accent);
+                e.hover_group_pointer().child(hovered.group_opacity(0.0, 1.0).inert())
+            }
+            BannerActionVariant::Secondary => ringed(e.fill(Color::TRANSPARENT), 1.0, ring, SHADOW_XS)
+                .hover_fill(hover_bg)
+                .hover_motion(motion, motion),
+            BannerActionVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(hover_bg),
+        };
+        if has_icon && let Some(icon) = self.icon {
+            e = e.child(glyph(icon, font.size, action_ink));
+        }
+        if has_label {
+            e = e.child(say(self.label.clone(), font, action_ink).a11y_hidden());
+        }
+        let e = still(e).focus_ring(2.0, 0.0, focus_ink);
+        let mut e = e.label(self.label);
+        if self.disabled {
+            e = e.layer_opacity(0.5).cursor(Cursor::NotAllowed);
+        } else if let Some(url) = self.url {
+            e = e.role("link").focusable(true).press_on_return().href(url);
+        } else {
+            e = e.role("button").focusable(true).press_on_return();
+            if let Some(press) = self.press {
+                e = e.on_press(press);
+            }
+        }
+        if let Some(key) = &self.key {
+            e = e.key(key.clone());
+        }
+        e
+    }
+}
+
+enum BannerItem {
+    Raw(El),
+    Cta(BannerAction),
+}
+
 /// A message across the width of its parent.
 pub struct Banner {
     title: Option<String>,
     description: Option<String>,
+    description_el: Option<El>,
     variant: BannerVariant,
+    size: Size,
     icon: Option<IconSource>,
-    action: Option<El>,
+    actions: Vec<BannerItem>,
+    link_action: Option<Link>,
 }
 
 impl Banner {
@@ -346,9 +626,12 @@ impl Banner {
         Banner {
             title: Some(title.into()),
             description: None,
+            description_el: None,
             variant: BannerVariant::Default,
+            size: Size::Base,
             icon: None,
-            action: None,
+            actions: Vec::new(),
+            link_action: None,
         }
     }
 
@@ -362,8 +645,20 @@ impl Banner {
         self
     }
 
+    /// Custom content under the title.
+    pub fn description_el(mut self, e: El) -> Self {
+        self.description_el = Some(e);
+        self
+    }
+
     pub fn variant(mut self, variant: BannerVariant) -> Self {
         self.variant = variant;
+        self
+    }
+
+    /// `Sm` is the compact banner for dialogs. The default is `Base`.
+    pub fn size(mut self, size: Size) -> Self {
+        self.size = size;
         self
     }
 
@@ -372,45 +667,156 @@ impl Banner {
         self
     }
 
-    /// A button at the end.
+    /// An element at the end of the banner.
     pub fn action(mut self, e: El) -> Self {
-        self.action = Some(e);
+        self.actions.push(BannerItem::Raw(e));
+        self
+    }
+
+    /// An accent-aware button or link action at the end of the banner.
+    pub fn cta(mut self, action: BannerAction) -> Self {
+        self.actions.push(BannerItem::Cta(action));
+        self
+    }
+
+    /// A link action. In a compact banner it flows inline with the description.
+    pub fn link_action(mut self, link: Link) -> Self {
+        self.link_action = Some(link);
         self
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let (fill, ink, role) = match self.variant {
-            BannerVariant::Default => (k.info_tint, k.text_info, "status"),
-            BannerVariant::Secondary => (fade(k.contrast, 0.05), fade(k.text_default, 0.7), "status"),
-            BannerVariant::Alert => (k.warning_tint, k.text_warning, "status"),
-            BannerVariant::Error => (k.danger_tint, k.text_danger, "alert"),
+        let compact = self.size == Size::Sm;
+        let small = SM.lh(17.875);
+        let fill = match self.variant {
+            BannerVariant::Default => k.info_tint,
+            BannerVariant::Secondary => fade(k.contrast, 0.05),
+            BannerVariant::Alert => k.warning_tint,
+            BannerVariant::Error => k.danger_tint,
         };
-        let words = col()
-            .grow(1.0)
-            .shrink()
-            .gap(2.0)
-            .pt(if self.title.is_some() { 0.0 } else { 1.0 })
-            .children(self.title.map(|t| say(t, weight(BASE, 500.0).lh(19.25), ink).wrap()))
-            .children(self.description.map(|d| say(d, SM.lh(17.875), ink).wrap()));
-        row()
-            .role(role)
-            .w_full()
-            .items_start()
-            .gap(12.0)
-            .px(16.0)
-            .py(12.0)
-            .radius(8.0)
-            .fill(fill)
-            .children(self.icon.map(|i| glyph(i, 14.0, ink).my(2.625)))
-            .child(words)
-            .children(self.action.map(|a| a.self_center()))
+        let ink = match self.variant {
+            BannerVariant::Default => k.text_info,
+            BannerVariant::Secondary => fade(k.text_default, 0.7),
+            BannerVariant::Alert => k.text_warning,
+            BannerVariant::Error => k.text_danger,
+        };
+        let (px, py, radius, gap) = if compact { (12.0, 8.0, 6.0, 8.0) } else { (16.0, 12.0, 8.0, 12.0) };
+        let mut root = row().w_full().gap(gap).px(px).py(py).radius(radius).fill(fill);
+        root = if compact { root.items_center() } else { root.items_start() };
+        if let Some(icon) = self.icon {
+            let (size, h) = if compact { (13.0, 16.25) } else { (14.0, 19.25) };
+            root = root.child(row().h(h).items_center().child(glyph(icon, size, ink)));
+        }
+        let variant = self.variant;
+        let no_title = self.title.is_none();
+        let title = self.title;
+        let description = self.description;
+        let description_el = self.description_el;
+        let link = self.link_action;
+        let inline_link = compact && link.as_ref().is_some_and(|l| l.url.is_some());
+        let mut actions: Vec<El> = self
+            .actions
+            .into_iter()
+            .map(|item| match item {
+                BannerItem::Raw(e) => e,
+                BannerItem::Cta(a) => a.build(variant, if compact { Size::Xs } else { Size::Sm }, ink, k),
+            })
+            .collect();
+        let link = if inline_link {
+            link
+        } else {
+            if let Some(link) = link {
+                actions.push(link.build(k));
+            }
+            None
+        };
+        let action_group = (!actions.is_empty()).then(|| row().items_center().gap(8.0).children(actions));
+        let mut content = row().min_w(0.0).grow(1.0).shrink().items_center().justify_between().gap(gap);
+        if no_title {
+            content = content.pt(1.0);
+        }
+        let body = if compact {
+            if let Some(link) = link {
+                let desc = description.unwrap_or_default();
+                let sep = " \u{2009}";
+                let label = link.label.clone();
+                let start = desc.len() + sep.len();
+                let end = start + label.len();
+                let text = format!("{desc}{sep}{label}");
+                let mut el_text = say(text, small, ink).wrap();
+                if start < end {
+                    el_text = el_text
+                        .spans(vec![Span::new(start, end).color(k.text_link)])
+                        .text_decoration(underline(start..end, small.size).color(fade(k.text_link, k.link_line)));
+                    if let Some(url) = link.url {
+                        let paint = LinkPaint::new().underline(k.text_link);
+                        el_text =
+                            el_text.link(TextLink::new(start..end, url.clone()).href(url).hover(paint).focused(paint));
+                    }
+                }
+                el_text.wrap().shrink().min_w(0.0)
+            } else {
+                let mut inner = row().flex_wrap().items_baseline().gaps(0.0, 6.0).min_w(0.0).shrink();
+                if let Some(title) = title {
+                    inner = inner.child(say(title, weight(small, 500.0), ink).shrink());
+                }
+                if let Some(description) = description {
+                    inner = inner.child(say(description, small, ink).wrap().shrink());
+                }
+                if let Some(e) = description_el {
+                    inner = inner.child(e);
+                }
+                inner
+            }
+        } else {
+            let mut stack = col().shrink().gap(2.0);
+            if let Some(title) = title {
+                stack = stack.child(say(title, weight(BASE, 500.0).lh(19.25), ink).wrap());
+            }
+            if let Some(description) = description {
+                stack = stack.child(say(description, small, ink).wrap());
+            }
+            if let Some(e) = description_el {
+                stack = stack.child(e);
+            }
+            stack
+        };
+        let body = if inline_link {
+            body.offset(0.0, 0.0)
+        } else if no_title {
+            body.offset(0.0, 0.5)
+        } else {
+            body
+        };
+        content = content.child(body);
+        if let Some(group) = action_group {
+            let group = if no_title { group.offset(0.0, 0.5) } else { group };
+            content = content.child(group);
+        }
+        root.child(content)
     }
+}
+
+/// Kumo's underline: an offset of 0.15 em and a thickness of 0.0625 em.
+///
+/// Rune shifts an underline from Inter's own underline position, 348/2048 em below the baseline, and rounds its top
+/// to a device pixel. Browsers measure the offset from the baseline and keep the fraction. The 0.15 points make
+/// Rune's rounded row agree with the browser's.
+fn underline(range: std::ops::Range<usize>, em: f32) -> TextDecoration {
+    TextDecoration::underline(range).thickness(em * 0.0625).offset(em * (0.15 - 348.0 / 2048.0) + 0.15)
+}
+
+/// The browser's own keyboard focus outline colour for links.
+fn browser_focus(k: &Theme) -> Color {
+    if k.dark { Color::srgb_u8(153, 200, 255) } else { Color::srgb_u8(0, 95, 204) }
 }
 
 /// A card with a quiet header and a raised body.
 pub struct LayerCard {
     secondary: El,
     primary: El,
+    width: Option<f32>,
+    max_width: Option<f32>,
 }
 
 impl LayerCard {
@@ -419,7 +825,22 @@ impl LayerCard {
     }
 
     pub fn with_header(header: El, body: El) -> LayerCard {
-        LayerCard { secondary: header, primary: body }
+        LayerCard { secondary: header, primary: body, width: None, max_width: None }
+    }
+
+    /// A single-surface card without a header or raised body.
+    pub fn surface(content: El, k: &Theme) -> El {
+        surface(content, k)
+    }
+
+    pub fn width(mut self, points: f32) -> Self {
+        self.width = Some(points);
+        self
+    }
+
+    pub fn max_width(mut self, points: f32) -> Self {
+        self.max_width = Some(points);
+        self
     }
 
     pub fn build(self, k: &Theme) -> El {
@@ -428,7 +849,12 @@ impl LayerCard {
             col().w_full().gap(8.0).pt(16.0).pr(12.0).pb(16.0).pl(16.0).radius(8.0).fill(k.base).child(self.primary);
         let card = col().w_full().radius(8.0).clip_rounded(8.0).fill(k.elevated).child(head);
         let card = card.child(ringed(body, 1.0, k.fill, &[]));
-        ringed(col().w_full().radius(8.0), 1.0, k.hairline, &[]).child(card)
+        let root = ringed(col().w_full().radius(8.0), 1.0, k.hairline, &[]).child(card);
+        match (self.width, self.max_width) {
+            (Some(width), _) => root.w(width),
+            (None, Some(max)) => root.max_w(max),
+            (None, None) => root,
+        }
     }
 }
 
@@ -443,12 +869,13 @@ pub struct Meter {
     label: String,
     value: f32,
     text: Option<String>,
+    show_value: bool,
 }
 
 impl Meter {
     /// `value` runs from 0 to 1.
     pub fn new(label: impl Into<String>, value: f32) -> Meter {
-        Meter { label: label.into(), value: value.clamp(0.0, 1.0), text: None }
+        Meter { label: label.into(), value: value.clamp(0.0, 1.0), text: None, show_value: true }
     }
 
     /// Replaces the percentage, for example "100 / 5,000".
@@ -457,15 +884,22 @@ impl Meter {
         self
     }
 
+    /// Hides the percentage beside the label.
+    pub fn show_value(mut self, show: bool) -> Self {
+        self.show_value = show;
+        self
+    }
+
     pub fn build(self, k: &Theme) -> El {
-        let value = self.text.unwrap_or_else(|| format!("{:.0}%", self.value * 100.0));
+        let value = self.text.clone().unwrap_or_else(|| format!("{:.0}%", self.value * 100.0));
+        let shown = if self.text.is_some() || self.show_value { Some(value.clone()) } else { None };
         let head = row()
             .w_full()
             .items_center()
             .justify_between()
             .gap(16.0)
             .child(say(self.label.clone(), XS, k.text_subtle))
-            .child(say(value.clone(), tabular(weight(SM, 500.0)), k.text_default));
+            .children(shown.map(|v| say(v, tabular(weight(SM, 500.0)), k.text_default)));
         let fill = el()
             .key("fill")
             .h_full()
@@ -490,28 +924,27 @@ impl Meter {
 enum Crumb {
     Link(String, Option<IconSource>, TxHandler),
     Page(String, Option<IconSource>),
-    Loading,
+    Loading(Option<IconSource>),
 }
 
 /// Where a page sits in the app.
 #[derive(Default)]
-pub struct Breadcrumbs {
+pub struct Breadcrumbs<'a> {
     items: Vec<Crumb>,
     small: bool,
     compact: bool,
-    copy: Option<Copy>,
+    copy: Option<Copy<'a>>,
 }
 
-struct Copy {
-    lens: headless::Lens<Ui>,
+struct Copy<'a> {
+    ui: &'a Ui,
     key: String,
     text: String,
-    done: bool,
 }
 
-impl Breadcrumbs {
-    pub fn new() -> Breadcrumbs {
-        Breadcrumbs::default()
+impl<'a> Breadcrumbs<'a> {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn link<M>(mut self, label: impl Into<String>, press: impl IntoPressHandler<M>) -> Self {
@@ -542,7 +975,13 @@ impl Breadcrumbs {
 
     /// A placeholder for a page whose name is still loading.
     pub fn loading(mut self) -> Self {
-        self.items.push(Crumb::Loading);
+        self.items.push(Crumb::Loading(None));
+        self
+    }
+
+    /// A loading placeholder with an icon before it.
+    pub fn loading_icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.items.push(Crumb::Loading(Some(icon.into())));
         self
     }
 
@@ -559,19 +998,29 @@ impl Breadcrumbs {
     }
 
     /// Adds a button that copies `text`. It shows while the pointer is over the crumbs.
-    pub fn copies(mut self, ui: &Ui, key: impl Into<String>, text: impl Into<String>) -> Self {
-        let key = key.into();
-        self.copy = Some(Copy { lens: Rc::clone(&ui.lens), text: text.into(), done: ui.is_copied(&key), key });
+    pub fn copies(mut self, ui: &'a Ui, key: impl Into<String>, text: impl Into<String>) -> Self {
+        self.copy = Some(Copy { ui, key: key.into(), text: text.into() });
         self
     }
 
-    pub fn build(self, k: &Theme) -> El {
+    /// Builds the trail. A copy button's tooltip goes into `layer`.
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let (h, gap, font) = if self.small { (40.0, 2.0, SM) } else { (48.0, 4.0, BASE) };
-        let mut e = row().role("navigation").label("Breadcrumbs").h(h).mr(16.0).items_center().gap(gap).hover_group();
+        let mut e = row()
+            .role("navigation")
+            .label("breadcrumb")
+            .grow(1.0)
+            .min_w(0.0)
+            .h(h)
+            .mr(16.0)
+            .items_center()
+            .gap(gap)
+            .clip_x()
+            .hover_group_pointer();
         let mut items = self.items;
         let mut first = true;
         if self.compact && items.len() > 2 {
-            items.drain(..items.len() - 2);
+            items = items.split_off(items.len() - 2);
             e = e.child(say("...", font, k.text_subtle).a11y_hidden());
             first = false;
         }
@@ -581,10 +1030,11 @@ impl Breadcrumbs {
             }
             first = false;
             e = e.child(match crumb {
-                Crumb::Link(label, icon, press) => focus_ring(row(), k)
+                Crumb::Link(label, icon, press) => row()
                     .items_center()
                     .gap(4.0)
-                    .radius(2.0)
+                    .radius(3.0)
+                    .focus_ring(2.0, 0.0, browser_focus(k))
                     .role("link")
                     .label(label.clone())
                     .focusable(true)
@@ -596,90 +1046,91 @@ impl Breadcrumbs {
                 Crumb::Page(label, icon) => row()
                     .items_center()
                     .gap(4.0)
+                    .max_w_full()
                     .shrink()
                     .children(icon.map(|i| glyph(i, 16.0, k.text_default)))
                     .child(say(label, weight(font, 500.0), k.text_default).truncate().shrink())
                     .current(rune::Current::Page),
-                Crumb::Loading => row().w(125.0).shrink().items_center().child(crate::SkeletonLine::new(1.0).build(k)),
+                Crumb::Loading(icon) => row()
+                    .w(125.0)
+                    .shrink()
+                    .items_center()
+                    .gap(4.0)
+                    .children(icon.map(|i| glyph(i, 16.0, k.text_default)))
+                    .child(crate::SkeletonLine::new().key("breadcrumbs-loading").build(k)),
             });
         }
-        e.children(self.copy.map(|c| {
+        if let Some(Copy { ui, key, text }) = self.copy {
             let (icon, ink) =
-                if c.done { (&icons::CHECK_BOLD, k.text_success) } else { (&icons::COPY, k.text_default) };
-            let Copy { lens, key, text, .. } = c;
-            Button::icon_only(icon, "Copy to clipboard")
-                .ghost()
-                .size(Size::Sm)
-                .ink(ink)
+                if ui.is_copied(&key) { (&icons::CHECK_BOLD, k.text_success) } else { (&icons::COPY, k.text_default) };
+            let motion = Curve::tween(FAST, EASE);
+            let face = row()
+                .key(format!("{key}-face"))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(6.0)
+                .center()
+                .fill(Color::TRANSPARENT)
+                .hover_fill(k.tint)
+                .focus_ring_for(key.clone(), 2.0, 0.0, k.brand)
+                .group_opacity(0.0, 1.0)
+                .group_motion(motion, motion)
+                .child(glyph(icon, 12.0, ink));
+            let trigger = row()
                 .key(key.clone())
-                .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy(&key, &text, tx)))
-                .with(|e| {
-                    let motion = Curve::tween(POPUP, EASE);
-                    e.group_opacity(0.0, 1.0).group_motion(motion, motion)
-                })
-                .build(k)
-        }))
-    }
-}
-
-/// The kinds of token that [`Code`] colours.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Token {
-    Keyword,
-    Function,
-    Parameter,
-    Constant,
-}
-
-/// A block of code. Mark its tokens yourself or with the highlighter of your choice.
-pub struct Code {
-    code: String,
-    tokens: Vec<(std::ops::Range<usize>, Token)>,
-}
-
-impl Code {
-    pub fn new(code: impl Into<String>) -> Code {
-        Code { code: code.into(), tokens: Vec::new() }
-    }
-
-    /// Colours a byte range of the code.
-    pub fn token(mut self, range: std::ops::Range<usize>, token: Token) -> Self {
-        self.tokens.push((range, token));
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let spans: Vec<Span> = self
-            .tokens
-            .into_iter()
-            .map(|(range, token)| {
-                Span::new(range.start, range.end).color(match token {
-                    Token::Keyword => k.code_keyword,
-                    Token::Function => k.code_function,
-                    Token::Parameter => k.code_parameter,
-                    Token::Constant => k.code_constant,
-                })
-            })
-            .collect();
-        let body = say(self.code, MONO.lh(21.125), k.code_text).nowrap().spans(spans).selectable(true);
-        let view = row().w_full().scroll_x().child(el().padding(16.0).child(body));
-        col().w_full().radius(6.0).clip_rounded(6.0).border(1.0, k.fill).border_layout().fill(k.base).child(view)
+                .role("button")
+                .label("Copy")
+                .focusable(true)
+                .press_on_return()
+                .cursor(Cursor::Default)
+                .w(26.0)
+                .h(26.0)
+                .radius(6.0)
+                .on_press(TxHandler::from_erased({
+                    let (lens, key, text) = (Rc::clone(&ui.lens), key.clone(), text.clone());
+                    move |s, tx| lens(s).copy_within(&key, &text, 2.0, tx)
+                }))
+                .child(face);
+            let tip = format!("{key}-tip");
+            e = e.child(crate::Tooltip::new(ui, tip, "Click to copy").build(trigger, k, layer));
+        }
+        e
     }
 }
 
 /// What to show when there is nothing to list.
-pub struct Empty {
+pub struct Empty<'a> {
     title: String,
     description: Option<String>,
-    icon: Option<El>,
+    icon: Option<IconSource>,
+    icon_size: f32,
+    icon_color: Option<Color>,
     command: Option<String>,
     content: Option<El>,
     size: Size,
+    ui: Option<&'a Ui>,
+    key: String,
 }
 
-impl Empty {
-    pub fn new(title: impl Into<String>) -> Empty {
-        Empty { title: title.into(), description: None, icon: None, command: None, content: None, size: Size::Base }
+const BOUNCE: &[Beat] = &[
+    Beat::new(0.0).scale(0.6).opacity(0.0),
+    Beat::new(0.2).scale(1.2).opacity(1.0).easing(Easing::EASE_OUT),
+    Beat::new(0.4).scale(1.0).opacity(1.0).easing(Easing::EASE_OUT),
+];
+
+impl<'a> Empty<'a> {
+    pub fn new(title: impl Into<String>) -> Empty<'a> {
+        Empty {
+            title: title.into(),
+            description: None,
+            icon: None,
+            icon_size: 48.0,
+            icon_color: None,
+            command: None,
+            content: None,
+            size: Size::Base,
+            ui: None,
+            key: String::new(),
+        }
     }
 
     pub fn description(mut self, text: impl Into<String>) -> Self {
@@ -687,14 +1138,31 @@ impl Empty {
         self
     }
 
-    pub fn icon(mut self, icon: impl Into<IconSource>, k: &Theme) -> Self {
-        self.icon = Some(glyph(icon, 48.0, k.text_inactive));
+    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    pub fn icon_size(mut self, points: f32) -> Self {
+        self.icon_size = points;
+        self
+    }
+
+    pub fn icon_color(mut self, color: Color) -> Self {
+        self.icon_color = Some(color);
         self
     }
 
     /// A shell command with a copy button.
     pub fn command(mut self, command: impl Into<String>) -> Self {
         self.command = Some(command.into());
+        self
+    }
+
+    /// Remembers the copy button's state under `key` for one second.
+    pub fn copies(mut self, ui: &'a Ui, key: impl Into<String>) -> Self {
+        self.ui = Some(ui);
+        self.key = key.into();
         self
     }
 
@@ -715,20 +1183,49 @@ impl Empty {
             Size::Base => (24.0, 40.0, 64.0),
             Size::Lg => (32.0, 48.0, 80.0),
         };
-        let words = col()
-            .items_center()
-            .gap(10.0)
-            .child(say(self.title, weight(LG, 600.0), k.text_default).role("heading").level(2))
-            .children(
-                self.description.map(|d| say(d, BASE, k.text_subtle).wrap().align(rune::Align::Center).max_w(560.0)),
-            );
+        let words = col().items_center().gap(10.0);
+        let words = match self.description {
+            Some(d) => words
+                .child(say(self.title, weight(LG, 600.0), k.text_default).role("heading").level(2))
+                .child(say(d, BASE, k.text_subtle).wrap().align(rune::Align::Center).max_w(560.0)),
+            None => words.child(say(self.title, BASE, k.text_subtle).role("heading").level(2)),
+        };
+        let icon = self.icon.map(|i| glyph(i, self.icon_size, self.icon_color.unwrap_or(k.text_default)));
+        let done = self.ui.is_some_and(|ui| ui.is_copied(&self.key));
         let command = self.command.map(|c| {
-            let copied = c.clone();
-            let copy = crate::Button::icon_only(&icons::COPY, "Copy command")
+            let handler = match self.ui {
+                Some(ui) => {
+                    let lens = Rc::clone(&ui.lens);
+                    let (key, text) = (self.key.clone(), c.clone());
+                    TxHandler::from_erased(move |s, tx| lens(s).copy_for(&key, &text, 1.0, tx))
+                }
+                None => {
+                    let text = c.clone();
+                    TxHandler::any(move |tx| tx.copy(text.clone()))
+                }
+            };
+            let mut button = crate::Button::icon_only(if done { &icons::CHECK } else { &icons::COPY }, "Copy command")
                 .ghost()
                 .size(Size::Sm)
-                .on_press(TxHandler::any(move |tx| tx.copy(copied.clone())));
+                .icon_size(16.0)
+                .ink(if done { k.text_success } else { k.text_subtle })
+                .on_press(handler);
+            if done {
+                button = button.icon_sequence(Sequence::new(BOUNCE));
+            }
+            let command_text =
+                say(c, TextStyle { size: 14.0, ..MONO.lh(21.0) }, k.text_default).nowrap().selectable(true);
+            let command_view = row().shrink().min_w(0.0).scroll_x().child(command_text);
+            let inner = row()
+                .items_baseline()
+                .gap(8.0)
+                .min_w(0.0)
+                .shrink()
+                .child(say("$", TextStyle { size: 16.0, ..MONO }.lh(19.0), k.text_subtle).unselectable().a11y_hidden())
+                .child(command_view);
             let line = row()
+                .w_fit()
+                .max_w_frac(0.8)
                 .h(40.0)
                 .items_center()
                 .gap(8.0)
@@ -738,9 +1235,8 @@ impl Empty {
                 .fill(k.overlay)
                 .border(1.0, Color::WHITE)
                 .border_layout()
-                .child(say("$", TextStyle { size: 16.0, ..MONO }, k.text_subtle).a11y_hidden())
-                .child(say(c, TextStyle { size: 14.0, ..MONO.lh(21.0) }, k.text_default).selectable(true))
-                .child(copy.build(k));
+                .child(inner)
+                .child(button.build(k));
             ringed(line, 1.0, k.line, SHADOW_XS)
         });
         col()
@@ -753,7 +1249,7 @@ impl Empty {
             .border(1.0, k.fill)
             .border_layout()
             .fill(k.control)
-            .children(self.icon)
+            .children(icon)
             .child(words)
             .children(command)
             .children(self.content)
@@ -774,23 +1270,32 @@ pub enum GridVariant {
     ThreeUp,
     FourUp,
     SixUp,
+    /// One column on mobile, two on medium, four on large.
+    OneTwoFourUp,
 }
 
 /// Children in equal columns.
 pub struct Grid {
     variant: GridVariant,
     gap: Option<f32>,
+    mobile_divider: bool,
     items: Vec<El>,
 }
 
 impl Grid {
     pub fn new(variant: GridVariant) -> Grid {
-        Grid { variant, gap: None, items: Vec::new() }
+        Grid { variant, gap: None, mobile_divider: false, items: Vec::new() }
     }
 
     /// Kumo's gaps are 0, 12 and 32. The default is 8, 24 or 32, by width.
     pub fn gap(mut self, points: f32) -> Self {
         self.gap = Some(points);
+        self
+    }
+
+    /// Adds a hairline and bottom padding under each item on narrow windows. Only [`GridVariant::FourUp`] shows it.
+    pub fn mobile_divider(mut self, on: bool) -> Self {
+        self.mobile_divider = on;
         self
     }
 
@@ -805,7 +1310,7 @@ impl Grid {
     }
 
     /// `width` is the width to choose the columns by, usually `cx.window_width()`.
-    pub fn build(self, width: f32) -> El {
+    pub fn build(self, width: f32, k: &Theme) -> El {
         let (md, lg, xl) = (width >= 768.0, width >= 1024.0, width >= 1280.0);
         let equal = |n: usize| vec![GridTrack::fr(1.0); n];
         let pick = |base: usize, m: usize, l: usize, x: usize| {
@@ -829,6 +1334,7 @@ impl Grid {
             GridVariant::ThreeUp => pick(1, 2, 3, 3),
             GridVariant::FourUp => pick(1, 2, 3, 4),
             GridVariant::SixUp => pick(2, 3, 4, 6),
+            GridVariant::OneTwoFourUp => pick(1, 2, 4, 4),
         };
         let gap = self.gap.unwrap_or(if lg {
             32.0
@@ -837,203 +1343,155 @@ impl Grid {
         } else {
             8.0
         });
-        el().w_full().grid_columns(&tracks).gap(gap).children(self.items)
-    }
-}
-
-/// One column of a [`Table`].
-pub struct Column {
-    title: String,
-    track: GridTrack,
-    align: Edge,
-}
-
-#[derive(Clone, Copy)]
-enum Edge {
-    Start,
-    Center,
-    End,
-}
-
-impl Column {
-    /// A column that shares the free width.
-    pub fn new(title: impl Into<String>) -> Column {
-        Column { title: title.into(), track: GridTrack::fr(1.0), align: Edge::Start }
-    }
-
-    /// A fixed width in points.
-    pub fn width(mut self, points: f32) -> Self {
-        self.track = GridTrack::fixed(points);
-        self
-    }
-
-    /// How much of the free width it takes beside the other columns.
-    pub fn share(mut self, share: f32) -> Self {
-        self.track = GridTrack::fr(share);
-        self
-    }
-
-    pub fn center(mut self) -> Self {
-        self.align = Edge::Center;
-        self
-    }
-
-    /// Aligns to the right edge, for numbers.
-    pub fn end(mut self) -> Self {
-        self.align = Edge::End;
-        self
-    }
-
-    fn place(&self, e: El) -> El {
-        match self.align {
-            Edge::Start => e,
-            Edge::Center => e.justify_center(),
-            Edge::End => e.justify_end(),
-        }
-    }
-}
-
-/// The least height of a table row: a browser keeps room for one line of text.
-const ROW: f32 = 44.5;
-
-/// Rows and columns of data.
-pub struct Table {
-    label: String,
-    columns: Vec<Column>,
-    rows: Vec<(Vec<El>, bool, Option<TxHandler>)>,
-    compact: bool,
-}
-
-impl Table {
-    /// Screen readers read `label` as the table's name.
-    pub fn new(label: impl Into<String>, columns: impl IntoIterator<Item = Column>) -> Table {
-        Table { label: label.into(), columns: columns.into_iter().collect(), rows: Vec::new(), compact: false }
-    }
-
-    /// A shorter, tinted header.
-    pub fn compact(mut self) -> Self {
-        self.compact = true;
-        self
-    }
-
-    /// One row, with a cell for each column.
-    pub fn row(mut self, cells: impl IntoIterator<Item = El>) -> Self {
-        self.rows.push((cells.into_iter().collect(), false, None));
-        self
-    }
-
-    /// Tints the row added last.
-    pub fn selected(mut self, selected: bool) -> Self {
-        if let Some(row) = self.rows.last_mut() {
-            row.1 = selected;
-        }
-        self
-    }
-
-    /// Runs when someone presses the row added last.
-    pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
-        if let Some(row) = self.rows.last_mut() {
-            row.2 = Some(press.into_tx_handler());
-        }
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let tracks: Vec<GridTrack> = self.columns.iter().map(|c| c.track).collect();
-        let font = weight(BASE, 600.0);
-        let (ink, fill, py) =
-            if self.compact { (k.text_strong, k.elevated, 8.0) } else { (k.text_default, k.base, 12.0) };
-        let head = self.columns.iter().map(|c| {
-            c.place(row()).items_center().px(12.0).py(py).role("columnheader").child(say(c.title.clone(), font, ink))
+        let divider = self.mobile_divider && self.variant == GridVariant::FourUp && !md;
+        let items = self.items.into_iter().map(|item| {
+            if divider {
+                el().w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout().pb(32.0).child(item)
+            } else {
+                item
+            }
         });
-        let head = el()
-            .role("row")
-            .w_full()
-            .grid_columns(&tracks)
-            .fill(fill)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
-            .border_layout()
-            .children(head);
-        let mut table = col().role("table").label(self.label).w_full().child(head);
-        for (i, (cells, selected, press)) in self.rows.into_iter().enumerate() {
-            let cells = cells
-                .into_iter()
-                .zip(&self.columns)
-                .map(|(e, c)| c.place(row()).items_center().padding(12.0).min_h(ROW).role("cell").child(e));
-            let mut line = still(el()).role("row").w_full().grid_columns(&tracks).children(cells);
-            if selected {
-                line = line.fill(k.tint);
-            } else if i % 2 == 1 {
-                line = line.fill(k.elevated);
-            }
-            if let Some(press) = press {
-                line = focus_ring(line, k).focusable(true).press_on_return().cursor(Cursor::Pointer).on_press(press);
-            }
-            table = table.child(line);
-        }
-        table
+        el().w_full().grid_columns(&tracks).gap(gap).children(items)
     }
 }
 
 /// Links to the headings of a page.
 pub struct TableOfContents {
-    title: String,
+    title: Option<String>,
+    entries: Vec<TocEntry>,
+}
+
+enum TocEntry {
+    Item { label: String, current: bool, press: TxHandler },
+    Group { label: String, link: Option<(bool, TxHandler)>, items: Vec<(String, bool, TxHandler)> },
+}
+
+/// The nested links of a [`TableOfContents`] group.
+#[derive(Default)]
+pub struct TocGroup {
     items: Vec<(String, bool, TxHandler)>,
+}
+
+impl TocGroup {
+    pub fn item<M>(mut self, label: impl Into<String>, current: bool, press: impl IntoPressHandler<M>) -> Self {
+        self.items.push((label.into(), current, press.into_tx_handler()));
+        self
+    }
 }
 
 impl TableOfContents {
     pub fn new(title: impl Into<String>) -> TableOfContents {
-        TableOfContents { title: title.into(), items: Vec::new() }
+        TableOfContents { title: Some(title.into()), entries: Vec::new() }
+    }
+
+    /// A list with no title above it.
+    pub fn without_title() -> TableOfContents {
+        TableOfContents { title: None, entries: Vec::new() }
     }
 
     pub fn item<M>(mut self, label: impl Into<String>, current: bool, press: impl IntoPressHandler<M>) -> Self {
-        self.items.push((label.into(), current, press.into_tx_handler()));
+        self.entries.push(TocEntry::Item { label: label.into(), current, press: press.into_tx_handler() });
+        self
+    }
+
+    /// A titled group whose links sit in a nested list, indented by 28 points.
+    pub fn group(mut self, label: impl Into<String>, f: impl FnOnce(TocGroup) -> TocGroup) -> Self {
+        self.entries.push(TocEntry::Group { label: label.into(), link: None, items: f(TocGroup::default()).items });
+        self
+    }
+
+    /// A group whose label is a link.
+    pub fn group_link<M>(
+        mut self,
+        label: impl Into<String>,
+        current: bool,
+        press: impl IntoPressHandler<M>,
+        f: impl FnOnce(TocGroup) -> TocGroup,
+    ) -> Self {
+        self.entries.push(TocEntry::Group {
+            label: label.into(),
+            link: Some((current, press.into_tx_handler())),
+            items: f(TocGroup::default()).items,
+        });
         self
     }
 
     pub fn build(self, k: &Theme) -> El {
         let title = weight(XS, 600.0).tracking(0.3);
-        let last = self.items.len().saturating_sub(1);
+        let last = self.entries.len().saturating_sub(1);
         let mut list = col().w_full();
-        for (i, (label, current, press)) in self.items.into_iter().enumerate() {
-            let bar = if current { k.brand } else { k.hairline };
-            let ink = if current { k.text_default } else { k.text_subtle };
-            let font = SM.lh(20.0);
-            let words = if current {
-                say(label.clone(), weight(font, 500.0), ink)
-            } else {
-                let hovered = say(label.clone(), weight(font, 500.0), k.text_default);
-                el().child(say(label.clone(), font, ink).group_opacity(1.0, 0.0))
-                    .child(hovered.absolute(0.0, 0.0).group_opacity(0.0, 1.0))
-            };
-            let mut line = el().w(2.0).h(24.0).fill(bar);
-            if !current {
-                line = line.group_fill(k.line);
+        for (i, entry) in self.entries.into_iter().enumerate() {
+            match entry {
+                TocEntry::Item { label, current, press } => {
+                    list = list.child(toc_item(label, current, press, 16.0, k));
+                }
+                TocEntry::Group { label, link, items } => {
+                    let mut group = col().w_full();
+                    match link {
+                        Some((current, press)) => group = group.child(toc_item(label, current, press, 16.0, k)),
+                        None => group = group.child(toc_title(label, k)),
+                    }
+                    group = group.child(toc_gap(k));
+                    for (j, (label, current, press)) in items.into_iter().enumerate() {
+                        if j > 0 {
+                            group = group.child(toc_gap(k));
+                        }
+                        group = group.child(toc_item(label, current, press, 28.0, k));
+                    }
+                    list = list.child(group);
+                }
             }
-            let item = still(focus_ring(row(), k))
-                .role("link")
-                .label(label)
-                .focusable(true)
-                .press_on_return()
-                .cursor(Cursor::Pointer)
-                .hover_group_pointer()
-                .on_press(press)
-                .w_full()
-                .child(line)
-                .child(el().py(2.0).pl(16.0).child(words.a11y_hidden()));
-            list = list.child(if current { item.current(rune::Current::True) } else { item });
             if i < last {
-                list = list.child(el().w(2.0).h(8.0).fill(k.hairline));
+                list = list.child(toc_gap(k));
             }
         }
-        col()
-            .role("navigation")
-            .label("Table of contents")
-            .w_full()
-            .gap(12.0)
-            .child(say(self.title.to_uppercase(), title, k.text_subtle))
-            .child(list)
+        let nav = col().role("navigation").label("Table of contents").w_full().gap(12.0);
+        match self.title {
+            Some(title_text) => nav.child(say(title_text.to_uppercase(), title, k.text_subtle)).child(list),
+            None => nav.child(list),
+        }
     }
+}
+
+fn toc_gap(k: &Theme) -> El {
+    el().w(2.0).h(8.0).fill(k.hairline)
+}
+
+fn toc_title(label: String, k: &Theme) -> El {
+    let font = weight(SM.lh(20.0), 500.0);
+    row().w_full().child(el().absolute(0.0, 0.0).w(2.0).h(24.0).fill(k.hairline)).child(
+        el().grow(1.0).min_w(0.0).py(2.0).pl(16.0).child(say(label, font, k.text_subtle).truncate().a11y_hidden()),
+    )
+}
+
+fn toc_item(label: String, current: bool, press: TxHandler, indent: f32, k: &Theme) -> El {
+    let bar = if current { k.brand } else { k.hairline };
+    let ink = if current { k.text_default } else { k.text_subtle };
+    let font = SM.lh(20.0);
+    let words = if current {
+        say(label.clone(), weight(font, 500.0), ink).truncate()
+    } else {
+        let hovered = say(label.clone(), weight(font, 500.0), k.text_default);
+        el().w_full()
+            .child(say(label.clone(), font, ink).truncate().group_opacity(1.0, 0.0))
+            .child(hovered.absolute(0.0, 0.0).w_full().truncate().group_opacity(0.0, 1.0))
+    };
+    let mut line = el().w(2.0).h(24.0).fill(bar);
+    if !current {
+        line = line.group_fill(k.line);
+    }
+    let item = still(focus_ring(row(), k))
+        .role("link")
+        .label(label)
+        .focusable(true)
+        .press_on_return()
+        .cursor(Cursor::Pointer)
+        .hover_group_pointer()
+        .on_press(press)
+        .w_full()
+        .child(line)
+        .child(el().grow(1.0).min_w(0.0).py(2.0).pl(indent).child(words.a11y_hidden()));
+    if current { item.current(rune::Current::True) } else { item }
 }
 
 /// One key, or keys pressed together.
@@ -1041,157 +1499,3 @@ pub fn kbd(keys: impl Into<String>, k: &Theme) -> El {
     let e = row().min_w(24.0).justify_center().px(6.0).py(4.0).radius(6.0).fill(k.base);
     ringed(e, 1.0, k.line, &[]).child(say(keys, weight(XS.mono(), 500.0), k.text_default))
 }
-
-/// Steps joined by arrows.
-pub struct Flow {
-    label: String,
-    steps: Vec<Vec<El>>,
-}
-
-impl Flow {
-    pub fn new(label: impl Into<String>) -> Flow {
-        Flow { label: label.into(), steps: Vec::new() }
-    }
-
-    pub fn node(self, label: impl Into<String>, k: &Theme) -> Self {
-        self.node_el(say(label, MD, k.text_default))
-    }
-
-    pub fn node_el(mut self, content: El) -> Self {
-        self.steps.push(vec![content]);
-        self
-    }
-
-    /// Nodes that run at the same time.
-    pub fn parallel(mut self, nodes: impl IntoIterator<Item = El>) -> Self {
-        self.steps.push(nodes.into_iter().collect());
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let mut e = row().role("list").label(self.label).w_fit().items_center();
-        let mut before = 0;
-        for step in self.steps {
-            if before > 0 {
-                e = e.child(connectors(before, step.len(), k));
-            }
-            before = step.len();
-            e = e.child(col().gap(NODE_GAP).children(step.into_iter().map(|content| {
-                let node = row().role("listitem").px(12.0).py(8.0).radius(6.0).fill(k.base);
-                ringed(node, 1.0, k.line, SHADOW_SM).child(content)
-            })));
-        }
-        e
-    }
-}
-
-const NODE_GAP: f32 = 16.0;
-const ARROW: &str = "M56 2.5Q56 1 57.5 1 59.5 2 61.8 4.2 62.5 5 61.8 5.8 59.5 8 57.5 9 56 9 56 7.5Z";
-
-/// The lines from `from` stacked nodes to `to` stacked nodes, for nodes of equal height.
-fn connectors(from: usize, to: usize, k: &Theme) -> El {
-    let ink = k.text_placeholder;
-    el().w(64.0).self_stretch().a11y_hidden().shape_with(move |[_, h], _| {
-        let at = |i: usize, n: usize| {
-            let node = (h - NODE_GAP * (from.max(to) - 1) as f32) / from.max(to) as f32;
-            h / 2.0 + (i as f32 - (n - 1) as f32 / 2.0) * (node + NODE_GAP)
-        };
-        let mut shape = Shape::new();
-        for a in 0..from {
-            for b in 0..to {
-                let (y0, y1) = (at(a, from), at(b, to));
-                let points = if y0 == y1 {
-                    vec![[0.0, y0], [56.0, y0]]
-                } else {
-                    vec![[0.0, y0], [28.0, y0], [28.0, y1], [56.0, y1]]
-                };
-                shape = shape.stroke(points, 2.0, ink);
-            }
-        }
-        for b in 0..to {
-            let y = at(b, to) - 5.0;
-            shape = shape.fill_svg(&shift(ARROW, y), ink);
-        }
-        shape
-    })
-}
-
-/// The path moved down by `dy`. The path must hold only absolute commands.
-fn shift(path: &str, dy: f32) -> String {
-    let mut out = String::with_capacity(path.len() * 2);
-    let mut odd = false;
-    for word in path.split_inclusive([' ', 'M', 'Q', 'Z']) {
-        let (number, end) = word.split_at(word.len() - 1);
-        if !number.is_empty() {
-            let value: f32 = number.parse().unwrap_or(0.0);
-            out.push_str(&(if odd { value + dy } else { value }).to_string());
-            odd = !odd;
-        }
-        out.push_str(end);
-    }
-    out
-}
-
-/// The Cloudflare logo. It is a trademark of Cloudflare, Inc.: follow <https://www.cloudflare.com/trademark/>.
-pub struct CloudflareLogo {
-    width: f32,
-}
-
-impl CloudflareLogo {
-    pub fn new(width: f32) -> CloudflareLogo {
-        CloudflareLogo { width }
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let mut shape = Shape::new();
-        for (path, fill) in LOGO {
-            shape = shape.fill_svg(path, fill.map_or(k.text_default, Color::srgb));
-        }
-        el().size(self.width, self.width * 143.63 / 425.6)
-            .role("img")
-            .label("Cloudflare logo")
-            .shape(shape.view_box(425.6, 143.63))
-    }
-}
-
-const LOGO: [(&str, Option<u32>); 12] = [
-    (
-        "M360.8,90.69l1-3.6c1.24-4.28.78-8.24-1.3-11.15a11.32,11.32,0,0,0-9-4.43l-73.35-.94a1.49,1.49,0,0,1-1.16-.61,1.51,1.51,0,0,1-.15-1.33,2,2,0,0,1,1.7-1.3l74-.94c8.78-.4,18.29-7.53,21.62-16.22l4.22-11a2.51,2.51,0,0,0,.16-.94,2.35,2.35,0,0,0-.05-.52,48.21,48.21,0,0,0-92.7-5,21.69,21.69,0,0,0-34.58,15.15,22,22,0,0,0,.56,7.59,30.83,30.83,0,0,0-29.93,30.82,31.22,31.22,0,0,0,.32,4.46A1.44,1.44,0,0,0,223.68,92H359.13A1.79,1.79,0,0,0,360.8,90.69Z",
-        Some(0xff5e1f),
-    ),
-    (
-        "M385.24,40c-.68,0-1.36,0-2,0a1.55,1.55,0,0,0-.31.07,1.14,1.14,0,0,0-.74.78l-2.89,10c-1.24,4.28-.77,8.24,1.31,11.14a11.3,11.3,0,0,0,9,4.44l15.63.94a1.44,1.44,0,0,1,1.12.6,1.5,1.5,0,0,1,.16,1.34,2,2,0,0,1-1.7,1.3l-16.24.94c-8.82.4-18.33,7.52-21.66,16.21l-1.17,3.07a.87.87,0,0,0,.77,1.18h55.94a1.49,1.49,0,0,0,1.45-1.07A40.15,40.15,0,0,0,385.24,40Z",
-        Some(0xff9911),
-    ),
-    ("M47.34 108.53 L56.88 108.53 L56.88 134.59 L73.54 134.59 L73.54 142.94 L47.34 142.94 L47.34 108.53", None),
-    (
-        "M83.42,125.84v-.10c0-9.88,8-17.9,18.58-17.9s18.48,7.92,18.48,17.8v.1c0,9.88-8,17.89-18.58,17.89s-18.48-7.91-18.48-17.79m27.33,0v-.1c0-5-3.59-9.29-8.85-9.29s-8.7,4.23-8.7,9.19v.1c0,5,3.59,9.29,8.8,9.29s8.75-4.23,8.75-9.19",
-        None,
-    ),
-    (
-        "M132.15,127.85V108.53h9.69v19.13c0,5,2.51,7.32,6.34,7.32s6.34-2.26,6.34-7.08V108.53h9.69v19.08c0,11.11-6.34,16-16.13,16s-15.93-5-15.93-15.73",
-        None,
-    ),
-    (
-        "M178.8,108.53h13.27c12.29,0,19.42,7.08,19.42,17v.1c0,9.93-7.22,17.3-19.61,17.3H178.8Zm13.42,26c5.71,0,9.49-3.15,9.49-8.7v-.1c0-5.51-3.78-8.7-9.49-8.7h-3.88v17.5Z",
-        None,
-    ),
-    (
-        "M225.35 108.53 L252.88 108.53 L252.88 116.89 L234.89 116.89 L234.89 122.74 L251.16 122.74 L251.16 130.65 L234.89 130.65 L234.89 142.94 L225.35 142.94 L225.35 108.53",
-        None,
-    ),
-    ("M266.15 108.53 L275.69 108.53 L275.69 134.59 L292.35 134.59 L292.35 142.94 L266.15 142.94 L266.15 108.53", None),
-    ("M317.27,108.29h9.19l14.65,34.65H330.89l-2.51-6.14H315.11l-2.46,6.14h-10Zm8.36,21.09-3.84-9.79-3.88,9.79Z", None),
-    (
-        "M353.4,108.53h16.27c5.26,0,8.89,1.38,11.21,3.74a10.69,10.69,0,0,1,3,8v.1A10.89,10.89,0,0,1,376.85,131l8.21,12H374l-6.93-10.42h-4.18v10.42H353.4Zm15.83,16.52c3.24,0,5.11-1.57,5.11-4.08v-.1c0-2.7-2-4.08-5.16-4.08h-6.25v8.26Z",
-        None,
-    ),
-    (
-        "M397.68 108.53 L425.36 108.53 L425.36 116.64 L407.12 116.64 L407.12 121.85 L423.64 121.85 L423.64 129.38 L407.12 129.38 L407.12 134.83 L425.61 134.83 L425.61 142.94 L397.68 142.94 L397.68 108.53",
-        None,
-    ),
-    (
-        "M26.46,129.87A8.44,8.44,0,0,1,18.58,135c-5.21,0-8.8-4.33-8.8-9.29v-.1c0-5,3.49-9.19,8.7-9.19a8.63,8.63,0,0,1,8.18,5.7H36.72c-1.61-8.19-8.81-14.31-18.14-14.31C8,107.84,0,115.86,0,125.74v.09c0,9.89,7.86,17.8,18.48,17.8,9.08,0,16.18-5.88,18.05-13.76Z",
-        None,
-    ),
-];

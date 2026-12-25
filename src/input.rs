@@ -1,10 +1,13 @@
 use rune::{
-    BoolHandler, ClipboardContent, Color, Cursor, El, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
-    LiveRegion, TextEdit, TextStyle, Tx, TxHandler, row, text_input,
+    BoolHandler, ClipboardContent, Color, Cursor, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion,
+    TextEdit, TextStyle, Tx, TxHandler, row, text_input,
 };
 use std::rc::Rc;
 
-use crate::base::{Access, EASE, FAST, SHADOW_XS, Size, Wire, fade, focus_ring, glyph, on, ringed, say, still, wired};
+use crate::base::{
+    Access, EASE, FAST, Size, Wire, browser_shift, fade, focus_ring, glyph, on, ringed, say, selection_color, still,
+    wired,
+};
 use crate::type_::{BASE, SM, XS};
 use crate::{Button, Theme, Ui, icons};
 
@@ -59,6 +62,11 @@ macro_rules! field_setters {
             self
         }
 
+        /// Shows the value without letting edits change it.
+        pub fn read_only(self, read_only: bool) -> Self {
+            self.with(move |e| e.read_only(read_only))
+        }
+
         /// Where the text lives: `.on_edit(|s: &mut App| &mut s.name)`. Without it the field is read-only.
         pub fn on_edit<S: 'static>(self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
             self.with(move |e| e.on_edit(f))
@@ -86,6 +94,8 @@ macro_rules! field_setters {
         }
     };
 }
+
+pub(crate) use field_setters;
 
 /// A one-line text field.
 ///
@@ -134,22 +144,36 @@ impl<'a> Input<'a> {
         self
     }
 
+    pub(crate) fn width_of(&self) -> Option<f32> {
+        self.width
+    }
+
     /// The text element alone, with its padding, for a container that draws the surface.
     pub(crate) fn face(self, k: &Theme) -> El {
         let (h, pad, _, _, font) = metrics(self.size);
         let ink = if self.disabled { k.text_inactive } else { k.text_default };
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
-        let e = bare(self.edit, font, k, &self.placeholder)
+        let line = if font.size > 12.0 {
+            (0.96875 * font.size).round() + (0.2412 * font.size).round()
+        } else {
+            font.line_px()
+        };
+        let fitted = font.lh(line);
+        let e = bare(self.edit, fitted, k, &self.placeholder)
             .color(ink)
+            .caret_color(ink)
             .label(name)
             .invalid(self.invalid)
             .disabled(self.disabled)
             .h(h)
-            .pt(((h - font.line_px()) / 2.0).ceil())
-            .px(pad);
+            .pt(((h - line) / 2.0).ceil())
+            .px(pad)
+            .offset(0.0, browser_shift(font))
+            .selection_color(selection_color(k))
+            .select_all_on_focus(true);
         let e = match self.width {
             Some(w) => e.w(w),
-            None => e.w_full(),
+            None => e.w_full().min_w(intrinsic(self.size)),
         };
         wired(e, self.wire)
     }
@@ -158,174 +182,18 @@ impl<'a> Input<'a> {
         let (_, _, _, radius, _) = metrics(self.size);
         let (invalid, width) = (self.invalid, self.width);
         let e = field_box(row(), k, radius, invalid).child(self.face(k).shrink());
-        if let Some(w) = width { e.w(w) } else { e.w_full() }
+        if let Some(w) = width { e.w(w) } else { e }
     }
 }
 
-/// A text field with several lines.
-pub struct InputArea<'a> {
-    edit: &'a TextEdit,
-    placeholder: String,
-    label: Option<String>,
-    rows: usize,
-    width: Option<f32>,
-    invalid: bool,
-    disabled: bool,
-    wire: Vec<Wire>,
-}
-
-impl<'a> InputArea<'a> {
-    pub fn new(edit: &'a TextEdit) -> InputArea<'a> {
-        InputArea {
-            edit,
-            placeholder: String::new(),
-            label: None,
-            rows: 2,
-            width: None,
-            invalid: false,
-            disabled: false,
-            wire: Vec::new(),
-        }
+/// The width a browser gives a bare input of this size.
+pub(crate) fn intrinsic(size: Size) -> f32 {
+    match size {
+        Size::Xs => 157.0,
+        Size::Sm => 161.0,
+        Size::Base => 190.0,
+        Size::Lg => 198.0,
     }
-
-    field_setters!();
-
-    /// The least height, in lines. The field grows with its text.
-    pub fn rows(mut self, rows: usize) -> Self {
-        self.rows = rows.max(1);
-        self
-    }
-
-    pub fn width(mut self, points: f32) -> Self {
-        self.width = Some(points);
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let name = self.label.unwrap_or_else(|| self.placeholder.clone());
-        let field = text_input(self.edit, BASE)
-            .color(if self.disabled { k.text_inactive } else { k.text_default })
-            .caret_color(k.text_default)
-            .placeholder(self.placeholder, k.text_placeholder)
-            .focus_ring(0.0, 0.0, Color::TRANSPARENT)
-            .return_inserts_newline(true)
-            .label(name)
-            .invalid(self.invalid)
-            .disabled(self.disabled)
-            .w_full()
-            .min_h(self.rows as f32 * BASE.line_height + 16.0)
-            .px(12.0)
-            .py(8.0);
-        let e = field_box(row(), k, 8.0, self.invalid).child(wired(field, self.wire).shrink());
-        if let Some(w) = self.width { e.w(w) } else { e.w_full() }
-    }
-}
-
-/// A text field with parts inside its surface: an icon, a suffix, a button.
-pub struct InputGroup<'a> {
-    edit: &'a TextEdit,
-    placeholder: String,
-    label: Option<String>,
-    size: Size,
-    invalid: bool,
-    disabled: bool,
-    start: Vec<El>,
-    end: Vec<El>,
-    end_button: Option<Button>,
-    suffix: Option<String>,
-    wire: Vec<Wire>,
-}
-
-impl<'a> InputGroup<'a> {
-    pub fn new(edit: &'a TextEdit) -> InputGroup<'a> {
-        InputGroup {
-            edit,
-            placeholder: String::new(),
-            label: None,
-            size: Size::Base,
-            invalid: false,
-            disabled: false,
-            start: Vec::new(),
-            end: Vec::new(),
-            end_button: None,
-            suffix: None,
-            wire: Vec::new(),
-        }
-    }
-
-    field_setters!();
-
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// An element before the text.
-    pub fn start(mut self, e: El) -> Self {
-        self.start.push(e);
-        self
-    }
-
-    /// An icon before the text, such as a magnifying glass.
-    pub fn start_icon(self, icon: impl Into<IconSource>, k: &Theme) -> Self {
-        let size = metrics(self.size).4.size;
-        self.start(glyph(icon, size, k.text_subtle))
-    }
-
-    /// An element after the text.
-    pub fn end(mut self, e: El) -> Self {
-        self.end.push(e);
-        self
-    }
-
-    /// A small button after the text.
-    pub fn end_button(mut self, button: Button) -> Self {
-        self.end_button = Some(button);
-        self
-    }
-
-    /// Quiet text that follows what you type, such as a domain.
-    pub fn suffix(mut self, text: impl Into<String>) -> Self {
-        self.suffix = Some(text.into());
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let (h, pad, inner, radius, font) = metrics(self.size);
-        let has_start = !self.start.is_empty();
-        let has_end = !self.end.is_empty() || self.end_button.is_some();
-        let name = self.label.unwrap_or_else(|| self.placeholder.clone());
-        let mut field = bare(self.edit, font, k, &self.placeholder)
-            .label(name)
-            .invalid(self.invalid)
-            .disabled(self.disabled)
-            .h(h)
-            .pt(((h - font.line_px()) / 2.0).ceil())
-            .pl(if has_start { inner } else { pad });
-        field = match self.suffix {
-            Some(_) => field.shrink(),
-            None => field.grow(1.0).shrink().pr(if has_end { inner } else { pad }),
-        };
-        let mut e = field_box(row(), k, radius, self.invalid).w_full().h(h).items_center().cursor(Cursor::Text);
-        if has_start {
-            e = e.child(row().items_center().gap(6.0).pl(inner).children(self.start));
-        }
-        e = e.child(wired(field, self.wire));
-        if let Some(suffix) = self.suffix {
-            e = e.child(say(suffix, font, k.text_subtle).unselectable().truncate().grow(1.0).shrink().pr(pad));
-        }
-        if let Some(button) = self.end_button {
-            e = e.child(row().items_center().gap(6.0).pr(4.0).children(self.end).child(button.build(k)));
-        } else if has_end {
-            e = e.child(row().items_center().gap(6.0).pr(inner).children(self.end));
-        }
-        if self.disabled { e.layer_opacity(0.5) } else { e }
-    }
-}
-
-/// A one-line field that shows a magnifying glass.
-pub fn search_input<'a>(edit: &'a TextEdit, k: &Theme) -> InputGroup<'a> {
-    InputGroup::new(edit).start_icon(&icons::MAGNIFYING_GLASS, k)
 }
 
 /// The tags of a [`TagInput`] and the text being typed.
@@ -623,55 +491,6 @@ impl<'a> SensitiveInput<'a> {
             .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy(&id, &value, tx)))
             .child(say(if copied { "Copied" } else { "Copy" }, XS, Color::WHITE));
         e.child(copy)
-    }
-}
-
-enum Tool<'a> {
-    Button(Button),
-    Input(Input<'a>),
-}
-
-/// Buttons and fields joined in one bar.
-pub struct Toolbar<'a> {
-    label: String,
-    tools: Vec<Tool<'a>>,
-}
-
-impl<'a> Toolbar<'a> {
-    /// Screen readers read `label` as the bar's name.
-    pub fn new(label: impl Into<String>) -> Toolbar<'a> {
-        Toolbar { label: label.into(), tools: Vec::new() }
-    }
-
-    pub fn button(mut self, button: Button) -> Self {
-        self.tools.push(Tool::Button(button.ghost()));
-        self
-    }
-
-    pub fn input(mut self, input: Input<'a>) -> Self {
-        self.tools.push(Tool::Input(input));
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let last = self.tools.len().saturating_sub(1);
-        let bar = row().role("toolbar").label(self.label).w_fit().h(36.0).radius(8.0).fill(k.control);
-        let mut bar = ringed(bar, 1.0, k.line, SHADOW_XS);
-        for (i, tool) in self.tools.into_iter().enumerate() {
-            let (l, r) = (if i == 0 { 8.0 } else { 0.0 }, if i == last { 8.0 } else { 0.0 });
-            let corners = [l, r, r, l];
-            let e = match tool {
-                Tool::Button(b) => b.joined(i > 0, i < last).build(k),
-                Tool::Input(input) => {
-                    let width = input.width;
-                    let e = still(row()).focus_within_ring(1.5, 0.0, k.focus_soft()).child(input.face(k).shrink());
-                    if let Some(w) = width { e.w(w) } else { e.grow(1.0) }
-                }
-            };
-            let e = e.corners(corners);
-            bar = bar.child(if i == 0 { e } else { e.border_sides([0.0, 0.0, 0.0, 1.0], k.line).border_layout() });
-        }
-        bar
     }
 }
 

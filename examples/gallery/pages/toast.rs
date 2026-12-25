@@ -171,7 +171,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .gap(8.0)
         .child(rune::icon(&icons::CHECK_CIRCLE, 16.0).color(k.text_default).a11y_hidden())
         .child(Link::new("my-first-worker", "/").font(type_::MD).build(k))
-        .child(Text::new(" created!").size(Size::Lg).build(k));
+        .child(Text::new("created!").size(Size::Lg).build(k));
     let custom = simple("Show custom content", Toast::custom(custom_content), k);
     let actions_button = |label: &'static str, toast: Toast| -> El {
         click(label, k, move |s, tx| {

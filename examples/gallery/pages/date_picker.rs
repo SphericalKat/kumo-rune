@@ -297,7 +297,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             col()
                 .w_full()
                 .pt(8.0)
-                .child(Text::new(disabled_words).size(Size::Xs).secondary().wrap().build(k)),
+                .child(Text::new(disabled_words).size(Size::Xs).secondary().build(k)),
         )
         .build(k);
 
