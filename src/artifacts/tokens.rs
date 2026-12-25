@@ -595,6 +595,6 @@ pub(super) fn token_time(ms: i64) -> String {
 /// `3:58 PM`, the en-US short time in the viewer's time zone.
 pub(super) fn short_time(ms: i64) -> String {
     let at = LocalTime::at(ms);
-    let hour = if at.hour % 12 == 0 { 12 } else { at.hour % 12 };
+    let hour = if at.hour.is_multiple_of(12) { 12 } else { at.hour % 12 };
     format!("{hour}:{:02} {}", at.minute, if at.hour < 12 { "AM" } else { "PM" })
 }

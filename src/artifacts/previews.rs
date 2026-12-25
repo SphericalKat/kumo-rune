@@ -629,10 +629,13 @@ fn delimited_table(input: &PreviewInput) -> El {
         let mut cells: Vec<El> = Vec::with_capacity(columns * (shown.len() + 1));
         for column in 0..columns {
             let text = head.get(column).map(String::as_str).unwrap_or("");
-            let mut cell = row().w_full().items_center().padding(12.0).pb(12.5).fill(k.base);
-            if shown.is_empty() {
-                cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
-            }
+            let cell = row()
+                .w_full()
+                .items_center()
+                .padding(12.0)
+                .fill(k.base)
+                .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
+                .border_layout();
             let words = plain_text(text.to_owned(), table_font(true), k.text_default);
             cells.push(cell.child(words.wrap().wrap_greedy().min_w(0.0).grow(1.0).shrink()));
         }
@@ -640,9 +643,6 @@ fn delimited_table(input: &PreviewInput) -> El {
             for column in 0..columns {
                 let text = data.get(column).map(String::as_str).unwrap_or("");
                 let mut cell = row().w_full().items_center().padding(12.0);
-                if index == 0 {
-                    cell = cell.pt(12.5).border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
-                }
                 if index % 2 == 1 {
                     cell = cell.fill(k.elevated);
                 }

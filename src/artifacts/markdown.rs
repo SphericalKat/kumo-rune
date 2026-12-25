@@ -580,14 +580,13 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
         let mut any = false;
         if piece.code {
             let code_size = font.size * CODE_SIZE;
-            // Menlo's ascent 1901 + descent 483 of 2048 at 0.9em is 13.62 pt; Kumo paints an 18 pt chip.
-            let line_box = code_size * (1901.0 + 483.0) / 2048.0;
-            let pad_bottom = (line_box + 4.0).ceil() - 2.0 - line_box;
+            // Kumo's inline code is `bg-kumo-recessed px-1 py-0.5`; Rune's link box sits half a point lower.
+            let pad_top = if linked { 2.5 } else { 2.0 };
             span = span.mono().size(code_size);
             span = span.color(if linked { k.text_link } else { ink });
             boxes.push((
                 start..end,
-                SpanBox::new().bg(k.recessed).radius(4.0).pad_x(CODE_PAD, CODE_PAD).pad_y(2.0, pad_bottom),
+                SpanBox::new().bg(k.recessed).radius(4.0).pad_x(CODE_PAD, CODE_PAD).pad_y(pad_top, 2.25),
             ));
             any = true;
         } else if linked {
@@ -1091,10 +1090,8 @@ fn table(
     for (column, cell) in head.iter().enumerate() {
         let _ = column;
         let content = table_cell_text(cell, table_font(true), k.text_default, path, labels, handler, k);
-        let mut cell = row().items_center().padding(12.0).pb(12.5).fill(k.base);
-        if rows.is_empty() {
-            cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
-        }
+        let cell =
+            row().items_center().padding(12.0).fill(k.base).border_sides([0.0, 0.0, 1.0, 0.0], k.fill).border_layout();
         cells.push(cell.child(content));
     }
     for (index, data) in rows.iter().enumerate() {
@@ -1102,9 +1099,6 @@ fn table(
             let text = data.get(column).map(String::as_str).unwrap_or("");
             let content = table_cell_text(text, table_font(false), k.text_default, path, labels, handler, k);
             let mut cell_el = row().items_center().padding(12.0);
-            if index == 0 {
-                cell_el = cell_el.pt(12.5).border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
-            }
             if index % 2 == 1 {
                 cell_el = cell_el.fill(k.elevated);
             }

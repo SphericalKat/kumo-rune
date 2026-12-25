@@ -1031,7 +1031,10 @@ impl<'a> ArtifactsCloneButton<'a> {
                     k,
                 ));
             }
-            let panel = ringed(panel, 1.0, k.line, SHADOW_MD);
+            let panel = SHADOW_MD
+                .iter()
+                .fold(panel.shadow_outside(), |e, shadow| e.box_shadow(*shadow))
+                .box_shadow(rune::Shadow { spread: 1.0, color: k.line, inset: k.dark, ..rune::Shadow::default() });
             pop = pop.content(popup_below(panel, true, 6.0, if emptied { 86.0 } else { 204.0 }, 0.9));
         }
         pop.build(layer)
