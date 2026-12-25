@@ -234,6 +234,7 @@ pub struct DeleteResource<'a> {
     lens: Lens<DeleteState>,
     deleting: bool,
     any_case: bool,
+    size: DialogSize,
     button: Option<String>,
     error: Option<String>,
     delete: Option<TxHandler>,
@@ -260,6 +261,7 @@ impl<'a> DeleteResource<'a> {
             lens: lens(access),
             deleting: false,
             any_case: false,
+            size: DialogSize::Base,
             button: None,
             error: None,
             delete: None,
@@ -277,6 +279,12 @@ impl<'a> DeleteResource<'a> {
     /// Shows that the deletion runs, and turns off the field and the buttons.
     pub fn deleting(mut self, deleting: bool) -> Self {
         self.deleting = deleting;
+        self
+    }
+
+    /// The dialog width: `Sm` is 288 points, `Base` (the default) is 384.
+    pub fn size(mut self, size: DialogSize) -> Self {
+        self.size = size;
         self
     }
 
@@ -407,7 +415,7 @@ impl<'a> DeleteResource<'a> {
             .child(Button::new("Cancel").disabled(self.deleting).on_press(close.clone()).build(k))
             .child(delete.build(k));
         let mut dialog = Dialog::new(self.key.clone(), title, true)
-            .size(DialogSize::Base)
+            .size(self.size)
             .content(col().w_full().child(head).child(body).child(foot))
             .on_close(close)
             .ui(self.ui);
