@@ -158,6 +158,11 @@ pub(crate) fn focus_ring(e: El, k: &Theme) -> El {
 /// focus, so Space or a letter would leave a clicked control without its ring.
 static KEYED: LazyLock<Live<f32>> = LazyLock::new(|| Live::new(0.0));
 
+thread_local! {
+    /// The control that had the focus at the last key. A click on it keeps its ring.
+    static KEYED_AT: RefCell<Option<String>> = RefCell::default();
+}
+
 /// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
 pub(crate) fn watch_keys(e: El) -> El {
     e.chain_on_key_preview_handler(KeyHandler::any(|ev: &KeyEvent, tx: &mut Tx| {
@@ -165,6 +170,9 @@ pub(crate) fn watch_keys(e: El) -> El {
             KEYED.set(0.0);
         } else if !is_chord(ev) {
             KEYED.set(1.0);
+        }
+        if !is_chord(ev) {
+            KEYED_AT.set(tx.focused_path().map(str::to_owned));
         }
         false
     }))
@@ -175,10 +183,15 @@ pub(crate) fn is_chord(ev: &KeyEvent) -> bool {
     ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo
 }
 
-/// Ends what [`watch_keys`] started.
+/// Ends what [`watch_keys`] started, unless the press is on the control that had the ring. Rune has moved the focus
+/// by now, and does not say from where, so a click straight after Tab still ends the ring.
 pub(crate) fn watch_presses(e: El) -> El {
-    e.on_any_press_handler(AnyPressHandler::any(|_, _, _| {
-        KEYED.set(0.0);
+    e.on_any_press_handler(AnyPressHandler::any(|_, _, tx| {
+        let again = KEYED_AT.with_borrow(|at| at.is_some() && at.as_deref() == tx.focused_path());
+        KEYED.set(if again { 1.0 } else { 0.0 });
+        if !again {
+            KEYED_AT.take();
+        }
     }))
 }
 
