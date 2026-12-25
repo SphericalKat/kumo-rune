@@ -93,7 +93,6 @@ pub struct GlobeState {
     tooltip: Option<GlobeTooltip>,
     drag: Option<GlobeDrag>,
     focused: bool,
-    root_focused: bool,
     focused_marker: Option<usize>,
     auto_rotate: bool,
     auto_speed: f32,
@@ -116,7 +115,6 @@ impl GlobeState {
             tooltip: None,
             drag: None,
             focused: false,
-            root_focused: false,
             focused_marker: None,
             auto_rotate: false,
             auto_speed: 4.0,
@@ -346,7 +344,6 @@ impl<'a> GlobeMap<'a> {
             });
         }
         e = e.role("group").label(self.aria_label.clone()).justify_center().items_center();
-        let ring_color = if k.dark { Color::srgb(0x99C8FF) } else { Color::srgb(0x005FCC) };
         // Only the markers fade; everything else lands at once.
         let mut content =
             el().w_full().h_full().aspect_fit(1.0).clip_rounded(0.0).instant_changes().instant_entrances();
@@ -614,11 +611,6 @@ impl<'a> GlobeMap<'a> {
             let state = focus_access(s.reborrow());
             state.focused = inside;
         }));
-        let root_access = Rc::clone(&self.access);
-        e = e.on_focus_change_handler(rune::BoolHandler::from_erased(move |mut s, inside, _| {
-            root_access(s.reborrow()).root_focused = inside;
-        }));
-
         // The tooltip.
         if let Some(tip) = &self.state.tooltip {
             let name_style = weight(XS, 700.0);
@@ -645,12 +637,15 @@ impl<'a> GlobeMap<'a> {
             }
             content = content.child(panel);
         }
-        e = e.child(content);
-        if self.state.root_focused {
-            e = e.child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).border(1.0, ring_color).inert().a11y_hidden(),
-            );
-        }
+        // Chrome's outline on an svg has a nearly square outer corner and a rounder inner corner.
+        let ring = |radius: f32| {
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(radius)
+                .focus_ring(1.0, -1.0, crate::display::browser_focus(k))
+                .inert()
+                .a11y_hidden()
+        };
+        e = e.child(content).child(ring(0.5)).child(ring(2.75).focus_ring_radius(2.75));
         e
     }
 }
