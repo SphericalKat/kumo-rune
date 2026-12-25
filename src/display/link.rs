@@ -125,11 +125,15 @@ impl Link {
                 let baseline = rune::text::measure_line_metrics(&self.label, self.style, None)
                     .first()
                     .map_or(em * 0.8, |line| line.baseline);
-                let width = rune::text::measure(&self.label, &[], self.style, None).0;
                 let thickness = whole_pixels(em * 0.0625);
                 let y = baseline + em * 0.15 - one_pixel();
                 let rule = |color: Color| {
-                    recolor(el().absolute(0.0, y).w(width).h(thickness).fill(color), Property::Fill, color, motion)
+                    recolor(
+                        el().pin(Some(0.0), Some(y), Some(0.0), None).h(thickness).fill(color),
+                        Property::Fill,
+                        color,
+                        motion,
+                    )
                 };
                 let rest = rule(fade(ink, k.link_line));
                 let lit = rule(ink).group_opacity(0.0, 1.0).group_motion(motion, motion);
