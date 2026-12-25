@@ -180,8 +180,14 @@ impl<S> App<S> {
                 self.rt.wheel(x, y, *dy);
             }
             Act::Key(name) => {
-                let mods = if name == "BackTab" { Mods::SHIFT } else { Mods::NONE };
-                self.rt.key(KeyEvent { key: key(name), mods });
+                let shift = matches!(
+                    name.as_str(),
+                    "BackTab" | "ShiftLeft" | "ShiftRight" | "ShiftUp" | "ShiftDown" | "ShiftHome" | "ShiftEnd"
+                );
+                let base = name.strip_prefix("Shift").filter(|_| name != "ShiftLeft").unwrap_or(name);
+                let base = if name == "ShiftLeft" { "Left" } else { base };
+                let mods = if shift { Mods::SHIFT } else { Mods::NONE };
+                self.rt.key(KeyEvent { key: key(base), mods });
             }
             Act::Type(text) => {
                 for c in text.chars() {

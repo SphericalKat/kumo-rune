@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use kumo_rune::{Autocomplete, Button, Combobox, CommandPalette, SuggestState, Theme, root};
 use rune::{Cx, El, col, el};
 use tear_host::Failure;
@@ -11,6 +13,10 @@ pub struct State {
     chosen: Option<String>,
     palette: SuggestState,
     ran: u32,
+    highlight: Option<usize>,
+    seen_ran: Cell<u32>,
+    seen_highlight: Cell<Option<usize>>,
+    seen_open: Cell<bool>,
 }
 
 const ISSUES: [(&str, &str); 3] = [("1", "bug"), ("2", "docs"), ("3", "help")];
@@ -81,6 +87,11 @@ fn palette(s: &State, _: &mut Cx<State>) -> El {
             s.ran += 1;
             s.palette.close();
         })
+        .item(None, "Archive", |s: &mut State| {
+            s.ran += 1;
+            s.palette.close();
+        })
+        .item_disabled()
         .item(None, "Deploy", |s: &mut State| {
             s.ran += 1;
             s.palette.close();
@@ -90,27 +101,88 @@ fn palette(s: &State, _: &mut Cx<State>) -> El {
             s.ran += 1;
             s.palette.close();
         })
+        .on_highlight(|s: &mut State, at| s.highlight = at)
+        .filter(|label, query| label.to_lowercase().contains(&query.to_lowercase()))
         .build(k, &mut layer);
-    let open = Button::new("Open").on_press(|s: &mut State| s.palette.open()).build(k);
+    let open = Button::new("Open")
+        .on_press(|s: &mut State| {
+            s.palette.open();
+            s.highlight = None;
+        })
+        .build(k);
     root(col().w_full().h_full().padding(40.0).items_start().child(open), layer)
 }
 
 fn check_palette(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
+    let before_ran = s.seen_ran.replace(s.ran);
+    let before_hl = s.seen_highlight.replace(s.highlight);
+    let open = s.palette.is_open();
+    let before_open = s.seen_open.replace(open);
     let (rows, focus) = (app.count("option"), app.focus());
-    if s.palette.is_open() {
+    let query = s.palette.edit.text.trim().to_string();
+    let focus_name = focus.as_ref().and_then(|e| e.accessible_name.clone().or(e.label.clone()));
+    if open {
         rule("palette-has-focus", focus.as_ref().is_some_and(|e| e.path.contains("cmd")), || {
             format!("focus is on {:?}", focus.as_ref().map(|e| &e.path))
         })?;
-        let entered = matches!(act, Act::Key(k) if k == "Enter") && app.had_focus("cmd-field");
-        rule("enter-runs-a-shown-command", !entered || rows == 0, || format!("{rows} rows, still open"))?;
+        rule("highlight-never-rests-on-a-disabled-command", s.highlight != Some(1), || {
+            format!("highlight is {:?}", s.highlight)
+        })?;
+        if query.is_empty() {
+            rule("empty-palette-shows-every-command", rows == 4, || format!("{rows} rows"))?;
+        }
+        if query == "z" {
+            rule("unmatched-query-shows-no-rows", rows == 0, || format!("{rows} rows"))?;
+            rule("unmatched-query-has-no-highlight", s.highlight.is_none(), || {
+                format!("highlight is {:?}", s.highlight)
+            })?;
+        }
+        if matches!(act, Act::Key(k) if k == "Down" || k == "Up") && app.had_focus("cmd-field") && query.is_empty() {
+            rule("arrows-move-between-enabled-commands", s.highlight.is_some() && s.highlight != before_hl, || {
+                format!("highlight went {before_hl:?} to {:?}", s.highlight)
+            })?;
+        }
+        if matches!(act, Act::Key(k) if k == "Enter") && app.had_focus("cmd-field") && rows > 0 {
+            rule("enter-runs-a-shown-command", s.ran == before_ran + 1 && !open, || {
+                format!("ran went {before_ran} to {}, open is {open}", s.ran)
+            })?;
+        }
+        if matches!(act, Act::Key(k) if k == "Enter") && app.had_focus("cmd-field") && rows == 0 {
+            rule("enter-with-no-rows-does-nothing", s.ran == before_ran && open, || {
+                format!("ran went {before_ran} to {}", s.ran)
+            })?;
+        }
+        if app.hit
+            && matches!(act, Act::Click(_) | Act::SlowClick(_))
+            && let Some(spot) = act.clicked()
+        {
+            match spot {
+                "Archive" => rule("clicking-a-disabled-command-does-nothing", s.ran == before_ran && open, || {
+                    format!("ran went {before_ran} to {}, open is {open}", s.ran)
+                })?,
+                "Build" | "Deploy" | "Home" => {
+                    rule("clicking-a-command-runs-it-and-closes", s.ran == before_ran + 1 && !open, || {
+                        format!("clicked {spot}, ran went {before_ran} to {}, open is {open}", s.ran)
+                    })?;
+                }
+                _ => {}
+            }
+        }
     } else {
         rule("palette-closed-leaves-no-rows", rows == 0, || format!("{rows} rows stay"))?;
-        rule("palette-returns-focus", s.ran == 0 || focus.is_some(), || "nothing has focus after a command".into())?;
+        rule("palette-returns-focus", s.ran == 0 && s.highlight.is_none() || focus.is_some(), || {
+            "nothing has focus after a command".into()
+        })?;
+        if matches!(act, Act::Key(k) if k == "Escape") && before_open {
+            rule("escape-closes-the-palette", !open, || "the palette stays open".into())?;
+            rule("escape-returns-focus-to-the-opener", focus_name.as_deref() == Some("Open"), || {
+                format!("focus went to {focus_name:?}")
+            })?;
+        }
     }
     Ok(())
 }
-
 pub fn palette_model() -> Model<State> {
     Model {
         id: "command-palette",
@@ -118,7 +190,7 @@ pub fn palette_model() -> Model<State> {
         init: State::default,
         view: palette,
         poll: None,
-        spots: &["Open", "Build", "Home"],
+        spots: &["Open", "Build", "Archive", "Deploy", "Home"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Up", "Down", "Backspace"],
         texts: &["o", "z"],
         pastes: &[],
