@@ -1,16 +1,14 @@
 //! The block's safe Markdown renderer.
 
 use rune::text::advance;
+use rune::{Color, El, GridTrack, Link, LinkHandler, Span, SpanBox, TextDecoration, TextStyle, Tx, col, el, rich, row};
 use rune::{Family, text};
-use rune::{
-    Color, El, GridTrack, Link, LinkHandler, Span, SpanBox, TextDecoration, TextStyle, Tx, col, el, rich, row,
-};
 
 use super::labels::Labels;
 use super::util::parent_path;
-use crate::base::{ringed, say};
-use crate::type_::{BASE, weight};
 use crate::Theme;
+use crate::base::ringed;
+use crate::type_::{BASE, weight};
 
 /// Safe Markdown for repository files: no raw HTML and no remote images.
 ///
@@ -207,14 +205,7 @@ fn parse_inline(
                         link: new_target.or_else(|| target.cloned()),
                     });
                 } else {
-                    parse_inline(
-                        label,
-                        style,
-                        new_target.as_ref().or(target),
-                        path,
-                        image_label,
-                        out,
-                    );
+                    parse_inline(label, style, new_target.as_ref().or(target), path, image_label, out);
                 }
             }
             MatchKind::Bold(content) => {
@@ -501,7 +492,6 @@ fn match_italic(text: &str, at: usize) -> Option<(usize, &str)> {
     None
 }
 
-
 /// Places text on the browser baseline. Rune snaps its baseline to half a point;
 /// a browser keeps the fractional leading of line heights such as 21.125.
 pub(super) fn say_aligned(words: impl Into<String>, style: TextStyle, color: Color) -> El {
@@ -590,12 +580,7 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
             span = span.color(if linked { k.text_link } else { ink });
             boxes.push((
                 start..end,
-                SpanBox::new()
-                    .bg(k.base)
-                    .border(k.hairline, 1.0)
-                    .radius(4.0)
-                    .pad_x(7.0,  6.5)
-                    .pad_y(3.5,  3.5),
+                SpanBox::new().bg(k.base).border(k.hairline, 1.0).radius(4.0).pad_x(7.0, 6.5).pad_y(3.5, 3.5),
             ));
             any = true;
         } else if linked {
@@ -611,9 +596,7 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
             any = true;
         }
         if linked {
-            decorations.push(
-                TextDecoration::underline(start..end).color(k.text_link).offset(-1.0),
-            );
+            decorations.push(TextDecoration::underline(start..end).color(k.text_link).offset(-1.0));
             any = true;
         }
         if any {
@@ -670,10 +653,19 @@ fn inline_pieces(text: &str, path: &str, image_label: &str) -> Vec<Piece> {
     out
 }
 
-fn inline(text: &str, font: TextStyle, ink: Color, path: &str, labels: &Labels, handler: &LinkHandler, k: &Theme) -> El {
+fn inline(
+    text: &str,
+    font: TextStyle,
+    ink: Color,
+    path: &str,
+    labels: &Labels,
+    handler: &LinkHandler,
+    k: &Theme,
+) -> El {
     inline_nudged(text, font, ink, path, labels, handler, k, 0.0)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn inline_nudged(
     text: &str,
     font: TextStyle,
@@ -763,12 +755,15 @@ fn render_blocks(
             if level == 6 {
                 heading_ink = k.text_subtle;
             }
-            let mut e = col()
-                .w_full()
-                .min_w(0.0)
-                .role("heading")
-                .level(level.into())
-                .child(inline(content, font, heading_ink, path, labels, handler, k));
+            let mut e = col().w_full().min_w(0.0).role("heading").level(level.into()).child(inline(
+                content,
+                font,
+                heading_ink,
+                path,
+                labels,
+                handler,
+                k,
+            ));
             let (mt, mb, border, pb) = match level {
                 1 => (4.0, 16.0, true, 8.0),
                 2 => (24.0, 12.0, true, 6.0),
@@ -784,11 +779,7 @@ fn render_blocks(
         }
         if is_rule(line) {
             after_list = false;
-            blocks.push(Block {
-                el: el().w_full().h(1.0).fill(k.hairline).role("separator"),
-                mt: 24.0,
-                mb: 24.0,
-            });
+            blocks.push(Block { el: el().w_full().h(1.0).fill(k.hairline).role("separator"), mt: 24.0, mb: 24.0 });
             i += 1;
             continue;
         }
@@ -801,12 +792,7 @@ fn render_blocks(
             }
             let inner = render_blocks(&quote.join("\n"), path, k.text_default, labels, handler, k);
             let (content, inner_top, inner_bottom) = stack_inner(inner);
-            let e = el()
-                .w_full()
-                .border_sides([0.0, 0.0, 0.0, 2.0], k.brand)
-                .border_layout()
-                .pl(16.0)
-                .child(content);
+            let e = el().w_full().border_sides([0.0, 0.0, 0.0, 2.0], k.brand).border_layout().pl(16.0).child(content);
             blocks.push(Block { el: e, mt: 16.0_f32.max(inner_top), mb: 16.0_f32.max(inner_bottom) });
             continue;
         }
@@ -840,9 +826,7 @@ fn render_blocks(
             after_list = true;
             continue;
         }
-        if line.trim_start().starts_with('|')
-            && lines.get(i + 1).is_some_and(|next| is_table_separator(next))
-        {
+        if line.trim_start().starts_with('|') && lines.get(i + 1).is_some_and(|next| is_table_separator(next)) {
             let head = split_row(line);
             let mut rows: Vec<Vec<String>> = Vec::new();
             i += 2;
@@ -850,11 +834,7 @@ fn render_blocks(
                 rows.push(split_row(lines[i]));
                 i += 1;
             }
-            blocks.push(Block {
-                el: table(&head, &rows, path, labels, handler, k),
-                mt: 16.0,
-                mb: 16.0,
-            });
+            blocks.push(Block { el: table(&head, &rows, path, labels, handler, k), mt: 16.0, mb: 16.0 });
             after_list = false;
             continue;
         }
@@ -1023,7 +1003,9 @@ fn starts_block(line: &str) -> bool {
         return true;
     }
     if let Some(first) = trimmed.chars().next() {
-        if matches!(first, '-' | '*' | '+') && trimmed[first.len_utf8()..].chars().next().is_some_and(char::is_whitespace) {
+        if matches!(first, '-' | '*' | '+')
+            && trimmed[first.len_utf8()..].chars().next().is_some_and(char::is_whitespace)
+        {
             return true;
         }
         if first.is_ascii_digit() {
@@ -1039,14 +1021,7 @@ fn starts_block(line: &str) -> bool {
     false
 }
 
-fn table(
-    head: &[String],
-    rows: &[Vec<String>],
-    path: &str,
-    labels: &Labels,
-    handler: &LinkHandler,
-    k: &Theme,
-) -> El {
+fn table(head: &[String], rows: &[Vec<String>], path: &str, labels: &Labels, handler: &LinkHandler, k: &Theme) -> El {
     let columns = head.len();
     let mut widths = vec![0.0f32; columns];
     for (column, cell) in head.iter().enumerate() {
@@ -1054,10 +1029,10 @@ fn table(
         widths[column] = widths[column].max(inline_width(&pieces, table_font(true)));
     }
     for row in rows {
-        for column in 0..columns {
+        for (column, width) in widths.iter_mut().enumerate() {
             let text = row.get(column).map(String::as_str).unwrap_or("");
             let pieces = inline_pieces(text, path, &labels.image);
-            widths[column] = widths[column].max(inline_width(&pieces, table_font(false)));
+            *width = width.max(inline_width(&pieces, table_font(false)));
         }
     }
     let tracks: Vec<GridTrack> = widths

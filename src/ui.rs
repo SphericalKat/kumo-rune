@@ -64,10 +64,7 @@ struct Picture {
 impl PreviewImages {
     fn new() -> PreviewImages {
         seed_svg_fonts();
-        PreviewImages {
-            cache: ImageCache::new(Arc::new(|| {})),
-            pictures: RefCell::new(HashMap::new()),
-        }
+        PreviewImages { cache: ImageCache::new(Arc::new(|| {})), pictures: RefCell::new(HashMap::new()) }
     }
 
     /// Decodes raster bytes, or reuses the last decode for `key`.
@@ -108,7 +105,7 @@ impl PreviewImages {
 }
 
 std::thread_local! {
-    static PREVIEW_IMAGES: RefCell<Weak<PreviewImages>> = RefCell::new(Weak::new());
+    static PREVIEW_IMAGES: RefCell<Weak<PreviewImages>> = const { RefCell::new(Weak::new()) };
 }
 
 /// The current window's preview picture memory, when a [`Ui`] exists.

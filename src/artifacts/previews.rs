@@ -117,15 +117,7 @@ pub struct ArtifactsPreview {
 
 impl ArtifactsPreview {
     pub fn new(id: impl Into<String>, r#match: ArtifactsPreviewMatch, render: PreviewRender) -> ArtifactsPreview {
-        ArtifactsPreview {
-            id: id.into(),
-            r#match,
-            needs: None,
-            max_bytes: None,
-            label: None,
-            icon: None,
-            render,
-        }
+        ArtifactsPreview { id: id.into(), r#match, needs: None, max_bytes: None, label: None, icon: None, render }
     }
 
     pub fn needs(mut self, needs: PreviewNeeds) -> Self {
@@ -169,10 +161,7 @@ pub enum PreviewTarget<'a> {
 
 /// The preview for a file: a name match beats the longest extension match, which
 /// beats `test` alone; on a tie the later preview wins.
-pub fn find_preview<'a>(
-    previews: &'a [ArtifactsPreview],
-    target: PreviewTarget<'_>,
-) -> Option<&'a ArtifactsPreview> {
+pub fn find_preview<'a>(previews: &'a [ArtifactsPreview], target: PreviewTarget<'_>) -> Option<&'a ArtifactsPreview> {
     let path = match &target {
         PreviewTarget::File(file) => file.path.as_str(),
         PreviewTarget::Path(path) => path,
@@ -213,10 +202,10 @@ pub fn find_preview<'a>(
                 } else if file.is_binary {
                     continue;
                 }
-                if let Some(test) = test {
-                    if !test(file) {
-                        continue;
-                    }
+                if let Some(test) = test
+                    && !test(file)
+                {
+                    continue;
                 }
             }
         }
@@ -227,10 +216,7 @@ pub fn find_preview<'a>(
 }
 
 /// [`find_preview`] for a loaded file.
-pub fn find_preview_for_file<'a>(
-    previews: &'a [ArtifactsPreview],
-    file: &FileData,
-) -> Option<&'a ArtifactsPreview> {
+pub fn find_preview_for_file<'a>(previews: &'a [ArtifactsPreview], file: &FileData) -> Option<&'a ArtifactsPreview> {
     find_preview(previews, PreviewTarget::File(file))
 }
 
@@ -265,10 +251,10 @@ fn path_extensions(name: &str) -> Vec<String> {
 }
 
 fn path_match_score(m: &ArtifactsPreviewMatch, name: &str, extensions: &[String]) -> i32 {
-    if let Some(names) = &m.names {
-        if names.iter().any(|n| n.to_lowercase() == name) {
-            return 1000;
-        }
+    if let Some(names) = &m.names
+        && names.iter().any(|n| n.to_lowercase() == name)
+    {
+        return 1000;
     }
     if let Some(wanted) = &m.extensions {
         let wanted: Vec<String> = wanted.iter().map(|w| w.to_lowercase()).collect();
@@ -309,12 +295,8 @@ pub fn builtins() -> Builtins {
             render_image,
         )
         .needs(PreviewNeeds::Url),
-        csv: ArtifactsPreview::new(
-            "csv",
-            ArtifactsPreviewMatch::new().extensions(["csv", "tsv"]),
-            render_csv,
-        )
-        .max_bytes(2 * 1024 * 1024),
+        csv: ArtifactsPreview::new("csv", ArtifactsPreviewMatch::new().extensions(["csv", "tsv"]), render_csv)
+            .max_bytes(2 * 1024 * 1024),
         json: ArtifactsPreview::new(
             "json",
             ArtifactsPreviewMatch::new().extensions(["json", "jsonc", "geojson", "webmanifest"]),
@@ -325,16 +307,11 @@ pub fn builtins() -> Builtins {
             ArtifactsPreviewMatch::new().extensions(["diff", "patch"]).test(looks_like_unified_patch),
             render_diff,
         ),
-        pdf: ArtifactsPreview::new(
-            "pdf",
-            ArtifactsPreviewMatch::new().extensions(["pdf"]),
-            render_neutral,
-        )
-        .needs(PreviewNeeds::Url),
+        pdf: ArtifactsPreview::new("pdf", ArtifactsPreviewMatch::new().extensions(["pdf"]), render_neutral)
+            .needs(PreviewNeeds::Url),
         audio: ArtifactsPreview::new(
             "audio",
-            ArtifactsPreviewMatch::new()
-                .extensions(["mp3", "wav", "ogg", "oga", "m4a", "flac", "aac", "opus"]),
+            ArtifactsPreviewMatch::new().extensions(["mp3", "wav", "ogg", "oga", "m4a", "flac", "aac", "opus"]),
             render_neutral,
         )
         .needs(PreviewNeeds::Url),
@@ -344,11 +321,7 @@ pub fn builtins() -> Builtins {
             render_neutral,
         )
         .needs(PreviewNeeds::Url),
-        html: ArtifactsPreview::new(
-            "html",
-            ArtifactsPreviewMatch::new().extensions(["html", "htm"]),
-            render_neutral,
-        ),
+        html: ArtifactsPreview::new("html", ArtifactsPreviewMatch::new().extensions(["html", "htm"]), render_neutral),
     }
 }
 
@@ -409,31 +382,16 @@ fn picture(
     }
     let scale = (480.0 / height).min(1.0);
     let (shown_w, shown_h) = (width * scale, height * scale);
-    let frame = row()
-        .w_full()
-        .justify_center()
-        .items_center()
-        .fill(k.recessed)
-        .padding(24.0)
-        .child(
-            el()
-                .w(shown_w)
-                .h(shown_h)
-                .pixels_fit(image.pixels(), SurfaceFit::Fit)
-                .role("img")
-                .label(name.to_owned()),
-        );
+    let frame = row().w_full().justify_center().items_center().fill(k.recessed).padding(24.0).child(
+        el().w(shown_w).h(shown_h).pixels_fit(image.pixels(), SurfaceFit::Fit).role("img").label(name.to_owned()),
+    );
     Ok(frame)
 }
 
 fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
     let rest = url.strip_prefix("data:")?;
     let (meta, payload) = rest.split_once(',')?;
-    if meta.ends_with(";base64") {
-        decode_base64(payload)
-    } else {
-        Some(percent_decode(payload))
-    }
+    if meta.ends_with(";base64") { decode_base64(payload) } else { Some(percent_decode(payload)) }
 }
 
 fn decode_base64(text: &str) -> Option<Vec<u8>> {
@@ -466,12 +424,13 @@ fn percent_decode(text: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let (Some(high), Some(low)) = (hex_value(bytes[index + 1]), hex_value(bytes[index + 2])) {
-                out.push(high * 16 + low);
-                index += 3;
-                continue;
-            }
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+        {
+            out.push(high * 16 + low);
+            index += 3;
+            continue;
         }
         out.push(bytes[index]);
         index += 1;
@@ -508,9 +467,8 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
     let files = patch_files(input.text);
     let mut layer = Vec::new();
     let state = PatchState::default();
-    let mut list = ArtifactsDiffList::new(&files, DiffMode::Split, input.labels, &state.diff, |s: &mut PatchState| {
-        &mut s.diff
-    });
+    let mut list =
+        ArtifactsDiffList::new(&files, DiffMode::Split, input.labels, &state.diff, |s: &mut PatchState| &mut s.diff);
     if let Some(highlighter) = input.highlighter {
         list = list.highlighter(Some(highlighter.clone()));
     }
@@ -527,8 +485,7 @@ fn render_json(input: &PreviewInput) -> Result<El, PreviewError> {
     let limit = json_limit(&value);
     let tree = col().w_full().child(json_node(None, &value, 0, "", input));
     let mut out = col().w_full().child(
-        el()
-            .w_full()
+        el().w_full()
             .scroll_x()
             .px(16.0)
             .py(12.0)
@@ -551,10 +508,7 @@ fn render_json(input: &PreviewInput) -> Result<El, PreviewError> {
 
 fn preview_limit(text: &str, input: &PreviewInput) -> El {
     let k = input.theme;
-    let bar = footer_classes(
-        row().flex_wrap().items_center().gap(12.0).fill(k.base).sticky_bottom(0.0),
-        k,
-    );
+    let bar = footer_classes(row().flex_wrap().items_center().gap(12.0).fill(k.base).sticky_bottom(0.0), k);
     bar.child(say_aligned(text.to_owned(), XS, k.text_subtle).role("status"))
         .child(Button::new(input.labels.download.clone()).size(Size::Sm).build(k))
 }
@@ -568,12 +522,7 @@ fn delimited_table(input: &PreviewInput) -> El {
     let head = iter.next().unwrap_or_default();
     let rows: Vec<Vec<String>> = iter.collect();
     let shown: Vec<Vec<String>> = rows.iter().take(MAX_TABLE_ROWS).cloned().collect();
-    let columns = shown
-        .iter()
-        .map(Vec::len)
-        .max()
-        .unwrap_or(0)
-        .max(head.len());
+    let columns = shown.iter().map(Vec::len).max().unwrap_or(0).max(head.len());
     let table = if columns == 0 {
         col().w_full()
     } else {
@@ -626,9 +575,7 @@ fn delimited_table(input: &PreviewInput) -> El {
         .label(labels.table.clone())
         .child(table);
     if shown.len() < rows.len() {
-        col().w_full()
-            .child(wrapper)
-            .child(preview_limit(&labels.showing_rows(shown.len(), rows.len()), input))
+        col().w_full().child(wrapper).child(preview_limit(&labels.showing_rows(shown.len(), rows.len()), input))
     } else {
         wrapper
     }
@@ -1054,13 +1001,7 @@ fn json_number(number: f64) -> String {
     text
 }
 
-fn json_node(
-    name: Option<&str>,
-    value: &Json,
-    depth: usize,
-    key_path: &str,
-    input: &PreviewInput,
-) -> El {
+fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, input: &PreviewInput) -> El {
     let k = input.theme;
     let font = TextStyle { size: 12.0, ..BASE }.lh(20.0).mono();
     let label = name.map(|name| format!("{}: ", json_string(name)));
@@ -1075,17 +1016,16 @@ fn json_node(
         content.push_str(&scalar);
         let color = if matches!(value, Json::String(_)) { k.text_success } else { k.text_warning };
         spans.push(Span::new(start, content.len()).color(color));
-        return el().w_full().min_h(20.0).child(
-            rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap(),
-        );
+        return el()
+            .w_full()
+            .min_h(20.0)
+            .child(rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap());
     }
     let list = value.is_array();
     let entries = value.entries();
     let shown = &entries[..entries.len().min(MAX_JSON_ENTRIES)];
     let memory_key = format!("{}:{}", input.path, key_path);
-    let open = PREVIEW_MEMORY
-        .with(|memory| memory.borrow().json_open.get(&memory_key).copied())
-        .unwrap_or(depth < 2);
+    let open = PREVIEW_MEMORY.with(|memory| memory.borrow().json_open.get(&memory_key).copied()).unwrap_or(depth < 2);
     let mut content = String::new();
     let mut spans = Vec::new();
     if let Some(label) = &label {
@@ -1098,17 +1038,10 @@ fn json_node(
     content.push_str(&input.labels.json_entries(entries.len(), list));
     content.push(' ');
     spans.push(Span::new(count_start, content.len()).color(k.text_subtle));
-    let summary_text =
-        rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap();
-    let triangle = if open {
-        [[0.0, 7.0], [7.5, 7.0], [3.75, 13.5]]
-    } else {
-        [[0.0, 6.5], [6.5, 10.25], [0.0, 14.0]]
-    };
+    let summary_text = rich(content, spans).font(font).color(k.text_default).offset(0.0, aligned_shift(font)).wrap();
+    let triangle = if open { [[0.0, 7.0], [7.5, 7.0], [3.75, 13.5]] } else { [[0.0, 6.5], [6.5, 10.25], [0.0, 14.0]] };
     let color = k.text_subtle;
-    let marker = el().w(12.7).h(20.0).shrink().shape_with(move |_, _| {
-        Shape::new().fill(triangle, color)
-    });
+    let marker = el().w(12.7).h(20.0).shrink().shape_with(move |_, _| Shape::new().fill(triangle, color));
     let toggle_key = memory_key.clone();
     let summary = row()
         .w_full()
@@ -1130,39 +1063,23 @@ fn json_node(
     if open {
         let mut children = col().w_full();
         for (index, (child_name, child)) in shown.iter().enumerate() {
-            let child_key = if key_path.is_empty() {
-                index.to_string()
-            } else {
-                format!("{key_path}/{index}")
-            };
+            let child_key = if key_path.is_empty() { index.to_string() } else { format!("{key_path}/{index}") };
             let name = if list { None } else { child_name.as_deref() };
             children = children.child(json_node(name, child, depth + 1, &child_key, input));
         }
         if depth > 0 && shown.len() < entries.len() {
-            children = children.child(
-                el().w_full().min_h(20.0).child(
-                    say_aligned(
-                        input.labels.more_json_entries(entries.len() - shown.len()),
-                        font,
-                        k.text_subtle,
-                    )
-                    .wrap(),
-                ),
-            );
+            children = children.child(el().w_full().min_h(20.0).child(
+                say_aligned(input.labels.more_json_entries(entries.len() - shown.len()), font, k.text_subtle).wrap(),
+            ));
         }
         node = node.child(
-            el()
-                .ml(6.0)
-                .border_sides([0.0, 0.0, 0.0, 1.0], k.hairline)
-                .border_layout()
-                .pl(16.0)
-                .child(children),
+            el().ml(6.0).border_sides([0.0, 0.0, 0.0, 1.0], k.hairline).border_layout().pl(16.0).child(children),
         );
-        node = node.child(
-            el().w_full().min_h(20.0).child(
-                say_aligned(if list { "]" } else { "}" }.to_owned(), font, k.text_default),
-            ),
-        );
+        node = node.child(el().w_full().min_h(20.0).child(say_aligned(
+            if list { "]" } else { "}" }.to_owned(),
+            font,
+            k.text_default,
+        )));
     }
     node
 }
@@ -1231,10 +1148,11 @@ fn has_diff_header(sample: &str) -> bool {
         if line.starts_with("diff --git ") {
             return true;
         }
-        if let Some(rest) = line.strip_prefix("--- ") {
-            if !rest.is_empty() && lines.get(index + 1).is_some_and(|next| next.starts_with("+++ ")) {
-                return true;
-            }
+        if let Some(rest) = line.strip_prefix("--- ")
+            && !rest.is_empty()
+            && lines.get(index + 1).is_some_and(|next| next.starts_with("+++ "))
+        {
+            return true;
         }
     }
     false
@@ -1413,8 +1331,8 @@ impl<'a> PreviewSlot<'a> {
             loading,
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
-        let consent_key = consent_key
-            .unwrap_or_else(|| format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path));
+        let consent_key =
+            consent_key.unwrap_or_else(|| format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path));
         let shown = PREVIEW_MEMORY.with(|memory| memory.borrow().shown.contains(&consent_key));
         if size > preview_byte_limit(preview) && !shown {
             let key = consent_key.clone();
@@ -1435,7 +1353,7 @@ impl<'a> PreviewSlot<'a> {
             return ArtifactsLoading::new().label(labels.loading_preview.clone()).build(k);
         }
         let Some(preview) = preview else {
-            return fallback.unwrap_or_else(|| col());
+            return fallback.unwrap_or_else(col);
         };
         let input = PreviewInput {
             path: &file.path,
@@ -1455,9 +1373,8 @@ impl<'a> PreviewSlot<'a> {
                     .description(labels.something_went_wrong.clone())
                     .icon(ArtifactsFileIcon::new(file.path.clone()).size(32.0).build(k));
                 if let Some(on_show_code) = on_show_code {
-                    empty = empty.contents(
-                        Button::new(labels.show_code.clone()).size(Size::Sm).on_press(on_show_code).build(k),
-                    );
+                    empty = empty
+                        .contents(Button::new(labels.show_code.clone()).size(Size::Sm).on_press(on_show_code).build(k));
                 }
                 empty.build(k)
             }
