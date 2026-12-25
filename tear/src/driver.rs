@@ -88,6 +88,8 @@ pub struct App<S: 'static> {
     pointer: (f32, f32),
     /// Whether the last action was cut short by this one.
     hurried: bool,
+    /// The spot of the last action, if that was a click cut short.
+    turnable: Option<String>,
     /// Seconds since the last frame that was checked, and whether it had motion.
     unseen: f64,
     moving: bool,
@@ -191,6 +193,7 @@ impl<S> App<S> {
 
     fn apply(&mut self, step: &Step) {
         (self.copied, self.hit) = (None, false);
+        self.turnable = step.act.clicked().filter(|_| step.then.is_some()).map(str::to_owned);
         self.before = self.rt.elements();
         self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)));
         match &step.act {
@@ -315,6 +318,7 @@ impl<S: 'static> Host for Model<S> {
             before: Vec::new(),
             pointer: (590.0, 490.0),
             hurried: false,
+            turnable: None,
             unseen: 0.0,
             moving: true,
             watch: Watch::new(self.id),
@@ -432,6 +436,11 @@ impl<S: 'static> Test for Model<S> {
         all.extend(drags.map(|(s, off, by)| step("drag", Act::Drag(s.to_string(), *off, *by))));
         all.push(step("theme", Act::Theme));
         all.extend(self.wheels.iter().map(|dy| step("wheel", Act::Wheel(*dy))));
+        // The same click again turns a motion halfway. By chance alone that is rare in a model with many controls.
+        if let Some(spot) = app.turnable.as_ref().filter(|s| app.at(s).is_some()) {
+            let others = all.len() as u32;
+            all.push(step("again", Act::Click(spot.clone())).weight(others));
+        }
         all
     }
 
