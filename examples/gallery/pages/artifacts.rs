@@ -9,7 +9,7 @@ use kumo_rune::artifacts::{
     RepoLocation, Resource, Tab, Timestamp, TreeEntry, builtins, now_millis, previews,
 };
 use kumo_rune::type_::BASE;
-use kumo_rune::{Badge, BadgeVariant, ButtonVariant, CodeLang, Select, SelectState, Size, Text, Theme, highlight, say};
+use kumo_rune::{Badge, BadgeVariant, ButtonVariant, Select, SelectState, Size, Text, Theme, say};
 use rune::{Color, El, FileDialogOptions, Icon, LayoutHandler, Span, SpanBox, StateAccess, TextStyle, Tx, col, el, rich, row};
 
 use super::Demos;
@@ -339,7 +339,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         can_import: true,
         can_fork: true,
         can_delete: true,
-        ..base_options()
+        ..ArtifactsOptions::default()
     };
 
     // 0. Hero: the whole block on the made-up API across two namespaces.
@@ -351,7 +351,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let hero = col().w_full().on_layout_handler(measure()).child(hero);
 
     // 1. Repository: the starter loaders inside one repository.
-    let repo_options = base_options();
+    let repo_options = ArtifactsOptions::default();
     let repo_data = starter_data(page.repository.location.as_ref(), "");
     let repository = Artifacts::new(&s.ui, &page.repository, &repo_data, &repo_options, |s: &mut crate::State| {
         &mut state(s).repository
@@ -367,7 +367,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let load = load_states(page, &s.ui, width, window, k, layer);
 
     // 3. State: the starter loaders with the place in plain app state.
-    let state_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..base_options() };
+    let state_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..ArtifactsOptions::default() };
     let state_data = starter_data(page.state_demo.location.as_ref(), "");
     let state_demo = state_artifacts(&s.ui, page, width, window, &state_options, &state_data, k, layer);
     let state_demo = col().w_full().on_layout_handler(measure()).child(state_demo.min_h(520.0));
@@ -376,7 +376,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let hash_options = ArtifactsOptions {
         namespaces: vec!["alpha".into(), "beta".into()],
         can_fork: true,
-        ..base_options()
+        ..ArtifactsOptions::default()
     };
     let hash_data = hash_data(page);
     let hash = Artifacts::new(&s.ui, &page.hash.artifacts, &hash_data, &hash_options, |s: &mut crate::State| {
@@ -402,7 +402,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let hash = hash_col;
 
     // 5. Router link: a URL shown above the block, parsed into its place.
-    let router_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..base_options() };
+    let router_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..ArtifactsOptions::default() };
     let router_data = starter_data(page.router.location.as_ref(), "");
     let router_url = match &page.router.location {
         None => "/repos".to_owned(),
@@ -513,7 +513,7 @@ fn load_states(page: &State, ui: &kumo_rune::Ui, width: f32, window: (f32, f32),
             })
             .build(k, layer);
     let data = load_data(page);
-    let options = ArtifactsOptions { can_create: true, ..base_options() };
+    let options = ArtifactsOptions { can_create: true, ..ArtifactsOptions::default() };
     let artifacts =
         Artifacts::new(ui, &page.load.artifacts, &data, &options, |s: &mut crate::State| &mut state(s).load.artifacts)
             .key("artifacts-load")
@@ -852,16 +852,6 @@ fn composed_layout(
         row().w_full().items_stretch().gap(16.0).child(left.grow(1.0)).child(aside.w(256.0).shrink_by(0.0))
     } else {
         col().w_full().gap(16.0).child(left).child(aside)
-    }
-}
-
-/// What every demo shares: code coloured by the library's own small highlighter.
-fn base_options() -> ArtifactsOptions {
-    ArtifactsOptions {
-        highlighter: Some(std::rc::Rc::new(|code, language| {
-            CodeLang::from_name(language).map_or_else(Vec::new, |lang| highlight(code, lang))
-        })),
-        ..ArtifactsOptions::default()
     }
 }
 

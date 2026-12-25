@@ -5,7 +5,6 @@
 
 use rune::El;
 
-use super::code::Highlighter;
 use super::commits::AvatarPhotos;
 use super::file_tree::FileTreeIndex;
 use super::previews::ArtifactsPreview;
@@ -1028,8 +1027,6 @@ pub struct ArtifactsOptions {
     pub can_delete: bool,
     /// The file previews. Default [`previews`](super::previews).
     pub previews: Vec<ArtifactsPreview>,
-    /// Colours code in files and diffs. Without one, code is plain.
-    pub highlighter: Option<Highlighter>,
     /// The photo for an author's `avatar_url`. Without one, authors show their initials.
     pub photos: Option<AvatarPhotos>,
     /// Draws an icon for a repository path across the tree, finder, headers and diffs. Return `None` to fall back to a preview icon or the built-in glyph.
@@ -1054,7 +1051,6 @@ impl Default for ArtifactsOptions {
             can_fork: false,
             can_delete: false,
             previews: super::previews::previews(),
-            highlighter: None,
             photos: None,
             render_file_icon: None,
             render_diff: None,

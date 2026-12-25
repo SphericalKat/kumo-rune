@@ -1,20 +1,14 @@
 //! Plain code view and language mapping.
 
-use std::ops::Range;
-use std::rc::Rc;
-
 use rune::{El, Span, TextStyle, col, el, row};
 
 use super::markdown::plain_text;
 use super::types::RenderCodeInput;
-use crate::Theme;
-use crate::Token;
+use crate::code::highlight_colors;
+use crate::{CodeLang, Theme};
 
 /// The viewer highlights at most this many lines. Longer files use the plain table.
 pub const MAX_LINES: usize = 5000;
-
-/// Colours tokens in `code` for `language`. The app supplies one; without it code is plain.
-pub type Highlighter = Rc<dyn Fn(&str, &str) -> Vec<(Range<usize>, Token)>>;
 
 /// 12 on 20, Kumo's code size in the file viewer.
 const CODE: TextStyle = TextStyle::new(12.0, 400.0).lh(20.0).mono();
@@ -83,20 +77,15 @@ fn normalize_language(language: &str) -> Option<&'static str> {
     })
 }
 
-/// Draws `input` with the language's tokens when a highlighter is present.
-pub fn artifacts_code(input: &RenderCodeInput, highlighter: Option<&Highlighter>, k: &Theme) -> El {
-    let Some(language) = code_language(&input.path) else {
-        return ArtifactsPlainCode::new(input.lines.clone()).build(k);
-    };
-    let Some(highlight) = highlighter else {
+/// Draws `input` in the colours of its language, or plain when the language is unknown.
+pub fn artifacts_code(input: &RenderCodeInput, k: &Theme) -> El {
+    let Some(lang) = code_language(&input.path).and_then(CodeLang::from_name) else {
         return ArtifactsPlainCode::new(input.lines.clone()).build(k);
     };
     if input.lines.len() > MAX_LINES {
         return ArtifactsPlainCode::new(input.lines.clone()).build(k);
     }
-    let code = strip_trailing_newline(&input.contents);
-    let tokens = highlight(code, language);
-    highlighted(code, &tokens, k)
+    highlighted(strip_trailing_newline(&input.contents), lang, k)
 }
 
 fn strip_trailing_newline(code: &str) -> &str {
@@ -124,13 +113,12 @@ fn plain_table(lines: &[String], k: &Theme) -> El {
     }))
 }
 
-fn highlighted(code: &str, tokens: &[(Range<usize>, Token)], k: &Theme) -> El {
-    let spans: Vec<Span> = tokens
-        .iter()
-        .filter(|(range, _)| range.start < range.end && range.end <= code.len())
-        .map(|(range, token)| Span::new(range.start, range.end).color(token.color(k)))
-        .collect();
-    let words = plain_text(code.to_owned(), CODE, k.code_text).nowrap().selectable(true).spans(spans);
+fn highlighted(code: &str, lang: CodeLang, k: &Theme) -> El {
+    let runs = highlight_colors(code, lang, k);
+    // The highlighter's web file may still load. The code is plain until then, in the same place.
+    let ink = if runs.is_some() { k.code_text } else { k.text_subtle };
+    let spans = runs.iter().flat_map(|runs| runs.iter()).map(|(range, ink)| Span::new(range.start, range.end).color(*ink));
+    let words = plain_text(code.to_owned(), CODE, ink).nowrap().selectable(true).spans(spans.collect::<Vec<_>>());
     let line_count = code.split('\n').count();
     if line_count == 1 {
         return el().w_full().pl(4.0).child(el().w_full().scroll_x().child(el().pr(16.0).child(words)));

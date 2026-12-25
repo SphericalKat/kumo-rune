@@ -701,7 +701,6 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .labels(ctx.labels)
                             .ui(ctx.ui)
                             .on_link_handler(link)
-                            .highlighter(ctx.options.highlighter.clone())
                             .render_file_icon(ctx.options.render_file_icon.clone())
                             .render_diff(ctx.options.render_diff.clone())
                             .previews(ctx.options.previews.clone())
@@ -744,7 +743,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         if truncated { lines.iter().take(MAX_LINES).cloned().collect() } else { lines.clone() };
                     let contents = if truncated { shown.join("\n") } else { data.file.contents.clone() };
                     let input = super::types::RenderCodeInput { path: path.clone(), contents, lines: shown, truncated };
-                    let code = artifacts_code(&input, ctx.options.highlighter.as_ref(), k);
+                    let code = artifacts_code(&input, k);
                     let section = el()
                         .key(section_key.clone())
                         .role("region")
@@ -1401,7 +1400,6 @@ fn readme_section<S: 'static>(
             .labels(ctx.labels)
             .ui(ctx.ui)
             .on_link_handler(link)
-            .highlighter(ctx.options.highlighter.clone())
             .render_file_icon(ctx.options.render_file_icon.clone())
             .render_diff(ctx.options.render_diff.clone())
             .previews(ctx.options.previews.clone())

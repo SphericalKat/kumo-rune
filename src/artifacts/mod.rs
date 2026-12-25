@@ -27,7 +27,6 @@ mod util;
 
 pub use crate::base::On;
 pub use actions::{ArtifactsCloneButton, ArtifactsDeleteButton, ArtifactsForkButton};
-pub use code::Highlighter;
 pub use commits::AvatarPhotos;
 pub use compare::ArtifactsCompare;
 pub use diff_view::{
