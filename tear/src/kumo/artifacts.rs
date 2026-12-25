@@ -12,10 +12,10 @@ pub const MOVES: &[Move] = &[
     // the same box width (1), so a goal at 1 would look finished on the first frame; hold its time.
     timed("artifacts-tree-row-*/#0/#0", What::HalfTurn, 100.0, DEFAULT),
     // artifacts-shared.tsx:959, the explorer's morph: 200 ms on cubic-bezier(0.2, 0, 0, 1).
-    timed("artifacts-path-bar-finder", What::Width, 200.0, DRAWER),
-    timed("artifacts-path-bar-finder", What::Fill, 200.0, DRAWER),
-    timed("artifacts-path-bar-finder-face", What::Opacity, 200.0, DRAWER),
-    timed("artifacts-path-bar-finder-face-focus", What::Opacity, 200.0, DRAWER),
+    timed("artifacts-path-bar-finder", What::Width, 200.0, MORPH),
+    timed("artifacts-path-bar-finder", What::Fill, 200.0, MORPH),
+    timed("artifacts-path-bar-finder-face", What::Opacity, 200.0, MORPH),
+    timed("artifacts-path-bar-finder-face-focus", What::Opacity, 200.0, MORPH),
     // artifacts-shared.tsx:1077, `transition-opacity duration-150`.
     timed("artifacts-path-bar-finder-input", What::Opacity, 150.0, DEFAULT),
     // artifacts-shared.tsx:1091, `transition-[opacity,transform,width] duration-150 ease-out`.
@@ -26,7 +26,7 @@ pub const MOVES: &[Move] = &[
     // 75 ms on the default curve. Tear's Move has no delay and the watcher samples sparsely while
     // Rune reports nothing moving, so no rule can hold these two yet; see sweep.md.
     // artifacts-repo-browser.tsx:821 and :1332, BRANCH_MOTION: 200 ms on cubic-bezier(0.2, 0, 0, 1).
-    timed("artifacts-path-bar-ref-inset", What::Width, 200.0, DRAWER),
+    timed("artifacts-path-bar-ref-inset", What::Width, 200.0, MORPH),
     // artifacts-repo-browser.tsx:1312, `transition-transform duration-200 ease-in-out`;
     // Tailwind's ease-in-out is cubic-bezier(0.4, 0, 0.2, 1).
     timed("artifacts-path-bar-sidebar-divider", What::X, 200.0, DEFAULT),
