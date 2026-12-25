@@ -14,19 +14,19 @@ use super::types::{
 pub struct ResolvedLocation {
     /// With several namespaces: the repository's namespace.
     pub namespace: Option<String>,
-    /// The repository text.
+    /// The repository name without its namespace.
     pub repo: String,
-    /// The tab of the ResolvedLocation.
+    /// The open tab. Tabs other than files clear `path` and `file` in the resolved location.
     pub tab: Tab,
-    /// The Git ref text.
+    /// The ref name. Empty means the default branch.
     pub git_ref: String,
-    /// The path text.
+    /// The folder path. It comes from the open file's parent when there is one, and is empty outside the files tab.
     pub path: String,
-    /// The file, when the ResolvedLocation sets it.
+    /// The open file's path, on the files tab only.
     pub file: Option<String>,
     /// The open file shows its Code instead of its Preview.
     pub plain: bool,
-    /// The commit, when the ResolvedLocation sets it.
+    /// The open commit hash, on the commits tab only.
     pub commit: Option<String>,
     /// Compare tab only: the base revision, empty for the default branch.
     pub base: Option<String>,
@@ -183,7 +183,7 @@ pub fn same_location(a: Option<&Location>, b: Option<&Location>) -> bool {
     format_location(a) == format_location(b)
 }
 
-/// Returns the parent path result for the app.
+/// The folder part of `path`, without a trailing slash. A path with no `/` gives an empty string.
 pub fn parent_path(path: &str) -> String {
     match path.rsplit_once('/') {
         Some((parent, _)) => parent.to_owned(),
@@ -191,17 +191,17 @@ pub fn parent_path(path: &str) -> String {
     }
 }
 
-/// Returns the join path result for the app.
+/// Joins a folder and a name with `/`. An empty folder gives `name` alone.
 pub fn join_path(folder: &str, name: &str) -> String {
     if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") }
 }
 
-/// Returns the base name result for the app.
+/// The text after the last `/` in `path`.
 pub fn base_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or_default().to_owned()
 }
 
-/// Returns the is readme result for the app.
+/// True for `readme`, `readme.md`, `readme.markdown` and `readme.txt`, ignoring case.
 pub fn is_readme(name: &str) -> bool {
     matches!(name.to_lowercase().as_str(), "readme" | "readme.md" | "readme.markdown" | "readme.txt")
 }
@@ -269,7 +269,7 @@ pub fn time_ago_ms(ms: i64, now: i64) -> String {
     label
 }
 
-/// Returns the format bytes result for the app.
+/// A byte count for display: bytes under 1024, then `KB` or `MB` with one decimal place.
 pub fn format_bytes(bytes: u64) -> String {
     if bytes < 1024 {
         format!("{bytes} B")
@@ -280,7 +280,7 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
-/// Returns the short hash result for the app.
+/// The first seven characters of a commit hash.
 pub fn short_hash(hash: &str) -> String {
     hash.chars().take(7).collect()
 }
@@ -458,7 +458,7 @@ pub fn valid_name(name: &str) -> bool {
 
 /// The API's limits (`maxLength` in `POST /repos` and `/fork`).
 pub const NAME_MAX_LENGTH: usize = 256;
-/// The description maximum length value used by the app.
+/// The description length limit the create and import forms enforce. 1024 characters.
 pub const DESCRIPTION_MAX_LENGTH: usize = 1024;
 
 /// A path from the repository root, without the leading `/` some APIs add.
@@ -482,17 +482,17 @@ pub fn resolve_current_ref(git_ref: &str, refs: Option<&Refs>, repo: Option<&Rep
 /// The derived repository display state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RepoState {
-    /// The default branch text.
+    /// The repository's default branch name. Empty when the data has none.
     pub default_branch: String,
-    /// The current ref text.
+    /// The ref on screen. It is the default branch when the location's ref is empty.
     pub current_ref: String,
-    /// Whether the RepoState uses is empty repository.
+    /// True when the location is an empty repository: the refs loaded without a default branch, at the root with no file.
     pub is_empty_repo: bool,
-    /// The readme, when the RepoState sets it.
+    /// The README entry found in the current folder, when there is one.
     pub readme: Option<TreeEntry>,
-    /// The readme path, when the RepoState sets it.
+    /// The README's path from the repository root, when a location and a README entry exist.
     pub readme_path: Option<String>,
-    /// The open file, when the RepoState sets it.
+    /// The loaded file when its path matches the one in the location.
     pub open_file: Option<FileData>,
 }
 

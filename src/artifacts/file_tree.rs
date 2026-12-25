@@ -348,11 +348,11 @@ impl FileTreeDensity {
 pub struct FileTreeItem {
     /// Full slash-separated path, even for a compacted row.
     pub path: String,
-    /// The label text.
+    /// The text the row shows. For a compacted folder chain it joins the names with `/`, while `path` stays complete.
     pub label: String,
-    /// Whether the FileTreeItem uses directory.
+    /// True for a folder row, false for a file.
     pub directory: bool,
-    /// Whether the FileTreeItem uses expanded.
+    /// True when a folder row is open. Always false for files.
     pub expanded: bool,
 }
 
@@ -454,9 +454,9 @@ impl FileTreeState {
 /// Paths to show: a list, or a shared folder map for lazy folders.
 #[derive(Clone, Debug)]
 pub enum FileTreePaths {
-    /// Chooses the list option.
+    /// A ready list of repository-relative paths. End an empty folder with `/`.
     List(Vec<String>),
-    /// Chooses the index option.
+    /// A folder map whose unread folders load on demand.
     Index(FileTreeIndex),
 }
 
