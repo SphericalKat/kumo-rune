@@ -364,13 +364,7 @@ impl Dropdown {
     }
 
     pub fn build(self, trigger: Button, k: &Theme, layer: &mut Vec<El>) -> El {
-        let trigger = trigger.build(k);
-        self.build_with(trigger, k, layer)
-    }
-
-    /// A menu under a trigger of your own.
-    pub fn build_with(self, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
-        let mut trigger = trigger.press_on_return();
+        let mut trigger = trigger.build(k).press_on_return();
         if let Some(toggle) = &self.toggle {
             trigger = trigger.on_press(toggle(!self.open));
         }
@@ -380,7 +374,7 @@ impl Dropdown {
             .label(self.label)
             .has_popup(Some(rune::HasPopup::Menu))
             .trigger(trigger)
-            .floating(FloatingPlacement::new(self.placement).gap(8.0).fit(false).round(true));
+            .floating(FloatingPlacement::new(self.placement).gap(8.0));
         let close = self.toggle.as_ref().map(|t| t(false));
         if let Some(close) = &close {
             pop = pop.on_close_handler(close.clone());
@@ -388,14 +382,14 @@ impl Dropdown {
         if self.open {
             let iconed = self.entries.iter().any(|e| matches!(e, Entry::Item(i) if i.icon.is_some()));
             let count = self.entries.iter().filter(|e| matches!(e, Entry::Item(_))).count();
-            let mut rows = col().padding(6.0);
+            let mut rows = col().w_full().padding(6.0);
             let mut at = 0;
             for entry in self.entries {
                 rows = rows.child(match entry {
                     Entry::Separator => el().h(1.0).my(4.0).mx(-4.0).fill(k.hairline).role("separator"),
                     Entry::Heading(text) => row().px(8.0).py(6.0).pl(if iconed { 32.0 } else { 8.0 }).child(say(
                         text,
-                        rune::TextStyle { tracking: -0.16, ..weight(BASE, 600.0) },
+                        weight(BASE, 600.0),
                         k.text_default,
                     )),
                     Entry::Item(item) => {
@@ -404,7 +398,7 @@ impl Dropdown {
                     }
                 });
             }
-            let view = col().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
+            let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
             let surface = menu_surface(k.control, k).focus_group().child(view);
             pop = pop.content(popup_motion(surface, 0.95));
         }
@@ -422,21 +416,8 @@ fn menu_item(
     k: &Theme,
 ) -> El {
     let ink = if item.danger { k.text_danger } else { k.text_default };
-    let label = say(&item.label, rune::TextStyle { tracking: -0.16, ..BASE }, ink).a11y_hidden();
-    let label = if item.checked.is_some() { label.grow(1.0).shrink() } else { label };
-    let mut visual = still(row())
-        .items_center()
-        .gap(8.0)
-        .px(8.0)
-        .py(6.0)
-        .unselectable()
-        .child(label)
-        .radius(6.0)
-        .focus_highlight(k.tint)
-        .no_focus_ring();
-    if item.disabled {
-        visual = visual.layer_opacity(0.5);
-    }
+    let mut visual =
+        menu_row(&item.label, ink, item.disabled).w_full().radius(6.0).focus_highlight(k.tint).no_focus_ring();
     if let Some(icon) = item.icon {
         visual = visual.pl(32.0).child(glyph(icon, 16.0, ink).absolute(8.0, 8.5));
     } else if iconed {
