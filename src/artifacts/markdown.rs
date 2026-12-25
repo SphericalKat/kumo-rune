@@ -1,12 +1,20 @@
 //! The block's safe Markdown renderer.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
 use rune::text::advance;
-use rune::{Color, El, GridTrack, Link, LinkHandler, Span, SpanBox, TextDecoration, TextStyle, Tx, col, el, rich, row};
+use rune::{
+    Color, El, GridTrack, LayoutHandler, Link, LinkHandler, Span, SpanBox, TextDecoration, TextStyle, Tx, col, el,
+    rich, row,
+};
 use rune::{Family, text};
 
 use super::labels::Labels;
 use super::util::parent_path;
 use crate::Theme;
+use crate::Ui;
 use crate::base::ringed;
 use crate::type_::{BASE, weight};
 
@@ -60,6 +68,15 @@ impl ArtifactsMarkdown {
     }
 
     pub fn build(self, k: &Theme) -> El {
+        self.build_in(k, None)
+    }
+
+    /// Builds the view and remembers measured table widths in `ui`, so cells wrap like the web table.
+    pub fn build_with_ui(self, k: &Theme, ui: &Ui) -> El {
+        self.build_in(k, Some(ui))
+    }
+
+    fn build_in(self, k: &Theme, ui: Option<&Ui>) -> El {
         if self.plain {
             return el()
                 .w_full()
@@ -75,7 +92,7 @@ impl ArtifactsMarkdown {
                 }
             })
         });
-        let blocks = render_blocks(&self.source, &self.path, k.text_default, &self.labels, &handler, k);
+        let blocks = render_blocks(&self.source, &self.path, k.text_default, &self.labels, &handler, k, ui);
         let content = stack_blocks(blocks, true);
         el().w_full().min_w(0.0).px(24.0).py(20.0).role("article").child(content)
     }
@@ -606,17 +623,19 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
     if let Some((target, start, end)) = current_link.take() {
         flush(&target, start, end, &mut links);
     }
+    let tags = html_tag_ranges(&content);
     let text = if content.is_empty() {
         say_nudged(String::new(), font, ink, nudge)
     } else if spans.is_empty() && boxes.is_empty() {
-        say_nudged(content, font, ink, nudge)
+        say_nudged(content.clone(), font, ink, nudge)
     } else {
-        rich(content, spans)
+        rich(content.clone(), spans)
             .font(font)
             .color(ink)
             .offset(0.0, aligned_shift(font) - 0.5 + nudge)
             .pixel_snap_offset(false)
     };
+    let text = if tags.is_empty() { text } else { text.no_wrap_ranges(tags) };
     let text = if boxes.is_empty() { text } else { text.span_boxes(boxes) };
     let text = if decorations.is_empty() { text } else { text.text_decorations(decorations) };
     if links.is_empty() {
@@ -628,6 +647,48 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
         }
         text
     }
+}
+
+fn html_tag_ranges(content: &str) -> Vec<std::ops::Range<usize>> {
+    let bytes = content.as_bytes();
+    let mut ranges = Vec::new();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if bytes[at] == b'<' && at + 1 < bytes.len() {
+            let next = bytes[at + 1];
+            if next.is_ascii_alphabetic() || next == b'/' || next == b'!' {
+                let mut end = at + 1;
+                while end < bytes.len() && bytes[end] != b'>' && bytes[end] != b'\n' {
+                    end += 1;
+                }
+                if end < bytes.len() && bytes[end] == b'>' {
+                    let name_start = at + 1;
+                    let name_end = bytes[name_start..end]
+                        .iter()
+                        .position(|&b| b.is_ascii_whitespace() || b == b'/')
+                        .map_or(end, |offset| name_start + offset);
+                    let name = &content[name_start..name_end];
+                    if next.is_ascii_alphabetic() && !name.is_empty() {
+                        let close = format!("</{}", name.to_ascii_lowercase());
+                        let lower = content.to_ascii_lowercase();
+                        if let Some(close_at) = lower[end + 1..].find(&close) {
+                            let close_start = end + 1 + close_at;
+                            if let Some(close_end) = content[close_start..].find('>') {
+                                ranges.push(at..close_start + close_end + 1);
+                                at = close_start + close_end + 1;
+                                continue;
+                            }
+                        }
+                    }
+                    ranges.push(at..end + 1);
+                    at = end + 1;
+                    continue;
+                }
+            }
+        }
+        at += 1;
+    }
+    ranges
 }
 
 fn inline_width(pieces: &[Piece], font: TextStyle) -> f32 {
@@ -642,6 +703,26 @@ fn inline_width(pieces: &[Piece], font: TextStyle) -> f32 {
         width += advance(&piece.text, style);
         if piece.code {
             width += 14.0;
+        }
+    }
+    width
+}
+
+fn inline_min_width(pieces: &[Piece], font: TextStyle) -> f32 {
+    let mut width = 0.0_f32;
+    for piece in pieces {
+        let style = if piece.code {
+            TextStyle { size: font.size * 0.875, weight: 500.0, ..font }.mono()
+        } else {
+            let style = if piece.bold { weight(font, 600.0) } else { font };
+            if piece.italic { style.italic() } else { style }
+        };
+        for word in piece.text.split_whitespace() {
+            let mut word_width = advance(word, style);
+            if piece.code {
+                word_width += 14.0;
+            }
+            width = width.max(word_width);
         }
     }
     width
@@ -676,8 +757,24 @@ fn inline_nudged(
     k: &Theme,
     nudge: f32,
 ) -> El {
+    inline_nudged_wrap(text, font, ink, path, labels, handler, k, nudge, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inline_nudged_wrap(
+    text: &str,
+    font: TextStyle,
+    ink: Color,
+    path: &str,
+    labels: &Labels,
+    handler: &LinkHandler,
+    k: &Theme,
+    nudge: f32,
+    anywhere: bool,
+) -> El {
     let pieces = inline_pieces(text, path, &labels.image);
-    inline_el(&pieces, font, ink, k, handler, nudge).wrap().wrap_anywhere()
+    let el = inline_el(&pieces, font, ink, k, handler, nudge).wrap();
+    if anywhere { el.wrap_anywhere() } else { el }
 }
 
 struct Block {
@@ -724,6 +821,7 @@ fn render_blocks(
     labels: &Labels,
     handler: &LinkHandler,
     k: &Theme,
+    ui: Option<&Ui>,
 ) -> Vec<Block> {
     let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = normalized.split('\n').collect();
@@ -790,7 +888,7 @@ fn render_blocks(
                 quote.push(strip_quote(lines[i]));
                 i += 1;
             }
-            let inner = render_blocks(&quote.join("\n"), path, k.text_default, labels, handler, k);
+            let inner = render_blocks(&quote.join("\n"), path, k.text_default, labels, handler, k, ui);
             let (content, inner_top, inner_bottom) = stack_inner(inner);
             let e = el().w_full().border_sides([0.0, 0.0, 0.0, 2.0], k.brand).border_layout().pl(16.0).child(content);
             blocks.push(Block { el: e, mt: 16.0_f32.max(inner_top), mb: 16.0_f32.max(inner_bottom) });
@@ -834,7 +932,7 @@ fn render_blocks(
                 rows.push(split_row(lines[i]));
                 i += 1;
             }
-            blocks.push(Block { el: table(&head, &rows, path, labels, handler, k), mt: 16.0, mb: 16.0 });
+            blocks.push(Block { el: table(&head, &rows, path, labels, handler, k, ui), mt: 16.0, mb: 16.0 });
             after_list = false;
             continue;
         }
@@ -1021,29 +1119,46 @@ fn starts_block(line: &str) -> bool {
     false
 }
 
-fn table(head: &[String], rows: &[Vec<String>], path: &str, labels: &Labels, handler: &LinkHandler, k: &Theme) -> El {
+fn table(
+    head: &[String],
+    rows: &[Vec<String>],
+    path: &str,
+    labels: &Labels,
+    handler: &LinkHandler,
+    k: &Theme,
+    ui: Option<&Ui>,
+) -> El {
     let columns = head.len();
     let mut widths = vec![0.0f32; columns];
+    let mut mins = vec![0.0f32; columns];
     for (column, cell) in head.iter().enumerate() {
         let pieces = inline_pieces(cell, path, &labels.image);
         widths[column] = widths[column].max(inline_width(&pieces, table_font(true)));
+        mins[column] = mins[column].max(inline_min_width(&pieces, table_font(true)));
     }
     for row in rows {
         for (column, width) in widths.iter_mut().enumerate() {
             let text = row.get(column).map(String::as_str).unwrap_or("");
             let pieces = inline_pieces(text, path, &labels.image);
             *width = width.max(inline_width(&pieces, table_font(false)));
+            mins[column] = mins[column].max(inline_min_width(&pieces, table_font(false)));
         }
     }
-    let tracks: Vec<GridTrack> = widths
-        .iter()
-        .map(|&width| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr((width + 24.0).max(1.0))))
-        .collect();
+    let maxs: Vec<f32> = widths.iter().map(|width| (width + 24.0).max(1.0)).collect();
+    let mins: Vec<f32> = mins.iter().map(|width| (width + 24.0).max(1.0)).collect();
+    let key = table_key(path, head, rows);
+    let available = ui.and_then(|ui| ui.preview_table_width(&key));
+    let (tracks, grid_width) = match available {
+        Some(available) => table_tracks(&mins, &maxs, available),
+        None => {
+            (maxs.iter().map(|&width| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr(width))).collect(), 0.0)
+        }
+    };
     let mut cells: Vec<El> = Vec::with_capacity(columns * (rows.len() + 1));
     for (column, cell) in head.iter().enumerate() {
         let _ = column;
-        let content = inline_nudged(cell, table_font(true), k.text_default, path, labels, handler, k, 0.5);
-        let mut cell = row().w_full().items_center().padding(12.0).min_h(45.5).fill(k.base);
+        let content = table_cell_text(cell, table_font(true), k.text_default, path, labels, handler, k);
+        let mut cell = row().items_center().padding(12.0).min_h(45.5).fill(k.base);
         if rows.is_empty() {
             cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
         }
@@ -1052,8 +1167,8 @@ fn table(head: &[String], rows: &[Vec<String>], path: &str, labels: &Labels, han
     for (index, data) in rows.iter().enumerate() {
         for column in 0..columns {
             let text = data.get(column).map(String::as_str).unwrap_or("");
-            let content = inline_nudged(text, table_font(false), k.text_default, path, labels, handler, k, 0.5);
-            let mut cell_el = row().w_full().items_center().padding(12.0).min_h(if index == 0 { 45.5 } else { 45.0 });
+            let content = table_cell_text(text, table_font(false), k.text_default, path, labels, handler, k);
+            let mut cell_el = row().items_center().padding(12.0).min_h(if index == 0 { 45.5 } else { 45.0 });
             if index == 0 {
                 cell_el = cell_el.border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
             }
@@ -1063,8 +1178,11 @@ fn table(head: &[String], rows: &[Vec<String>], path: &str, labels: &Labels, han
             cells.push(cell_el.child(content));
         }
     }
-    let grid = el().w_full().grid_columns(&tracks).children(cells);
-    let wrapper = el()
+    let mut grid = el().w_full().min_w(0.0).grid_columns(&tracks).children(cells);
+    if grid_width > 0.0 {
+        grid = grid.w(grid_width);
+    }
+    let mut scroll = el()
         .w_full()
         .radius(6.0)
         .clip_rounded(6.0)
@@ -1074,5 +1192,60 @@ fn table(head: &[String], rows: &[Vec<String>], path: &str, labels: &Labels, han
         .role("group")
         .label(labels.table.clone())
         .child(grid);
-    ringed(wrapper, 1.0, k.hairline, &[])
+    if let Some(ui) = ui {
+        let lens = Rc::clone(&ui.lens);
+        let measure_key = key.clone();
+        scroll = scroll.on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+            let width = rect[2];
+            let ui = lens(s);
+            if ui.preview_table_width(&measure_key).is_some_and(|known| (known - width).abs() < 0.01) {
+                tx.live_only();
+            } else {
+                ui.set_preview_table_width(&measure_key, width);
+            }
+        }));
+    }
+    ringed(el().w_full().radius(6.0).child(scroll), 1.0, k.hairline, &[])
+}
+
+fn table_cell_text(
+    text: &str,
+    font: TextStyle,
+    ink: Color,
+    path: &str,
+    labels: &Labels,
+    handler: &LinkHandler,
+    k: &Theme,
+) -> El {
+    inline_nudged_wrap(text, font, ink, path, labels, handler, k, 0.5, false).min_w(0.0).grow(1.0).shrink()
+}
+
+fn table_key(path: &str, head: &[String], rows: &[Vec<String>]) -> String {
+    let mut hash = DefaultHasher::new();
+    path.hash(&mut hash);
+    head.hash(&mut hash);
+    rows.hash(&mut hash);
+    format!("table-{:x}", hash.finish())
+}
+
+fn table_tracks(mins: &[f32], maxs: &[f32], available: f32) -> (Vec<GridTrack>, f32) {
+    let sum_min: f32 = mins.iter().sum();
+    let sum_max: f32 = maxs.iter().sum();
+    let (widths, total) = if available <= sum_min {
+        (mins.to_vec(), sum_min)
+    } else if available >= sum_max {
+        let widths = maxs.iter().map(|&max| available * max / sum_max).collect();
+        (widths, available)
+    } else {
+        let spans: Vec<f32> = mins.iter().zip(maxs).map(|(&min, &max)| (max - min).max(0.0)).collect();
+        let sum_span: f32 = spans.iter().sum();
+        let extra = available - sum_min;
+        let widths = mins
+            .iter()
+            .zip(&spans)
+            .map(|(&min, &span)| if sum_span > 0.0 { min + extra * span / sum_span } else { min })
+            .collect();
+        (widths, available)
+    };
+    (widths.into_iter().map(GridTrack::fixed).collect(), total)
 }

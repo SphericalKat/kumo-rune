@@ -62,6 +62,8 @@ pub struct Ui {
     preview_shown: HashSet<String>,
     /// Open or closed JSON preview nodes, keyed by file path and node path.
     preview_json: HashMap<String, bool>,
+    /// The width each Markdown table was given, by key.
+    preview_tables: HashMap<String, f32>,
 }
 
 /// Pictures decoded for previews, owned by the window's [`Ui`].
@@ -77,12 +79,23 @@ struct Picture {
 
 impl PreviewImages {
     fn new() -> PreviewImages {
-        let mut options = rune::SvgRasterOptions::new(4096).fallback_family(crate::type_::FAMILIES.0);
+        let mut options = rune::SvgRasterOptions::new(4096);
         for blob in crate::type_::FONTS {
             if let Ok(sfnt) = rune::text::decode_woff2(blob) {
                 options = options.font_bytes(sfnt);
             }
         }
+        let mut system_sans = false;
+        for path in rune::text::fonts::system_fonts::system_font_files(&["arial"]) {
+            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("").to_ascii_lowercase();
+            if matches!(name.as_str(), "arial.ttf" | "arial bold.ttf" | "arialbd.ttf")
+                && let Ok(bytes) = std::fs::read(&path)
+            {
+                options = options.font_bytes(bytes);
+                system_sans = true;
+            }
+        }
+        options = options.fallback_family(if system_sans { "Arial" } else { crate::type_::FAMILIES.0 });
         let _ = ImageCache::set_default_svg_fonts_if_unset(&options);
         PreviewImages { cache: ImageCache::new(Arc::new(|| {})), pictures: RefCell::new(HashMap::new()) }
     }
@@ -333,6 +346,7 @@ impl Ui {
             preview_images: PreviewImages::new(),
             preview_shown: HashSet::new(),
             preview_json: HashMap::new(),
+            preview_tables: HashMap::new(),
         }
     }
 
@@ -722,6 +736,14 @@ impl Ui {
 
     pub(crate) fn set_json_open(&mut self, key: &str, open: bool) {
         self.preview_json.insert(key.to_owned(), open);
+    }
+
+    pub(crate) fn preview_table_width(&self, key: &str) -> Option<f32> {
+        self.preview_tables.get(key).copied()
+    }
+
+    pub(crate) fn set_preview_table_width(&mut self, key: &str, width: f32) {
+        self.preview_tables.insert(key.to_owned(), width);
     }
 
     fn wake(&self, tx: &mut Tx) {
