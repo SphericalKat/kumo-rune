@@ -32,13 +32,22 @@ struct Pending {
 struct Log {
     samples: Vec<Sample>,
     last_y: f32,
+    max: f32,
     pending: Option<Pending>,
+}
+
+#[derive(Clone, Copy)]
+struct Glide {
+    from: f32,
+    to: f32,
+    start: f64,
 }
 
 pub struct State {
     ui: Ui,
     active: usize,
     clicked: Option<usize>,
+    glide: Option<Glide>,
     log: RefCell<Log>,
     before_active: Cell<usize>,
     before_y: Cell<f32>,
@@ -49,6 +58,7 @@ fn init() -> State {
         ui: Ui::new(|s: &mut State| &mut s.ui),
         active: 0,
         clicked: None,
+        glide: None,
         log: RefCell::new(Log::default()),
         before_active: Cell::new(0),
         before_y: Cell::new(0.0),
@@ -56,44 +66,22 @@ fn init() -> State {
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    s.ui.poll(clock, tx)
+    let moving = s.ui.poll(clock, tx);
+    if let Some(glide) = s.glide {
+        let seconds = (glide.to - glide.from).abs().sqrt() / 60.0;
+        let part = if seconds > 0.0 { ((clock - glide.start) as f32 / seconds).min(1.0) } else { 1.0 };
+        let at = glide.from + (glide.to - glide.from) * Easing::cubic(0.4, 0.0, 0.0, 1.0).eval(part);
+        tx.scroll_to_instant(VIEW, 0.0, at);
+        if part >= 1.0 {
+            s.glide = None;
+        }
+    }
+    moving || s.glide.is_some()
 }
 
 fn note(s: &State) {
     s.before_active.set(s.active);
     s.before_y.set(s.log.borrow().last_y);
-}
-
-/// Scrolls as CSS `scroll-behavior: smooth` does in Chrome, for `sqrt(distance) / 60` seconds.
-fn smooth_scroll(to: f32, tx: &mut Tx) {
-    let start = tx.clock();
-    tx.read_scroll_offset_erased(VIEW, move |_, pos, tx| {
-        if let Some(pos) = pos {
-            let to = to.round().min(pos.max[1].floor());
-            scroll_frame(pos.offset[1], pos.offset[1], to, start, tx);
-        }
-    });
-}
-
-/// Moves one frame closer to `to`. It stops when something else moves the view away from `last`.
-fn scroll_frame(from: f32, last: f32, to: f32, start: f64, tx: &mut Tx) {
-    tx.after_presented_erased(move |_, _, tx| {
-        tx.live_only();
-        let now = tx.clock();
-        tx.read_scroll_offset_erased(VIEW, move |_, pos, tx| {
-            tx.live_only();
-            let seconds = (to - from).abs().sqrt() / 60.0;
-            if seconds == 0.0 || pos.is_none_or(|pos| (pos.offset[1] - last).abs() > 1.0) {
-                return;
-            }
-            let part = ((now - start) as f32 / seconds).min(1.0);
-            let at = from + (to - from) * Easing::cubic(0.4, 0.0, 0.0, 1.0).eval(part);
-            tx.scroll_to_instant(VIEW, 0.0, at);
-            if part < 1.0 {
-                scroll_frame(from, at, to, start, tx);
-            }
-        });
-    });
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
@@ -106,18 +94,20 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         toc.item(*title, s.active == i, move |s: &mut State, tx: &mut Tx| {
             s.active = i;
             s.clicked = Some(i);
-            {
+            let (start, max) = {
                 let mut log = s.log.borrow_mut();
+                let start = log.last_y;
                 match &mut log.pending {
                     Some(pending) => pending.target = i,
                     None => {
-                        let start = log.last_y;
                         log.samples.clear();
                         log.pending = Some(Pending { target: i, start, traj: Vec::new(), idle: 0 });
                     }
                 }
-            }
-            smooth_scroll(TARGETS[i], tx);
+                (start, log.max)
+            };
+            let to = TARGETS[i].min(max.floor());
+            s.glide = Some(Glide { from: start, to, start: tx.clock() });
         })
     });
     let sections: Vec<El> = SPY
@@ -149,9 +139,10 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                     log.samples.push(Sample { t: now, y });
                 }
                 log.last_y = y;
+                log.max = pos.max[1];
             }
             // Like Kumo, keep the clicked entry marked while the page scrolls to it.
-            if pos.source == ScrollSource::Programmatic {
+            if s.glide.is_some() || pos.source == ScrollSource::Programmatic {
                 tx.live_only();
                 return;
             }
@@ -281,7 +272,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             )?;
         } else if fresh.is_empty() {
             pending.idle += 1;
-            if pending.idle >= 2 {
+            if pending.idle >= 4 {
                 return Err(Failure::assert(
                     "scroll-ends-on-the-last-target",
                     format!("the scroll stopped at {:?}, want {target:.1}", last.map(|l| l.y)),

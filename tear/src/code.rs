@@ -61,11 +61,12 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 }
 
 fn copy_opacity(app: &App<State>) -> Option<f32> {
-    app.rt
-        .elements()
+    let elements = app.rt.elements();
+    let button = elements
         .iter()
-        .find(|e| e.path.ends_with("code-block/#0/#1"))
-        .map(|e| e.opacity)
+        .position(|e| e.role == "button" && (e.label.as_deref() == Some("Copy") || e.accessible_name.as_deref() == Some("Copy")))?;
+    let wrap = elements[button].parent?;
+    Some(elements[wrap].opacity)
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {

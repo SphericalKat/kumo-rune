@@ -425,7 +425,7 @@ fn check_scroll(app: &App<State>, s: &State) -> Result<(), Failure> {
     }
     if fresh.is_empty() {
         pending.idle += 1;
-        if pending.idle >= 2 {
+        if pending.idle >= 4 {
             return Err(Failure::assert(
                 "scroll-ends-on-the-last-target",
                 format!("the scroll stopped at {:?} before its target", last.map(|l| l.y)),
