@@ -2,16 +2,20 @@ use std::rc::Rc;
 
 use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, TxHandler, row};
 
+use super::browser_focus;
 use crate::Theme;
 use crate::base::{EASE, FAST, Size, glyph, say};
 use crate::type_::{BASE, SM, weight};
 use crate::{Ui, icons};
 
-use super::browser_focus;
+enum Label {
+    Text(String),
+    El(El),
+}
 
 enum Crumb {
-    Link(String, Option<IconSource>, TxHandler),
-    Page(String, Option<IconSource>),
+    Link(Label, Option<IconSource>, Option<TxHandler>, Option<String>),
+    Page(Label, Option<IconSource>),
     Loading(Option<IconSource>),
 }
 
@@ -20,7 +24,7 @@ enum Crumb {
 pub struct Breadcrumbs<'a> {
     items: Vec<Crumb>,
     small: bool,
-    compact: bool,
+    compact: Option<bool>,
     copy: Option<Copy<'a>>,
 }
 
@@ -31,33 +35,95 @@ struct Copy<'a> {
 }
 
 impl<'a> Breadcrumbs<'a> {
+    /// An empty trail.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// A link that runs `press`.
     pub fn link<M>(mut self, label: impl Into<String>, press: impl IntoPressHandler<M>) -> Self {
-        self.items.push(Crumb::Link(label.into(), None, press.into_tx_handler()));
+        self.items.push(Crumb::Link(Label::Text(label.into()), None, Some(press.into_tx_handler()), None));
         self
     }
 
+    /// A link whose content is an element of your own.
+    pub fn link_el<M>(mut self, content: El, press: impl IntoPressHandler<M>) -> Self {
+        self.items.push(Crumb::Link(Label::El(content), None, Some(press.into_tx_handler()), None));
+        self
+    }
+
+    /// A link that opens `url`.
+    pub fn link_to(mut self, label: impl Into<String>, url: impl Into<String>) -> Self {
+        self.items.push(Crumb::Link(Label::Text(label.into()), None, None, Some(url.into())));
+        self
+    }
+
+    /// A link with content of your own that opens `url`.
+    pub fn link_el_to(mut self, content: El, url: impl Into<String>) -> Self {
+        self.items.push(Crumb::Link(Label::El(content), None, None, Some(url.into())));
+        self
+    }
+
+    /// A link with an icon that runs `press`.
     pub fn icon_link<M>(
         mut self,
         icon: impl Into<IconSource>,
         label: impl Into<String>,
         press: impl IntoPressHandler<M>,
     ) -> Self {
-        self.items.push(Crumb::Link(label.into(), Some(icon.into()), press.into_tx_handler()));
+        self.items.push(Crumb::Link(Label::Text(label.into()), Some(icon.into()), Some(press.into_tx_handler()), None));
+        self
+    }
+
+    /// A link with an icon and content of your own that runs `press`.
+    pub fn icon_link_el<M>(
+        mut self,
+        icon: impl Into<IconSource>,
+        content: El,
+        press: impl IntoPressHandler<M>,
+    ) -> Self {
+        self.items.push(Crumb::Link(Label::El(content), Some(icon.into()), Some(press.into_tx_handler()), None));
+        self
+    }
+
+    /// A link with an icon that opens `url`.
+    pub fn icon_link_to(
+        mut self,
+        icon: impl Into<IconSource>,
+        label: impl Into<String>,
+        url: impl Into<String>,
+    ) -> Self {
+        self.items.push(Crumb::Link(Label::Text(label.into()), Some(icon.into()), None, Some(url.into())));
+        self
+    }
+
+    /// A link with an icon and content of your own that opens `url`.
+    pub fn icon_link_el_to(mut self, icon: impl Into<IconSource>, content: El, url: impl Into<String>) -> Self {
+        self.items.push(Crumb::Link(Label::El(content), Some(icon.into()), None, Some(url.into())));
         self
     }
 
     /// The page you are on.
     pub fn page(mut self, label: impl Into<String>) -> Self {
-        self.items.push(Crumb::Page(label.into(), None));
+        self.items.push(Crumb::Page(Label::Text(label.into()), None));
         self
     }
 
+    /// The page you are on, with content of your own.
+    pub fn page_el(mut self, content: El) -> Self {
+        self.items.push(Crumb::Page(Label::El(content), None));
+        self
+    }
+
+    /// The page you are on, with an icon before it.
     pub fn icon_page(mut self, icon: impl Into<IconSource>, label: impl Into<String>) -> Self {
-        self.items.push(Crumb::Page(label.into(), Some(icon.into())));
+        self.items.push(Crumb::Page(Label::Text(label.into()), Some(icon.into())));
+        self
+    }
+
+    /// The page you are on, with an icon and content of your own.
+    pub fn icon_page_el(mut self, icon: impl Into<IconSource>, content: El) -> Self {
+        self.items.push(Crumb::Page(Label::El(content), Some(icon.into())));
         self
     }
 
@@ -79,9 +145,9 @@ impl<'a> Breadcrumbs<'a> {
         self
     }
 
-    /// Shows only the last two crumbs after "...". Kumo does this in windows narrower than 640 points.
+    /// Shows only the last two crumbs after "...". By default Kumo does this in windows narrower than 640 points.
     pub fn compact(mut self, compact: bool) -> Self {
-        self.compact = compact;
+        self.compact = Some(compact);
         self
     }
 
@@ -106,8 +172,9 @@ impl<'a> Breadcrumbs<'a> {
             .clip_x()
             .hover_group_pointer();
         let mut items = self.items;
+        let auto_compact = rune::memo::window_width().unwrap_or(1088.0) < 640.0;
         let mut first = true;
-        if self.compact && items.len() > 2 {
+        if self.compact.unwrap_or(auto_compact) && items.len() > 2 {
             items = items.split_off(items.len() - 2);
             e = e.child(say("...", font, k.text_subtle).a11y_hidden());
             first = false;
@@ -118,27 +185,55 @@ impl<'a> Breadcrumbs<'a> {
             }
             first = false;
             e = e.child(match crumb {
-                Crumb::Link(label, icon, press) => row()
-                    .items_center()
-                    .gap(4.0)
-                    .radius(3.0)
-                    .focus_ring(2.0, 0.0, browser_focus(k))
-                    .role("link")
-                    .label(label.clone())
-                    .focusable(true)
-                    .press_on_return()
-                    .cursor(Cursor::Pointer)
-                    .on_press(press)
-                    .children(icon.map(|i| glyph(i, 16.0, k.text_subtle)))
-                    .child(say(label, font, k.text_subtle).a11y_hidden()),
-                Crumb::Page(label, icon) => row()
-                    .items_center()
-                    .gap(4.0)
-                    .max_w_full()
-                    .shrink()
-                    .children(icon.map(|i| glyph(i, 16.0, k.text_default)))
-                    .child(say(label, weight(font, 500.0), k.text_default).truncate().shrink())
-                    .current(rune::Current::Page),
+                Crumb::Link(label, icon, press, url) => {
+                    let halo =
+                        if k.dark { rune::Color::srgb_u8(16, 16, 16) } else { rune::Color::srgb_u8(255, 255, 255) };
+                    let mut link = row()
+                        .items_center()
+                        .gap(4.0)
+                        .radius(2.0)
+                        .focus_ring(2.0, 0.0, browser_focus(k))
+                        .role("link")
+                        .focusable(true)
+                        .press_on_return()
+                        .cursor(Cursor::Pointer)
+                        .children(icon.map(|i| glyph(i, 16.0, k.text_subtle)))
+                        .child(
+                            rune::el()
+                                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                                .radius(2.0)
+                                .focus_ring(1.0, 2.0, halo)
+                                .inert(),
+                        );
+                    if let Some(url) = url {
+                        link = link.href(url);
+                        if let Some(press) = press {
+                            link = link.chain_on_press(press);
+                        }
+                    } else if let Some(press) = press {
+                        link = link.on_press(press);
+                    }
+                    match label {
+                        Label::Text(label) => {
+                            link.label(label.clone()).child(say(label, font, k.text_subtle).a11y_hidden())
+                        }
+                        Label::El(content) => link.child(content),
+                    }
+                }
+                Crumb::Page(label, icon) => {
+                    let content = match label {
+                        Label::Text(label) => say(label, weight(font, 500.0), k.text_default).truncate().shrink(),
+                        Label::El(content) => content,
+                    };
+                    row()
+                        .items_center()
+                        .gap(4.0)
+                        .max_w_full()
+                        .shrink()
+                        .children(icon.map(|i| glyph(i, 16.0, k.text_default)))
+                        .child(content)
+                        .current(rune::Current::Page)
+                }
                 Crumb::Loading(icon) => row()
                     .w(125.0)
                     .shrink()

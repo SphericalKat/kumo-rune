@@ -45,8 +45,8 @@ fn note(s: &State) {
     s.before_open.set(s.open);
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     let words = Text::new("Kumo's panel holds a paragraph that is wide enough to wrap when it is squeezed.").build(k);
     let one = Collapsible::new(&s.ui, "fold-one", "First", words.clone(), s.folds[0])
@@ -59,9 +59,10 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     let three = Collapsible::new(&s.ui, "fold-three", "Third", words, s.open == Some(0))
         .on_toggle(|s: &mut State, on| s.open = on.then_some(0))
         .build(k);
-    let four = Collapsible::new(&s.ui, "fold-four", "Fourth", Text::new("Accordion body two").build(k), s.open == Some(1))
-        .on_toggle(|s: &mut State, on| s.open = on.then_some(1))
-        .build(k);
+    let four =
+        Collapsible::new(&s.ui, "fold-four", "Fourth", Text::new("Accordion body two").build(k), s.open == Some(1))
+            .on_toggle(|s: &mut State, on| s.open = on.then_some(1))
+            .build(k);
     let wifi = Switch::new("Wifi", s.on).on_change(|s: &mut State, on| s.on = on).build(k);
     let pop = Popover::new(&s.ui, "pop", s.pop)
         .title("Title")
@@ -69,14 +70,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .on_open_change(|s: &mut State, on| s.pop = on)
         .build(Button::new("Popover").build(k), k, &mut layer);
     let page = col().w_full().h_full().padding(40.0).gap(16.0).items_start();
-    root(
-        page.child(row().gap(20.0).child(wifi).child(pop))
-            .child(one)
-            .child(two)
-            .child(three)
-            .child(four),
-        layer,
-    )
+    root(page.child(row().gap(20.0).child(wifi).child(pop)).child(one).child(two).child(three).child(four), layer)
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -103,9 +97,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     });
     if let Some(was) = known {
         let ok = now.iter().zip(was).all(|(now, was)| now.is_none_or(|w| (w - was).abs() <= 0.1));
-        rule("collapsible-title-keeps-its-width", ok, || {
-            format!("titles were {was:?} and are now {now:?}")
-        })?;
+        rule("collapsible-title-keeps-its-width", ok, || format!("titles were {was:?} and are now {now:?}"))?;
     }
     // Each fold and accordion panel draws its own state. collapsible.tsx:216.
     let states = [
@@ -171,7 +163,10 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                         format!("fold one went {} to {}", before_folds[0], s.folds[0])
                     })?;
                     rule("folds-keep-their-own-state", s.folds[1] == before_folds[1] && s.open == before_open, || {
-                        format!("others changed: folds {:?} to {:?}, open {before_open:?} to {:?}", before_folds, s.folds, s.open)
+                        format!(
+                            "others changed: folds {:?} to {:?}, open {before_open:?} to {:?}",
+                            before_folds, s.folds, s.open
+                        )
                     })?;
                 }
                 "Second" => {
@@ -179,7 +174,10 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                         format!("fold two went {} to {}", before_folds[1], s.folds[1])
                     })?;
                     rule("folds-keep-their-own-state", s.folds[0] == before_folds[0] && s.open == before_open, || {
-                        format!("others changed: folds {:?} to {:?}, open {before_open:?} to {:?}", before_folds, s.folds, s.open)
+                        format!(
+                            "others changed: folds {:?} to {:?}, open {before_open:?} to {:?}",
+                            before_folds, s.folds, s.open
+                        )
                     })?;
                 }
                 "Third" => {

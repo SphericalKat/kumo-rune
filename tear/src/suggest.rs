@@ -21,8 +21,8 @@ pub struct State {
 
 const ISSUES: [(&str, &str); 3] = [("1", "bug"), ("2", "docs"), ("3", "help")];
 
-fn fields(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn fields(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     let fruit = Autocomplete::new("fruit", "Fruit", &s.fruit, |s: &mut State| &mut s.fruit)
         .options(["Apple", "Banana", "Bilberry"])
@@ -82,8 +82,8 @@ pub fn fields_model() -> Model<State> {
     }
 }
 
-fn palette(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn palette(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
     CommandPalette::new("cmd", &s.palette, |s: &mut State| &mut s.palette)
         .group("Commands")
@@ -117,12 +117,18 @@ fn palette(s: &State, _: &mut Cx<State>) -> El {
     root(col().w_full().h_full().padding(40.0).items_start().child(open), layer)
 }
 
+fn note_palette(s: &State) {
+    s.seen_ran.set(s.ran);
+    s.seen_highlight.set(s.highlight);
+    s.seen_open.set(s.palette.is_open());
+}
+
 fn check_palette(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
-    let before_ran = s.seen_ran.replace(s.ran);
-    let before_hl = s.seen_highlight.replace(s.highlight);
+    let before_ran = s.seen_ran.get();
+    let before_hl = s.seen_highlight.get();
     let open = s.palette.is_open();
-    let before_open = s.seen_open.replace(open);
+    let before_open = s.seen_open.get();
     let (rows, focus) = (app.count("option"), app.focus());
     let query = s.palette.edit.text.trim().to_string();
     let focus_name = focus.as_ref().and_then(|e| e.accessible_name.clone().or(e.label.clone()));
@@ -157,26 +163,27 @@ fn check_palette(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 format!("ran went {before_ran} to {}", s.ran)
             })?;
         }
-        if matches!(act, Act::Click(_) | Act::SlowClick(_))
-            && let Some(spot) = act.clicked()
-        {
-            match spot {
-                "Archive" => rule("clicking-a-disabled-command-does-nothing", s.ran == before_ran && open, || {
-                    format!("ran went {before_ran} to {}, open is {open}", s.ran)
-                })?,
-                "Build" | "Deploy" | "Home" if app.hit => {
-                    rule("clicking-a-command-runs-it-and-closes", s.ran == before_ran + 1 && !open, || {
-                        format!("clicked {spot}, ran went {before_ran} to {}, open is {open}", s.ran)
-                    })?;
-                }
-                _ => {}
-            }
-        }
     } else {
         rule("palette-closed-leaves-no-rows", rows == 0, || format!("{rows} rows stay"))?;
         rule("palette-returns-focus", s.ran == 0 && s.highlight.is_none() || focus.is_some(), || {
             "nothing has focus after a command".into()
         })?;
+    }
+    if before_open
+        && matches!(act, Act::Click(_) | Act::SlowClick(_))
+        && let Some(spot) = act.clicked()
+    {
+        match spot {
+            "Archive" => rule("clicking-a-disabled-command-does-nothing", s.ran == before_ran && open, || {
+                format!("ran went {before_ran} to {}, open is {open}", s.ran)
+            })?,
+            "Build" | "Deploy" | "Home" if app.hit => {
+                rule("clicking-a-command-runs-it-and-closes", s.ran == before_ran + 1 && !open, || {
+                    format!("clicked {spot}, ran went {before_ran} to {}, open is {open}", s.ran)
+                })?;
+            }
+            _ => {}
+        }
     }
     if matches!(act, Act::Key(k) if k == "Escape") && before_open {
         rule("escape-closes-the-palette", !open, || "the palette stays open".into())?;
@@ -195,7 +202,7 @@ pub fn palette_model() -> Model<State> {
         init: State::default,
         view: palette,
         poll: None,
-        note: |_| {},
+        note: note_palette,
         drags: &[],
         spots: &["Open", "Build", "Archive", "Deploy", "Home"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Up", "Down", "Backspace"],

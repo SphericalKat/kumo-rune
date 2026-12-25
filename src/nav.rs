@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use rune::live::Property;
 use rune::{
     Anim, BoolHandler, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler,
     OverscrollBehavior, ScrollPos, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
@@ -7,8 +8,8 @@ use rune::{
 use rune_headless::{self as headless, Lens};
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, keyboard_rings, landed, oklab_stops, on, ringed, say,
-    smooth_scroll, still,
+    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, hover_ink, keyboard_rings, landed, oklab_stops, on,
+    recolor, ringed, say, selection_color, smooth_scroll, still,
 };
 use crate::display::browser_focus;
 use crate::input::bare;
@@ -134,10 +135,10 @@ impl<'a> Tabs<'a> {
             .inert()
             .a11y_hidden();
         let mark = if self.underline {
-            el().pin(Some(0.0), None, None, Some(0.0)).h(2.0).fill(k.brand)
+            recolor(el().pin(Some(0.0), None, None, Some(0.0)).h(2.0).fill(k.brand), Property::Fill, k.brand, slide)
         } else {
             let mark = el().pin(Some(0.0), Some(0.0), None, Some(0.0)).radius(radius).fill(k.base);
-            ringed(mark, 1.0, k.line, SHADOW_SM)
+            recolor(ringed(mark, 1.0, k.line, SHADOW_SM), Property::Fill, k.base, slide)
         };
         if scroll.widths.len() == self.tabs.len() {
             let left = scroll.widths[..selected].iter().sum::<f32>() + gap * selected as f32;
@@ -406,9 +407,12 @@ fn scroll_button(
         button = button.a11y_hidden();
     }
     let color_motion = Curve::tween_proportional(FAST, EASE);
-    let icon = glyph(if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT }, 14.0, k.text_subtle)
-        .group_color(k.text_default)
-        .group_motion(color_motion, color_motion);
+    let icon = hover_ink(
+        glyph(if left { &icons::SCROLL_LEFT } else { &icons::SCROLL_RIGHT }, 14.0, k.text_subtle),
+        k.text_subtle,
+        k.text_default,
+        color_motion,
+    );
     let inner = row()
         .size(span, span)
         .radius(inner_radius)
@@ -888,7 +892,10 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
         let e = if off { e.ink(k.text_inactive) } else { e };
         let fill = if off { k.overlay } else { k.base };
         // The buttons share their borders. The hovered one covers its neighbours', and the focused one covers it.
-        let order = ctx.state.raised.iter().rposition(|n| n.as_deref() == Some(name)).map_or(0, |i| i as i16 + 1);
+        // At the end the faded buttons lie over the border of the one before them.
+        let base = i16::from(off && !first && name != ctx.labels.previous_page);
+        let order =
+            ctx.state.raised.iter().rposition(|n| n.as_deref() == Some(name)).map_or(base, |i| base + i as i16 + 1);
         let raise = |i: usize| {
             let (access, name) = (Rc::clone(&ctx.access), name.to_owned());
             BoolHandler::from_erased(move |s, on, _| {
@@ -942,6 +949,7 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
                     .pt(7.5)
                     .px(13.0)
                     .select_all_on_focus(true)
+                    .selection_color(selection_color(k))
                     .border(1.0, if ctx.state.edit.focused { Color::TRANSPARENT } else { k.line })
                     .ml(-1.0)
                     .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit))

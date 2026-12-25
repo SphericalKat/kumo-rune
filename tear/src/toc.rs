@@ -39,12 +39,10 @@ fn note(s: &State) {
     s.before_clicked.set(s.clicked);
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
-    let plain = PLAIN
-        .iter()
-        .fold(TableOfContents::new("On this page"), |toc, label| toc.plain_item(*label, false))
-        .build(&k);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
+    let plain =
+        PLAIN.iter().fold(TableOfContents::new("On this page"), |toc, label| toc.plain_item(*label, false)).build(k);
     let links = SPY.iter().enumerate().fold(TableOfContents::new("Sections"), |toc, (i, title)| {
         toc.item(*title, s.active == i, move |s: &mut State, _tx: &mut Tx| {
             s.active = i;
@@ -55,11 +53,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .iter()
         .map(|title| {
             let copy = format!("Section copy for {title}. ").repeat(8);
-            col()
-                .w_full()
-                .h(SECTION)
-                .child(Text::new(*title).build(&k))
-                .child(Text::new(copy).build(&k))
+            col().w_full().h(SECTION).child(Text::new(*title).build(k)).child(Text::new(copy).build(k))
         })
         .collect();
     let scroller = col()
@@ -76,8 +70,8 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .w(150.0)
         .gap(12.0)
         .child(el().key("plain-toc").w(140.0).child(plain))
-        .child(Button::new("Start").build(&k));
-    let right = el().key("link-toc").w(150.0).child(links.build(&k));
+        .child(Button::new("Start").build(k));
+    let right = el().key("link-toc").w(150.0).child(links.build(k));
     let page = row()
         .w_full()
         .h_full()
@@ -96,9 +90,8 @@ fn focused_name(app: &App<State>) -> Option<String> {
 
 fn bar_fill(app: &App<State>, title: &str) -> Option<rune::Color> {
     let elements = app.rt.elements();
-    let item = elements
-        .iter()
-        .find(|e| e.label.as_deref() == Some(title) || e.accessible_name.as_deref() == Some(title))?;
+    let item =
+        elements.iter().find(|e| e.label.as_deref() == Some(title) || e.accessible_name.as_deref() == Some(title))?;
     let bar = format!("{}/#0", item.path);
     elements.iter().find(|e| e.path == bar).and_then(|e| e.effective_fill)
 }
@@ -111,7 +104,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     let before_active = s.before_active.get();
     let before_clicked = s.before_clicked.get();
-    let k = Theme::of(false);
+    let k = Theme::of(app.rt.env().system_dark);
     // 382dd0b, 0794e1e: only the active entry wears the brand line.
     for (i, title) in SPY.iter().enumerate() {
         let brand = bar_fill(app, title).is_some_and(|fill| same(fill, k.brand));
@@ -123,11 +116,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     // 093ce21: entries without an address take no focus. Entries with a press are Tab stops.
     if matches!(act, Act::Key(key) if key == "Tab" || key == "BackTab") {
         let name = focused_name(app);
-        rule(
-            "plain-entry-takes-no-focus",
-            name.as_deref().is_none_or(|n| !PLAIN.contains(&n)),
-            || format!("focus is on an entry without an address: {name:?}"),
-        )?;
+        rule("plain-entry-takes-no-focus", name.as_deref().is_none_or(|n| !PLAIN.contains(&n)), || {
+            format!("focus is on an entry without an address: {name:?}")
+        })?;
         if matches!(act, Act::Key(key) if key == "Tab") && app.had_focus("Start") {
             rule("link-entry-is-a-tab-stop", name.as_deref() == Some(SPY[0]), || {
                 format!("after Start, focus is {name:?}, want {:?}", SPY[0])
@@ -139,16 +130,12 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         && let Some(spot) = act.clicked()
     {
         if PLAIN.contains(&spot) {
-            rule(
-                "plain-entry-click-does-nothing",
-                s.active == before_active && s.clicked == before_clicked,
-                || {
-                    format!(
-                        "click on {spot}: active {before_active} to {}, clicked {before_clicked:?} to {:?}",
-                        s.active, s.clicked
-                    )
-                },
-            )?;
+            rule("plain-entry-click-does-nothing", s.active == before_active && s.clicked == before_clicked, || {
+                format!(
+                    "click on {spot}: active {before_active} to {}, clicked {before_clicked:?} to {:?}",
+                    s.active, s.clicked
+                )
+            })?;
         } else if let Some(i) = SPY.iter().position(|title| *title == spot) {
             let steady = app.had_element(spot).zip(app.at(spot)).is_some_and(|(was, now)| {
                 (was.rect[0] - now.rect[0]).abs() <= 0.2 && (was.rect[1] - now.rect[1]).abs() <= 0.2

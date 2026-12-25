@@ -20,8 +20,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     s.ui.poll(clock, tx)
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(s.dark);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(s.dark != cx.system_dark());
     let theme = Button::new("Theme").on_press(|s: &mut State, _tx: &mut rune::Tx| s.dark = !s.dark).build(k);
     let one = Toolbar::new("DNS records")
         .track(&s.ui, "bar-one")
@@ -43,7 +43,7 @@ fn edges(app: &App<State>, spot: &str) -> Option<(bool, bool)> {
     let e = app.had_element(spot)?;
     let len = e.text.as_deref().map_or(0, str::len);
     let [a, b] = e.edit_range?;
-    (a == b).then(|| (a == 0, b >= len))
+    (a == b).then_some((a == 0, b >= len))
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {

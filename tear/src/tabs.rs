@@ -27,8 +27,8 @@ fn note(s: &State) {
     s.seen_mode.set(s.mode);
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let manual = Tabs::new(&s.ui, "tabs", "Sections", s.picked)
         .tab("Home")
         .tab("Off")

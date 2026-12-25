@@ -73,7 +73,14 @@ fn init() -> State {
         turning: false,
         track: Live::new([0.0; 4]),
         log: RefCell::new(Log::default()),
-        before: Cell::new(Before { open: true, mobile: false, phone: false, group: true, lower: false, turning: false }),
+        before: Cell::new(Before {
+            open: true,
+            mobile: false,
+            phone: false,
+            group: true,
+            lower: false,
+            turning: false,
+        }),
     }
 }
 
@@ -125,37 +132,28 @@ fn scroll_button(label: &'static str, id: &'static str, target: Target, k: &Them
         .build(k)
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let layer = Vec::new();
     let config =
         SidebarConfig::new().collapsible(SidebarCollapsible::Icon).viewport_width(if s.phone { 420.0 } else { 1280.0 });
     let bar = Sidebar::new("side", &s.side, |s: &mut State| &mut s.side, config);
     let ctx = bar.context();
     let header = SidebarHeader::new(&ctx).child(SidebarClose::new(&ctx).build(k)).build(k);
-    let mut menu = SidebarMenu::new(&ctx)
-        .child(SidebarMenuButton::new(&ctx, "Docs").item_id("top").build(k))
-        .child(
-            SidebarMenuCollapsible::new(&s.ui, &ctx, "projects", s.group)
-                .trigger(SidebarMenuButton::new(&ctx, "Projects"))
-                .content(SidebarMenu::new(&ctx).child(SidebarMenuButton::new(&ctx, "Alpha").build(k)).build(k))
-                .on_toggle(|s: &mut State, on| s.group = on)
-                .build(k),
-        );
-    menu = menu.child(
-        SidebarMenuItem::new(&ctx)
-            .child(el().w_full().h(252.0).child(Text::new("Rows 01 to 12").build(k)))
+    let mut menu = SidebarMenu::new(&ctx).child(SidebarMenuButton::new(&ctx, "Docs").item_id("top").build(k)).child(
+        SidebarMenuCollapsible::new(&s.ui, &ctx, "projects", s.group)
+            .trigger(SidebarMenuButton::new(&ctx, "Projects"))
+            .content(SidebarMenu::new(&ctx).child(SidebarMenuButton::new(&ctx, "Alpha").build(k)).build(k))
+            .on_toggle(|s: &mut State, on| s.group = on)
             .build(k),
+    );
+    menu = menu.child(
+        SidebarMenuItem::new(&ctx).child(el().w_full().h(252.0).child(Text::new("Rows 01 to 12").build(k))).build(k),
     );
     menu = menu.child(
         SidebarMenuItem::new(&ctx)
             .item_id("middle")
-            .child(
-                el().w_full()
-                    .h(21.0)
-                    .drawn_rect_into(&s.track)
-                    .child(Text::new("Row 13").build(k)),
-            )
+            .child(el().w_full().h(21.0).drawn_rect_into(&s.track).child(Text::new("Row 13").build(k)))
             .build(k),
     );
     let lower = SidebarMenuCollapsible::new(&s.ui, &ctx, "lower", s.lower)
@@ -190,9 +188,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             .build(k),
     );
     menu = menu.child(
-        SidebarMenuItem::new(&ctx)
-            .child(el().w_full().h(189.0).child(Text::new("Rows 14 to 22").build(k)))
-            .build(k),
+        SidebarMenuItem::new(&ctx).child(el().w_full().h(189.0).child(Text::new("Rows 14 to 22").build(k))).build(k),
     );
     menu = menu.child(
         SidebarMenuItem::new(&ctx)
@@ -354,9 +350,11 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     }
     if matches!(act, Act::Key(k) if k == "BackTab") && sheet_before && app.had_focus("Close navigation") {
         // Live Kumo does not trap the focus: Shift+Tab from the first control leaves the sheet.
-        rule("backtab-from-the-first-sheet-control-leaves-the-sheet", focus.as_ref().is_none_or(|e| !in_sheet(e)), || {
-            format!("focus stayed in the sheet at {:?}", focus.as_ref().map(|e| &e.path))
-        })?;
+        rule(
+            "backtab-from-the-first-sheet-control-leaves-the-sheet",
+            focus.as_ref().is_none_or(|e| !in_sheet(e)),
+            || format!("focus stayed in the sheet at {:?}", focus.as_ref().map(|e| &e.path)),
+        )?;
     }
     if s.phone && s.side.is_open_mobile() {
         // Kumo does not mark the page inert while the sheet is open (sidebar.tsx:761-787; checked live).
@@ -422,12 +420,12 @@ fn check_scroll(app: &App<State>, s: &State) -> Result<(), Failure> {
             }
         }
         Target::Lower => {
-            let panel = elements
-                .iter()
-                .find(|e| e.key.as_deref().is_some_and(|k| k.ends_with("collapse-lower-content")));
+            let panel =
+                elements.iter().find(|e| e.key.as_deref().is_some_and(|k| k.ends_with("collapse-lower-content")));
             match (panel, view) {
                 (Some(panel), Some(view)) => {
-                    panel.rect[1] >= view.rect[1] - 1.0 && panel.rect[1] + panel.rect[3] <= view.rect[1] + view.rect[3] + 1.0
+                    panel.rect[1] >= view.rect[1] - 1.0
+                        && panel.rect[1] + panel.rect[3] <= view.rect[1] + view.rect[3] + 1.0
                 }
                 _ => false,
             }

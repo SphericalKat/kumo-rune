@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use rune::ElementInfo;
 use tear_host::Failure;
 
+use crate::driver::SIZE;
 use crate::kumo::KUMO;
 
 pub const FRAME: f64 = 1.0 / 60.0;
@@ -29,6 +30,7 @@ pub struct Part {
     scale: f32,
     fill: Color,
     ink: Color,
+    border: Color,
     /// Rides a scroll, repeats without end, or is the caret's field.
     free: bool,
     paints: bool,
@@ -44,7 +46,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn new(time: f64, elements: Vec<ElementInfo>) -> Frame {
-        let color = |c: Option<rune::Color>| c.map_or([0.0; 4], |c| [c.r * c.a, c.g * c.a, c.b * c.a, c.a]);
+        let color = |c: Option<rune::Color>| c.map_or([0.0; 4], |c| oklab([c.r, c.g, c.b, c.a]));
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut parts: Vec<Part> = Vec::with_capacity(elements.len());
         for e in elements {
@@ -69,6 +71,7 @@ impl Frame {
                 hidden,
                 fill,
                 ink: color(e.text_color),
+                border: color(e.border_color),
                 free: up || e.scrolling || e.loop_phase.is_some() || e.revealing,
                 paints: fill[3] > 0.0 || e.text.is_some() || e.border_color.is_some() || e.role == "icon",
             });
@@ -119,12 +122,15 @@ pub enum What {
     Scale,
     X,
     Y,
+    /// The place on the screen, for a part whose parent changes its size at the same time.
+    Top,
     Width,
     Height,
     /// A turn by 180 degrees, read from the box around the turned square.
     HalfTurn,
     Fill,
     TextColor,
+    Border,
 }
 
 /// CSS `cubic-bezier`.
@@ -253,21 +259,24 @@ struct Run {
 /// How often in a row an unlisted value changed.
 #[derive(Default)]
 struct Still {
-    look: Option<([f32; 4], f32, f32, Color, Color)>,
-    runs: [u32; 5],
+    look: Option<([f32; 4], f32, f32, Color, Color, Color)>,
+    runs: [u32; 6],
 }
 
 #[derive(Default)]
 pub struct Watch {
+    model: &'static str,
     last: Option<Frame>,
     tracks: HashMap<(String, usize), Track>,
     runs: HashMap<(String, usize), Run>,
     /// Up to when nothing moved since the last frame seen here.
     pub quiet: f64,
+    /// When the theme changed.
+    recoloured: Option<f64>,
     /// Since when each leaving part leaves.
     leaving: HashMap<String, f64>,
     /// Parts that have mounted and were not visible yet.
-    unshown: HashSet<String>,
+    unshown: HashMap<String, f64>,
     stills: HashMap<String, Still>,
     known: HashMap<String, Vec<usize>>,
     /// Whether the input since the last frame came from the keyboard.
@@ -279,6 +288,10 @@ pub struct Watch {
 }
 
 impl Watch {
+    pub fn new(model: &'static str) -> Watch {
+        Watch { model, ..Watch::default() }
+    }
+
     pub fn see(&mut self, frame: Frame) {
         if self.touched {
             self.key_until = if self.by_key { frame.time + 0.1 } else { f64::NEG_INFINITY };
@@ -303,9 +316,12 @@ impl Watch {
         }
         let time = frame.time;
         let known: HashSet<&str> = self.last.iter().flat_map(|l| &l.parts).map(|p| p.path.as_str()).collect();
-        let faint =
-            |p: &&Part| p.opacity < 0.01 && (!known.contains(p.path.as_str()) || self.unshown.contains(&p.path));
-        self.unshown = frame.parts.iter().filter(faint).map(|p| p.path.clone()).collect();
+        // Only for its first frames. A part that waits unseen on the screen has a history like any other.
+        let mounted = |p: &Part| {
+            let since = if known.contains(p.path.as_str()) { *self.unshown.get(&p.path)? } else { time };
+            (p.opacity < 0.01 && time - since < 3.0 * FRAME).then(|| (p.path.clone(), since))
+        };
+        self.unshown = frame.parts.iter().filter_map(mounted).collect();
         let since = |p: &Part| (p.path.clone(), self.leaving.get(&p.path).copied().unwrap_or(time));
         self.leaving = frame.parts.iter().filter(|p| p.leaving).map(since).collect();
         self.tracks.retain(|_, t| t.seen == time);
@@ -331,21 +347,28 @@ impl Watch {
         self.last.as_ref().map_or(frame.time, |l| l.time.max(self.quiet))
     }
 
+    /// Takes a motion fault. `TEAR_OWN` leaves the models' own rules alone in the run.
     fn fail(&mut self, name: &str, message: String) {
-        // `TEAR_OWN` leaves the models' own rules alone in the run.
-        if std::env::var_os("TEAR_OWN").is_some() {
+        if std::env::var_os("TEAR_OWN").is_none() {
+            self.report(name, message);
+        }
+    }
+
+    /// Keeps the first fault of a step, which ends the run. Two variables stop a fault from hiding the next one:
+    /// `TEAR_RULE` and `TEAR_PART` count only faults whose rule and message hold their text, and `TEAR_SURVEY` names a
+    /// file that collects every fault, and lets the run go on.
+    pub fn report(&mut self, name: &str, message: String) {
+        let asked = |var, text: &str| std::env::var(var).map_or(true, |want| text.contains(&want));
+        if !asked("TEAR_RULE", name) || !asked("TEAR_PART", &message) {
             return;
         }
-        // `TEAR_RULE` looks for one rule and `TEAR_PART` at some elements only, to find a fault behind another one.
-        let asked = |var, text: &str| std::env::var(var).map_or(true, |want| text.contains(&want));
-        let wanted = asked("TEAR_RULE", name) && asked("TEAR_PART", &message);
-        // `TEAR_SURVEY` names a file that collects every motion fault, and lets the run go on.
         if let Some(file) = std::env::var_os("TEAR_SURVEY") {
             use std::io::Write;
             let mut file =
                 std::fs::OpenOptions::new().append(true).create(true).open(file).expect("the survey file opens");
-            file.write_all(format!("{name}\t{message}\n").as_bytes()).expect("the survey is written");
-        } else if wanted && self.fault.is_none() {
+            let line = format!("{}\t{name}\t{}\n", self.model, message.replace(['\t', '\n'], " "));
+            file.write_all(line.as_bytes()).expect("the survey is written");
+        } else if self.fault.is_none() {
             self.fault = Some(Failure::assert(name, message));
         }
     }
@@ -363,9 +386,10 @@ impl Watch {
             Track { now: rest, before: rest, ends: [None; 2], log: VecDeque::new(), missed: false, seen: 0.0 }
         });
         track.seen = frame.time;
-        if (goal - track.now.to).abs() > 0.05 {
+        let turned = (goal - track.now.to).abs() > 0.05;
+        if turned {
             track.before = track.now;
-            track.now = track.now.turn(m, goal, ms, before);
+            track.now = track.before.turn(m, goal, ms, before);
         }
         let (own, _) = frame.boxes(i);
         let shape = |v: f32| match m.what {
@@ -381,10 +405,15 @@ impl Watch {
             What::Scale => (frame.scale(i), 0.006),
             What::X => (own[0], 0.6),
             What::Y => (own[1], 0.6),
+            What::Top => (part.rect[1], 0.6),
             What::Width => (own[2], 0.6),
             What::Height => (own[3], 0.6),
             What::HalfTurn => (part.rect[2] / part.goal[2].max(0.1), 0.05),
             What::Fill => {
+                // The theme is changing the colours at both ends.
+                if self.recoloured.is_some_and(|then| frame.time < then + 0.5) {
+                    return;
+                }
                 let end = usize::from(track.now.to > 0.5);
                 if over && track.ends[end].is_none() {
                     track.ends[end] = Some(part.fill);
@@ -395,27 +424,41 @@ impl Watch {
                     dot += (part.fill[c] - a[c]) * (b[c] - a[c]);
                     long += (b[c] - a[c]).powi(2);
                 }
-                (if long > 0.0 { dot / long } else { track.now.to }, if over { 0.02 } else { 0.25 })
+                (if long > 0.0 { dot / long } else { track.now.to }, if over { 0.02 } else { 0.04 })
             }
-            What::TextColor => unreachable!("a text colour is timed"),
+            What::TextColor | What::Border => unreachable!("this colour is timed"),
         };
         if m.keys == Keys::Either && frame.time <= self.key_until && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);
             track.before = track.now;
         }
-        let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
-        for step in 0..=16 {
-            let t = frame.time + (f64::from(step) / 8.0 - 1.0) * FRAME;
-            let css = if t < track.now.begin { &track.before } else { &track.now };
-            let v = shape(css.at(m.ease, t));
-            (low, high) = (low.min(v), high.max(v));
+        let band = |now: &Css, before: &Css| {
+            let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
+            for step in 0..=16 {
+                let t = frame.time + (f64::from(step) / 8.0 - 1.0) * FRAME;
+                let v = shape(if t < now.begin { before } else { now }.at(m.ease, t));
+                (low, high) = (low.min(v), high.max(v));
+            }
+            (low, high)
+        };
+        let misses = |(low, high): (f32, f32)| seen < low - slack || seen > high + slack;
+        let (mut low, mut high) = band(&track.now, &track.before);
+        if turned && misses((low, high)) {
+            // A browser shows one more frame of the old motion and turns then. A part that did so follows that curve
+            // from here on. A part that turned at once does not get the extra frame.
+            let late = track.before.turn(m, goal, ms, frame.time);
+            let wide = band(&late, &track.before);
+            if !misses(wide) {
+                track.now = late;
+                (low, high) = wide;
+            }
         }
         let since = (frame.time - track.now.begin) * 1000.0;
         track.log.push_back(format!("{since:.0} ms: {seen:.2}, Kumo {low:.2} to {high:.2}"));
         if track.log.len() > 7 {
             track.log.pop_front();
         }
-        let off = seen < low - slack || seen > high + slack;
+        let off = misses((low, high));
         // One frame off can be a late measurement. Two are a fault, unless the first one is already the end.
         let finished = off && since < ms * 0.4 && (seen - shape(goal)).abs() <= slack;
         let fault = off && (track.missed || finished);
@@ -449,27 +492,34 @@ impl Watch {
             What::Scale => (one(frame.scale(i)), 0.002),
             What::X => (one(own[0]), 0.3),
             What::Y => (one(own[1]), 0.3),
+            What::Top => (one(part.rect[1]), 0.3),
             What::Width => (one(own[2]), 0.3),
             What::Height => (one(own[3]), 0.3),
             What::HalfTurn => (one(part.rect[2] / part.goal[2].max(0.1)), 0.02),
             What::Fill => (part.fill, 0.01),
             What::TextColor => (part.ink, 0.01),
+            What::Border => (part.border, 0.01),
         };
         let gap = |a: &Color, b: &Color| a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt();
         let before = self.before(frame);
         let free = m.keys == Keys::Either && frame.time <= self.key_until;
         // A part that has just mounted may be measured first, unseen. Its motion starts where it shows.
-        if part.opacity < 0.01 && m.what != What::Opacity || self.unshown.contains(&part.path) {
+        if part.opacity < 0.01 && m.what != What::Opacity || self.unshown.contains_key(&part.path) {
             self.runs.remove(&(part.path.clone(), n));
         }
-        let run = self.runs.entry((part.path.clone(), n)).or_insert(Run {
+        // A part that was there but not followed, as while its list scrolls, may be in the middle of a motion.
+        let key = (part.path.clone(), n);
+        let shown_before = !self.runs.contains_key(&key)
+            && !self.unshown.contains_key(&part.path)
+            && self.last.as_ref().is_some_and(|l| l.parts.iter().any(|p| p.path == part.path));
+        let run = self.runs.entry(key).or_insert(Run {
             at: value,
             from: value,
             begin: before,
             steps: Vec::new(),
             on: false,
             whole: true,
-            moved: f64::NEG_INFINITY,
+            moved: if shown_before { frame.time } else { f64::NEG_INFINITY },
             seen: 0.0,
         });
         run.seen = frame.time;
@@ -487,8 +537,13 @@ impl Watch {
         }
         let ended = run.on && !moves;
         run.on = moves;
-        run.steps.push((step, frame.time - before));
+        if moves {
+            run.steps.push((step, frame.time - before));
+        }
         let (took, total) = ((frame.time - run.begin) * 1000.0, gap(&run.from, &value));
+        if !moves && !ended {
+            return;
+        }
         // The longest share of the way that Kumo makes in this time.
         let most = |seconds: f64| {
             let share = seconds * 1000.0 / m.ms.min(m.out);
@@ -496,19 +551,24 @@ impl Watch {
                 .map(|t| f64::from(t) / 64.0)
                 .fold(0.0, |most: f32, t| most.max(m.ease.at((t + share).min(1.0) as f32) - m.ease.at(t as f32)))
         };
-        let jump = run.steps.iter().find(|(step, time)| *step > total * (most(*time) + 0.15)).copied();
+        let judged = ended && run.whole && !free && total > slack * 4.0;
+        let far = |(step, time): &&(f32, f64)| judged && *step > total * (most(*time) + 0.15);
+        let jump = run.steps.iter().find(far).copied();
         let named = format!("{:?} of {}", m.what, part.path);
         if moves && took > m.ms.max(m.out) + 2.5 * FRAME * 1000.0 {
             self.fail(
                 "a-motion-ends-on-time",
                 format!("{named} still changes after {took:.0} ms, Kumo takes {:.0}", m.ms),
             );
-        } else if let Some((step, time)) = jump.filter(|_| ended && run.whole && !free && total > slack * 4.0) {
+        } else if let Some((step, time)) = jump {
+            let way: Vec<String> =
+                run.steps.iter().map(|(s, t)| format!("{:.0}% in {:.0} ms", s / total * 100.0, t * 1000.0)).collect();
+            let way = way.join(", ");
             let share = step / total * 100.0;
             let most = most(time) * 100.0;
             self.fail(
                 "no-jump-where-kumo-moves",
-                format!("{named} makes {share:.0}% of its way in one frame. In Kumo it is {most:.0}% at most"),
+                format!("{named} makes {share:.0}% of its way in one frame. In Kumo it is {most:.0}% at most. All steps: {way}"),
             );
         }
     }
@@ -516,7 +576,9 @@ impl Watch {
     /// Holds everything that Kumo does not animate to its place.
     fn lands(&mut self, frame: &Frame, i: usize, listed: &[What]) {
         let part = &frame.parts[i];
-        if !part.paints || part.opacity < 0.01 {
+        let [x, y, w, h] = part.rect;
+        let outside = x >= SIZE.0 || y >= SIZE.1 || x + w <= 0.0 || y + h <= 0.0;
+        if !part.paints || part.opacity < 0.01 || outside {
             self.stills.remove(&part.path);
             return;
         }
@@ -527,7 +589,7 @@ impl Watch {
         // A turned or growing part moves around its origin.
         let turned = has(&[What::HalfTurn, What::Scale]);
         let still = self.stills.entry(part.path.clone()).or_default();
-        let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink);
+        let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink, part.border);
         let old = still.look.replace(look).unwrap_or(look);
         let far = |a: &[f32], b: &[f32], by: f32| a.iter().zip(b).any(|(a, b)| (a - b).abs() > by);
         let changed = [
@@ -538,6 +600,7 @@ impl Watch {
             !has(&[What::Scale]) && (old.2 - look.2).abs() > 0.001,
             !has(&[What::Fill]) && far(&old.3, &look.3, 0.004),
             !has(&[What::TextColor]) && far(&old.4, &look.4, 0.004),
+            !has(&[What::Border]) && far(&old.5, &look.5, 0.004),
         ];
         let mut fault = None;
         for (n, (run, changed)) in still.runs.iter_mut().zip(changed).enumerate() {
@@ -547,13 +610,19 @@ impl Watch {
             }
         }
         if let Some(n) = fault {
-            let what = ["place or size", "opacity", "scale", "fill", "text colour"][n];
+            let what = ["place or size", "opacity", "scale", "fill", "text colour", "border colour"][n];
             let message = match n {
                 0 => format!("{} is drawn at {own:.1?} and belongs at {goal:.1?}", part.path),
                 _ => format!("{} changes its {what} over several frames, from {old:?} to {look:?}", part.path),
             };
             self.fail("only-what-kumo-animates-moves", message);
         }
+    }
+
+    /// The theme changes with the next frame.
+    pub fn recolour(&mut self) {
+        self.recoloured = self.last.as_ref().map(|l| l.time);
+        self.tracks.values_mut().for_each(|t| t.ends = [None; 2]);
     }
 
     /// At rest: nothing on its way out.
@@ -575,11 +644,28 @@ impl Watch {
     }
 }
 
+/// From Rune's linear colour to Oklab times alpha, the space in which a browser mixes Kumo's colours.
+fn oklab([r, g, b, a]: Color) -> Color {
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [
+        a * (0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s),
+        a * (1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s),
+        a * (0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s),
+        a,
+    ]
+}
+
 /// Compares the screen after its history with the same state drawn from nothing.
 pub fn same_as_fresh(now: &Frame, fresh: &Frame) -> Result<(), Failure> {
     let there: HashMap<&str, usize> = fresh.parts.iter().enumerate().map(|(i, p)| (p.path.as_str(), i)).collect();
     // A listed opacity can follow the pointer or the focus, which the fresh window does not have.
-    let hovers = |path: &str| KUMO.iter().any(|m| m.what == What::Opacity && fits(m.at, path));
+    // The words of a masked field change places at once, sensitive-input.tsx:395 and :401.
+    let words = ["mask/#0/#0/#0", "mask/#0/#0/#1"];
+    let hovers = |path: &str| {
+        KUMO.iter().any(|m| m.what == What::Opacity && fits(m.at, path)) || words.iter().any(|at| fits(at, path))
+    };
     let mut skip = vec![false; now.parts.len()];
     for (i, part) in now.parts.iter().enumerate() {
         skip[i] = part.parent.is_some_and(|p| skip[p]) || hovers(&part.path);

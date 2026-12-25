@@ -1,3 +1,5 @@
+//! Volume, range and disabled sliders: keys, pointer drags and collision.
+
 use std::cell::Cell;
 
 use kumo_rune::{Slider, Theme};
@@ -6,60 +8,78 @@ use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
 
+const WIDTH: f32 = 240.0;
+/// Track distance a thumb travels from 0 to 100 in this model.
+const TRACK: f32 = 220.0;
+
 pub struct State {
     volume: f32,
     low: f32,
     high: f32,
     locked: f32,
-    before: Cell<(f32, f32, f32)>,
+    /// Volume, low, high, locked before the action.
+    before: Cell<(f32, f32, f32, f32)>,
+    /// 0 when the low thumb was used last, 1 for high.
+    last: Cell<u8>,
 }
 
 fn init() -> State {
-    State { volume: 50.0, low: 20.0, high: 60.0, locked: 50.0, before: Cell::new((50.0, 20.0, 60.0)) }
+    State {
+        volume: 50.0,
+        low: 20.0,
+        high: 60.0,
+        locked: 50.0,
+        before: Cell::new((50.0, 20.0, 60.0, 50.0)),
+        last: Cell::new(0),
+    }
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let volume = Slider::new("vol", "Volume", s.volume)
         .step(1.0)
-        .width(240.0)
-        .on_change(|s: &mut State, v| {
-            s.before.set((s.volume, s.low, s.high));
-            s.volume = v;
-        })
+        .width(WIDTH)
+        .on_change(|s: &mut State, v| s.volume = v)
         .build(k);
     let range = Slider::range("range", "Range", s.low, s.high)
         .step(1.0)
-        .width(240.0)
+        .width(WIDTH)
         .on_range_change(|s: &mut State, low, high| {
-            s.before.set((s.volume, s.low, s.high));
+            let (ol, oh) = (s.low, s.high);
             s.low = low;
             s.high = high;
+            let eps = 0.01;
+            let low_moved = (low - ol).abs() > eps;
+            let high_moved = (high - oh).abs() > eps;
+            if low_moved && !high_moved {
+                s.last.set(0);
+            } else if high_moved && !low_moved {
+                s.last.set(1);
+            } else if low_moved && high_moved && (ol - oh).abs() > eps {
+                s.last.set(if low > ol { 0 } else { 1 });
+            }
         })
         .build(k);
     let locked = Slider::new("locked", "Locked", s.locked)
         .disabled(true)
-        .width(240.0)
-        .on_change(|s: &mut State, v| {
-            s.before.set((s.volume, s.low, s.high));
-            s.locked = v;
-        })
+        .width(WIDTH)
+        .on_change(|s: &mut State, v| s.locked = v)
         .build(k);
     let page = col().w_full().h_full().padding(40.0).gap(30.0).items_start().child(volume).child(range).child(locked);
     kumo_rune::root(page, Vec::new())
-}
-
-fn focused_name(app: &App<State>) -> Option<String> {
-    app.focus().and_then(|e| e.accessible_name.or(e.label).or(e.text))
 }
 
 fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.01
 }
 
+fn want_value(old: f32, by: i32) -> f32 {
+    (old + by as f32 * 100.0 / TRACK).clamp(0.0, 100.0).round()
+}
+
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
-    let (pv, pl, ph) = s.before.replace((s.volume, s.low, s.high));
+    let (pv, pl, ph, plock) = s.before.get();
     rule("volume-in-limits", (0.0..=100.0).contains(&s.volume), || format!("{}", s.volume))?;
     rule("range-in-limits", 0.0 <= s.low && s.low <= s.high && s.high <= 100.0, || format!("{} to {}", s.low, s.high))?;
     rule(
@@ -67,42 +87,105 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         close(s.volume, s.volume.round()) && close(s.low, s.low.round()) && close(s.high, s.high.round()),
         || format!("{} {} {}", s.volume, s.low, s.high),
     )?;
-    rule("disabled-slider-keeps-its-value", close(s.locked, 50.0), || format!("{}", s.locked))?;
-    let name = focused_name(app);
+    rule("disabled-slider-keeps-its-value", close(s.locked, plock), || format!("{plock} to {}", s.locked))?;
+    if let Act::Drag(spot, off, by) = act {
+        let by = *by;
+        match spot.as_str() {
+            "vol" => {
+                // The press lands on the middle of the track. There it takes the thumb, or moves the thumb to it.
+                let away = (pv - 50.0) / 100.0 * TRACK - *off as f32;
+                let from = if away.abs() < 6.0 { pv } else { 50.0 + *off as f32 * 100.0 / TRACK };
+                let want = (from + by as f32 * 100.0 / TRACK).clamp(0.0, 100.0);
+                // The edge of the thumb and the rounding of a value between two steps are left open.
+                rule(
+                    "drag-moves-the-value-with-the-pointer",
+                    (6.0..12.0).contains(&away.abs()) || (s.volume - want).abs() <= 1.0,
+                    || {
+                        format!(
+                            "pressed {off} px from the middle at {pv}, pulled {by} px, want {want}, got {}",
+                            s.volume
+                        )
+                    },
+                )?;
+            }
+            "range-low" | "range-high" | "Minimum" | "Maximum" => {
+                let named_low = matches!(spot.as_str(), "range-low" | "Minimum");
+                if by == 0 {
+                    rule("press-beside-the-middle-keeps-the-value", close(s.low, pl) && close(s.high, ph), || {
+                        format!("pressed {off} px from the middle, range went {pl}..{ph} to {}..{}", s.low, s.high)
+                    })?;
+                } else {
+                    // Base UI push: with both thumbs on one value the last used thumb lies on top
+                    // and takes the press.
+                    let moves_low = if (pl - ph).abs() < 0.01 { s.last.get() == 0 } else { named_low };
+                    let (want_low, want_high) = if moves_low {
+                        let low = want_value(pl, by);
+                        (low, ph.max(low))
+                    } else {
+                        let high = want_value(ph, by);
+                        (pl.min(high), high)
+                    };
+                    rule(
+                        "drag-moves-the-value-with-the-pointer",
+                        close(s.low, want_low) && close(s.high, want_high),
+                        || {
+                            format!(
+                                "dragged {by} px from {pl}..{ph} ({} moves), want {want_low}..{want_high}, got {}..{}",
+                                if moves_low { "low" } else { "high" },
+                                s.low,
+                                s.high
+                            )
+                        },
+                    )?;
+                    let (old, want, thumb) =
+                        if moves_low { (pl, want_low, "range-low") } else { (ph, want_high, "range-high") };
+                    if let (Some(before), Some(after)) =
+                        (app.had_element(thumb).map(|e| e.rect[0]), app.at(thumb).map(|e| e.rect[0]))
+                    {
+                        let should = (want - old) / 100.0 * TRACK;
+                        let missed = (after - before) - should;
+                        rule("drag-moves-the-thumb-by-the-pulled-distance", missed.abs() <= 1.5, || {
+                            format!(
+                                "dragged {by} px from {old} to {want}, thumb moved {:.1} px, want {should:.1}",
+                                after - before
+                            )
+                        })?;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
     if let Act::Key(k) = act {
         let volume = app.had_focus("Volume");
         let low = app.had_focus("Minimum");
         let high = app.had_focus("Maximum");
         if k == "PageUp" || k == "ShiftUp" || k == "ShiftRight" {
             if volume {
-                rule("volume-grows-by-ten", close(s.volume, (pv + 10.0).min(100.0)) || close(s.volume, 100.0), || {
+                rule("volume-grows-by-ten", close(s.volume, (pv + 10.0).min(100.0)), || {
                     format!("{pv} to {}", s.volume)
                 })?;
             }
             if low {
-                rule("low-grows-by-ten-to-high", close(s.low, (pl + 10.0).min(ph)) || close(s.low, ph), || {
+                rule("low-grows-by-ten-to-high", close(s.low, (pl + 10.0).min(ph)), || {
                     format!("{pl} to {} (high {ph})", s.low)
                 })?;
             }
             if high {
-                rule("high-grows-by-ten", close(s.high, (ph + 10.0).min(100.0)) || close(s.high, 100.0), || {
-                    format!("{ph} to {}", s.high)
-                })?;
+                rule("high-grows-by-ten", close(s.high, (ph + 10.0).min(100.0)), || format!("{ph} to {}", s.high))?;
             }
         }
         if k == "PageDown" || k == "ShiftDown" || k == "ShiftLeft" {
             if volume {
-                rule("volume-shrinks-by-ten", close(s.volume, (pv - 10.0).max(0.0)) || close(s.volume, 0.0), || {
+                rule("volume-shrinks-by-ten", close(s.volume, (pv - 10.0).max(0.0)), || {
                     format!("{pv} to {}", s.volume)
                 })?;
             }
             if low {
-                rule("low-shrinks-by-ten", close(s.low, (pl - 10.0).max(0.0)) || close(s.low, 0.0), || {
-                    format!("{pl} to {}", s.low)
-                })?;
+                rule("low-shrinks-by-ten", close(s.low, (pl - 10.0).max(0.0)), || format!("{pl} to {}", s.low))?;
             }
             if high {
-                rule("high-shrinks-by-ten-to-low", close(s.high, (ph - 10.0).max(pl)) || close(s.high, pl), || {
+                rule("high-shrinks-by-ten-to-low", close(s.high, (ph - 10.0).max(pl)), || {
                     format!("{ph} to {} (low {pl})", s.high)
                 })?;
             }
@@ -137,38 +220,23 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                     "Home" => 0.0,
                     _ => 100.0,
                 };
-                rule(
-                    "volume-arrow-step",
-                    close(s.volume, want) || close(s.volume, if want < pv { 0.0 } else { 100.0 }),
-                    || format!("{pv} on {k} to {}", s.volume),
-                )?;
+                rule("volume-arrow-step", close(s.volume, want), || format!("{pv} on {k} to {}", s.volume))?;
             }
             if low && matches!(k.as_str(), "Left" | "Down" | "Home") {
                 let want = match k.as_str() {
                     "Home" => 0.0,
                     _ => (pl - 1.0).max(0.0),
                 };
-                rule("low-arrow-stays-under-high", close(s.low, want) || close(s.low, 0.0), || {
-                    format!("{pl} on {k} to {}", s.low)
-                })?;
+                rule("low-arrow-stays-under-high", close(s.low, want), || format!("{pl} on {k} to {}", s.low))?;
             }
             if high && matches!(k.as_str(), "Right" | "Up" | "End") {
                 let want = match k.as_str() {
                     "End" => 100.0,
                     _ => (ph + 1.0).min(100.0),
                 };
-                rule("high-arrow-stays-above-low", close(s.high, want) || close(s.high, 100.0), || {
-                    format!("{ph} on {k} to {}", s.high)
-                })?;
+                rule("high-arrow-stays-above-low", close(s.high, want), || format!("{ph} on {k} to {}", s.high))?;
             }
         }
-        let _ = name;
-        if app.had_focus("Locked") {
-            rule("locked-slider-ignores-keys", close(s.locked, 50.0), || format!("{}", s.locked))?;
-        }
-    }
-    if app.hit && matches!(act, Act::Click(_) | Act::SlowClick(_)) && act.clicked() == Some("Locked") {
-        rule("clicking-a-disabled-slider-changes-nothing", close(s.locked, 50.0), || format!("{}", s.locked))?;
     }
     Ok(())
 }
@@ -180,9 +248,18 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
-        note: |_| {},
-        drags: &[],
-        spots: &["Volume", "Minimum", "Maximum", "Locked"],
+        note: |s| s.before.set((s.volume, s.low, s.high, s.locked)),
+        drags: &[
+            ("vol", 0, 40),
+            ("vol", 5, 0),
+            ("range-low", 0, 110),
+            ("range-low", 4, 0),
+            ("range-high", 0, -110),
+            ("range-high", -4, 0),
+            ("range-low", 0, -40),
+            ("range-high", 0, 40),
+        ],
+        spots: &["Volume", "Minimum", "Maximum", "range-low", "range-high", "Locked"],
         keys: &[
             "Tab",
             "BackTab",

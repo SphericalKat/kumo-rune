@@ -34,17 +34,13 @@ fn note(s: &State) {
     s.before.set((s.scroll_y.get(), s.scroll_max.get()));
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let long = (1..=48)
         .map(|i| format!("const value_{i} = \"a line of code that is long enough to need a scroller {i}\";"))
         .collect::<Vec<_>>()
         .join("\n");
-    let code = Code::new(long)
-        .lang(CodeLang::TypeScript)
-        .show_copy_button(true)
-        .copies(&s.ui, "code-copy")
-        .build(&k);
+    let code = Code::new(long).lang(CodeLang::TypeScript).show_copy_button(true).copies(&s.ui, "code-copy").build(k);
     let block = el().key("code-block").w_full().shrink_by(0.0).child(code);
     let scroller = col()
         .key("code-view")
@@ -62,7 +58,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 state.in_code.set(inside);
             }
         }))
-        .child(row().gap(12.0).child(Button::new("Away").build(&k)))
+        .child(row().gap(12.0).child(Button::new("Away").build(k)))
         .child(block);
     kumo_rune::root(scroller, Vec::new())
 }

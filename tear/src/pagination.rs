@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use kumo_rune::{PageState, Pagination, Theme};
 use rune::{Cx, El, col};
 use tear_host::Failure;
@@ -9,14 +11,15 @@ const PAGES: usize = 5;
 pub struct State {
     page: PageState,
     told: usize,
+    before: Cell<usize>,
 }
 
 fn init() -> State {
-    State { page: PageState::new(1), told: 1 }
+    State { page: PageState::new(1), told: 1, before: Cell::new(1) }
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let pager = Pagination::new("pages", &s.page, 12, |s: &mut State| &mut s.page)
         .total(45, 10)
         .on_change(|s: &mut State, page| s.told = page)
@@ -25,18 +28,10 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     kumo_rune::root(page, Vec::new())
 }
 
-/// The page the info line showed before the last action, from its range text: 45 rows, 10 a page.
-fn page_before(app: &App<State>) -> Option<usize> {
-    app.before_elements().iter().find_map(|e| {
-        let (low, _) = e.text.as_deref()?.split_once('-')?;
-        low.trim().parse::<usize>().ok().map(|low| (low - 1) / 10 + 1)
-    })
-}
-
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     let page = s.page.page();
-    let before = page_before(app).unwrap_or(page);
+    let before = s.before.get();
     rule("page-in-range", (1..=PAGES).contains(&page), || format!("page {page} of {PAGES}"))?;
     rule("page-change-is-reported", s.told == page, || format!("shows {page}, told {}", s.told))?;
     let text = app.at("Page number").and_then(|e| e.text).unwrap_or_default();
@@ -96,7 +91,7 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
-        note: |_| {},
+        note: |s| s.before.set(s.page.page()),
         drags: &[],
         spots: &["Page number", "Next page", "Previous page", "First page", "Last page"],
         keys: &["Tab", "BackTab", "Enter", "Backspace"],
