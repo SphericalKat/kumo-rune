@@ -13,6 +13,8 @@ pub enum Act {
     Move(String),
     /// Moves the pointer there and clicks.
     Click(String),
+    /// Presses this far right of the middle of the spot, pulls to the right by the second number, and lets go.
+    Drag(String, i32, i32),
     /// The same, slowing down over the last few points.
     SlowClick(String),
     /// Scrolls the view under the pointer by this many points, positive down.
@@ -54,11 +56,15 @@ pub struct Model<S: 'static> {
     pub init: fn() -> S,
     pub view: fn(&S, &mut Cx<S>) -> El,
     pub poll: Option<fn(&mut S, f64, &mut Tx) -> bool>,
+    /// Runs before every action. A model remembers there what its rules compare with.
+    pub note: fn(&S),
     pub spots: &'static [&'static str],
     pub keys: &'static [&'static str],
     pub texts: &'static [&'static str],
     pub pastes: &'static [&'static str],
     pub waits: &'static [u32],
+    /// Spot, points right of its middle, points to pull it to the right.
+    pub drags: &'static [(&'static str, i32, i32)],
     pub wheels: &'static [f32],
     pub check: Check<S>,
 }
@@ -186,6 +192,24 @@ impl<S> App<S> {
                 self.rt.pointer_up(x, y);
                 self.touch(false);
             }
+            Act::Drag(spot, off, by) => {
+                self.slide(spot, false);
+                let (mut x, y) = self.pointer;
+                x += *off as f32;
+                self.rt.pointer_move(x, y);
+                self.rt.pointer_down(x, y);
+                self.touch(false);
+                self.run(f64::from(step.hold + 1) * FRAME);
+                for _ in 0..by.abs() {
+                    x += by.signum() as f32;
+                    self.rt.pointer_move(x, y);
+                    self.touch(false);
+                    self.frame(1.0 / 240.0);
+                }
+                self.rt.pointer_up(x, y);
+                self.touch(false);
+                self.pointer = (x, y);
+            }
             Act::Wheel(dy) => {
                 let (x, y) = self.pointer;
                 self.rt.wheel(x, y, *dy);
@@ -275,6 +299,7 @@ impl<S: 'static> Host for Model<S> {
     }
 
     fn act(&self, app: &mut App<S>, step: Step, _: &HostCtx) -> Result<Value, Failure> {
+        (self.note)(&app.rt.state);
         app.apply(&step);
         if let Some(fault) = app.watch.fault.take() {
             return Err(fault);
@@ -311,7 +336,7 @@ impl<S: 'static> Model<S> {
 
 /// Half of the steps wait for rest. The others are cut short after 17 to 300 ms.
 fn step(name: &str, act: Act) -> Choice<Step> {
-    let hold = if act.clicked().is_some() { g::int(0, 12) } else { g::constant(0) };
+    let hold = if act.clicked().is_some() || matches!(act, Act::Drag(..)) { g::int(0, 12) } else { g::constant(0) };
     let then: GenDesc = g::frequency([(1, g::constant(Value::Null)), (1, g::int(1, 18))]);
     Choice::generated(name, g::object([("act", g::constant(json!(act))), ("hold", hold), ("then", then)]))
 }
@@ -357,6 +382,8 @@ impl<S: 'static> Test for Model<S> {
         all.extend(self.texts.iter().map(|t| step("type", Act::Type(t.to_string()))));
         all.extend(self.pastes.iter().map(|t| step("paste", Act::Paste(t.to_string()))));
         all.extend(self.waits.iter().map(|ms| step("wait", Act::Wait(*ms))));
+        let drags = self.drags.iter().filter(|(s, ..)| app.at(s).is_some());
+        all.extend(drags.map(|(s, off, by)| step("drag", Act::Drag(s.to_string(), *off, *by))));
         all.extend(self.wheels.iter().map(|dy| step("wheel", Act::Wheel(*dy))));
         all
     }

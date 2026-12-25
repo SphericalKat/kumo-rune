@@ -91,6 +91,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
+        note: |_| {},
+        drags: &[],
         spots: &["Page number", "Next page", "Previous page", "First page", "Last page"],
         keys: &["Tab", "BackTab", "Enter", "Backspace"],
         texts: &["0", "3", "9", "x"],

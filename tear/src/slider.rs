@@ -161,6 +161,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
+        note: |_| {},
+        drags: &[],
         spots: &["Volume", "Minimum", "Maximum", "Locked"],
         keys: &[
             "Tab",
