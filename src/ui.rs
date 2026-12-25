@@ -527,6 +527,8 @@ struct DialogState {
     panel: HashMap<String, [f32; 4]>,
     /// Dialogs playing their closing animation, and when each finishes.
     closing: HashMap<String, f64>,
+    /// Dialogs whose mounted panel is showing.
+    shown: HashSet<String>,
 }
 
 impl Ui {
@@ -862,15 +864,27 @@ impl Ui {
         }
     }
 
+    pub(crate) fn show_dialog(&mut self, key: &str) {
+        self.dialogs.shown.insert(key.to_owned());
+    }
+
     pub(crate) fn begin_close(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
         self.dialogs.closing.insert(key.to_owned(), tx.clock() + seconds);
         self.wake(tx);
     }
 
+    /// Takes over from a dialog panel that has gone: starts its closing period and forgets the panel.
+    pub(crate) fn take_closing(&mut self, key: &str, seconds: f64, tx: &mut Tx) {
+        self.dialogs.shown.remove(key);
+        self.clear_dialog(key);
+        self.begin_close(key, seconds, tx);
+    }
+
     /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it swallows
     /// presses and holds the focus, which goes back to the trigger when the panel is gone.
-    pub(crate) fn closing_shield(&self, key: &str, layer: &mut Vec<rune::El>) {
-        if self.dialogs.closing.contains_key(key) {
+    pub(crate) fn closing_shield(&self, key: &str, seconds: f64, layer: &mut Vec<rune::El>) {
+        if self.dialogs.shown.contains(key) || self.dialogs.closing.contains_key(key) {
+            let (lens, id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
             layer.push(
                 rune::col()
                     .key(format!("{key}-shield"))
@@ -881,12 +895,16 @@ impl Ui {
                     .modal_trap()
                     .focusable(true)
                     .no_focus_ring()
+                    .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                        lens(s.reborrow()).take_closing(&id, seconds, tx);
+                    }))
                     .on_press(rune::TxHandler::any(|tx| tx.live_only())),
             );
         }
     }
 
     pub(crate) fn clear_dialog(&mut self, key: &str) {
+        self.dialogs.shown.remove(key);
         self.dialogs.condensed.remove(key);
         self.dialogs.desc_h.remove(key);
         self.dialogs.sheets.remove(key);

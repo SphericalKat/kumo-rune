@@ -280,12 +280,10 @@ impl<'a> DeleteResource<'a> {
             let lens = Rc::clone(&self.lens);
             let ui_lens = Rc::clone(&self.ui.lens);
             let copy_key = copy_key.clone();
-            let key = self.key.clone();
             TxHandler::from_erased(move |mut s, tx| {
                 lens(s.reborrow()).close();
                 let ui = ui_lens(s.reborrow());
                 ui.clear_copied(&copy_key);
-                ui.begin_close(&key, 0.15, tx);
                 if let Some(extra) = &extra {
                     extra.call(s, tx);
                 }
