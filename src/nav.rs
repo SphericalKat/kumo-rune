@@ -7,7 +7,7 @@ use rune::{
 use rune_headless::{self as headless, Lens};
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glide, glyph, landed, oklab_stops, on, ringed, say, still,
+    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, landed, oklab_stops, on, ringed, say, smooth_scroll, still,
 };
 use crate::display::browser_outline;
 use crate::input::bare;
@@ -230,7 +230,7 @@ impl<'a> Tabs<'a> {
                     .and_then(|state| tab_scroll_target(state.viewport, &state.widths, state.offset, i, inset, gap))
             };
             if let Some(target) = target {
-                glide(view_key.clone(), 0, target, tx);
+                smooth_scroll(view_key.clone(), 0, target, tx);
             }
             if let Some(f) = &change {
                 f(i).call(s.reborrow(), tx);
@@ -394,7 +394,7 @@ fn scroll_button(
             let distance = tabs_scroll_size(viewport, &widths);
             let target = if left { (offset - distance).max(0.0) } else { offset + distance };
             let target = target.clamp(0.0, max);
-            glide(view_key.clone(), 0, target, tx);
+            smooth_scroll(view_key.clone(), 0, target, tx);
         }));
     if left {
         button = button.justify_start();

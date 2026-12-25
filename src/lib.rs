@@ -39,7 +39,7 @@ mod toolbar;
 pub mod type_;
 mod ui;
 
-pub use base::{Size, say, say_pretty};
+pub use base::{Size, say, say_pretty, smooth_scroll};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
 pub use chart::{

@@ -177,7 +177,7 @@ thread_local! {
 /// Scrolls the view `key` along `axis` to `to`, as CSS `scroll-behavior: smooth` does in Chrome.
 ///
 /// Rune glides on springs only, so this sets the offset in each frame. It stops when something else scrolls the view.
-pub(crate) fn glide(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
+pub fn smooth_scroll(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
     let key = key.into();
     let start = tx.clock();
     tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
@@ -187,7 +187,7 @@ pub(crate) fn glide(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
     });
 }
 
-/// [`glide`] for a view whose position is known. `start` is the time of the event that asked for it.
+/// [`smooth_scroll`] for a view whose position is known. `start` is the time of the event that asked for it.
 pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, tx: &mut Tx) {
     let run = GLIDES.with_borrow_mut(|glides| {
         let run = glides.get(&key).copied().unwrap_or(0) + 1;

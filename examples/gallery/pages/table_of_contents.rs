@@ -1,5 +1,5 @@
-use kumo_rune::{Size, TableOfContents, Text, Theme};
-use rune::{El, ScrollGlide, ScrollSpec, Spring, Tx, col, el, row};
+use kumo_rune::{Size, TableOfContents, Text, Theme, smooth_scroll};
+use rune::{El, ScrollSource, ScrollSpec, Tx, col, el, row};
 
 use super::Demos;
 
@@ -40,12 +40,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         toc.item(*title, i == page.scrollspy, move |s: &mut crate::State, tx: &mut Tx| {
             state(s).scrollspy = i;
             let target = (16.0 + SECTION * i as f32 - 8.0).max(0.0);
-            tx.scroll_to_glide(
-                "toc-scrollspy-scroll",
-                0.0,
-                target,
-                ScrollGlide::new().spring(Spring::new(0.184, 0.0)),
-            );
+            smooth_scroll("toc-scrollspy-scroll", 1, target, tx);
         })
     });
     let sections = SPY.iter().map(|title| {
@@ -64,6 +59,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .padding(17.0)
         .scroll(ScrollSpec::default())
         .on_scroll_offset_state(|s: &mut crate::State, pos, tx| {
+            // Like Kumo, keep the clicked entry marked while the page scrolls to it.
+            if pos.source == ScrollSource::Programmatic {
+                tx.live_only();
+                return;
+            }
             let offset = pos.offset[1];
             let mut active = SPY.len() - 1;
             for i in 0..SPY.len() {
