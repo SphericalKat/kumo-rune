@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
 use rune::{
-    Color, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler, ScrollSpec,
-    Span, TextStyle, Transition, TxHandler, col, el, row,
+    Color, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
+    PointerHandler, ScrollSpec, Span, TextStyle, Transition, TxHandler, col, el, row,
 };
-use rune_headless::{self as headless, Lens};
+use rune_headless::Lens;
 
 use crate::base::{EASE, FAST, On, POPUP, SHADOW_XS, fade, glyph, on, ringed, say};
 use crate::input::bare;
@@ -47,7 +47,7 @@ impl HighlightedText {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let style = self.style.unwrap_or(BASE);
+        let style = self.style.unwrap_or(tracked(BASE));
         let color = self.color.unwrap_or(k.text_default);
         let len = self.text.chars().count();
         let ranges: Vec<HighlightRange> = merge_highlights(self.highlights)
@@ -71,6 +71,10 @@ impl HighlightedText {
             .collect();
         say(self.text, style, color).spans(spans)
     }
+}
+
+fn tracked(style: TextStyle) -> TextStyle {
+    style.tracking(-0.16)
 }
 
 fn merge_highlights(mut ranges: Vec<HighlightRange>) -> Vec<HighlightRange> {
@@ -209,9 +213,7 @@ fn shown_indices(entries: &[Entry], filter: Option<&Filter>, query: &str, loadin
     if loading {
         return Vec::new();
     }
-    (0..entries.len())
-        .filter(|&i| filter.is_none_or(|filter| filter(entries[i].label(), query)))
-        .collect()
+    (0..entries.len()).filter(|&i| filter.is_none_or(|filter| filter(entries[i].label(), query))).collect()
 }
 
 fn active_position(active: Option<usize>, shown: &[usize], entries: &[Entry]) -> Option<usize> {
@@ -279,13 +281,9 @@ impl RowContext {
             e = e.disabled(true);
         }
         if !disabled {
-            let (state, entries, shown, highlight) = (
-                Rc::clone(&self.state),
-                Rc::clone(&self.entries),
-                Rc::clone(&self.shown),
-                self.on_highlight.clone(),
-            );
-            e = e.on_hover_handler(TxHandler::from_erased(move |mut s, tx| {
+            let (state, entries, shown, highlight) =
+                (Rc::clone(&self.state), Rc::clone(&self.entries), Rc::clone(&self.shown), self.on_highlight.clone());
+            e = e.on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, _event, tx| {
                 let changed = {
                     let st = state(s.reborrow());
                     if active_position(st.active, &shown, &entries) == Some(at) {
@@ -295,10 +293,8 @@ impl RowContext {
                         true
                     }
                 };
-                if changed {
-                    if let Some(cb) = &highlight {
-                        cb(Some(flat)).call(s, tx);
-                    }
+                if changed && let Some(cb) = &highlight {
+                    cb(Some(flat)).call(s, tx);
                 }
             }));
         }
@@ -314,7 +310,7 @@ fn simple_row(icon: Option<&IconSource>, label: &str, highlighted: bool, k: &The
     if let Some(icon) = icon {
         body = body.child(glyph(icon.clone(), 16.0, k.text_subtle));
     }
-    body = body.child(say(label.to_owned(), BASE, k.text_default).a11y_hidden());
+    body = body.child(say(label.to_owned(), tracked(BASE), k.text_default).a11y_hidden());
     row()
         .w_full()
         .items_center()
@@ -344,17 +340,15 @@ fn result_row(item: &ResultItem, highlighted: bool, k: &Theme) -> El {
         let caret = glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_subtle);
         line = line.child(row().items_center().gap(8.0).child(text).child(caret));
     }
-    let title = HighlightedText::new(item.title.clone())
-        .highlights(item.title_highlights.clone())
-        .build(k)
-        .a11y_hidden();
+    let title =
+        HighlightedText::new(item.title.clone()).highlights(item.title_highlights.clone()).build(k).a11y_hidden();
     line = line.child(title);
     if item.external {
         line = line.child(glyph(&icons::ARROW_SQUARE_OUT, 14.0, k.text_subtle));
     }
     if let Some(description) = &item.description {
         line = line
-            .child(say("\u{2014}", MD, k.text_subtle).a11y_hidden())
+            .child(say("\u{2014}", tracked(MD), k.text_subtle).a11y_hidden())
             .child(say(description.clone(), SM, k.text_subtle).truncate().a11y_hidden());
     }
     let middle = col().grow(1.0).shrink().min_w(0.0).child(line);
@@ -576,7 +570,7 @@ impl<'a> CommandPalettePanel<'a> {
             on_new_tab,
             on_highlight.clone(),
         );
-        let field = bare(&state.edit, BASE, k, &placeholder)
+        let field = bare(&state.edit, tracked(BASE), k, &placeholder)
             .key(field_key)
             .grow(1.0)
             .shrink()
@@ -588,13 +582,8 @@ impl<'a> CommandPalettePanel<'a> {
             .controls(listbox_key.clone())
             .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit))
             .on_input_change_handler(TxHandler::from_erased(move |mut s, tx| {
-                let (state, entries, filter, loading, highlight) = (
-                    Rc::clone(&typed.0),
-                    Rc::clone(&typed.1),
-                    typed.2.clone(),
-                    typed.3,
-                    typed.4.clone(),
-                );
+                let (state, entries, filter, loading, highlight) =
+                    (Rc::clone(&typed.0), Rc::clone(&typed.1), typed.2.clone(), typed.3, typed.4.clone());
                 let flat = {
                     let st = state(s.reborrow());
                     st.active = Some(0);
@@ -631,10 +620,10 @@ impl<'a> CommandPalettePanel<'a> {
                         if let Some(at) = current {
                             let flat = shown[at];
                             let entry = &entries[flat];
-                            if !entry.disabled {
-                                if let Some(press) = &entry.press {
-                                    press.call(s, tx);
-                                }
+                            if !entry.disabled
+                                && let Some(press) = &entry.press
+                            {
+                                press.call(s, tx);
                             }
                         }
                         true
@@ -646,11 +635,11 @@ impl<'a> CommandPalettePanel<'a> {
                         if entry.disabled {
                             return true;
                         }
-                        if ev.mods.cmd || ev.mods.ctrl {
-                            if let Some(new_tab) = &new_tab {
-                                new_tab(flat).call(s, tx);
-                                return true;
-                            }
+                        if (ev.mods.cmd || ev.mods.ctrl)
+                            && let Some(new_tab) = &new_tab
+                        {
+                            new_tab(flat).call(s, tx);
+                            return true;
                         }
                         if let Some(press) = &entry.press {
                             press.call(s, tx);
@@ -707,14 +696,9 @@ impl<'a> CommandPalettePanel<'a> {
             let mut children: Vec<El> = Vec::new();
             let starts: Vec<usize> = groups.iter().map(|group| group.1).chain([entries.len()]).collect();
             let ungrouped = (0usize, String::new(), starts.first().copied().unwrap_or(entries.len()));
-            let labelled = groups
-                .iter()
-                .enumerate()
-                .map(|(i, (label, start))| (*start, label.clone(), starts[i + 1]));
+            let labelled = groups.iter().enumerate().map(|(i, (label, start))| (*start, label.clone(), starts[i + 1]));
             for (start, label, end) in std::iter::once(ungrouped).chain(labelled) {
-                let positions: Vec<usize> = (0..shown.len())
-                    .filter(|&at| (start..end).contains(&shown[at]))
-                    .collect();
+                let positions: Vec<usize> = (0..shown.len()).filter(|&at| (start..end).contains(&shown[at])).collect();
                 if positions.is_empty() {
                     continue;
                 }
@@ -724,9 +708,7 @@ impl<'a> CommandPalettePanel<'a> {
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
                         let row = match &entry.body {
-                            ItemBody::Simple { icon, label } => {
-                                simple_row(icon.as_ref(), label, highlighted, k)
-                            }
+                            ItemBody::Simple { icon, label } => simple_row(icon.as_ref(), label, highlighted, k),
                             ItemBody::Result(item) => result_row(item, highlighted, k),
                         };
                         children.push(rows.bind(row, flat, at, shown.len()));
@@ -739,34 +721,22 @@ impl<'a> CommandPalettePanel<'a> {
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
                         let row = match &entry.body {
-                            ItemBody::Simple { icon, label } => {
-                                simple_row(icon.as_ref(), label, highlighted, k)
-                            }
+                            ItemBody::Simple { icon, label } => simple_row(icon.as_ref(), label, highlighted, k),
                             ItemBody::Result(item) => result_row(item, highlighted, k),
                         };
                         items = items.child(rows.bind(row, flat, at, shown.len()));
                     }
-                    let heading = say(label.clone(), weight(XS, 600.0), k.text_subtle).px(8.0).pt(4.0).a11y_hidden();
-                    let group = col()
-                        .key(group_key)
-                        .w_full()
-                        .gap(8.0)
-                        .role("group")
-                        .label(label)
-                        .child(heading)
-                        .child(items);
+                    let heading =
+                        say(label.clone(), weight(tracked(XS), 600.0), k.text_subtle).px(8.0).pt(4.0).a11y_hidden();
+                    let group =
+                        col().key(group_key).w_full().gap(8.0).role("group").label(label).child(heading).child(items);
                     children.push(group);
                 }
             }
-            let listbox = col()
-                .key(listbox_key)
-                .role("listbox")
-                .label("Results")
-                .w_full()
-                .gap(12.0)
-                .children(children);
+            let listbox = col().key(listbox_key).role("listbox").label("Results").w_full().gap(12.0).children(children);
             if shown.is_empty() {
-                let content = empty_content.unwrap_or_else(|| say(empty_text, MD, k.text_subtle).a11y_hidden());
+                let content =
+                    empty_content.unwrap_or_else(|| say(empty_text, tracked(MD), k.text_subtle).a11y_hidden());
                 let empty = col().w_full().padding(32.0).items_center().child(content);
                 col().w_full().child(listbox).child(el().role("status").w_full().child(empty))
             } else {
@@ -776,7 +746,6 @@ impl<'a> CommandPalettePanel<'a> {
         let list = col()
             .key(list_key)
             .w_full()
-            .grow(1.0)
             .shrink()
             .min_h(0.0)
             .px(8.0)
@@ -817,25 +786,43 @@ impl<'a> CommandPalettePanel<'a> {
 
 fn mount_dialog(
     key: String,
-    content: El,
+    content: Option<El>,
     close: Option<TxHandler>,
     focus_return: Option<String>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
     let curve = Curve::tween(POPUP, EASE);
-    let from = Transition::scale(0.9).combined(Transition::opacity());
-    let scrim = el().fill(fade(k.overlay, 0.8)).transition(Transition::opacity()).transition_motion(curve, curve);
-    let mut dialog = headless::Dialog::new(key).label("Command palette").open(true);
-    if let Some(close) = close {
-        dialog = dialog.on_close_handler(close);
+    let mut host = col().key(format!("{key}-layer")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center();
+    if let Some(content) = content {
+        let scrim = el()
+            .key(format!("{key}-scrim"))
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(k.overlay)
+            .opacity(0.8)
+            .a11y_hidden()
+            .transition(Transition::opacity())
+            .transition_motion(curve, curve);
+        let mut panel = content
+            .key(format!("{key}-dialog"))
+            .role("dialog")
+            .label("Command palette")
+            .transition(Transition::scale(0.9))
+            .transition_motion(curve, curve);
+        panel = match close {
+            Some(close) => panel.modal_handler(true, close),
+            None => panel.modal_trap(),
+        };
+        if let Some(trigger) = focus_return {
+            panel = panel.focus_return(trigger);
+        }
+        host = host.child(scrim);
+        host = host.child(el().w_full().h_frac(0.1));
+        host = host.child(panel);
+    } else {
+        host = host.child(el().w_full().h_frac(0.1));
     }
-    if let Some(trigger) = focus_return {
-        dialog = dialog.focus_return(trigger);
-    }
-    let content = content.transition(from).transition_motion(curve, curve);
-    let place = col().items_center().child(el().w_full().h_frac(0.1)).child(content);
-    dialog.scrim(scrim).layer_box(place).build(layer);
+    layer.push(host);
 }
 
 /// A modal dialog that can hold a command palette panel or any other view.
@@ -850,14 +837,7 @@ pub struct CommandPaletteDialog {
 
 impl CommandPaletteDialog {
     pub fn new(key: impl Into<String>, open: bool) -> CommandPaletteDialog {
-        CommandPaletteDialog {
-            key: key.into(),
-            open,
-            content: None,
-            surface: false,
-            close: None,
-            focus_return: None,
-        }
+        CommandPaletteDialog { key: key.into(), open, content: None, surface: false, close: None, focus_return: None }
     }
 
     /// Your own content. It gets the dialog's card surface.
@@ -887,16 +867,15 @@ impl CommandPaletteDialog {
     }
 
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
-        if !self.open {
-            return;
-        }
-        let raw = self.content.unwrap_or_else(col);
-        let popup = if self.surface {
-            raw
-        } else {
-            let card = col().w_full().max_w(672.0).radius(8.0).clip_rounded(8.0).fill(k.base).child(raw);
-            ringed(card, 1.0, k.line, SHADOW_XS)
-        };
+        let popup = self.open.then(|| {
+            let raw = self.content.unwrap_or_else(col);
+            if self.surface {
+                raw
+            } else {
+                let card = col().w_full().max_w(672.0).radius(8.0).clip_rounded(8.0).fill(k.base).child(raw);
+                ringed(card, 1.0, k.line, SHADOW_XS)
+            }
+        });
         mount_dialog(self.key, popup, self.close, self.focus_return, k, layer);
     }
 }
@@ -966,7 +945,12 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    pub fn item<M>(mut self, icon: Option<IconSource>, label: impl Into<String>, press: impl IntoPressHandler<M>) -> Self {
+    pub fn item<M>(
+        mut self,
+        icon: Option<IconSource>,
+        label: impl Into<String>,
+        press: impl IntoPressHandler<M>,
+    ) -> Self {
         self.panel = self.panel.item(icon, label, press);
         self
     }
@@ -1003,11 +987,9 @@ impl<'a> CommandPalette<'a> {
     }
 
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
-        if !self.panel.state.open {
-            return;
-        }
         let key = self.panel.key.clone();
-        let panel = self.panel.build_panel(k, true);
+        let open = self.panel.state.open;
+        let panel = open.then(|| self.panel.build_panel(k, true));
         mount_dialog(key, panel, self.close, None, k, layer);
     }
 }

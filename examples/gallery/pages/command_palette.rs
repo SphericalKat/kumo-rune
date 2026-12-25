@@ -1,11 +1,279 @@
-use kumo_rune::Theme;
-use rune::El;
+use kumo_rune::{Button, CommandPalette, ResultItem, SuggestState, Text, Theme, icons, type_};
+use rune::{El, TextStyle, Tx, col, el, row};
 
 use super::Demos;
 
 #[derive(Default)]
-pub struct State {}
+pub struct Basic {
+    palette: SuggestState,
+    selected: Option<String>,
+}
 
-pub fn demos(_: &crate::State, _: &'static Theme, _: &mut Vec<El>) -> Demos {
-    vec![]
+#[derive(Default)]
+pub struct State {
+    hero: Basic,
+    basic: Basic,
+    simple: SuggestState,
+    loading_palette: SuggestState,
+    loading: bool,
+    loading_until: Option<f64>,
+    no_autocomplete: SuggestState,
+    result_item: SuggestState,
+}
+
+impl State {
+    /// Turns the loading demo's spinner off when its timer runs out.
+    pub fn poll(&mut self, clock: f64) -> bool {
+        if self.loading && self.loading_until.is_some_and(|until| clock >= until) {
+            self.loading = false;
+            self.loading_until = None;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+type SampleItem = (&'static str, &'static rune::Icon);
+
+fn sample_groups(query: &str) -> Vec<(&'static str, Vec<SampleItem>)> {
+    let groups: [(&'static str, [SampleItem; 3]); 2] = [
+        (
+            "Commands",
+            [
+                ("Create New Project", &icons::FOLDER),
+                ("Open Settings", &icons::GEAR),
+                ("Search Files", &icons::MAGNIFYING_GLASS),
+            ],
+        ),
+        (
+            "Pages",
+            [("Home", &icons::HOUSE), ("Dashboard", &icons::CHART_LINE), ("Users", &icons::USERS)],
+        ),
+    ];
+    let lower = query.to_lowercase();
+    groups
+        .into_iter()
+        .map(|(label, items)| {
+            let items: Vec<SampleItem> = items
+                .into_iter()
+                .filter(|(title, _)| lower.is_empty() || title.to_lowercase().contains(&lower))
+                .collect();
+            (label, items)
+        })
+        .filter(|(_, items)| !items.is_empty())
+        .collect()
+}
+
+fn pick(page: &mut Basic, title: &str) {
+    page.selected = Some(title.to_owned());
+    page.palette.close();
+    page.palette.edit.clear();
+}
+
+fn hint(k: &Theme, keys: &str, label: &str) -> El {
+    let style = TextStyle { size: 10.0, ..type_::XS.lh(40.0 / 3.0) };
+    let cap = row()
+        .px(6.0)
+        .py(2.0)
+        .radius(4.0)
+        .fill(k.base)
+        .border(1.0, k.hairline)
+        .border_layout()
+        .child(Text::new(keys).font(style).secondary().build(k));
+    row().items_center().gap(8.0).child(cap).child(Text::new(label).font(type_::XS.tracking(-0.16)).secondary().build(k))
+}
+
+fn footer(k: &Theme, left: (&str, &str), right: (&str, &str)) -> El {
+    row()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .child(hint(k, left.0, left.1))
+        .child(hint(k, right.0, right.1))
+}
+
+fn basic_demo(
+    key: &str,
+    page: &Basic,
+    field: fn(&mut crate::State) -> &mut Basic,
+    palette: fn(&mut crate::State) -> &mut SuggestState,
+    k: &Theme,
+    layer: &mut Vec<El>,
+) -> El {
+    let groups = sample_groups(&page.palette.edit.text);
+    let titles: Vec<String> =
+        groups.iter().flat_map(|(_, items)| items.iter().map(|(title, _)| (*title).to_owned())).collect();
+    let new_tab = {
+        let titles = titles.clone();
+        move |s: &mut crate::State, index: usize| {
+            if let Some(title) = titles.get(index) {
+                pick(field(s), title);
+            }
+        }
+    };
+    let mut palette = CommandPalette::new(key, &page.palette, palette)
+        .placeholder("Type a command or search...")
+        .empty("No commands found")
+        .footer(footer(k, ("↑↓", "Navigate"), ("↵", "Select")))
+        .on_new_tab(new_tab);
+    for (label, items) in &groups {
+        palette = palette.group(*label);
+        for (title, icon) in items {
+            let title = (*title).to_owned();
+            palette = palette.item(Some((*icon).into()), title.clone(), move |s: &mut crate::State| {
+                pick(field(s), &title);
+            });
+        }
+    }
+    palette.build(k, layer);
+    let open = Button::new("Open Command Palette")
+        .on_press(move |s: &mut crate::State| field(s).palette.show())
+        .build(k);
+    let mut root = col().items_start().gap(16.0).child(open);
+    if let Some(selected) = &page.selected {
+        root = root.child(
+            row()
+                .items_center()
+                .gap(3.59)
+                .child(Text::new("Last selected:").font(type_::SM).secondary().build(k))
+                .child(Text::new(selected.clone()).font(type_::SM).build(k)),
+        );
+    }
+    root
+}
+
+fn simple_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
+    let mut palette = CommandPalette::new("palette-simple", page, |s: &mut crate::State| {
+        &mut s.pages.command_palette.simple
+    })
+    .placeholder("Search actions...")
+    .empty("No actions found")
+    .on_new_tab(|s: &mut crate::State, _: usize| s.pages.command_palette.simple.close());
+    for action in ["Copy", "Paste", "Cut", "Delete", "Select All"] {
+        palette = palette.item(None, action, |s: &mut crate::State| s.pages.command_palette.simple.close());
+    }
+    palette.build(k, layer);
+    el().child(
+        Button::new("Open Simple Palette")
+            .on_press(|s: &mut crate::State| s.pages.command_palette.simple.show())
+            .build(k),
+    )
+}
+
+fn loading_demo(page: &State, k: &Theme, layer: &mut Vec<El>) -> El {
+    let groups = sample_groups(&page.loading_palette.edit.text);
+    let mut palette = CommandPalette::new("palette-loading", &page.loading_palette, |s: &mut crate::State| {
+        &mut s.pages.command_palette.loading_palette
+    })
+    .placeholder("Search...")
+    .empty("No results found")
+    .loading(page.loading);
+    for (label, items) in &groups {
+        palette = palette.group(*label);
+        for (title, icon) in items {
+            palette = palette.item(Some((*icon).into()), *title, |s: &mut crate::State| {
+                s.pages.command_palette.loading_palette.close();
+            });
+        }
+    }
+    palette.build(k, layer);
+    el().child(
+        Button::new("Open with Loading")
+            .on_press(|s: &mut crate::State, tx: &mut Tx| {
+                let page = &mut s.pages.command_palette;
+                page.loading_palette.show();
+                page.loading = true;
+                let until = tx.clock() + 1.5;
+                page.loading_until = Some(until);
+                tx.wake_at(until);
+            })
+            .build(k),
+    )
+}
+
+fn no_autocomplete_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
+    let groups = sample_groups(&page.edit.text);
+    let mut palette = CommandPalette::new("palette-no-autocomplete", page, |s: &mut crate::State| {
+        &mut s.pages.command_palette.no_autocomplete
+    })
+    .placeholder("Search commands...")
+    .empty("No commands found")
+    .on_new_tab(|s: &mut crate::State, _: usize| {
+        let state = &mut s.pages.command_palette.no_autocomplete;
+        state.close();
+        state.edit.clear();
+    });
+    for (label, items) in &groups {
+        palette = palette.group(*label);
+        for (title, icon) in items {
+            palette = palette.item(Some((*icon).into()), *title, |s: &mut crate::State| {
+                let state = &mut s.pages.command_palette.no_autocomplete;
+                state.close();
+                state.edit.clear();
+            });
+        }
+    }
+    palette.build(k, layer);
+    col().items_start().gap(16.0).child(
+        Button::new("Open Palette (No Autocomplete)")
+            .on_press(|s: &mut crate::State| s.pages.command_palette.no_autocomplete.show())
+            .build(k),
+    )
+}
+
+fn result_item_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
+    let items = [("Button", "Components"), ("Dialog", "Components"), ("Page Header", "Blocks")];
+    let mut palette = CommandPalette::new("palette-result", page, |s: &mut crate::State| {
+        &mut s.pages.command_palette.result_item
+    })
+    .placeholder("Search documentation...")
+    .empty("No pages found")
+    .footer(footer(k, ("↑↓", "Navigate"), ("⌘↵", "Open in new tab")));
+    for (title, crumb) in items {
+        palette = palette.result_item(
+            ResultItem::new(title)
+                .icon(&icons::FILE)
+                .breadcrumb(crumb)
+                .on_press(|s: &mut crate::State| s.pages.command_palette.result_item.close()),
+        );
+    }
+    palette.build(k, layer);
+    el().child(
+        Button::new("Open with ResultItem")
+            .on_press(|s: &mut crate::State| s.pages.command_palette.result_item.show())
+            .build(k),
+    )
+}
+
+pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+    let page = &s.pages.command_palette;
+    vec![
+        (
+            "Basic",
+            basic_demo(
+                "palette-hero",
+                &page.hero,
+                |s| &mut s.pages.command_palette.hero,
+                |s| &mut s.pages.command_palette.hero.palette,
+                k,
+                layer,
+            ),
+        ),
+        (
+            "With Grouped Items",
+            basic_demo(
+                "palette-basic",
+                &page.basic,
+                |s| &mut s.pages.command_palette.basic,
+                |s| &mut s.pages.command_palette.basic.palette,
+                k,
+                layer,
+            ),
+        ),
+        ("Simple Flat List", simple_demo(&page.simple, k, layer)),
+        ("Loading State", loading_demo(page, k, layer)),
+        ("Disabling Browser Autocomplete", no_autocomplete_demo(&page.no_autocomplete, k, layer)),
+        ("ResultItem with Breadcrumbs", result_item_demo(&page.result_item, k, layer)),
+    ]
 }

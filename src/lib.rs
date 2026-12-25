@@ -43,10 +43,10 @@ pub use input::{
 };
 pub use loader::{Loader, SkeletonLine};
 pub use nav::{Collapsible, PageState, Pagination, Tabs};
+pub use palette::{CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightedText, ResultItem};
 pub use popup::{Dropdown, DropdownItem, Popover, Select, Tooltip};
 pub use rune_headless::{DatePickerState, DateRange, DateValue, Placement, SelectOption, SelectState};
 pub use slider::Slider;
-pub use palette::{CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightedText, ResultItem};
 pub use suggest::{Autocomplete, Combobox, SuggestState};
 pub use theme::Theme;
 pub use toast::{Toast, ToastVariant, toasts};
