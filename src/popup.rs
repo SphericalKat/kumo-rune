@@ -3,11 +3,12 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Cursor, Curve, El, Icon, IntoPressHandler, Shape, Side, Transition, Tx, TxHandler, col, el, row,
+    BoolHandler, Color, Cursor, Curve, El, EscapeBand, Icon, IntoPressHandler, PointerHandler, Shape, Side, Transition,
+    Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, glyph, on, ringed, say, still};
+use crate::base::{EASE, POPUP, SHADOW_LG, SHADOW_MD, glyph, on, ringed, say, still, watch_window};
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 use crate::{Button, Theme, icons};
@@ -101,7 +102,7 @@ fn arrowed(
                     };
                     let [panel_w, panel_h] = panel_size.unwrap_or([w, h]);
                     let resolved = resolve_side(preferred, align, anchor, [panel_w, panel_h], window, gap, 5.0);
-                    lens(s).popups.place(id, arrow, origin, resolved);
+                    lens(s).popups.place(id, arrow, origin, resolved, [anchor, rect]);
                 });
             });
         };
@@ -232,6 +233,35 @@ fn scrolled_away(ui: &Ui, key: &str, tooltip: bool) -> BoolHandler {
     })
 }
 
+/// Restarts the opening delay while the pointer moves over a trigger.
+fn rest_on(trigger: El, ui: &Ui, key: &str) -> El {
+    let (lens, key) = (Rc::clone(&ui.lens), key.to_owned());
+    trigger.chain_on_pointer_move_local_handler(PointerHandler::from_erased(move |s, p, tx: &mut Tx| {
+        lens(s).popups.rest(&key, [p.window_x, p.window_y], tx);
+        tx.live_only();
+    }))
+}
+
+/// Follows the pointer, over this panel and over the whole window, while a popup that hovering opened is open.
+fn hover_panel(panel: El, ui: &Ui, key: &str) -> El {
+    let watch = Rc::clone(&ui.lens);
+    let panel = watch_window(
+        panel,
+        PointerHandler::from_erased(move |s, p, tx: &mut Tx| {
+            if !watch(s).popups.pointer_moved([p.window_x, p.window_y], tx) {
+                tx.live_only();
+            }
+        }),
+    );
+    let (lens, key) = (Rc::clone(&ui.lens), key.to_owned());
+    panel.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
+        lens(s).popups.panel_hover(&key, on, tx);
+    }))
+}
+
+/// Escape for a tooltip the pointer opened. It gives way to every other open popup, because those hold the focus.
+const HOVERED_TIP: EscapeBand = EscapeBand::new("hovered tooltip", -1);
+
 /// A name or a hint that shows while the pointer rests on a control, or while the keyboard focuses it.
 pub struct Tooltip<'a> {
     ui: &'a Ui,
@@ -349,7 +379,6 @@ impl<'a> Tooltip<'a> {
         };
         let focus = {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let close_delay = self.close_delay;
             BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
                 if disabled {
                     return;
@@ -359,7 +388,7 @@ impl<'a> Tooltip<'a> {
                         lens(s).popups.tip_focus(&key, tx);
                     }
                 } else {
-                    lens(s).popups.tip_blur(&key, close_delay, tx);
+                    lens(s).popups.tip_blur(&key, tx);
                 }
             })
         };
@@ -377,9 +406,13 @@ impl<'a> Tooltip<'a> {
         if open || self.ui.popups.tip_open(&self.key) {
             let escape = {
                 let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-                TxHandler::from_erased(move |s, tx| lens(s).popups.tip_escape(&key, tx))
+                TxHandler::from_erased(move |s, tx| lens(s).popups.tip_press(&key, tx))
             };
-            trigger = trigger.chain_on_escape_handler(escape);
+            let band = if self.ui.popups.tip_focused(&self.key) { EscapeBand::TOOLTIP } else { HOVERED_TIP };
+            trigger = trigger.chain_on_escape_handler(escape).escape_band(band);
+        }
+        if !disabled {
+            trigger = rest_on(trigger, self.ui, &self.key);
         }
         trigger = trigger.on_visible_handler(scrolled_away(self.ui, &self.key, true));
         let placed_side = self.ui.popups.side(&self.key, self.side);
@@ -387,7 +420,7 @@ impl<'a> Tooltip<'a> {
         let content = open.then(|| {
             let body = self.content.unwrap_or_else(|| say(self.text.clone(), SM, k.text_default).wrap());
             let body_key = format!("{}-body", self.key);
-            let panel = col().px(pad_x).py(pad_y).child(body.key(body_key.clone())).inert();
+            let panel = col().px(pad_x).py(pad_y).child(body.key(body_key.clone()));
             let panel = arrowed(
                 panel,
                 self.ui,
@@ -403,7 +436,10 @@ impl<'a> Tooltip<'a> {
             );
             let origin = self.ui.popups.origin(&self.key, self.side);
             let curve = Curve::tween(POPUP, EASE);
-            panel.origin(origin[0], origin[1]).transition(Transition::scale(0.9)).transition_motion(curve, curve)
+            hover_panel(panel, self.ui, &self.key)
+                .origin(origin[0], origin[1])
+                .transition(Transition::scale(0.9))
+                .transition_motion(curve, curve)
         });
         let mut tip = headless::Tooltip::new(self.key.clone())
             .label(self.text.clone())
@@ -435,6 +471,7 @@ pub struct Popover<'a> {
     pad: Option<f32>,
     toggle: Option<crate::base::On<bool>>,
     hover_delay: Option<f64>,
+    close_delay: f64,
     legacy: bool,
     width: Option<f32>,
     height: Option<f32>,
@@ -458,6 +495,7 @@ impl<'a> Popover<'a> {
             pad: None,
             toggle: None,
             hover_delay: None,
+            close_delay: 0.0,
             legacy: false,
             width: None,
             height: None,
@@ -536,6 +574,12 @@ impl<'a> Popover<'a> {
         self
     }
 
+    /// Seconds a hover-opened panel stays after the pointer leaves. The default is 0.
+    pub fn close_delay(mut self, seconds: f64) -> Self {
+        self.close_delay = seconds.max(0.0);
+        self
+    }
+
     /// A full-window element under the panel. A press on it closes the popover.
     pub fn backdrop(mut self, e: El) -> Self {
         self.backdrop = Some(e);
@@ -582,22 +626,30 @@ impl<'a> Popover<'a> {
         if let Some(toggle) = &self.toggle
             && !self.virtual_anchor
         {
-            let handler = toggle(!(self.open || hover_open));
+            let (show, hide) = (toggle(true), toggle(false));
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let pressed_open = self.open;
             trigger = trigger.on_press(TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).popups.pop_hover_clear(&key);
-                handler.call(s, tx);
+                let popups = &mut lens(s.reborrow()).popups;
+                let stick = popups.pop_just_hovered(&key, tx.clock());
+                let hovered = popups.pop_hover_open(&key);
+                popups.pop_hover_clear(&key);
+                if tx.by_keys() {
+                    tx.instant();
+                }
+                if pressed_open || (hovered && !stick) { hide.call(s, tx) } else { show.call(s, tx) }
             }));
         }
         trigger = trigger.on_visible_handler(scrolled_away(self.ui, &self.key, false));
         if let Some(delay) = self.hover_delay {
-            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let (lens, key, close_delay) = (Rc::clone(&self.ui.lens), self.key.clone(), self.close_delay);
+            trigger = rest_on(trigger, self.ui, &self.key);
             trigger = trigger.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
                 let ui = lens(s);
                 if on {
                     ui.popups.pop_hover_enter(&key, delay, tx);
                 } else {
-                    ui.popups.pop_hover_leave(&key, tx);
+                    ui.popups.pop_hover_leave(&key, close_delay, tx);
                 }
             }));
         }
@@ -608,15 +660,9 @@ impl<'a> Popover<'a> {
                 .margin(if self.fit { 4.5 } else { 5.0 })
                 .fit(self.fit),
         );
-        if let Some(close) = close.clone() {
-            if self.hover_delay.is_some() {
-                pop = pop.dismiss(headless::Dismiss::escape_only_handler(close));
-            } else {
-                pop = pop.on_close_handler(close);
-            }
-        }
-        if let Some(handler) = on_close {
-            pop = pop.on_close_handler(handler);
+        let dismiss = on_close.or_else(|| close.clone());
+        if let Some(close) = dismiss.clone().filter(|_| self.hover_delay.is_none()) {
+            pop = pop.dismiss(headless::Dismiss::outside_only_handler(headless::scrim_key(&self.key), close));
         }
         if open {
             let line = BASE.lh(24.0);
@@ -662,15 +708,13 @@ impl<'a> Popover<'a> {
                     .transition(Transition::scale(0.9))
                     .transition_motion(curve, curve);
             }
-            if self.hover_delay.is_some() {
-                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-                panel = panel.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
-                    let ui = lens(s);
-                    if on {
-                        ui.popups.pop_hover_enter(&key, 0.0, tx);
-                    } else {
-                        ui.popups.pop_hover_leave(&key, tx);
-                    }
+            if hover_open {
+                panel = hover_panel(panel, self.ui, &self.key);
+            }
+            if let Some(close) = dismiss {
+                panel = panel.chain_on_escape_handler(TxHandler::from_erased(move |s, tx| {
+                    tx.instant();
+                    close.call(s, tx);
                 }));
             }
             pop = pop.content(panel);
@@ -727,6 +771,12 @@ pub(crate) struct PopupState {
     sides: HashMap<String, rune::Side>,
     tips: TipState,
     pop_hover: HashMap<String, PopHover>,
+    /// The trigger's and the panel's rects of each popup.
+    rects: HashMap<String, [[f32; 4]; 2]>,
+    /// The pointer on its way from a trigger to the popup that hovering opened.
+    bridge: Option<Bridge>,
+    /// Where the pointer was last seen.
+    pointer: [f32; 2],
 }
 
 impl PopupState {
@@ -746,7 +796,15 @@ impl PopupState {
     }
 
     /// Records where the popup with `key` landed.
-    pub(crate) fn place(&mut self, key: String, arrow: Arrow, origin: [f32; 2], side: rune::Side) {
+    pub(crate) fn place(
+        &mut self,
+        key: String,
+        arrow: Arrow,
+        origin: [f32; 2],
+        side: rune::Side,
+        rects: [[f32; 4]; 2],
+    ) {
+        self.rects.insert(key.clone(), rects);
         if self.arrows.get(&key) != Some(&arrow) || self.origins.get(&key) != Some(&origin) {
             self.arrows.insert(key.clone(), arrow);
             self.origins.insert(key.clone(), origin);
@@ -766,12 +824,16 @@ impl PopupState {
     pub(crate) fn next_due(&self) -> impl Iterator<Item = f64> {
         let tips = self.tips.pending.iter().map(|t| t.1).chain(self.tips.closing.iter().map(|t| t.1));
         let pops = self.pop_hover.values().flat_map(|p| [p.due_open, p.due_close]).flatten();
-        tips.chain(pops)
+        tips.chain(pops).chain(self.bridge.iter().filter_map(|b| b.close_at))
     }
 
     /// Advances timers for tooltips and hover popovers.
     pub(crate) fn tick(&mut self, clock: f64, invisible: &HashSet<String>, tx: &mut Tx) -> bool {
         let mut changed = false;
+        if self.bridge.as_ref().is_some_and(|b| b.close_at.is_some_and(|at| at <= clock + 1e-4)) {
+            changed |= self.leave_bridge(clock);
+            tx.animated();
+        }
         if let Some((key, due)) = self.tips.pending.clone()
             && due <= clock + 1e-4
         {
@@ -787,9 +849,7 @@ impl PopupState {
             && due <= clock + 1e-4
         {
             self.tips.closing = None;
-            if self.tips.open.as_ref().is_some_and(|(k, _)| *k == key)
-                && self.tips.hover.as_deref() != Some(key.as_str())
-            {
+            if self.tip_open(&key) {
                 self.tips.open = None;
                 self.tips.group_until = clock + GROUP_RESET;
                 changed = true;
@@ -806,12 +866,13 @@ impl PopupState {
                     p.due_open = None;
                     if p.hovered && visible && !p.open {
                         p.open = true;
+                        p.opened_at = clock;
                         opened = true;
                     }
                 }
                 if p.due_close.is_some_and(|d| d <= clock + 1e-4) {
                     p.due_close = None;
-                    if !p.hovered && p.open {
+                    if p.open {
                         p.open = false;
                         closed = true;
                     }
@@ -829,9 +890,15 @@ impl PopupState {
         self.tips.open.as_ref().is_some_and(|(k, _)| k == key)
     }
 
+    /// Whether the keyboard focus opened the tooltip with `key`.
+    fn tip_focused(&self, key: &str) -> bool {
+        self.tips.open.as_ref().is_some_and(|(k, focused)| k == key && *focused)
+    }
+
     pub(crate) fn tip_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
         self.tips.hover = Some(key.to_owned());
         self.tips.closing = None;
+        self.bridge = None;
         if self.tip_open(key) {
             self.tips.pending = None;
             return;
@@ -848,6 +915,7 @@ impl PopupState {
             self.tips.group_until = f64::INFINITY;
         } else {
             self.tips.pending = Some((key.to_owned(), now + delay));
+            self.tips.delay = delay;
             self.wake(tx);
         }
     }
@@ -860,12 +928,7 @@ impl PopupState {
             self.tips.pending = None;
         }
         if self.tip_open(key) {
-            if close_delay <= 0.0 {
-                self.close_tip(tx.clock());
-            } else {
-                self.tips.closing = Some((key.to_owned(), tx.clock() + close_delay));
-                self.wake(tx);
-            }
+            self.cross(key, true, close_delay, tx);
         }
     }
 
@@ -881,21 +944,12 @@ impl PopupState {
         tx.instant();
     }
 
-    pub(crate) fn tip_blur(&mut self, key: &str, close_delay: f64, tx: &mut Tx) {
-        if self.tips.hover.as_deref() == Some(key) {
-            if let Some((_, keys)) = &mut self.tips.open {
-                *keys = false;
-            }
-            return;
-        }
+    pub(crate) fn tip_blur(&mut self, key: &str, tx: &mut Tx) {
         if self.tip_open(key) {
-            if close_delay <= 0.0 {
-                self.close_tip(tx.clock());
+            if self.tip_focused(key) {
                 tx.instant();
-            } else {
-                self.tips.closing = Some((key.to_owned(), tx.clock() + close_delay));
-                self.wake(tx);
             }
+            self.close_tip(tx.clock());
         }
     }
 
@@ -907,10 +961,6 @@ impl PopupState {
             self.close_tip(tx.clock());
             tx.instant();
         }
-    }
-
-    pub(crate) fn tip_escape(&mut self, key: &str, tx: &mut Tx) {
-        self.tip_press(key, tx);
     }
 
     pub(crate) fn tip_hide(&mut self, key: &str, tx: &mut Tx) {
@@ -933,6 +983,7 @@ impl PopupState {
     fn close_tip(&mut self, now: f64) {
         self.tips.open = None;
         self.tips.closing = None;
+        self.bridge = None;
         self.tips.group_until = now + GROUP_RESET;
     }
 
@@ -940,40 +991,142 @@ impl PopupState {
         self.pop_hover.get(key).is_some_and(|p| p.open)
     }
 
+    /// Whether hovering opened the popover less than half a second ago. A press then keeps it open.
+    fn pop_just_hovered(&self, key: &str, now: f64) -> bool {
+        self.pop_hover.get(key).is_some_and(|p| p.open && now - p.opened_at < PATIENT_PRESS)
+    }
+
     pub(crate) fn pop_hover_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
         let now = tx.clock();
-        let mut wake = false;
+        self.bridge = None;
         let p = self.pop_hover.entry(key.to_owned()).or_default();
         p.hovered = true;
         p.delay = delay;
         p.due_close = None;
-        if !p.open && p.due_open.is_none() {
+        if !p.open {
             if delay <= 0.0 {
                 p.open = true;
+                p.opened_at = now;
             } else {
                 p.due_open = Some(now + delay);
-                wake = true;
+                self.wake(tx);
             }
         }
-        if wake {
+    }
+
+    pub(crate) fn pop_hover_leave(&mut self, key: &str, close_delay: f64, tx: &mut Tx) {
+        let Some(p) = self.pop_hover.get_mut(key) else { return };
+        p.hovered = false;
+        p.due_open = None;
+        if p.open {
+            self.cross(key, false, close_delay, tx);
+        }
+    }
+
+    /// Starts the opening delay again when the pointer moves by more than a point.
+    fn rest(&mut self, key: &str, at: [f32; 2], tx: &mut Tx) {
+        let [dx, dy] = [at[0] - self.pointer[0], at[1] - self.pointer[1]];
+        self.pointer = at;
+        if dx * dx + dy * dy < 2.0 {
+            return;
+        }
+        let now = tx.clock();
+        if let Some((k, due)) = &mut self.tips.pending
+            && k == key
+        {
+            *due = now + self.tips.delay;
+            self.wake(tx);
+        }
+        if let Some(p) = self.pop_hover.get_mut(key)
+            && p.due_open.is_some()
+        {
+            p.due_open = Some(now + p.delay);
             self.wake(tx);
         }
     }
 
-    pub(crate) fn pop_hover_leave(&mut self, key: &str, tx: &mut Tx) {
-        let now = tx.clock();
-        let mut wake = false;
-        if let Some(p) = self.pop_hover.get_mut(key) {
-            p.hovered = false;
-            p.due_open = None;
-            if p.open && p.due_close.is_none() {
-                p.due_close = Some(now + HOVER_BRIDGE);
-                wake = true;
+    /// Lets the pointer travel from a trigger to its open popup.
+    fn cross(&mut self, key: &str, tip: bool, close_delay: f64, tx: &mut Tx) {
+        self.bridge = Some(Bridge {
+            key: key.to_owned(),
+            tip,
+            close_delay,
+            from: self.pointer,
+            landed: false,
+            last: None,
+            close_at: None,
+        });
+        self.travel(true, tx);
+    }
+
+    /// Reports whether a popup closed.
+    fn pointer_moved(&mut self, at: [f32; 2], tx: &mut Tx) -> bool {
+        self.pointer = at;
+        self.bridge.is_some() && self.travel(false, tx)
+    }
+
+    fn panel_hover(&mut self, key: &str, on: bool, tx: &mut Tx) {
+        if on {
+            if self.tips.closing.as_ref().is_some_and(|(k, _)| k == key) {
+                self.tips.closing = None;
+            }
+            if let Some(p) = self.pop_hover.get_mut(key) {
+                p.due_close = None;
+            }
+        } else if self.bridge.as_ref().is_some_and(|b| b.key == key) {
+            let over_trigger = self.rects.get(key).is_some_and(|[anchor, _]| inside(self.pointer, *anchor));
+            if !over_trigger {
+                self.travel(true, tx);
             }
         }
-        if wake {
-            self.wake(tx);
+    }
+
+    /// Checks the pointer against the way to the popup, and closes the popup when it strays.
+    fn travel(&mut self, leaving: bool, tx: &mut Tx) -> bool {
+        let now = tx.clock();
+        let at = self.pointer;
+        let Some(bridge) = &mut self.bridge else { return false };
+        bridge.close_at = None;
+        let placed = self.rects.get(&bridge.key).zip(self.arrows.get(&bridge.key));
+        let step = placed
+            .map_or(Step::Close, |([anchor, panel], arrow)| bridge.step(at, leaving, now, arrow.side, *anchor, *panel));
+        match step {
+            Step::Stay => false,
+            Step::Wait => {
+                bridge.close_at = Some(now + BRIDGE_WAIT);
+                self.wake(tx);
+                false
+            }
+            Step::Close => {
+                let closed = self.leave_bridge(now);
+                if closed {
+                    tx.animated();
+                } else {
+                    self.wake(tx);
+                }
+                closed
+            }
         }
+    }
+
+    /// Closes the popup the pointer walked away from, or starts its closing delay.
+    fn leave_bridge(&mut self, now: f64) -> bool {
+        let Some(bridge) = self.bridge.take() else { return false };
+        let due = now + bridge.close_delay;
+        if bridge.close_delay > 0.0 {
+            if bridge.tip {
+                self.tips.closing = Some((bridge.key, due));
+            } else if let Some(p) = self.pop_hover.get_mut(&bridge.key) {
+                p.due_close = Some(due);
+            }
+            return false;
+        }
+        if bridge.tip {
+            self.close_tip(now);
+        } else {
+            self.pop_hover_clear(&bridge.key);
+        }
+        true
     }
 
     pub(crate) fn pop_hover_clear(&mut self, key: &str) {
@@ -982,6 +1135,9 @@ impl PopupState {
             p.hovered = false;
             p.due_open = None;
             p.due_close = None;
+        }
+        if self.bridge.as_ref().is_some_and(|b| b.key == key) {
+            self.bridge = None;
         }
     }
 }
@@ -1000,6 +1156,8 @@ struct TipState {
     open: Option<(String, bool)>,
     hover: Option<String>,
     pending: Option<(String, f64)>,
+    /// The opening delay of the pending tooltip.
+    delay: f64,
     closing: Option<(String, f64)>,
     group_until: f64,
 }
@@ -1008,13 +1166,132 @@ struct TipState {
 struct PopHover {
     hovered: bool,
     open: bool,
+    opened_at: f64,
     delay: f64,
     due_open: Option<f64>,
     due_close: Option<f64>,
 }
 
-/// How long a hover-opened popover waits for the pointer to cross the gap.
-const HOVER_BRIDGE: f64 = 0.0;
+/// How long the pointer may stop on its way to a popup.
+const BRIDGE_WAIT: f64 = 0.04;
+/// How long after hovering opened a popover a press on its trigger keeps it open.
+const PATIENT_PRESS: f64 = 0.5;
+/// The pointer speed, in points per second, under which it no longer heads for the popup.
+const SLOW: f32 = 100.0;
+
+/// The pointer's way from a trigger to its popup, as Base UI's `safePolygon` checks it.
+struct Bridge {
+    key: String,
+    tip: bool,
+    close_delay: f64,
+    /// Where the pointer left the trigger.
+    from: [f32; 2],
+    landed: bool,
+    last: Option<([f32; 2], f64)>,
+    close_at: Option<f64>,
+}
+
+enum Step {
+    Stay,
+    Wait,
+    Close,
+}
+
+impl Bridge {
+    fn step(&mut self, at: [f32; 2], leaving: bool, now: f64, side: Side, anchor: [f32; 4], panel: [f32; 4]) -> Step {
+        if inside(at, panel) {
+            self.landed = true;
+            if !leaving {
+                return Step::Stay;
+            }
+        }
+        if inside(at, anchor) {
+            self.landed = !leaving;
+            if !leaving {
+                return Step::Stay;
+            }
+        }
+        let edges = |r: [f32; 4]| [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+        let (a, p) = (edges(anchor), edges(panel));
+        let [x, y] = self.from;
+        let away = match side {
+            Side::Top => y >= a[3] - 1.0,
+            Side::Bottom => y <= a[1] + 1.0,
+            Side::Left => x >= a[2] - 1.0,
+            Side::Right => x <= a[0] + 1.0,
+        };
+        if away {
+            return Step::Close;
+        }
+        let wider = panel[2] > anchor[2];
+        let taller = panel[3] > anchor[3];
+        let across = if wider { a } else { p };
+        let along = if taller { a } else { p };
+        let trough = match side {
+            Side::Top => [across[0], a[1] + 1.0, across[2], p[3] - 1.0],
+            Side::Bottom => [across[0], p[1] + 1.0, across[2], a[3] - 1.0],
+            Side::Left => [p[2] - 1.0, along[3], a[0] + 1.0, along[1]],
+            Side::Right => [a[2] - 1.0, along[3], p[0] + 1.0, along[1]],
+        };
+        let between = |v: f32, a: f32, b: f32| v >= a.min(b) && v <= a.max(b);
+        if between(at[0], trough[0], trough[2]) && between(at[1], trough[1], trough[3]) {
+            return Step::Stay;
+        }
+        if self.landed && !inside(at, anchor) {
+            return Step::Close;
+        }
+        if !leaving && self.slow(at, now) {
+            return Step::Close;
+        }
+        if !in_quad(at, self.quad(side, p, if matches!(side, Side::Top | Side::Bottom) { wider } else { taller })) {
+            Step::Close
+        } else if self.landed {
+            Step::Stay
+        } else {
+            Step::Wait
+        }
+    }
+
+    fn slow(&mut self, at: [f32; 2], now: f64) -> bool {
+        let last = self.last.replace((at, now));
+        let Some((from, then)) = last.filter(|(_, then)| now > *then) else { return false };
+        (at[0] - from[0]).hypot(at[1] - from[1]) < SLOW * (now - then) as f32
+    }
+
+    /// The corners of the area between the point where the pointer left and the popup's near edge.
+    fn quad(&self, side: Side, p: [f32; 4], larger: bool) -> [[f32; 2]; 4] {
+        const BUFFER: f32 = 0.5;
+        let vertical = matches!(side, Side::Top | Side::Bottom);
+        let before = matches!(side, Side::Top | Side::Left);
+        let [x, y] = self.from;
+        let (cross, main) = if vertical { (x, y) } else { (y, x) };
+        let (cross_lo, cross_hi) = if vertical { (p[0], p[2]) } else { (p[1], p[3]) };
+        let (start, end) = if vertical { (p[1], p[3]) } else { (p[0], p[2]) };
+        let from_end = cross > f32::midpoint(cross_lo, cross_hi);
+        let off = if larger { BUFFER / 2.0 } else { BUFFER * 4.0 };
+        let one = if larger || from_end { cross + off } else { cross - off };
+        let two = if !larger && from_end { cross + off } else { cross - off };
+        let tip = if before { main + BUFFER + 1.0 } else { main - BUFFER };
+        let near = if before { end - BUFFER } else { start + BUFFER };
+        let far = if before { start } else { end };
+        let first = if from_end || larger { near } else { far };
+        let last = if from_end && !larger { far } else { near };
+        let quad = [[one, tip], [two, tip], [cross_lo, first], [cross_hi, last]];
+        if vertical { quad } else { quad.map(|[a, b]| [b, a]) }
+    }
+}
+
+fn inside(at: [f32; 2], r: [f32; 4]) -> bool {
+    at[0] >= r[0] && at[0] <= r[0] + r[2] && at[1] >= r[1] && at[1] <= r[1] + r[3]
+}
+
+fn in_quad([x, y]: [f32; 2], q: [[f32; 2]; 4]) -> bool {
+    (0..4).fold(false, |odd, i| {
+        let ([xi, yi], [xj, yj]) = (q[i], q[(i + 1) % 4]);
+        odd ^ ((yi >= y) != (yj >= y) && x <= (xj - xi) * (y - yi) / (yj - yi) + xi)
+    })
+}
+
 /// How long adjacent tooltips skip their open delay after one closes.
 const GROUP_RESET: f64 = 0.4;
 

@@ -1,7 +1,9 @@
 use std::f32::consts::PI;
 use std::rc::Rc;
 
-use rune::{Anim, Color, Curve, Easing, El, IconSource, Shadow, TextStyle, Transition, TxHandler, icon, text};
+use rune::{
+    Anim, Color, Curve, Easing, El, IconSource, PointerHandler, Shadow, TextStyle, Transition, TxHandler, icon, text,
+};
 use std::collections::HashSet;
 
 use crate::Theme;
@@ -170,6 +172,21 @@ pub(crate) struct ModalLayer {
     pub id: String,
     pub owner: Option<String>,
     pub scrim: bool,
+}
+
+/// Marks a popup in the layer whose pointer-move handler belongs to the whole window.
+struct WatchesPointer;
+
+/// Sends every pointer move in the window to `handler` while the popup `e` is open. [`crate::root`] connects it.
+pub(crate) fn watch_window(e: El, handler: PointerHandler) -> El {
+    e.data(WatchesPointer).on_pointer_move_local_handler(handler)
+}
+
+/// Takes the pointer watchers off the open popups.
+pub(crate) fn take_watches(layer: &mut [El]) -> Vec<PointerHandler> {
+    let marked = |e: &El| e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<WatchesPointer>()));
+    let popups = layer.iter_mut().filter(|e| marked(e));
+    popups.filter_map(|e| e.handlers.on_pointer_move.take()).map(PointerHandler).collect()
 }
 
 /// The anchor key an out-of-flow overlay follows, if it is anchored.
