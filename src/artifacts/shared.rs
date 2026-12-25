@@ -1029,7 +1029,13 @@ pub fn on_row_key<K: AsRef<str>>(event: &KeyEvent, rows: &[K], current: usize, t
         Key::Up => current.saturating_sub(1),
         _ => return false,
     };
-    tx.focus(rows[next].as_ref().to_owned(), true);
+    let key = rows[next].as_ref().to_owned();
+    tx.focus(key.clone(), true);
+    if event.key == Key::End {
+        tx.scroll_to_bottom_instant(key);
+    } else {
+        tx.scroll_into_view(key);
+    }
     true
 }
 
@@ -1669,7 +1675,13 @@ impl<'a> ArtifactsMatches<'a> {
                         Key::Up => index.saturating_sub(1),
                         _ => return false,
                     };
-                    tx.focus(match_row_key(&keys, next), true);
+                    let key = match_row_key(&keys, next);
+                    tx.focus(key.clone(), true);
+                    if event.key == Key::End {
+                        tx.scroll_to_bottom_instant(key);
+                    } else {
+                        tx.scroll_into_view(key);
+                    }
                     true
                 });
             }

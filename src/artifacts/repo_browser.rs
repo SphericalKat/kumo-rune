@@ -26,7 +26,7 @@ use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_l
 use super::root::{Access, ArtifactsRepoParts, FileActionFn};
 use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
-    closed_dialog, closes_popup, popup_below, sheet_body_classes, sheet_row_classes, tipped,
+    closed_dialog, closes_popup, on_row_key, popup_below, sheet_body_classes, sheet_row_classes, tipped,
 };
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
@@ -1812,6 +1812,8 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     content = content.child(el().w(content_width).pb(8.0).child(banner));
                 }
             }
+            let row_keys: Rc<Vec<String>> =
+                Rc::new((0..flat.len()).map(|index| format!("{}-row-{index}", self.key)).collect());
             let mut rows = col().w(viewport_width - 12.0).shrink_by(0.0);
             let mut flat_index = 0;
             for group in &model.groups {
@@ -1834,11 +1836,14 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     if item.current {
                         visual = visual.child(glyph(&icons::CHECK, 20.0, k.text_default).shrink_by(0.0));
                     }
+                    let nav_keys = Rc::clone(&row_keys);
+                    let row_index = flat_index;
                     let row_el = headless::Button::new(visual)
                         .label(item.label.clone())
                         .on_press(make_row_pick(item.git_ref.clone()))
                         .build()
-                        .key(format!("{}-row-{flat_index}", self.key));
+                        .key(format!("{}-row-{flat_index}", self.key))
+                        .on_key_any(move |event, tx| on_row_key(event, nav_keys.as_slice(), row_index, tx));
                     sheet_rows.push(el().role("listitem").child(row_el));
                     flat_index += 1;
                 }

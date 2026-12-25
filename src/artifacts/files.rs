@@ -1840,6 +1840,7 @@ fn finder_row<S: 'static>(
             }
             if event.key == Key::Up && index == 0 {
                 tx.focus(input_key.clone(), true);
+                tx.scroll_into_view(input_key.clone());
                 return true;
             }
             on_row_key(event, nav_keys.as_slice(), index, tx)
