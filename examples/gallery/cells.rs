@@ -331,7 +331,7 @@ fn content(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
             .child(text(n).font(type_::XS).color(k.text_default))
     };
     vec![
-        ("Flow", Flow::new("Steps").node("Step 1", k).node("Step 2", k).build(k)),
+        ("Flow", Flow::new(&s.ui, "flow-cell").node("Step 1").node("Step 2").build(k, layer)),
         (
             "Link",
             col().gap(8.0).children([

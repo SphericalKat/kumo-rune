@@ -28,6 +28,8 @@ pub struct Ui {
     pub(crate) toasts_open: bool,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
+    /// Measured node sizes and canvas state for each [`crate::Flow`].
+    pub(crate) flow: HashMap<String, crate::flow::FlowMemory>,
 }
 
 /// Where a popup landed beside its trigger.
@@ -52,6 +54,7 @@ impl Ui {
             toast_count: 0,
             toasts_open: false,
             folding: HashMap::new(),
+            flow: HashMap::new(),
         }
     }
 

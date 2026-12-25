@@ -28,13 +28,13 @@ pub(crate) const fn drop(y: f32, blur: f32, spread: f32, alpha: f32) -> Shadow {
 
 const A10: f32 = 26.0 / 255.0;
 pub(crate) const SHADOW_XS: &[Shadow] = &[drop(1.0, 2.0, 0.0, 13.0 / 255.0)];
-pub(crate) const SHADOW_SM: &[Shadow] = &[drop(1.0, 3.0, 0.0, A10), drop(1.0, 2.0, -1.0, A10)];
+pub const SHADOW_SM: &[Shadow] = &[drop(1.0, 3.0, 0.0, A10), drop(1.0, 2.0, -1.0, A10)];
 pub(crate) const SHADOW_MD: &[Shadow] = &[drop(4.0, 6.0, -1.0, A10), drop(2.0, 4.0, -2.0, A10)];
 pub(crate) const SHADOW_LG: &[Shadow] = &[drop(10.0, 15.0, -3.0, A10), drop(4.0, 6.0, -4.0, A10)];
 pub(crate) const SHADOW_DIALOG: &[Shadow] = &[drop(20.0, 25.0, -5.0, 8.0 / 255.0), drop(8.0, 10.0, -6.0, 8.0 / 255.0)];
 
 /// A CSS `box-shadow: 0 0 0 <width> <color>` ring outside the box, over `shadows`.
-pub(crate) fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El {
+pub fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El {
     let mut e = e.shadow_outside().box_shadow(Shadow { spread: width, color, ..Shadow::default() });
     for shadow in shadows {
         e = e.box_shadow(*shadow);
@@ -47,7 +47,7 @@ pub(crate) fn still(e: El) -> El {
     e.instant_changes().hover_motion_within(Anim::INSTANT, Anim::INSTANT)
 }
 
-pub(crate) fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
+pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     let words: String = words.into();
     text(words).font(style).color(color).offset(0.0, browser_shift(style))
 }
