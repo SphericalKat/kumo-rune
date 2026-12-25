@@ -516,10 +516,7 @@ impl PopupWire {
             .instant_changes()
             .instant_entrances()
             .transition(Transition::none());
-        let place = FloatingPlacement::new(Placement::BottomStart)
-            .gap(4.0)
-            .margin(if max_height.is_some() { 5.0 } else { 4.5 })
-            .fit(max_height.is_none());
+        let place = FloatingPlacement::new(Placement::BottomStart).gap(4.0).margin(4.5);
         layer.push(place.apply(popup, anchor));
     }
 }
@@ -757,7 +754,7 @@ impl<'a> Autocomplete<'a> {
                     state.all = false;
                     state.active = None;
                     let text = state.edit.text.clone();
-                    state.open = !text.is_empty() && !state.matches_items(&typed.items, false).is_empty();
+                    state.open = !text.is_empty();
                     text
                 };
                 if let Some(f) = &change {
@@ -768,11 +765,15 @@ impl<'a> Autocomplete<'a> {
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 let state = (keys.state)(s.reborrow());
                 match &ev.key {
-                    Key::Escape if state.open => keys.close(s),
+                    Key::Escape => {
+                        if state.open {
+                            keys.close(s);
+                        }
+                    }
                     Key::Down | Key::Up if !state.open => {
                         state.all = false;
                         state.active = None;
-                        state.open = !state.matches_items(&keys.items, false).is_empty();
+                        state.open = true;
                         keys.step(s, &ev.key, tx);
                     }
                     Key::Enter if state.open => keys.pick_active(s, tx),
@@ -1157,7 +1158,7 @@ impl<'a> Combobox<'a> {
                 state.all = false;
                 state.active = None;
                 let empty = state.edit.text.is_empty();
-                state.open = !empty;
+                state.open = true;
                 if empty {
                     if let Some(f) = &clear_change_input {
                         f(s, None);
