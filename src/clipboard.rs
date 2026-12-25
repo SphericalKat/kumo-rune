@@ -1,9 +1,8 @@
 use std::rc::Rc;
 
-use rune::{Align, BoolHandler, Cursor, Curve, El, IntoPressHandler, LiveRegion, Side, Transition, TxHandler, el, row};
-use rune_headless::{self as headless, FloatingPlacement, Placement};
+use rune::{BoolHandler, Cursor, Curve, El, IntoPressHandler, LiveRegion, Side, TxHandler, el, row};
 
-use crate::base::{EASE, FAST, SHADOW_MD, Size, browser_shift, focus_ring, glyph, ringed, say, still};
+use crate::base::{EASE, FAST, Size, browser_shift, focus_ring, glyph, ringed, say, still};
 use crate::type_::{MONO, XS};
 use crate::{Text, Theme, Ui, icons};
 
@@ -105,7 +104,6 @@ impl<'a> ClipboardText<'a> {
         let tip_for_press = tip_cfg.clone();
         let copied_label = tip_cfg.as_ref().map_or_else(|| "Copied".to_owned(), |(_, copied, _)| copied.clone());
         let copy_label = self.labels.0.clone();
-        let (copy_lens, copy_key) = (Rc::clone(&self.ui.lens), tooltip_key.clone());
         let copy = row()
             .key(anchor.clone())
             .role("button")
@@ -128,7 +126,6 @@ impl<'a> ClipboardText<'a> {
             .cursor(Cursor::Pointer)
             .on_press(TxHandler::from_erased(move |mut s, tx| {
                 if let Some((_, copied, side)) = &tip_for_press {
-                    copy_lens(s.reborrow()).hide_tip(&copy_key);
                     lens(s.reborrow()).copy_toast(&id, &anchor_id, &value, copied, *side, COPIED_SECS, tx);
                 } else {
                     lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);
@@ -146,15 +143,7 @@ impl<'a> ClipboardText<'a> {
                     .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
             );
         let copy = if let Some((tip_text, _, side)) = &tip_cfg {
-            let trigger = copy.chain_on_pressing_change_handler(BoolHandler::from_erased({
-                let (lens, key) = (Rc::clone(&self.ui.lens), tooltip_key.clone());
-                move |s, down, _| {
-                    if down {
-                        lens(s).hide_tip(&key);
-                    }
-                }
-            }));
-            clipboard_tooltip(self.ui, &tooltip_key, tip_text, *side, done, trigger, k, layer)
+            clipboard_tooltip(self.ui, &tooltip_key, tip_text, *side, copy, k, layer)
         } else {
             copy
         };
@@ -202,62 +191,14 @@ impl<'a> ClipboardText<'a> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn clipboard_tooltip(
-    ui: &Ui,
-    key: &str,
-    text: &str,
-    side: Side,
-    disabled: bool,
-    trigger: El,
-    k: &Theme,
-    layer: &mut Vec<El>,
-) -> El {
-    let open = !disabled && ui.tip.as_ref().is_some_and(|(k, _)| k == key);
-    let hover = {
-        let (lens, key) = (Rc::clone(&ui.lens), key.to_owned());
-        BoolHandler::from_erased(move |mut s, on, tx| {
-            if on && lens(s.reborrow()).is_copied(key.trim_end_matches("-tip")) {
-                return;
-            }
-            lens(s).tip_hover(&key, on, tx);
-        })
-    };
-    let focus = {
-        let (lens, key) = (Rc::clone(&ui.lens), key.to_owned());
-        BoolHandler::from_erased(move |mut s, on, _| {
-            if on && lens(s.reborrow()).is_copied(key.trim_end_matches("-tip")) {
-                return;
-            }
-            lens(s).tip_focus(&key, on);
-        })
-    };
-    let content = open.then(|| {
-        ringed(
-            row()
-                .px(12.0)
-                .py(6.0)
-                .radius(6.0)
-                .fill(k.base)
-                .child(say(text.to_owned(), XS, k.text_default))
-                .inert()
-                .transition(Transition::none()),
-            1.0,
-            k.line,
-            SHADOW_MD,
-        )
-    });
-    let mut tip = headless::Tooltip::new(key.to_owned())
-        .label(text.to_owned())
-        .open(open)
-        .trigger(trigger)
-        .floating(FloatingPlacement::new(Placement::from_parts(side, Align::Center)).gap(8.0).fit(false))
-        .on_trigger_hover_handler(hover)
-        .on_trigger_focus_handler(focus);
-    if let Some(content) = content {
-        tip = tip.content(content);
-    }
-    tip.build(layer)
+fn clipboard_tooltip(ui: &Ui, key: &str, text: &str, side: Side, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
+    crate::popup::Tooltip::new(ui, key, text)
+        .side(side)
+        .arrow(false)
+        .gap(8.0)
+        .padding(12.0, 6.0)
+        .content(say(text.to_owned(), XS, k.text_default))
+        .build(trigger, k, layer)
 }
 
 /// Text that copies itself when pressed, for IDs and other short values inside a line or a table cell.

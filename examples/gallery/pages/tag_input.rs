@@ -1,4 +1,4 @@
-use kumo_rune::{Button, TagInput, TagInputState, Text, Theme};
+use kumo_rune::{Button, TagInput, TagInputState, Theme};
 use rune::{El, col, row};
 
 use super::Demos;
@@ -80,30 +80,35 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .placeholder("Add a topic")
                 .build(k),
         )
-        .child(row().items_center().gap(12.0).child(
-            Button::new("Submit")
-                .primary()
-                .on_press(|s: &mut crate::State| {
-                    let page = state(s);
-                    page.submitted = Some(page.topics.tags.clone());
-                })
-                .build(k),
-        ).children(page.submitted.as_ref().map(|values| {
+        .child(
             row()
-                .h(20.0)
-                .px(6.0)
                 .items_center()
-                .radius(4.0)
-                .fill(k.base)
-                .border(1.0, k.hairline)
-                .border_layout()
+                .gap(12.0)
                 .child(
-                    Text::new(format!("topics: {}", json(values)))
-                        .font(rune::TextStyle::new(11.375, 400.0).lh(16.25).mono())
-                        .secondary()
+                    Button::new("Submit")
+                        .primary()
+                        .on_press(|s: &mut crate::State| {
+                            let page = state(s);
+                            page.submitted = Some(page.topics.tags.clone());
+                        })
                         .build(k),
                 )
-        })));
+                .children(page.submitted.as_ref().map(|values| {
+                    row()
+                        .h(20.0)
+                        .px(6.0)
+                        .items_center()
+                        .radius(4.0)
+                        .fill(k.base)
+                        .border(1.0, k.hairline)
+                        .border_layout()
+                        .child(kumo_rune::say(
+                            format!("topics: {}", json(values)),
+                            rune::TextStyle::new(11.375, 400.0).lh(16.25).mono(),
+                            k.text_subtle,
+                        ))
+                })),
+        );
     let read_only = TagInput::new("teams", &page.teams, |s: &mut crate::State| &mut state(s).teams)
         .label("Assigned teams")
         .description("Managed by your organization's administrator.")

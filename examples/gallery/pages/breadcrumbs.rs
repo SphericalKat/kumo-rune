@@ -1,7 +1,7 @@
 use kumo_rune::{Breadcrumbs, Theme, icons};
 use rune::El;
 
-use super::{Demos, width};
+use super::Demos;
 
 #[derive(Default)]
 pub struct State {}
@@ -9,7 +9,7 @@ pub struct State {}
 fn idle(_: &mut crate::State) {}
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let compact = width() < 640.0;
+    let compact = s.window.get().0 < 640.0;
     let with_icons = Breadcrumbs::new()
         .compact(compact)
         .icon_link(&icons::HOUSE, "Home", idle)

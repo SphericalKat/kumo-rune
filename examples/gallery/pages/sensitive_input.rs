@@ -88,11 +88,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                     .fill(k.base)
                     .border(1.0, k.hairline)
                     .border_layout()
-                    .child(
-                        Text::new(page.controlled.text.clone())
-                            .font(rune::TextStyle::new(11.375, 400.0).lh(16.25).mono())
-                            .build(k),
-                    ),
+                    .child(kumo_rune::say(
+                        page.controlled.text.clone(),
+                        rune::TextStyle::new(11.375, 400.0).lh(16.25).mono(),
+                        k.text_default,
+                    )),
             ),
         )
         .child(

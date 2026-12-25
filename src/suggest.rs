@@ -2,23 +2,24 @@ use std::rc::Rc;
 
 use rune::{
     BoolHandler, Color, Cursor, EditLens, El, HasPopup, IconSource, InputPressHandler, Key, KeyEvent, KeyHandler,
-    LayoutHandler, ScrollSpec, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
+    LayoutHandler, ScrollSpec, StateAccess, TextEdit, Tx, TxHandler, col, row,
 };
-use rune_headless::{self as headless, FloatingPlacement, Lens, Placement, StrHandler};
+use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
 
-use crate::base::{SHADOW_XS, Size, fade, glyph, ringed, say, still};
+use crate::base::{Size, glyph, still};
 use crate::input::{bare, field_box, metrics};
 use crate::popup::{menu_surface, option_row};
-use crate::type_::{BASE, XS, weight};
 use crate::ui::lens;
 use crate::{Theme, icons};
 
-/// What someone typed into an [`Autocomplete`], a [`Combobox`] or a [`CommandPalette`], and whether its list is open.
+/// What someone typed into an [`Autocomplete`], a [`Combobox`] or a command palette, and whether its list is open.
 #[derive(Clone, Debug, Default)]
 pub struct SuggestState {
     pub edit: TextEdit,
-    open: bool,
-    active: Option<usize>,
+    pub(crate) open: bool,
+    pub(crate) active: Option<usize>,
+    /// The item index the palette last reported to `on_highlight`.
+    pub(crate) reported: Option<usize>,
     /// The list shows every option until someone types.
     all: bool,
     width: f32,
@@ -39,9 +40,17 @@ impl SuggestState {
         *self = SuggestState { open: true, active: Some(0), width: self.width, ..SuggestState::default() };
     }
 
+    /// Opens a palette and keeps what was typed.
+    pub fn show(&mut self) {
+        self.open = true;
+        self.active = Some(0);
+        self.reported = None;
+    }
+
     pub fn close(&mut self) {
         self.open = false;
         self.active = None;
+        self.reported = None;
     }
 
     pub fn toggle(&mut self) {
@@ -472,195 +481,5 @@ impl<'a> Combobox<'a> {
         }
         trailing.push(caret);
         Suggest { current, clear, ..self.body }.build(wire, trailing, k, layer)
-    }
-}
-
-struct Command {
-    icon: Option<IconSource>,
-    label: String,
-    press: TxHandler,
-}
-
-/// A window-wide search for commands and pages. Open it with [`SuggestState::open`].
-pub struct CommandPalette<'a> {
-    key: String,
-    state: &'a SuggestState,
-    access: Lens<SuggestState>,
-    placeholder: String,
-    empty: String,
-    groups: Vec<(String, usize)>,
-    commands: Vec<Command>,
-}
-
-impl<'a> CommandPalette<'a> {
-    pub fn new<S: 'static>(
-        key: impl Into<String>,
-        state: &'a SuggestState,
-        access: impl for<'b> Fn(&'b mut S) -> &'b mut SuggestState + 'static,
-    ) -> CommandPalette<'a> {
-        CommandPalette {
-            key: key.into(),
-            state,
-            access: lens(access),
-            placeholder: "Type a command or search...".into(),
-            empty: "No results found".into(),
-            groups: Vec::new(),
-            commands: Vec::new(),
-        }
-    }
-
-    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        self.placeholder = text.into();
-        self
-    }
-
-    /// The text that shows when nothing matches.
-    pub fn empty(mut self, text: impl Into<String>) -> Self {
-        self.empty = text.into();
-        self
-    }
-
-    /// Starts a group. The items after it belong to it.
-    pub fn group(mut self, label: impl Into<String>) -> Self {
-        self.groups.push((label.into(), self.commands.len()));
-        self
-    }
-
-    /// `press` runs after the palette closes.
-    pub fn item<M>(
-        mut self,
-        icon: Option<IconSource>,
-        label: impl Into<String>,
-        press: impl rune::IntoPressHandler<M>,
-    ) -> Self {
-        self.commands.push(Command { icon, label: label.into(), press: press.into_tx_handler() });
-        self
-    }
-
-    pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
-        if !self.state.open {
-            return;
-        }
-        let labels: Rc<[String]> = self.commands.iter().map(|c| c.label.clone()).collect();
-        let presses: Vec<TxHandler> = self.commands.iter().map(|c| c.press.clone()).collect();
-        let state = Rc::clone(&self.access);
-        let choose: Choose = Rc::new(move |mut s, i, tx| {
-            state(s.reborrow()).close();
-            presses[i].call(s, tx);
-        });
-        let wire = Wiring { key: self.key, state: self.access, labels, choose, chosen: None };
-        let shown = self.state.matches(&wire.labels);
-
-        let (typed, keys) = (wire.clone(), wire.clone());
-        let field = bare(&self.state.edit, BASE, k, &self.placeholder)
-            .key(format!("{}-field", wire.key))
-            .grow(1.0)
-            .shrink()
-            .autofocus()
-            .on_input_change_handler(TxHandler::from_erased(move |s, _| (typed.state)(s).active = Some(0)))
-            .on_input_key_handler(KeyHandler::from_erased(move |s, ev: &KeyEvent, tx| {
-                if ev.key == Key::Enter {
-                    keys.pick_active(s, tx);
-                    return true;
-                }
-                keys.step(s, &ev.key, tx)
-            }));
-        let field = wire.bind_field(field, self.state, self.placeholder);
-        let search = row()
-            .w_full()
-            .items_center()
-            .gap(12.0)
-            .px(16.0)
-            .py(12.0)
-            .fill(k.base)
-            .corners([8.0, 8.0, 0.0, 0.0])
-            .focus_within_ring(2.0, 0.0, k.brand)
-            .child(glyph(&icons::MAGNIFYING_GLASS_BOLD, 16.0, k.text_subtle))
-            .child(field);
-
-        let mut list = col().w_full().padding(8.0);
-        let starts: Vec<usize> = self.groups.iter().map(|g| g.1).chain([self.commands.len()]).collect();
-        let ungrouped = (0, String::new(), starts[0]);
-        let groups = self.groups.into_iter().enumerate().map(|(i, (label, start))| (start, label, starts[i + 1]));
-        let mut first = true;
-        for (start, label, end) in std::iter::once(ungrouped).chain(groups) {
-            let rows: Vec<(usize, usize)> =
-                shown.iter().copied().enumerate().filter(|(_, i)| (start..end).contains(i)).collect();
-            if rows.is_empty() {
-                continue;
-            }
-            let mut group = col().w_full().role("group").label(label.clone()).mt(if first { 0.0 } else { 12.0 });
-            if !label.is_empty() {
-                let words = say(label, weight(XS, 600.0), k.text_subtle).a11y_hidden();
-                group = group.child(row().px(8.0).pt(4.0).mb(8.0).child(words));
-            }
-            let mut commands = col().w_full().gap(2.0);
-            for (at, option) in rows {
-                let command = &self.commands[option];
-                let e = still(row())
-                    .w_full()
-                    .items_center()
-                    .gap(12.0)
-                    .px(8.0)
-                    .py(6.0)
-                    .radius(8.0)
-                    .cursor(Cursor::Pointer)
-                    .children(command.icon.clone().map(|i| glyph(i, 16.0, k.text_subtle)))
-                    .child(say(command.label.clone(), BASE, k.text_default).a11y_hidden());
-                let e = if self.state.active == Some(at) { e.fill(k.fill) } else { e };
-                commands = commands.child(wire.bind_row(e, option, at, shown.len()));
-            }
-            list = list.child(group.child(commands));
-            first = false;
-        }
-        if shown.is_empty() {
-            list =
-                list.child(row().w_full().justify_center().padding(32.0).child(say(self.empty, BASE, k.text_subtle)));
-        }
-        let results = col()
-            .key(wire.list_key())
-            .role("listbox")
-            .label("Results")
-            .w_full()
-            .shrink()
-            .corners([0.0, 0.0, 8.0, 8.0])
-            .fill(k.base)
-            .scroll(ScrollSpec::default())
-            .child(list);
-
-        let hint = |keys: &str, text: &str| {
-            let cap = row().px(6.0).py(2.0).radius(4.0).fill(k.base).border(1.0, k.hairline).border_layout();
-            let cap = cap.child(say(keys, rune::TextStyle { size: 10.0, ..XS.mono().lh(40.0 / 3.0) }, k.text_subtle));
-            row().items_center().gap(8.0).child(cap).child(say(text, XS, k.text_subtle))
-        };
-        let footer = row()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .px(16.0)
-            .py(12.0)
-            .a11y_hidden()
-            .child(hint("↑↓", "Navigate"))
-            .child(hint("↵", "Select"));
-
-        let page = col()
-            .w_full()
-            .shrink()
-            .radius(8.0)
-            .clip_rounded(8.0)
-            .fill(k.elevated)
-            .child(search)
-            .child(ringed(results, 1.0, k.hairline, &[]))
-            .child(footer);
-        let panel = ringed(col().w_full().max_w(672.0).max_h_frac(0.6).radius(8.0), 1.0, k.line, SHADOW_XS).child(page);
-        let close = Rc::clone(&wire.state);
-        headless::Dialog::new(wire.key)
-            .label("Command palette")
-            .open(true)
-            .content(panel)
-            .scrim(el().fill(fade(k.overlay, 0.8)))
-            .layer_box(col().items_center().child(el().h_frac(0.1)))
-            .on_close_handler(TxHandler::from_erased(move |s, _| close(s).close()))
-            .build(layer);
     }
 }

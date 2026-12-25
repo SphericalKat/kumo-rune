@@ -337,12 +337,23 @@ pub(crate) const CRUMB: Icon = Icon::svg(
     "crumb",
     r##"<svg viewBox="0 0 24 24" fill="none"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M10.75 8.75L14.25 12L10.75 15.25"/></svg>"##,
 );
+/// The bold three-dot menu icon.
+pub const DOTS_THREE_BOLD: Icon = Icon::svg(
+    "dots_three_bold",
+    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M144,128a16,16,0,1,1-16-16A16,16,0,0,1,144,128ZM60,112a16,16,0,1,0,16,16A16,16,0,0,0,60,112Zm136,0a16,16,0,1,0,16,16A16,16,0,0,0,196,112Z"/></svg>"##,
+);
+/// The envelope icon used in table cells.
+pub const ENVELOPE_SIMPLE: Icon = Icon::svg(
+    "envelope_simple",
+    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM203.43,64,128,133.15,52.57,64ZM216,192H40V74.19l82.59,75.71a8,8,0,0,0,10.82,0L216,74.19V192Z"/></svg>"##,
+);
 
 /// A simple funnel, without a handle.
 pub const FUNNEL_SIMPLE: Icon = Icon::svg(
     "funnel_simple",
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M200,136a8,8,0,0,1-8,8H64a8,8,0,0,1,0-16H192A8,8,0,0,1,200,136Zm32-56H24a8,8,0,0,0,0,16H232a8,8,0,0,0,0-16Zm-80,96H104a8,8,0,0,0,0,16h48a8,8,0,0,0,0-16Z"/></svg>"##,
 );
+
 /// An open book.
 pub const BOOK_OPEN: Icon = Icon::svg(
     "book_open",
@@ -381,4 +392,9 @@ pub const CREDIT_CARD: Icon = Icon::svg(
 pub const CLOCK_DUOTONE: Icon = Icon::svg(
     "clock_duotone",
     r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z" opacity="0.2"/><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z"/></svg>"##,
+);
+
+pub const CARET_RIGHT_BOLD: Icon = Icon::svg(
+    "caret_right_bold",
+    r##"<svg viewBox="0 0 256 256" fill="currentColor"><path d="M184.49,136.49l-80,80a12,12,0,0,1-17-17L159,128,87.51,56.49a12,12,0,1,1,17-17l80,80A12,12,0,0,1,184.49,136.49Z"/></svg>"##,
 );
