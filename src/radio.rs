@@ -5,7 +5,7 @@ use rune_headless as headless;
 
 use crate::Theme;
 use crate::base::{On, SHADOW_XS, keyboard_rings, on, ringed, say, say_pretty, still};
-use crate::choice::{Focus, Hover, control_box};
+use crate::choice::{Focus, Hover, control_box, divided};
 use crate::type_::{BASE, SM, weight};
 
 /// How a [`RadioGroup`] draws its options.
@@ -348,10 +348,7 @@ fn card_row(option: &RadioOption, checked: bool, index: usize, count: usize, gro
         let bottom =
             index != count - 1 && !(horizontal && count % 2 == 1 && index == count - 2 && index.is_multiple_of(2));
         let right = horizontal && index.is_multiple_of(2) && !(index == count - 1 && count % 2 == 1);
-        if bottom || right {
-            let widths = [0.0, if right { 1.0 } else { 0.0 }, if bottom { 1.0 } else { 0.0 }, 0.0];
-            e = e.border_sides(widths, k.line).border_layout();
-        }
+        e = divided(e, right, bottom, k.line);
     } else {
         let border = if option.invalid {
             k.danger

@@ -69,3 +69,13 @@ pub(crate) fn control_box(
     }
     e
 }
+
+/// Lines to the right of and below a joined card. The card's fill stops at them, as with `bg-clip-padding`.
+pub(crate) fn divided(e: El, right: bool, bottom: bool, line: Color) -> El {
+    if !right && !bottom {
+        return e;
+    }
+    let [r, b] = [right, bottom].map(|on| if on { 1.0 } else { 0.0 });
+    let lines = el().pin(Some(0.0), Some(0.0), Some(-r), Some(-b)).border_sides([0.0, r, b, 0.0], line).inert();
+    e.mr(r).mb(b).child(lines)
+}
