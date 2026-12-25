@@ -917,7 +917,7 @@ impl<'a> Popover<'a> {
                             let takes_focus = |e: &rune::ElementInfo| {
                                 e.focusable
                                     && !e.inert
-                                    && !e.key.as_deref().is_some_and(|key| key.ends_with("-trigger"))
+                                    && !e.path.split('/').any(|seg| seg.ends_with("-trigger"))
                                     && inside([p.window_x, p.window_y], e.rect)
                             };
                             if held && elements.iter().any(takes_focus) {
