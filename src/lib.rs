@@ -32,7 +32,7 @@ pub use button::{Button, ButtonGroup, ButtonVariant};
 pub use choice::{Checkbox, RadioAppearance, RadioGroup, Switch};
 pub use clipboard::{ClipboardText, InlineCopyText};
 pub use date::DatePicker;
-pub use dialog::{Dialog, DialogSize, LayerDialog};
+pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
 pub use display::{
     Badge, BadgeVariant, Banner, BannerVariant, Breadcrumbs, CloudflareLogo, Code, Column, Empty, Flow, Grid,
     GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, Table, TableOfContents, Text, Token, kbd, surface,

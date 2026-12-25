@@ -15,7 +15,7 @@ const FEATURES: &str = "'cv02' 1, 'cv03' 1, 'cv04' 1, 'calt' 1";
 const TABULAR: &str = "'cv02' 1, 'cv03' 1, 'cv04' 1, 'calt' 1, 'tnum' 1";
 
 const fn sans(size: f32, line_height: f32) -> TextStyle {
-    TextStyle::new(size, 400.0).lh(line_height).features(FEATURES)
+    TextStyle::new(size, 400.0).lh(line_height).tracking(-0.01 * size).features(FEATURES)
 }
 
 /// 12 on 16.

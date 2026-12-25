@@ -190,11 +190,12 @@ impl Dialog {
         }
         let view = col().w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
         let panel = ringed(
-            col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view),
+            col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(focus_anchor()).child(view),
             1.0,
             k.line,
             SHADOW_DIALOG,
-        );
+        )
+;
         let place = col().w_full().h_full().items_center().px(16.0).pt(top);
         let curve = Curve::tween(0.15, EASE);
         mount_with(
@@ -318,6 +319,7 @@ pub struct LayerDialog<'a> {
     open: bool,
     title: String,
     description: Option<String>,
+    description_el: Option<El>,
     body: El,
     close: Option<TxHandler>,
     size: LayerDialogSize,
@@ -339,6 +341,7 @@ impl<'a> LayerDialog<'a> {
             open,
             title: title.into(),
             description: None,
+            description_el: None,
             body,
             close: None,
             size: LayerDialogSize::Base,
@@ -355,6 +358,12 @@ impl<'a> LayerDialog<'a> {
 
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
+        self
+    }
+
+    /// A description built from your own elements.
+    pub fn description_el(mut self, e: El) -> Self {
+        self.description_el = Some(e);
         self
     }
 
@@ -442,10 +451,12 @@ impl<'a> LayerDialog<'a> {
         let drag_y = self.ui.sheet_drag(&self.key);
 
         let px = if desktop { 18.0 } else { 16.0 };
-        let desc = self.description.clone().map(|d| {
+        let desc_el =
+            self.description_el.take().or_else(|| self.description.clone().map(|d| say(d, BASE, k.text_subtle).wrap()));
+        let desc = desc_el.map(|d| {
             let clip_key = format!("{}-desc", self.key);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let text = col().w_full().pt(4.0).child(say(d, BASE, k.text_subtle).wrap());
+            let text = col().w_full().pt(4.0).child(d);
             let clip = col().key(clip_key).w_full().clip_y().frame_motion(Anim::INSTANT).child(text).on_layout_handler(
                 LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
                     let ui = lens(s.reborrow());
@@ -500,12 +511,12 @@ impl<'a> LayerDialog<'a> {
         let scroller = col()
             .key(viewport_key)
             .w_full()
-            .grow(1.0)
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .on_scroll_offset_handler(move |mut s, pos, _tx| {
                 let ui = lens(s.reborrow());
+                ui.set_scroll_pos(&key, [pos.offset[1], pos.max[1], pos.viewport[1]]);
                 let scrolled = pos.offset[1] > 8.0;
                 let now = ui.condensed(&key);
                 let next = if !scrolled {
@@ -520,6 +531,22 @@ impl<'a> LayerDialog<'a> {
                 }
             })
             .child(content);
+        let mut body_view = col().w_full().shrink().min_h(0.0).child(scroller);
+        if let Some([offset, max, viewport]) = self.ui.scroll_pos(&self.key)
+            && max > 0.5
+            && viewport > 12.0
+        {
+            let track = viewport - 12.0;
+            let thumb = (track * viewport / (viewport + max)).max(1.0).min(track);
+            let y = 6.0 + (offset / max).clamp(0.0, 1.0) * (track - thumb);
+            let bar = el()
+                .pin(None, Some(0.0), Some(0.0), Some(0.0))
+                .w(8.0)
+                .inert()
+                .a11y_hidden()
+                .child(el().pin(None, Some(y), Some(2.0), None).w(6.0).h(thumb).radius(3.0).fill(k.contrast.alpha(0.1)));
+            body_view = body_view.child(bar);
+        }
         let mut primary = ringed(
             col()
                 .w_full()
@@ -530,7 +557,7 @@ impl<'a> LayerDialog<'a> {
                 .clip_rounded(8.0)
                 .fill(k.base)
                 .child(head)
-                .child(scroller),
+                .child(body_view),
             1.0,
             k.fill,
             &[],
@@ -570,7 +597,8 @@ impl<'a> LayerDialog<'a> {
             .min_h(0.0)
             .max_h(cap_h)
             .padding(6.0)
-            .fill(k.elevated);
+            .fill(k.elevated)
+            .child(focus_anchor());
         if desktop {
             card = ringed(card.radius(12.0), 1.0, k.line, SHADOW_DIALOG);
         } else {
@@ -679,6 +707,17 @@ fn build_action(a: LayerDialogAction, key: &str, k: &Theme, layer: &mut Vec<El>)
     row().w_fit().child(ButtonGroup::new(a.menu_label).child(button).build(k)).child(trigger)
 }
 
+fn focus_anchor() -> El {
+    el()
+        .pin(Some(0.0), Some(0.0), None, None)
+        .size(1.0, 1.0)
+        .role("none")
+        .focusable(true)
+        .autofocus()
+        .no_focus_ring()
+        .a11y_hidden()
+}
+
 /// Puts a panel over the window.
 #[expect(clippy::too_many_arguments, reason = "one call with the panel and its motion")]
 fn mount_with(
@@ -694,16 +733,30 @@ fn mount_with(
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
-    let scrim = el().fill(k.recessed.alpha(0.8)).transition(Transition::opacity()).transition_motion(enter, exit);
+    let scrim = el()
+        .fill(k.recessed.alpha(0.8))
+        .transition(Transition::opacity())
+        .transition_motion(enter, exit)
+        .transition_opacity_motion(enter, exit);
     if let Some(close) = close {
         dialog = dialog.on_close_handler(close);
     }
     let start = layer.len();
-    dialog.content(panel.transition(from).transition_motion(enter, exit)).scrim(scrim).layer_box(place).build(layer);
+    dialog
+        .content(
+            panel
+                .transition(from)
+                .transition_motion(enter, exit)
+                .transition_opacity_motion(enter, exit),
+        )
+        .scrim(scrim)
+        .layer_box(place)
+        .build(layer);
     let pushed: Vec<El> = layer.drain(start..).collect();
     let last = pushed.len();
     for (i, e) in pushed.into_iter().enumerate() {
         let scrim = i + 1 < last;
-        layer.push(e.data(ModalLayer { id: id.clone(), owner: owner.clone(), scrim }));
+        let e = e.data(ModalLayer { id: id.clone(), owner: owner.clone(), scrim });
+        layer.push(if scrim { e } else { e.transition(Transition::none()) });
     }
 }
