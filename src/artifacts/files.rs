@@ -182,6 +182,9 @@ pub fn file_view(state: &ArtifactsState, data: &ArtifactsData, path: Option<&str
 }
 
 /// The morph key the path bar uses for the finder.
+///
+/// Keep `prefix` stable while the finder opens and closes so the width animates.
+/// Include the open file or folder in `prefix` when the trigger must reset after a file opens.
 pub fn finder_morph_key(prefix: &str) -> String {
     format!("{prefix}-finder")
 }
