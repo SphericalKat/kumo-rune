@@ -7,7 +7,7 @@ use rune::{El, GridTrack, Span, TextStyle, col, el, row};
 
 use super::types::RenderCodeInput;
 use crate::Token;
-use crate::base::say;
+use super::markdown::say_aligned;
 use crate::Theme;
 
 /// The viewer highlights at most this many lines. Longer files use the plain table.
@@ -140,9 +140,9 @@ fn plain_table(lines: &[String], k: &Theme) -> El {
                 .justify_end()
                 .pl(16.0)
                 .pr(16.0)
-                .child(say((index + 1).to_string(), CODE, k.text_subtle).unselectable()),
+                .child(say_aligned((index + 1).to_string(), CODE, k.text_subtle).unselectable()),
         );
-        cells.push(el().pr(16.0).child(say(line.clone(), CODE, k.text_default).nowrap().selectable(true)));
+        cells.push(el().pr(16.0).child(say_aligned(line.clone(), CODE, k.text_default).nowrap().selectable(true)));
     }
     el()
         .w_full()
@@ -165,13 +165,13 @@ fn highlighted(code: &str, tokens: &[(Range<usize>, Token)], k: &Theme) -> El {
             Span::new(range.start, range.end).color(color)
         })
         .collect();
-    let words = say(code.to_owned(), CODE, k.code_text).nowrap().selectable(true).spans(spans);
+    let words = say_aligned(code.to_owned(), CODE, k.code_text).nowrap().selectable(true).spans(spans);
     let line_count = code.split('\n').count();
     if line_count == 1 {
         return el().w_full().pl(4.0).child(el().w_full().scroll_x().child(el().pr(16.0).child(words)));
     }
     let numbers = col().pl(12.0).pr(16.0).items_end().children(
-        (1..=line_count).map(|number| say(number.to_string(), CODE, k.text_subtle).unselectable()),
+        (1..=line_count).map(|number| say_aligned(number.to_string(), CODE, k.text_subtle).unselectable()),
     );
     el().w_full().pl(4.0).child(
         row()
