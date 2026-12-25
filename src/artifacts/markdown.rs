@@ -508,13 +508,20 @@ pub(super) fn say_aligned(words: impl Into<String>, style: TextStyle, color: Col
     text(words.into()).font(style).color(color).offset(0.0, aligned_shift(style)).pixel_snap_offset(false)
 }
 
+fn say_nudged(words: impl Into<String>, style: TextStyle, color: Color, nudge: f32) -> El {
+    if nudge == 0.0 {
+        return say_aligned(words, style, color);
+    }
+    text(words.into()).font(style).color(color).offset(0.0, aligned_shift(style) + nudge).pixel_snap_offset(false)
+}
+
 pub(super) fn aligned_shift(style: TextStyle) -> f32 {
     let (up, down) = if style.family == Family::Mono { (0.928, 0.236) } else { (0.96875, 0.2412) };
     let (up, down, line) = (up * style.size, down * style.size, style.line_px());
     let browser = up.round() + (line - up.round() - down.round()) / 2.0;
     let rune = (line - up - down) / 2.0 + up;
     let snapped = (rune * 2.0).floor() / 2.0;
-    let mono = if style.family == Family::Mono { 0.5 } else { 0.0 };
+    let mono = if style.family == Family::Mono { 0.0 } else { 0.0 };
     browser - snapped + mono
 }
 
@@ -535,7 +542,7 @@ fn table_font(header: bool) -> TextStyle {
     if header { weight(style, 600.0) } else { style }
 }
 
-fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: &LinkHandler) -> El {
+fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: &LinkHandler, nudge: f32) -> El {
     let mut content = String::new();
     let mut spans: Vec<Span> = Vec::new();
     let mut decorations: Vec<TextDecoration> = Vec::new();
@@ -587,8 +594,8 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
                     .bg(k.base)
                     .border(k.hairline, 1.0)
                     .radius(4.0)
-                    .pad_x(7.5, 7.5)
-                    .pad_y(3.5, 3.0),
+                    .pad_x(7.0,  6.5)
+                    .pad_y(3.5,  3.5),
             ));
             any = true;
         } else if linked {
@@ -617,11 +624,15 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
         flush(&target, start, end, &mut links);
     }
     let text = if content.is_empty() {
-        say_aligned(String::new(), font, ink)
+        say_nudged(String::new(), font, ink, nudge)
     } else if spans.is_empty() && boxes.is_empty() {
-        say_aligned(content, font, ink)
+        say_nudged(content, font, ink, nudge)
     } else {
-        rich(content, spans).font(font).color(ink).offset(0.0, aligned_shift(font)).pixel_snap_offset(false)
+        rich(content, spans)
+            .font(font)
+            .color(ink)
+            .offset(0.0, aligned_shift(font) - 0.5 + nudge)
+            .pixel_snap_offset(false)
     };
     let text = if boxes.is_empty() { text } else { text.span_boxes(boxes) };
     let text = if decorations.is_empty() { text } else { text.text_decorations(decorations) };
@@ -660,8 +671,21 @@ fn inline_pieces(text: &str, path: &str, image_label: &str) -> Vec<Piece> {
 }
 
 fn inline(text: &str, font: TextStyle, ink: Color, path: &str, labels: &Labels, handler: &LinkHandler, k: &Theme) -> El {
+    inline_nudged(text, font, ink, path, labels, handler, k, 0.0)
+}
+
+fn inline_nudged(
+    text: &str,
+    font: TextStyle,
+    ink: Color,
+    path: &str,
+    labels: &Labels,
+    handler: &LinkHandler,
+    k: &Theme,
+    nudge: f32,
+) -> El {
     let pieces = inline_pieces(text, path, &labels.image);
-    inline_el(&pieces, font, ink, k, handler).wrap().wrap_anywhere()
+    inline_el(&pieces, font, ink, k, handler, nudge).wrap().wrap_anywhere()
 }
 
 struct Block {
@@ -712,6 +736,7 @@ fn render_blocks(
     let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = normalized.split('\n').collect();
     let mut blocks = Vec::new();
+    let mut after_list = false;
     let mut i = 0usize;
     while i < lines.len() {
         let line = lines[i];
@@ -728,9 +753,11 @@ fn render_blocks(
             }
             i += 1;
             blocks.push(Block { el: code_block(&code.join("\n"), ink, labels, k), mt: 16.0, mb: 16.0 });
+            after_list = false;
             continue;
         }
         if let Some((level, content)) = heading(line) {
+            after_list = false;
             let font = heading_font(level);
             let mut heading_ink = ink;
             if level == 6 {
@@ -756,6 +783,7 @@ fn render_blocks(
             continue;
         }
         if is_rule(line) {
+            after_list = false;
             blocks.push(Block {
                 el: el().w_full().h(1.0).fill(k.hairline).role("separator"),
                 mt: 24.0,
@@ -765,6 +793,7 @@ fn render_blocks(
             continue;
         }
         if line.trim_start().starts_with('>') {
+            after_list = false;
             let mut quote: Vec<&str> = Vec::new();
             while i < lines.len() && lines[i].trim_start().starts_with('>') {
                 quote.push(strip_quote(lines[i]));
@@ -796,9 +825,9 @@ fn render_blocks(
             let mut list = col().w_full().gap(4.0);
             for (n, item) in items.iter().enumerate() {
                 let text = task_text(item);
-                let content = inline(&text, body(), ink, path, labels, handler, k);
+                let content = inline_nudged(&text, body(), ink, path, labels, handler, k, -0.5);
                 let marker_text = if ordered { format!("{}.", n + 1) } else { "•".to_owned() };
-                let marker = say_aligned(marker_text, body(), ink).unselectable();
+                let marker = say_nudged(marker_text, body(), ink, -0.5).unselectable();
                 list = list.child(
                     row()
                         .w_full()
@@ -808,6 +837,7 @@ fn render_blocks(
                 );
             }
             blocks.push(Block { el: list, mt: 12.0, mb: 12.0 });
+            after_list = true;
             continue;
         }
         if line.trim_start().starts_with('|')
@@ -825,6 +855,7 @@ fn render_blocks(
                 mt: 16.0,
                 mb: 16.0,
             });
+            after_list = false;
             continue;
         }
         let mut paragraph: Vec<&str> = Vec::new();
@@ -837,8 +868,10 @@ fn render_blocks(
             i += 1;
         }
         let text = paragraph.join(" ");
+        let nudge = if after_list { -0.5 } else { 0.0 };
+        after_list = false;
         blocks.push(Block {
-            el: inline(&text, body(), ink, path, labels, handler, k),
+            el: inline_nudged(&text, body(), ink, path, labels, handler, k, nudge),
             mt: 12.0,
             mb: 12.0,
         });
@@ -1034,7 +1067,7 @@ fn table(
     let mut cells: Vec<El> = Vec::with_capacity(columns * (rows.len() + 1));
     for (column, cell) in head.iter().enumerate() {
         let _ = column;
-        let content = inline(cell, table_font(true), k.text_default, path, labels, handler, k);
+        let content = inline_nudged(cell, table_font(true), k.text_default, path, labels, handler, k, 0.5);
         let mut cell = row().w_full().items_center().padding(12.0).min_h(45.5).fill(k.base);
         if rows.is_empty() {
             cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
@@ -1044,7 +1077,7 @@ fn table(
     for (index, data) in rows.iter().enumerate() {
         for column in 0..columns {
             let text = data.get(column).map(String::as_str).unwrap_or("");
-            let content = inline(text, table_font(false), k.text_default, path, labels, handler, k);
+            let content = inline_nudged(text, table_font(false), k.text_default, path, labels, handler, k, 0.5);
             let mut cell_el = row().w_full().items_center().padding(12.0).min_h(if index == 0 { 45.5 } else { 45.0 });
             if index == 0 {
                 cell_el = cell_el.border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
