@@ -29,8 +29,8 @@ pub struct Ui {
     pub(crate) group_focus: Rc<RefCell<HashMap<String, (usize, bool)>>>,
     pub(crate) toasts: crate::toast::Toasts,
     pub(crate) sensitive: SensitiveState,
-    /// Folds that are closing, and when each is shut.
-    folding: HashMap<String, f64>,
+    /// Folds that show any of their content: the open ones, and the closing ones until they are shut.
+    pub(crate) unfolded: Rc<RefCell<HashSet<String>>>,
     dialogs: DialogState,
     /// Fields the person resized, by key.
     resized: HashMap<String, (f32, f32)>,
@@ -240,7 +240,7 @@ impl Ui {
             group_focus: Rc::new(RefCell::new(HashMap::new())),
             toasts: crate::toast::Toasts::default(),
             sensitive: SensitiveState::default(),
-            folding: HashMap::new(),
+            unfolded: Rc::default(),
             dialogs: DialogState::default(),
             resized: HashMap::new(),
             focused: HashSet::new(),
@@ -273,9 +273,6 @@ impl Ui {
         let clipboard = self.toasts.clipboard.len();
         self.toasts.clipboard.retain(|t| t.due > clock);
         changed |= self.toasts.clipboard.len() != clipboard;
-        let folds = self.folding.len();
-        self.folding.retain(|_, shut| *shut > clock);
-        changed |= self.folding.len() != folds;
         let closing = self.dialogs.closing.len();
         self.dialogs.closing.retain(|_, until| *until > clock);
         changed |= self.dialogs.closing.len() != closing;
@@ -452,20 +449,6 @@ impl Ui {
         }
     }
 
-    /// Keeps the content of a fold in the layout until its height reaches zero.
-    pub(crate) fn fold(&mut self, key: &str, open: bool, seconds: f32, tx: &mut Tx) {
-        if open {
-            self.folding.remove(key);
-        } else {
-            self.folding.insert(key.to_owned(), tx.clock() + f64::from(seconds));
-            self.wake(tx);
-        }
-    }
-
-    pub(crate) fn is_folding(&self, key: &str) -> bool {
-        self.folding.contains_key(key)
-    }
-
     pub(crate) fn is_visible(&self, key: &str) -> bool {
         !self.invisible.contains(key)
     }
@@ -610,7 +593,6 @@ impl Ui {
             .copied
             .iter()
             .map(|c| c.1)
-            .chain(self.folding.values().copied())
             .chain(self.timers.iter().map(|t| t.2))
             .chain(self.toasts.clipboard.iter().map(|t| t.due));
         let pops = self.popups.next_due();

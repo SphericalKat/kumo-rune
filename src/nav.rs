@@ -1,12 +1,14 @@
 use std::rc::Rc;
 
 use rune::{
-    BoolHandler, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos,
-    StateAccess, TextEdit, Tx, TxHandler, col, el, row,
+    Anim, BoolHandler, Color, Cursor, Curve, EditLens, El, Key, KeyEvent, KeyHandler, LayoutHandler,
+    OverscrollBehavior, ScrollPos, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, Lens};
 
-use crate::base::{EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glide, glyph, landed, oklab_stops, on, ringed, say, still};
+use crate::base::{
+    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glide, glyph, landed, oklab_stops, on, ringed, say, still,
+};
 use crate::input::bare;
 use crate::type_::{BASE, SM, XS, tabular, weight};
 use crate::ui::lens;
@@ -222,9 +224,9 @@ impl<'a> Tabs<'a> {
         tabs = tabs.on_select_handler(Rc::new(move |mut s, i, _, tx| {
             let target = {
                 let ui = ui_lens(s.reborrow());
-                ui.tabs.get(&st_key).and_then(|state| {
-                    tab_scroll_target(state.viewport, &state.widths, state.offset, i, inset, gap)
-                })
+                ui.tabs
+                    .get(&st_key)
+                    .and_then(|state| tab_scroll_target(state.viewport, &state.widths, state.offset, i, inset, gap))
             };
             if let Some(target) = target {
                 glide(view_key.clone(), 0, target, tx);
@@ -1020,14 +1022,7 @@ impl<'a> Collapsible<'a> {
         });
         let mut fold = headless::Disclosure::new(self.key.clone(), self.open).label(self.title).trigger(trigger);
         if let Some(toggle) = self.toggle {
-            let (lens, key, open) = (Rc::clone(&self.ui.lens), self.key.clone(), !self.open);
-            let toggle = toggle(open);
-            fold = fold.on_toggle_handler(TxHandler::from_erased(move |mut s, tx| {
-                if !custom {
-                    lens(s.reborrow()).fold(&key, open, FAST, tx);
-                }
-                toggle.call(s, tx);
-            }));
+            fold = fold.on_toggle_handler(toggle(!self.open));
         }
         if custom {
             let content = self.open.then_some(self.content);
@@ -1038,15 +1033,25 @@ impl<'a> Collapsible<'a> {
         let mut panel = col()
             .key(format!("{}-panel", self.key))
             .animated_changes()
-            .animated_height_auto(self.open, curve)
+            .animated_height_auto(self.open, Anim { token: if self.open { 2 } else { 1 }, ..curve })
             .opacity(if self.open { 1.0 } else { 0.0 })
             .opacity_motion(curve)
             .self_stretch()
             .child(landed(col().w_full().py(8.0).child(body)));
-        if !self.open {
+        let unfolded = &self.ui.unfolded;
+        if self.open {
+            unfolded.borrow_mut().insert(self.key.clone());
+        } else {
             panel = panel.inert().a11y_hidden();
             // A shut panel takes no width, as if it were not there.
-            if !self.ui.is_folding(&self.key) {
+            if unfolded.borrow().contains(&self.key) {
+                let (unfolded, key) = (Rc::clone(unfolded), self.key.clone());
+                panel = panel.on_anim_complete_handler(move |_, token, finished, _| {
+                    if finished && token == 1 {
+                        unfolded.borrow_mut().remove(&key);
+                    }
+                });
+            } else {
                 panel = panel.w(0.0);
             }
         }
