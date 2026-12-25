@@ -380,7 +380,7 @@ pub(crate) fn row_fill(e: El, on: bool, color: Color, motion: Anim) -> El {
         .inert()
         .a11y_hidden();
     tint.bind_live(bound);
-    e.child(tint)
+    e.child(recolor(tint, Property::Fill, color, motion))
 }
 
 /// Moves one colour of `e` to `color` with `motion` whenever it changes, as a CSS `transition` does.

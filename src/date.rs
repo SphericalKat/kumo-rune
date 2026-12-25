@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use rune::live::Property;
 use rune::{
-    Anim, BoolHandler, Color, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, ScrollSpec,
-    StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Anim, BoolHandler, Cursor, Curve, Easing, El, Key, KeyEvent, KeyHandler, LiveRegion, ScrollSpec, StateAccess,
+    Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     CalendarDay, CalendarMonth, DateRange, DateValue, FloatingPlacement, Lens, MonthGrid, Placement, Weekday,
@@ -1258,23 +1258,17 @@ fn day_cell(
         [6.0; 4]
     };
     let fade = Curve::tween_proportional(FAST, EASE);
-    let fill = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .corners(btn_corners)
-        .fill(k.contrast)
-        .animated_changes()
-        .opacity(if filled { 1.0 } else { 0.0 })
-        .opacity_motion(fade)
-        .inert();
-    let mut button = still(row())
-        .size(CELL, CELL)
-        .center()
-        .corners(btn_corners)
-        .fill(Color::TRANSPARENT)
-        .hover_motion(fade, fade)
-        .child(fill)
-        .child(recolor(say(date.day().to_string(), font, ink), Property::TextColor, ink, fade).a11y_hidden());
-    // The look of a selected day covers this, so the fill under it stays that of a plain day.
+    let tint = |color| {
+        let tint = el()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .corners(btn_corners)
+            .fill(color)
+            .animated_changes()
+            .inert();
+        recolor(tint, Property::Fill, color, fade)
+    };
+    let fill = tint(k.contrast).opacity(if filled { 1.0 } else { 0.0 }).opacity_motion(fade);
+    // The look of a selected day covers this, so the tint under it stays that of a plain day.
     let hover = if off {
         None
     } else if middle {
@@ -1282,9 +1276,15 @@ fn day_cell(
     } else {
         Some(k.tint)
     };
-    if let Some(hover) = hover {
-        button = button.hover_fill(hover);
-    }
+    let mut button = still(row())
+        .size(CELL, CELL)
+        .center()
+        .corners(btn_corners)
+        .hover_group_pointer()
+        .hover_motion(fade, fade)
+        .children(hover.map(|color| tint(color).group_opacity(0.0, 1.0)))
+        .child(fill)
+        .child(recolor(say(date.day().to_string(), font, ink), Property::TextColor, ink, fade).a11y_hidden());
     let label = date.full_label();
     if off {
         button = button.role("button").label(label).aria_disabled(true).disabled(true).cursor(Cursor::NotAllowed);
