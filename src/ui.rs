@@ -37,6 +37,16 @@ pub struct Ui {
     pub(crate) toasts_focus: bool,
     pub(crate) toasts_leave_pending: bool,
     pub(crate) toasts_dirty: bool,
+    /// Clipboard toasts anchored to their copy button.
+    pub(crate) clipboard: Vec<ClipboardToast>,
+    /// Masked clipboard texts showing their value.
+    pub(crate) revealed: HashSet<String>,
+    /// The inline copy control under the pointer.
+    pub(crate) inline_hover: Option<String>,
+    /// The inline copy control with focus, and whether the keyboard put it there.
+    pub(crate) inline_focus: Option<(String, bool)>,
+    /// Sensitive inputs with focus inside.
+    pub(crate) sensitive_focus: HashSet<String>,
     /// Folds that are closing, and when each is shut.
     folding: HashMap<String, f64>,
     /// Dialogs whose description is condensed, and the measured height of each description.
@@ -52,6 +62,8 @@ pub struct Ui {
     /// Small named booleans the library or a page remembers, and when each changes.
     flags: HashMap<String, bool>,
     timers: Vec<(String, bool, f64)>,
+    /// What each select remembers while it is open or being typed into.
+    pub(crate) selects: HashMap<String, SelectMem>,
     /// What each open menu remembers between frames.
     pub(crate) menus: HashMap<String, MenuMemory>,
     /// Scroll position and tab widths of each tab strip.
@@ -75,6 +87,20 @@ pub(crate) enum ChartTarget {
     Link(usize),
     Slice(usize),
     Bubble(usize),
+}
+
+/// A select's highlight, typeahead prefix, anchor rect and focus modality.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct SelectMem {
+    pub active: bool,
+    pub highlight: Option<usize>,
+    pub opened_by_key: bool,
+    pub typing: String,
+    pub typing_at: f64,
+    pub anchor: Option<[f32; 4]>,
+    pub pointer_focus: bool,
+    pub keyboard_focus: bool,
+    pub force_ring: bool,
 }
 
 /// A chart's hovered item and the pointer's local position.
@@ -189,6 +215,16 @@ pub(crate) struct MenuMemory {
     pub sub_rect: Option<[f32; 4]>,
 }
 
+/// A short message that shows beside a copy button after a copy.
+#[derive(Clone, Debug)]
+pub(crate) struct ClipboardToast {
+    pub anchor: String,
+    pub text: String,
+    pub side: rune::Side,
+    pub due: f64,
+    pub bumps: u32,
+}
+
 #[derive(Default)]
 struct TipState {
     open: Option<(String, bool)>,
@@ -242,6 +278,11 @@ impl Ui {
             toasts_focus: false,
             toasts_leave_pending: false,
             toasts_dirty: false,
+            clipboard: Vec::new(),
+            revealed: HashSet::new(),
+            inline_hover: None,
+            inline_focus: None,
+            sensitive_focus: HashSet::new(),
             folding: HashMap::new(),
             condensed: HashMap::new(),
             desc_h: HashMap::new(),
@@ -259,6 +300,7 @@ impl Ui {
             now: 0.0,
             charts: HashMap::new(),
             menus: HashMap::new(),
+            selects: HashMap::new(),
         }
     }
 
@@ -273,8 +315,12 @@ impl Ui {
         changed |= toast::poll(self, clock, tx);
         if self.copied.as_ref().is_some_and(|(_, until)| *until <= clock) {
             self.copied = None;
+            tx.animated();
             changed = true;
         }
+        let clipboard = self.clipboard.len();
+        self.clipboard.retain(|t| t.due > clock);
+        changed |= self.clipboard.len() != clipboard;
         let folds = self.folding.len();
         self.folding.retain(|_, shut| *shut > clock);
         changed |= self.folding.len() != folds;
@@ -359,8 +405,9 @@ impl Ui {
     }
 
     pub(crate) fn copy(&mut self, key: &str, text: &str, tx: &mut Tx) {
-        self.copy_within(key, text, COPIED_SECS, tx);
+        self.copy_for(key, text, COPIED_SECS, tx);
     }
+
 
     pub(crate) fn copy_within(&mut self, key: &str, text: &str, seconds: f64, tx: &mut Tx) {
         self.copy_for(key, text, seconds, tx);
@@ -371,6 +418,76 @@ impl Ui {
         tx.copy(text.into());
         self.copied = Some((key.into(), tx.clock() + seconds));
         self.wake(tx);
+    }
+
+    /// Copies `text`, marks `key` copied, and shows an anchored toast beside `anchor`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn copy_toast(
+        &mut self,
+        key: &str,
+        anchor: &str,
+        text: &str,
+        copied_text: &str,
+        side: rune::Side,
+        seconds: f64,
+        tx: &mut Tx,
+    ) {
+        tx.copy(text);
+        let due = tx.clock() + seconds;
+        self.copied = Some((key.to_owned(), due));
+        if let Some(toast) = self.clipboard.iter_mut().find(|t| t.anchor == anchor) {
+            toast.text = copied_text.to_owned();
+            toast.side = side;
+            toast.due = due;
+            toast.bumps += 1;
+        } else {
+            self.clipboard.push(ClipboardToast {
+                anchor: anchor.to_owned(),
+                text: copied_text.to_owned(),
+                side,
+                due,
+                bumps: 0,
+            });
+        }
+        self.wake(tx);
+    }
+
+    pub(crate) fn set_sensitive_focus(&mut self, key: &str, inside: bool) {
+        if inside {
+            self.sensitive_focus.insert(key.to_owned());
+        } else {
+            self.sensitive_focus.remove(key);
+        }
+    }
+
+    pub(crate) fn is_sensitive_focus(&self, key: &str) -> bool {
+        self.sensitive_focus.contains(key)
+    }
+
+    pub(crate) fn set_inline_hover(&mut self, key: &str, on: bool) {
+        if on {
+            self.inline_hover = Some(key.to_owned());
+        } else if self.inline_hover.as_deref() == Some(key) {
+            self.inline_hover = None;
+        }
+    }
+
+    pub(crate) fn set_inline_focus(&mut self, key: &str, on: bool, visible: bool) {
+        if on {
+            self.inline_focus = Some((key.to_owned(), visible));
+        } else if self.inline_focus.as_ref().is_some_and(|(k, _)| k == key) {
+            self.inline_focus = None;
+        }
+    }
+
+    pub(crate) fn is_revealed(&self, key: &str) -> bool {
+        self.revealed.contains(key)
+    }
+
+    pub(crate) fn toggle_revealed(&mut self, key: &str) {
+        if !self.revealed.remove(key) {
+            self.revealed.insert(key.to_owned());
+        }
     }
 
     /// Whether `key` shows the copied state.
@@ -752,7 +869,8 @@ impl Ui {
             .iter()
             .map(|c| c.1)
             .chain(self.folding.values().copied())
-            .chain(self.timers.iter().map(|t| t.2));
+            .chain(self.timers.iter().map(|t| t.2))
+            .chain(self.clipboard.iter().map(|t| t.due));
         let tip = self.tips.pending.iter().map(|t| t.1).chain(self.tips.closing.iter().map(|t| t.1));
         let pops = self.pop_hover.values().flat_map(|p| [p.due_open, p.due_close]).flatten();
         let scrolls = self.scrolls.iter().map(|s| s.due);

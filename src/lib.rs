@@ -26,11 +26,13 @@ mod palette;
 mod popup;
 mod radio;
 mod select;
+mod sensitive;
 mod sidebar;
 mod slider;
 mod suggest;
 mod switch;
 mod table;
+mod tags;
 mod theme;
 mod toast;
 mod toolbar;
@@ -50,24 +52,28 @@ pub use display::{Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant
 pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
-pub use input::{Input, SensitiveInput, TagInput, TagInputState, pressable};
+pub use input::{Input, pressable};
 pub use input_area::{InputArea};
 pub use input_group::{InputGroup, search_input};
 pub use loader::{Loader, SkeletonLine, SkeletonVariant};
 pub use logo::{CloudflareLogo, CloudflareLogoColor, CloudflareLogoVariant, PoweredByCloudflare, cloudflare_logo_svg};
 pub use nav::{Collapsible, PageSelector, PageState, Pagination, Parts, Tabs};
 pub use palette::{CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightedText, ResultItem};
-pub use popup::{Popover, Select, Tooltip};
+pub use popup::{Popover, Tooltip};
 pub use radio::{RadioAppearance, RadioControlPosition, RadioGroup};
-pub use rune_headless::{DateRange, DateValue, Placement, SelectOption, SelectState};
+pub use rune_headless::{DateRange, DateValue, Placement, SelectState};
+pub use select::{Select, SelectOption};
+pub use sensitive::{SensitiveInput};
 pub use slider::{Slider};
 pub use suggest::{Autocomplete, Combobox, SuggestState};
 pub use switch::{Switch, SwitchGroup};
 pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
+pub use tags::{TagInput, TagInputState};
 pub use theme::{Theme};
 pub use toast::{Toast, ToastAction, ToastVariant, toasts};
 pub use toolbar::{Toolbar};
 pub use ui::{Ui};
+pub use sidebar::*;
 
 /// The window's root: `page` fills it, and the popups that components pushed into `layer` sit on top.
 ///

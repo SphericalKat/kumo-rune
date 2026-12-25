@@ -295,3 +295,14 @@ fn mix(mut z: u64) -> u64 {
     z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
     z ^ (z >> 31)
 }
+
+/// A skeleton bar of a fixed size and corner radius.
+pub(crate) fn shimmer_line(width: f32, height: f32, radius: f32, k: &Theme) -> El {
+    let (ink, peak) = if k.dark { (Color::WHITE, 0.05) } else { (Color::BLACK, 0.08) };
+    let sweep = LoopSpec::slide(1.5, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::EASE_IN_OUT);
+    let shine = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .linear_gradient(FRAC_PI_2, [(0.0, ink.alpha(0.0)), (0.5, ink.alpha(peak)), (1.0, ink.alpha(0.0))])
+        .looping(sweep);
+    el().w(width).h(height).radius(radius).clip_rounded(radius).fill(k.skeleton).a11y_hidden().child(shine)
+}

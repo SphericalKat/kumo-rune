@@ -102,7 +102,8 @@ fn dialogs(s: &State, _: &mut Cx<State>) -> El {
     let mut layer = Vec::new();
     let open = Button::new("Open").on_press(|s: &mut State| s.dialog = true).build(k);
     let mut inner = Vec::new();
-    let select = Select::new("version", "Version", &s.select, |s: &mut State| &mut s.select)
+    let select = Select::new(&s.ui, "version", &s.select, |s: &mut State| &mut s.select)
+        .name("Version")
         .option("a", "Alpha")
         .option("b", "Beta")
         .current(s.version.as_deref())
@@ -170,7 +171,7 @@ fn toast_page(s: &State, _: &mut Cx<State>) -> El {
         s.toasts += 1;
         s.ui.toast(Toast::new(format!("Toast {}", s.toasts)).seconds(Some(2.0)), tx);
     });
-    let copy = kumo_rune::ClipboardText::new(&s.ui, "clip", "hello").build(k);
+    let copy = kumo_rune::ClipboardText::new(&s.ui, "clip", "hello").build(k, &mut layer);
     toasts(&s.ui, k, &mut layer);
     page(vec![add.build(k), copy], layer)
 }

@@ -88,6 +88,7 @@ pub struct Field<'a> {
     control_first: bool,
     horizontal: bool,
     hide_label: bool,
+    fit: bool,
 }
 
 impl<'a> Field<'a> {
@@ -104,6 +105,7 @@ impl<'a> Field<'a> {
             control_first: false,
             horizontal: false,
             hide_label: false,
+            fit: false,
         }
     }
 
@@ -159,6 +161,12 @@ impl<'a> Field<'a> {
         self
     }
 
+    /// Fits the content instead of filling the parent's width.
+    pub(crate) fn fit(mut self) -> Self {
+        self.fit = true;
+        self
+    }
+
     pub fn build(self, k: &Theme) -> El {
         let small = SM.lh(13.0 * 1.375);
         let under = match (self.error, self.description) {
@@ -168,7 +176,9 @@ impl<'a> Field<'a> {
         };
         let label = (!self.hide_label).then(|| self.label.build(k));
         if !self.horizontal {
-            return col().w_full().gap(8.0).children(label).child(self.control).children(under);
+            let e = col().gap(8.0);
+            let e = if self.fit { e } else { e.w_full() };
+            return e.children(label).child(self.control).children(under);
         }
         if self.control_first {
             let label = label.map(|l| l.grow(1.0));
