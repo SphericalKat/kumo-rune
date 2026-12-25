@@ -1,4 +1,4 @@
-use kumo_rune::{Button, TagInput, TagInputState, Text, Theme};
+use kumo_rune::{Button, TagInput, TagInputState, Theme, say};
 use rune::{El, col, row};
 
 use super::Demos;
@@ -99,12 +99,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .fill(k.control)
                 .border(1.0, k.hairline)
                 .border_layout()
-                .child(
-                    Text::new(format!("topics: {}", json(values)))
-                        .font(rune::TextStyle::new(14.0, 500.0).lh(20.0).mono())
-                        .secondary()
-                        .build(k),
-                )
+                .child(say(
+                    format!("topics: {}", json(values)),
+                    rune::TextStyle::new(14.0, 500.0).lh(20.0).mono(),
+                    k.text_subtle,
+                ))
         })));
     let read_only = TagInput::new("teams", &page.teams, |s: &mut crate::State| &mut state(s).teams)
         .label("Assigned teams")

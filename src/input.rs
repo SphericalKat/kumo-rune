@@ -1,6 +1,6 @@
 use rune::{Color, Cursor, El, IconSource, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
 
-use crate::base::{SHADOW_XS, Size, Wire, focus_ring, glyph, ringed, say, still, wired};
+use crate::base::{Size, Wire, focus_ring, glyph, ringed, say, still, wired};
 use crate::type_::{BASE, XS};
 use crate::{Button, Theme, icons};
 
@@ -128,6 +128,10 @@ impl<'a> Input<'a> {
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
+    }
+
+    pub(crate) fn width_of(&self) -> Option<f32> {
+        self.width
     }
 
     /// The text element alone, with its padding, for a container that draws the surface.
@@ -322,55 +326,6 @@ impl<'a> InputGroup<'a> {
 /// A one-line field that shows a magnifying glass.
 pub fn search_input<'a>(edit: &'a TextEdit, k: &Theme) -> InputGroup<'a> {
     InputGroup::new(edit).start_icon(&icons::MAGNIFYING_GLASS, k)
-}
-
-enum Tool<'a> {
-    Button(Button),
-    Input(Input<'a>),
-}
-
-/// Buttons and fields joined in one bar.
-pub struct Toolbar<'a> {
-    label: String,
-    tools: Vec<Tool<'a>>,
-}
-
-impl<'a> Toolbar<'a> {
-    /// Screen readers read `label` as the bar's name.
-    pub fn new(label: impl Into<String>) -> Toolbar<'a> {
-        Toolbar { label: label.into(), tools: Vec::new() }
-    }
-
-    pub fn button(mut self, button: Button) -> Self {
-        self.tools.push(Tool::Button(button.ghost()));
-        self
-    }
-
-    pub fn input(mut self, input: Input<'a>) -> Self {
-        self.tools.push(Tool::Input(input));
-        self
-    }
-
-    pub fn build(self, k: &Theme) -> El {
-        let last = self.tools.len().saturating_sub(1);
-        let bar = row().role("toolbar").label(self.label).w_fit().h(36.0).radius(8.0).fill(k.control);
-        let mut bar = ringed(bar, 1.0, k.line, SHADOW_XS);
-        for (i, tool) in self.tools.into_iter().enumerate() {
-            let (l, r) = (if i == 0 { 8.0 } else { 0.0 }, if i == last { 8.0 } else { 0.0 });
-            let corners = [l, r, r, l];
-            let e = match tool {
-                Tool::Button(b) => b.joined(i > 0, i < last).build(k),
-                Tool::Input(input) => {
-                    let width = input.width;
-                    let e = still(row()).focus_within_ring(1.5, 0.0, k.focus_soft()).child(input.face(k).shrink());
-                    if let Some(w) = width { e.w(w) } else { e.grow(1.0) }
-                }
-            };
-            let e = e.corners(corners);
-            bar = bar.child(if i == 0 { e } else { e.border_sides([0.0, 0.0, 0.0, 1.0], k.line).border_layout() });
-        }
-        bar
-    }
 }
 
 /// Runs `press` from any element, with Kumo's focus ring: for a custom control beside the library's.
