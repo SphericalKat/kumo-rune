@@ -4,7 +4,7 @@ use rune::{
     Color, Cursor, Drag, DragHandler, El, Icon, Phase, ScrollSpec, TextEdit, TextStyle, Tx, col, icon, row, text_input,
 };
 
-use crate::base::{Size, Wire, selection_color, wired};
+use crate::base::{Size, Wire, field_width, selection_color, wired};
 use crate::input::{field_box, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Theme, Ui};
@@ -21,12 +21,8 @@ fn metrics(size: Size) -> (f32, f32, f32, TextStyle) {
 
 /// The width a browser gives a bare textarea of this size.
 fn intrinsic(size: Size) -> f32 {
-    match size {
-        Size::Xs => 167.0,
-        Size::Sm => 171.0,
-        Size::Base => 199.0,
-        Size::Lg => 207.0,
-    }
+    let (_, pad, _, font) = metrics(size);
+    field_width(font).1 + 2.0 * pad
 }
 
 static GRIP: Icon = Icon::svg(

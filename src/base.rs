@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::f32::consts::PI;
 use std::rc::Rc;
 
@@ -55,6 +56,29 @@ pub(crate) fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El 
         e = e.box_shadow(*shadow);
     }
     e
+}
+
+thread_local! {
+    /// The pixels per point of the screen, as [`crate::Ui::poll`] last saw them.
+    static SCREEN_SCALE: Cell<f32> = const { Cell::new(2.0) };
+}
+
+/// Remembers the screen's scale, and says whether it changed.
+pub(crate) fn set_screen_scale(scale: f32) -> bool {
+    SCREEN_SCALE.replace(scale) != scale
+}
+
+/// The width a browser gives 20 characters of a field without a width: `(input, textarea)`.
+///
+/// It rounds the average width of a character to the pixels of the screen, so the width depends on the screen.
+pub(crate) fn field_width(style: TextStyle) -> (f32, f32) {
+    let scale = SCREEN_SCALE.get();
+    match style.size > 12.0 {
+        true if scale < 1.5 => (166.0, 175.0),
+        true => (159.0, 168.0),
+        false if scale < 1.25 => (145.0, 155.0),
+        false => (136.0, 146.5),
+    }
 }
 
 /// Kumo states change at once; only the parts that say so animate.
