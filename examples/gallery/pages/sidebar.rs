@@ -2,7 +2,8 @@ use kumo_rune::{
     Breadcrumbs, Sidebar, SidebarClose, SidebarConfig, SidebarContent, SidebarContext, SidebarFooter, SidebarGroup,
     SidebarGroupLabel, SidebarHeader, SidebarLoading, SidebarMenu, SidebarMenuBadge, SidebarMenuButton,
     SidebarMenuCollapsible, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem,
-    SidebarSlidingViews, SidebarState, SidebarStatus, SidebarTrigger, Size, Theme, Ui, icons, type_,
+    Dropdown, DropdownItem, SidebarSlidingViews, SidebarState, SidebarStatus, SidebarTrigger, Size, Theme, Ui, icons,
+    type_,
 };
 use rune::{Anim, Color, Cursor, Curve, Easing, El, IconSource, Shadow, TextStyle, TxHandler, col, el, icon, row, text};
 
@@ -105,6 +106,8 @@ pub struct State {
     full_mobile_width: f32,
     full_mobile_selected: Vec<String>,
     full_mobile_open: [bool; 5],
+    full_account: usize,
+    full_account_open: bool,
 }
 
 impl Default for State {
@@ -136,6 +139,8 @@ impl Default for State {
             full_mobile_width: 390.0,
             full_mobile_selected: vec!["Analytics".into(), "Account analytics".into()],
             full_mobile_open: [false, true, false, false, false],
+            full_account: 0,
+            full_account_open: false,
         }
     }
 }
@@ -220,7 +225,7 @@ fn brand(ctx: &SidebarContext, k: &Theme) -> El {
                 .items_center()
                 .gap(8.0)
                 .child(
-                    glyph(&icons::CUBE_DUOTONE, 16.0, k.brand)
+                    glyph(&icons::CUBE_DUOTONE, 16.0, Color::srgb(0xf6821f))
                         .key(format!("{}-{}", ctx.key(), "brand-icon"))
                         .shrink_by(0.0),
                 )
@@ -264,9 +269,18 @@ fn footer(ctx: &SidebarContext, k: &Theme) -> El {
     SidebarFooter::new(ctx).padding_x(11.0).child(SidebarTrigger::new(ctx).build(k)).build(k)
 }
 
-fn account_switcher(ctx: &SidebarContext, k: &Theme) -> El {
+fn account(index: usize) -> (&'static str, &'static rune::Icon) {
+    match index {
+        1 => ("Personal", &icons::STACK_DUOTONE),
+        2 => ("Staging", &icons::STACK_SIMPLE_DUOTONE),
+        _ => ("Company", &icons::CUBE_DUOTONE),
+    }
+}
+
+fn account_switcher(ctx: &SidebarContext, ui: &Ui, st: &State, k: &Theme, layer: &mut Vec<El>) -> El {
     let collapsed = !ctx.is_mobile() && ctx.is_collapsed();
     let motion = side_motion(ctx);
+    let (name, account_icon) = account(st.full_account);
     let caret = el()
         .key(format!("{}-{}", ctx.key(), "account-caret"))
         .h(16.0)
@@ -275,10 +289,12 @@ fn account_switcher(ctx: &SidebarContext, k: &Theme) -> El {
         .animated_changes()
         .animated_width(if collapsed { 0.0 } else { 16.0 }, motion)
         .child(glyph(&icons::CARET_UP_DOWN, 16.0, k.text_subtle));
-    row()
+    let trigger_width = (ctx.content_inner_width() - 24.0).max(0.0);
+    let trigger = row()
         .key(format!("{}-{}", ctx.key(), "account-switcher"))
-        .w_full()
         .min_w(0.0)
+        .animated_changes()
+        .animated_width(trigger_width, motion)
         .items_center()
         .gap(8.0)
         .px(12.0)
@@ -291,7 +307,7 @@ fn account_switcher(ctx: &SidebarContext, k: &Theme) -> El {
         .focusable(true)
         .press_on_return()
         .child(
-            glyph(&icons::CUBE_DUOTONE, 16.0, k.brand)
+            glyph(account_icon, 16.0, Color::srgb(0xf6821f))
                 .key(format!("{}-{}", ctx.key(), "account-icon"))
                 .shrink_by(0.0),
         )
@@ -303,13 +319,26 @@ fn account_switcher(ctx: &SidebarContext, k: &Theme) -> El {
                 .items_center()
                 .clip_rounded(0.0)
                 .child(
-                    say("Company", weight(type_::SM, 500.0), k.text_default)
+                    say(name, weight(type_::SM, 500.0), k.text_default)
                         .key(format!("{}-{}", ctx.key(), "account-label"))
                         .nowrap()
                         .shrink(),
                 ),
         )
-        .child(caret)
+        .child(caret);
+    let mut dropdown = Dropdown::new(ui, "account-switcher", "Switch account", st.full_account_open)
+        .match_trigger_width()
+        .on_open_change(|s: &mut crate::State, open| page(s).full_account_open = open);
+    for index in 0..3 {
+        let (name, icon) = account(index);
+        let mut item = DropdownItem::new(name).leading(glyph(icon, 16.0, Color::srgb(0xf6821f)));
+        if index == st.full_account {
+            item = item.selected(true);
+        }
+        item = item.on_press(move |s: &mut crate::State| page(s).full_account = index);
+        dropdown = dropdown.item(item);
+    }
+    dropdown.build(trigger, k, layer)
 }
 
 fn compute_item(
@@ -528,7 +557,7 @@ fn full_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El {
     .build(k);
 
     let sidebar = sb
-        .header(SidebarHeader::new(&ctx).child(account_switcher(&ctx, k)).build(k))
+        .header(SidebarHeader::new(&ctx).child(account_switcher(&ctx, &s.ui, &s.pages.sidebar, k, layer)).build(k))
         .body(views)
         .footer(footer(&ctx, k))
         .main(default_main(k))
@@ -1133,7 +1162,7 @@ fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
             };
             page(s).sliding_surface = next;
         }))
-        .child(glyph(&icons::ARROWS_LEFT_RIGHT, 16.0, k.brand).shrink_by(0.0))
+        .child(glyph(&icons::ARROWS_LEFT_RIGHT, 16.0, Color::srgb(0xf6821f)).shrink_by(0.0))
         .child(
             say(header_label, weight(type_::SM, 600.0), k.text_strong)
                 .grow(1.0)
