@@ -1,15 +1,8 @@
-use rune::{
-    BoolHandler, ClipboardContent, Color, Cursor, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion,
-    TextEdit, TextStyle, Tx, TxHandler, row, text_input,
-};
-use std::rc::Rc;
+use rune::{Color, Cursor, El, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
 
-use crate::base::{
-    Access, EASE, FAST, Size, Wire, browser_shift, fade, focus_ring, glyph, on, ringed, say, selection_color, still,
-    wired,
-};
-use crate::type_::{BASE, SM, XS};
-use crate::{Button, Theme, Ui, icons};
+use crate::Theme;
+use crate::base::{Size, Wire, browser_shift, focus_ring, ringed, selection_color, still, wired};
+use crate::type_::{BASE, XS};
 
 /// Height, side padding, inner padding, radius and text for a field size.
 pub(crate) fn metrics(size: Size) -> (f32, f32, f32, f32, TextStyle) {
