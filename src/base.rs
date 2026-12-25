@@ -176,8 +176,8 @@ pub(crate) fn glide(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
     tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
         if let Some(pos) = pos {
             let from = pos.offset[axis];
-            // A browser counts whole points of overflow.
-            let to = to.clamp(0.0, pos.max[axis].floor());
+            // A browser comes to rest on a whole point, and counts whole points of overflow.
+            let to = to.round().clamp(0.0, pos.max[axis].floor());
             glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
         }
     });
