@@ -79,7 +79,7 @@ pub use select::{Select, SelectOption};
 pub use sensitive::SensitiveInput;
 pub use sidebar::*;
 pub use slider::{Slider, ThumbAlignment, ThumbCollision};
-pub use suggest::{Autocomplete, Combobox, SuggestState};
+pub use suggest::{AutoHighlight, Autocomplete, Combobox, SuggestMode, SuggestState};
 pub use switch::{Switch, SwitchGroup};
 pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
 pub use tags::{TagInput, TagInputState};
