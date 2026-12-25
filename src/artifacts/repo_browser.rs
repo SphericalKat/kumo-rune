@@ -782,6 +782,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         let order: Vec<Tab> = items.iter().map(|(tab, _, _)| *tab).collect();
         let selected = order.iter().position(|tab| *tab == location.tab).unwrap_or(0);
         let tab_count = order.len();
+        let mark_place = format!("{}-{}", location.namespace.as_deref().unwrap_or(""), location.repo);
         let font = weight(BASE, 500.0);
         // Padding, a 14-point icon, a 6-point gap and the text; the tabs stand 16 points apart.
         let widths: Vec<f32> = items.iter().map(|(_, text, _)| advance(text, font) + 36.0).collect();
@@ -847,10 +848,10 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         } else {
             Curve::tween(0.2, EASE).blend(Blend::Merge).velocity(Velocity::Zero)
         };
-        // The Tokens tab appears and disappears with a class in Kumo; a new tab set
-        // starts the indicator at its own width instead of keeping the old one.
+        // A new repository is a new tab bar in Kumo, and the Tokens tab appears and
+        // disappears with a class; start the indicator fresh when either changes.
         let mark = el()
-            .key(format!("{}-mark-{}", self.key, tab_count))
+            .key(format!("{}-mark-{}-{}", self.key, mark_place, tab_count))
             .absolute(12.0, 35.0)
             .h(2.0)
             .w(mark_w)
