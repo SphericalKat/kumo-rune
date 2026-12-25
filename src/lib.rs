@@ -96,7 +96,8 @@ pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
         layer.insert(0, paint_order_keeper());
     }
     let layer = layer.into_iter().map(base::watch_keys);
-    let root = base::watch_presses(base::watch_keys(rune_headless::root(page, layer))).selection_group(true);
+    let root = rune_headless::root(base::watch_focus(page), layer);
+    let root = base::watch_presses(base::watch_keys(root)).selection_group(true);
     watches.into_iter().fold(root, |root, watch| root.chain_on_pointer_move_local_handler(watch))
 }
 
