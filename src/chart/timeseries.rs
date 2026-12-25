@@ -1757,7 +1757,8 @@ fn nearest_marker(l: &Layout, markers: &[TimeseriesMarker], px: f32, py: f32) ->
     }
     for (idx, c) in l.marker_clusters.iter().enumerate() {
         let x = l.marker_label_y[idx];
-        if (px - x).abs() <= 4.0 && py >= l.grid.y - 10.0 && py <= l.grid.bottom() + 10.0 {
+        // The line sits on a half point, and ECharts reaches 2.5 points around it.
+        if (px - x.floor() - 0.5).abs() <= 2.5 && py >= l.grid.y - 2.5 && py <= l.grid.bottom() + 2.5 {
             return Some((idx, c.timestamp));
         }
         if let Some(rect) = l.marker_label_rect(idx)

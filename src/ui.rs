@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rune::{Anim, BoolHandler, Curve, Easing, El, ScrollGlide, Spring, StateAccess, Transition, Tx};
+use rune::{Anim, BoolHandler, Curve, Easing, El, ScrollGlide, Spring, StateAccess, Transition, Tx, el};
 use rune_headless::Lens;
 
 use crate::chart::motion::Motion;
@@ -166,8 +166,17 @@ impl ChartMemory {
     /// Gives a tooltip ECharts' motion: it glides to `x`, `y` in 400 ms and fades in 200 ms.
     pub(crate) fn float(&self, tip: El, x: f32, y: f32) -> El {
         let curve = |seconds| Curve::tween(seconds, Easing::cubic(0.23, 1.0, 0.32, 1.0));
-        let tip = tip
+        // The content of the next target replaces the old at once: it is an element of its own.
+        let content = tip
+            .key(format!("{:?}", self.tip.map(|tip| tip.target)))
+            .transition(Transition::none())
+            .instant_changes()
+            .instant_entrances();
+        let tip = el()
             .key("tooltip")
+            .inert()
+            .a11y_hidden()
+            .child(content)
             .absolute(0.0, 0.0)
             .offset(x.round(), y.round())
             .opacity(if self.tip_shown { 1.0 } else { 0.0 })
