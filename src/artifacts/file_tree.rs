@@ -93,21 +93,21 @@ pub fn index_file_tree(paths: &[String]) -> FileTreeIndex {
             }
             let next = if base.is_empty() { part.to_owned() } else { format!("{base}/{part}") };
             if !folders.contains(&next) {
-                folders.folders.entry(base.clone()).or_default().push(TreeEntry {
-                    name: part.to_owned(),
-                    kind: TreeEntryType::Tree,
-                    ..TreeEntry::default()
-                });
+                folders
+                    .folders
+                    .entry(base.clone())
+                    .or_default()
+                    .push(TreeEntry { name: part.to_owned(), kind: TreeEntryType::Tree });
                 folders.set(next.clone(), Vec::new());
             }
             base = next;
         }
         if !name.is_empty() {
-            folders.folders.entry(base).or_default().push(TreeEntry {
-                name: name.to_owned(),
-                kind: TreeEntryType::Blob,
-                ..TreeEntry::default()
-            });
+            folders
+                .folders
+                .entry(base)
+                .or_default()
+                .push(TreeEntry { name: name.to_owned(), kind: TreeEntryType::Blob });
         }
     }
     folders

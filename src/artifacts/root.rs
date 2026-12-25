@@ -398,6 +398,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             .label(labels.copy_failed.clone())
             .on_edit(move |s: &mut S| &mut edit(s).copy_failed.edit)
             .key(format!("{dialog_key}-copy-text"))
+            .with(|e| e.reveal_caret_on_focus(false))
             .build(k);
         let mut dialog = crate::LayerDialog::new(
             self.ui,
