@@ -142,18 +142,22 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 .on_toggle(|s: &mut State, on| s.group = on)
                 .build(k),
         );
-    for i in 1..=13 {
-        let mut item = SidebarMenuItem::new(&ctx);
-        if i == 13 {
-            item = item.item_id("middle");
-        }
-        let row = if i == 13 {
-            el().w_full().h(21.0).drawn_rect_into(&s.track).child(Text::new(format!("Row {i:02}")).build(k))
-        } else {
-            el().w_full().h(21.0).child(Text::new(format!("Row {i:02}")).build(k))
-        };
-        menu = menu.child(item.child(row).build(k));
-    }
+    menu = menu.child(
+        SidebarMenuItem::new(&ctx)
+            .child(el().w_full().h(252.0).child(Text::new("Rows 01 to 12").build(k)))
+            .build(k),
+    );
+    menu = menu.child(
+        SidebarMenuItem::new(&ctx)
+            .item_id("middle")
+            .child(
+                el().w_full()
+                    .h(21.0)
+                    .drawn_rect_into(&s.track)
+                    .child(Text::new("Row 13").build(k)),
+            )
+            .build(k),
+    );
     let lower = SidebarMenuCollapsible::new(&s.ui, &ctx, "lower", s.lower)
         .trigger(SidebarMenuButton::new(&ctx, "Lower"))
         .content(
@@ -185,14 +189,17 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             })
             .build(k),
     );
-    for i in 14..=23 {
-        let mut item = SidebarMenuItem::new(&ctx);
-        if i == 23 {
-            item = item.item_id("bottom");
-        }
-        let row = el().w_full().h(21.0).child(Text::new(format!("Row {i:02}")).build(k));
-        menu = menu.child(item.child(row).build(k));
-    }
+    menu = menu.child(
+        SidebarMenuItem::new(&ctx)
+            .child(el().w_full().h(189.0).child(Text::new("Rows 14 to 22").build(k)))
+            .build(k),
+    );
+    menu = menu.child(
+        SidebarMenuItem::new(&ctx)
+            .item_id("bottom")
+            .child(el().w_full().h(21.0).child(Text::new("Row 23").build(k)))
+            .build(k),
+    );
     let content = SidebarContent::new(&ctx).child(menu.build(k)).build(k);
     let main = row()
         .padding(20.0)
