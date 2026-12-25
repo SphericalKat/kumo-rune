@@ -747,7 +747,15 @@ impl<'a> Select<'a> {
             let edge = if self.flat { k.hairline } else { ring_color };
             let corner = if self.flat { 0.0 } else { radius };
             trigger = trigger.radius(corner).fill(if off { fade(k.control, 0.5) } else { k.control });
-            trigger = ringed(trigger, 1.0, edge, SHADOW_XS);
+            trigger = SHADOW_XS.iter().fold(trigger.shadow_outside(), |e, shadow| e.box_shadow(*shadow));
+            // The keyboard's ring takes the place of the border.
+            trigger = trigger.child(
+                el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+                    .radius(if self.flat { 0.0 } else { corner + 1.0 })
+                    .border(1.0, if keyboard_focus { Color::TRANSPARENT } else { edge })
+                    .focus_border(Color::TRANSPARENT)
+                    .inert(),
+            );
             trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger };
             trigger = if off { trigger } else { trigger.hover_fill(k.tint) };
         }
