@@ -6,7 +6,8 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use rune::{
-    Color, Cursor, El, Key, KeyEvent, LineCap, LineJoin, Shape, StateAccess, StrokeStyle, Tx, TxHandler, col, el,
+    Color, Cursor, El, Key, KeyEvent, LayoutHandler, LineCap, LineJoin, Shape, StateAccess, StrokeStyle, Tx, TxHandler,
+    col, el,
 };
 use rune_headless::Lens;
 
@@ -83,7 +84,6 @@ struct GlobeDrag {
     start_rotation: [f32; 3],
     start_x: f32,
     start_y: f32,
-    click_marker: Option<usize>,
 }
 
 /// What a [`GlobeMap`] remembers between frames: its rotation, tooltip and drag.
@@ -97,6 +97,7 @@ pub struct GlobeState {
     auto_speed: f32,
     reduced_motion: bool,
     last_time: Option<f64>,
+    content_size: [f32; 2],
 }
 
 impl Default for GlobeState {
@@ -117,6 +118,7 @@ impl GlobeState {
             auto_speed: 4.0,
             reduced_motion: false,
             last_time: None,
+            content_size: [0.0, 0.0],
         }
     }
 
@@ -338,9 +340,17 @@ impl<'a> GlobeMap<'a> {
                 Cursor::Grab
             });
         }
-        e = e.role("group").label(self.aria_label.clone());
+        e = e.role("group").label(self.aria_label.clone()).justify_center().items_center();
         let ring_color = if k.dark { Color::srgb(0x99C8FF) } else { Color::srgb(0x005FCC) };
-        let mut content = el().absolute(0.0, 0.0).w_full().h_full().clip_rounded(0.0);
+        let mut content = el().w_full().h_full().aspect_fit(1.0).clip_rounded(0.0);
+        let layout_access = Rc::clone(&self.access);
+        content = content.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, _| {
+            let state = layout_access(s.reborrow());
+            let size = [rect[2], rect[3]];
+            if state.content_size != size {
+                state.content_size = size;
+            }
+        }));
         if draggable {
             e = e.description("Use the arrow keys to rotate the globe.");
         }
@@ -414,6 +424,77 @@ impl<'a> GlobeMap<'a> {
             content = content.child(overlay);
         }
 
+        if let Some(click) = click.clone() {
+            for (index, marker) in markers.iter().enumerate() {
+                if !marker_visible(center, marker) {
+                    continue;
+                }
+                let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
+                let radius = f64::from(marker_radius(marker, safe_radius)) + 1.0;
+                let left = ((pos[0] - radius) / VIEWBOX) as f32;
+                let top = ((pos[1] - radius) / VIEWBOX) as f32;
+                let size = (radius * 2.0 / VIEWBOX) as f32;
+                let press_markers = Rc::clone(&markers);
+                let press_click = Rc::clone(&click);
+                let press = TxHandler::from_erased(move |mut s, _| {
+                    if let Some(marker) = press_markers.get(index) {
+                        press_click(s.reborrow(), marker);
+                    }
+                });
+                let focus_access = Rc::clone(&self.access);
+                let focus_markers = Rc::clone(&markers);
+                let focus = rune::BoolHandler::from_erased(move |mut s, inside, _| {
+                    let state = focus_access(s.reborrow());
+                    if !inside {
+                        state.tooltip = None;
+                        return;
+                    }
+                    if !show_tooltip {
+                        return;
+                    }
+                    let Some(marker) = focus_markers.get(index) else { return };
+                    let projection = Orthographic::new(state.rotation);
+                    let pos = projection.project(marker.longitude as f64, marker.latitude as f64);
+                    let scale = state.content_size[0] / VIEWBOX as f32;
+                    let radius = marker_radius(marker, safe_radius);
+                    state.tooltip = Some(GlobeTooltip {
+                        name: marker.name.clone(),
+                        detail: marker.detail(),
+                        x: pos[0] as f32 * scale,
+                        y: (pos[1] as f32 - radius) * scale,
+                    });
+                });
+                let child = el()
+                    .absolute_frac(left, top)
+                    .w_frac(size)
+                    .h_frac(size)
+                    .focusable(true)
+                    .no_focus_ring()
+                    .role("button")
+                    .label(format!("{}: {}", marker.name, marker.detail()))
+                    .on_press(press)
+                    .press_on_return()
+                    .on_focus_change_handler(focus);
+                content = content.child(child);
+            }
+        } else if !markers.is_empty() {
+            let mut list = col()
+                .absolute(-2.0, -2.0)
+                .size(1.0, 1.0)
+                .clip_rounded(0.0)
+                .role("list")
+                .label(format!("{} locations", self.aria_label));
+            for marker in markers.iter() {
+                let item = el().role("listitem").child(say(
+                    format!("{}: {}", marker.name, marker.detail()),
+                    XS,
+                    k.text_default,
+                ));
+                list = list.child(item);
+            }
+            content = content.child(list);
+        }
+
         // Pointer, keyboard and hover handlers.
         let move_access = Rc::clone(&self.access);
         let move_markers = Rc::clone(&markers);
@@ -432,8 +513,12 @@ impl<'a> GlobeMap<'a> {
             let hit = marker_at(&move_markers, &projection, center, point, safe_radius);
             match hit.and_then(|index| move_markers.get(index)) {
                 Some(marker) => {
-                    state.tooltip =
-                        Some(GlobeTooltip { name: marker.name.clone(), detail: marker.detail(), x: ev.x, y: ev.y });
+                    state.tooltip = Some(GlobeTooltip {
+                        name: marker.name.clone(),
+                        detail: marker.detail(),
+                        x: ev.x - ox,
+                        y: ev.y - oy,
+                    });
                 }
                 None => state.tooltip = None,
             }
@@ -459,20 +544,21 @@ impl<'a> GlobeMap<'a> {
                 let state = drag_access(s.reborrow());
                 match drag.phase {
                     rune::Phase::Down => {
-                        let projection = Orthographic::new(state.rotation);
-                        let (scale, ox, oy) = viewbox_transform(drag.w, drag.h);
-                        let hit = if drag_click.is_some() && scale > 0.0 {
-                            let center = projection.invert(CENTER, CENTER);
-                            let point = [(drag.x - ox) / scale, (drag.y - oy) / scale];
-                            marker_at(&drag_markers, &projection, center, point, safe_radius)
-                        } else {
-                            None
-                        };
+                        if drag_click.is_some() {
+                            let projection = Orthographic::new(state.rotation);
+                            let (scale, ox, oy) = viewbox_transform(drag.w, drag.h);
+                            if scale > 0.0 {
+                                let center = projection.invert(CENTER, CENTER);
+                                let point = [(drag.x - ox) / scale, (drag.y - oy) / scale];
+                                if marker_at(&drag_markers, &projection, center, point, safe_radius).is_some() {
+                                    return;
+                                }
+                            }
+                        }
                         state.drag = Some(GlobeDrag {
                             start_rotation: state.rotation,
                             start_x: drag.start_x,
                             start_y: drag.start_y,
-                            click_marker: hit,
                         });
                         state.tooltip = None;
                     }
@@ -493,14 +579,7 @@ impl<'a> GlobeMap<'a> {
                         }
                     }
                     rune::Phase::Up => {
-                        let Some(current) = state.drag.take() else { return };
-                        let travel = drag.dx.hypot(drag.dy);
-                        if let (Some(index), Some(f)) = (current.click_marker, drag_click.as_ref())
-                            && travel <= 4.0
-                            && let Some(marker) = drag_markers.get(index)
-                        {
-                            f(s, marker);
-                        }
+                        state.drag = None;
                     }
                 }
             }));
