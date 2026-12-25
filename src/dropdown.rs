@@ -22,10 +22,7 @@ pub(crate) use hover::poll;
 
 use crate::ui::{MenuMemory, Ui};
 use crate::{Button, Theme, icons};
-use hover::{
-    Row, close_root, default_sub_id, highlight_under, hover_mounts, perform_leave, pointer_watcher, report_sub,
-    sub_sync_el,
-};
+use hover::{Row, close_root, highlight_under, hover_mounts, perform_leave, pointer_watcher, report_sub, sub_sync_el};
 
 /// A trigger for a [`Dropdown`]: a built button, or any element.
 pub trait IntoTrigger {
@@ -141,6 +138,26 @@ pub(crate) enum Entry {
     Separator,
     RadioGroup(Vec<DropdownItem>),
     Submenu { trigger: DropdownItem, content: Submenu },
+}
+
+/// The id of the first submenu that opens with the menu.
+fn default_sub_id(entries: &[Entry]) -> Option<String> {
+    let mut at = 0usize;
+    for entry in entries {
+        match entry {
+            Entry::Item(_) | Entry::Submenu { .. } => {
+                if let Entry::Submenu { content, .. } = entry
+                    && content.seeded()
+                {
+                    return Some(at.to_string());
+                }
+                at += 1;
+            }
+            Entry::RadioGroup(items) => at += items.len(),
+            Entry::Label { .. } | Entry::Separator => {}
+        }
+    }
+    None
 }
 
 /// Settings of one submenu shared by its trigger, rows and keyboard.

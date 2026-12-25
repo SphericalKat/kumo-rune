@@ -4,7 +4,7 @@ use std::rc::Rc;
 use rune::{El, PointerHandler, Side, StateAccess, Tx, TxHandler, el};
 use rune_headless::{self as headless, Lens};
 
-use super::{Close, Entry, row_key};
+use super::{Close, row_key};
 use crate::base::On;
 use crate::popup::{BRIDGE_WAIT, Bridge, Step, inside};
 use crate::ui::{MenuMemory, Ui};
@@ -18,7 +18,6 @@ pub(crate) struct Hover {
     pub opened: bool,
     /// Whether the app has heard that hovering opened the menu.
     pub reported: bool,
-    /// The pointer's way from the trigger to the menu, and when the menu closes.
     pub(super) reach: Reach,
     /// Whether a press just closed the menu, so pointer movement over its trigger must not reopen it.
     pub(super) suppressed: bool,
@@ -91,7 +90,6 @@ pub(crate) struct Sub {
     pub close_delay: f64,
     /// When the resting pointer opens the pending submenu.
     pub open_at: Option<f64>,
-    /// The pointer's way to the submenu panel, and when the submenu closes.
     pub(super) reach: Reach,
     /// The open submenu's panel rect and the side of its trigger.
     pub panel: Option<([f32; 4], Side)>,
@@ -256,7 +254,6 @@ impl MenuMemory {
         out
     }
 
-    /// Forgets that hovering opened the menu.
     pub(crate) fn forget_hover(&mut self) {
         self.hover = Default::default();
     }
@@ -282,7 +279,6 @@ impl MenuMemory {
         self.hover.opened && clock - self.opened_at < STICKY_CLICK
     }
 
-    /// Whether a hover menu is due to close at `clock`.
     pub(crate) fn closing_due(&self, clock: f64) -> bool {
         self.hover.reach.close_at.is_some_and(|t| t <= clock)
     }
@@ -510,25 +506,6 @@ pub(crate) fn report_sub(
     }
 }
 
-pub(crate) fn default_sub_id(entries: &[Entry]) -> Option<String> {
-    let mut at = 0usize;
-    for entry in entries {
-        match entry {
-            Entry::Item(_) | Entry::Submenu { .. } => {
-                if let Entry::Submenu { content, .. } = entry
-                    && content.seeded()
-                {
-                    return Some(at.to_string());
-                }
-                at += 1;
-            }
-            Entry::RadioGroup(items) => at += items.len(),
-            Entry::Label { .. } | Entry::Separator => {}
-        }
-    }
-    None
-}
-
 /// The invisible elements that report a hover menu opening or closing to the app.
 pub(crate) fn hover_mounts(
     lens: &Lens<Ui>,
@@ -598,7 +575,7 @@ fn due(at: Option<f64>, clock: f64, tx: &mut Tx) -> bool {
     false
 }
 
-/// Opens the submenu whose delay has passed and closes the ones the pointer did not reach.
+/// Runs the hover timers and submenu delays, returning whether the menu changed.
 pub(crate) fn poll(menus: &mut HashMap<String, MenuMemory>, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     for (key, m) in menus.iter_mut() {
