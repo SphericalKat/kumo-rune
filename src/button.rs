@@ -345,6 +345,7 @@ impl Button {
             ButtonVariant::Destructive => Some(self.tone.unwrap_or(k.danger)),
             _ => None,
         };
+        // A ring that changes under the pointer is drawn by its own layer alone: the line is see-through in light mode.
         let mut hover_ring_edge = None;
         e = match self.variant {
             ButtonVariant::Primary | ButtonVariant::Destructive => {
@@ -369,7 +370,7 @@ impl Button {
             ButtonVariant::SecondaryDestructive => {
                 let edge = hover_edge(k.line, fade(k.danger, 0.3), corners);
                 hover_ring_edge = Some(edge);
-                ring(e.fill(k.base), k.line)
+                ring(e.fill(k.base), Color::TRANSPARENT)
             }
             ButtonVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(k.tint),
             ButtonVariant::Outline if off => ring(e, k.line),
@@ -379,7 +380,7 @@ impl Button {
                 } else {
                     let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
                     hover_ring_edge = Some(edge);
-                    ring(e, k.line)
+                    ring(e, Color::TRANSPARENT)
                 }
             }
         };
