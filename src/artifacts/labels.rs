@@ -63,9 +63,6 @@ pub struct Labels {
     pub no_pushes: String,
 
     // Create form
-    pub how_to_start: String,
-    pub start_empty: String,
-    pub start_import: String,
     pub source_url: String,
     pub source_url_rule: String,
     pub branch: String,
@@ -93,7 +90,6 @@ pub struct Labels {
     pub close: String,
     pub delete_description: String,
     pub delete_confirm_label: String,
-    pub keep_repository: String,
     pub delete_repository: String,
     pub delete_failed: String,
     pub show_more: String,
@@ -167,7 +163,6 @@ pub struct Labels {
     pub find_file_by_name: String,
     pub cancel_search: String,
     pub read_file_list_failed: String,
-    pub read_mobile_tree_failed: String,
     pub file_list_inline_error: String,
     pub file_notifications: String,
     pub dismiss: String,
@@ -197,7 +192,6 @@ pub struct Labels {
 
     // Diffs
     pub diff_options: String,
-    pub diff_layout: String,
     pub diff_unified: String,
     pub diff_split: String,
     pub line_added: String,
@@ -217,7 +211,6 @@ pub struct Labels {
 
     // Compare
     pub compare: String,
-    pub compare_title: String,
     pub compare_base: String,
     pub compare_head: String,
     pub compare_failed: String,
@@ -335,9 +328,6 @@ impl Default for Labels {
             no_pushes: "No pushes yet".into(),
 
             // Create form
-            how_to_start: "How to start".into(),
-            start_empty: "Empty".into(),
-            start_import: "Import".into(),
             source_url: "Source URL".into(),
             source_url_rule: "Use an HTTPS git URL.".into(),
             branch: "Branch".into(),
@@ -366,7 +356,6 @@ impl Default for Labels {
             delete_description:
                 "This permanently deletes the repository and all its tokens. You can’t undo this action.".into(),
             delete_confirm_label: "Type the full name to confirm".into(),
-            keep_repository: "Keep repository".into(),
             delete_repository: "Delete repository".into(),
             delete_failed: "Couldn’t delete".into(),
             show_more: "Show more".into(),
@@ -441,7 +430,6 @@ impl Default for Labels {
             find_file_by_name: "Find a file by name".into(),
             cancel_search: "Cancel search".into(),
             read_file_list_failed: "Full file tree unavailable".into(),
-            read_mobile_tree_failed: "Full tree unavailable".into(),
             file_list_inline_error: "Couldn’t read the file list.".into(),
             file_notifications: "File notifications".into(),
             dismiss: "Dismiss".into(),
@@ -477,7 +465,6 @@ impl Default for Labels {
 
             // Diffs
             diff_options: "Diff options".into(),
-            diff_layout: "Diff layout".into(),
             diff_unified: "Unified".into(),
             diff_split: "Split".into(),
             line_added: "Added".into(),
@@ -498,7 +485,6 @@ impl Default for Labels {
 
             // Compare
             compare: "Compare".into(),
-            compare_title: "Compare changes".into(),
             compare_base: "Base".into(),
             compare_head: "Compare".into(),
             compare_failed: "Couldn’t compare these revisions".into(),
