@@ -25,6 +25,11 @@ pub struct State {
     hover_off: bool,
     tracked: bool,
     highlighted: Option<String>,
+    sub_controlled: bool,
+    sub_controlled_open: bool,
+    sub_default: bool,
+    sub_disabled: bool,
+    sub_esc: bool,
 }
 
 impl Default for State {
@@ -51,6 +56,11 @@ impl Default for State {
             hover_off: false,
             tracked: false,
             highlighted: None,
+            sub_controlled: false,
+            sub_controlled_open: false,
+            sub_default: false,
+            sub_disabled: false,
+            sub_esc: false,
         }
     }
 }
@@ -240,6 +250,54 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     .build(k),
             ),
     );
+    let sub_controlled = Dropdown::new(&s.ui, "dd-sub-controlled", "Controlled submenu", page.sub_controlled)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new()
+                .item(DropdownItem::new("Delta"))
+                .item(DropdownItem::new("Epsilon"))
+                .open(page.sub_controlled_open)
+                .on_open_change(|s: &mut crate::State, open| state(s).sub_controlled_open = open),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .on_open_change(|s: &mut crate::State, open| state(s).sub_controlled = open)
+        .build(Button::new("Controlled submenu"), k, layer);
+    let sub_controlled_demo = col().items_start().gap(8.0).child(sub_controlled).child(
+        row()
+            .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.sub_controlled_open { "true" } else { "false" }).size(Size::Sm).build(k)),
+    );
+    let sub_default = Dropdown::new(&s.ui, "dd-sub-default", "Default open submenu", page.sub_default)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new().item(DropdownItem::new("Delta")).item(DropdownItem::new("Epsilon")).default_open(),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .on_open_change(|s: &mut crate::State, open| state(s).sub_default = open)
+        .build(Button::new("Default open submenu"), k, layer);
+    let sub_disabled = Dropdown::new(&s.ui, "dd-sub-disabled", "Disabled submenu", page.sub_disabled)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new().item(DropdownItem::new("Delta")).item(DropdownItem::new("Epsilon")).disabled(true),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .on_open_change(|s: &mut crate::State, open| state(s).sub_disabled = open)
+        .build(Button::new("Disabled submenu"), k, layer);
+    let sub_esc = Dropdown::new(&s.ui, "dd-sub-esc", "Escape closes menu", page.sub_esc)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new()
+                .item(DropdownItem::new("Delta"))
+                .item(DropdownItem::new("Epsilon"))
+                .close_parent_on_esc(true),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .on_open_change(|s: &mut crate::State, open| state(s).sub_esc = open)
+        .build(Button::new("Escape closes menu"), k, layer);
     vec![
         ("Default", basic),
         ("Basic Dropdown", basic2),
@@ -253,6 +311,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Close on Click", close_on_click),
         ("Highlight Item On Hover Off", hover_off),
         ("Item Highlighted", tracked_demo),
+        ("Controlled Submenu", sub_controlled_demo),
+        ("Default Open Submenu", sub_default),
+        ("Disabled Submenu", sub_disabled),
+        ("Close Parent On Esc", sub_esc),
     ]
 }
 
