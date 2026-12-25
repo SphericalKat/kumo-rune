@@ -625,7 +625,7 @@ impl ArtifactsEmpty {
     /// Builds the empty state with 64-point vertical padding and no border or fill.
     pub fn build(self, k: &Theme) -> El {
         let heading = if self.description.is_some() {
-            say_pretty(self.title, weight(rune::TextStyle { size: 18.0, ..LG }, 600.0), k.text_default)
+            say_pretty(self.title, weight(LG, 600.0), k.text_default)
         } else {
             say_pretty(self.title, BASE, k.text_subtle)
         };
