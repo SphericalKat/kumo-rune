@@ -1,6 +1,7 @@
 //! Bubble and choropleth maps, drawn with ECharts' layout and Rune's shapes.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::el::handlers::{BoolHandler, LayoutHandler, MagnifyHandler, PointerHandler, WheelHandler};
@@ -11,7 +12,9 @@ use rune::{
 
 use crate::base::{On, on};
 use crate::chart::color::ChartPalette;
-use crate::chart::geo::{GeoView, MapGeoJson, MapProjection, circle_points, contains, projected_aspect};
+use crate::chart::geo::{
+    GeoView, MapGeoJson, MapProjection, circle_outline, circle_points, contains, projected_aspect,
+};
 use crate::chart::motion::{Channel, Ease, Key, LEAVE_SECONDS, SETTLE_SECONDS, START_DELAY, Tween, Until, keys, lift};
 use crate::ui::{ChartHover, ChartMemory, ChartTarget};
 use crate::{Theme, Ui};
@@ -605,11 +608,11 @@ fn draw_bubble(mut shape: Shape, view: &GeoView, point: &BubblePoint, share: f32
     let [cx, cy] = view.point([point.lng, point.lat]);
     let circle = circle_points(cx, cy, radius, 64);
     let fill = lift(point.color, state);
-    shape = shape.fill(circle.clone(), fill.alpha(fill.a * alpha));
+    shape = shape.fill(circle, fill.alpha(fill.a * alpha));
     if point.border_width > 0.0 && point.border_color.a > 0.0 {
-        let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Round);
         let color = point.border_color.alpha(point.border_color.a * alpha);
-        shape = shape.stroke_styled(circle, true, point.border_width, style, color);
+        let outline = circle_outline(cx, cy, radius, point.border_width);
+        shape = shape.fill_path_with(&outline, FillRule::EvenOdd, color);
     }
     shape
 }
@@ -878,17 +881,21 @@ impl<'a, T> ChoroplethMap<'a, T> {
                 })
             })
             .collect();
+        let borders = mem.map_or_else(|| shared_borders(&geo).into(), |m| m.borders.get(&geo));
         let shape = move |[w, h]: [f32; 2], _: f32| {
             let view = map_view(projection.as_ref(), [w, h], center, zoom, pan, zoom_extra);
-            let mut shape = Shape::new();
-            for (index, feature) in geo.features.iter().enumerate() {
-                let fill = match shape_rows.get(index).copied().flatten().and_then(|row| shape_values.get(row)) {
-                    Some(&value) => scale_color(&shape_colors, value, resolved_min, resolved_max),
-                    None => no_data,
-                };
-                let opacity = opacities[index];
-                let path = region_path(&view, feature);
-                shape = shape.fill_path_with(&path, FillRule::NonZero, fill.alpha(fill.a * opacity));
+            let fills: Vec<Color> = (shape_rows.iter().zip(&opacities))
+                .map(|(row, opacity)| {
+                    let fill = match row.and_then(|row| shape_values.get(row)) {
+                        Some(&value) => scale_color(&shape_colors, value, resolved_min, resolved_max),
+                        None => no_data,
+                    };
+                    fill.alpha(fill.a * opacity)
+                })
+                .collect();
+            let mut shape = close_borders(Shape::new(), &borders, &view, &fills);
+            for (feature, &fill) in geo.features.iter().zip(&fills) {
+                shape = shape.fill_path_with(&region_path(&view, feature), FillRule::NonZero, fill);
             }
             shape
         };
@@ -1136,6 +1143,95 @@ fn region_path(view: &GeoView, feature: &crate::MapFeature) -> Path {
         }
     }
     path
+}
+
+/// The borders that two regions of a map share.
+#[derive(Default)]
+pub(crate) struct Borders(RefCell<Option<Bordered>>);
+
+struct Bordered {
+    geo: Rc<MapGeoJson>,
+    borders: Rc<[Border]>,
+}
+
+struct Border {
+    lower: usize,
+    upper: usize,
+    points: Vec<[f32; 2]>,
+}
+
+impl Borders {
+    fn get(&self, geo: &Rc<MapGeoJson>) -> Rc<[Border]> {
+        let mut kept = self.0.borrow_mut();
+        if kept.as_ref().is_none_or(|kept| !Rc::ptr_eq(&kept.geo, geo)) {
+            *kept = None;
+        }
+        let new = || Bordered { geo: Rc::clone(geo), borders: shared_borders(geo).into() };
+        Rc::clone(&kept.get_or_insert_with(new).borders)
+    }
+}
+
+fn shared_borders(geo: &MapGeoJson) -> Vec<Border> {
+    // Neighbours round the same point differently.
+    let place = |point: [f32; 2]| point.map(|degrees| (degrees * 100.0).round() as i32);
+    let mut regions: HashMap<[i32; 2], Vec<usize>> = HashMap::new();
+    for (index, feature) in geo.features.iter().enumerate() {
+        for &point in feature.polygons.iter().flatten().flatten() {
+            let at = regions.entry(place(point)).or_default();
+            if at.last() != Some(&index) {
+                at.push(index);
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut borders: Vec<Border> = Vec::new();
+    for (index, feature) in geo.features.iter().enumerate() {
+        for ring in feature.polygons.iter().flatten() {
+            // Regions share an edge when they share both its ends. One of them can have more points between.
+            let mut last = None;
+            for (&from, &to) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                if place(from) == place(to) {
+                    continue;
+                }
+                let ends = &regions[&place(to)];
+                let mut edge = [place(from), place(to)];
+                edge.sort_unstable();
+                let other = regions[&place(from)]
+                    .iter()
+                    .copied()
+                    .find(|other| *other != index && ends.contains(other))
+                    .filter(|_| seen.insert(edge));
+                match (other, borders.last_mut()) {
+                    (Some(_), Some(border)) if last == other => border.points.push(to),
+                    (Some(other), _) => {
+                        let (lower, upper) = (index.min(other), index.max(other));
+                        borders.push(Border { lower, upper, points: vec![from, to] });
+                    }
+                    (None, _) => {}
+                }
+                last = other;
+            }
+        }
+    }
+    borders
+}
+
+/// Lays the colour of the lower region under each border of two regions. Without it the page shines through the
+/// soft edges of both, as a hairline that a browser does not show.
+fn close_borders(mut shape: Shape, borders: &[Border], view: &GeoView, fills: &[Color]) -> Shape {
+    let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Round);
+    for border in borders {
+        let color = under_color(fills[border.lower], fills[border.upper].a);
+        shape = shape.stroke_styled(view.ring(&border.points), false, 1.0, style.clone(), color);
+    }
+    shape
+}
+
+/// The colour under a border: just strong enough that a pixel shared in half by both regions lets as much of the
+/// page through as the regions do.
+fn under_color(lower: Color, upper: f32) -> Color {
+    let through = (1.0 - lower.a / 2.0) * (1.0 - upper / 2.0);
+    lower.alpha(1.0 - (1.0 - (lower.a + upper) / 2.0) / through)
 }
 
 fn draw_land(mut shape: Shape, geo: &MapGeoJson, view: &GeoView, color: Color) -> Shape {

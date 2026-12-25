@@ -1015,13 +1015,7 @@ impl<'a> Popover<'a> {
                         // Another popup's trigger counts as a place that takes no focus, as in Base UI.
                         let (outside, held) = (outside.clone(), tx.focus_within(&content));
                         tx.read_elements_erased(move |s, elements, tx| {
-                            let takes_focus = |e: &rune::ElementInfo| {
-                                e.focusable
-                                    && !e.inert
-                                    && !e.path.split('/').any(|seg| seg.ends_with("-trigger"))
-                                    && inside([p.window_x, p.window_y], e.rect)
-                            };
-                            if held && elements.iter().any(takes_focus) {
+                            if held && press_takes_focus(elements, [p.window_x, p.window_y]) {
                                 tx.instant();
                             }
                             outside.call(s, tx);
@@ -1724,6 +1718,16 @@ impl Bridge {
 
 pub(crate) fn inside(at: [f32; 2], r: [f32; 4]) -> bool {
     at[0] >= r[0] && at[0] <= r[0] + r[2] && at[1] >= r[1] && at[1] <= r[1] + r[3]
+}
+
+/// Whether a press at `at` lands on a control that takes focus from an open popup.
+///
+/// Such a press closes the popup at once; other outside presses close it with motion. Another
+/// popup's trigger counts as a place that takes no focus, as in Base UI.
+pub(crate) fn press_takes_focus(elements: &[rune::ElementInfo], at: [f32; 2]) -> bool {
+    elements.iter().any(|e| {
+        e.focusable && !e.inert && !e.path.split('/').any(|seg| seg.ends_with("-trigger")) && inside(at, e.rect)
+    })
 }
 
 fn in_quad([x, y]: [f32; 2], q: [[f32; 2]; 4]) -> bool {
