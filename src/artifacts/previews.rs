@@ -379,11 +379,11 @@ fn picture(
         return Err(PreviewError::new("Image has no size"));
     }
     let scale = (480.0 / height).min(1.0);
-    let (shown_w, shown_h) = (width * scale, height * scale);
+    let shown_w = width * scale;
     let frame = row().w_full().justify_center().items_center().fill(k.recessed).padding(24.0).child(
         el()
             .w(shown_w)
-            .h(shown_h)
+            .aspect_ratio(width / height)
             .max_h(480.0)
             .max_w_full()
             .pixels_fit(image.pixels(), SurfaceFit::Fit)
