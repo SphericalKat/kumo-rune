@@ -80,6 +80,9 @@ pub struct App<S: 'static> {
     pointer: (f32, f32),
     /// Whether the last action was cut short by this one.
     hurried: bool,
+    /// Seconds since the last frame that was checked, and whether it had motion.
+    unseen: f64,
+    moving: bool,
     watch: Watch,
 }
 
@@ -132,8 +135,14 @@ impl<S> App<S> {
     }
 
     fn frame(&mut self, seconds: f64) {
-        self.rt.frame(seconds);
-        self.watch.see(Frame::new(self.rt.clock(), self.rt.elements()));
+        let moving = self.rt.frame(seconds);
+        self.unseen += seconds;
+        // A frame like the one before says nothing new. A pointer on its way is seen 60 times a second.
+        let new = moving || self.moving || self.watch.touched || self.unseen > 6.0 * FRAME;
+        if new && self.unseen > FRAME - 0.001 {
+            self.watch.see(Frame::new(self.rt.clock(), self.rt.elements()));
+            (self.unseen, self.moving) = (0.0, moving);
+        }
     }
 
     fn touch(&mut self, by_key: bool) {
@@ -255,6 +264,8 @@ impl<S: 'static> Host for Model<S> {
             before: Vec::new(),
             pointer: (590.0, 490.0),
             hurried: false,
+            unseen: 0.0,
+            moving: true,
             watch: Watch::default(),
         };
         app.run(0.4);

@@ -46,7 +46,7 @@ fn typing(s: &State, _: &mut Cx<State>) -> El {
         .on_change(|s: &mut State, page| s.told = page)
         .build(k);
     let other = Input::new(&s.other).label("Other").on_edit(|s: &mut State| &mut s.other).build(k);
-    col()
+    let page = col()
         .w_full()
         .h_full()
         .padding(40.0)
@@ -54,7 +54,8 @@ fn typing(s: &State, _: &mut Cx<State>) -> El {
         .items_start()
         .child(tags)
         .child(page)
-        .child(row().w(200.0).child(other))
+        .child(row().w(200.0).child(other));
+    kumo_rune::root(page, Vec::new())
 }
 
 fn check_typing(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -127,7 +128,7 @@ fn picking(s: &State, _: &mut Cx<State>) -> El {
         .on_change(|s: &mut State, i| s.radio = Some(i))
         .build(k);
     let left = col().gap(40.0).items_start().child(slider).child(tabs).child(radio);
-    row().w_full().h_full().padding(40.0).gap(40.0).items_start().child(left).child(date)
+    kumo_rune::root(row().w_full().h_full().padding(40.0).gap(40.0).items_start().child(left).child(date), Vec::new())
 }
 
 fn check_picking(app: &App<State>, act: &Act) -> Result<(), Failure> {

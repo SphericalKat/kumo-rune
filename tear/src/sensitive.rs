@@ -23,7 +23,8 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .on_edit(|s: &mut State| &mut s.secret)
         .build(k);
     let other = Input::new(&s.other).label("Other").on_edit(|s: &mut State| &mut s.other).build(k);
-    col().w_full().h_full().padding(60.0).gap(60.0).child(el().w(240.0).child(secret)).child(el().w(240.0).child(other))
+    let page = col().w_full().h_full().padding(60.0).gap(60.0);
+    kumo_rune::root(page.child(el().w(240.0).child(secret)).child(el().w(240.0).child(other)), Vec::new())
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {

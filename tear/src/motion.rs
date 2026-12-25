@@ -118,6 +118,7 @@ pub enum What {
     /// A turn by 180 degrees, read from the box around the turned square.
     HalfTurn,
     Fill,
+    TextColor,
 }
 
 /// CSS `cubic-bezier`.
@@ -150,12 +151,21 @@ pub struct Move {
     pub at: &'static str,
     pub what: What,
     pub ms: f64,
+    /// The time on the way out, where it differs.
+    pub out: f64,
     pub ease: Ease,
     pub keys: Keys,
-    /// The value CSS moves to: 0 or 1 for a turn and a fill.
-    pub goal: fn(&Frame, usize) -> f32,
-    /// The value in `data-starting-style`, for a part that mounts.
-    pub start: Option<f32>,
+    pub goal: Goal,
+    /// Whether a part that mounts comes from the hidden value, as `data-starting-style` says.
+    pub enters: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Goal {
+    /// The value CSS moves to, for a part that is there or on its way out. 0 or 1 for a turn and a fill.
+    At(fn(&Frame, usize, bool) -> f32),
+    /// Not to be read from the screen. The change must still take its time, no more and no less.
+    Timed,
 }
 
 fn fits(at: &str, path: &str) -> bool {
@@ -197,7 +207,7 @@ impl Css {
         self.from + (self.to - self.from) * self.done(ease, time)
     }
 
-    fn turn(&self, m: &Move, to: f32, time: f64) -> Css {
+    fn turn(&self, m: &Move, to: f32, ms: f64, time: f64) -> Css {
         let from = self.at(m.ease, time);
         let running = time < self.begin + self.length;
         let factor = if running && (to - self.back).abs() < 0.01 {
@@ -206,7 +216,7 @@ impl Css {
             1.0
         };
         let back = if factor < 1.0 { self.to } else { from };
-        Css { from, to, begin: time, length: m.ms / 1000.0 * f64::from(factor), back, factor }
+        Css { from, to, begin: time, length: ms / 1000.0 * f64::from(factor), back, factor }
     }
 }
 
@@ -217,6 +227,19 @@ struct Track {
     ends: [Option<Color>; 2],
     log: VecDeque<String>,
     missed: bool,
+    seen: f64,
+}
+
+/// A stretch of frames in which a timed value changes.
+struct Run {
+    at: Color,
+    from: Color,
+    begin: f64,
+    /// The longest way in one frame.
+    step: f32,
+    on: bool,
+    /// Not cut into by an action.
+    whole: bool,
     seen: f64,
 }
 
@@ -231,6 +254,7 @@ struct Still {
 pub struct Watch {
     last: Option<Frame>,
     tracks: HashMap<(String, usize), Track>,
+    runs: HashMap<(String, usize), Run>,
     stills: HashMap<String, Still>,
     known: HashMap<String, Vec<usize>>,
     /// Whether the input since the last frame came from the keyboard.
@@ -253,12 +277,13 @@ impl Watch {
             let mut listed = Vec::new();
             for n in self.moves(&frame.parts[i].path) {
                 listed.push(KUMO[n].what);
-                self.follow(&frame, i, n, &KUMO[n]);
+                self.follow(&frame, i, n, KUMO[n]);
             }
             self.lands(&frame, i, &listed);
         }
         let time = frame.time;
         self.tracks.retain(|_, t| t.seen == time);
+        self.runs.retain(|_, r| r.seen == time);
         let paths: std::collections::HashSet<&str> = frame.parts.iter().map(|p| p.path.as_str()).collect();
         self.stills.retain(|path, _| paths.contains(path.as_str()));
         self.touched = false;
@@ -275,6 +300,11 @@ impl Watch {
         found
     }
 
+    /// When the screen last stood as it did. Frames without news are not recorded.
+    fn before(&self, frame: &Frame) -> f64 {
+        self.last.as_ref().map_or(frame.time, |l| l.time.max(frame.time - FRAME))
+    }
+
     fn fail(&mut self, name: &str, message: String) {
         // `TEAR_RULE` looks for one rule and `TEAR_PART` at some elements only, to find a fault behind another one.
         let asked = |var, text: &str| std::env::var(var).map_or(true, |want| text.contains(&want));
@@ -284,7 +314,7 @@ impl Watch {
             use std::io::Write;
             let mut file =
                 std::fs::OpenOptions::new().append(true).create(true).open(file).expect("the survey file opens");
-            writeln!(file, "{name}\t{message}").expect("the survey is written");
+            file.write_all(format!("{name}\t{message}\n").as_bytes()).expect("the survey is written");
         } else if wanted && self.fault.is_none() {
             self.fault = Some(Failure::assert(name, message));
         }
@@ -293,17 +323,19 @@ impl Watch {
     /// Holds a listed property to its transition.
     fn follow(&mut self, frame: &Frame, i: usize, n: usize, m: &Move) {
         let part = &frame.parts[i];
-        let goal = (m.goal)(frame, i);
+        let Goal::At(goal_of) = m.goal else { return self.take_time(frame, i, n, m) };
+        let goal = goal_of(frame, i, !part.leaving);
+        let ms = if part.leaving { m.out } else { m.ms };
         let first = self.last.is_none();
-        let before = self.last.as_ref().map_or(frame.time, |l| l.time);
+        let before = self.before(frame);
         let track = self.tracks.entry((part.path.clone(), n)).or_insert_with(|| {
-            let rest = Css::rest(if first { goal } else { m.start.unwrap_or(goal) });
+            let rest = Css::rest(if first || !m.enters { goal } else { goal_of(frame, i, false) });
             Track { now: rest, before: rest, ends: [None; 2], log: VecDeque::new(), missed: false, seen: 0.0 }
         });
         track.seen = frame.time;
         if (goal - track.now.to).abs() > 0.05 {
             track.before = track.now;
-            track.now = track.now.turn(m, goal, before);
+            track.now = track.now.turn(m, goal, ms, before);
         }
         let (own, _) = frame.boxes(i);
         let shape = |v: f32| match m.what {
@@ -335,6 +367,7 @@ impl Watch {
                 }
                 (if long > 0.0 { dot / long } else { track.now.to }, if over { 0.02 } else { 0.25 })
             }
+            What::TextColor => unreachable!("a text colour is timed"),
         };
         if m.keys == Keys::Either && frame.time <= self.key_until && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);
@@ -354,7 +387,7 @@ impl Watch {
         }
         let off = seen < low - slack || seen > high + slack;
         // One frame off can be a late measurement. Two are a fault, unless the first one is already the end.
-        let finished = off && since < m.ms * 0.4 && (seen - shape(goal)).abs() <= slack;
+        let finished = off && since < ms * 0.4 && (seen - shape(goal)).abs() <= slack;
         let fault = off && (track.missed || finished);
         track.missed = off;
         if fault {
@@ -373,6 +406,69 @@ impl Watch {
         }
     }
 
+    /// Holds a change with an unknown end to its time.
+    fn take_time(&mut self, frame: &Frame, i: usize, n: usize, m: &Move) {
+        let part = &frame.parts[i];
+        let (own, _) = frame.boxes(i);
+        let one = |v: f32| [v, 0.0, 0.0, 0.0];
+        let (value, slack) = match m.what {
+            What::Opacity => match frame.opacity(i) {
+                Some(o) => (one(o), 0.02),
+                None => return,
+            },
+            What::Scale => (one(frame.scale(i)), 0.002),
+            What::X => (one(own[0]), 0.3),
+            What::Y => (one(own[1]), 0.3),
+            What::Width => (one(own[2]), 0.3),
+            What::Height => (one(own[3]), 0.3),
+            What::HalfTurn => (one(part.rect[2] / part.goal[2].max(0.1)), 0.02),
+            What::Fill => (part.fill, 0.01),
+            What::TextColor => (part.ink, 0.01),
+        };
+        let gap = |a: &Color, b: &Color| a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt();
+        let before = self.before(frame);
+        let free = m.keys == Keys::Either && frame.time <= self.key_until;
+        let run = self.runs.entry((part.path.clone(), n)).or_insert(Run {
+            at: value,
+            from: value,
+            begin: before,
+            step: 0.0,
+            on: false,
+            whole: true,
+            seen: 0.0,
+        });
+        run.seen = frame.time;
+        let step = gap(&run.at, &value);
+        let moves = step > slack * if run.on { 0.1 } else { 1.0 };
+        let old = std::mem::replace(&mut run.at, value);
+        if moves && (!run.on || self.touched) {
+            (run.whole, run.from, run.begin, run.step) = (!run.on, old, before, 0.0);
+        }
+        let ended = run.on && !moves;
+        run.on = moves;
+        run.step = run.step.max(step);
+        let (took, total) = ((frame.time - run.begin) * 1000.0, gap(&run.from, &value));
+        let frames = (m.ms.max(m.out) / 1000.0 / FRAME).ceil();
+        let steepest = (0..64)
+            .map(|t| (f64::from(t) / 64.0, m.ease))
+            .map(|(t, e)| e.at((t + 1.0 / frames).min(1.0) as f32) - e.at(t as f32))
+            .fold(0.0, f32::max);
+        let named = format!("{:?} of {}", m.what, part.path);
+        if moves && took > m.ms.max(m.out) + 2.5 * FRAME * 1000.0 {
+            self.fail(
+                "a-motion-ends-on-time",
+                format!("{named} still changes after {took:.0} ms, Kumo takes {:.0}", m.ms),
+            );
+        } else if ended && run.whole && !free && total > slack * 4.0 && run.step > total * (steepest + 0.15) {
+            let share = run.step / total * 100.0;
+            let most = steepest * 100.0;
+            self.fail(
+                "no-jump-where-kumo-moves",
+                format!("{named} makes {share:.0}% of its way in one frame. In Kumo it is {most:.0}% at most"),
+            );
+        }
+    }
+
     /// Holds everything that Kumo does not animate to its place.
     fn lands(&mut self, frame: &Frame, i: usize, listed: &[What]) {
         let part = &frame.parts[i];
@@ -384,6 +480,7 @@ impl Watch {
         // How far the part is from where layout wants it. A fixed shift is a style, a changing one is a motion.
         let away: [f32; 4] = std::array::from_fn(|n| own[n] - goal[n]);
         let has = |what: &[What]| what.iter().any(|w| listed.contains(w));
+        // A turned or growing part moves around its origin.
         let turned = has(&[What::HalfTurn, What::Scale]);
         let still = self.stills.entry(part.path.clone()).or_default();
         let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink);
@@ -396,7 +493,7 @@ impl Watch {
             !has(&[What::Opacity]) && (old.1 - look.1).abs() > 0.004,
             !has(&[What::Scale]) && (old.2 - look.2).abs() > 0.001,
             !has(&[What::Fill]) && far(&old.3, &look.3, 0.004),
-            far(&old.4, &look.4, 0.004),
+            !has(&[What::TextColor]) && far(&old.4, &look.4, 0.004),
         ];
         let mut fault = None;
         for (n, (run, changed)) in still.runs.iter_mut().zip(changed).enumerate() {
