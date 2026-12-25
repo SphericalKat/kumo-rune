@@ -11,7 +11,7 @@ use super::root::{Access, CreateRepoFn};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsListFooter, ArtifactsSearchMorph, ArtifactsSkeleton,
     ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, SKELETON_WIDTHS,
-    closed_dialog, interactive_row_classes, list_classes, on_row_key, row_classes, row_last_classes, stale_list_error,
+    closed_dialog, drop_last_divider, interactive_row_classes, list_classes, on_row_key, row_classes, stale_list_error,
     status_of_list, title_classes,
 };
 use super::state::{ActionResult, ArtifactsState, Settle, answer};
@@ -389,7 +389,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             let mut list = list_classes(col()).key(format!("{prefix}-rows")).role("list").busy(pending);
             for (index, repo) in visible.iter().enumerate() {
                 let row_key = keys[index].clone();
-                let base = if index + 1 == count { row_last_classes(row(), k) } else { row_classes(row(), k) };
+                let base = row_classes(row(), k);
                 let mut visual = interactive_row_classes(base, k);
                 let mut left = col().min_w(0.0).grow(1.0).gap(2.0).mr(if compact { 16.0 } else { 40.0 });
                 left = left.child(say(repo.name.clone(), weight(SM, 500.0), k.text_default).truncate().max_w(576.0));
@@ -415,6 +415,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 let row_el = headless::Button::new(visual).on_press(pressed).build().key(row_key).on_key(
                     move |_s: &mut S, event: &KeyEvent, tx: &mut Tx| on_row_key(event, nav_keys.as_slice(), index, tx),
                 );
+                let row_el = drop_last_divider(row_el, index, count);
                 list = list.child(
                     el().key(format!("{}-{}", repo.namespace.as_deref().unwrap_or(""), repo.name))
                         .role("listitem")
