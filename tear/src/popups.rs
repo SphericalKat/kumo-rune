@@ -93,7 +93,8 @@ fn check_popups(app: &App<State>, act: &Act) -> Result<(), Failure> {
             rule("escape-hides-tooltip", app.at("Add it").is_none(), || "the tooltip stays after Escape".into())?;
         }
         let open = |menu: bool, pop: bool, tip: bool| usize::from(menu) + usize::from(pop) + usize::from(tip);
-        let closed = open(menu_before, pop_before, tip_before) - open(s.menu, s.popover, app.at("Add it").is_some());
+        let left = open(s.menu, s.popover, app.at("Add it").is_some());
+        let closed = open(menu_before, pop_before, tip_before).saturating_sub(left);
         rule("one-escape-closes-one-layer", closed <= 1, || format!("{closed} layers closed with one Escape"))?;
     }
     if app.hit && matches!(act, Act::Move(_)) {
@@ -113,6 +114,8 @@ pub fn popups_model() -> Model<State> {
         init,
         view: popups,
         poll: Some(poll),
+        note: |_| {},
+        drags: &[],
         spots: &["Menu", "One", "Two", "Popover", "Inside", "Add"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Down"],
         texts: &[],
@@ -194,6 +197,8 @@ pub fn dialogs_model() -> Model<State> {
         init,
         view: dialogs,
         poll: Some(poll),
+        note: |_| {},
+        drags: &[],
         spots: &["Open", "Save", "Close", "Version", "Alpha", "Beta", "Info"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Down"],
         texts: &[],

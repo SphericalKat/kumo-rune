@@ -3,7 +3,7 @@
 //! [`KUMO`] lists what Kumo animates. A listed property follows its CSS transition frame by frame, also when it turns
 //! around halfway. Everything else lands at once.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use rune::ElementInfo;
 use tear_host::Failure;
@@ -23,6 +23,7 @@ pub struct Part {
     /// The drawn box, and the box layout wants, in the window.
     pub rect: [f32; 4],
     pub goal: [f32; 4],
+    scrolled: [f32; 2],
     /// With the ancestors' share.
     opacity: f32,
     scale: f32,
@@ -31,6 +32,7 @@ pub struct Part {
     /// Rides a scroll, repeats without end, or is the caret's field.
     free: bool,
     paints: bool,
+    hidden: bool,
 }
 
 type Color = [f32; 4];
@@ -50,7 +52,9 @@ impl Frame {
             *twin += 1;
             let path = if *twin > 1 { format!("{} (copy {twin})", e.path) } else { e.path };
             let fill = color(e.effective_fill);
-            let up = e.parent.and_then(|p| parts.get(p)).is_some_and(|p| p.free);
+            let above = e.parent.and_then(|p| parts.get(p));
+            let up = above.is_some_and(|p| p.free);
+            let hidden = above.is_some_and(|p| p.hidden) || (e.target[2] <= 0.0 && e.target[3] <= 0.0);
             parts.push(Part {
                 path,
                 parent: e.parent,
@@ -59,8 +63,10 @@ impl Frame {
                 expanded: e.expanded,
                 rect: e.rect,
                 goal: e.target,
+                scrolled: e.scrolled,
                 opacity: e.opacity,
                 scale: e.scale,
+                hidden,
                 fill,
                 ink: color(e.text_color),
                 free: up || e.scrolling || e.loop_phase.is_some() || e.revealing,
@@ -235,11 +241,12 @@ struct Run {
     at: Color,
     from: Color,
     begin: f64,
-    /// The longest way in one frame.
-    step: f32,
+    /// The way made in each frame, and the seconds it took.
+    steps: Vec<(f32, f64)>,
     on: bool,
     /// Not cut into by an action.
     whole: bool,
+    moved: f64,
     seen: f64,
 }
 
@@ -255,6 +262,12 @@ pub struct Watch {
     last: Option<Frame>,
     tracks: HashMap<(String, usize), Track>,
     runs: HashMap<(String, usize), Run>,
+    /// Up to when nothing moved since the last frame seen here.
+    pub quiet: f64,
+    /// Since when each leaving part leaves.
+    leaving: HashMap<String, f64>,
+    /// Parts that have mounted and were not visible yet.
+    unshown: HashSet<String>,
     stills: HashMap<String, Still>,
     known: HashMap<String, Vec<usize>>,
     /// Whether the input since the last frame came from the keyboard.
@@ -274,17 +287,30 @@ impl Watch {
             if frame.parts[i].free {
                 continue;
             }
+            // A part without a size is `display: none`. It has no motion of its own, but a panel can open from there.
+            let hidden = frame.parts[i].hidden;
             let mut listed = Vec::new();
             for n in self.moves(&frame.parts[i].path) {
                 listed.push(KUMO[n].what);
+                if hidden && matches!(KUMO[n].goal, Goal::Timed) {
+                    continue;
+                }
                 self.follow(&frame, i, n, KUMO[n]);
             }
-            self.lands(&frame, i, &listed);
+            if !hidden {
+                self.lands(&frame, i, &listed);
+            }
         }
         let time = frame.time;
+        let known: HashSet<&str> = self.last.iter().flat_map(|l| &l.parts).map(|p| p.path.as_str()).collect();
+        let faint =
+            |p: &&Part| p.opacity < 0.01 && (!known.contains(p.path.as_str()) || self.unshown.contains(&p.path));
+        self.unshown = frame.parts.iter().filter(faint).map(|p| p.path.clone()).collect();
+        let since = |p: &Part| (p.path.clone(), self.leaving.get(&p.path).copied().unwrap_or(time));
+        self.leaving = frame.parts.iter().filter(|p| p.leaving).map(since).collect();
         self.tracks.retain(|_, t| t.seen == time);
         self.runs.retain(|_, r| r.seen == time);
-        let paths: std::collections::HashSet<&str> = frame.parts.iter().map(|p| p.path.as_str()).collect();
+        let paths: HashSet<&str> = frame.parts.iter().map(|p| p.path.as_str()).collect();
         self.stills.retain(|path, _| paths.contains(path.as_str()));
         self.touched = false;
         self.last = Some(frame);
@@ -302,10 +328,14 @@ impl Watch {
 
     /// When the screen last stood as it did. Frames without news are not recorded.
     fn before(&self, frame: &Frame) -> f64 {
-        self.last.as_ref().map_or(frame.time, |l| l.time.max(frame.time - FRAME))
+        self.last.as_ref().map_or(frame.time, |l| l.time.max(self.quiet))
     }
 
     fn fail(&mut self, name: &str, message: String) {
+        // `TEAR_OWN` leaves the models' own rules alone in the run.
+        if std::env::var_os("TEAR_OWN").is_some() {
+            return;
+        }
         // `TEAR_RULE` looks for one rule and `TEAR_PART` at some elements only, to find a fault behind another one.
         let asked = |var, text: &str| std::env::var(var).map_or(true, |want| text.contains(&want));
         let wanted = asked("TEAR_RULE", name) && asked("TEAR_PART", &message);
@@ -428,13 +458,18 @@ impl Watch {
         let gap = |a: &Color, b: &Color| a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt();
         let before = self.before(frame);
         let free = m.keys == Keys::Either && frame.time <= self.key_until;
+        // A part that has just mounted may be measured first, unseen. Its motion starts where it shows.
+        if part.opacity < 0.01 && m.what != What::Opacity || self.unshown.contains(&part.path) {
+            self.runs.remove(&(part.path.clone(), n));
+        }
         let run = self.runs.entry((part.path.clone(), n)).or_insert(Run {
             at: value,
             from: value,
             begin: before,
-            step: 0.0,
+            steps: Vec::new(),
             on: false,
             whole: true,
+            moved: f64::NEG_INFINITY,
             seen: 0.0,
         });
         run.seen = frame.time;
@@ -442,26 +477,35 @@ impl Watch {
         let moves = step > slack * if run.on { 0.1 } else { 1.0 };
         let old = std::mem::replace(&mut run.at, value);
         if moves && (!run.on || self.touched) {
-            (run.whole, run.from, run.begin, run.step) = (!run.on, old, before, 0.0);
+            // A turn holds still for a frame or two. What follows is the rest of a motion, not a new one.
+            let rested = frame.time - run.moved > 5.0 * FRAME;
+            (run.whole, run.from, run.begin) = (!run.on && rested, old, before);
+            run.steps.clear();
+        }
+        if moves {
+            run.moved = frame.time;
         }
         let ended = run.on && !moves;
         run.on = moves;
-        run.step = run.step.max(step);
+        run.steps.push((step, frame.time - before));
         let (took, total) = ((frame.time - run.begin) * 1000.0, gap(&run.from, &value));
-        let frames = (m.ms.max(m.out) / 1000.0 / FRAME).ceil();
-        let steepest = (0..64)
-            .map(|t| (f64::from(t) / 64.0, m.ease))
-            .map(|(t, e)| e.at((t + 1.0 / frames).min(1.0) as f32) - e.at(t as f32))
-            .fold(0.0, f32::max);
+        // The longest share of the way that Kumo makes in this time.
+        let most = |seconds: f64| {
+            let share = seconds * 1000.0 / m.ms.min(m.out);
+            (0..64)
+                .map(|t| f64::from(t) / 64.0)
+                .fold(0.0, |most: f32, t| most.max(m.ease.at((t + share).min(1.0) as f32) - m.ease.at(t as f32)))
+        };
+        let jump = run.steps.iter().find(|(step, time)| *step > total * (most(*time) + 0.15)).copied();
         let named = format!("{:?} of {}", m.what, part.path);
         if moves && took > m.ms.max(m.out) + 2.5 * FRAME * 1000.0 {
             self.fail(
                 "a-motion-ends-on-time",
                 format!("{named} still changes after {took:.0} ms, Kumo takes {:.0}", m.ms),
             );
-        } else if ended && run.whole && !free && total > slack * 4.0 && run.step > total * (steepest + 0.15) {
-            let share = run.step / total * 100.0;
-            let most = steepest * 100.0;
+        } else if let Some((step, time)) = jump.filter(|_| ended && run.whole && !free && total > slack * 4.0) {
+            let share = step / total * 100.0;
+            let most = most(time) * 100.0;
             self.fail(
                 "no-jump-where-kumo-moves",
                 format!("{named} makes {share:.0}% of its way in one frame. In Kumo it is {most:.0}% at most"),
@@ -514,8 +558,14 @@ impl Watch {
 
     /// At rest: nothing on its way out.
     pub fn rest(&mut self) {
-        let left = self.last.as_ref().and_then(|f| f.parts.iter().find(|p| p.leaving)).map(|p| p.path.clone());
-        if let Some(path) = left {
+        let Some(last) = &self.last else { return };
+        // A timer can start an exit while the screen comes to rest. It still gets the time of an exit.
+        let time = |path: &str| {
+            let listed = KUMO.iter().filter(|m| fits(m.at, path)).map(|m| m.out / 1000.0);
+            listed.fold(0.3, f64::max) + 3.0 * FRAME
+        };
+        let late = |(path, since): &(&String, &f64)| last.time - **since > time(path);
+        if let Some(path) = self.leaving.iter().filter(late).map(|(path, _)| path.clone()).min() {
             self.fail("nothing-is-left-behind", format!("{path} still leaves"));
         }
     }
@@ -528,14 +578,23 @@ impl Watch {
 /// Compares the screen after its history with the same state drawn from nothing.
 pub fn same_as_fresh(now: &Frame, fresh: &Frame) -> Result<(), Failure> {
     let there: HashMap<&str, usize> = fresh.parts.iter().enumerate().map(|(i, p)| (p.path.as_str(), i)).collect();
+    // A listed opacity can follow the pointer or the focus, which the fresh window does not have.
+    let hovers = |path: &str| KUMO.iter().any(|m| m.what == What::Opacity && fits(m.at, path));
+    let mut skip = vec![false; now.parts.len()];
     for (i, part) in now.parts.iter().enumerate() {
+        skip[i] = part.parent.is_some_and(|p| skip[p]) || hovers(&part.path);
         if part.free || !part.paints || part.opacity < 0.01 {
             continue;
         }
         let Some(&j) = there.get(part.path.as_str()) else { continue };
-        let (a, b) = (now.boxes(i).0, fresh.boxes(j).0);
+        let unscrolled = |f: &Frame, i: usize| {
+            let up = f.up(i).map_or([0.0; 2], |p| p.scrolled);
+            let (own, own_scroll) = (f.boxes(i).0, f.parts[i].scrolled);
+            [own[0] + own_scroll[0] - up[0], own[1] + own_scroll[1] - up[1], own[2], own[3]]
+        };
+        let (a, b) = (unscrolled(now, i), unscrolled(fresh, j));
         let (o, p) = (part.opacity, fresh.parts[j].opacity);
-        if a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.6) || (o - p).abs() > 0.01 {
+        if a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.6) || (!skip[i] && (o - p).abs() > 0.01) {
             return Err(Failure::assert(
                 "motion-leaves-no-trace",
                 format!("{} rests at {a:.1?}, opacity {o:.2}. Without motion: {b:.1?}, opacity {p:.2}", part.path),

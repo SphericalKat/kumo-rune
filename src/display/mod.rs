@@ -32,12 +32,11 @@ use crate::base::{EASE, FAST};
 /// Kumo's underline: an offset of 0.15 em and a thickness of 0.0625 em, which a browser rounds to whole pixels.
 ///
 /// Rune shifts an underline from Inter's own underline position, 348/2048 em below the baseline, and rounds its top
-/// to a device pixel. Browsers measure the offset from the baseline and keep the fraction. The 0.15 points make
-/// Rune's rounded row agree with the browser's.
+/// to a device pixel. Browsers measure the offset from the baseline.
 fn underline(range: std::ops::Range<usize>, em: f32) -> TextDecoration {
     TextDecoration::underline(range)
         .thickness(crate::base::whole_pixels(em * 0.0625))
-        .offset(em * (0.15 - 348.0 / 2048.0) + 0.15)
+        .offset(em * (0.15 - 348.0 / 2048.0))
 }
 
 thread_local! {
