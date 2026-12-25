@@ -8,14 +8,13 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use rune::{
-    Align, Color, Cursor, El, GrowthSpec, HasPopup, ImageFilter, Pixels, ScrollSpec, TextStyle, Tx, TxHandler, col, el,
-    row,
+    Align, Color, Cursor, El, GrowthSpec, HasPopup, ImageFilter, Pixels, ScrollSpec, TextStyle, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use super::diff::{
-    DiffHunk, DiffLine, DiffLineType, ParsedFileDiff, align_change_block, compute_file_diff,
-    compute_word_diff_ranges, diff_source_lines, hunk_header, parse_unified_patch, utf16_to_byte,
+    DiffHunk, DiffLine, DiffLineType, ParsedFileDiff, align_change_block, compute_file_diff, compute_word_diff_ranges,
+    diff_source_lines, hunk_header, parse_unified_patch, utf16_to_byte,
 };
 use super::file_tree::{FileTree, FileTreeState};
 use super::glyphs::ArtifactsFileIcon;
@@ -23,10 +22,7 @@ use super::labels::Labels;
 use super::shared::ArtifactsFileLabel;
 use super::types::{ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffStats, RenderDiffInput};
 use super::util::base_name;
-use crate::base::{
-    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_shift, fade, focus_ring, glyph, popup_motion, ringed, say,
-    still,
-};
+use crate::base::{On, SHADOW_LG, Size, browser_shift, fade, glyph, popup_motion, ringed, say, still};
 use crate::display::{Badge, BadgeVariant, Token};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -34,6 +30,8 @@ use crate::{Button, Theme};
 
 /// Highlights one chunk of code, returning byte ranges and token kinds.
 pub type Highlighter = super::code::Highlighter;
+
+type TokenRuns = Rc<Vec<(Range<usize>, Token)>>;
 
 const LINE_HEIGHT: f32 = 20.0;
 const GAP_HEIGHT: f32 = 32.0;
@@ -49,7 +47,7 @@ const AUTO_EXPAND_LIST_SIZE: usize = 10;
 const AUTO_EXPAND_FILES: usize = 5;
 const SMALL_FILE_LINES: u32 = 400;
 const HEADER_HEIGHT: f32 = 41.0;
-const MENLO_CH: f32 = 7.224609375;
+const MENLO_CH: f32 = 7.224_609_4;
 
 fn diff_say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     rune::text(words.into()).font(style).color(color).offset(0.0, browser_shift(style) + 0.5)
@@ -138,7 +136,7 @@ pub fn build_rows(
 ) -> Vec<DiffRow> {
     let mut rows = Vec::new();
     let can_expand = old_lines.is_some() || new_lines.is_some();
-    let mut push_context = |rows: &mut Vec<DiffRow>, old_number: usize, new_number: usize| {
+    let push_context = |rows: &mut Vec<DiffRow>, old_number: usize, new_number: usize| {
         let text = old_number
             .checked_sub(1)
             .and_then(|i| old_lines.and_then(|lines| lines.get(i)))
@@ -158,14 +156,14 @@ pub fn build_rows(
             DiffRow::Line { line, pair: None }
         });
     };
-    let mut push_gap = |rows: &mut Vec<DiffRow>,
-                        gap: usize,
-                        from: usize,
-                        to: usize,
-                        offset: isize,
-                        header: Option<String>,
-                        up: bool,
-                        down: bool| {
+    let push_gap = |rows: &mut Vec<DiffRow>,
+                    gap: usize,
+                    from: usize,
+                    to: usize,
+                    offset: isize,
+                    header: Option<String>,
+                    up: bool,
+                    down: bool| {
         let size = if to >= from { to - from + 1 } else { 0 };
         if !can_expand {
             if let Some(header) = header {
@@ -198,7 +196,7 @@ pub fn build_rows(
             push_context(rows, i, new);
         }
     };
-    let mut push_block = |rows: &mut Vec<DiffRow>, block: Vec<DiffLine>| {
+    let push_block = |rows: &mut Vec<DiffRow>, block: Vec<DiffLine>| {
         let removed: Vec<&DiffLine> = block.iter().filter(|l| l.kind == DiffLineType::Del).collect();
         let added: Vec<&DiffLine> = block.iter().filter(|l| l.kind == DiffLineType::Add).collect();
         let removed_text: Vec<&str> = removed.iter().map(|l| l.text.as_str()).collect();
@@ -206,10 +204,7 @@ pub fn build_rows(
         let pairs = align_change_block(&removed_text, &added_text);
         if mode == DiffMode::Split {
             for (r, a) in pairs {
-                rows.push(DiffRow::Split {
-                    left: r.map(|i| removed[i].clone()),
-                    right: a.map(|i| added[i].clone()),
-                });
+                rows.push(DiffRow::Split { left: r.map(|i| removed[i].clone()), right: a.map(|i| added[i].clone()) });
             }
             return;
         }
@@ -307,7 +302,7 @@ struct Chunk {
     line_starts: Vec<usize>,
     line_lengths: Vec<usize>,
     long: Vec<bool>,
-    tokens: Option<Rc<Vec<(Range<usize>, Token)>>>,
+    tokens: Option<TokenRuns>,
 }
 
 struct HighlightSide {
@@ -347,12 +342,7 @@ impl HighlightSide {
         Some(HighlightSide { starts, runs, chunks: HashMap::new() })
     }
 
-    fn locate(
-        &mut self,
-        lang: &str,
-        number: usize,
-        highlighter: &Highlighter,
-    ) -> Option<(Rc<Vec<(Range<usize>, Token)>>, usize, usize)> {
+    fn locate(&mut self, lang: &str, number: usize, highlighter: &Highlighter) -> Option<(TokenRuns, usize, usize)> {
         let mut lo = 0usize;
         let mut hi = self.starts.len().checked_sub(1)?;
         let mut run: Option<usize> = None;
@@ -445,9 +435,7 @@ impl HighlightCtx {
             DiffLineType::Context => line
                 .new_number
                 .and_then(|n| self.new.as_mut().and_then(|side| side.locate(lang, n, &highlighter)))
-                .or_else(|| {
-                    line.old_number.and_then(|n| self.old.as_mut()?.locate(lang, n, &highlighter))
-                }),
+                .or_else(|| line.old_number.and_then(|n| self.old.as_mut()?.locate(lang, n, &highlighter))),
         };
         found.map(|(tokens, _, _)| (*tokens).clone()).unwrap_or_default()
     }
@@ -479,14 +467,7 @@ pub enum ExpandDirection {
 
 impl<'a> ArtifactsDiffLines<'a> {
     pub fn new(input: RenderDiffInput, labels: &'a Labels) -> ArtifactsDiffLines<'a> {
-        ArtifactsDiffLines {
-            input,
-            labels,
-            highlighter: None,
-            expansions: None,
-            on_expand: None,
-            width: 0.0,
-        }
+        ArtifactsDiffLines { input, labels, highlighter: None, expansions: None, on_expand: None, width: 0.0 }
     }
 
     pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
@@ -566,9 +547,7 @@ impl<'a> ArtifactsDiffLines<'a> {
         let sparse = input.patch.as_ref().is_none_or(|p| p.len() <= MAX_HIGHLIGHT_CHARS);
         let fits = |text: Option<&str>, lines: Option<&Vec<String>>| match text {
             None => sparse,
-            Some(text) => {
-                text.len() <= MAX_HIGHLIGHT_CHARS && lines.map_or(0, Vec::len) <= MAX_HIGHLIGHT_LINES
-            }
+            Some(text) => text.len() <= MAX_HIGHLIGHT_CHARS && lines.map_or(0, Vec::len) <= MAX_HIGHLIGHT_LINES,
         };
         let old_enabled = fits(input.old_contents.as_deref(), old_lines.as_ref());
         let new_enabled = fits(input.new_contents.as_deref(), new_lines.as_ref());
@@ -584,12 +563,7 @@ impl<'a> ArtifactsDiffLines<'a> {
         let ctx = Rc::new(RefCell::new(RowCtx {
             digits,
             labels: labels.clone(),
-            highlight: HighlightCtx {
-                lang,
-                highlighter: self.highlighter.clone(),
-                old: sides.0,
-                new: sides.1,
-            },
+            highlight: HighlightCtx { lang, highlighter: self.highlighter.clone(), old: sides.0, new: sides.1 },
         }));
         let rows = Rc::new(rows);
         let virtual_rows = rows.len() > VIRTUALIZE_ROWS;
@@ -677,13 +651,8 @@ fn split_body(
         } else {
             ctx.borrow().labels.diff_new_side(&name)
         };
-        let mut view = el()
-            .role("group")
-            .label(label)
-            .tab_index(0)
-            .min_w(0.0)
-            .scroll_x()
-            .focus_ring(2.0, -2.0, k.brand);
+        let mut view =
+            el().role("group").label(label).tab_index(0).min_w(0.0).scroll_x().focus_ring(2.0, -2.0, k.brand);
         if side == "new" {
             view = view.border_sides([0.0, 0.0, 0.0, 1.0], k.hairline).border_layout();
         }
@@ -696,8 +665,7 @@ fn split_body(
         .grid_columns(&[rune::GridTrack::new(0.0, 1.0), rune::GridTrack::new(0.0, 1.0)])
         .child(old)
         .child(new);
-    el()
-        .role("group")
+    el().role("group")
         .label(ctx.borrow().labels.changes_to(&name))
         .tab_index(0)
         .w_full()
@@ -741,8 +709,7 @@ fn unified_body(
         }
         inner
     };
-    el()
-        .role("group")
+    el().role("group")
         .label(ctx.borrow().labels.changes_to(&name))
         .tab_index(0)
         .w_full()
@@ -751,10 +718,17 @@ fn unified_body(
         .child(inner)
 }
 
-fn gap_row(diff_row: &DiffRow, width: f32, controls: bool, ctx: &RowCtx, on_expand: &Option<On<(usize, ExpandDirection)>>, k: &Theme) -> El {
+fn gap_row(
+    diff_row: &DiffRow,
+    width: f32,
+    controls: bool,
+    ctx: &RowCtx,
+    on_expand: &Option<On<(usize, ExpandDirection)>>,
+    k: &Theme,
+) -> El {
     let DiffRow::Gap { gap, hidden, up, down, header } = diff_row else { return el() };
     let expandable = controls && (*up || *down);
-    let mut bar = row()
+    let bar = row()
         .w_full()
         .h(GAP_HEIGHT)
         .items_center()
@@ -781,12 +755,7 @@ fn gap_row(diff_row: &DiffRow, width: f32, controls: bool, ctx: &RowCtx, on_expa
         buttons = buttons.child(button(&ARROW_LINE_UP, &ctx.labels.expand_up, ExpandDirection::Up, *gap));
     }
     if expandable && *hidden > EXPAND_STEP {
-        buttons = buttons.child(button(
-            &ARROWS_OUT_LINE_VERTICAL,
-            &ctx.labels.expand_all,
-            ExpandDirection::All,
-            *gap,
-        ));
+        buttons = buttons.child(button(&ARROWS_OUT_LINE_VERTICAL, &ctx.labels.expand_all, ExpandDirection::All, *gap));
     }
     let text = header.clone().unwrap_or_else(|| ctx.labels.hidden_lines(*hidden));
     let content = row()
@@ -847,11 +816,7 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
     } else {
         match pair {
             Some(pair) => {
-                let (removed, added) = if line.kind == DiffLineType::Del {
-                    (line, pair)
-                } else {
-                    (pair, line)
-                };
+                let (removed, added) = if line.kind == DiffLineType::Del { (line, pair) } else { (pair, line) };
                 let diff = compute_word_diff_ranges(&removed.text, &added.text);
                 let selected = if line.kind == DiffLineType::Del { diff.old_ranges } else { diff.new_ranges };
                 selected
@@ -889,12 +854,11 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
             let token = tokens.iter().find(|(r, _)| r.start <= a && r.end >= b).map(|(_, t)| *t);
             let marked = ranges.iter().any(|r| r.start <= a && r.end >= b);
             let mut color: Option<Color> = None;
-            if let Some((bg, ink)) = mark {
-                if marked {
-                    color = Some(ink);
-                    spans.push(rune::Span::new(a, b).mono().color(ink).bg(bg, 0.0));
-                    continue;
-                }
+            if let Some((bg, ink)) = mark
+                && marked
+            {
+                spans.push(rune::Span::new(a, b).mono().color(ink).bg(bg, 0.0));
+                continue;
             }
             if let Some(token) = token {
                 let ink = match token {
@@ -916,7 +880,12 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
     row().pr(16.0).h_full().items_center().child(text)
 }
 
-fn unified_row(diff_row: &DiffRow, ctx: &mut RowCtx, on_expand: &Option<On<(usize, ExpandDirection)>>, k: &Theme) -> El {
+fn unified_row(
+    diff_row: &DiffRow,
+    ctx: &mut RowCtx,
+    on_expand: &Option<On<(usize, ExpandDirection)>>,
+    k: &Theme,
+) -> El {
     if matches!(diff_row, DiffRow::Gap { .. }) {
         let width = 2.0 * (ctx.digits + 2) as f32 * MENLO_CH + 20.0;
         return gap_row(diff_row, width, true, ctx, on_expand, k);
@@ -927,10 +896,7 @@ fn unified_row(diff_row: &DiffRow, ctx: &mut RowCtx, on_expand: &Option<On<(usiz
         DiffLineType::Del => k.danger_tint,
         DiffLineType::Context => Color::TRANSPARENT,
     };
-    let numbers = vec![
-        line_number(line.old_number, ctx.digits, k),
-        line_number(line.new_number, ctx.digits, k),
-    ];
+    let numbers = vec![line_number(line.old_number, ctx.digits, k), line_number(line.new_number, ctx.digits, k)];
     let gut = gutter(line.kind, numbers, k);
     let code = line_code(line, pair.as_ref(), ctx, k);
     row().w_full().h(LINE_HEIGHT).fill(tone).child(gut).child(code)
@@ -972,8 +938,7 @@ fn split_half(
 
 fn empty_cell(k: &Theme) -> El {
     let pixels = hatch_pixels(k.hairline);
-    el()
-        .w_full()
+    el().w_full()
         .h(LINE_HEIGHT)
         .fill(k.base)
         .pixels_tile(&pixels, [10.0, 10.0])
@@ -997,7 +962,7 @@ fn hatch_pixels(color: Color) -> Pixels {
             let sum = x + y;
             let rem = sum.rem_euclid(10.0);
             let distance = rem.min(10.0 - rem);
-            if distance <= 0.707_106_78 {
+            if distance <= std::f32::consts::FRAC_1_SQRT_2 {
                 rgba.extend_from_slice(&[r, g, b, a]);
             } else {
                 rgba.extend_from_slice(&[0, 0, 0, 0]);
@@ -1085,7 +1050,8 @@ impl<'a> ArtifactsDiff<'a> {
             .on_expand(self.on_expand)
             .width(self.width)
             .build(k);
-        let mut left = row().min_w(0.0).shrink().items_center().gap(8.0).child(ArtifactsFileIcon::new(&input.path).build(k));
+        let mut left =
+            row().min_w(0.0).shrink().items_center().gap(8.0).child(ArtifactsFileIcon::new(&input.path).build(k));
         left = left.child(diff_file_name(&input.path, input.old_path.as_deref(), labels, k));
         if let (Some(additions), Some(deletions)) = (input.additions, input.deletions) {
             left = left.child(diff_stats_text(additions, deletions, labels, k));
@@ -1153,7 +1119,7 @@ fn count(value: usize) -> String {
     let digits = value.to_string();
     let mut out = String::new();
     for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
@@ -1169,7 +1135,6 @@ fn diff_badges(approximate: bool, labels: &Labels, k: &Theme) -> El {
 }
 
 fn diff_file_name(path: &str, old_path: Option<&str>, labels: &Labels, k: &Theme) -> El {
-    let renamed = old_path.is_some_and(|old| old != path);
     let mut name = row().min_w(0.0).shrink().items_center();
     if let Some(old) = old_path.filter(|old| *old != path) {
         name = name
@@ -1178,9 +1143,10 @@ fn diff_file_name(path: &str, old_path: Option<&str>, labels: &Labels, k: &Theme
         let _ = labels.renamed_from(old);
     }
     name = name.child(say(path, NAME_MONO, k.text_default).nowrap().truncate().shrink());
-    if renamed { name } else { name }
+    name
 }
 
+#[allow(clippy::too_many_arguments)]
 fn diff_options_menu(
     key: &str,
     mode: DiffMode,
@@ -1236,7 +1202,7 @@ fn diff_options_menu(
         for (label, checked, target) in items {
             let target = target.unwrap_or(DiffMode::Unified);
             let change = on_mode_change.clone();
-            let press = TxHandler::from_erased(move |mut s, tx| {
+            let press = TxHandler::from_erased(move |s, tx| {
                 change(target).call(s, tx);
             });
             rows = rows.child(menu_item_el(&label, &key_owned, at, count_items, Some(checked), Some(press), k));
@@ -1256,9 +1222,8 @@ fn diff_options_menu(
             let _ = &mut count_items;
         }
         let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
-        let surface = ringed(col().min_w(144.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG)
-            .focus_group()
-            .child(view);
+        let surface =
+            ringed(col().min_w(144.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG).focus_group().child(view);
         pop = pop.content(popup_motion(surface, 0.95));
     }
     pop.build(layer)
@@ -1437,7 +1402,10 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             bar = bar.child(leading);
         }
         if !self.hide_controls {
-            let mut left = row().shrink().items_center().gap(12.0)
+            let mut left = row()
+                .shrink()
+                .items_center()
+                .gap(12.0)
                 .child(say(file_count, weight(XS, 500.0), k.text_default).nowrap())
                 .child(diff_stats_text(totals.additions, totals.deletions, labels, k).offset(0.0, -0.5));
             let mut controls = row().items_center().gap(12.0);
@@ -1445,10 +1413,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
                 controls = controls.pt(6.5).pb(5.5);
             }
             let menu = self.on_mode_change.map(|on_change| {
-                let actions = self
-                    .on_expand_all
-                    .zip(self.on_collapse_all)
-                    .filter(|_| !self.files.is_empty());
+                let actions = self.on_expand_all.zip(self.on_collapse_all).filter(|_| !self.files.is_empty());
                 diff_options_menu(
                     &self.menu_key,
                     self.mode,
@@ -1763,7 +1728,7 @@ impl<'a> ArtifactsDiffList<'a> {
         self.build_inner(k, layer, false)
     }
 
-    fn build_inner(mut self, k: &Theme, layer: &mut Vec<El>, browser: bool) -> El {
+    fn build_inner(self, k: &Theme, layer: &mut Vec<El>, browser: bool) -> El {
         let labels = self.labels;
         let files = self.files;
         let mut expanded: HashSet<String> = match self.expanded {
@@ -1803,7 +1768,11 @@ impl<'a> ArtifactsDiffList<'a> {
         let expansions = self.expansions.unwrap_or(&empty_expansions);
         let mut list = col().w_full().min_w(0.0).gap(0.0).key(self.list_key.clone());
         if browser {
-            list = list.min_h(0.0).grow(1.0).scroll(ScrollSpec::default()).overscroll_behavior(rune::OverscrollBehavior::Contain);
+            list = list
+                .min_h(0.0)
+                .grow(1.0)
+                .scroll(ScrollSpec::default())
+                .overscroll_behavior(rune::OverscrollBehavior::Contain);
         }
         if !self.hide_toolbar {
             list = list.child(
@@ -1820,8 +1789,7 @@ impl<'a> ArtifactsDiffList<'a> {
         }
         if self.truncated {
             list = list.child(
-                el()
-                    .w_full()
+                el().w_full()
                     .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
                     .border_layout()
                     .px(16.0)
@@ -1914,13 +1882,7 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         let access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut DiffViewState> = Rc::new(access);
         let list_access = Rc::clone(&access);
         ArtifactsDiffBrowser {
-            list: ArtifactsDiffList::from_lens(
-                files,
-                mode,
-                labels,
-                state,
-                lens(move |s: &mut S| list_access(s)),
-            ),
+            list: ArtifactsDiffList::from_lens(files, mode, labels, state, lens(move |s: &mut S| list_access(s))),
             width: 0.0,
             browser_key: "artifacts-diff-browser".into(),
             state,
@@ -2023,17 +1985,7 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         let list = self.list.list_key(list_key.clone()).forced_open(selected).build_inner(k, layer, true);
         let mut outer = col().w_full().min_w(0.0).min_h(0.0).grow(1.0);
         if nav {
-            let tree = browser_tree(
-                files,
-                &paths,
-                &files_key,
-                &self.browser_key,
-                &list_key,
-                labels,
-                self.state,
-                &self.access,
-                k,
-            );
+            let tree = browser_tree(files, &paths, &files_key, &self.browser_key, labels, self.state, &self.access, k);
             let probe_access = Rc::clone(&self.access);
             let probe_key = list_key.clone();
             let probe_paths: Rc<Vec<String>> = Rc::new(paths.clone());
@@ -2063,18 +2015,17 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn browser_tree<S: 'static>(
     files: &[DiffFile],
     paths: &[String],
     files_key: &str,
     browser_key: &str,
-    list_key: &str,
     labels: &Labels,
     state: &DiffViewState,
     access: &Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut DiffViewState>,
     k: &Theme,
 ) -> El {
-    let _ = list_key;
     let mut hasher = DefaultHasher::new();
     files_key.hash(&mut hasher);
     let tree_key = format!("{browser_key}-{:x}", hasher.finish());
@@ -2090,62 +2041,53 @@ fn browser_tree<S: 'static>(
     let labels_owned: Rc<Labels> = Rc::new(labels.clone());
     let theme = *k;
     let selected_label = selected.clone();
-    let mut tree = FileTree::new(tree_key, tree_state, move |s: &mut S| {
-        let state = access_for_tree(s);
-        state.trees.entry(key_for_access.clone()).or_default()
-    })
-    .paths(paths.to_vec())
-    .default_expand_all(true)
-    .compact_folders(true)
-    .sticky_folders(true)
-    .label(labels.changed_files.clone())
-    .on_select(move |s: &mut S, path: String| {
-        let state = select_access(s);
-        state.browser.files_key = files_key_owned.clone();
-        state.browser.selected = Some(path.clone());
-        state.pending_scroll = Some(path);
-    })
-    .render_icon(move |item| {
-        if item.directory {
-            None
-        } else {
-            Some(ArtifactsFileIcon::new(&item.path).size(16.0).build(&theme))
-        }
-    })
-    .render_label(move |item| {
-        if item.directory {
-            None
-        } else {
-            let ink = if selected_label.as_deref() == Some(item.path.as_str()) { 500.0 } else { 400.0 };
-            let style = weight(SM, ink);
-            Some(
-                row()
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .shrink()
-                    .child(ArtifactsFileLabel::new(&item.label).style(style).build(&theme)),
-            )
-        }
-    })
-    .render_trailing(move |item| {
-        if item.directory {
-            return None;
-        }
-        let (additions, deletions) = *stats.get(&item.path)?;
-        Some(diff_stats_text(additions, deletions, labels_owned.as_ref(), &theme))
-    });
+    let mut tree =
+        FileTree::new(tree_key, tree_state, move |s: &mut S| {
+            let state = access_for_tree(s);
+            state.trees.entry(key_for_access.clone()).or_default()
+        })
+        .paths(paths.to_vec())
+        .default_expand_all(true)
+        .compact_folders(true)
+        .sticky_folders(true)
+        .label(labels.changed_files.clone())
+        .on_select(move |s: &mut S, path: String| {
+            let state = select_access(s);
+            state.browser.files_key = files_key_owned.clone();
+            state.browser.selected = Some(path.clone());
+            state.pending_scroll = Some(path);
+        })
+        .render_icon(move |item| {
+            if item.directory { None } else { Some(ArtifactsFileIcon::new(&item.path).size(16.0).build(&theme)) }
+        })
+        .render_label(move |item| {
+            if item.directory {
+                None
+            } else {
+                let ink = if selected_label.as_deref() == Some(item.path.as_str()) { 500.0 } else { 400.0 };
+                let style = weight(SM, ink);
+                Some(
+                    row()
+                        .min_w(0.0)
+                        .grow(1.0)
+                        .shrink()
+                        .child(ArtifactsFileLabel::new(&item.label).style(style).build(&theme)),
+                )
+            }
+        })
+        .render_trailing(move |item| {
+            if item.directory {
+                return None;
+            }
+            let (additions, deletions) = *stats.get(&item.path)?;
+            Some(diff_stats_text(additions, deletions, labels_owned.as_ref(), &theme))
+        });
     if let Some(path) = selected {
         tree = tree.selected(path);
     } else {
         tree = tree.no_selection();
     }
-    let inner = col()
-        .w_full()
-        .h_full()
-        .max_h_frac(1.0)
-        .min_h(0.0)
-        .sticky_top(0.0)
-        .child(tree.build(k));
+    let inner = col().w_full().h_full().max_h_frac(1.0).min_h(0.0).sticky_top(0.0).child(tree.build(k));
     let nav = col()
         .w_full()
         .min_w(0.0)
