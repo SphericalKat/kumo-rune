@@ -127,7 +127,7 @@ fn perf_items(page: &State, k: &Theme, highlight: bool, click: bool) -> Vec<El> 
                 .unit("ms")
                 .inactive(match (highlight, click) {
                     (true, _) => page.hovered.as_deref().is_some_and(|h| h != *name),
-                    (_, true) => page.hidden[i],
+                    (_, true) => page.hidden.get(i).copied().unwrap_or(false),
                     _ => false,
                 });
             if highlight {
@@ -302,16 +302,16 @@ fn demo_markers(s: &crate::State, k: &Theme) -> El {
         line("Errors", attention, data_for(page, 2, 1, now, 1.0, 50, 60_000.0, 0.3)),
     ];
     let markers = vec![
-        TimeseriesMarker::new(data[0].data[15][0])
+        TimeseriesMarker::new(data.first().and_then(|d| d.data.get(15)).map_or(now, |p| p[0]))
             .label("change a1b2c3d4")
             .description("Configuration change applied"),
-        TimeseriesMarker::new(data[0].data[16][0])
+        TimeseriesMarker::new(data.first().and_then(|d| d.data.get(16)).map_or(now, |p| p[0]))
             .label("change b2c3d4e5")
             .description("Routing rule updated"),
-        TimeseriesMarker::new(data[0].data[17][0])
+        TimeseriesMarker::new(data.first().and_then(|d| d.data.get(17)).map_or(now, |p| p[0]))
             .label("change c3d4e5f6")
             .description("Limit adjusted"),
-        TimeseriesMarker::new(data[0].data[34][0])
+        TimeseriesMarker::new(data.first().and_then(|d| d.data.get(34)).map_or(now, |p| p[0]))
             .label("change e5f6g7h8")
             .description("New version released")
             .line_style(MarkerLineStyle::Dotted),
@@ -372,7 +372,7 @@ fn demo_incomplete(s: &crate::State, k: &Theme) -> El {
     let now = page.now;
     let cat0 = ChartPalette::color(0, k);
     let d = data_for(page, 6, 0, now, 0.0, 50, 60_000.0, 1.0);
-    let at = d[d.len() - 5][0];
+    let at = d.get(d.len().saturating_sub(5)).map_or(now, |p| p[0]);
     let data = vec![line("Bandwidth", cat0, d)];
     TimeseriesChart::new(&s.ui, "ts-incomplete", data)
         .x_name("Time (UTC)")
@@ -502,12 +502,13 @@ fn demo_bar(s: &crate::State, k: &Theme) -> El {
 }
 
 fn legend_data(page: &State, demo: usize, now: f64, k: &Theme) -> Vec<TimeseriesData> {
-    (0..4)
-        .map(|i| {
+    PERF.iter()
+        .enumerate()
+        .map(|(i, (name, _))| {
             line(
-                PERF[i].0,
+                *name,
                 perf_color(i, k),
-                series_data(now, 3.0 - i as f64, 30, 60_000.0, 1.0 - i as f64 * 0.2),
+                data_for(page, demo, i, now, 3.0 - i as f64, 30, 60_000.0, 1.0 - i as f64 * 0.2),
             )
         })
         .collect()

@@ -365,7 +365,6 @@ impl<'a> TimeseriesChart<'a> {
 
         let layout = Layout::new(
             &self,
-            &visible,
             width,
             height,
             axis_text,
@@ -455,7 +454,7 @@ impl<'a> TimeseriesChart<'a> {
                         None => (lh.nearest_timestamp(&data_hover, &vis_hover, ev.x), None),
                     };
                     c.hover = Some(ChartHover { x: ev.x, y: ev.y, ts, marker });
-                    c.brush = if c.brush.is_some() { Some([c.brush.unwrap()[0], ev.x]) } else { None };
+                    c.brush = c.brush.map(|b| [b[0], ev.x]);
                 },
             ));
             let lens_leave = Rc::clone(&lens);
@@ -647,7 +646,6 @@ impl Layout {
     #[allow(clippy::too_many_arguments)]
     fn new(
         chart: &TimeseriesChart,
-        visible: &[bool],
         w: f32,
         h: f32,
         axis_text: Color,
@@ -660,10 +658,7 @@ impl Layout {
         // Visible data extents.
         let mut xmin = f64::INFINITY;
         let mut xmax = f64::NEG_INFINITY;
-        for (i, s) in chart.data.iter().enumerate() {
-            if !visible.get(i).copied().unwrap_or(true) {
-                continue;
-            }
+        for s in &chart.data {
             for p in &s.data {
                 xmin = xmin.min(p[0]);
                 xmax = xmax.max(p[0]);
@@ -681,14 +676,11 @@ impl Layout {
         // Y data extent: stacked totals for bars, raw values for lines.
         let (mut dmin, mut dmax) = (f64::INFINITY, f64::NEG_INFINITY);
         if kind == ChartKind::Bar {
-            let max_len = chart.data.iter().enumerate().filter(|(i, _)| visible.get(*i).copied().unwrap_or(true)).map(|(_, s)| s.data.len()).max().unwrap_or(0);
+            let max_len = chart.data.iter().map(|s| s.data.len()).max().unwrap_or(0);
             for idx in 0..max_len {
                 let mut total = 0.0;
                 let mut any = false;
-                for (i, s) in chart.data.iter().enumerate() {
-                    if !visible.get(i).copied().unwrap_or(true) {
-                        continue;
-                    }
+                for s in &chart.data {
                     if let Some(p) = s.data.get(idx) {
                         total += p[1];
                         any = true;
@@ -700,10 +692,7 @@ impl Layout {
                 }
             }
         } else {
-            for (i, s) in chart.data.iter().enumerate() {
-                if !visible.get(i).copied().unwrap_or(true) {
-                    continue;
-                }
+            for s in &chart.data {
                 for p in &s.data {
                     dmin = dmin.min(p[1]);
                     dmax = dmax.max(p[1]);
@@ -763,14 +752,7 @@ impl Layout {
         let raw_w = (w - 24.0 - grid_x).max(0.0);
 
         let n_points = if kind == ChartKind::Bar {
-            chart
-                .data
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| visible.get(*i).copied().unwrap_or(true))
-                .map(|(_, s)| s.data.len())
-                .max()
-                .unwrap_or(0)
+            chart.data.iter().map(|s| s.data.len()).max().unwrap_or(0)
         } else {
             0
         };
@@ -830,10 +812,7 @@ impl Layout {
             let mut min = f64::INFINITY;
             let mut max = f64::NEG_INFINITY;
             let mut count = 0usize;
-            for (i, s) in chart.data.iter().enumerate() {
-                if !visible.get(i).copied().unwrap_or(true) {
-                    continue;
-                }
+            for s in &chart.data {
                 for p in &s.data {
                     min = min.min(p[0]);
                     max = max.max(p[0]);
@@ -1346,9 +1325,8 @@ fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: 
     let grid = l.grid;
     let Some(band) = l.band else { return };
     let n = (grid.w / band).round().max(1.0) as usize;
-    // Stacked totals per index.
-    let mut totals = vec![0.0f64; n];
-    let ease = 1.0 - (1.0 - o.progress).powi(3);
+    let t = o.progress.clamp(0.0, 1.0);
+    let ease = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
     let bar_w = band * 0.69;
     let gap = (band - bar_w) / 2.0;
     for idx in 0..n {
@@ -1371,7 +1349,6 @@ fn draw_bars(s: &mut rune::Shape, l: &Layout, data: &[TimeseriesData], visible: 
             let color = if dim { series.color.alpha(0.1) } else { series.color };
             let x = grid.x + idx as f32 * band + gap;
             let w = bar_w * ease;
-            let _ = totals.get(idx);
             s.ops.push(rune::shape::Op::Rect { rect: [x, top, w, height], radius: 0.0, color });
         }
     }
