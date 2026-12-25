@@ -158,21 +158,11 @@ impl<'a> Dialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             if let Some(ui) = self.ui {
-                ui.closing_shield(&self.key, layer);
+                ui.closing_shield(&self.key, 0.15, true, layer);
             }
             return;
         }
-        let on_close = self.close.take().map(|close| {
-            if let Some(ui) = self.ui {
-                let (lens, key) = (Rc::clone(&ui.lens), self.key.clone());
-                TxHandler::from_erased(move |mut s, tx| {
-                    lens(s.reborrow()).begin_close(&key, 0.15, tx);
-                    close.call(s, tx);
-                })
-            } else {
-                close
-            }
-        });
+        let on_close = self.close.take();
         let cap_h = (h - if desktop { 96.0 } else { 64.0 }).max(0.0);
         let width = self.max_width.map_or_else(|| self.size.width(), |m| m.min(self.size.width()));
         let max_w = width.min((w - 32.0).max(0.0));
@@ -223,6 +213,10 @@ impl<'a> Dialog<'a> {
             k.line,
             SHADOW_DIALOG,
         );
+        let panel = match self.ui {
+            Some(ui) => ui.watch_dialog(&self.key, panel),
+            None => panel,
+        };
         let curve = Curve::tween_proportional(0.15, EASE);
         mount_with(
             dialog,
@@ -482,22 +476,15 @@ impl<'a> LayerDialog<'a> {
         };
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
+            let seconds = if desktop { 0.2 } else { self.ui.sheet(&self.key).leaving.unwrap_or(0.4) as f64 };
+            self.ui.closing_shield(&self.key, seconds, false, layer);
             return;
         }
         let condensed = self.ui.condensed(&self.key);
         let close_label = self.close_label.take().unwrap_or_else(|| "Close".into());
         let dismiss_label =
             self.dismiss_label.take().unwrap_or_else(|| if self.alert { "Cancel".into() } else { "Close".into() });
-        let ui_lens = Rc::clone(&self.ui.lens);
-        let ui_key = self.key.clone();
-        let close = self.close.take().map(|close| {
-            let lens = Rc::clone(&ui_lens);
-            let key = ui_key.clone();
-            TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).clear_dialog(&key);
-                close.call(s, tx);
-            })
-        });
+        let close = self.close.take();
         let sheet = self.ui.sheet(&self.key);
 
         let px = if desktop { 18.0 } else { 16.0 };
@@ -582,23 +569,22 @@ impl<'a> LayerDialog<'a> {
                 }
             })
             .child(content);
-        // The scrollbar waits for a move of the pointer: a dialog that opens under it does not show the bar.
-        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let enter = PointerHandler::from_erased(move |s, _, _| lens(s).set_bar_hover(&key, true));
-        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let leave = BoolHandler::from_erased(move |s, on, _| {
-            if !on {
-                lens(s).set_bar_hover(&key, false);
-            }
-        });
-        let body_view = col()
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .child(scroller)
-            .children(scrollbar(self.ui, &self.key, k))
-            .on_pointer_move_local_handler(enter)
-            .on_hover_change_handler(leave);
+        let body_view = col().w_full().shrink().min_h(0.0).child(scroller).children(scrollbar(self.ui, &self.key, k));
+        // On a phone the sheet slides in under a resting pointer: Kumo's bar waits for a move there. On desktop the dialog opens in place under it.
+        let body_view = if desktop {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            body_view.on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| lens(s).set_bar_hover(&key, on)))
+        } else {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let enter = PointerHandler::from_erased(move |s, _, _| lens(s).set_bar_hover(&key, true));
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let leave = BoolHandler::from_erased(move |s, on, _| {
+                if !on {
+                    lens(s).set_bar_hover(&key, false);
+                }
+            });
+            body_view.on_pointer_move_local_handler(enter).on_hover_change_handler(leave)
+        };
         let mut primary = still(col())
             .w_full()
             .shrink()
@@ -737,6 +723,7 @@ impl<'a> LayerDialog<'a> {
         let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
             lens(s.reborrow()).set_panel_rect(&key, rect);
         }));
+        let card = self.ui.watch_dialog(&self.key, card);
         mount_with(
             dialog,
             card,
@@ -760,11 +747,12 @@ fn viewport_key(key: &str) -> String {
 /// The scrollbar over the content of the dialog with `key`. It shows while the pointer is there or the content scrolls.
 fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
     let [offset, max, viewport] = ui.scroll_pos(key).filter(|[_, max, viewport]| *max > 0.5 && *viewport > 30.0)?;
-    let track = viewport - 14.0;
+    let track = viewport - 12.0;
     let size = (track * viewport / (viewport + max)).max(16.0);
-    let room = track - size;
+    let room = track - size - 2.0;
     let fade = Curve::tween_proportional(FAST, EASE);
     let thumb = el()
+        .key(format!("{key}-thumb"))
         .pin(Some(1.0), Some(1.0 + (offset / max).clamp(0.0, 1.0) * room), None, None)
         .w(6.0)
         .h(size)
@@ -776,6 +764,7 @@ fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
         .press_motion(fade, fade);
     let viewport_key = viewport_key(key);
     let bar = el()
+        .key(format!("{key}-scrollbar"))
         .pin(None, Some(6.0), Some(2.0), Some(6.0))
         .w(8.0)
         .a11y_hidden()
