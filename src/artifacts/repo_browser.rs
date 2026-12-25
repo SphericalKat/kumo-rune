@@ -772,6 +772,12 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         if options.has_tokens {
             items.push((Tab::Tokens, labels.tokens.clone(), &icons::LOCK_SIMPLE));
         }
+        // Kumo keeps the Tokens tab mounted and hides it by class, so only the options and
+        // labels below count as child or text changes for its overflow observer.
+        let tab_sig = format!(
+            "{}|{}|{}|{}|{}|{}",
+            options.has_compare, options.has_tokens, labels.files, labels.compare, labels.commits, labels.tokens
+        );
         if compact {
             items.retain(|(tab, _, _)| *tab != Tab::Tokens || location.tab == Tab::Tokens);
         }
@@ -858,7 +864,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .inert()
             .a11y_hidden();
         let strip = self.state.tab_strip;
-        let overflow = strip.max > 1.0;
+        let overflow = self.state.tab_fade;
         let scroll_lens = lens_of(&self.access);
         let mut view = row()
             .key(view_key)
@@ -872,7 +878,21 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .on_scroll_offset_handler(move |mut s: StateAccess, pos: ScrollPos, tx: &mut Tx| {
                 let state = scroll_lens(s.reborrow());
                 let next = TabStrip { offset: pos.offset[0], max: pos.max[0], viewport: pos.viewport[0] };
-                if state.tab_strip == next {
+                let prev = state.tab_strip;
+                // Kumo measures overflow on mount, resize, scroll and tab or label changes,
+                // not every frame; a tab shown by a class change keeps the old measurement.
+                let children = state.tab_sig != tab_sig;
+                if children {
+                    state.tab_sig = tab_sig.clone();
+                }
+                if prev.viewport <= 0.0
+                    || children
+                    || (prev.viewport - next.viewport).abs() > 0.01
+                    || (prev.offset - next.offset).abs() > 0.01
+                {
+                    state.tab_fade = next.max > 1.0;
+                }
+                if prev == next {
                     tx.live_only();
                 } else {
                     state.tab_strip = next;

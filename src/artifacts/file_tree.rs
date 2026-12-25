@@ -1,5 +1,6 @@
 //! The FileTree component and the phone file sheet.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
@@ -369,7 +370,7 @@ impl From<&TreeRow> for FileTreeItem {
 /// it opens the folder's ancestors, scrolls to the row and focuses it without selecting it.
 #[derive(Clone, Debug)]
 pub struct FileTreeState {
-    open: HashSet<String>,
+    open: RefCell<Open>,
     selected: Option<String>,
     cursor: Option<String>,
     scroll: f32,
@@ -380,9 +381,14 @@ pub struct FileTreeState {
     request: Option<Reveal>,
     typed_text: String,
     typed_at: f64,
+    reported_expanded: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Open {
+    folders: HashSet<String>,
     last_target: String,
     initialized: bool,
-    reported_expanded: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug)]
@@ -394,7 +400,7 @@ struct Reveal {
 impl Default for FileTreeState {
     fn default() -> FileTreeState {
         FileTreeState {
-            open: HashSet::new(),
+            open: RefCell::new(Open::default()),
             selected: None,
             cursor: None,
             scroll: 0.0,
@@ -404,8 +410,6 @@ impl Default for FileTreeState {
             request: None,
             typed_text: String::new(),
             typed_at: 0.0,
-            last_target: String::new(),
-            initialized: false,
             reported_expanded: None,
         }
     }
@@ -421,14 +425,14 @@ impl FileTreeState {
     pub fn reveal(&mut self, path: &str) {
         let path = path.trim_end_matches('/');
         for parent in parents(path) {
-            self.open.insert(parent);
+            self.open.get_mut().folders.insert(parent);
         }
         self.request = Some(Reveal { path: path.to_owned(), focus: true });
     }
 
     /// The folders open now, outermost first.
     pub fn expanded(&self) -> Vec<String> {
-        let mut open: Vec<String> = self.open.iter().cloned().collect();
+        let mut open: Vec<String> = self.open.borrow().folders.iter().cloned().collect();
         open.sort();
         open
     }
@@ -657,18 +661,29 @@ impl<'a> FileTree<'a> {
                 _ => String::new(),
             },
         };
-        let mut open = state.open.clone();
-        if !state.initialized {
-            if self.default_expand_all {
-                open.extend(sorted.keys());
-            } else {
-                open.extend(parents(&target));
+        let (mut open, target_changed) = {
+            let mut opened = state.open.borrow_mut();
+            let target_changed = target != opened.last_target;
+            if !opened.initialized {
+                if self.default_expand_all {
+                    opened.folders.extend(sorted.keys());
+                } else {
+                    opened.folders.extend(parents(&target));
+                }
+                opened.initialized = true;
+                opened.last_target = target.clone();
+            } else if target_changed {
+                if !target.is_empty() {
+                    opened.folders.extend(parents(&target));
+                }
+                opened.last_target = target.clone();
             }
-        }
-        let target_changed = target != state.last_target;
-        if target_changed && !target.is_empty() {
-            open.extend(parents(&target));
-        }
+            let mut open = opened.folders.clone();
+            if let Some(reveal) = &state.request {
+                open.extend(parents(&reveal.path));
+            }
+            (open, target_changed)
+        };
         let request = state.request.clone().or_else(|| {
             (target_changed && !target.is_empty())
                 .then(|| Reveal { path: target.trim_end_matches('/').to_owned(), focus: false })
@@ -896,23 +911,25 @@ impl Wiring {
         row_key(&self.key, path)
     }
 
-    /// The open folders a change starts from, adopting the initial expansion and pending target.
+    /// The open folders a change starts from, with the pending target and reveal applied.
     fn adopt(&self, state: &mut FileTreeState) -> HashSet<String> {
-        let mut open = state.open.clone();
-        if !state.initialized {
-            // Initial expansion matches what the last build drew.
-            for row in self.rows.iter().filter(|row| row.expanded) {
-                open.insert(row.path.clone());
+        let mut open = {
+            let opened = state.open.get_mut();
+            if !opened.initialized {
+                opened.initialized = true;
+                opened.last_target = self.target.clone();
             }
-        }
-        if self.target != state.last_target && !self.target.is_empty() {
-            open.extend(parents(&self.target));
-        }
+            if self.target != opened.last_target {
+                if !self.target.is_empty() {
+                    opened.folders.extend(parents(&self.target));
+                }
+                opened.last_target = self.target.clone();
+            }
+            opened.folders.clone()
+        };
         if let Some(reveal) = &state.request {
             open.extend(parents(&reveal.path));
         }
-        state.initialized = true;
-        state.last_target = self.target.clone();
         open
     }
 
@@ -929,7 +946,7 @@ impl Wiring {
         }
         {
             let state = (self.access)(s.reborrow());
-            state.open = open;
+            state.open.get_mut().folders = open;
         }
         self.report(s, tx);
     }
@@ -939,7 +956,8 @@ impl Wiring {
         let expanded = {
             let state = (self.access)(s.reborrow());
             let measure = |label: &str| measure_label(label, self.density);
-            let visible = visible_rows(&self.sorted, &state.open, self.compact, state.width, &measure);
+            let folders = state.open.borrow().folders.clone();
+            let visible = visible_rows(&self.sorted, &folders, self.compact, state.width, &measure);
             let expanded: Vec<String> =
                 visible.rows.iter().filter(|row| row.expanded).map(|row| row.path.clone()).collect();
             if state.reported_expanded.as_deref() == Some(expanded.as_slice()) {
@@ -1073,7 +1091,7 @@ impl Wiring {
                 }
             }
             state.request = None;
-            state.last_target = self.target.clone();
+            state.open.get_mut().last_target = self.target.clone();
             if self.expanded_change.is_some() {
                 let expanded: Vec<String> =
                     self.rows.iter().filter(|row| row.expanded).map(|row| row.path.clone()).collect();
@@ -1108,8 +1126,8 @@ impl Wiring {
             if (state.extra - extra).abs() > 0.001 {
                 state.extra = extra;
             }
-            if self.target.is_empty() && !state.last_target.is_empty() {
-                state.last_target.clear();
+            if self.target.is_empty() && !state.open.borrow().last_target.is_empty() {
+                state.open.get_mut().last_target.clear();
             }
             if self.expanded_change.is_some() && state.reported_expanded.is_none() {
                 let expanded: Vec<String> =
