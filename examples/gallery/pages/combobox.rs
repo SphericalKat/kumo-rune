@@ -1,11 +1,454 @@
-use kumo_rune::Theme;
-use rune::El;
+use kumo_rune::{Button, Combobox, SuggestState, Theme};
+use rune::{El, el, row};
 
 use super::Demos;
 
-#[derive(Default)]
-pub struct State {}
+const FRUITS: [&str; 37] = [
+    "Apple",
+    "Apricot",
+    "Avocado",
+    "Banana",
+    "Blackberry",
+    "Blueberry",
+    "Cantaloupe",
+    "Cherry",
+    "Coconut",
+    "Cranberry",
+    "Date",
+    "Dragon Fruit",
+    "Fig",
+    "Grape",
+    "Grapefruit",
+    "Guava",
+    "Honeydew",
+    "Kiwi",
+    "Lemon",
+    "Lime",
+    "Lychee",
+    "Mango",
+    "Nectarine",
+    "Orange",
+    "Papaya",
+    "Passion Fruit",
+    "Peach",
+    "Pear",
+    "Persimmon",
+    "Pineapple",
+    "Plum",
+    "Pomegranate",
+    "Raspberry",
+    "Starfruit",
+    "Strawberry",
+    "Tangerine",
+    "Watermelon",
+];
 
-pub fn demos(_: &crate::State, _: &'static Theme, _: &mut Vec<El>) -> Demos {
-    vec![]
+const LANGUAGES: [(&str, &str, &str); 16] = [
+    ("en", "English", "🇬🇧"),
+    ("cs", "Čeština", "🇨🇿"),
+    ("de", "Deutsch", "🇩🇪"),
+    ("es", "Español", "🇪🇸"),
+    ("fr", "Français", "🇫🇷"),
+    ("it", "Italiano", "🇮🇹"),
+    ("pt-BR", "Português (Brasil)", "🇧🇷"),
+    ("pt-PT", "Português (Portugal)", "🇵🇹"),
+    ("sv", "Svenska", "🇸🇪"),
+    ("vi", "Tiếng Việt", "🇻🇳"),
+    ("tr", "Türkçe", "🇹🇷"),
+    ("ru", "Русский", "🇷🇺"),
+    ("ja", "日本語", "🇯🇵"),
+    ("ko", "한국어", "🇰🇷"),
+    ("zh-Hans", "简体中文", "🇨🇳"),
+    ("zh-Hant", "繁體中文", "🇹🇼"),
+];
+
+const DATABASES: [(&str, &str); 20] = [
+    ("postgres", "PostgreSQL"),
+    ("mysql", "MySQL"),
+    ("mariadb", "MariaDB"),
+    ("mongodb", "MongoDB"),
+    ("redis", "Redis"),
+    ("sqlite", "SQLite"),
+    ("cassandra", "Apache Cassandra"),
+    ("dynamodb", "Amazon DynamoDB"),
+    ("couchdb", "CouchDB"),
+    ("neo4j", "Neo4j"),
+    ("elasticsearch", "Elasticsearch"),
+    ("cockroachdb", "CockroachDB"),
+    ("timescaledb", "TimescaleDB"),
+    ("clickhouse", "ClickHouse"),
+    ("firestore", "Google Firestore"),
+    ("supabase", "Supabase"),
+    ("planetscale", "PlanetScale"),
+    ("fauna", "Fauna"),
+    ("d1", "Cloudflare D1"),
+    ("turso", "Turso"),
+];
+
+const SERVERS: [(&str, &[(&str, &str)]); 5] = [
+    (
+        "Asia",
+        &[
+            ("japan", "Japan"),
+            ("china", "China"),
+            ("singapore", "Singapore"),
+            ("south-korea", "South Korea"),
+            ("india", "India"),
+            ("hong-kong", "Hong Kong"),
+            ("taiwan", "Taiwan"),
+            ("thailand", "Thailand"),
+        ],
+    ),
+    (
+        "Europe",
+        &[
+            ("germany", "Germany"),
+            ("france", "France"),
+            ("italy", "Italy"),
+            ("uk", "United Kingdom"),
+            ("netherlands", "Netherlands"),
+            ("spain", "Spain"),
+            ("poland", "Poland"),
+            ("sweden", "Sweden"),
+        ],
+    ),
+    (
+        "North America",
+        &[
+            ("us-east", "United States (East)"),
+            ("us-west", "United States (West)"),
+            ("canada", "Canada"),
+            ("mexico", "Mexico"),
+        ],
+    ),
+    (
+        "South America",
+        &[("brazil", "Brazil"), ("argentina", "Argentina"), ("chile", "Chile")],
+    ),
+    ("Oceania", &[("australia", "Australia"), ("new-zealand", "New Zealand")]),
+];
+
+const BOTS: [(&str, &str, &str); 20] = [
+    ("googlebot", "Googlebot", "Google"),
+    ("bingbot", "Bingbot", "Microsoft"),
+    ("yandexbot", "YandexBot", "Yandex"),
+    ("duckduckbot", "DuckDuckBot", "DuckDuckGo"),
+    ("baiduspider", "Baiduspider", "Baidu"),
+    ("slurp", "Yahoo Slurp", "Yahoo"),
+    ("applebot", "Applebot", "Apple"),
+    ("facebookbot", "Facebookbot", "Meta"),
+    ("twitterbot", "Twitterbot", "X"),
+    ("linkedinbot", "LinkedInBot", "LinkedIn"),
+    ("pinterestbot", "Pinterest", "Pinterest"),
+    ("discordbot", "Discordbot", "Discord"),
+    ("slackbot", "Slackbot", "Slack"),
+    ("telegrambot", "TelegramBot", "Telegram"),
+    ("whatsapp", "WhatsApp", "Meta"),
+    ("semrushbot", "SemrushBot", "Semrush"),
+    ("ahrefsbot", "AhrefsBot", "Ahrefs"),
+    ("mj12bot", "MJ12bot", "Majestic"),
+    ("dotbot", "DotBot", "Moz"),
+    ("petalbot", "PetalBot", "Huawei"),
+];
+
+pub struct State {
+    hero: SuggestState,
+    hero_value: Option<String>,
+    sizes_sm: SuggestState,
+    sizes_sm_value: Option<String>,
+    sizes_base: SuggestState,
+    sizes_base_value: Option<String>,
+    inside_sm: SuggestState,
+    inside_sm_value: Option<String>,
+    inside_base: SuggestState,
+    inside_base_value: Option<String>,
+    searchable: SuggestState,
+    searchable_value: Option<String>,
+    select: SuggestState,
+    select_value: Option<String>,
+    create: SuggestState,
+    create_value: Option<String>,
+    custom: SuggestState,
+    custom_value: Option<String>,
+    grouped: SuggestState,
+    grouped_value: Option<String>,
+    multiple: SuggestState,
+    bots: Vec<String>,
+    field: SuggestState,
+    field_value: Option<String>,
+    disabled_items: SuggestState,
+    disabled_items_value: Option<String>,
+    error: SuggestState,
+    error_value: Option<String>,
+    disabled_input: SuggestState,
+    disabled_value: SuggestState,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State {
+            hero: SuggestState::new("Apple"),
+            hero_value: Some("Apple".into()),
+            sizes_sm: SuggestState::default(),
+            sizes_sm_value: None,
+            sizes_base: SuggestState::default(),
+            sizes_base_value: None,
+            inside_sm: SuggestState::default(),
+            inside_sm_value: Some("en".into()),
+            inside_base: SuggestState::default(),
+            inside_base_value: Some("cs".into()),
+            searchable: SuggestState::default(),
+            searchable_value: Some("en".into()),
+            select: SuggestState::default(),
+            select_value: None,
+            create: SuggestState::default(),
+            create_value: None,
+            custom: SuggestState::default(),
+            custom_value: Some("en".into()),
+            grouped: SuggestState::default(),
+            grouped_value: None,
+            multiple: SuggestState::default(),
+            bots: Vec::new(),
+            field: SuggestState::default(),
+            field_value: None,
+            disabled_items: SuggestState::default(),
+            disabled_items_value: None,
+            error: SuggestState::default(),
+            error_value: None,
+            disabled_input: SuggestState::new("Apple"),
+            disabled_value: SuggestState::default(),
+        }
+    }
+}
+
+fn state(s: &mut crate::State) -> &mut State {
+    &mut s.pages.combobox
+}
+
+fn language_label(index: usize) -> String {
+    let (_, label, emoji) = LANGUAGES[index];
+    format!("{emoji}  {label}")
+}
+
+pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+    let page = &s.pages.combobox;
+
+    let hero = FRUITS.iter().fold(
+        Combobox::new("cb-hero", "Fruit", &page.hero, |s: &mut crate::State| &mut state(s).hero)
+            .placeholder("Please select"),
+        |c, fruit| c.option(*fruit, *fruit),
+    );
+    let hero = hero
+        .current(page.hero_value.as_deref())
+        .on_change(|s: &mut crate::State, id| state(s).hero_value = id.map(str::to_owned))
+        .build(k, layer);
+
+    let sm = FRUITS[..8].iter().fold(
+        Combobox::new("cb-size-sm", "Fruit", &page.sizes_sm, |s: &mut crate::State| &mut state(s).sizes_sm)
+            .size(kumo_rune::Size::Sm)
+            .placeholder("Small (sm)"),
+        |c, fruit| c.option(*fruit, *fruit),
+    )
+    .current(page.sizes_sm_value.as_deref())
+    .on_change(|s: &mut crate::State, id| state(s).sizes_sm_value = id.map(str::to_owned))
+    .build(k, layer);
+    let base = FRUITS[..8].iter().fold(
+        Combobox::new("cb-size-base", "Fruit", &page.sizes_base, |s: &mut crate::State| &mut state(s).sizes_base)
+            .size(kumo_rune::Size::Base)
+            .placeholder("Base (default)"),
+        |c, fruit| c.option(*fruit, *fruit),
+    )
+    .current(page.sizes_base_value.as_deref())
+    .on_change(|s: &mut crate::State, id| state(s).sizes_base_value = id.map(str::to_owned))
+    .build(k, layer);
+    let sizes = row().w(431.0).flex_wrap().items_center().gap(16.0).children([sm, base]);
+
+    let inside_sm = LANGUAGES.iter().enumerate().fold(
+        Combobox::new("cb-inside-sm", "Language", &page.inside_sm, |s: &mut crate::State| &mut state(s).inside_sm)
+            .trigger_value()
+            .size(kumo_rune::Size::Sm)
+            .width(160.0)
+            .search("Search"),
+        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+    )
+    .current(page.inside_sm_value.as_deref())
+    .on_change(|s: &mut crate::State, id| state(s).inside_sm_value = id.map(str::to_owned))
+    .build(k, layer);
+    let inside_base = LANGUAGES.iter().enumerate().fold(
+        Combobox::new("cb-inside-base", "Language", &page.inside_base, |s: &mut crate::State| {
+            &mut state(s).inside_base
+        })
+        .trigger_value()
+        .width(180.0)
+        .search("Search"),
+        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+    )
+    .current(page.inside_base_value.as_deref())
+    .on_change(|s: &mut crate::State, id| state(s).inside_base_value = id.map(str::to_owned))
+    .build(k, layer);
+    let sizes_inside = row().flex_wrap().items_center().gap(16.0).children([inside_sm, inside_base]);
+
+    let searchable = LANGUAGES.iter().enumerate().fold(
+        Combobox::new("cb-searchable", "Language", &page.searchable, |s: &mut crate::State| &mut state(s).searchable)
+            .trigger_value()
+            .width(200.0)
+            .search("Search languages"),
+        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+    )
+    .current(page.searchable_value.as_deref())
+    .on_change(|s: &mut crate::State, id| state(s).searchable_value = id.map(str::to_owned))
+    .build(k, layer);
+
+    let select = LANGUAGES.iter().enumerate().fold(
+        Combobox::new("cb-select", "Language", &page.select, |s: &mut crate::State| &mut state(s).select)
+            .trigger_value()
+            .width(200.0)
+            .placeholder("Select a language")
+            .search("Search languages"),
+        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+    )
+    .current(page.select_value.as_deref())
+    .on_change(|s: &mut crate::State, id| state(s).select_value = id.map(str::to_owned))
+    .build(k, layer);
+
+    let create = DATABASES.iter().fold(
+        Combobox::new("cb-create", "Database", &page.create, |s: &mut crate::State| &mut state(s).create)
+            .trigger_value()
+            .width(240.0)
+            .placeholder("Select a database")
+            .search("Search databases")
+            .empty("No databases found."),
+        |c, (id, label)| c.option(*id, *label),
+    )
+    .current(page.create_value.as_deref())
+    .on_change(|s: &mut crate::State, id| state(s).create_value = id.map(str::to_owned))
+    .build(k, layer);
+
+    let custom = LANGUAGES.iter().enumerate().fold(
+        Combobox::new("cb-custom", "Language", &page.custom, |s: &mut crate::State| &mut state(s).custom)
+            .trigger_custom()
+            .search("Search languages"),
+        |c, (i, (id, _, _))| c.option(*id, language_label(i)),
+    )
+    .current(page.custom_value.as_deref())
+    .on_change(|s: &mut crate::State, id| state(s).custom_value = id.map(str::to_owned))
+    .build(k, layer);
+
+    let mut grouped = Combobox::new("cb-grouped", "Server", &page.grouped, |s: &mut crate::State| {
+        &mut state(s).grouped
+    })
+    .placeholder("Select server")
+    .width(200.0);
+    for (name, items) in SERVERS {
+        grouped = grouped.group(name);
+        for (id, label) in items {
+            grouped = grouped.option(*id, *label);
+        }
+    }
+    let grouped = grouped
+        .current(page.grouped_value.as_deref())
+        .on_change(|s: &mut crate::State, id| state(s).grouped_value = id.map(str::to_owned))
+        .build(k, layer);
+
+    let multiple =
+        Combobox::new("cb-multiple", "Bots", &page.multiple, |s: &mut crate::State| &mut state(s).multiple)
+            .multiple(true)
+            .width(400.0)
+            .placeholder("Select bots")
+            .max_height(200.0)
+            .selected(page.bots.clone());
+    let multiple = BOTS
+        .iter()
+        .fold(multiple, |c, (id, label, author)| c.option_detail(*id, *label, *author))
+        .on_change_many(|s: &mut crate::State, ids| state(s).bots = ids.to_vec())
+        .build(k, layer);
+    let multiple = row().gap(8.0).items_start().child(multiple).child(Button::new("Submit").primary().build(k));
+
+    let field = el().w(320.0).child(
+        DATABASES
+            .iter()
+            .fold(
+                Combobox::new("cb-field", "Database", &page.field, |s: &mut crate::State| &mut state(s).field)
+                    .field_label("Database")
+                    .description("Select your preferred database")
+                    .placeholder("Select database"),
+                |c, (id, label)| c.option(*id, *label),
+            )
+            .current(page.field_value.as_deref())
+            .on_change(|s: &mut crate::State, id| state(s).field_value = id.map(str::to_owned))
+            .build(k, layer),
+    );
+
+    let disabled_input = FRUITS.iter().fold(
+        Combobox::new("cb-disabled-input", "Fruit", &page.disabled_input, |s: &mut crate::State| {
+            &mut state(s).disabled_input
+        })
+        .placeholder("Select fruit")
+        .width(200.0)
+        .disabled(true),
+        |c, fruit| c.option(*fruit, *fruit),
+    )
+    .current(Some("Apple"))
+    .build(k, layer);
+    let disabled_value = LANGUAGES.iter().enumerate().fold(
+        Combobox::new("cb-disabled-value", "Language", &page.disabled_value, |s: &mut crate::State| {
+            &mut state(s).disabled_value
+        })
+        .trigger_value()
+        .width(200.0)
+        .disabled(true)
+        .search("Search"),
+        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+    )
+    .current(Some("en"))
+    .build(k, layer);
+    let disabled = row().flex_wrap().items_start().gap(16.0).children([disabled_input, disabled_value]);
+
+    let disabled_items = el().w(320.0).child(
+        Combobox::new("cb-disabled-items", "Database", &page.disabled_items, |s: &mut crate::State| {
+            &mut state(s).disabled_items
+        })
+        .placeholder("Select database")
+        .option("postgres", "PostgreSQL")
+        .option("mysql", "MySQL")
+        .option_hint("mariadb", "MariaDB", "Beta", true)
+        .option("mongodb", "MongoDB")
+        .option_hint("cassandra", "Apache Cassandra", "Coming soon", true)
+        .option("redis", "Redis")
+        .option("d1", "Cloudflare D1")
+        .current(page.disabled_items_value.as_deref())
+        .on_change(|s: &mut crate::State, id| state(s).disabled_items_value = id.map(str::to_owned))
+        .build(k, layer),
+    );
+
+    let error = el().w(320.0).child(
+        DATABASES
+            .iter()
+            .fold(
+                Combobox::new("cb-error", "Database", &page.error, |s: &mut crate::State| &mut state(s).error)
+                    .field_label("Database")
+                    .error("Please select a database")
+                    .placeholder("Select database"),
+                |c, (id, label)| c.option(*id, *label),
+            )
+            .current(page.error_value.as_deref())
+            .on_change(|s: &mut crate::State, id| state(s).error_value = id.map(str::to_owned))
+            .build(k, layer),
+    );
+
+    vec![
+        ("Combobox", hero),
+        ("Sizes", sizes),
+        ("Sizes Searchable Inside", sizes_inside),
+        ("Searchable Item (Inside)", searchable),
+        ("Searchable Select with Placeholder", select),
+        ("Object Item Collections", create),
+        ("Custom Trigger", custom),
+        ("Grouped", grouped),
+        ("Multiple", multiple),
+        ("With Field", field),
+        ("Disabled", disabled),
+        ("Disabled Items", disabled_items),
+        ("Error State", error),
+    ]
 }

@@ -27,7 +27,8 @@ use crate::base::{
     EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_shift, fade, focus_ring, glyph, popup_motion, ringed, say,
     still,
 };
-use crate::display::{Badge, BadgeVariant, Token};
+use crate::Token;
+use crate::display::{Badge, BadgeVariant};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Button, Theme};

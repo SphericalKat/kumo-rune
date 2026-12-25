@@ -1,10 +1,12 @@
 use std::rc::Rc;
 
-use rune::{Cursor, Curve, El, IntoPressHandler, LiveRegion, TxHandler, row};
+use rune::{BoolHandler, Cursor, Curve, El, IntoPressHandler, LiveRegion, Side, TxHandler, el, row};
 
-use crate::base::{EASE, POPUP, Size, focus_ring, glyph, ringed, say, still};
+use crate::base::{EASE, FAST, Size, browser_shift, focus_ring, glyph, ringed, say, still};
 use crate::type_::{MONO, XS};
 use crate::{Text, Theme, Ui, icons};
+
+const COPIED_SECS: f64 = 1.5;
 
 /// Text to copy, with a button that copies it.
 pub struct ClipboardText<'a> {
@@ -13,12 +15,26 @@ pub struct ClipboardText<'a> {
     text: String,
     copy: Option<String>,
     size: Size,
+    masked: bool,
+    tooltip: Option<(String, String, Side)>,
+    labels: (String, String, String),
+    on_copy: Option<TxHandler>,
 }
 
 impl<'a> ClipboardText<'a> {
     /// `key` must be unique in the window.
     pub fn new(ui: &'a Ui, key: impl Into<String>, text: impl Into<String>) -> ClipboardText<'a> {
-        ClipboardText { ui, key: key.into(), text: text.into(), copy: None, size: Size::Lg }
+        ClipboardText {
+            ui,
+            key: key.into(),
+            text: text.into(),
+            copy: None,
+            size: Size::Lg,
+            masked: false,
+            tooltip: None,
+            labels: ("Copy to clipboard".into(), "Reveal value".into(), "Hide value".into()),
+            on_copy: None,
+        }
     }
 
     /// Copies `text` instead of the text that shows.
@@ -33,35 +49,70 @@ impl<'a> ClipboardText<'a> {
         self
     }
 
-    pub fn build(self, k: &Theme) -> El {
-        let (h, radius, font) = match self.size {
-            Size::Xs | Size::Sm => (26.0, 6.0, XS.mono()),
-            Size::Base => (36.0, 8.0, MONO),
-            Size::Lg => (40.0, 8.0, MONO),
+    /// Hides the value until someone presses the eye button.
+    pub fn masked(mut self, masked: bool) -> Self {
+        self.masked = masked;
+        self
+    }
+
+    /// Shows a tooltip on hover and an anchored toast after copying.
+    pub fn tooltip(mut self, text: impl Into<String>, copied_text: impl Into<String>, side: Side) -> Self {
+        self.tooltip = Some((text.into(), copied_text.into(), side));
+        self
+    }
+
+    /// The accessible names of the copy, reveal and hide buttons.
+    pub fn labels(mut self, copy: impl Into<String>, reveal: impl Into<String>, hide: impl Into<String>) -> Self {
+        self.labels = (copy.into(), reveal.into(), hide.into());
+        self
+    }
+
+    /// Runs after the copy.
+    pub fn on_copy<M>(mut self, f: impl IntoPressHandler<M>) -> Self {
+        self.on_copy = Some(f.into_tx_handler());
+        self
+    }
+
+    pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let (h, radius, font, icon_size) = match self.size {
+            Size::Xs | Size::Sm => (26.0, 6.0, XS.mono(), 12.0),
+            Size::Base => (36.0, 8.0, MONO, 14.0),
+            Size::Lg => (40.0, 8.0, MONO, 14.0),
         };
-        let icon_size = if h < 30.0 { 12.0 } else { 14.0 };
+        let revealed = self.ui.is_revealed(&self.key);
         let done = self.ui.is_copied(&self.key);
         let slide = Curve::tween(0.2, EASE);
-        let face = |icon, shown: bool, away: f32| {
+        let face = |icon, shown: bool, away: f32, key: String| {
             row()
+                .key(key.clone())
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
                 .offset(0.0, if shown { 0.0 } else { away })
                 .offset_motion(slide)
+                .opacity_motion(slide)
                 .animated_changes()
                 .opacity(if shown { 1.0 } else { 0.0 })
                 .inert()
-                .child(glyph(icon, icon_size, k.text_default))
+                .child(glyph(icon, icon_size, k.text_default).key(format!("{key}-glyph")))
         };
-        let (lens, id) = (Rc::clone(&self.ui.lens), self.key.clone());
+        let anchor = format!("{}-copy", self.key);
+        let (lens, id, anchor_id) = (Rc::clone(&self.ui.lens), self.key.clone(), anchor.clone());
         let value = self.copy.unwrap_or_else(|| self.text.clone());
-        let copy = still(row())
-            .key(format!("{}-copy", self.key))
+        let then = self.on_copy;
+        let tooltip_key = format!("{}-tip", self.key);
+        let tip_cfg = self.tooltip.clone();
+        let tip_for_press = tip_cfg.clone();
+        let copied_label = tip_cfg.as_ref().map_or_else(|| "Copied".to_owned(), |(_, copied, _)| copied.clone());
+        let copy_label = self.labels.0.clone();
+        let copy = row()
+            .key(anchor.clone())
             .role("button")
-            .label(if done { "Copied" } else { "Copy to clipboard" })
+            .label(if done { copied_label.clone() } else { copy_label.clone() })
             .live_region(LiveRegion::Polite)
             .focusable(true)
             .press_on_return()
+            .items_center()
+            .justify_center()
             .w(icon_size + 25.0)
             .h(h)
             .corners([0.0, radius, radius, 0.0])
@@ -69,15 +120,85 @@ impl<'a> ClipboardText<'a> {
             .border_sides([0.0, 0.0, 0.0, 1.0], k.line)
             .border_layout()
             .hover_fill(k.tint)
-            .focus_ring(2.0, -2.0, k.brand)
+            .hover_motion(slide, slide)
+            .animated_changes()
+            .no_focus_ring()
             .cursor(Cursor::Pointer)
-            .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy(&id, &value, tx)))
-            .child(face(&icons::CHECK, done, h))
-            .child(face(&icons::COPY, !done, -h));
-        let words = say(self.text, font, k.text_default).truncate().selectable(true).grow(1.0).shrink();
-        let e = row().key(self.key).h(h).items_center().radius(radius).fill(k.base);
-        ringed(e, 1.0, k.line, &[]).child(words.pl(16.0).pr(8.0)).child(copy).w_fit()
+            .on_press(TxHandler::from_erased(move |mut s, tx| {
+                if let Some((_, copied, side)) = &tip_for_press {
+                    lens(s.reborrow()).copy_toast(&id, &anchor_id, &value, copied, *side, COPIED_SECS, tx);
+                } else {
+                    lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);
+                }
+                if let Some(then) = &then {
+                    then.call(s, tx);
+                }
+            }))
+            .child(face(&icons::CHECK, done, h, format!("{}-check", self.key)))
+            .child(face(&icons::COPY, !done, -h, format!("{}-copy-icon", self.key)))
+            .child(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .corners([0.0, radius, radius, 0.0])
+                    .inert()
+                    .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
+            );
+        let copy = if let Some((tip_text, _, side)) = &tip_cfg {
+            clipboard_tooltip(self.ui, &tooltip_key, tip_text, *side, copy, k, layer)
+        } else {
+            copy
+        };
+        let shift = browser_shift(font) + 0.6;
+        let words =
+            say(if self.masked && !revealed { "••••••••".to_owned() } else { self.text.clone() }, font, k.text_default)
+                .offset(0.0, shift)
+                .truncate()
+                .selectable(true)
+                .grow(1.0)
+                .shrink()
+                .pl(16.0)
+                .pr(8.0);
+        let mut e = row().key(self.key.clone()).h(h).items_center().radius(radius).fill(k.base);
+        e = ringed(e, 1.0, k.line, &[]).child(words);
+        if self.masked {
+            let (lens, id) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let (reveal, hide) = (self.labels.1.clone(), self.labels.2.clone());
+            let visibility = still(row())
+                .key(format!("{}-eye", self.key))
+                .h(h)
+                .w(icon_size + 25.0)
+                .items_center()
+                .justify_center()
+                .border_sides([0.0, 0.0, 0.0, 1.0], k.line)
+                .border_layout()
+                .hover_fill(k.tint)
+                .no_focus_ring()
+                .focusable(true)
+                .press_on_return()
+                .role("button")
+                .label(if revealed { hide } else { reveal })
+                .cursor(Cursor::Pointer)
+                .on_press(TxHandler::from_erased(move |s, _| lens(s).toggle_revealed(&id)))
+                .child(glyph(if revealed { &icons::EYE_SLASH } else { &icons::EYE }, icon_size, k.text_default))
+                .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().focus_ring_for(
+                    format!("{}-eye", self.key),
+                    2.0,
+                    -2.0,
+                    k.brand,
+                ));
+            e = e.child(visibility);
+        }
+        e.child(copy)
     }
+}
+
+fn clipboard_tooltip(ui: &Ui, key: &str, text: &str, side: Side, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
+    crate::popup::Tooltip::new(ui, key, text)
+        .side(side)
+        .arrow(false)
+        .gap(8.0)
+        .padding(12.0, 6.0)
+        .content(say(text.to_owned(), XS, k.text_default))
+        .build(trigger, k, layer)
 }
 
 /// Text that copies itself when pressed, for IDs and other short values inside a line or a table cell.
@@ -152,28 +273,50 @@ impl<'a> InlineCopyText<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let done = self.ui.is_copied(&self.key);
+        let key = self.key.clone();
+        let lit = self.ui.inline_hover.as_deref() == Some(self.key.as_str())
+            || self.ui.inline_focus.as_ref().is_some_and(|(k, visible)| k == &self.key && *visible);
         let words = match self.content {
             Some(e) => e,
-            None if self.quiet => self.text.build(k).truncate().group_color(k.text_default),
+            None if self.quiet && self.in_group => {
+                say(self.value.clone(), MONO, if lit { k.text_default } else { k.text_subtle })
+                    .offset(0.0, browser_shift(MONO) + 0.6)
+                    .truncate()
+            }
+            None if self.quiet => self
+                .text
+                .build(k)
+                .truncate()
+                .offset(0.0, browser_shift(MONO) + 0.6)
+                .group_color(k.text_default)
+                .group_focus_within(key.clone()),
             None => self.text.build(k).truncate(),
         };
-        let fade = Curve::tween(POPUP, EASE);
+        let fade = Curve::tween(FAST, EASE);
+        let icon_key = format!("{}-icon", self.key);
+        let pointer_focused = self.ui.inline_focus.as_ref().is_some_and(|(k, visible)| k == &self.key && !visible);
         let icon = if done {
-            glyph(&icons::CHECK, 14.0, k.text_default)
+            glyph(&icons::CHECK, 14.0, k.text_default).key(icon_key)
         } else {
-            glyph(&icons::COPY_SIMPLE, 14.0, k.text_default).group_opacity(0.0, 1.0).group_motion(fade, fade)
+            glyph(&icons::COPY_SIMPLE, 14.0, k.text_default)
+                .key(icon_key)
+                .group_opacity(if self.in_group && pointer_focused { 1.0 } else { 0.0 }, 1.0)
+                .group_motion(fade, fade)
+                .group_focus_within(key.clone())
         };
         let words = row().shrink().a11y_hidden().child(words.shrink());
         let (copy, copied) = self.labels;
         let (lens, id, value, then) = (Rc::clone(&self.ui.lens), self.key.clone(), self.value, self.copied);
-        let e = focus_ring(row(), k)
-            .key(self.key)
+        let mut e = focus_ring(row(), k)
+            .key(self.key.clone())
             .role("button")
             .label(if done { copied } else { copy })
             .live_region(LiveRegion::Polite)
             .focusable(true)
             .press_on_return()
             .shrink()
+            .min_w(0.0)
+            .max_w_full()
             .items_center()
             .gap(4.0)
             .radius(2.0)
@@ -185,6 +328,22 @@ impl<'a> InlineCopyText<'a> {
                 }
             }));
         // In a group, the row lights the icon and the text lights itself.
-        if self.in_group { e.child(words.hover_group()).child(icon) } else { e.hover_group().child(words).child(icon) }
+        if self.in_group {
+            let (hover_lens, hover_key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let (focus_lens, focus_key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            e = e
+                .on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+                    hover_lens(s.reborrow()).set_inline_hover(&hover_key, on);
+                }))
+                .on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
+                    let visible = on && tx.focus_visible();
+                    focus_lens(s.reborrow()).set_inline_focus(&focus_key, on, visible);
+                }))
+                .child(words)
+                .child(icon);
+        } else {
+            e = e.hover_group().child(words).child(icon);
+        }
+        e
     }
 }

@@ -73,10 +73,19 @@ fn palette(s: &State, _: &mut Cx<State>) -> El {
     let mut layer = Vec::new();
     CommandPalette::new("cmd", &s.palette, |s: &mut State| &mut s.palette)
         .group("Commands")
-        .item(None, "Build", |s: &mut State| s.ran += 1)
-        .item(None, "Deploy", |s: &mut State| s.ran += 1)
+        .item(None, "Build", |s: &mut State| {
+            s.ran += 1;
+            s.palette.close();
+        })
+        .item(None, "Deploy", |s: &mut State| {
+            s.ran += 1;
+            s.palette.close();
+        })
         .group("Pages")
-        .item(None, "Home", |s: &mut State| s.ran += 1)
+        .item(None, "Home", |s: &mut State| {
+            s.ran += 1;
+            s.palette.close();
+        })
         .build(k, &mut layer);
     let open = Button::new("Open").on_press(|s: &mut State| s.palette.open()).build(k);
     root(col().w_full().h_full().padding(40.0).items_start().child(open), layer)
