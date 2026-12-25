@@ -656,7 +656,6 @@ struct BubbleHit {
 }
 
 /// A region-shaded map. Data rows join to features by `name_property`.
-/// A choropleth map, coloured by a value for each region.
 ///
 /// The app keeps `Ui` and the shared `MapGeoJson` between frames; `picked` is the app's own selection.
 ///
