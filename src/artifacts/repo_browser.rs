@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Blend, Current, Cursor, Curve, Easing, EditLens, El, Icon, Key, KeyEvent, KeyHandler, LayoutHandler,
-    OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx, TxHandler, Velocity,
-    col, el, row,
+    Anim, AnimExt, Autocapitalize, Blend, Current, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, Icon, Key,
+    KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle,
+    Transition, Tx, TxHandler, Velocity, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -30,10 +30,7 @@ use super::shared::{
 };
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
-use super::types::{
-    ArtifactsData, ArtifactsError, ArtifactsOptions, Location, NewToken, Repo, RepoLocation, RepoTarget, Tab,
-    TokenScope,
-};
+use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
 use crate::base::smooth_scroll;
 use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
@@ -58,10 +55,6 @@ const SWITCHER_LIMIT: usize = 50;
 const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
 const DEFAULT_VIEWPORT_HEIGHT: f32 = 768.0;
-
-type ForkFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError>>;
-type DeleteFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
-type TokenFn<S> = Rc<dyn Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError>>;
 
 pub(super) fn lens_of<S: 'static>(access: &Access<S>) -> StateLens {
     let access = Rc::clone(access);
@@ -93,7 +86,7 @@ fn toolbar_mode(width: f32) -> ToolbarMode {
 impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
     /// The breadcrumbs, name, description and actions. `actions` replaces the menu and Clone.
     pub fn header(&self, actions: Option<El>, k: &Theme, layer: &mut Vec<El>) -> El {
-        ArtifactsRepoHeader::new(self.ui, self.state, self.data, self.options, self.labels, Rc::clone(&self.access))
+        ArtifactsRepoHeader::new(self.ui, self.state, self.data, self.labels, Rc::clone(&self.access))
             .key(format!("{}-header", self.key))
             .width(self.width)
             .back(self.options.back)
@@ -213,16 +206,14 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
 pub(crate) struct ArtifactsRepoBrowser<'a, S: 'static> {
     view: ArtifactsRepoParts<'a, S>,
     back: bool,
-    viewport_width: f32,
     viewport_height: f32,
 }
 
 impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
     pub(crate) fn new(view: ArtifactsRepoParts<'a, S>) -> ArtifactsRepoBrowser<'a, S> {
         let back = view.options.back;
-        let viewport_width = view.viewport_width;
         let viewport_height = view.viewport_height;
-        ArtifactsRepoBrowser { view, back, viewport_width, viewport_height }
+        ArtifactsRepoBrowser { view, back, viewport_height }
     }
 
     pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -349,7 +340,6 @@ pub(crate) struct ArtifactsRepoHeader<'a, S: 'static> {
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
-    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
     key: String,
@@ -363,7 +353,6 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
         ui: &'a Ui,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
-        options: &'a ArtifactsOptions,
         labels: &'a Labels,
         access: Access<S>,
     ) -> ArtifactsRepoHeader<'a, S> {
@@ -371,7 +360,6 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             ui,
             state,
             data,
-            options,
             labels,
             access,
             key: "artifacts".into(),
@@ -522,7 +510,6 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                     ui: self.ui,
                     state: self.state,
                     data: self.data,
-                    options: self.options,
                     labels,
                     access: Rc::clone(&self.access),
                     key: format!("{}-switcher", self.key),
@@ -555,7 +542,6 @@ struct RepoSwitcher<'a, S: 'static> {
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
-    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
     key: String,
@@ -1716,11 +1702,16 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     .placeholder(labels.find_ref.clone())
                     .with(move |mut e| {
                         e = e.on_edit_handler(edit_lens);
-                        e = e.role("searchbox").spellcheck(false);
+                        e = e
+                            .role("searchbox")
+                            .spellcheck(false)
+                            .autocapitalize(Autocapitalize::None)
+                            .autocorrect(false)
+                            .enter_key_hint(EnterKeyHint::Go);
                         e.on_input_key_handler(key_handler)
                     })
                     .build(k);
-                col().w(content_width).shrink_by(0.0).pb(8.0).fill(k.base).child(group)
+                col().w(content_width).shrink_by(0.0).sticky_top(0.0).paint_order(10).pb(8.0).fill(k.base).child(group)
             };
             let mut content = col().w(content_width).shrink_by(0.0).child(search);
             let error = self.data.refs.error.as_ref();

@@ -8,8 +8,7 @@
 use std::rc::Rc;
 
 use rune::{
-    Cursor, Curve, El, Icon, IconSource, IntoPressHandler, LiveRegion, ScrollSpec, StateAccess, TextEdit, Tx,
-    TxHandler, col, el, row,
+    Cursor, Curve, El, Icon, IconSource, LiveRegion, ScrollSpec, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
@@ -131,12 +130,8 @@ impl SheetAction {
         self
     }
 
-    pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
-        self.press = Some(press.into_tx_handler());
-        self
-    }
-
-    pub(super) fn press(mut self, press: TxHandler) -> Self {
+    /// Runs on press, when the row is enabled.
+    pub fn on_press(mut self, press: TxHandler) -> Self {
         self.press = Some(press);
         self
     }
@@ -172,7 +167,6 @@ pub struct ArtifactsForkButton<'a> {
     key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
-    data: &'a ArtifactsData,
     options: &'a ArtifactsOptions,
     labels: &'a Labels,
     viewport: (f32, f32),
@@ -187,7 +181,7 @@ impl<'a> ArtifactsForkButton<'a> {
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
-        data: &'a ArtifactsData,
+        _data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
         labels: &'a Labels,
     ) -> ArtifactsForkButton<'a> {
@@ -195,7 +189,6 @@ impl<'a> ArtifactsForkButton<'a> {
             key: "artifacts".into(),
             ui,
             state,
-            data,
             options,
             labels,
             viewport: (1024.0, 768.0),
@@ -317,7 +310,6 @@ pub struct ArtifactsDeleteButton<'a> {
     key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
-    data: &'a ArtifactsData,
     options: &'a ArtifactsOptions,
     labels: &'a Labels,
     viewport: (f32, f32),
@@ -332,7 +324,7 @@ impl<'a> ArtifactsDeleteButton<'a> {
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
-        data: &'a ArtifactsData,
+        _data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
         labels: &'a Labels,
     ) -> ArtifactsDeleteButton<'a> {
@@ -340,7 +332,6 @@ impl<'a> ArtifactsDeleteButton<'a> {
             key: "artifacts".into(),
             ui,
             state,
-            data,
             options,
             labels,
             viewport: (1024.0, 768.0),
@@ -515,15 +506,6 @@ impl<'a> ArtifactsRepoMenu<'a> {
     /// The window size, for dialogs and sheets.
     pub fn viewport(mut self, width: f32, height: f32) -> Self {
         self.viewport = (width, height);
-        self
-    }
-
-    /// Where the block's state lives in your app state.
-    pub fn access<S: 'static>(
-        mut self,
-        access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
-    ) -> Self {
-        self.lens = Some(state_lens(access));
         self
     }
 
@@ -1608,7 +1590,7 @@ fn repo_action_rows(
                 SheetAction::new(&icons::TERMINAL, labels.clone.clone())
                     .width(row_width)
                     .disabled(data.repo.data.is_none())
-                    .press(TxHandler::from_erased(move |mut s, _tx| {
+                    .on_press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
                         open_clone_sheet(state, MENU_OWNER);
                     }))
@@ -1621,7 +1603,7 @@ fn repo_action_rows(
             list = list.child(
                 SheetAction::new(&icons::GIT_FORK, labels.fork.clone())
                     .width(row_width)
-                    .press(TxHandler::from_erased(move |mut s, _tx| {
+                    .on_press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
                         open_fork(state, MENU_OWNER, &repo);
                     }))
@@ -1636,7 +1618,7 @@ fn repo_action_rows(
             list = list.child(
                 SheetAction::new(&icons::LOCK_SIMPLE, labels.tokens.clone())
                     .width(row_width)
-                    .press(TxHandler::from_erased(move |mut s, _tx| {
+                    .on_press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
                         state.create_form.error = None;
                         state.create_form.pending = false;
@@ -1676,7 +1658,7 @@ fn repo_action_rows(
             list = list.child(
                 SheetAction::new(alternate.icon, alternate.label)
                     .width(row_width)
-                    .press(TxHandler::from_erased(move |mut s, _tx| {
+                    .on_press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
                         state.create_form.error = None;
                         state.create_form.pending = false;
@@ -1704,7 +1686,7 @@ fn repo_action_rows(
             SheetAction::new(icon, label)
                 .width(row_width)
                 .hint(file.path.clone())
-                .press(TxHandler::from_erased(move |mut s, tx| {
+                .on_press(TxHandler::from_erased(move |mut s, tx| {
                     let ui = ui_lens(s.reborrow());
                     copy_text(ui, &key, &path, tx);
                 }))
@@ -1718,7 +1700,7 @@ fn repo_action_rows(
             list = list.child(
                 SheetAction::new(&icons::DOWNLOAD_SIMPLE, labels.download.clone())
                     .width(row_width)
-                    .press(TxHandler::from_erased(move |s, tx| download(s, &file, tx)))
+                    .on_press(TxHandler::from_erased(move |s, tx| download(s, &file, tx)))
                     .build(k),
             );
         }
@@ -1731,7 +1713,7 @@ fn repo_action_rows(
             SheetAction::new(&icons::TRASH, labels.delete_repository.clone())
                 .width(row_width)
                 .danger()
-                .press(TxHandler::from_erased(move |mut s, _tx| {
+                .on_press(TxHandler::from_erased(move |mut s, _tx| {
                     let state = lens(s.reborrow());
                     open_delete(state, MENU_OWNER);
                 }))

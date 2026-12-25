@@ -33,8 +33,12 @@ pub use compare::ArtifactsCompare;
 pub use diff_view::{
     ArtifactsDiff, ArtifactsDiffBrowser, ArtifactsDiffList, DiffViewState, ExpandDirection, Expansion,
 };
-pub use file_tree::FileTreeIndex;
+pub use file_tree::{
+    FileTree, FileTreeDensity, FileTreeIndex, FileTreeItem, FileTreePaths, FileTreeState,
+    KUMO_FILE_TREE_DEFAULT_VARIANTS,
+};
 pub use labels::{FileStatusLabels, Labels, TokenStateLabels};
+pub use markdown::ArtifactsMarkdown;
 pub(crate) use previews::PatchMemory;
 pub use previews::{
     ArtifactsPreview, ArtifactsPreviewMatch, Builtins, PreviewError, PreviewInput, PreviewNeeds, PreviewRender,

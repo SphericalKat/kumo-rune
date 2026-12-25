@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Cursor, El, IconSource, Image, IntoPressHandler, LinkHandler, Shape, Span, SurfaceFit, TextStyle, Tx, TxHandler,
-    col, el, rich, row,
+    Cursor, El, IconSource, Image, IntoPressHandler, LinkHandler, Shape, Span, SurfaceFit, TextStyle, TxHandler, col,
+    el, rich, row,
 };
 
 use super::code::Highlighter;
@@ -1353,8 +1353,6 @@ pub struct PreviewSlot<'a> {
     on_show_code: Option<TxHandler>,
     fallback: Option<El>,
     highlighter: Option<Highlighter>,
-    consent_key: Option<String>,
-    loading: bool,
     ui: Option<&'a Ui>,
     open: Option<TxHandler>,
     download: Option<TxHandler>,
@@ -1375,8 +1373,6 @@ impl<'a> PreviewSlot<'a> {
             on_show_code: None,
             fallback: None,
             highlighter: None,
-            consent_key: None,
-            loading: false,
             ui: None,
             open: None,
             download: None,
@@ -1403,11 +1399,6 @@ impl<'a> PreviewSlot<'a> {
         self
     }
 
-    pub fn on_link<S: 'static>(mut self, handler: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.link = Some(LinkHandler::new(move |s: &mut S, id: &str, _: &mut Tx| handler(s, id)));
-        self
-    }
-
     pub fn on_link_handler(mut self, handler: LinkHandler) -> Self {
         self.link = Some(handler);
         self
@@ -1425,17 +1416,6 @@ impl<'a> PreviewSlot<'a> {
 
     pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
         self.highlighter = highlighter;
-        self
-    }
-
-    pub fn consent_key(mut self, key: impl Into<String>) -> Self {
-        self.consent_key = Some(key.into());
-        self
-    }
-
-    /// Shows the loading state instead of rendering the preview.
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
         self
     }
 
@@ -1485,8 +1465,6 @@ impl<'a> PreviewSlot<'a> {
             on_show_code,
             fallback,
             highlighter,
-            consent_key,
-            loading,
             ui,
             open,
             download,
@@ -1496,8 +1474,7 @@ impl<'a> PreviewSlot<'a> {
             previews,
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
-        let consent_key =
-            consent_key.unwrap_or_else(|| format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path));
+        let consent_key = format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path);
         let shown = ui.is_some_and(|ui| ui.preview_shown(&consent_key));
         if size > preview_byte_limit(preview) && !shown {
             let mut button = Button::new(labels.show_anyway.clone()).size(Size::Sm);
@@ -1512,9 +1489,6 @@ impl<'a> PreviewSlot<'a> {
                 .icon(file_icon(&file.path, render_file_icon.as_ref(), &previews, 32.0, k))
                 .contents(button.build(k))
                 .build(k);
-        }
-        if loading {
-            return ArtifactsLoading::new().label(labels.loading_preview.clone()).build(k);
         }
         let Some(preview) = preview else {
             return fallback.unwrap_or_else(col);

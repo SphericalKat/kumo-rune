@@ -876,12 +876,6 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         self
     }
 
-    /// Adds path content, such as breadcrumbs or the file name.
-    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
-        self.children.extend(children);
-        self
-    }
-
     /// The finder morph that expands over the path content.
     pub fn finder(mut self, finder: El) -> Self {
         self.finder = Some(finder);

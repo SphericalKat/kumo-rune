@@ -38,6 +38,7 @@ pub struct FileTreeIndex {
 }
 
 impl FileTreeIndex {
+    /// An empty folder map.
     pub fn new() -> FileTreeIndex {
         FileTreeIndex::default()
     }
@@ -47,18 +48,22 @@ impl FileTreeIndex {
         self.folders.insert(folder.into(), entries);
     }
 
+    /// The entries of `folder`, when that folder has been read.
     pub fn entries(&self, folder: &str) -> Option<&[TreeEntry]> {
         self.folders.get(folder).map(Vec::as_slice)
     }
 
+    /// True when `folder` has been read.
     pub fn contains(&self, folder: &str) -> bool {
         self.folders.contains_key(folder)
     }
 
+    /// How many folders the map holds.
     pub fn len(&self) -> usize {
         self.folders.len()
     }
 
+    /// True when the map holds no folders.
     pub fn is_empty(&self) -> bool {
         self.folders.is_empty()
     }
@@ -406,6 +411,7 @@ impl Default for FileTreeState {
 }
 
 impl FileTreeState {
+    /// An empty tree: nothing open, no selection and the default extent.
     pub fn new() -> FileTreeState {
         FileTreeState::default()
     }
@@ -475,7 +481,8 @@ type Render = Rc<dyn Fn(&FileTreeItem) -> Option<El>>;
 /// `access` reaches the [`FileTreeState`] in your state, as other components do:
 ///
 /// ```
-/// # use kumo_rune::{FileTree, FileTreeState, Theme};
+/// # use kumo_rune::artifacts::{FileTree, FileTreeState};
+/// # use kumo_rune::Theme;
 /// # use rune::El;
 /// # struct App { tree: FileTreeState }
 /// # fn view(s: &App, k: &Theme) -> El {
@@ -589,6 +596,7 @@ impl<'a> FileTree<'a> {
         self
     }
 
+    /// Sets the row height and label size. Default [`FileTreeDensity::Default`].
     pub fn density(mut self, density: FileTreeDensity) -> Self {
         self.density = density;
         self
@@ -624,6 +632,7 @@ impl<'a> FileTree<'a> {
         self
     }
 
+    /// Builds the tree.
     pub fn build(self, k: &Theme) -> El {
         let state = self.state;
         let source = match &self.paths {
@@ -721,7 +730,6 @@ impl<'a> FileTree<'a> {
             positions: Rc::clone(&positions),
             total,
             size,
-            width,
             sticky: self.sticky_folders,
             compact: self.compact_folders,
             density,
@@ -867,7 +875,6 @@ struct Wiring {
     positions: Rc<HashMap<String, usize>>,
     total: f32,
     size: f32,
-    width: f32,
     sticky: bool,
     compact: bool,
     density: FileTreeDensity,
