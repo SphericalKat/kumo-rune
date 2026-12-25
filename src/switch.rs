@@ -360,7 +360,8 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
 
 fn focus_ring(width: f32, color: Color) -> El {
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(5.0)
+        // Rune rounds the outer edge of a ring on these corners more than Chrome does.
+        .radius(5.0 - 0.3 * width)
         .continuous_corners()
         .focus_ring(width, 0.0, color)
         .motion(Spring::NONE)
