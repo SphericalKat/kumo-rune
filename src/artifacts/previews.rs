@@ -19,7 +19,9 @@ use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::markdown::{ArtifactsMarkdown, ColumnSizes, plain_text, scroll_table};
 use super::shared::{ArtifactsEmpty, ArtifactsLoading, footer_classes};
-use super::types::{ArtifactsOptions, DiffFile, DiffFileKind, DiffMode, DiffRenderer, FileData, FileIconRenderer};
+use super::types::{
+    ArtifactsOptions, DiffFile, DiffFileKind, DiffMode, DiffRenderer, FileData, FileIconRenderer, MarkdownHref,
+};
 use super::util::{base_name, format_bytes};
 
 use rune_headless::Lens;
@@ -102,6 +104,8 @@ pub struct PreviewInput<'a> {
     pub file: &'a FileData,
     pub labels: &'a Labels,
     pub link: Option<&'a LinkHandler>,
+    /// Gives a repository path inside Markdown its address, when the block links places.
+    pub link_href: Option<&'a MarkdownHref>,
     pub theme: &'a Theme,
     pub ui: Option<&'a Ui>,
     pub open: Option<&'a TxHandler>,
@@ -395,6 +399,9 @@ fn render_markdown(input: &PreviewInput) -> Result<El, PreviewError> {
     let mut markdown = ArtifactsMarkdown::new(input.text, input.path).labels(input.labels);
     if let Some(link) = input.link {
         markdown = markdown.on_link_handler(link.clone());
+    }
+    if let Some(href) = input.link_href {
+        markdown = markdown.on_link_href(href.clone());
     }
     Ok(match input.ui {
         Some(ui) => markdown.build_with_ui(input.theme, ui),
@@ -1362,6 +1369,7 @@ pub struct PreviewSlot<'a> {
     size: Option<u64>,
     labels: Labels,
     link: Option<LinkHandler>,
+    link_href: Option<MarkdownHref>,
     on_show_code: Option<TxHandler>,
     fallback: Option<El>,
     ui: Option<&'a Ui>,
@@ -1381,6 +1389,7 @@ impl<'a> PreviewSlot<'a> {
             size: None,
             labels: Labels::default(),
             link: None,
+            link_href: None,
             on_show_code: None,
             fallback: None,
             ui: None,
@@ -1411,6 +1420,11 @@ impl<'a> PreviewSlot<'a> {
 
     pub fn on_link_handler(mut self, handler: LinkHandler) -> Self {
         self.link = Some(handler);
+        self
+    }
+
+    pub(crate) fn on_link_href(mut self, href: MarkdownHref) -> Self {
+        self.link_href = Some(href);
         self
     }
 
@@ -1467,6 +1481,7 @@ impl<'a> PreviewSlot<'a> {
             size,
             labels,
             link,
+            link_href,
             on_show_code,
             fallback,
             ui,
@@ -1506,6 +1521,7 @@ impl<'a> PreviewSlot<'a> {
             file,
             labels: &labels,
             link: link.as_ref(),
+            link_href: link_href.as_ref(),
             theme: k,
             ui,
             open: open.as_ref(),

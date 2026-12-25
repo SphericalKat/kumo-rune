@@ -24,7 +24,7 @@ use super::types::{
 };
 use super::util::{
     NAME_MAX_LENGTH, base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote,
-    join_path, now_millis, repo_path, resolve_location, valid_name,
+    join_path, now_millis, repo_path, resolve_location, valid_name, with_namespace,
 };
 use crate::base::{EASE, On, Size, fade, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::{LayerDialog, LayerDialogAction, LayerDialogSize};
@@ -1897,14 +1897,6 @@ fn can_clone(options: &ArtifactsOptions, data: &ArtifactsData) -> bool {
 
 fn clone_scope(allow_write_tokens: bool) -> TokenScope {
     if allow_write_tokens { TokenScope::Write } else { TokenScope::Read }
-}
-
-fn with_namespace(options: &ArtifactsOptions, namespace: Option<&str>) -> Option<String> {
-    if options.namespaces.len() == 1 {
-        None
-    } else {
-        namespace.map(str::to_owned).or_else(|| options.namespaces.first().cloned())
-    }
 }
 
 fn target_for(state: &ArtifactsState, repo_name: &str, options: Option<&ArtifactsOptions>) -> RepoTarget {
