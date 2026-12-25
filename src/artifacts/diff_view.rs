@@ -1521,7 +1521,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
             .border_layout();
         if !has_leading {
-            bar = bar.pt(6.5).pb(5.5);
+            bar = bar.pt(6.0).pb(6.0);
         }
         if let Some(leading) = self.leading {
             bar = bar.child(leading);
@@ -1535,7 +1535,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
                 .child(diff_stats_text(totals.additions, totals.deletions, labels, k));
             let mut controls = row().items_center().gap(12.0);
             if has_leading {
-                controls = controls.pt(6.5).pb(5.5);
+                controls = controls.pt(6.0).pb(6.0);
             }
             let menu = self.on_mode_change.map(|on_change| {
                 let actions = self.on_expand_all.zip(self.on_collapse_all).filter(|_| !self.files.is_empty());
@@ -1625,7 +1625,7 @@ fn file_card(
         .grow(1.0)
         .items_center()
         .gap(8.0)
-        .radius(2.0)
+        .radius(4.0)
         .cursor(Cursor::Pointer)
         .unselectable()
         .role("button")
@@ -1633,6 +1633,7 @@ fn file_card(
         .focusable(true)
         .press_on_return()
         .focus_ring(2.0, -2.0, k.brand)
+        .focus_ring_radius(4.0)
         .child(glyph(caret, 13.0, k.text_subtle))
         .child(ArtifactsFileIcon::new(&file.path).build(k))
         .child(diff_file_name(&file.path, file.old_path.as_deref(), labels, k));

@@ -1502,7 +1502,7 @@ impl<'a, S: 'static> ArtifactsFileTree<'a, S> {
             .fill(k.base)
             .unselectable()
             .offset(drag, 0.0)
-            .offset_motion(if drag == 0.0 { slide.into() } else { Anim::INSTANT })
+            .offset_motion(if drag == 0.0 { slide } else { Anim::INSTANT })
             .animated_changes()
             .on_drag(move |s: &mut S, d: &mut Drag, _: &mut Tx| {
                 let st = drag_access(s);

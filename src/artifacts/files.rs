@@ -1158,7 +1158,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let match_list: Rc<Vec<String>> = Rc::new(all_matches);
                 let row_keys = Rc::clone(&keys);
                 let row_matches = Rc::clone(&match_list);
-                let row_total = row_matches.len();
+                let row_total = visible;
                 let row_query = query_raw.clone();
                 let row_labels = ctx.labels.clone();
                 let row_access = Rc::clone(&ctx.access);
@@ -1216,7 +1216,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
             }
             out
         });
-        el().w_full().min_w(0.0).child(body)
+        col().w_full().min_w(0.0).child(body)
     }
 }
 
@@ -1639,7 +1639,7 @@ fn view_tabs<S: 'static>(
     let mut tabs = tabs;
     tabs = tabs.on_select_handler(Rc::new(move |s, index, _, tx| change(index).call(s, tx)));
     let mut outer =
-        el().h(26.0).w(total).shrink_by(0.0).mr(4.0).child(track).child(indicator).child(tabs.build_tablist());
+        el().h(26.0).w(total).shrink_by(0.0).mr(4.0).radius(6.0).child(track).child(indicator).child(tabs.build_tablist());
     if inert {
         outer = outer.inert().a11y_hidden();
     }

@@ -4,8 +4,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use rune::{
-    Anim, Beat, Color, Cursor, El, IntoPressHandler, JustifySelf, LoopSpec, MiddleTruncate, Pixels, Sequence,
-    SurfaceFit, TextDecoration, TextStyle, Tx, TxHandler, col, el, row,
+    Beat, Color, Cursor, El, IntoPressHandler, JustifySelf, LoopSpec, MiddleTruncate, Pixels, Sequence, SurfaceFit,
+    TextDecoration, TextStyle, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
@@ -23,7 +23,7 @@ use super::types::{
     DiffMode, Location, Person, RepoLocation, Resource, ShownAuthor, Tab, Timestamp,
 };
 use super::util::{ResolvedLocation, message_body, resolve_location, short_hash, subject_or, to_millis};
-use crate::base::{EASE, On, Size, glyph, ringed, say, say_pretty, still};
+use crate::base::{EASE, On, Size, glyph, ringed, say, say_pretty, still, whole_pixels};
 use crate::display::{Badge, BadgeVariant, browser_outline};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::{Button, ButtonVariant, Link, LinkVariant, Theme, Ui, icons};
@@ -837,10 +837,20 @@ fn initials_color(email: &str, k: &Theme) -> (Color, Color) {
     }
 }
 
+/// The browser's own underline, one point below the baseline.
+///
+/// Rune measures from Inter's underline position, 348/2048 em below the baseline, and rounds to a device pixel.
+fn hover_line(len: usize, em: f32, ink: Color) -> TextDecoration {
+    TextDecoration::underline(0..len)
+        .color(ink)
+        .thickness(whole_pixels(em * 0.0625))
+        .offset(1.0 - em * (348.0 / 2048.0) + 0.15)
+}
+
 /// Text that underlines while an enclosing link is hovered or has keyboard focus.
 fn hover_underline(label: String, style: TextStyle, ink: Color) -> El {
     let len = label.len();
-    let line = TextDecoration::underline(0..len).color(ink).thickness(style.size * 0.0625);
+    let line = hover_line(len, style.size, ink);
     let words = say(label.clone(), style, ink).a11y_hidden();
     let solid = say(label, style, Color::TRANSPARENT)
         .text_decoration(line)
@@ -848,7 +858,6 @@ fn hover_underline(label: String, style: TextStyle, ink: Color) -> El {
         .absolute(0.0, 0.0)
         .w_full()
         .group_opacity(0.0, 1.0)
-        .group_motion(Anim::INSTANT, Anim::INSTANT)
         .inert();
     el().child(words).child(solid)
 }
@@ -860,7 +869,7 @@ fn back_link(label: String, press: TxHandler, k: &Theme) -> El {
         .min_h(28.0)
         .items_center()
         .gap(6.0)
-        .hover_group()
+        .hover_group_pointer()
         .cursor(Cursor::Pointer)
         .unselectable()
         .child(glyph(&icons::ARROW_LEFT, 14.0, ink))
@@ -876,7 +885,7 @@ fn simple_link(label: String, style: TextStyle, press: TxHandler, k: &Theme) -> 
         .shrink()
         .max_w_frac(1.0)
         .items_center()
-        .hover_group()
+        .hover_group_pointer()
         .cursor(Cursor::Pointer)
         .unselectable()
         .child(hover_underline(label.clone(), style, ink));
@@ -888,7 +897,7 @@ fn subject_link(label: &str, desktop: bool, press: TxHandler, nav: Option<&RowNa
     let style = weight(SM, 500.0);
     let ink = k.text_default;
     let len = label.len();
-    let line = TextDecoration::underline(0..len).color(ink).thickness(style.size * 0.0625);
+    let line = hover_line(len, style.size, ink);
     let mut words = say_pretty(label.to_owned(), style, ink).a11y_hidden();
     let mut overlay = say_pretty(label.to_owned(), style, Color::TRANSPARENT)
         .text_decoration(line)
@@ -896,7 +905,6 @@ fn subject_link(label: &str, desktop: bool, press: TxHandler, nav: Option<&RowNa
         .absolute(0.0, 0.0)
         .w_full()
         .group_opacity(0.0, 1.0)
-        .group_motion(Anim::INSTANT, Anim::INSTANT)
         .inert();
     if desktop {
         words = words.truncate();
@@ -921,7 +929,7 @@ fn subject_link(label: &str, desktop: bool, press: TxHandler, nav: Option<&RowNa
             move |event, tx| on_row_key(event, rows.as_slice(), index, tx)
         });
     }
-    headless::Button::new(content).label(label.to_owned()).on_press(press).build()
+    headless::Button::new(content).label(label.to_owned()).on_press(press).build().no_focus_ring()
 }
 
 /// CommitRow's loading look: subject, author and time, hash and Browse files.
@@ -1261,7 +1269,7 @@ fn file_link(name: String, press: TxHandler, nav: Option<RowNav>, k: &Theme) -> 
     let style = XS.mono();
     let ink = k.text_default;
     let len = name.len();
-    let line = TextDecoration::underline(0..len).color(ink).thickness(style.size * 0.0625);
+    let line = hover_line(len, style.size, ink);
     let tail = file_tail(&name);
     let base = ArtifactsFileLabel::new(name.clone()).style(style).build(k).a11y_hidden();
     let overlay = say(name.clone(), style, Color::TRANSPARENT)
@@ -1271,7 +1279,6 @@ fn file_link(name: String, press: TxHandler, nav: Option<RowNav>, k: &Theme) -> 
         .absolute(0.0, 0.0)
         .w_full()
         .group_opacity(0.0, 1.0)
-        .group_motion(Anim::INSTANT, Anim::INSTANT)
         .inert();
     let mut content = el()
         .min_w(0.0)
