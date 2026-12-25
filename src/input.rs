@@ -2,6 +2,7 @@ use rune::{CaretStyle, Color, Cursor, El, IntoPressHandler, TextEdit, TextStyle,
 
 use crate::Theme;
 use crate::base::{Size, Wire, field_width, focus_ring, ringed, selection_color, still, wired};
+use crate::field::{FieldError, under_error};
 use crate::type_::{BASE, XS};
 
 /// Height, side padding, inner padding, radius and text for a field size.
@@ -64,6 +65,14 @@ macro_rules! field_setters {
             self
         }
 
+        /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
+        /// `Option` of either. An empty message shows nothing.
+        pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+            self.error = error.into().present();
+            self.invalid |= self.error.is_some();
+            self
+        }
+
         /// Stops edits and dims the text.
         pub fn disabled(mut self, disabled: bool) -> Self {
             self.disabled = disabled;
@@ -118,6 +127,7 @@ pub struct Input<'a> {
     width: Option<f32>,
     invalid: bool,
     disabled: bool,
+    error: Option<FieldError>,
     wire: Vec<Wire>,
 }
 
@@ -132,6 +142,7 @@ impl<'a> Input<'a> {
             width: None,
             invalid: false,
             disabled: false,
+            error: None,
             wire: Vec::new(),
         }
     }
@@ -182,11 +193,15 @@ impl<'a> Input<'a> {
     }
 
     /// Draws the field.
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(mut self, k: &Theme) -> El {
         let (_, _, _, radius, _) = metrics(self.size);
-        let (invalid, width) = (self.invalid, self.width);
+        let (invalid, width, error) = (self.invalid, self.width, self.error.take());
         let e = field_box(row(), k, radius, invalid).child(self.face(k).shrink());
-        if let Some(w) = width { e.w(w) } else { e }
+        let e = if let Some(w) = width { e.w(w) } else { e };
+        match error {
+            Some(error) => under_error(e, error, k),
+            None => e,
+        }
     }
 }
 

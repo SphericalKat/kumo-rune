@@ -3,6 +3,7 @@ use std::rc::Rc;
 use rune::{BoolHandler, Color, Cursor, El, IconSource, TextEdit, TextStyle, Tx, col, el, row, text};
 
 use crate::base::{Size, Wire, field_width, glyph, ringed, say, selection_color, still, wired};
+use crate::field::{FieldError, under_error};
 use crate::input::{bare, field_line, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Button, Theme, Ui, icons};
@@ -107,6 +108,7 @@ pub struct InputGroup<'a> {
     size: Size,
     invalid: bool,
     disabled: bool,
+    error: Option<FieldError>,
     start: Vec<El>,
     start_button: Option<Box<Button>>,
     end: Vec<El>,
@@ -129,6 +131,7 @@ impl<'a> InputGroup<'a> {
             size: Size::Base,
             invalid: false,
             disabled: false,
+            error: None,
             start: Vec::new(),
             start_button: None,
             end: Vec::new(),
@@ -228,8 +231,28 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// Draws the group.
-    pub fn build(self, k: &Theme) -> El {
+    /// Draws the group, with its error under it.
+    pub fn build(mut self, k: &Theme) -> El {
+        let error = self.error.take();
+        let control = self.build_control(k);
+        match error {
+            Some(error) => under_error(control, error, k),
+            None => control,
+        }
+    }
+
+    /// The group as a toolbar item: it has no border of its own, and its error sits under it.
+    pub(crate) fn in_toolbar(self, corners: [f32; 4], k: &Theme) -> El {
+        let mut group = self.ringless();
+        let error = group.error.take();
+        let control = group.build_control(k).corners(corners);
+        match error {
+            Some(error) => under_error(control, error, k).grow(1.0).min_w(0.0),
+            None => control.grow(1.0).min_w(0.0),
+        }
+    }
+
+    fn build_control(self, k: &Theme) -> El {
         let t = tokens(self.size);
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
         let has_start = !self.start.is_empty() || self.start_button.is_some();

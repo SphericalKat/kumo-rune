@@ -7,7 +7,7 @@ use crate::{Button, Input, InputGroup, Theme, Ui};
 enum Tool<'a> {
     Button(Button),
     Input(Input<'a>),
-    InputGroup(InputGroup<'a>),
+    InputGroup(Box<InputGroup<'a>>),
     Control(El),
     Fill(El),
 }
@@ -50,7 +50,7 @@ impl<'a> Toolbar<'a> {
     }
 
     pub fn input_group(mut self, group: InputGroup<'a>) -> Self {
-        self.tools.push(Tool::InputGroup(group));
+        self.tools.push(Tool::InputGroup(Box::new(group)));
         self
     }
 
@@ -109,9 +109,7 @@ impl<'a> Toolbar<'a> {
                         None => line.grow(1.0).min_w(0.0),
                     }
                 }
-                Tool::InputGroup(group) => {
-                    group.size(self.size).ringless().build(k).corners(corners).grow(1.0).min_w(0.0)
-                }
+                Tool::InputGroup(group) => group.size(self.size).in_toolbar(corners, k),
                 Tool::Control(e) => e.corners(corners),
                 Tool::Fill(e) => e.corners(corners).grow(1.0).min_w(0.0),
             };
