@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
@@ -533,7 +534,9 @@ impl<'a> Tooltip<'a> {
             place: (self.side, self.align, self.gap),
         };
         let tip = wires.attach(headless::Tooltip::new(self.key.clone()), trigger);
-        self.surface(tip, k).build(layer)
+        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+        let trigger = self.surface(tip, k).build(layer);
+        trigger.on_unmount_handler(trigger_gone(lens, key))
     }
 
     /// The panel alone, for a trigger that [`Tips::trigger`] built.
@@ -622,6 +625,32 @@ impl<'a> Tooltip<'a> {
             None => tip,
         }
     }
+}
+
+thread_local! {
+    /// The panels of open tooltips whose trigger left the page in this frame.
+    static ORPHANS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Closes the tooltip `key` without motion, because its trigger left the page.
+///
+/// Rune has started the closing motion of the panel by then, so [`orphans`] draws the panel unseen in the same frame.
+fn trigger_gone(lens: Lens<Ui>, key: String) -> TxHandler {
+    TxHandler::from_erased(move |s, tx| {
+        let popups = &mut lens(s).popups;
+        let cut = popups.tips.cut.as_ref().is_some_and(|(cut, _)| *cut == key);
+        if cut || popups.tip_open(&key) {
+            ORPHANS.with_borrow_mut(|all| all.push(headless::tooltip_key(&key)));
+        }
+        popups.tip_hide(&key, tx);
+    })
+}
+
+/// Unseen panels that take the place of the tooltips whose trigger left the page.
+pub(crate) fn orphans() -> impl Iterator<Item = El> {
+    let unseen =
+        |key| el().key(key).absolute(0.0, 0.0).size(0.0, 0.0).opacity(0.0).instant_changes().inert().a11y_hidden();
+    ORPHANS.take().into_iter().map(unseen)
 }
 
 /// What makes an element open and close the tooltip `key`.
@@ -758,7 +787,8 @@ impl Tips {
             close_delay: 0.0,
             place: (Side::Top, rune::Align::Center, 10.0),
         };
-        wires.attach(headless::Tooltip::new(key.clone()), trigger).build(&mut Vec::new())
+        let trigger = wires.attach(headless::Tooltip::new(key.clone()), trigger).build(&mut Vec::new());
+        trigger.on_unmount_handler(trigger_gone(Rc::clone(&self.lens), key))
     }
 }
 
