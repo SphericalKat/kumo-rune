@@ -1,14 +1,14 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, PointerHandler,
-    ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods,
+    PointerHandler, ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
-use crate::base::{SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, ringed, say, still};
+use crate::base::{SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, ringed, row_fill, say, still};
 use crate::field::Label;
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
@@ -747,7 +747,15 @@ impl<'a> Select<'a> {
             let edge = if self.flat { k.hairline } else { ring_color };
             let corner = if self.flat { 0.0 } else { radius };
             trigger = trigger.radius(corner).fill(if off { fade(k.control, 0.5) } else { k.control });
-            trigger = ringed(trigger, 1.0, edge, SHADOW_XS);
+            trigger = SHADOW_XS.iter().fold(trigger.shadow_outside(), |e, shadow| e.box_shadow(*shadow));
+            // The keyboard's ring takes the place of the border.
+            trigger = trigger.child(
+                el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+                    .radius(if self.flat { 0.0 } else { corner + 1.0 })
+                    .border(1.0, if keyboard_focus { Color::TRANSPARENT } else { edge })
+                    .focus_border(Color::TRANSPARENT)
+                    .inert(),
+            );
             trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger };
             trigger = if off { trigger } else { trigger.hover_fill(k.tint) };
         }
@@ -870,17 +878,21 @@ impl<'a> Select<'a> {
             let is_selected = selected.contains(&opt.id);
             let is_highlighted = highlight == Some(i);
             let disabled = opt.disabled;
-            let mut line = row()
-                .mx(6.0)
-                .px(8.0)
-                .py(6.0)
-                .radius(4.0)
-                .gap(8.0)
-                .items_center()
-                .justify_between()
-                .unselectable()
-                .fill(if is_highlighted { k.tint } else { Color::TRANSPARENT })
-                .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer });
+            let mut line = row_fill(
+                row()
+                    .mx(6.0)
+                    .px(8.0)
+                    .py(6.0)
+                    .radius(4.0)
+                    .gap(8.0)
+                    .items_center()
+                    .justify_between()
+                    .unselectable()
+                    .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer }),
+                is_highlighted,
+                k.tint,
+                Anim::INSTANT,
+            );
             let content = match opt.content {
                 Some(content) => content.a11y_hidden(),
                 None => say(opt.label.clone(), BASE, k.text_default).a11y_hidden().grow(1.0).shrink(),
