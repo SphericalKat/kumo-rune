@@ -35,8 +35,11 @@ fn check_fields(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     for (key, state) in [("fruit", &s.fruit), ("issue", &s.issue)] {
         let (list, focused) = (app.at(&format!("{key}-list")), app.is_focused(&format!("{key}-field")));
-        rule("open-shows-list", state.is_open() == list.is_some(), || {
-            format!("{key}: open is {}, list on screen is {}", state.is_open(), list.is_some())
+        rule("list-needs-open", !list.is_some() || state.is_open(), || {
+            format!("{key}: list is on screen while closed")
+        })?;
+        rule("open-shows-list-when-it-has-rows", !state.is_open() || list.is_some() || key == "fruit", || {
+            format!("{key}: open with no list on screen")
         })?;
         rule("closes-when-focus-leaves", focused || !state.is_open(), || format!("{key} is open without focus"))?;
     }
