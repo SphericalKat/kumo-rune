@@ -306,10 +306,12 @@ fn comparison<S: 'static>(
         for (index, commit) in commits.iter().enumerate() {
             let access = Rc::clone(&view.access);
             let row_builder =
-                ArtifactsCommitRow::new(commit, view.state, view.data, labels, move |s: &mut S| access(s))
-                    .width(view.width)
-                    .photos(view.options.photos.clone())
-                    .nav(row_keys[index].clone(), Rc::clone(&row_keys), index);
+                ArtifactsCommitRow::new(commit, view.state, view.data, view.options, labels, move |s: &mut S| {
+                    access(s)
+                })
+                .width(view.width)
+                .photos(view.options.photos.clone())
+                .nav(row_keys[index].clone(), Rc::clone(&row_keys), index);
             list = list.child(
                 el().key(commit.hash.clone())
                     .role("listitem")

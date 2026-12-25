@@ -33,7 +33,7 @@ use super::state::BRANCH_LABEL_EASE;
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
 use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
-use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
+use super::util::{base_name, derive_repo_state, find_readme, linked, ref_label, resolve_location};
 use crate::base::smooth_scroll;
 use crate::base::{EASE, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
@@ -88,7 +88,7 @@ fn toolbar_mode(width: f32) -> ToolbarMode {
 impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
     /// The breadcrumbs, name, description and actions. `actions` replaces the menu and Clone.
     pub fn header(&self, actions: Option<El>, k: &Theme, layer: &mut Vec<El>) -> El {
-        ArtifactsRepoHeader::new(self.ui, self.state, self.data, self.labels, Rc::clone(&self.access))
+        ArtifactsRepoHeader::new(self.ui, self.state, self.data, self.options, self.labels, Rc::clone(&self.access))
             .key(format!("{}-header", self.key))
             .width(self.width)
             .back(self.options.back)
@@ -247,15 +247,14 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
             let access = Rc::clone(&self.view.access);
             let mut actions = row().flex_wrap().items_center().justify_center().gap(8.0);
             if self.back {
-                actions = actions.child(
-                    Button::new(labels.back_to_repositories.clone())
-                        .variant(ButtonVariant::Secondary)
-                        .size(Size::Sm)
-                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-                            moved(s, tx, &access, |state| state.navigate(None));
-                        }))
-                        .build(k),
-                );
+                let back = Button::new(labels.back_to_repositories.clone())
+                    .variant(ButtonVariant::Secondary)
+                    .size(Size::Sm)
+                    .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                        moved(s, tx, &access, |state| state.navigate(None));
+                    }))
+                    .build(k);
+                actions = actions.child(linked(back, self.view.options, None));
             }
             let retry = Rc::clone(&self.view.access);
             let mut error_state = ArtifactsErrorState::new()
@@ -344,6 +343,7 @@ pub(crate) struct ArtifactsRepoHeader<'a, S: 'static> {
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
+    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
     key: String,
@@ -357,6 +357,7 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
         ui: &'a Ui,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
+        options: &'a ArtifactsOptions,
         labels: &'a Labels,
         access: Access<S>,
     ) -> ArtifactsRepoHeader<'a, S> {
@@ -364,6 +365,7 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             ui,
             state,
             data,
+            options,
             labels,
             access,
             key: "artifacts".into(),
@@ -521,6 +523,7 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                         moved(s, tx, &acc, |state| state.navigate(None));
                     }))
                     .build(k);
+                let back = linked(back, self.options, None);
                 line = line.child(back.shrink_by(0.0));
                 words = words.grow(1.0).min_w(0.0);
             } else {
@@ -555,7 +558,7 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                 .items_center()
                 .gap(2.0)
                 .ml(-8.0)
-                .child(
+                .child(linked(
                     Button::new(labels.repositories.clone())
                         .ghost()
                         .size(Size::Sm)
@@ -564,7 +567,9 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                             moved(s, tx, &acc, |state| state.navigate(None));
                         }))
                         .build(k),
-                )
+                    self.options,
+                    None,
+                ))
                 .child(say("/", SM, k.text_subtle).unselectable());
             crumbs = crumbs.child(
                 RepoSwitcher {
@@ -984,6 +989,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
 pub(crate) struct ArtifactsBreadcrumbs<'a, S: 'static> {
     ui: &'a Ui,
     state: &'a ArtifactsState,
+    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
     key: String,
@@ -993,10 +999,11 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
     pub(crate) fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
+        options: &'a ArtifactsOptions,
         labels: &'a Labels,
         access: Access<S>,
     ) -> ArtifactsBreadcrumbs<'a, S> {
-        ArtifactsBreadcrumbs { ui, state, labels, access, key: "artifacts-breadcrumbs".into() }
+        ArtifactsBreadcrumbs { ui, state, options, labels, access, key: "artifacts-breadcrumbs".into() }
     }
 
     pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
@@ -1028,10 +1035,19 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
             .gap(2.0);
         if let Some(current) = current {
             crumbs = crumbs
-                .child(crumb_link(location.repo.clone(), String::new(), 0.25, labels, Rc::clone(&self.access), k))
+                .child(crumb_link(
+                    location.repo.clone(),
+                    String::new(),
+                    0.25,
+                    labels,
+                    Rc::clone(&self.access),
+                    self.options,
+                    &location,
+                    k,
+                ))
                 .child(glyph(&icons::CRUMB, 24.0, k.text_inactive));
             if depth > 2 {
-                crumbs = crumbs.child(self.parent_folders(&folders, k, layer)).child(glyph(
+                crumbs = crumbs.child(self.parent_folders(&folders, &location, k, layer)).child(glyph(
                     &icons::CRUMB,
                     24.0,
                     k.text_inactive,
@@ -1039,7 +1055,16 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
             } else {
                 for (name, path) in folders {
                     crumbs = crumbs
-                        .child(crumb_link(name, path, 0.18, labels, Rc::clone(&self.access), k))
+                        .child(crumb_link(
+                            name,
+                            path,
+                            0.18,
+                            labels,
+                            Rc::clone(&self.access),
+                            self.options,
+                            &location,
+                            k,
+                        ))
                         .child(glyph(&icons::CRUMB, 24.0, k.text_inactive));
                 }
             }
@@ -1059,7 +1084,13 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
         crumbs
     }
 
-    fn parent_folders(&self, folders: &[(String, String)], k: &Theme, layer: &mut Vec<El>) -> El {
+    fn parent_folders(
+        &self,
+        folders: &[(String, String)],
+        location: &RepoLocation,
+        k: &Theme,
+        layer: &mut Vec<El>,
+    ) -> El {
         let open = self.state.parents_open;
         let trigger = Button::icon_only(&icons::DOTS_THREE_BOLD, self.labels.parent_folders.clone())
             .ghost()
@@ -1093,6 +1124,14 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                     .child(say(name.clone(), weight(XS, 500.0), k.text_default).truncate().min_w(0.0));
                 let acc = Rc::clone(&self.access);
                 let path = path.clone();
+                let target = Location::Repo(RepoLocation {
+                    namespace: location.namespace.clone(),
+                    repo: location.repo.clone(),
+                    git_ref: location.git_ref.clone(),
+                    tab: Tab::Files,
+                    path: path.clone(),
+                    ..RepoLocation::default()
+                });
                 let item = headless::Button::new(focus_ring(still(visual), k))
                     .label(name.clone())
                     .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
@@ -1102,7 +1141,7 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                         });
                     }))
                     .build();
-                list = list.child(item);
+                list = list.child(linked(item, self.options, Some(&target)));
             }
             pop =
                 pop.content(col().w_full().max_h(352.0).shrink().radius(8.0).scroll(ScrollSpec::default()).child(list));
@@ -1112,12 +1151,15 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "a crumb carries its place and URL")]
 fn crumb_link<S: 'static>(
     label: String,
     path: String,
     max_frac: f32,
     labels: &Labels,
     access: Access<S>,
+    options: &ArtifactsOptions,
+    location: &RepoLocation,
     k: &Theme,
 ) -> El {
     let visual = still(row())
@@ -1127,7 +1169,15 @@ fn crumb_link<S: 'static>(
         .radius(2.0)
         .child(say(label.clone(), SM, k.text_subtle).truncate().min_w(0.0).group_color(k.text_default));
     let _ = labels;
-    headless::Button::new(focus_ring(visual, k))
+    let target = Location::Repo(RepoLocation {
+        namespace: location.namespace.clone(),
+        repo: location.repo.clone(),
+        git_ref: location.git_ref.clone(),
+        tab: Tab::Files,
+        path: path.clone(),
+        ..RepoLocation::default()
+    });
+    let button = headless::Button::new(focus_ring(visual, k))
         .label(label)
         .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
             let path = path.clone();
@@ -1139,8 +1189,8 @@ fn crumb_link<S: 'static>(
                 }
             });
         }))
-        .build()
-        .max_w_frac(max_frac)
+        .build();
+    linked(button, options, Some(&target)).max_w_frac(max_frac)
 }
 
 // =============================================================================
@@ -1430,13 +1480,14 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         true
                     }
                     Key::Escape => {
+                        let ring = tx.by_keys();
                         {
                             let st = key_lens(s.reborrow());
                             st.ref_picker_open = None;
                             st.ref_query = TextEdit::default();
                             st.ref_highlight = 0;
                         }
-                        tx.focus(trigger_key.clone(), false);
+                        tx.focus(trigger_key.clone(), ring);
                         true
                     }
                     Key::Tab => {
@@ -1617,6 +1668,7 @@ fn make_pick<S: 'static>(
     let acc = Rc::clone(access);
     let key = key.to_owned();
     Rc::new(move |s: &mut S, next: &str, tx: &mut Tx| {
+        let ring = tx.by_keys();
         {
             let state = acc(s);
             if state.ref_picker_open.as_deref() == Some(key.as_str()) {
@@ -1625,6 +1677,7 @@ fn make_pick<S: 'static>(
             state.ref_query = TextEdit::default();
             state.ref_highlight = 0;
         }
+        tx.focus(format!("{key}-trigger"), ring);
         if next.is_empty() || next == current {
             return;
         }
@@ -2207,7 +2260,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
             let deep = file.is_some() || !location.path.is_empty();
             if deep {
                 controls = controls.child(
-                    ArtifactsBreadcrumbs::new(self.ui, self.state, labels, Rc::clone(&self.access))
+                    ArtifactsBreadcrumbs::new(self.ui, self.state, self.options, labels, Rc::clone(&self.access))
                         .key(format!("{}-crumbs", self.key))
                         .build(k, layer),
                 );
@@ -2432,11 +2485,13 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                 } else {
                     let view_access = Rc::clone(&access);
                     let mut commits =
-                        ArtifactsCommits::new(view.state, view.data, labels, move |s: &mut S| view_access(s))
-                            .key(format!("{prefix}-commits"))
-                            .width(width)
-                            .photos(view.options.photos.clone())
-                            .arrived(view.arrived);
+                        ArtifactsCommits::new(view.state, view.data, view.options, labels, move |s: &mut S| {
+                            view_access(s)
+                        })
+                        .key(format!("{prefix}-commits"))
+                        .width(width)
+                        .photos(view.options.photos.clone())
+                        .arrived(view.arrived);
                     if let Some(load_more) = view.load_more.clone() {
                         commits = commits.on_load_more(load_more);
                     }

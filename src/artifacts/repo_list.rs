@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{El, Icon, KeyEvent, Tx, TxHandler, col, el, row};
+use rune::{Current, El, Icon, KeyEvent, Tx, TxHandler, col, el, row};
 use rune_headless as headless;
 
 use super::labels::Labels;
@@ -19,7 +19,7 @@ use super::types::{
     ArtifactsData, ArtifactsOptions, CreateLocation, CreateMode, CreateRepoInput, Location, Repo, RepoLocation,
     Timestamp,
 };
-use super::util::{DESCRIPTION_MAX_LENGTH, NAME_MAX_LENGTH, https_remote, valid_name};
+use super::util::{DESCRIPTION_MAX_LENGTH, NAME_MAX_LENGTH, https_remote, linked, same_place, valid_name};
 use crate::base::{Size, glyph, say};
 use crate::display::surface;
 use crate::type_::{BASE, SM, XS, weight};
@@ -142,6 +142,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                     moved(s, tx, &acc, |state| state.navigate(None));
                 })
                 .build(k);
+            let back = linked(back, options, None);
             let card = ArtifactsEmpty::new(labels.action_unavailable.clone())
                 .icon(glyph(&icons::WARNING, 32.0, k.text_default))
                 .contents(back)
@@ -247,6 +248,14 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                             moved(s, tx, &acc, |state| state.start_create(mode));
                         })
                         .build(k);
+                    let target = Location::Create(CreateLocation {
+                        mode: Some(mode),
+                        namespace: create_location.and_then(|location| location.namespace.clone()),
+                    });
+                    let mut button = linked(button, options, Some(&target));
+                    if same_place(options, state.location.as_ref(), Some(&target)) {
+                        button = button.current(Current::Page);
+                    }
                     header = header.child(button);
                 }
             }
@@ -352,28 +361,42 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 if can_import {
                     let acc = Rc::clone(&access);
                     let variant = if can_create { ButtonVariant::Secondary } else { ButtonVariant::Primary };
-                    actions = actions.child(
-                        Button::new(labels.import_existing.clone())
-                            .variant(variant)
-                            .size(Size::Sm)
-                            .on_press(move |s: &mut S, tx: &mut Tx| {
-                                moved(s, tx, &acc, |state| state.start_create(CreateMode::Import));
-                            })
-                            .build(k),
-                    );
+                    let button = Button::new(labels.import_existing.clone())
+                        .variant(variant)
+                        .size(Size::Sm)
+                        .on_press(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &acc, |state| state.start_create(CreateMode::Import));
+                        })
+                        .build(k);
+                    let target = Location::Create(CreateLocation {
+                        mode: Some(CreateMode::Import),
+                        namespace: create_location.and_then(|location| location.namespace.clone()),
+                    });
+                    let mut button = linked(button, options, Some(&target));
+                    if same_place(options, state.location.as_ref(), Some(&target)) {
+                        button = button.current(Current::Page);
+                    }
+                    actions = actions.child(button);
                 }
                 if can_create {
                     let acc = Rc::clone(&access);
-                    actions = actions.child(
-                        Button::new(labels.new_repository.clone())
-                            .primary()
-                            .size(Size::Sm)
-                            .icon(&icons::PLUS)
-                            .on_press(move |s: &mut S, tx: &mut Tx| {
-                                moved(s, tx, &acc, |state| state.start_create(CreateMode::Empty));
-                            })
-                            .build(k),
-                    );
+                    let button = Button::new(labels.new_repository.clone())
+                        .primary()
+                        .size(Size::Sm)
+                        .icon(&icons::PLUS)
+                        .on_press(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &acc, |state| state.start_create(CreateMode::Empty));
+                        })
+                        .build(k);
+                    let target = Location::Create(CreateLocation {
+                        mode: Some(CreateMode::Empty),
+                        namespace: create_location.and_then(|location| location.namespace.clone()),
+                    });
+                    let mut button = linked(button, options, Some(&target));
+                    if same_place(options, state.location.as_ref(), Some(&target)) {
+                        button = button.current(Current::Page);
+                    }
+                    actions = actions.child(button);
                 }
                 empty_state = empty_state.contents(actions);
             }
@@ -410,10 +433,16 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 let pressed = TxHandler::new(move |s: &mut S, tx: &mut Tx| {
                     moved(s, tx, &acc, |state| state.open_repo(namespace.clone(), name.clone()));
                 });
+                let target = Location::Repo(RepoLocation {
+                    namespace: repo.namespace.clone(),
+                    repo: repo.name.clone(),
+                    ..RepoLocation::default()
+                });
                 let nav_keys = Rc::clone(&keys);
                 let row_el = headless::Button::new(visual).on_press(pressed).build().key(row_key).on_key(
                     move |_s: &mut S, event: &KeyEvent, tx: &mut Tx| on_row_key(event, nav_keys.as_slice(), index, tx),
                 );
+                let row_el = linked(row_el, options, Some(&target));
                 let row_el = drop_last_divider(row_el, index, count);
                 list = list.child(
                     el().key(format!("{}-{}", repo.namespace.as_deref().unwrap_or(""), repo.name))
