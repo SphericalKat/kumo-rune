@@ -6,8 +6,8 @@ use rune::{
 use rune_headless as headless;
 
 use crate::base::{
-    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, hover_ink, keyboard_rings, oklab_gradient, ringed, say, still,
-    toward, wired,
+    EASE, FAST, PRESS_DOWN, PRESS_UP, SHADOW_XS, Size, Wire, fade, glyph, hover_ink, keyboard_rings, oklab_gradient,
+    press_emphasis, press_surface, ringed, say, still, toward, wired,
 };
 use crate::loader::spinner;
 use crate::popup::Tooltip;
@@ -263,7 +263,13 @@ impl Button {
     /// A toast's close button: 20 points, tinted with the toast's own colour.
     pub(crate) fn toast_close(self, ink: Color) -> Self {
         let hovered = fade(ink, 0.15);
-        self.ghost().size(Size::Sm).icon_size(12.0).ink(ink).fixed(20.0, 20.0, 4.0).with(move |e| e.hover_fill(hovered))
+        let pressed = fade(ink, 0.28);
+        self.ghost()
+            .size(Size::Sm)
+            .icon_size(12.0)
+            .ink(ink)
+            .fixed(20.0, 20.0, 4.0)
+            .with(move |e| e.hover_fill(hovered).press_fill(pressed).press_motion(PRESS_DOWN, PRESS_UP))
     }
 
     /// Replaces the default focus rings with one keyboard-only ring of `width` points.
@@ -468,6 +474,19 @@ impl Button {
                 }
             }
         };
+        if !off {
+            let scale = self.joined.is_none();
+            e = match self.variant {
+                ButtonVariant::Primary | ButtonVariant::Destructive => press_emphasis(e, k, scale),
+                ButtonVariant::Secondary | ButtonVariant::Ghost => press_surface(e, k.interact, scale),
+                ButtonVariant::SecondaryDestructive => {
+                    press_surface(e, fade(k.danger, if k.dark { 0.18 } else { 0.12 }), scale)
+                }
+                ButtonVariant::Outline => {
+                    press_surface(e, self.accent.map_or(k.tint, |(accent, _)| fade(accent, 0.18)), scale)
+                }
+            };
+        }
         let outline = self.variant == ButtonVariant::Outline;
         // An outline button has an outer box, so that its text keeps its hover when it turns off. Without a press or an
         // address it can be a trigger. Then it has no box, because its press arrives on the element it returns. Turning
@@ -793,6 +812,91 @@ impl<'a> ButtonGroup<'a> {
         match &self.focus {
             Some(track) => track.watch_keys(group),
             None => group,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn has_scale(e: &El) -> bool {
+        e.handlers.get().is_some_and(|h| h.has_press_scale())
+    }
+
+    #[test]
+    fn enabled_standalone_buttons_track_press_and_scale() {
+        let variants = [
+            ButtonVariant::Primary,
+            ButtonVariant::Secondary,
+            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
+            ButtonVariant::Destructive,
+            ButtonVariant::SecondaryDestructive,
+        ];
+        for k in [Theme::light(), Theme::dark()] {
+            for variant in variants {
+                let e = Button::new("Action").variant(variant).build(k);
+                assert!(e.vis.tracks_press(), "{variant:?} (dark={}) should track press", k.dark);
+                assert!(has_scale(&e), "{variant:?} (dark={}) should have press_scale", k.dark);
+                assert_ne!(
+                    e.handlers.get().and_then(|h| h.press_scale_opt()),
+                    Some([1.0, 1.0]),
+                    "{variant:?} (dark={}) should have non-1.0 press_scale",
+                    k.dark
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn joined_button_tracks_press_without_scale() {
+        let k = Theme::light();
+        let group = ButtonGroup::new("Actions")
+            .child(Button::new("One").primary())
+            .child(Button::new("Two"))
+            .child(Button::new("Three").ghost())
+            .build(k);
+        assert_eq!(group.children.len(), 3);
+        for (i, child) in group.children.iter().enumerate() {
+            assert!(child.vis.tracks_press(), "joined button {i} should track press");
+            assert!(!has_scale(child), "joined button {i} should not have press_scale");
+            assert!(
+                matches!(child.handlers.get().and_then(|h| h.press_scale_opt()), None | Some([1.0, 1.0])),
+                "joined button {i} should have no non-1.0 press_scale"
+            );
+        }
+    }
+
+    #[test]
+    fn disabled_button_has_no_press_feedback() {
+        let variants = [
+            ButtonVariant::Primary,
+            ButtonVariant::Secondary,
+            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
+            ButtonVariant::Destructive,
+            ButtonVariant::SecondaryDestructive,
+        ];
+        for k in [Theme::light(), Theme::dark()] {
+            for variant in variants {
+                let e = Button::new("Action").variant(variant).disabled(true).build(k);
+                assert!(!e.vis.tracks_press(), "disabled {variant:?} (dark={}) must not track press", k.dark);
+                assert!(!has_scale(&e), "disabled {variant:?} (dark={}) must not have press_scale", k.dark);
+                if matches!(variant, ButtonVariant::Primary | ButtonVariant::Destructive | ButtonVariant::Ghost) {
+                    let inner = &e.children[0];
+                    assert!(
+                        !inner.vis.tracks_press(),
+                        "disabled boxed {variant:?} (dark={}) inner must not track press",
+                        k.dark
+                    );
+                    assert!(
+                        !has_scale(inner),
+                        "disabled boxed {variant:?} (dark={}) inner must not have press_scale",
+                        k.dark
+                    );
+                }
+            }
         }
     }
 }

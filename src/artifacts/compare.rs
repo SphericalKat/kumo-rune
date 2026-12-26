@@ -21,7 +21,7 @@ use super::types::{
     ArtifactsData, ArtifactsError, ArtifactsOptions, Commit, CompareDiff, DiffFile, DiffMode, ErrorCode, Resource, Tab,
 };
 use super::util::{ResolvedLocation, derive_repo_state, find_readme, resolve_location};
-use crate::base::{On, Size, glyph, say, still};
+use crate::base::{On, Size, glyph, press_fill_feel, say, still};
 use crate::display::{Badge, BadgeVariant};
 use crate::type_::{XS, weight};
 use crate::ui::TabStops;
@@ -397,23 +397,26 @@ fn compare_tabs<S: 'static>(
     };
     let tab = |mark: bool, text: &str, count: &str, more: bool| {
         let badge = Badge::new(format!("{count}{}", if more { "+" } else { "" }), BadgeVariant::Secondary).build(k);
-        let mut button = still(row())
-            .h(24.0)
-            .items_center()
-            .px(6.0)
-            .radius(4.0)
-            .unselectable()
-            .cursor(Cursor::Pointer)
-            .hover_fill(k.tint)
-            .focus_ring(2.0, 0.0, k.brand)
-            .child(
-                row()
-                    .items_center()
-                    .gap(6.0)
-                    .a11y_hidden()
-                    .child(say(text.to_owned(), weight(XS, 500.0), k.text_default))
-                    .child(badge),
-            );
+        let mut button = press_fill_feel(
+            still(row())
+                .h(24.0)
+                .items_center()
+                .px(6.0)
+                .radius(4.0)
+                .unselectable()
+                .cursor(Cursor::Pointer)
+                .hover_fill(k.tint)
+                .focus_ring(2.0, 0.0, k.brand)
+                .child(
+                    row()
+                        .items_center()
+                        .gap(6.0)
+                        .a11y_hidden()
+                        .child(say(text.to_owned(), weight(XS, 500.0), k.text_default))
+                        .child(badge),
+                ),
+            k.interact,
+        );
         if mark {
             button = button.child(el().absolute(0.0, 30.0).w_full().h(2.0).fill(k.brand).inert());
         }

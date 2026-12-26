@@ -9,7 +9,7 @@ use rune::{
 use rune_headless::{self as headless, RangeHandle, RangeSliderSpec};
 
 use crate::Theme;
-use crate::base::{SHADOW_SM, Size, fade, is_chord, ringed, say};
+use crate::base::{PRESS_DOWN, PRESS_UP, SHADOW_SM, Size, fade, is_chord, ringed, say};
 use crate::type_::{SM, XS, tabular, weight};
 
 const THUMB: f32 = 16.0;
@@ -196,18 +196,25 @@ impl Slider {
         let thumb = |v: f32, f: f32| {
             let grip =
                 el().absolute(7.0, rail_h / 4.0).size(2.0, rail_h / 2.0).radius(1.0).fill(fade(k.contrast, 0.25));
+            let grip = if self.disabled {
+                grip
+            } else {
+                grip.group_press().press_fill(k.contrast).press_scale(1.15).press_motion(PRESS_DOWN, PRESS_UP)
+            };
             let value = say((self.format)(v), weight(tabular(font), 500.0), badge_ink);
             let value = row().px(6.0).radius(4.0).fill(badge).child(value);
             let value = row().pin(Some(-40.0), Some(rail_h + 11.0), Some(-40.0), None).justify_center().child(value);
             let shift = if centred { THUMB / 2.0 } else { f * THUMB };
-            el().absolute_frac(f, 0.0)
+            let thumb = el()
+                .absolute_frac(f, 0.0)
                 .offset(-shift, 0.0)
                 .offset_motion(Anim::INSTANT)
                 .size(THUMB, rail_h)
                 .radius(inner)
                 .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Grab })
                 .child(grip)
-                .child(value.inert().a11y_hidden())
+                .child(value.inert().a11y_hidden());
+            if self.disabled { thumb } else { thumb.press_group() }
         };
         // The indicator spans the thumb centres, then extends a full thumb to the right. A centred thumb has no
         // inset, so the indicator starts at the track end and `pad` extends it to the left for a range.

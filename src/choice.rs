@@ -1,6 +1,19 @@
 use rune::{Color, El, el, row};
 
-use crate::base::keyboard_rings;
+use crate::Theme;
+use crate::base::{PRESS_DOWN, PRESS_UP, keyboard_rings};
+
+/// Applies grouped press feedback (scale and brightness) to a choice control box when enabled.
+pub(crate) fn press_control_box(e: El, enabled: bool, k: &Theme) -> El {
+    if enabled {
+        e.group_press()
+            .press_scale(0.92)
+            .press_brightness(if k.dark { 0.88 } else { 0.90 })
+            .press_motion(PRESS_DOWN, PRESS_UP)
+    } else {
+        e
+    }
+}
 
 /// Ring colours while the pointer is over a choice control.
 pub(crate) struct Hover {

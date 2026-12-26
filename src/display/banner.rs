@@ -4,7 +4,9 @@ use rune::{
 };
 
 use crate::Theme;
-use crate::base::{EASE, FAST, SHADOW_XS, Size, fade, glyph, oklab_gradient, ringed, say, still, toward};
+use crate::base::{
+    EASE, FAST, SHADOW_XS, Size, fade, glyph, oklab_gradient, press_emphasis, press_surface, ringed, say, still, toward,
+};
 use crate::popup::Tooltip;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::Ui;
@@ -233,6 +235,18 @@ impl BannerAction {
                 .hover_motion(motion, motion),
             BannerActionVariant::Ghost => e.fill(Color::TRANSPARENT).hover_fill(hover_bg),
         };
+        if !self.disabled {
+            e = match self.variant {
+                BannerActionVariant::Primary => press_emphasis(e, k, true),
+                BannerActionVariant::Secondary | BannerActionVariant::Ghost => {
+                    let press_bg = match banner {
+                        BannerVariant::Secondary => fade(k.contrast, 0.18),
+                        _ => fade(accent, 0.22),
+                    };
+                    press_surface(e, press_bg, true)
+                }
+            };
+        }
         if has_icon && let Some(icon) = self.icon {
             e = e.child(glyph(icon, font.size, action_ink));
         }

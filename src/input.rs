@@ -1,7 +1,9 @@
 use rune::{CaretStyle, Color, Cursor, EditLens, El, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
 
 use crate::Theme;
-use crate::base::{Size, Wire, field_width, focus_ring, ringed, selection_color, still, tab_select, wired};
+use crate::base::{
+    PRESS_DOWN, PRESS_UP, Size, Wire, field_width, focus_ring, ringed, selection_color, still, tab_select, wired,
+};
 use crate::field::{FieldError, under_error};
 use crate::type_::{BASE, XS};
 
@@ -276,5 +278,8 @@ pub fn pressable<M>(e: El, label: impl Into<String>, press: impl IntoPressHandle
         .focusable(true)
         .press_on_return()
         .cursor(Cursor::Pointer)
+        .press_brightness(if k.dark { 0.90 } else { 0.92 })
+        .press_scale(0.98)
+        .press_motion(PRESS_DOWN, PRESS_UP)
         .on_press(press.into_tx_handler())
 }

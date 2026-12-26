@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnimExt, AnyPressHandler, BoolHandler, Color, Cursor, Easing, El, IconSource, KeyEvent, KeyHandler, Live,
-    Pick, PointerButton, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, StateAccess, TextStyle, Transition,
-    Tx, TxHandler, el, icon, row, text,
+    Anim, AnimExt, AnyPressHandler, BoolHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler,
+    Live, Pick, PointerButton, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, StateAccess, TextStyle,
+    Transition, Tx, TxHandler, el, icon, row, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -93,6 +93,30 @@ pub(crate) fn landed(e: El) -> El {
 const SCROLL: Easing = Easing::cubic(0.4, 0.0, 0.0, 1.0);
 pub(crate) const FAST: f32 = 0.1;
 pub(crate) const POPUP: f32 = 0.15;
+pub(crate) const PRESS_DOWN: Anim = Curve::tween_proportional(0.06, EASE_OUT);
+pub(crate) const PRESS_UP: Anim = Curve::tween_proportional(0.14, EASE_OUT);
+
+/// Deepens an element's fill while pressed without scaling it.
+pub(crate) fn press_fill_feel(e: El, fill: Color) -> El {
+    e.press_fill(fill).press_motion(PRESS_DOWN, PRESS_UP)
+}
+
+/// Gives a surface control a pressed fill and optional gentle scale.
+pub(crate) fn press_surface(e: El, fill: Color, scale: bool) -> El {
+    let e = e.press_fill(fill).press_motion(PRESS_DOWN, PRESS_UP);
+    if scale { e.press_scale(0.97) } else { e }
+}
+
+/// Gives an emphasis (gradient or solid accent) control pressed brightness feedback and optional gentle scale.
+pub(crate) fn press_emphasis(e: El, k: &Theme, scale: bool) -> El {
+    let e = e.press_brightness(if k.dark { 0.86 } else { 0.88 }).press_motion(PRESS_DOWN, PRESS_UP);
+    if scale { e.press_scale(0.97) } else { e }
+}
+
+/// Gives a text/link/icon-only interactive element subtle pressed brightness feedback.
+pub(crate) fn press_ink_feel(e: El, k: &Theme) -> El {
+    e.press_brightness(if k.dark { 0.80 } else { 0.72 }).press_motion(PRESS_DOWN, PRESS_UP)
+}
 
 pub(crate) type Wire = Box<dyn FnOnce(El) -> El>;
 
@@ -703,10 +727,35 @@ pub(crate) fn row_fill_steady(e: El, on: bool, color: Color, motion: Anim) -> El
     row_fill_with(e, on, color, motion, false)
 }
 
+/// Like [`row_fill`], plus pressed fill feedback driven through the row and its tint overlay.
+pub(crate) fn row_fill_press(e: El, on: bool, color: Color, press_color: Color, motion: Anim) -> El {
+    row_fill_with_press(e, on, color, Some(press_color), motion, true)
+}
+
+/// Like [`row_fill_steady`], plus pressed fill feedback driven through the row and its tint overlay.
+pub(crate) fn row_fill_steady_press(e: El, on: bool, color: Color, press_color: Color, motion: Anim) -> El {
+    row_fill_with_press(e, on, color, Some(press_color), motion, false)
+}
+
 fn row_fill_with(e: El, on: bool, color: Color, motion: Anim, fade_on_mount: bool) -> El {
+    row_fill_with_press(e, on, color, None, motion, fade_on_mount)
+}
+
+fn row_fill_with_press(
+    e: El,
+    on: bool,
+    color: Color,
+    press_color: Option<Color>,
+    motion: Anim,
+    fade_on_mount: bool,
+) -> El {
     let target = if on { color } else { Color::TRANSPARENT };
     if motion.is_instant() {
-        return e.fill(target);
+        let e = e.fill(target);
+        return match press_color {
+            Some(press) => press_fill_feel(e, press),
+            None => e,
+        };
     }
     thread_local!(static OPACITIES: RefCell<HashMap<u32, Live<f32>>> = RefCell::default());
     let value: f32 = if on { 1.0 } else { 0.0 };
@@ -727,8 +776,15 @@ fn row_fill_with(e: El, on: bool, color: Color, motion: Anim, fade_on_mount: boo
             // A plain fade rides an entering palette; a tiny delay gives the row its own fade.
             .enter_delay(0.0001);
     }
+    if let Some(press) = press_color {
+        tint = tint.group_press().press_fill(press).press_motion(PRESS_DOWN, PRESS_UP);
+    }
     let mut tint = tint.inert().a11y_hidden();
     tint.bind_live(bound);
+    let e = match press_color {
+        Some(press) => e.press_group().press_fill(press).press_motion(PRESS_DOWN, PRESS_UP),
+        None => e,
+    };
     e.child(recolor(tint, Property::Fill, color, motion))
 }
 

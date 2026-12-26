@@ -4,8 +4,11 @@ use rune::{Color, Cursor, El, GridTrack, StateAccess, TextStyle, Tx, col, el, ro
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{On, SHADOW_XS, keyboard_rings, on, pressable_text, ringed, say, say_pretty, still};
-use crate::choice::{Focus, Hover, control_box, divided};
+use crate::base::{
+    On, PRESS_DOWN, PRESS_UP, SHADOW_XS, keyboard_rings, on, press_fill_feel, pressable_text, ringed, say, say_pretty,
+    still,
+};
+use crate::choice::{Focus, Hover, control_box, divided, press_control_box};
 use crate::type_::{BASE, SM, weight};
 
 /// How a [`RadioGroup`] draws its options.
@@ -288,11 +291,11 @@ impl RadioGroup {
     }
 }
 
-fn radio_control(checked: bool, invalid: bool, hover: Hover, focus: Focus, k: &Theme) -> El {
+fn radio_control(checked: bool, invalid: bool, hover: Hover, focus: Focus, enabled: bool, k: &Theme) -> El {
     let fill = if checked { k.contrast } else { k.base };
     let ring = if invalid { k.danger } else { k.line };
     let dot = el().size(8.0, 8.0).radius(4.0).fill(k.base);
-    control_box(16.0, 8.0, false, fill, ring, hover, focus, vec![dot])
+    press_control_box(control_box(16.0, 8.0, false, fill, ring, hover, focus, vec![dot]), enabled, k)
 }
 
 fn option_label(option: &RadioOption, card: bool, k: &Theme) -> El {
@@ -305,14 +308,12 @@ fn option_label(option: &RadioOption, card: bool, k: &Theme) -> El {
 
 fn list_row(option: &RadioOption, checked: bool, group: &RadioGroup, k: &Theme) -> El {
     let position = group.control_position.unwrap_or(RadioControlPosition::Start);
+    let blocked = option.disabled || group.disabled;
     let has_hover = !option.disabled && !option.invalid;
     let hover = if has_hover { Hover { direct: None, group: Some(k.hairline) } } else { Hover::NONE };
-    let focus = if option.disabled || group.disabled {
-        Focus::NONE
-    } else {
-        Focus { pointer: Some((2.0, k.focus)), keyboard: Some((2.0, k.brand)) }
-    };
-    let control = radio_control(checked, option.invalid, hover, focus, k);
+    let focus =
+        if blocked { Focus::NONE } else { Focus { pointer: Some((2.0, k.focus)), keyboard: Some((2.0, k.brand)) } };
+    let control = radio_control(checked, option.invalid, hover, focus, !blocked, k);
     let label = option_label(option, false, k);
     let cursor = if option.disabled { Cursor::NotAllowed } else { Cursor::Pointer };
     let mut e = if position == RadioControlPosition::End {
@@ -324,6 +325,9 @@ fn list_row(option: &RadioOption, checked: bool, group: &RadioGroup, k: &Theme) 
     if has_hover {
         e = e.hover_group_pointer();
     }
+    if !blocked {
+        e = e.press_group();
+    }
     if option.disabled { e.layer_opacity(0.5) } else { e }
 }
 
@@ -333,7 +337,7 @@ fn card_row(option: &RadioOption, checked: bool, index: usize, count: usize, gro
     let hover = if has_hover { Hover { direct: None, group: Some(k.hairline) } } else { Hover::NONE };
     let focus =
         if blocked { Focus::NONE } else { Focus { pointer: Some((1.0, k.focus)), keyboard: Some((2.0, k.brand)) } };
-    let control = radio_control(checked, option.invalid, hover, focus, k);
+    let control = radio_control(checked, option.invalid, hover, focus, !blocked, k);
     let position = group.control_position.unwrap_or(RadioControlPosition::End);
     let words =
         col().grow(1.0).shrink().gap(2.0).child(option_label(option, true, k)).children(
@@ -356,6 +360,9 @@ fn card_row(option: &RadioOption, checked: bool, index: usize, count: usize, gro
     }
     if has_hover {
         e = e.hover_group_pointer();
+    }
+    if !blocked {
+        e = press_fill_feel(e.press_group(), k.interact);
     }
     if group.appearance == RadioAppearance::Card {
         let horizontal = group.horizontal;
@@ -386,6 +393,12 @@ fn segment(option: &RadioOption, checked: bool, index: usize, count: usize, grou
         .fill(if checked { k.contrast } else { Color::TRANSPARENT })
         .inert();
     let back = if checked || blocked { back } else { back.group_fill(k.contrast.alpha(0.07)) };
+    let back = if blocked {
+        back
+    } else {
+        let back = back.group_press().press_motion(PRESS_DOWN, PRESS_UP);
+        if checked { back.press_brightness(if k.dark { 0.84 } else { 0.88 }) } else { back.press_fill(k.interact) }
+    };
     let corners = [
         if first { 8.0 } else { 0.0 },
         if last { 8.0 } else { 0.0 },
@@ -420,7 +433,7 @@ fn segment(option: &RadioOption, checked: bool, index: usize, count: usize, grou
         e = e.ml(-1.0);
     }
     if !blocked {
-        e = e.hover_group_pointer();
+        e = e.hover_group_pointer().press_group();
     }
     if blocked { e.layer_opacity(0.5) } else { e }
 }

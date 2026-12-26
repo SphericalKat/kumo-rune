@@ -4,7 +4,7 @@ use rune::{Color, Cursor, Curve, El, IconSource, IntoPressHandler, TxHandler, ro
 
 use super::browser_focus;
 use crate::Theme;
-use crate::base::{EASE, FAST, Size, glyph, say};
+use crate::base::{EASE, FAST, PRESS_DOWN, PRESS_UP, Size, glyph, press_ink_feel, say};
 use crate::type_::{BASE, SM, weight};
 use crate::{Ui, icons};
 
@@ -235,6 +235,7 @@ impl<'a> Breadcrumbs<'a> {
                     } else if let Some(press) = press {
                         link = link.on_press(press);
                     }
+                    let link = press_ink_feel(link, k);
                     match label {
                         Label::Text(label) => {
                             link.label(label.clone()).child(say(label, font, k.text_subtle).a11y_hidden())
@@ -276,6 +277,10 @@ impl<'a> Breadcrumbs<'a> {
                 .center()
                 .fill(Color::TRANSPARENT)
                 .hover_fill(k.tint)
+                .group_press()
+                .press_fill(k.interact)
+                .press_scale(0.94)
+                .press_motion(PRESS_DOWN, PRESS_UP)
                 .focus_ring_for(key.clone(), 2.0, 0.0, k.brand)
                 .group_opacity(0.0, 1.0)
                 .group_motion(motion, motion)
@@ -287,6 +292,7 @@ impl<'a> Breadcrumbs<'a> {
                 .focusable(true)
                 .press_on_return()
                 .cursor(Cursor::Default)
+                .press_group()
                 .w(26.0)
                 .h(26.0)
                 .radius(6.0)

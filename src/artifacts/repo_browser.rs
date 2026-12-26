@@ -35,7 +35,10 @@ use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation
 use super::util::{base_name, derive_repo_state, find_readme, linked, ref_label, resolve_location};
 use crate::base::popup_holder;
 use crate::base::smooth_scroll_axis;
-use crate::base::{EASE, SHADOW_LG, Size, focus_line_ring, focus_ring, glyph, ringed, say, say_pretty, still};
+use crate::base::{
+    EASE, SHADOW_LG, Size, focus_line_ring, focus_ring, glyph, press_fill_feel, press_ink_feel, press_surface, ringed,
+    say, say_pretty, still,
+};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::nav::tab_scroll_target;
@@ -647,21 +650,24 @@ impl<S: 'static> RepoSwitcher<'_, S> {
     fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.labels;
         let open = self.state.switcher_open;
-        let visual = still(row())
-            .h(26.0)
-            .items_center()
-            .gap(4.0)
-            .px(8.0)
-            .radius(6.0)
-            .max_w(256.0)
-            .min_w(0.0)
-            .shrink()
-            .hover_fill(k.tint)
-            .hover_group_pointer()
-            .cursor(Cursor::Pointer)
-            .unselectable()
-            .child(say(self.location.repo.clone(), weight(XS, 500.0), k.text_default).truncate().min_w(0.0))
-            .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).shrink_by(0.0));
+        let visual = press_fill_feel(
+            still(row())
+                .h(26.0)
+                .items_center()
+                .gap(4.0)
+                .px(8.0)
+                .radius(6.0)
+                .max_w(256.0)
+                .min_w(0.0)
+                .shrink()
+                .hover_fill(k.tint)
+                .hover_group_pointer()
+                .cursor(Cursor::Pointer)
+                .unselectable()
+                .child(say(self.location.repo.clone(), weight(XS, 500.0), k.text_default).truncate().min_w(0.0))
+                .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).shrink_by(0.0)),
+            k.interact,
+        );
         let trigger =
             headless::Button::new(focus_ring(still(visual), k)).label(labels.switch_repository.clone()).build();
         let acc = Rc::clone(&self.access);
@@ -814,7 +820,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                 .unselectable()
                 .child(glyph(icon, 14.0, k.text_default))
                 .child(say(text.clone(), font, k.text_default).nowrap().a11y_hidden());
-            let visual = focus_ring(visual, k).hover_fill(k.tint);
+            let visual = press_fill_feel(focus_ring(visual, k).hover_fill(k.tint), k.interact);
             let (stops, tab_key) = (stops.clone(), tab_key.clone());
             let visual = visual.chain_on_focus_change_handler(BoolHandler::from_erased(move |_, on, _| {
                 stops.note_focus(&tab_key, index, on);
@@ -1092,18 +1098,21 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
         if open {
             let mut list = col().w_full().padding(4.0);
             for (name, path) in folders {
-                let visual = still(row())
-                    .w_full()
-                    .h(26.0)
-                    .items_center()
-                    .gap(8.0)
-                    .px(8.0)
-                    .radius(6.0)
-                    .cursor(Cursor::Pointer)
-                    .hover_fill(k.tint)
-                    .hover_group_pointer()
-                    .child(glyph(&icons::FOLDER, 14.0, k.text_subtle).shrink_by(0.0))
-                    .child(say(name.clone(), weight(XS, 500.0), k.text_default).truncate().min_w(0.0));
+                let visual = press_fill_feel(
+                    still(row())
+                        .w_full()
+                        .h(26.0)
+                        .items_center()
+                        .gap(8.0)
+                        .px(8.0)
+                        .radius(6.0)
+                        .cursor(Cursor::Pointer)
+                        .hover_fill(k.tint)
+                        .hover_group_pointer()
+                        .child(glyph(&icons::FOLDER, 14.0, k.text_subtle).shrink_by(0.0))
+                        .child(say(name.clone(), weight(XS, 500.0), k.text_default).truncate().min_w(0.0)),
+                    k.interact,
+                );
                 let acc = Rc::clone(&self.access);
                 let path = path.clone();
                 let title = path.clone();
@@ -1166,19 +1175,22 @@ fn crumb_link<S: 'static>(
         path: path.clone(),
         ..RepoLocation::default()
     });
-    let button = headless::Button::new(focus_ring(visual, k))
-        .label(label)
-        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-            let path = path.clone();
-            moved(s, tx, &access, |state| {
-                if path.is_empty() {
-                    state.open_folder("");
-                } else {
-                    state.open_folder(path);
-                }
-            });
-        }))
-        .build();
+    let button = press_ink_feel(
+        headless::Button::new(focus_ring(visual, k))
+            .label(label)
+            .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                let path = path.clone();
+                moved(s, tx, &access, |state| {
+                    if path.is_empty() {
+                        state.open_folder("");
+                    } else {
+                        state.open_folder(path);
+                    }
+                });
+            }))
+            .build(),
+        k,
+    );
     linked(button, options, Some(&target)).max_w_frac(max_frac).help(title)
 }
 
@@ -1364,8 +1376,12 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).shrink_by(0.0)),
                 );
             }
-            let face =
-                ringed(face.radius(6.0).fill(k.base).hover_fill(k.tint), 1.0, k.line, &[crate::base::SHADOW_XS[0]]);
+            let face = ringed(
+                press_fill_feel(face.radius(6.0).fill(k.base).hover_fill(k.tint), k.interact),
+                1.0,
+                k.line,
+                &[crate::base::SHADOW_XS[0]],
+            );
             let trigger = headless::Button::new(
                 focus_ring(still(focus_line_ring(face, 6.0, k)), k).cursor(Cursor::Pointer).unselectable(),
             )
@@ -1378,7 +1394,10 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             tipped(self.ui, &format!("{key}-tip"), labels.ref_button(&name), trigger, k, layer)
         } else {
             let inner = ringed(
-                row().w_full().h(26.0).items_center().pl(8.0).pr(24.0).gap(6.0).radius(6.0).fill(k.control),
+                press_fill_feel(
+                    row().w_full().h(26.0).items_center().pl(8.0).pr(24.0).gap(6.0).radius(6.0).fill(k.control),
+                    k.interact,
+                ),
                 1.0,
                 k.line,
                 &[],
@@ -1580,16 +1599,19 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                 );
                 for item in &group.items {
                     let selected = flat_index == highlight;
-                    let mut visual = still(row())
-                        .mx(6.0)
-                        .min_h(28.0)
-                        .items_center()
-                        .gap(8.0)
-                        .px(8.0)
-                        .py(6.0)
-                        .radius(4.0)
-                        .cursor(Cursor::Pointer)
-                        .unselectable();
+                    let mut visual = press_fill_feel(
+                        still(row())
+                            .mx(6.0)
+                            .min_h(28.0)
+                            .items_center()
+                            .gap(8.0)
+                            .px(8.0)
+                            .py(6.0)
+                            .radius(4.0)
+                            .cursor(Cursor::Pointer)
+                            .unselectable(),
+                        k.interact,
+                    );
                     if selected {
                         visual = visual.fill(k.tint);
                     }
@@ -1824,14 +1846,17 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                 row().h(40.0).w(full_width).shrink_by(0.0).items_center().pr(12.0).child(icon_box).child(label_row),
             );
         let visual = ringed(
-            el().h(40.0)
-                .w(target_width)
-                .shrink_by(0.0)
-                .radius(8.0)
-                .fill(k.base)
-                .hover_fill(k.tint)
-                .animated_changes()
-                .animated_width(target_width, Curve::tween_proportional(0.2, DRAWER_EASE)),
+            press_fill_feel(
+                el().h(40.0)
+                    .w(target_width)
+                    .shrink_by(0.0)
+                    .radius(8.0)
+                    .fill(k.base)
+                    .hover_fill(k.tint)
+                    .animated_changes()
+                    .animated_width(target_width, Curve::tween_proportional(0.2, DRAWER_EASE)),
+                k.interact,
+            ),
             1.0,
             k.line,
             &[crate::base::SHADOW_XS[0]],
@@ -2177,15 +2202,19 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 let icon =
                     sidebar_icon(format!("{}-sidebar-divider", self.key), sidebar_open, self.state.sidebar_hover, k);
                 let visual = ringed(
-                    row()
-                        .size(26.0, 26.0)
-                        .items_center()
-                        .justify_center()
-                        .radius(6.0)
-                        .fill(k.base)
-                        .hover_fill(k.tint)
-                        .hover_group_pointer()
-                        .cursor(Cursor::Pointer),
+                    press_surface(
+                        row()
+                            .size(26.0, 26.0)
+                            .items_center()
+                            .justify_center()
+                            .radius(6.0)
+                            .fill(k.base)
+                            .hover_fill(k.tint)
+                            .hover_group_pointer()
+                            .cursor(Cursor::Pointer),
+                        k.interact,
+                        true,
+                    ),
                     1.0,
                     k.line,
                     &[crate::base::SHADOW_XS[0]],

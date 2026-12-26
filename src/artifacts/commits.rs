@@ -26,7 +26,7 @@ use super::types::{
     DiffMode, Location, Person, RepoLocation, Resource, ShownAuthor, Tab, Timestamp,
 };
 use super::util::{ResolvedLocation, linked, message_body, resolve_location, short_hash, subject_or, to_millis};
-use crate::base::{EASE, On, Size, glyph, ringed, say, say_pretty, still, whole_pixels};
+use crate::base::{EASE, On, Size, glyph, press_ink_feel, ringed, say, say_pretty, still, whole_pixels};
 use crate::display::{Badge, BadgeVariant, browser_outline};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::{Button, ButtonVariant, Link, LinkVariant, Theme, Ui, icons};
@@ -851,7 +851,7 @@ fn back_link(label: String, press: TxHandler, k: &Theme) -> El {
         .unselectable()
         .child(glyph(&icons::ARROW_LEFT, 14.0, ink))
         .child(hover_underline(label.clone(), SM, ink));
-    headless::Button::new(browser_outline(content, k)).label(label).on_press(press).build()
+    press_ink_feel(headless::Button::new(browser_outline(content, k)).label(label).on_press(press).build(), k)
 }
 
 fn simple_link(label: String, style: TextStyle, press: TxHandler, k: &Theme) -> El {
@@ -866,7 +866,7 @@ fn simple_link(label: String, style: TextStyle, press: TxHandler, k: &Theme) -> 
         .cursor(Cursor::Pointer)
         .unselectable()
         .child(hover_underline(label.clone(), style, ink));
-    headless::Button::new(browser_outline(content, k)).label(label).on_press(press).build()
+    press_ink_feel(headless::Button::new(browser_outline(content, k)).label(label).on_press(press).build(), k)
 }
 
 /// The subject of a commit as a pressable link: one truncated line, or two wrapped lines on phones.
@@ -906,7 +906,7 @@ fn subject_link(label: &str, desktop: bool, press: TxHandler, nav: Option<&RowNa
             move |event, tx| on_row_key(event, rows.as_slice(), index, tx)
         });
     }
-    headless::Button::new(content).label(label.to_owned()).on_press(press).build().no_focus_ring()
+    press_ink_feel(headless::Button::new(content).label(label.to_owned()).on_press(press).build().no_focus_ring(), k)
 }
 
 /// CommitRow's loading look: subject, author and time, hash and Browse files.
@@ -1300,7 +1300,7 @@ fn file_link(name: String, key: String, press: TxHandler, nav: Option<RowNav>, k
         let RowNav { key, rows, index } = nav;
         content = content.key(key).on_key_any(move |event, tx| on_row_key(event, rows.as_slice(), index, tx));
     }
-    headless::Button::new(content).label(name).on_press(press).build()
+    press_ink_feel(headless::Button::new(content).label(name).on_press(press).build(), k)
 }
 
 fn first_changed_row(prefix: &str, files: Option<&[ChangedFile]>, parent: Option<&str>, hash: &str) -> Option<String> {

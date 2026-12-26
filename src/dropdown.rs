@@ -10,7 +10,7 @@ use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
     Anchor, Beneath, EASE, FAST, HolderLeave, On, POPUP, close_at_once, close_on_outside_press, fade, glyph, on,
-    popup_holder, popup_motion, recolor, row_fill, say, settle_at_once, settled, watch_window,
+    popup_holder, popup_motion, recolor, row_fill, row_fill_press, say, settle_at_once, settled, watch_window,
 };
 use crate::popup::{inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
@@ -1658,12 +1658,12 @@ fn item_visual(item: &DropdownItem, iconed: bool, lit: bool, k: &Theme) -> El {
     let highlight = if item.danger { fade(k.danger, 0.05) } else { k.tint };
     let has_leading = item.leading.is_some() || item.icon.is_some();
     let motion = if item.check.is_some() { Curve::tween_proportional(FAST, EASE) } else { Anim::INSTANT };
-    let mut visual = row_fill(
-        row().items_center().gap(8.0).px(8.0).py(6.0).unselectable().radius(6.0).focus_ring(2.0, 0.0, k.brand),
-        lit,
-        highlight,
-        motion,
-    );
+    let base = row().items_center().gap(8.0).px(8.0).py(6.0).unselectable().radius(6.0).focus_ring(2.0, 0.0, k.brand);
+    let mut visual = if item.disabled {
+        row_fill(base, lit, highlight, motion)
+    } else {
+        row_fill_press(base, lit, highlight, k.interact, motion)
+    };
     if item.href.is_some() {
         visual = visual.href(item.href.clone().unwrap_or_default());
     }
@@ -1709,21 +1709,21 @@ fn item_visual(item: &DropdownItem, iconed: bool, lit: bool, k: &Theme) -> El {
 
 fn subtrigger_visual(item: &DropdownItem, iconed: bool, lit: bool, open: bool, k: &Theme) -> El {
     let ink = k.text_default;
-    let mut visual = row_fill(
-        row()
-            .w_full()
-            .items_center()
-            .gap(8.0)
-            .px(8.0)
-            .py(6.0)
-            .pr(32.0)
-            .unselectable()
-            .radius(6.0)
-            .focus_ring(2.0, 0.0, k.brand),
-        lit || open,
-        k.tint,
-        Anim::INSTANT,
-    );
+    let base = row()
+        .w_full()
+        .items_center()
+        .gap(8.0)
+        .px(8.0)
+        .py(6.0)
+        .pr(32.0)
+        .unselectable()
+        .radius(6.0)
+        .focus_ring(2.0, 0.0, k.brand);
+    let mut visual = if item.disabled {
+        row_fill(base, lit || open, k.tint, Anim::INSTANT)
+    } else {
+        row_fill_press(base, lit || open, k.tint, k.interact, Anim::INSTANT)
+    };
     let has_leading = item.leading.is_some() || item.icon.is_some();
     if let Some(leading) = item.leading.clone() {
         visual = visual.child(leading);

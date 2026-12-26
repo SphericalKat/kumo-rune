@@ -8,8 +8,8 @@ use rune::{
 use rune_headless::{self as headless, Lens};
 
 use crate::base::{
-    EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, hover_ink, keyboard_rings, landed, oklab_stops, on,
-    recolor, ringed, say, selection_color, smooth_scroll_axis, still,
+    EASE, EASE_OUT, FAST, On, PRESS_DOWN, PRESS_UP, SHADOW_SM, Size, fade, glyph, hover_ink, keyboard_rings, landed,
+    oklab_stops, on, press_fill_feel, press_ink_feel, recolor, ringed, say, selection_color, smooth_scroll_axis, still,
 };
 use crate::display::browser_focus;
 use crate::input::bare;
@@ -194,6 +194,12 @@ impl<'a> Tabs<'a> {
             };
             if self.underline {
                 e = e.hover_fill(if tab.disabled { Color::TRANSPARENT } else { k.tint });
+            }
+            if !tab.disabled {
+                e = press_fill_feel(e, k.interact);
+                if !self.underline && i == selected {
+                    e = e.press_brightness(if k.dark { 0.88 } else { 0.92 });
+                }
             }
             let ring = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).inert();
             let ring = ring.focus_ring(2.0, if self.underline { 0.0 } else { -2.0 }, k.brand);
@@ -409,6 +415,7 @@ fn scroll_button(
         .focusable(visible)
         .press_on_return()
         .cursor(Cursor::Pointer)
+        .press_group()
         .on_press(TxHandler::from_erased(move |mut s, tx| {
             let ui = ui_lens(s.reborrow());
             let (viewport, widths, offset, max) = ui
@@ -443,6 +450,10 @@ fn scroll_button(
         .justify_center()
         .hover_group_pointer()
         .hover_motion(color_motion, color_motion)
+        .group_press()
+        .press_scale(0.92)
+        .press_brightness(if k.dark { 0.84 } else { 0.80 })
+        .press_motion(PRESS_DOWN, PRESS_UP)
         .focus_ring_for(ckey, 2.0, 0.0, k.brand)
         .child(icon);
     let inner = if left { inner.ml(4.0) } else { inner.mr(4.0) };
@@ -1201,7 +1212,7 @@ impl<'a> Collapsible<'a> {
                 .focus_ring_radius(3.0)
                 .inert()
                 .a11y_hidden();
-            row()
+            let e = row()
                 .items_center()
                 .gap(4.0)
                 .unselectable()
@@ -1209,7 +1220,8 @@ impl<'a> Collapsible<'a> {
                 .child(say(self.title.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden())
                 .child(caret)
                 .children(keyboard_rings(ring))
-                .no_focus_ring()
+                .no_focus_ring();
+            if self.disabled { e } else { press_ink_feel(e, k) }
         });
         let mut fold = headless::Disclosure::new(self.key.clone(), self.open)
             .label(self.title)

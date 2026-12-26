@@ -3,7 +3,7 @@ use std::f32::consts::FRAC_PI_2;
 use rune::{Color, Cursor, DragHandler, El, GridTrack, IntoPressHandler, Phase, TxHandler, el, row};
 use rune_headless as headless;
 
-use crate::base::{On, focus_ring, glyph, on, ringed, say};
+use crate::base::{On, PRESS_DOWN, PRESS_UP, focus_ring, glyph, on, press_fill_feel, ringed, say};
 use crate::type_::{BASE, weight};
 use crate::{Theme, icons};
 
@@ -197,7 +197,8 @@ fn checkbox(checked: bool, mixed: bool, disabled: bool, label: String, toggle: O
     if let Some(toggle) = toggle {
         e = e.on_toggle_handler(toggle(!checked));
     }
-    e.build()
+    let built = e.build();
+    if disabled { built } else { built.press_group() }
 }
 
 fn check_target(control: El, disabled: bool) -> El {
@@ -216,7 +217,15 @@ fn check_control(checked: bool, mixed: bool, disabled: bool, k: &Theme) -> El {
     let control = ringed(control, 1.0, if lit { k.contrast } else { k.hairline }, &[])
         .focus_ring(2.0, 0.0, if lit { k.contrast } else { k.brand })
         .children(lit.then(|| glyph(icon, 12.0, k.text_inverse)));
-    if disabled { control.layer_opacity(0.5) } else { control }
+    if disabled {
+        control.layer_opacity(0.5)
+    } else {
+        control
+            .group_press()
+            .press_scale(0.92)
+            .press_brightness(if k.dark { 0.88 } else { 0.90 })
+            .press_motion(PRESS_DOWN, PRESS_UP)
+    }
 }
 
 /// A handle that resizes a column while dragged.
@@ -478,7 +487,9 @@ impl Table {
                             Edge::End => cell.justify_end(),
                         };
                         if let Some(press) = &press {
-                            cell = cell.cursor(Cursor::Pointer).on_press(TxHandler(press.0.clone()));
+                            cell = press_fill_feel(cell, k.interact)
+                                .cursor(Cursor::Pointer)
+                                .on_press(TxHandler(press.0.clone()));
                             if c == 0 {
                                 cell = focus_ring(cell, k).focusable(true).press_on_return();
                             }

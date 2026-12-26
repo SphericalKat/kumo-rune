@@ -38,7 +38,8 @@ use super::util::{
     join_path, linked, parent_path, resolve_location, split_lines,
 };
 use crate::base::{
-    EASE, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, ringed, say, say_pretty, still, toward,
+    EASE, PRESS_DOWN, PRESS_UP, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, press_emphasis,
+    press_fill_feel, ringed, say, say_pretty, still, toward,
 };
 use crate::popup::Tips;
 use crate::type_::{BASE, LG, SM, XS, weight};
@@ -1686,7 +1687,8 @@ fn primary_trailing_button(label: String, icon: &'static Icon, height: f32, pres
         .child(glyph(icon, 12.0, k.text_on_brand));
     let e = oklab_gradient(body.fill(tone), start, tone);
     let e = ringed(e, 1.0, toward(tone, 0.0, 0.1), SHADOW_XS);
-    let e = e.box_shadow(lit).hover_group_pointer().child(hovered.group_opacity(0.0, 1.0).inert());
+    let e =
+        press_emphasis(e.box_shadow(lit).hover_group_pointer().child(hovered.group_opacity(0.0, 1.0).inert()), k, true);
     headless::Button::new(focus_ring(still(e), k)).label(label).on_press(press).build()
 }
 
@@ -1899,11 +1901,14 @@ fn finder_row<S: 'static>(
     let folder = parent_path(path);
     let name = base_name(path);
     let mut visual = row().min_w(0.0).grow(1.0).shrink().items_center().gap(10.0).pl(16.0).pr(4.0).py(10.0);
-    visual = visual
-        .cursor(Cursor::Pointer)
-        .hover_fill(k.tint)
-        .focus_ring(2.0, -2.0, k.brand)
-        .child(options_file_icon(path, options, 16.0, k));
+    visual = press_fill_feel(
+        visual
+            .cursor(Cursor::Pointer)
+            .hover_fill(k.tint)
+            .focus_ring(2.0, -2.0, k.brand)
+            .child(options_file_icon(path, options, 16.0, k)),
+        k.interact,
+    );
     let mut text = row().min_w(0.0).grow(1.0).shrink().items_center();
     if !folder.is_empty() {
         text = text.child(
@@ -1983,13 +1988,24 @@ fn finder_row<S: 'static>(
     if location.file.as_deref() == Some(path) {
         row_button = row_button.current(Current::Page);
     }
-    let mut item = row().w_full().min_w(0.0).items_center().gap(4.0).pr(8.0).hover_group().hover_fill(k.tint);
+    let mut item =
+        row().w_full().min_w(0.0).items_center().gap(4.0).pr(8.0).hover_group().press_group().hover_fill(k.tint);
     let mut anchor = row().grow(1.0).min_w(0.0).shrink().items_center();
     if !last {
         anchor = anchor.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
     }
     item = item
-        .child(el().absolute(0.0, 0.0).w_full().h_full().fill(Color::TRANSPARENT).group_fill(k.tint).inert())
+        .child(
+            el().absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .fill(Color::TRANSPARENT)
+                .group_fill(k.tint)
+                .group_press()
+                .press_fill(k.interact)
+                .press_motion(PRESS_DOWN, PRESS_UP)
+                .inert(),
+        )
         .child(anchor.child(row_button));
     if reveal && let Some(reveal) = on_reveal {
         let reveal = Rc::clone(reveal);

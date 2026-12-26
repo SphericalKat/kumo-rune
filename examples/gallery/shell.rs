@@ -146,6 +146,8 @@ fn repository(k: &Theme) -> El {
         .items_center()
         .cursor(Cursor::Pointer)
         .hover_group_pointer()
+        .press_brightness(if k.dark { 0.80 } else { 0.72 })
+        .press_motion(Curve::tween_proportional(0.06, EASE_OUT), Curve::tween_proportional(0.14, EASE_OUT))
         .href(env!("CARGO_PKG_REPOSITORY"))
         .child(say("kumo-rune", type_::MONO, k.text_subtle).group_color(k.text_default).group_motion(COLORS, COLORS))
         .child(
@@ -262,6 +264,8 @@ fn nav_link(
         .hover_fill(k.tint)
         .hover_group_pointer()
         .hover_motion(COLORS, COLORS)
+        .press_fill(k.interact)
+        .press_motion(Curve::tween_proportional(0.06, EASE_OUT), Curve::tween_proportional(0.14, EASE_OUT))
         .cursor(Cursor::Pointer)
         .role("link")
         .focusable(true)
@@ -292,6 +296,8 @@ fn group_button(index: usize, label: &'static str, open: bool, k: &Theme) -> El 
         .fill(Color::TRANSPARENT)
         .hover_fill(k.tint)
         .hover_motion(COLORS, COLORS)
+        .press_fill(k.interact)
+        .press_motion(Curve::tween_proportional(0.06, EASE_OUT), Curve::tween_proportional(0.14, EASE_OUT))
         .cursor(Cursor::Pointer)
         .role("button")
         .expanded(open)
@@ -659,6 +665,8 @@ fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
                 .press_on_return()
                 .focus_ring(2.0, 0.0, browser_focus(k))
                 .focus_ring_radius(3.5)
+                .press_brightness(if k.dark { 0.80 } else { 0.72 })
+                .press_motion(Curve::tween_proportional(0.06, EASE_OUT), Curve::tween_proportional(0.14, EASE_OUT))
                 .on_press(move |s: &mut State| crate::goto(s, Some(slug.clone())))
                 .child(
                     site_spacing(Text::new(name).bold().secondary().build(k)).a11y_hidden().group_color(k.text_default),

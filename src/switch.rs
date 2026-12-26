@@ -4,7 +4,8 @@ use rune_headless as headless;
 
 use crate::Theme;
 use crate::base::{
-    EASE_OUT, On, POPUP, Size, keeps_focus, keyboard_rings, on, pressable_text, recolor, say, say_pretty, still,
+    EASE_OUT, On, POPUP, PRESS_DOWN, PRESS_UP, Size, keeps_focus, keyboard_rings, on, pressable_text, recolor, say,
+    say_pretty, still,
 };
 use crate::button::instead_of;
 use crate::field::Label;
@@ -137,7 +138,11 @@ impl<'a> Switch<'a> {
         {
             switch = switch.on_toggle_handler(f(!self.on));
         }
-        let e = keeps_focus(switch.build().busy(self.busy), self.disabled);
+        let mut e = switch.build().busy(self.busy);
+        if !self.disabled {
+            e = e.press_group();
+        }
+        let e = keeps_focus(e, self.disabled);
         if self.read_only { e.read_only(true) } else { e }
     }
 }
@@ -289,6 +294,9 @@ impl SwitchGroup {
                     0.0,
                     Color::TRANSPARENT,
                 );
+                if !blocked {
+                    visual = visual.press_group();
+                }
                 if item.disabled {
                     visual = visual.layer_opacity(0.5);
                 }
@@ -361,6 +369,7 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
     let face = recolor(face.fill(face_color), Property::Fill, face_color, slide);
     let knob = round(el().key("thumb").size(h, h).absolute(if on { h } else { 0.0 }, 0.0).frame_motion(slide), drop)
         .child(face);
+    let knob = if disabled { knob } else { knob.group_press().press_scale(0.92).press_motion(PRESS_DOWN, PRESS_UP) };
     let track = if on { track_on } else { track_off };
     // Under an opaque track the ring is a full shape, so that no page shows between the two at the corners.
     let solid = !neutral;
@@ -375,6 +384,11 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
     let face_track =
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).continuous_corners().fill(track).inert();
     let face_track = recolor(face_track, Property::Fill, track, slide);
+    let face_track = if disabled {
+        face_track
+    } else {
+        face_track.group_press().press_brightness(if k.dark { 0.88 } else { 0.92 }).press_motion(PRESS_DOWN, PRESS_UP)
+    };
     let track_el = el().key("track").size(h * 2.0, h).radius(radius).continuous_corners().animated_changes();
     let mut track_el = track_el.cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer });
     if !solid {

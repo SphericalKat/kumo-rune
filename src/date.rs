@@ -10,7 +10,10 @@ use rune_headless::{
     Lens, MonthGrid, Placement, Weekday,
 };
 
-use crate::base::{EASE, FAST, SHADOW_LG, focus_ring, glyph, hover_wash, recolor, ringed, say, still};
+use crate::base::{
+    EASE, FAST, PRESS_DOWN, PRESS_UP, SHADOW_LG, focus_ring, glyph, hover_wash, press_fill_feel, press_surface,
+    recolor, ringed, say, still,
+};
 use crate::type_::{BASE, XS, tabular, weight};
 use crate::ui::lens;
 use crate::{Theme, icons};
@@ -1361,7 +1364,7 @@ fn menu_item(ctx: &Ctx, back: String, label: String, target: CalendarMonth, k: &
     if allowed {
         let ctx2 = ctx.clone();
         let root = format!("{}-{}", ctx.key, back);
-        item = item
+        item = press_fill_feel(item, k.interact)
             .cursor(Cursor::Pointer)
             .focus_highlight(k.tint)
             .no_focus_ring()
@@ -1451,7 +1454,7 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
     } else {
         let ctx2 = ctx.clone();
         let ctx3 = ctx.clone();
-        root = root
+        root = press_surface(root, k.tint, true)
             .focusable(true)
             .focus_ring(2.0, 0.0, k.brand)
             .press_on_return()
@@ -1492,11 +1495,14 @@ fn nav_button(ctx: &Ctx, view: CalendarMonth, next: bool, k: &Theme) -> El {
     ));
     if enabled {
         let ctx2 = ctx.clone();
-        b = focus_ring(b, k).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_fill(k.tint).on_press(
-            TxHandler::from_erased(move |mut s, tx| {
+        b = press_surface(focus_ring(b, k), k.interact, true)
+            .focusable(true)
+            .press_on_return()
+            .cursor(Cursor::Pointer)
+            .hover_fill(k.tint)
+            .on_press(TxHandler::from_erased(move |mut s, tx| {
                 ctx2.key_next(s.reborrow(), delta, tx.clock());
-            }),
-        );
+            }));
     } else {
         b = b.aria_disabled(true).cursor(Cursor::NotAllowed).layer_opacity(0.5);
     }
@@ -1556,7 +1562,10 @@ fn day_cell(
     } else {
         Some(k.tint)
     };
-    let hover_fill = hover.map(|color| hover_wash(btn_corners, color, fade));
+    let hover_fill = hover.map(|color| {
+        let wash = hover_wash(btn_corners, color, fade);
+        if selected { wash } else { wash.group_press().press_fill(k.interact).press_motion(PRESS_DOWN, PRESS_UP) }
+    });
     let fill = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .corners(btn_corners)
@@ -1601,6 +1610,9 @@ fn day_cell(
             .tab_index(if st.focused == date { 0 } else { -1 })
             .press_on_return()
             .cursor(Cursor::Pointer)
+            .press_group()
+            .press_brightness(if k.dark { 0.86 } else { 0.90 })
+            .press_motion(PRESS_DOWN, PRESS_UP)
             .on_press(TxHandler::from_erased(move |mut s, _| {
                 press.select(s.reborrow(), date);
             }))

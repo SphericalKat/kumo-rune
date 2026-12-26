@@ -16,8 +16,8 @@ use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
 use crate::base::{
-    EASE, EASE_OUT, FAST, SHADOW_XS, Size, fade, focus_line_ring, focus_ring, glyph, on, ringed, say, say_pretty,
-    still, whole_pixels,
+    EASE, EASE_OUT, FAST, SHADOW_XS, Size, fade, focus_line_ring, focus_ring, glyph, on, press_fill_feel,
+    press_surface, ringed, say, say_pretty, still, whole_pixels,
 };
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
@@ -232,12 +232,15 @@ pub(super) fn drop_last_divider(mut row: El, index: usize, count: usize) -> El {
 
 /// Adds hover tint, pointer cursor and the inset brand focus ring to a row.
 pub fn interactive_row_classes(e: El, k: &Theme) -> El {
-    let mut e = still(e)
-        .cursor(Cursor::Pointer)
-        .hover_fill(k.tint)
-        .no_focus_ring()
-        .border_sides([0.0; 4], Color::TRANSPARENT)
-        .pb(11.0);
+    let mut e = press_fill_feel(
+        still(e)
+            .cursor(Cursor::Pointer)
+            .hover_fill(k.tint)
+            .no_focus_ring()
+            .border_sides([0.0; 4], Color::TRANSPARENT)
+            .pb(11.0),
+        k.interact,
+    );
     let ring = el()
         .key(ROW_RING_KEY)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(1.0))
@@ -258,17 +261,20 @@ pub fn interactive_row_classes(e: El, k: &Theme) -> El {
 
 /// Applies the phone-sheet row layout: 48-point minimum height, 12-point gap and hover tint.
 pub fn sheet_row_classes(e: El, k: &Theme) -> El {
-    still(e)
-        .mx(-16.0)
-        .min_h(48.0)
-        .min_w(0.0)
-        .cursor(Cursor::Pointer)
-        .items_center()
-        .gap(12.0)
-        .px(16.0)
-        .py(6.0)
-        .hover_fill(k.tint)
-        .focus_ring(2.0, -2.0, k.brand)
+    press_fill_feel(
+        still(e)
+            .mx(-16.0)
+            .min_h(48.0)
+            .min_w(0.0)
+            .cursor(Cursor::Pointer)
+            .items_center()
+            .gap(12.0)
+            .px(16.0)
+            .py(6.0)
+            .hover_fill(k.tint)
+            .focus_ring(2.0, -2.0, k.brand),
+        k.interact,
+    )
 }
 
 /// Sets the minimum height of a phone-sheet body: 85% of the viewport less 8.5rem for the sheet header.
@@ -1555,7 +1561,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             glyph(&icons::MAGNIFYING_GLASS, 14.0, ink)
         };
         let size = if open { 16.0 } else { 26.0 };
-        let trigger_body = still(row())
+        let mut trigger_body = still(row())
             .key(trigger_key.clone())
             .preserve_focus_on_press(true)
             .size(size, size)
@@ -1568,6 +1574,9 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .cursor(if open { Cursor::Default } else { Cursor::Pointer })
             .no_focus_ring()
             .child(icon);
+        if !disabled && !open {
+            trigger_body = press_surface(trigger_body, k.interact, true);
+        }
         let mut trigger =
             headless::Button::new(trigger_body).label(self.label.clone()).expanded(open).disabled(disabled);
         if !disabled {
@@ -1613,7 +1622,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             input = input.w(0.0).grow(0.0).a11y_hidden();
         }
 
-        let cancel_body = row()
+        let mut cancel_body = row()
             .key(format!("{key}-cancel"))
             .preserve_focus_on_press(true)
             .motion(Spring::NONE)
@@ -1632,6 +1641,9 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .hover_fill(if open { k.tint } else { Color::TRANSPARENT })
             .hover_group_pointer()
             .child(glyph(&icons::X, 12.0, k.text_subtle).group_color(k.text_default));
+        if open && !disabled {
+            cancel_body = press_surface(cancel_body, k.interact, true);
+        }
         let mut cancel = headless::Button::new(focus_ring(cancel_body, k))
             .label(self.cancel_label.clone())
             .disabled(!open || disabled);
@@ -1653,6 +1665,9 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .hover_motion(curve, curve)
             .transition(Transition::none())
             .animated_changes();
+        if !disabled && !open {
+            container = press_fill_feel(container, k.interact);
+        }
         container = match self.open_width {
             OpenWidth::Points(points) if open => {
                 let width = if self.follows_cell { Anim::INSTANT } else { curve };
@@ -2002,6 +2017,8 @@ pub(super) fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Th
         .hover_motion(motion, motion);
     if loading {
         body = body.child(spinner(12.0, ink));
+    } else {
+        body = press_fill_feel(body, fade(accent, 0.18));
     }
     body = body.child(say(label.to_owned(), weight(XS, 500.0), ink).a11y_hidden()).cursor(if loading {
         Cursor::NotAllowed

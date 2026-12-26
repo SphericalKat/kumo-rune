@@ -26,7 +26,7 @@ use super::util::{
     NAME_MAX_LENGTH, base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote,
     join_path, now_millis, repo_path, resolve_location, valid_name, with_namespace,
 };
-use crate::base::{EASE, On, Size, fade, focus_ring, glyph, ringed, say, say_pretty, still};
+use crate::base::{EASE, On, Size, fade, focus_ring, glyph, press_surface, ringed, say, say_pretty, still};
 use crate::dialog::{LayerDialog, LayerDialogAction, LayerDialogSize};
 use crate::loader::Loader;
 use crate::type_::{BASE, MONO, SM, XS, weight};
@@ -1331,6 +1331,9 @@ fn delete_dialog(
         .px(8.0)
         .py(8.0)
         .child(say(name.to_owned(), MONO, k.text_default).wrap_anywhere().grow(1.0).shrink());
+    if !pending {
+        copy_row = press_surface(copy_row, k.interact, true);
+    }
     if copied {
         copy_row = copy_row.child(glyph(&icons::CHECK_BOLD, 16.0, k.text_default).mt(2.0).shrink());
     } else {
@@ -1811,27 +1814,31 @@ fn clone_url_row(
     let (lens, id) = (Rc::clone(&ui.lens), key.clone());
     let state_for_copy = Rc::clone(state_lens);
     let value = remote.clone();
-    let copy = still(row())
-        .key(format!("{key}-copy"))
-        .role("button")
-        .label(copy_label)
-        .live_region(LiveRegion::Polite)
-        .focusable(true)
-        .press_on_return()
-        .w(icon_size + 25.0)
-        .h(h)
-        .corners([0.0, radius, radius, 0.0])
-        .clip_corners([0.0, radius, radius, 0.0])
-        .border_sides([0.0, 0.0, 0.0, 1.0], k.line)
-        .border_layout()
-        .hover_fill(k.tint)
-        .focus_ring(2.0, -2.0, k.brand)
-        .cursor(Cursor::Pointer)
-        .on_press(TxHandler::from_erased(move |_s, tx| {
-            copy_text(Rc::clone(&lens), Rc::clone(&state_for_copy), &id, &value, 1.5, tx);
-        }))
-        .child(face(&icons::CHECK, done, h))
-        .child(face(&icons::COPY, !done, -h));
+    let copy = press_surface(
+        still(row())
+            .key(format!("{key}-copy"))
+            .role("button")
+            .label(copy_label)
+            .live_region(LiveRegion::Polite)
+            .focusable(true)
+            .press_on_return()
+            .w(icon_size + 25.0)
+            .h(h)
+            .corners([0.0, radius, radius, 0.0])
+            .clip_corners([0.0, radius, radius, 0.0])
+            .border_sides([0.0, 0.0, 0.0, 1.0], k.line)
+            .border_layout()
+            .hover_fill(k.tint)
+            .focus_ring(2.0, -2.0, k.brand)
+            .cursor(Cursor::Pointer)
+            .on_press(TxHandler::from_erased(move |_s, tx| {
+                copy_text(Rc::clone(&lens), Rc::clone(&state_for_copy), &id, &value, 1.5, tx);
+            }))
+            .child(face(&icons::CHECK, done, h))
+            .child(face(&icons::COPY, !done, -h)),
+        k.interact,
+        true,
+    );
     let words = say(remote, font, k.text_default).key("clone-url-text").truncate().selectable(true).grow(1.0).shrink();
     let e = row().key("clone-url-row").h(h).items_center().radius(radius).fill(k.base);
     ringed(e, 1.0, k.line, &[]).child(words.pl(16.0).pr(8.0)).child(copy).w_full()

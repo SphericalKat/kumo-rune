@@ -26,7 +26,7 @@ use super::util::{base_name, format_bytes};
 
 use rune_headless::Lens;
 
-use crate::base::On;
+use crate::base::{On, press_ink_feel};
 use crate::type_::{BASE, XS, weight};
 use crate::{Button, ButtonVariant, Size, Theme, Ui};
 
@@ -1245,7 +1245,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
         .expanded(open);
     let lens = Rc::clone(&input.ui.lens);
     let key = memory_key.clone();
-    summary = summary.on_press(TxHandler::from_erased(move |s, _tx| {
+    summary = press_ink_feel(summary, k).on_press(TxHandler::from_erased(move |s, _tx| {
         lens(s).artifacts.set_json_open(&key, !open);
     }));
     let summary = summary.child(marker).child(el().min_w(0.0).grow(1.0).shrink().child(summary_text));

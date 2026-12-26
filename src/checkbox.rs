@@ -4,8 +4,8 @@ use rune::{Color, Cursor, El, GridTrack, Spring, TextStyle, col, el, row, row_re
 use rune_headless as headless;
 
 use crate::Theme;
-use crate::base::{On, glyph, keeps_focus, on, say, say_pretty, still};
-use crate::choice::{Focus, Hover, control_box, divided};
+use crate::base::{On, glyph, keeps_focus, on, press_fill_feel, say, say_pretty, still};
+use crate::choice::{Focus, Hover, control_box, divided, press_control_box};
 use crate::field::Label;
 use crate::icons;
 use crate::type_::{BASE, SM, weight};
@@ -127,7 +127,7 @@ impl<'a> Checkbox<'a> {
             let key = if lit { k.contrast } else { k.brand };
             Focus { pointer: Some((2.0, ink)), keyboard: Some((2.0, key)) }
         };
-        let mut control = checkbox_control(lit, self.mixed, self.invalid, k.hairline, hover, focus, k);
+        let mut control = checkbox_control(lit, self.mixed, self.invalid, k.hairline, hover, focus, !self.disabled, k);
         if self.disabled {
             control = control.layer_opacity(0.5);
         }
@@ -154,12 +154,26 @@ impl<'a> Checkbox<'a> {
         {
             checkbox = checkbox.on_toggle_handler(f(!self.checked));
         }
-        let e = keeps_focus(checkbox.build().invalid(self.invalid), self.disabled);
+        let mut e = checkbox.build().invalid(self.invalid);
+        if !self.disabled {
+            e = e.press_group();
+        }
+        let e = keeps_focus(e, self.disabled);
         if self.read_only { e.read_only(true) } else { e }
     }
 }
 
-fn checkbox_control(lit: bool, mixed: bool, invalid: bool, idle: Color, hover: Hover, focus: Focus, k: &Theme) -> El {
+#[allow(clippy::too_many_arguments)]
+fn checkbox_control(
+    lit: bool,
+    mixed: bool,
+    invalid: bool,
+    idle: Color,
+    hover: Hover,
+    focus: Focus,
+    enabled: bool,
+    k: &Theme,
+) -> El {
     let fill = if lit { k.contrast } else { k.base };
     let ring = if lit {
         k.contrast
@@ -172,7 +186,9 @@ fn checkbox_control(lit: bool, mixed: bool, invalid: bool, idle: Color, hover: H
         .then(|| glyph(if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD }, 12.0, k.text_inverse).key("mark"))
         .into_iter()
         .collect();
-    control_box(16.0, 4.0, false, fill, ring, hover, focus, children).key("box").motion(Spring::NONE)
+    press_control_box(control_box(16.0, 4.0, false, fill, ring, hover, focus, children), enabled, k)
+        .key("box")
+        .motion(Spring::NONE)
 }
 
 struct CheckboxItem {
@@ -444,14 +460,14 @@ fn checkbox_item(
         }
     };
     let idle = if is_card { k.line } else { k.hairline };
-    let mut control = checkbox_control(lit, item.mixed, item.invalid, idle, hover, focus, k);
+    let mut control = checkbox_control(lit, item.mixed, item.invalid, idle, hover, focus, !blocked, k);
     if !is_card && !blocked {
         control = crate::base::browser_outline(control, 4.0, false, k);
     }
     let visual = if is_card {
         card_item(&item, control, lit, is_joined, horizontal, control_first, blocked, index, count, k)
     } else {
-        list_item(&item, control, control_first, item.disabled, k)
+        list_item(&item, control, control_first, item.disabled, blocked, k)
     };
     let mut e = headless::Checkbox::new(item.checked, visual)
         .indeterminate(item.mixed)
@@ -466,7 +482,14 @@ fn checkbox_item(
     keeps_focus(e, blocked)
 }
 
-fn list_item(item: &CheckboxItem, control: El, control_first: bool, item_disabled: bool, k: &Theme) -> El {
+fn list_item(
+    item: &CheckboxItem,
+    control: El,
+    control_first: bool,
+    item_disabled: bool,
+    blocked: bool,
+    k: &Theme,
+) -> El {
     let label = say(item.label.clone(), BASE, k.text_default).a11y_hidden();
     let cursor = if item_disabled { Cursor::NotAllowed } else { Cursor::Pointer };
     let row = if control_first {
@@ -474,7 +497,10 @@ fn list_item(item: &CheckboxItem, control: El, control_first: bool, item_disable
     } else {
         row_reverse().items_start().justify_end().gap(8.0).child(control.mt(2.0)).child(label)
     };
-    let row = still(row).cursor(cursor).focus_ring(0.0, 0.0, Color::TRANSPARENT);
+    let mut row = still(row).cursor(cursor).focus_ring(0.0, 0.0, Color::TRANSPARENT);
+    if !blocked {
+        row = row.press_group();
+    }
     if item_disabled { row.layer_opacity(0.5) } else { row }
 }
 
@@ -511,6 +537,9 @@ fn card_item(
     e = still(e);
     if !blocked && !item.invalid && !lit {
         e = e.hover_fill(k.elevated);
+    }
+    if !blocked {
+        e = press_fill_feel(e.press_group(), k.interact);
     }
     if is_joined {
         let bottom = index != count - 1 && !(horizontal && index == count - 2 && index.is_multiple_of(2));

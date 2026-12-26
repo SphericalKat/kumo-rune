@@ -26,7 +26,10 @@ use super::types::{
 use super::util::{
     base_name, derive_repo_state, find_paths, find_readme, join_path, linked, parent_path, ref_label, resolve_location,
 };
-use crate::base::{EASE, FAST, On, SHADOW_LG, SHADOW_XS, Size, fade, focus_line_ring, glyph, on, ringed, say, still};
+use crate::base::{
+    EASE, FAST, On, SHADOW_LG, SHADOW_XS, Size, fade, focus_line_ring, glyph, on, press_fill_feel, press_ink_feel,
+    ringed, say, still,
+};
 use crate::dialog::LayerDialog;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -828,17 +831,20 @@ impl<'a> FileTree<'a> {
             } else {
                 Color::TRANSPARENT
             };
-            let mut e = row()
-                .pin(Some(INSET), Some(pin_offset), Some(INSET), None)
-                .h(size)
-                .pl(pad)
-                .pr(8.0)
-                .radius(6.0)
-                .fill(fill)
-                .hover_fill(k.tint)
-                .cursor(Cursor::Pointer)
-                .unselectable()
-                .child(content);
+            let mut e = press_fill_feel(
+                row()
+                    .pin(Some(INSET), Some(pin_offset), Some(INSET), None)
+                    .h(size)
+                    .pl(pad)
+                    .pr(8.0)
+                    .radius(6.0)
+                    .fill(fill)
+                    .hover_fill(k.tint)
+                    .cursor(Cursor::Pointer)
+                    .unselectable()
+                    .child(content),
+                k.interact,
+            );
             if offset.is_some() {
                 e = e.paint_order(1);
             }
@@ -1739,22 +1745,25 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             None => glyph(&icons::FOLDER, 20.0, k.text_default),
         };
         let label_el = artifacts_label_build(format!("{}-file-sheet-trigger-name", self.key), &name, k);
-        let trigger_content = still(row())
-            .h(40.0)
-            .min_w(0.0)
-            .pl(12.0)
-            .pr(12.0)
-            .gap(8.0)
-            .items_center()
-            .radius(8.0)
-            .fill(k.base)
-            .hover_fill(k.tint)
-            .focus_ring(2.0, 0.0, k.brand)
-            .cursor(Cursor::Pointer)
-            .unselectable()
-            .child(trigger_icon)
-            .child(label_el)
-            .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle));
+        let trigger_content = press_fill_feel(
+            still(row())
+                .h(40.0)
+                .min_w(0.0)
+                .pl(12.0)
+                .pr(12.0)
+                .gap(8.0)
+                .items_center()
+                .radius(8.0)
+                .fill(k.base)
+                .hover_fill(k.tint)
+                .focus_ring(2.0, 0.0, k.brand)
+                .cursor(Cursor::Pointer)
+                .unselectable()
+                .child(trigger_icon)
+                .child(label_el)
+                .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle)),
+            k.interact,
+        );
         let trigger_content = focus_line_ring(ringed(trigger_content, 1.0, k.line, SHADOW_XS), 8.0, k);
         let (ta_open, place_open, start_open) = (Rc::clone(&self.tree_access), place.clone(), start.clone());
         let open_access = Rc::clone(&self.access);
@@ -2202,17 +2211,20 @@ fn collect_paths(index: &FileTreeIndex) -> Vec<String> {
 }
 
 fn sheet_row(k: &Theme) -> El {
-    still(row())
-        .w_full()
-        .min_h(48.0)
-        .min_w(0.0)
-        .cursor(Cursor::Pointer)
-        .items_center()
-        .gap(12.0)
-        .px(16.0)
-        .py(6.0)
-        .hover_fill(k.tint)
-        .focus_ring(2.0, -2.0, k.brand)
+    press_fill_feel(
+        still(row())
+            .w_full()
+            .min_h(48.0)
+            .min_w(0.0)
+            .cursor(Cursor::Pointer)
+            .items_center()
+            .gap(12.0)
+            .px(16.0)
+            .py(6.0)
+            .hover_fill(k.tint)
+            .focus_ring(2.0, -2.0, k.brand),
+        k.interact,
+    )
 }
 
 fn sheet_path<S: 'static>(base: &str, repo: &str, labels: &Labels, k: &Theme, go: GoPath<S>) -> El {
@@ -2239,13 +2251,15 @@ fn sheet_path<S: 'static>(base: &str, repo: &str, labels: &Labels, k: &Theme, go
         } else {
             let go = Rc::clone(&go);
             let target_owned = target.clone();
-            let button =
+            let button = press_ink_feel(
                 headless::Button::new(say(part.clone(), weight(XS, 500.0), k.text_link).focus_ring(2.0, -2.0, k.brand))
                     .label(part.clone())
                     .on_press(TxHandler::new(move |s: &mut S, tx| {
                         go(s, &target_owned, tx);
                     }))
-                    .build();
+                    .build(),
+                k,
+            );
             nav = nav.child(button);
         }
     }

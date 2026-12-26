@@ -9,7 +9,7 @@ use rune::{
 };
 
 use super::{SIDEBAR_EASE, SidebarContext};
-use crate::base::{EASE, On, Wire, glyph, landed, on, recolor, say, wired};
+use crate::base::{EASE, On, Wire, glyph, landed, on, press_fill_feel, recolor, say, wired};
 use crate::type_::{SM, weight};
 use crate::{Theme, Ui, icons};
 
@@ -501,33 +501,36 @@ impl<'a> SidebarMenuButton<'a> {
                 .children(extras),
         ));
 
-        let mut button = row()
-            .key(button_key)
-            .w_full()
-            .min_w(0.0)
-            .items_center()
-            .gap(10.0)
-            .radius(8.0)
-            .min_h(if small { 28.0 } else { 34.0 })
-            .px(if small { 8.0 } else { 12.0 })
-            .py(0.0)
-            .fill(rest)
-            .hover_fill(k.tint)
-            .focus_fill(k.tint)
-            .hover_group_pointer()
-            .no_focus_ring()
-            .focusable(true)
-            .press_on_return()
-            .cursor(Cursor::Pointer)
-            .unselectable()
-            .role(if self.href.is_some() { "link" } else { "button" })
-            .child(content)
-            .child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .hover_group_shared(hover_key)
-                    .paint_order(1)
-                    .a11y_hidden(),
-            );
+        let mut button = press_fill_feel(
+            row()
+                .key(button_key)
+                .w_full()
+                .min_w(0.0)
+                .items_center()
+                .gap(10.0)
+                .radius(8.0)
+                .min_h(if small { 28.0 } else { 34.0 })
+                .px(if small { 8.0 } else { 12.0 })
+                .py(0.0)
+                .fill(rest)
+                .hover_fill(k.tint)
+                .focus_fill(k.tint)
+                .hover_group_pointer()
+                .no_focus_ring()
+                .focusable(true)
+                .press_on_return()
+                .cursor(Cursor::Pointer)
+                .unselectable()
+                .role(if self.href.is_some() { "link" } else { "button" })
+                .child(content)
+                .child(
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .hover_group_shared(hover_key)
+                        .paint_order(1)
+                        .a11y_hidden(),
+                ),
+            k.interact,
+        );
         if let Some(url) = self.href.take() {
             button = button.href(url);
         }
@@ -803,33 +806,36 @@ impl<'a> SidebarMenuSubButton<'a> {
             .instant_entrances()
             .child(el().shrink().min_w(0.0).child(label_base).child(label_strong))
             .children(extras.into_iter().map(landed));
-        let mut button = row()
-            .key(button_key)
-            .w_full()
-            .min_w(0.0)
-            .min_h(34.0)
-            .items_center()
-            .gap(8.0)
-            .px(12.0)
-            .py(0.0)
-            .radius(8.0)
-            .fill(rest)
-            .hover_fill(k.tint)
-            .focus_fill(k.tint)
-            .hover_group_pointer()
-            .no_focus_ring()
-            .focusable(true)
-            .press_on_return()
-            .cursor(Cursor::Pointer)
-            .unselectable()
-            .role(if self.href.is_some() { "link" } else { "button" })
-            .child(content)
-            .child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .hover_group_shared(hover_key)
-                    .paint_order(1)
-                    .a11y_hidden(),
-            );
+        let mut button = press_fill_feel(
+            row()
+                .key(button_key)
+                .w_full()
+                .min_w(0.0)
+                .min_h(34.0)
+                .items_center()
+                .gap(8.0)
+                .px(12.0)
+                .py(0.0)
+                .radius(8.0)
+                .fill(rest)
+                .hover_fill(k.tint)
+                .focus_fill(k.tint)
+                .hover_group_pointer()
+                .no_focus_ring()
+                .focusable(true)
+                .press_on_return()
+                .cursor(Cursor::Pointer)
+                .unselectable()
+                .role(if self.href.is_some() { "link" } else { "button" })
+                .child(content)
+                .child(
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .hover_group_shared(hover_key)
+                        .paint_order(1)
+                        .a11y_hidden(),
+                ),
+            k.interact,
+        );
         if let Some(url) = self.href.take() {
             button = button.href(url);
         }

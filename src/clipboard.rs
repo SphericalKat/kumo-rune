@@ -7,7 +7,8 @@ use rune::{
 };
 
 use crate::base::{
-    EASE, FAST, Size, focus_ring, glyph, hover_wash, is_chord, keyboard_rings, recolor, ringed, say, still,
+    EASE, FAST, PRESS_DOWN, PRESS_UP, Size, focus_ring, glyph, hover_wash, is_chord, keyboard_rings, press_fill_feel,
+    press_ink_feel, press_surface, recolor, ringed, say, still,
 };
 use crate::type_::{MONO, XS};
 use crate::ui::CopyToast;
@@ -184,50 +185,66 @@ impl<'a> ClipboardText<'a> {
         let tip_for_press = tip_cfg.clone();
         let copied_label = tip_cfg.as_ref().map_or_else(|| "Copied".to_owned(), |t| t.copied_text.clone());
         let copy_label = self.labels.0.clone();
-        let copy = row()
-            .key(anchor.clone())
-            .role("button")
-            .label(if done { copied_label.clone() } else { copy_label.clone() })
-            .live_region(LiveRegion::Polite)
-            .focusable(true)
-            .press_on_return()
-            .items_center()
-            .justify_center()
-            .w(icon_size + 25.0)
-            .h(h)
-            .corners([0.0, radius, radius, 0.0])
-            .clip_corners([0.0, radius, radius, 0.0])
-            .pl(1.0)
-            .hover_group_pointer()
-            .animated_changes()
-            .no_focus_ring()
-            .cursor(Cursor::Pointer)
-            .on_press(TxHandler::from_erased(move |mut s, tx| {
-                let toast = tip_for_press.as_ref().map(|tip| CopyToast {
-                    anchor: anchor_id.clone(),
-                    text: tip.copied_text.clone(),
-                    side: tip.side,
-                });
-                lens(s.reborrow()).copy_shown(id.clone(), value.clone(), COPIED_SECS, toast, Some(then.clone()), tx);
-            }))
-            .child(hover_wash([0.0, radius, radius, 0.0], k.tint, slide))
-            .child(recolor(
-                el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(1.0).fill(k.line),
-                Property::Fill,
-                k.line,
-                slide,
-            ))
-            .child(if done {
-                face(&icons::CHECK, 1.0, format!("{}-check", self.key))
-            } else {
-                face(&icons::COPY, -1.0, format!("{}-copy-icon", self.key))
-            })
-            .children(keyboard_rings(
-                el().pin(Some(1.0), Some(0.0), Some(0.0), Some(0.0))
-                    .corners([0.0, radius, radius, 0.0])
-                    .inert()
-                    .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
-            ));
+        let copy = press_fill_feel(
+            row()
+                .key(anchor.clone())
+                .role("button")
+                .label(if done { copied_label.clone() } else { copy_label.clone() })
+                .live_region(LiveRegion::Polite)
+                .focusable(true)
+                .press_on_return()
+                .items_center()
+                .justify_center()
+                .w(icon_size + 25.0)
+                .h(h)
+                .corners([0.0, radius, radius, 0.0])
+                .clip_corners([0.0, radius, radius, 0.0])
+                .pl(1.0)
+                .hover_group_pointer()
+                .press_group()
+                .animated_changes()
+                .no_focus_ring()
+                .cursor(Cursor::Pointer)
+                .on_press(TxHandler::from_erased(move |mut s, tx| {
+                    let toast = tip_for_press.as_ref().map(|tip| CopyToast {
+                        anchor: anchor_id.clone(),
+                        text: tip.copied_text.clone(),
+                        side: tip.side,
+                    });
+                    lens(s.reborrow()).copy_shown(
+                        id.clone(),
+                        value.clone(),
+                        COPIED_SECS,
+                        toast,
+                        Some(then.clone()),
+                        tx,
+                    );
+                }))
+                .child(
+                    hover_wash([0.0, radius, radius, 0.0], k.tint, slide)
+                        .group_press()
+                        .press_fill(k.interact)
+                        .press_motion(PRESS_DOWN, PRESS_UP),
+                )
+                .child(recolor(
+                    el().pin(Some(0.0), Some(0.0), None, Some(0.0)).w(1.0).fill(k.line),
+                    Property::Fill,
+                    k.line,
+                    slide,
+                ))
+                .child(if done {
+                    face(&icons::CHECK, 1.0, format!("{}-check", self.key))
+                } else {
+                    face(&icons::COPY, -1.0, format!("{}-copy-icon", self.key))
+                })
+                .children(keyboard_rings(
+                    el().pin(Some(1.0), Some(0.0), Some(0.0), Some(0.0))
+                        .corners([0.0, radius, radius, 0.0])
+                        .inert()
+                        .focus_ring_for(anchor.clone(), 2.0, -2.0, k.brand),
+                )),
+            k.interact,
+        );
         let copy = if let Some(tip) = &tip_cfg {
             crate::popup::Tooltip::new(self.ui, &tooltip_key, &tip.text)
                 .side(tip.side)
@@ -278,7 +295,7 @@ impl<'a> ClipboardText<'a> {
                     -2.0,
                     k.brand,
                 )));
-            e = e.child(visibility);
+            e = e.child(press_surface(visibility, k.interact, true));
         }
         let spot = format!("{anchor}-spot");
         if let Some(shadow) = crate::toast::clipboard_shadow(self.ui, &anchor, &spot, k) {
@@ -442,6 +459,6 @@ impl<'a> InlineCopyText<'a> {
         } else {
             e = e.hover_group().child(words).child(icon);
         }
-        e.children(keyboard_rings(focus_ring(ring, k)))
+        press_ink_feel(e.children(keyboard_rings(focus_ring(ring, k))), k)
     }
 }
