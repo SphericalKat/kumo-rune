@@ -2413,13 +2413,9 @@ fn browser_tree<S: 'static>(
         } else {
             let ink = if selected_label.as_deref() == Some(item.path.as_str()) { 500.0 } else { 400.0 };
             let style = weight(SM, ink);
-            Some(
-                row()
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .shrink()
-                    .child(ArtifactsFileLabel::new(&item.label).style(style).build(&theme)),
-            )
+            Some(row().min_w(0.0).grow(1.0).shrink().child(
+                ArtifactsFileLabel::new(&item.label).key(format!("diff-name-{}", item.path)).style(style).build(&theme),
+            ))
         }
     })
     .render_trailing(move |item| {

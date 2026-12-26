@@ -706,7 +706,12 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .items_center()
                             .gap(6.0)
                             .child(options_file_icon(&path, ctx.options, 14.0, k))
-                            .child(ArtifactsFileLabel::new(&name).style(weight(XS, 600.0)).build(k)),
+                            .child(
+                                ArtifactsFileLabel::new(&name)
+                                    .key(format!("{}-name", ctx.key))
+                                    .style(weight(XS, 600.0))
+                                    .build(k),
+                            ),
                     );
                 }
                 left = left.child(say(file_details(data, ctx.labels), XS, k.text_default).truncate().min_w(0.0));
@@ -1409,7 +1414,7 @@ fn file_view_skeleton(k: &Theme, toolbar: bool, readme: bool, width: f32) -> El 
 fn readme_title(name: &str, path: &str, options: &ArtifactsOptions, k: &Theme) -> El {
     section_title(k, true)
         .child(options_file_icon(path, options, 14.0, k))
-        .child(ArtifactsFileLabel::new(name).style(weight(XS, 600.0)).build(k))
+        .child(ArtifactsFileLabel::new(name).key(format!("readme-title-{path}")).style(weight(XS, 600.0)).build(k))
 }
 
 fn readme_section<S: 'static>(
@@ -1509,9 +1514,15 @@ fn entry_row<S: 'static>(
             .child(glyph(&FOLDER_FILL, 16.0, k.brand).shrink_by(0.0))
             .child(say(entry.name.clone(), SM, k.text_default).truncate().min_w(0.0).grow(1.0).shrink());
     } else {
-        inner = inner
-            .child(options_file_icon(&path, options, 16.0, k))
-            .child(ArtifactsFileLabel::new(&entry.name).style(SM).build(k).min_w(0.0).grow(1.0).shrink());
+        inner = inner.child(options_file_icon(&path, options, 16.0, k)).child(
+            ArtifactsFileLabel::new(&entry.name)
+                .key(format!("files-entry-{}", entry.name))
+                .style(SM)
+                .build(k)
+                .min_w(0.0)
+                .grow(1.0)
+                .shrink(),
+        );
     }
     if entry.kind == TreeEntryType::Gitlink {
         inner = inner.child(Badge::new(labels.submodule.clone(), BadgeVariant::Outline).build(k));

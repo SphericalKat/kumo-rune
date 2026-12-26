@@ -1024,7 +1024,10 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 }
             }
             let label = if is_file {
-                ArtifactsFileLabel::new(current.clone()).style(weight(SM, 500.0)).build(k)
+                ArtifactsFileLabel::new(current.clone())
+                    .key(format!("{}-current", self.key))
+                    .style(weight(SM, 500.0))
+                    .build(k)
             } else {
                 say(current.clone(), weight(SM, 500.0), k.text_default).truncate()
             };
@@ -1326,6 +1329,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         .gap(8.0)
                         .child(
                             ArtifactsFileLabel::new(name.clone())
+                                .key(format!("{}-face-name", self.key))
                                 .style(weight(XS, 500.0).mono())
                                 .build(k)
                                 .grow(1.0)
@@ -1562,11 +1566,12 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         visual = visual.fill(k.tint);
                     }
                     let mut words = row().min_w(0.0).grow(1.0).items_baseline().gap(8.0).child(
-                        row()
-                            .min_w(0.0)
-                            .grow(1.0)
-                            .items_baseline()
-                            .child(ArtifactsFileLabel::new(item.label.clone()).style(XS_MONO).build(k)),
+                        row().min_w(0.0).grow(1.0).items_baseline().child(
+                            ArtifactsFileLabel::new(item.label.clone())
+                                .key(format!("{}-item-{}", self.key, item.label))
+                                .style(XS_MONO)
+                                .build(k),
+                        ),
                     );
                     if let Some(hint) = &item.hint {
                         words = words.child(say(hint.clone(), XS, k.text_subtle).shrink_by(0.0));
@@ -1777,7 +1782,12 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             .opacity_motion(if held { Anim::INSTANT } else { fade });
         let label_row = label_row
             .child(
-                ArtifactsFileLabel::new(name.clone()).style(weight(BASE.lh(20.0), 500.0)).build(k).grow(1.0).min_w(0.0),
+                ArtifactsFileLabel::new(name.clone())
+                    .key(format!("{}-title", self.key))
+                    .style(weight(BASE.lh(20.0), 500.0))
+                    .build(k)
+                    .grow(1.0)
+                    .min_w(0.0),
             )
             .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle).shrink_by(0.0));
         let face =
@@ -1939,11 +1949,12 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                         visual = visual.fill(k.tint);
                     }
                     let label_style = if item.current { weight(SHEET_MONO, 500.0) } else { SHEET_MONO };
-                    let mut words = col()
-                        .min_w(0.0)
-                        .grow(1.0)
-                        .shrink()
-                        .child(ArtifactsFileLabel::new(item.label.clone()).style(label_style).build(k));
+                    let mut words = col().min_w(0.0).grow(1.0).shrink().child(
+                        ArtifactsFileLabel::new(item.label.clone())
+                            .key(format!("{}-sheet-{}", self.key, item.label))
+                            .style(label_style)
+                            .build(k),
+                    );
                     if let Some(hint) = &item.hint {
                         words = words.child(say(hint.clone(), SM, k.text_subtle).truncate());
                     }
@@ -2242,7 +2253,12 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                         .items_center()
                         .gap(6.0)
                         .child(options_file_icon(&path, self.options, 14.0, k))
-                        .child(ArtifactsFileLabel::new(base_name(&path)).style(weight(SM, 500.0)).build(k)),
+                        .child(
+                            ArtifactsFileLabel::new(base_name(&path))
+                                .key(format!("{}-crumb-{}", self.key, path))
+                                .style(weight(SM, 500.0))
+                                .build(k),
+                        ),
                 );
             }
             bar = bar.child(controls.build(k, layer));

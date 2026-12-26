@@ -2031,6 +2031,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                                 let shown = row_current.as_deref() == Some(entry.name.as_str());
                                 let mut content = sheet_row(&row_theme).child(icon).child(
                                     ArtifactsFileLabel::new(entry.name.clone())
+                                        .key(format!("{name_key}-entry-{}", entry.name))
                                         .style(weight(BASE, if shown { 500.0 } else { 400.0 }))
                                         .build(&row_theme)
                                         .truncate()
