@@ -31,6 +31,10 @@ const RATE: u32 = 8000;
 const KEY_SEEK: f64 = 5.0;
 /// The distance that the arrow keys move the volume, as in the player.
 const VOLUME_STEP: f32 = 0.1;
+/// The alpha of the rest of the track once the file has loaded. Before loading it is 0.2.
+const LOADED_REST: f32 = 0.54;
+/// The height of a track in the player.
+const TRACK_HEIGHT: f32 = 4.0;
 /// The width of the thumb, which the rail and the volume keep clear of the track ends, as in the player.
 const KNOB: f64 = 12.0;
 /// Seconds the time may differ from the expected value: the text shows whole seconds, and a seek lands a little late.
@@ -45,6 +49,8 @@ pub struct State {
 #[derive(Default)]
 struct Bar {
     open: bool,
+    /// Whether the file has loaded: its track shows the rest of the track at 54%, as the player does after loading.
+    loaded: bool,
     play: Option<&'static str>,
     time: Option<f64>,
     length: Option<f64>,
@@ -199,6 +205,18 @@ fn read(elements: &[ElementInfo]) -> Bar {
         bar.length = length.text.as_deref().and_then(parse_time);
     }
     bar.rail = rail.map(|e| e.rect);
+    bar.loaded = rail.is_some_and(|rail| {
+        let [x, y, w, h] = rail.rect;
+        live().any(|e| {
+            let [ex, ey, ew, eh] = e.rect;
+            eh == TRACK_HEIGHT
+                && ex >= x
+                && ey >= y
+                && ex + ew <= x + w
+                && ey + eh <= y + h
+                && e.effective_fill.is_some_and(|c| (c.a - LOADED_REST).abs() < 0.02)
+        })
+    });
     if let Some(slider) = slider {
         bar.volume = volume_of(elements, slider.rect);
     }
@@ -283,7 +301,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             format!("the button says play, the time went from {was} to {time}")
         })?;
     }
-    if now.play == Some(PLAY) {
+    if now.play == Some(PLAY) && now.loaded {
         // Paused, nothing may wake the runtime: not the player, and not a timer of the page.
         let wake = app.rt.next_wake();
         rule("a-paused-player-draws-no-frames", wake.is_none(), || {
