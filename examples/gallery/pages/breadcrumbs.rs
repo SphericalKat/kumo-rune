@@ -4,44 +4,69 @@ use rune::El;
 use super::{Demos, GERMAN};
 
 #[derive(Default)]
-pub struct State {}
-
-fn idle(_: &mut crate::State) {}
+pub struct State;
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let compact = s.window.get().0 < 640.0;
+    // code: With Icons
     let with_icons = Breadcrumbs::new()
-        .compact(compact)
-        .icon_link(&icons::HOUSE, "Home", idle)
-        .link("Projects", idle)
+        .compact(s.window.get().0 < 640.0)
+        .icon_link(&icons::HOUSE, "Home", |_: &mut crate::State| {})
+        .link("Projects", |_: &mut crate::State| {})
         .page("Current Project")
         .build(k, layer);
-    let basic = || Breadcrumbs::new().compact(compact).link("Home", idle).link("Docs", idle).page("Breadcrumbs");
+    // end
+
+    // code: Loading
     let loading = Breadcrumbs::new()
-        .compact(compact)
-        .icon_link(&icons::HOUSE, "Home", idle)
-        .link("Docs", idle)
+        .compact(s.window.get().0 < 640.0)
+        .icon_link(&icons::HOUSE, "Home", |_: &mut crate::State| {})
+        .link("Docs", |_: &mut crate::State| {})
         .loading()
         .build(k, layer);
-    let root = Breadcrumbs::new().compact(compact).icon_page(&icons::HOUSE, "Worker Analytics").build(k, layer);
+    // end
+
+    // code: Root
+    let root = Breadcrumbs::new()
+        .compact(s.window.get().0 < 640.0)
+        .icon_page(&icons::HOUSE, "Worker Analytics")
+        .build(k, layer);
+    // end
+
+    // code: With Clipboard
     let clipboard = Breadcrumbs::new()
-        .compact(compact)
-        .link("Home", idle)
+        .compact(s.window.get().0 < 640.0)
+        .link("Home", |_: &mut crate::State| {})
         .page("Breadcrumbs")
         .copies(&s.ui, "breadcrumbs-copy", "#")
         .build(k, layer);
+    // end
+
+    // code: German words | Own name
     let de = Theme { words: &GERMAN, ..*k };
+    // end
+
+    // code: German words
     let translated = Breadcrumbs::new()
-        .compact(compact)
-        .link("Start", idle)
+        .compact(s.window.get().0 < 640.0)
+        .link("Start", |_: &mut crate::State| {})
         .page("Projekt")
         .copies(&s.ui, "breadcrumbs-de-copy", "#")
         .build(&de, layer);
-    let own_name = Breadcrumbs::new().compact(compact).link("Start", idle).page("Projekt").aria_label("Pfad").build(&de, layer);
+    // end
+
+    // code: Own name
+    let own_name = Breadcrumbs::new()
+        .compact(s.window.get().0 < 640.0)
+        .link("Start", |_: &mut crate::State| {})
+        .page("Projekt")
+        .aria_label("Pfad")
+        .build(&de, layer);
+    // end
+
     vec![
         ("With Icons", with_icons),
-        ("Breadcrumbs", basic().build(k, layer)),
-        ("Breadcrumbs", basic().build(k, layer)),
+        ("Breadcrumbs", basic(s, k, layer)),
+        ("Breadcrumbs", basic(s, k, layer)),
         ("Loading", loading),
         ("Root", root),
         ("With Clipboard", clipboard),
@@ -49,3 +74,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Own name", own_name),
     ]
 }
+
+// code: Breadcrumbs
+fn basic(s: &crate::State, k: &Theme, layer: &mut Vec<El>) -> El {
+    Breadcrumbs::new()
+        .compact(s.window.get().0 < 640.0)
+        .link("Home", |_: &mut crate::State| {})
+        .link("Docs", |_: &mut crate::State| {})
+        .page("Breadcrumbs")
+        .build(k, layer)
+}
+// end

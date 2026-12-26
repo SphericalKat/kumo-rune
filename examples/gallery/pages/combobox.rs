@@ -121,10 +121,7 @@ const SERVERS: [(&str, &[(&str, &str)]); 5] = [
             ("mexico", "Mexico"),
         ],
     ),
-    (
-        "South America",
-        &[("brazil", "Brazil"), ("argentina", "Argentina"), ("chile", "Chile")],
-    ),
+    ("South America", &[("brazil", "Brazil"), ("argentina", "Argentina"), ("chile", "Chile")]),
     ("Oceania", &[("australia", "Australia"), ("new-zealand", "New Zealand")]),
 ];
 
@@ -152,71 +149,143 @@ const BOTS: [(&str, &str, &str); 20] = [
 ];
 
 pub struct State {
+    // code: Combobox
     hero: SuggestState,
     hero_value: Option<String>,
+    // end
+    // code: Read-Only
     read_only: SuggestState,
+    // end
+    // code: Offset and Anchor
     anchored: SuggestState,
+    // end
+    // code: Modal
     modal_on: SuggestState,
+    // end
+    // code: Behind and Non-Modal
     modal_off: SuggestState,
     behind: usize,
+    // end
+    // code: Open Change Complete
     complete: SuggestState,
+    // end
+    // code: Read-Only Multiple
     read_only_many: SuggestState,
+    // end
+    // code: Initial and Final Focus
     focus: SuggestState,
+    // end
+    // code: App Driven
     app: SuggestState,
     app_opened: usize,
     app_closed: usize,
+    // end
+    // code: Item Text
     ids: SuggestState,
     ids_value: Option<String>,
     ids_many: SuggestState,
     ids_selected: Vec<String>,
+    // end
+    // code: Open Change Complete
     opened: usize,
     closed: usize,
+    // end
+    // code: Sizes
     sizes_sm: SuggestState,
     sizes_sm_value: Option<String>,
     sizes_base: SuggestState,
     sizes_base_value: Option<String>,
+    // end
+    // code: Sizes Searchable Inside
     inside_sm: SuggestState,
     inside_sm_value: Option<String>,
     inside_base: SuggestState,
     inside_base_value: Option<String>,
+    // end
+    // code: Searchable Item (Inside)
     searchable: SuggestState,
     searchable_value: Option<String>,
+    // end
+    // code: Searchable Select with Placeholder
     select: SuggestState,
     select_value: Option<String>,
+    // end
+    // code: Object Item Collections
     create: SuggestState,
     create_value: Option<String>,
+    // end
+    // code: Custom Trigger
     custom: SuggestState,
     custom_value: Option<String>,
+    // end
+    // code: Grouped
     grouped: SuggestState,
     grouped_value: Option<String>,
+    // end
+    // code: Multiple
     multiple: SuggestState,
     bots: Vec<String>,
+    // end
+    // code: With Field
     field: SuggestState,
     field_value: Option<String>,
+    // end
+    // code: Disabled Items
     disabled_items: SuggestState,
     disabled_items_value: Option<String>,
+    // end
+    // code: Error State
     error: SuggestState,
     error_value: Option<String>,
+    // end
+    // code: Disabled
     disabled_input: SuggestState,
     disabled_value: SuggestState,
+    // end
+    // code: Own Row Content and Disabled
     rows: SuggestState,
+    // end
+    // code: Empty State with Own Content
     empty_content: SuggestState,
+    // end
+    // code: Own Placeholder Content
     own_placeholder: SuggestState,
     own_placeholder_id: Option<String>,
+    // end
+    // code: Own Value Content
     own_value: SuggestState,
     own_value_id: Option<String>,
+    // end
+    // code: Own Custom Trigger Content
     own_trigger: SuggestState,
     own_trigger_id: Option<String>,
+    // end
+    // code: Own Chip Content
     own_chips: SuggestState,
     own_chip_ids: Vec<String>,
+    // end
+    // code: Own Match Function
     own_filter: SuggestState,
+    // end
+    // code: Ready-Filtered List
     ready: SuggestState,
+    // end
+    // code: Limit and No Loop
     limit_loop: SuggestState,
+    // end
+    // code: Closed on Input Click
     closed_click: SuggestState,
+    // end
+    // code: Auto Highlight While Typing
     auto_hl: SuggestState,
+    // end
+    // code: No Hover Highlight
     hover_off: SuggestState,
+    // end
+    // code: Highlight Callback
     highlight_cb: SuggestState,
     highlighted_text: String,
+    // end
 }
 
 impl Default for State {
@@ -291,170 +360,160 @@ impl Default for State {
     }
 }
 
-fn state(s: &mut crate::State) -> &mut State {
-    &mut s.pages.combobox
-}
-
-fn language_label(index: usize) -> String {
-    let (_, label, emoji) = LANGUAGES[index];
-    format!("{emoji} {label}")
-}
-
-/// A row with a tint square before its label, and the plain disabled row for Banana.
-fn fruit_rows(k: &Theme) -> Vec<SelectOption> {
-    let rich = |id: &str, label: &str| {
-        SelectOption::new(id, label).content(
-            row()
-                .items_center()
-                .gap(8.0)
-                .child(el().size(16.0, 16.0).radius(4.0).fill(k.tint))
-                .child(say(label, type_::BASE, k.text_default)),
-        )
-    };
-    vec![
-        rich("apple", "Apple"),
-        rich("apricot", "Apricot"),
-        rich("avocado", "Avocado"),
-        SelectOption::new("banana", "Banana").disabled(true),
-        rich("blackberry", "Blackberry"),
-    ]
-}
-
-/// Own empty-state content: a tint square followed by a line in the small subtle style.
-fn empty_fruit(k: &Theme) -> El {
-    row()
-        .items_center()
-        .gap(8.0)
-        .child(el().size(16.0, 16.0).radius(4.0).fill(k.tint))
-        .child(say("No matching fruit", TextStyle { size: 14.8, ..type_::BASE.lh(16.0) }, k.text_subtle))
-}
-
-/// A small brand dot followed by text in the given style and colour.
-fn dot_label(text: &str, font: rune::TextStyle, ink: rune::Color, k: &Theme) -> El {
-    row()
-        .items_center()
-        .gap(8.0)
-        .child(el().size(8.0, 8.0).radius(4.0).fill(k.brand))
-        .child(say(text, font, ink))
-}
-
-/// The same small dot with a shorter gap for a chip.
-fn chip_dot_label(text: &str, k: &Theme) -> El {
-    row()
-        .items_center()
-        .gap(4.0)
-        .child(el().size(8.0, 8.0).radius(4.0).fill(k.brand))
-        .child(say(text, type_::SM, k.text_default))
-}
-
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let page = &s.pages.combobox;
-
-    let hero = FRUITS.iter().fold(
-        Combobox::new("cb-hero", "Fruit", &page.hero, |s: &mut crate::State| &mut state(s).hero)
+    // code: Combobox
+    let hero = FRUITS
+        .iter()
+        .fold(
+            Combobox::new("cb-hero", "Fruit", &s.pages.combobox.hero, |s: &mut crate::State| {
+                &mut s.pages.combobox.hero
+            })
             .placeholder("Please select"),
-        |c, fruit| c.option(*fruit, *fruit),
-    );
-    let hero = hero
-        .current(page.hero_value.as_deref())
-        .on_change(|s: &mut crate::State, id| state(s).hero_value = id.map(str::to_owned))
+            |c, fruit| c.option(*fruit, *fruit),
+        )
+        .current(s.pages.combobox.hero_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.hero_value = id.map(str::to_owned))
         .build(k, layer);
+    // end
 
-    let sm = FRUITS[..8].iter().fold(
-        Combobox::new("cb-size-sm", "Fruit", &page.sizes_sm, |s: &mut crate::State| &mut state(s).sizes_sm)
-            .size(kumo_rune::Size::Sm)
-            .placeholder("Small (sm)"),
-        |c, fruit| c.option(*fruit, *fruit),
-    )
-    .current(page.sizes_sm_value.as_deref())
-    .on_change(|s: &mut crate::State, id| state(s).sizes_sm_value = id.map(str::to_owned))
-    .build(k, layer);
-    let base = FRUITS[..8].iter().fold(
-        Combobox::new("cb-size-base", "Fruit", &page.sizes_base, |s: &mut crate::State| &mut state(s).sizes_base)
-            .size(kumo_rune::Size::Base)
-            .placeholder("Base (default)"),
-        |c, fruit| c.option(*fruit, *fruit),
-    )
-    .current(page.sizes_base_value.as_deref())
-    .on_change(|s: &mut crate::State, id| state(s).sizes_base_value = id.map(str::to_owned))
-    .build(k, layer);
     // The column is as wide as both fields side by side. A browser makes a field 8 points wider on a 1x screen.
+    // code: Sizes
+    let sizes_sm = FRUITS[..8]
+        .iter()
+        .fold(
+            Combobox::new("cb-size-sm", "Fruit", &s.pages.combobox.sizes_sm, |s: &mut crate::State| {
+                &mut s.pages.combobox.sizes_sm
+            })
+            .size(Size::Sm)
+            .placeholder("Small (sm)"),
+            |c, fruit| c.option(*fruit, *fruit),
+        )
+        .current(s.pages.combobox.sizes_sm_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.sizes_sm_value = id.map(str::to_owned))
+        .build(k, layer);
+    let sizes_base = FRUITS[..8]
+        .iter()
+        .fold(
+            Combobox::new("cb-size-base", "Fruit", &s.pages.combobox.sizes_base, |s: &mut crate::State| {
+                &mut s.pages.combobox.sizes_base
+            })
+            .size(Size::Base)
+            .placeholder("Base (default)"),
+            |c, fruit| c.option(*fruit, *fruit),
+        )
+        .current(s.pages.combobox.sizes_base_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.sizes_base_value = id.map(str::to_owned))
+        .build(k, layer);
     let sizes_w = if s.scale < 1.5 { 431.0 } else { 415.0 };
-    let sizes = row().w(sizes_w).flex_wrap().items_center().gap(16.0).children([sm, base]);
+    let sizes = row().w(sizes_w).flex_wrap().items_center().gap(16.0).children([sizes_sm, sizes_base]);
+    // end
 
-    let inside_sm = LANGUAGES.iter().enumerate().fold(
-        Combobox::new("cb-inside-sm", "Language", &page.inside_sm, |s: &mut crate::State| &mut state(s).inside_sm)
+    // code: Sizes Searchable Inside
+    let inside_sm = LANGUAGES
+        .iter()
+        .fold(
+            Combobox::new("cb-inside-sm", "Language", &s.pages.combobox.inside_sm, |s: &mut crate::State| {
+                &mut s.pages.combobox.inside_sm
+            })
             .trigger_value()
-            .size(kumo_rune::Size::Sm)
+            .size(Size::Sm)
             .width(160.0)
             .search("Search"),
-        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
-    )
-    .current(page.inside_sm_value.as_deref())
-    .on_change(|s: &mut crate::State, id| state(s).inside_sm_value = id.map(str::to_owned))
-    .build(k, layer);
-    let inside_base = LANGUAGES.iter().enumerate().fold(
-        Combobox::new("cb-inside-base", "Language", &page.inside_base, |s: &mut crate::State| {
-            &mut state(s).inside_base
-        })
-        .trigger_value()
-        .width(180.0)
-        .search("Search"),
-        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
-    )
-    .current(page.inside_base_value.as_deref())
-    .on_change(|s: &mut crate::State, id| state(s).inside_base_value = id.map(str::to_owned))
-    .build(k, layer);
+            |c, (id, label, emoji)| c.option_shown(*id, format!("{emoji} {label}"), *label),
+        )
+        .current(s.pages.combobox.inside_sm_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.inside_sm_value = id.map(str::to_owned))
+        .build(k, layer);
+    let inside_base = LANGUAGES
+        .iter()
+        .fold(
+            Combobox::new("cb-inside-base", "Language", &s.pages.combobox.inside_base, |s: &mut crate::State| {
+                &mut s.pages.combobox.inside_base
+            })
+            .trigger_value()
+            .width(180.0)
+            .search("Search"),
+            |c, (id, label, emoji)| c.option_shown(*id, format!("{emoji} {label}"), *label),
+        )
+        .current(s.pages.combobox.inside_base_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.inside_base_value = id.map(str::to_owned))
+        .build(k, layer);
     let sizes_inside = row().flex_wrap().items_center().gap(16.0).children([inside_sm, inside_base]);
+    // end
 
-    let searchable = LANGUAGES.iter().enumerate().fold(
-        Combobox::new("cb-searchable", "Language", &page.searchable, |s: &mut crate::State| &mut state(s).searchable)
+    // code: Searchable Item (Inside)
+    let searchable = LANGUAGES
+        .iter()
+        .fold(
+            Combobox::new("cb-searchable", "Language", &s.pages.combobox.searchable, |s: &mut crate::State| {
+                &mut s.pages.combobox.searchable
+            })
             .trigger_value()
             .width(200.0)
             .search("Search languages"),
-        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
-    )
-    .current(page.searchable_value.as_deref())
-    .on_change(|s: &mut crate::State, id| state(s).searchable_value = id.map(str::to_owned))
-    .build(k, layer);
+            |c, (id, label, emoji)| c.option_shown(*id, format!("{emoji} {label}"), *label),
+        )
+        .current(s.pages.combobox.searchable_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.searchable_value = id.map(str::to_owned))
+        .build(k, layer);
+    // end
 
-    let select = LANGUAGES.iter().enumerate().fold(
-        Combobox::new("cb-select", "Language", &page.select, |s: &mut crate::State| &mut state(s).select)
+    // code: Searchable Select with Placeholder
+    let select = LANGUAGES
+        .iter()
+        .fold(
+            Combobox::new("cb-select", "Language", &s.pages.combobox.select, |s: &mut crate::State| {
+                &mut s.pages.combobox.select
+            })
             .trigger_value()
             .width(200.0)
             .placeholder("Select a language")
             .search("Search languages"),
-        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
-    )
-    .current(page.select_value.as_deref())
-    .on_change(|s: &mut crate::State, id| state(s).select_value = id.map(str::to_owned))
-    .build(k, layer);
+            |c, (id, label, emoji)| c.option_shown(*id, format!("{emoji} {label}"), *label),
+        )
+        .current(s.pages.combobox.select_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.select_value = id.map(str::to_owned))
+        .build(k, layer);
+    // end
 
-    let create = DATABASES.iter().fold(
-        Combobox::new("cb-create", "Database", &page.create, |s: &mut crate::State| &mut state(s).create)
+    // code: Object Item Collections
+    let create = DATABASES
+        .iter()
+        .fold(
+            Combobox::new("cb-create", "Database", &s.pages.combobox.create, |s: &mut crate::State| {
+                &mut s.pages.combobox.create
+            })
             .trigger_value()
             .width(240.0)
             .placeholder("Select a database")
             .search("Search databases")
             .empty("No databases found."),
-        |c, (id, label)| c.option(*id, *label),
-    )
-    .current(page.create_value.as_deref())
-    .on_change(|s: &mut crate::State, id| state(s).create_value = id.map(str::to_owned))
-    .build(k, layer);
+            |c, (id, label)| c.option(*id, *label),
+        )
+        .current(s.pages.combobox.create_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.create_value = id.map(str::to_owned))
+        .build(k, layer);
+    // end
 
-    let custom = LANGUAGES.iter().enumerate().fold(
-        Combobox::new("cb-custom", "Language", &page.custom, |s: &mut crate::State| &mut state(s).custom)
+    // code: Custom Trigger
+    let custom = LANGUAGES
+        .iter()
+        .fold(
+            Combobox::new("cb-custom", "Language", &s.pages.combobox.custom, |s: &mut crate::State| {
+                &mut s.pages.combobox.custom
+            })
             .trigger_custom()
             .search("Search languages"),
-        |c, (i, (id, _, _))| c.option(*id, language_label(i)),
-    )
-    .current(page.custom_value.as_deref())
-    .on_change(|s: &mut crate::State, id| state(s).custom_value = id.map(str::to_owned))
-    .build(k, layer);
+            |c, (id, label, emoji)| c.option(*id, format!("{emoji} {label}")),
+        )
+        .current(s.pages.combobox.custom_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.custom_value = id.map(str::to_owned))
+        .build(k, layer);
+    // end
 
-    let mut grouped = Combobox::new("cb-grouped", "Server", &page.grouped, |s: &mut crate::State| {
-        &mut state(s).grouped
+    // code: Grouped
+    let mut grouped = Combobox::new("cb-grouped", "Server", &s.pages.combobox.grouped, |s: &mut crate::State| {
+        &mut s.pages.combobox.grouped
     })
     .placeholder("Select server")
     .width(200.0);
@@ -465,67 +524,82 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         }
     }
     let grouped = grouped
-        .current(page.grouped_value.as_deref())
-        .on_change(|s: &mut crate::State, id| state(s).grouped_value = id.map(str::to_owned))
+        .current(s.pages.combobox.grouped_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.grouped_value = id.map(str::to_owned))
         .build(k, layer);
+    // end
 
-    let multiple =
-        Combobox::new("cb-multiple", "Bots", &page.multiple, |s: &mut crate::State| &mut state(s).multiple)
-            .multiple(true)
-            .width(400.0)
-            .placeholder("Select bots")
-            .max_height(200.0)
-            .selected(page.bots.clone());
+    // code: Multiple
+    let multiple = Combobox::new("cb-multiple", "Bots", &s.pages.combobox.multiple, |s: &mut crate::State| {
+        &mut s.pages.combobox.multiple
+    })
+    .multiple(true)
+    .width(400.0)
+    .placeholder("Select bots")
+    .max_height(200.0)
+    .selected(s.pages.combobox.bots.clone());
     let multiple = BOTS
         .iter()
         .fold(multiple, |c, (id, label, author)| c.option_detail(*id, *label, *author))
-        .on_change_many(|s: &mut crate::State, ids| state(s).bots = ids.to_vec())
+        .on_change_many(|s: &mut crate::State, ids| s.pages.combobox.bots = ids.to_vec())
         .build(k, layer);
     let multiple = row().gap(8.0).items_start().child(multiple).child(Button::new("Submit").primary().build(k));
+    // end
 
+    // code: With Field
     let field = el().w(320.0).child(
         DATABASES
             .iter()
             .fold(
-                Combobox::new("cb-field", "Database", &page.field, |s: &mut crate::State| &mut state(s).field)
-                    .field_label("Database")
-                    .description("Select your preferred database")
-                    .placeholder("Select database"),
+                Combobox::new("cb-field", "Database", &s.pages.combobox.field, |s: &mut crate::State| {
+                    &mut s.pages.combobox.field
+                })
+                .field_label("Database")
+                .description("Select your preferred database")
+                .placeholder("Select database"),
                 |c, (id, label)| c.option(*id, *label),
             )
-            .current(page.field_value.as_deref())
-            .on_change(|s: &mut crate::State, id| state(s).field_value = id.map(str::to_owned))
+            .current(s.pages.combobox.field_value.as_deref())
+            .on_change(|s: &mut crate::State, id| s.pages.combobox.field_value = id.map(str::to_owned))
             .build(k, layer),
     );
+    // end
 
-    let disabled_input = FRUITS.iter().fold(
-        Combobox::new("cb-disabled-input", "Fruit", &page.disabled_input, |s: &mut crate::State| {
-            &mut state(s).disabled_input
-        })
-        .placeholder("Select fruit")
-        .width(200.0)
-        .disabled(true),
-        |c, fruit| c.option(*fruit, *fruit),
-    )
-    .current(Some("Apple"))
-    .build(k, layer);
-    let disabled_value = LANGUAGES.iter().enumerate().fold(
-        Combobox::new("cb-disabled-value", "Language", &page.disabled_value, |s: &mut crate::State| {
-            &mut state(s).disabled_value
-        })
-        .trigger_value()
-        .width(200.0)
-        .disabled(true)
-        .search("Search"),
-        |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
-    )
-    .current(Some("en"))
-    .build(k, layer);
+    // code: Disabled
+    let disabled_input = FRUITS
+        .iter()
+        .fold(
+            Combobox::new("cb-disabled-input", "Fruit", &s.pages.combobox.disabled_input, |s: &mut crate::State| {
+                &mut s.pages.combobox.disabled_input
+            })
+            .placeholder("Select fruit")
+            .width(200.0)
+            .disabled(true),
+            |c, fruit| c.option(*fruit, *fruit),
+        )
+        .current(Some("Apple"))
+        .build(k, layer);
+    let disabled_value = LANGUAGES
+        .iter()
+        .fold(
+            Combobox::new("cb-disabled-value", "Language", &s.pages.combobox.disabled_value, |s: &mut crate::State| {
+                &mut s.pages.combobox.disabled_value
+            })
+            .trigger_value()
+            .width(200.0)
+            .disabled(true)
+            .search("Search"),
+            |c, (id, label, emoji)| c.option_shown(*id, format!("{emoji} {label}"), *label),
+        )
+        .current(Some("en"))
+        .build(k, layer);
     let disabled = row().flex_wrap().items_start().gap(16.0).children([disabled_input, disabled_value]);
+    // end
 
+    // code: Disabled Items
     let disabled_items = el().w(320.0).child(
-        Combobox::new("cb-disabled-items", "Database", &page.disabled_items, |s: &mut crate::State| {
-            &mut state(s).disabled_items
+        Combobox::new("cb-disabled-items", "Database", &s.pages.combobox.disabled_items, |s: &mut crate::State| {
+            &mut s.pages.combobox.disabled_items
         })
         .placeholder("Select database")
         .option("postgres", "PostgreSQL")
@@ -535,73 +609,91 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .option_hint("cassandra", "Apache Cassandra", "Coming soon", true)
         .option("redis", "Redis")
         .option("d1", "Cloudflare D1")
-        .current(page.disabled_items_value.as_deref())
-        .on_change(|s: &mut crate::State, id| state(s).disabled_items_value = id.map(str::to_owned))
+        .current(s.pages.combobox.disabled_items_value.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.disabled_items_value = id.map(str::to_owned))
         .build(k, layer),
     );
+    // end
 
+    // code: Error State
     let error = el().w(320.0).child(
         DATABASES
             .iter()
             .fold(
-                Combobox::new("cb-error", "Database", &page.error, |s: &mut crate::State| &mut state(s).error)
-                    .field_label("Database")
-                    .error("Please select a database")
-                    .placeholder("Select database"),
+                Combobox::new("cb-error", "Database", &s.pages.combobox.error, |s: &mut crate::State| {
+                    &mut s.pages.combobox.error
+                })
+                .field_label("Database")
+                .error("Please select a database")
+                .placeholder("Select database"),
                 |c, (id, label)| c.option(*id, *label),
             )
-            .current(page.error_value.as_deref())
-            .on_change(|s: &mut crate::State, id| state(s).error_value = id.map(str::to_owned))
+            .current(s.pages.combobox.error_value.as_deref())
+            .on_change(|s: &mut crate::State, id| s.pages.combobox.error_value = id.map(str::to_owned))
             .build(k, layer),
     );
+    // end
 
-    let rows = Combobox::new("cb-rows", "Fruit", &page.rows, |s: &mut crate::State| &mut state(s).rows)
+    // code: Own Row Content and Disabled
+    let rows =
+        Combobox::new("cb-rows", "Fruit", &s.pages.combobox.rows, |s: &mut crate::State| &mut s.pages.combobox.rows)
+            .placeholder("Please select")
+            .options(fruit_rows(k))
+            .build(k, layer);
+    // end
+
+    // code: Empty State with Own Content
+    let empty_content =
+        Combobox::new("cb-empty-content", "Fruit", &s.pages.combobox.empty_content, |s: &mut crate::State| {
+            &mut s.pages.combobox.empty_content
+        })
         .placeholder("Please select")
-        .options(fruit_rows(k))
+        .options(FRUITS)
+        .empty_content(empty_fruit(k))
         .build(k, layer);
+    // end
 
-    let empty_content = Combobox::new("cb-empty-content", "Fruit", &page.empty_content, |s: &mut crate::State| {
-        &mut state(s).empty_content
-    })
-    .placeholder("Please select")
-    .options(FRUITS)
-    .empty_content(empty_fruit(k))
-    .build(k, layer);
-
+    // code: Own Placeholder Content
     let own_placeholder = LANGUAGES
         .iter()
-        .enumerate()
         .fold(
-            Combobox::new("cb-own-placeholder", "Language", &page.own_placeholder, |s: &mut crate::State| {
-                &mut state(s).own_placeholder
-            })
+            Combobox::new(
+                "cb-own-placeholder",
+                "Language",
+                &s.pages.combobox.own_placeholder,
+                |s: &mut crate::State| &mut s.pages.combobox.own_placeholder,
+            )
             .trigger_value()
             .placeholder_content(dot_label("Pick a language", type_::BASE, k.text_placeholder, k)),
-            |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+            |c, (id, label, emoji)| c.option_shown(*id, format!("{emoji} {label}"), *label),
         )
-        .current(page.own_placeholder_id.as_deref())
-        .on_change(|s: &mut crate::State, id| state(s).own_placeholder_id = id.map(str::to_owned))
+        .current(s.pages.combobox.own_placeholder_id.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.own_placeholder_id = id.map(str::to_owned))
         .build(k, layer);
+    // end
 
+    // code: Own Value Content
     let own_value = LANGUAGES
         .iter()
-        .enumerate()
         .fold(
-            Combobox::new("cb-own-value", "Language", &page.own_value, |s: &mut crate::State| &mut state(s).own_value)
-                .trigger_value()
-                .value_content(dot_label("English", type_::BASE, k.text_default, k)),
-            |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+            Combobox::new("cb-own-value", "Language", &s.pages.combobox.own_value, |s: &mut crate::State| {
+                &mut s.pages.combobox.own_value
+            })
+            .trigger_value()
+            .value_content(dot_label("English", type_::BASE, k.text_default, k)),
+            |c, (id, label, emoji)| c.option_shown(*id, format!("{emoji} {label}"), *label),
         )
-        .current(page.own_value_id.as_deref())
-        .on_change(|s: &mut crate::State, id| state(s).own_value_id = id.map(str::to_owned))
+        .current(s.pages.combobox.own_value_id.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.own_value_id = id.map(str::to_owned))
         .build(k, layer);
+    // end
 
+    // code: Own Custom Trigger Content
     let custom_trigger = LANGUAGES
         .iter()
-        .enumerate()
         .fold(
-            Combobox::new("cb-own-trigger", "Language", &page.own_trigger, |s: &mut crate::State| {
-                &mut state(s).own_trigger
+            Combobox::new("cb-own-trigger", "Language", &s.pages.combobox.own_trigger, |s: &mut crate::State| {
+                &mut s.pages.combobox.own_trigger
             })
             .trigger_custom()
             .trigger_content(
@@ -611,206 +703,286 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     .child(dot_label("Deutsch", TextStyle { weight: 500.0, ..type_::XS }, k.text_default, k))
                     .child(icon(&icons::CARET_UP_DOWN, 14.0).color(k.text_subtle).a11y_hidden()),
             ),
-            |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+            |c, (id, label, emoji)| c.option_shown(*id, format!("{emoji} {label}"), *label),
         )
-        .current(page.own_trigger_id.as_deref())
-        .on_change(|s: &mut crate::State, id| state(s).own_trigger_id = id.map(str::to_owned))
+        .current(s.pages.combobox.own_trigger_id.as_deref())
+        .on_change(|s: &mut crate::State, id| s.pages.combobox.own_trigger_id = id.map(str::to_owned))
         .build(k, layer);
+    // end
 
+    // code: Own Chip Content
     let own_chips = BOTS
         .iter()
         .fold(
-            Combobox::new("cb-own-chips", "Bots", &page.own_chips, |s: &mut crate::State| &mut state(s).own_chips)
-                .multiple(true)
-                .width(400.0)
-                .placeholder("Select bots")
-                .chip_content(|_, label| chip_dot_label(label, k))
-                .selected(page.own_chip_ids.clone()),
+            Combobox::new("cb-own-chips", "Bots", &s.pages.combobox.own_chips, |s: &mut crate::State| {
+                &mut s.pages.combobox.own_chips
+            })
+            .multiple(true)
+            .width(400.0)
+            .placeholder("Select bots")
+            .chip_content(|_, label| chip_dot_label(label, k))
+            .selected(s.pages.combobox.own_chip_ids.clone()),
             |c, (id, label, author)| c.option_detail(*id, *label, *author),
         )
-        .on_change_many(|s: &mut crate::State, ids| state(s).own_chip_ids = ids.to_vec())
+        .on_change_many(|s: &mut crate::State, ids| s.pages.combobox.own_chip_ids = ids.to_vec())
         .build(k, layer);
+    // end
 
-    let own_filter = Combobox::new("cb-own-filter", "Fruit", &page.own_filter, |s: &mut crate::State| {
-        &mut state(s).own_filter
+    // code: Own Match Function
+    let own_filter = Combobox::new("cb-own-filter", "Fruit", &s.pages.combobox.own_filter, |s: &mut crate::State| {
+        &mut s.pages.combobox.own_filter
     })
     .placeholder("Search fruits…")
     .options(FRUITS)
     .filter(|label, query| label.to_lowercase().starts_with(&query.to_lowercase()))
     .build(k, layer);
+    // end
 
-    let ready = Combobox::new("cb-ready-filter", "Fruit", &page.ready, |s: &mut crate::State| &mut state(s).ready)
-        .placeholder("Search fruits…")
-        .options(["Banana", "Mango"])
-        .prefiltered(true)
-        .build(k, layer);
+    // code: Ready-Filtered List
+    let ready = Combobox::new("cb-ready-filter", "Fruit", &s.pages.combobox.ready, |s: &mut crate::State| {
+        &mut s.pages.combobox.ready
+    })
+    .placeholder("Search fruits…")
+    .options(["Banana", "Mango"])
+    .prefiltered(true)
+    .build(k, layer);
+    // end
 
-    let limit_loop = Combobox::new("cb-limit-loop", "Fruit", &page.limit_loop, |s: &mut crate::State| {
-        &mut state(s).limit_loop
+    // code: Limit and No Loop
+    let limit_loop = Combobox::new("cb-limit-loop", "Fruit", &s.pages.combobox.limit_loop, |s: &mut crate::State| {
+        &mut s.pages.combobox.limit_loop
     })
     .placeholder("Search fruits…")
     .options(FRUITS)
     .limit(3)
     .loop_focus(false)
     .build(k, layer);
+    // end
 
-    let closed_click = Combobox::new("cb-closed-click", "Fruit", &page.closed_click, |s: &mut crate::State| {
-        &mut state(s).closed_click
+    // code: Closed on Input Click
+    let closed_click =
+        Combobox::new("cb-closed-click", "Fruit", &s.pages.combobox.closed_click, |s: &mut crate::State| {
+            &mut s.pages.combobox.closed_click
+        })
+        .placeholder("Search fruits…")
+        .options(FRUITS)
+        .open_on_input_click(false)
+        .build(k, layer);
+    // end
+
+    // code: Auto Highlight While Typing
+    let auto_hl = Combobox::new("cb-auto-hl", "Fruit", &s.pages.combobox.auto_hl, |s: &mut crate::State| {
+        &mut s.pages.combobox.auto_hl
     })
     .placeholder("Search fruits…")
     .options(FRUITS)
-    .open_on_input_click(false)
+    .auto_highlight(true)
     .build(k, layer);
+    // end
 
-    let auto_hl = Combobox::new("cb-auto-hl", "Fruit", &page.auto_hl, |s: &mut crate::State| &mut state(s).auto_hl)
+    // code: No Hover Highlight
+    let hover_off = Combobox::new("cb-hover-off", "Fruit", &s.pages.combobox.hover_off, |s: &mut crate::State| {
+        &mut s.pages.combobox.hover_off
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .auto_highlight(true)
+    .highlight_item_on_hover(false)
+    .build(k, layer);
+    // end
+
+    // code: Highlight Callback
+    let highlight_cb =
+        Combobox::new("cb-highlight-cb", "Fruit", &s.pages.combobox.highlight_cb, |s: &mut crate::State| {
+            &mut s.pages.combobox.highlight_cb
+        })
         .placeholder("Search fruits…")
         .options(FRUITS)
-        .auto_highlight(true)
+        .on_item_highlighted(|s: &mut crate::State, id| {
+            s.pages.combobox.highlighted_text = id.unwrap_or("none").to_owned();
+        })
         .build(k, layer);
+    let highlight_cb = col().w_fit().gap(12.0).child(el().w(320.0).child(highlight_cb)).child(
+        Text::new(format!("Highlighted: {}", s.pages.combobox.highlighted_text)).size(Size::Sm).secondary().build(k),
+    );
+    // end
 
-    let hover_off = Combobox::new("cb-hover-off", "Fruit", &page.hover_off, |s: &mut crate::State| &mut state(s).hover_off)
-        .placeholder("Search fruits…")
-        .options(FRUITS)
-        .auto_highlight(true)
-        .highlight_item_on_hover(false)
-        .build(k, layer);
+    // code: Read-Only
+    let read_only = Combobox::new("cb-read-only", "Fruit", &s.pages.combobox.read_only, |s: &mut crate::State| {
+        &mut s.pages.combobox.read_only
+    })
+    .placeholder("Search fruits")
+    .options(FRUITS[..10].iter().copied())
+    .current(Some("Apple"))
+    .read_only(true)
+    .build(k, layer);
+    // end
 
-    let highlight_cb = col().w_fit().gap(12.0).child(el().w(320.0).child(
-        Combobox::new("cb-highlight-cb", "Fruit", &page.highlight_cb, |s: &mut crate::State| &mut state(s).highlight_cb)
-            .placeholder("Search fruits…")
-            .options(FRUITS)
-            .on_item_highlighted(|s: &mut crate::State, id| {
-                state(s).highlighted_text = id.unwrap_or("none").to_owned();
-            })
-            .build(k, layer),
-    ));
-    let highlight_cb = highlight_cb.child(
-        Text::new(format!("Highlighted: {}", page.highlighted_text))
+    // code: Offset and Anchor
+    let anchor_box = row().key("cb-anchor-box").child(Text::new("Anchor").size(Size::Sm).secondary().build(k));
+    let anchored = Combobox::new("cb-anchored", "Fruit", &s.pages.combobox.anchored, |s: &mut crate::State| {
+        &mut s.pages.combobox.anchored
+    })
+    .placeholder("Search fruits")
+    .options(FRUITS[..10].iter().copied())
+    .side(Side::Top)
+    .align(Align::End)
+    .side_offset(8.0)
+    .align_offset(20.0)
+    .anchor("cb-anchor-box")
+    .build(k, layer);
+    let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
+    // end
+
+    // code: Modal
+    let modal_on = Combobox::new("cb-modal", "Fruit", &s.pages.combobox.modal_on, |s: &mut crate::State| {
+        &mut s.pages.combobox.modal_on
+    })
+    .placeholder("Search fruits")
+    .options(FRUITS[..10].iter().copied())
+    .modal(true)
+    .build(k, layer);
+    // end
+
+    // code: Behind and Non-Modal
+    let behind = Button::new(format!("Behind: {}", s.pages.combobox.behind))
+        .on_press(|s: &mut crate::State| s.pages.combobox.behind += 1)
+        .build(k);
+    let modal_off = Combobox::new("cb-modal-off", "Non-Modal", &s.pages.combobox.modal_off, |s: &mut crate::State| {
+        &mut s.pages.combobox.modal_off
+    })
+    .placeholder("Search fruits")
+    .options(FRUITS[..10].iter().copied())
+    .modal(false)
+    .build(k, layer);
+    let behind_demo = row().items_start().gap(24.0).child(modal_off).child(behind);
+    // end
+
+    // code: Open Change Complete
+    let complete = Combobox::new("cb-complete", "Fruit", &s.pages.combobox.complete, |s: &mut crate::State| {
+        &mut s.pages.combobox.complete
+    })
+    .placeholder("Search fruits")
+    .options(FRUITS[..10].iter().copied())
+    .on_open_change_complete(
+        |s: &mut crate::State, open: bool| {
+            if open { s.pages.combobox.opened += 1 } else { s.pages.combobox.closed += 1 }
+        },
+    )
+    .build(k, layer);
+    let complete_demo = col().items_start().gap(8.0).child(complete).child(
+        Text::new(format!("Opened: {} Closed: {}", s.pages.combobox.opened, s.pages.combobox.closed))
             .size(Size::Sm)
             .secondary()
             .build(k),
     );
+    // end
 
-    let read_only = Combobox::new("cb-read-only", "Fruit", &page.read_only, |s: &mut crate::State| &mut state(s).read_only)
+    // code: Initial and Final Focus
+    let start = Button::new("Start").key("cb-focus-start").build(k);
+    let end = Button::new("End").key("cb-focus-end").build(k);
+    let combobox = Combobox::new("cb-focus", "Fruits", &s.pages.combobox.focus, |s: &mut crate::State| {
+        &mut s.pages.combobox.focus
+    })
+    .trigger_value()
+    .width(200.0)
+    .search("Search fruits")
+    .options(FRUITS[..10].iter().copied())
+    .initial_focus("cb-focus-start")
+    .final_focus("cb-focus-end")
+    .build(k, layer);
+    let focus_demo = col().items_start().gap(8.0).child(row().gap(8.0).child(start).child(end)).child(combobox);
+    // end
+
+    // code: Read-Only Multiple
+    let read_only_many =
+        Combobox::new("cb-read-only-many", "Fruits", &s.pages.combobox.read_only_many, |s: &mut crate::State| {
+            &mut s.pages.combobox.read_only_many
+        })
         .placeholder("Search fruits")
         .options(FRUITS[..10].iter().copied())
-        .current(Some("Apple"))
+        .multiple(true)
+        .selected(["Apple", "Banana"])
         .read_only(true)
         .build(k, layer);
+    // end
 
-    let anchor_box = row().key("cb-anchor-box").child(Text::new("Anchor").size(Size::Sm).secondary().build(k));
-    let anchored = Combobox::new("cb-anchored", "Fruit", &page.anchored, |s: &mut crate::State| &mut state(s).anchored)
-        .placeholder("Search fruits")
-        .options(FRUITS[..10].iter().copied())
-        .side(Side::Top)
-        .align(Align::End)
-        .side_offset(8.0)
-        .align_offset(20.0)
-        .anchor("cb-anchor-box")
-        .build(k, layer);
-    let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
-
-    let behind = Button::new(format!("Behind: {}", page.behind))
-        .on_press(|s: &mut crate::State| state(s).behind += 1)
-        .build(k);
-    let modal_off = Combobox::new("cb-modal-off", "Non-Modal", &page.modal_off, |s: &mut crate::State| &mut state(s).modal_off)
-        .placeholder("Search fruits")
-        .options(FRUITS[..10].iter().copied())
-        .modal(false)
-        .build(k, layer);
-    let behind_demo = row().items_start().gap(24.0).child(modal_off).child(behind);
-
-    let modal_on = Combobox::new("cb-modal", "Fruit", &page.modal_on, |s: &mut crate::State| &mut state(s).modal_on)
-        .placeholder("Search fruits")
-        .options(FRUITS[..10].iter().copied())
-        .modal(true)
-        .build(k, layer);
-
-    let complete = Combobox::new("cb-complete", "Fruit", &page.complete, |s: &mut crate::State| &mut state(s).complete)
-        .placeholder("Search fruits")
-        .options(FRUITS[..10].iter().copied())
-        .on_open_change_complete(|s: &mut crate::State, open: bool| {
-            if open { state(s).opened += 1 } else { state(s).closed += 1 }
-        })
-        .build(k, layer);
-    let complete_demo = col().items_start().gap(8.0).child(complete).child(
-        Text::new(format!("Opened: {} Closed: {}", page.opened, page.closed)).size(Size::Sm).secondary().build(k),
-    );
-
-    let focus_demo = {
-        let start = Button::new("Start").key("cb-focus-start").build(k);
-        let end = Button::new("End").key("cb-focus-end").build(k);
-        let combobox = Combobox::new("cb-focus", "Fruits", &page.focus, |s: &mut crate::State| &mut state(s).focus)
-            .trigger_value()
-            .width(200.0)
-            .search("Search fruits")
+    // code: App Driven
+    let app_list =
+        Combobox::new("cb-app", "Fruit", &s.pages.combobox.app, |s: &mut crate::State| &mut s.pages.combobox.app)
+            .placeholder("Search fruits")
             .options(FRUITS[..10].iter().copied())
-            .initial_focus("cb-focus-start")
-            .final_focus("cb-focus-end")
+            .on_open_change_complete(|s: &mut crate::State, open: bool| {
+                if open { s.pages.combobox.app_opened += 1 } else { s.pages.combobox.app_closed += 1 }
+            })
             .build(k, layer);
-        col().items_start().gap(8.0).child(row().gap(8.0).child(start).child(end)).child(combobox)
-    };
-
-    let read_only_many = Combobox::new("cb-read-only-many", "Fruits", &page.read_only_many, |s: &mut crate::State| {
-        &mut state(s).read_only_many
-    })
-    .placeholder("Search fruits")
-    .options(FRUITS[..10].iter().copied())
-    .multiple(true)
-    .selected(["Apple", "Banana"])
-    .read_only(true)
-    .build(k, layer);
-
-    let app_list = Combobox::new("cb-app", "Fruit", &page.app, |s: &mut crate::State| &mut state(s).app)
-        .placeholder("Search fruits")
-        .options(FRUITS[..10].iter().copied())
-        .on_open_change_complete(|s: &mut crate::State, open: bool| {
-            if open { state(s).app_opened += 1 } else { state(s).app_closed += 1 }
-        })
-        .build(k, layer);
     let app_buttons = row()
         .gap(8.0)
-        .child(Button::new("Open from app").on_press(|s: &mut crate::State| state(s).app.open()).build(k))
-        .child(Button::new("Close from app").on_press(|s: &mut crate::State| state(s).app.close()).build(k))
+        .child(Button::new("Open from app").on_press(|s: &mut crate::State| s.pages.combobox.app.open()).build(k))
+        .child(Button::new("Close from app").on_press(|s: &mut crate::State| s.pages.combobox.app.close()).build(k))
         .child(
             Button::new("Open and close in one frame")
                 .on_press(|s: &mut crate::State| {
-                    state(s).app.open();
-                    state(s).app.close();
+                    s.pages.combobox.app.open();
+                    s.pages.combobox.app.close();
                 })
                 .build(k),
         );
-    let app_count = Text::new(format!("Opened: {} Closed: {}", page.app_opened, page.app_closed)).size(Size::Sm).secondary().build(k);
+    let app_count =
+        Text::new(format!("Opened: {} Closed: {}", s.pages.combobox.app_opened, s.pages.combobox.app_closed))
+            .size(Size::Sm)
+            .secondary()
+            .build(k);
     let app_demo = col().items_start().gap(8.0).child(app_count).child(app_buttons).child(app_list);
+    // end
 
+    // code: Item Text
     // Options carry an id and a label. The label is the text in the field, the chips and the filter.
-    const COUNTRIES: [(&str, &str); 4] = [("us", "United States"), ("ca", "Canada"), ("de", "Germany"), ("jp", "Japan")];
-    let ids = COUNTRIES.iter().fold(
-        Combobox::new("cb-ids", "Country", &page.ids, |s: &mut crate::State| &mut state(s).ids)
-            .placeholder("Search countries")
-            .width(240.0)
-            .current(page.ids_value.as_deref())
-            .on_change(|s: &mut crate::State, id| state(s).ids_value = id.map(str::to_owned)),
-        |c, (id, label)| c.option(*id, *label),
-    );
-    let ids = ids.build(k, layer);
-    let ids_many = COUNTRIES.iter().fold(
-        Combobox::new("cb-ids-many", "Countries", &page.ids_many, |s: &mut crate::State| &mut state(s).ids_many)
+    const COUNTRIES: [(&str, &str); 4] =
+        [("us", "United States"), ("ca", "Canada"), ("de", "Germany"), ("jp", "Japan")];
+    let ids = COUNTRIES
+        .iter()
+        .fold(
+            Combobox::new("cb-ids", "Country", &s.pages.combobox.ids, |s: &mut crate::State| &mut s.pages.combobox.ids)
+                .placeholder("Search countries")
+                .width(240.0)
+                .current(s.pages.combobox.ids_value.as_deref())
+                .on_change(|s: &mut crate::State, id| s.pages.combobox.ids_value = id.map(str::to_owned)),
+            |c, (id, label)| c.option(*id, *label),
+        )
+        .build(k, layer);
+    let ids_many = COUNTRIES
+        .iter()
+        .fold(
+            Combobox::new("cb-ids-many", "Countries", &s.pages.combobox.ids_many, |s: &mut crate::State| {
+                &mut s.pages.combobox.ids_many
+            })
             .multiple(true)
             .width(320.0)
             .placeholder("Search countries")
-            .selected(page.ids_selected.clone())
-            .on_change_many(|s: &mut crate::State, ids| state(s).ids_selected = ids.to_vec()),
-        |c, (id, label)| c.option(*id, *label),
-    );
-    let ids_many = ids_many.build(k, layer);
+            .selected(s.pages.combobox.ids_selected.clone())
+            .on_change_many(|s: &mut crate::State, ids| s.pages.combobox.ids_selected = ids.to_vec()),
+            |c, (id, label)| c.option(*id, *label),
+        )
+        .build(k, layer);
     let item_demo = col()
         .items_start()
         .gap(8.0)
         .child(ids)
-        .child(Text::new(format!("App gets: {}", page.ids_value.as_deref().unwrap_or("none"))).size(Size::Sm).secondary().build(k))
+        .child(
+            Text::new(format!("App gets: {}", s.pages.combobox.ids_value.as_deref().unwrap_or("none")))
+                .size(Size::Sm)
+                .secondary()
+                .build(k),
+        )
         .child(ids_many)
-        .child(Text::new(format!("App gets: {}", page.ids_selected.join(", "))).size(Size::Sm).secondary().build(k));
+        .child(
+            Text::new(format!("App gets: {}", s.pages.combobox.ids_selected.join(", ")))
+                .size(Size::Sm)
+                .secondary()
+                .build(k),
+        );
+    // end
 
     vec![
         ("Combobox", hero),
@@ -850,3 +1022,54 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Item Text", item_demo),
     ]
 }
+
+// code: Own Row Content and Disabled
+/// A row with a tint square before its label, and the plain disabled row for Banana.
+fn fruit_rows(k: &Theme) -> Vec<SelectOption> {
+    let rich = |id: &str, label: &str| {
+        SelectOption::new(id, label).content(
+            row().items_center().gap(8.0).child(el().size(16.0, 16.0).radius(4.0).fill(k.tint)).child(say(
+                label,
+                type_::BASE,
+                k.text_default,
+            )),
+        )
+    };
+    vec![
+        rich("apple", "Apple"),
+        rich("apricot", "Apricot"),
+        rich("avocado", "Avocado"),
+        SelectOption::new("banana", "Banana").disabled(true),
+        rich("blackberry", "Blackberry"),
+    ]
+}
+// end
+
+// code: Empty State with Own Content
+/// Own empty-state content: a tint square followed by a line in the small subtle style.
+fn empty_fruit(k: &Theme) -> El {
+    row().items_center().gap(8.0).child(el().size(16.0, 16.0).radius(4.0).fill(k.tint)).child(say(
+        "No matching fruit",
+        TextStyle { size: 14.8, ..type_::BASE.lh(16.0) },
+        k.text_subtle,
+    ))
+}
+// end
+
+// code: Own Placeholder Content | Own Value Content | Own Custom Trigger Content
+/// A small brand dot followed by text in the given style and colour.
+fn dot_label(text: &str, font: rune::TextStyle, ink: rune::Color, k: &Theme) -> El {
+    row().items_center().gap(8.0).child(el().size(8.0, 8.0).radius(4.0).fill(k.brand)).child(say(text, font, ink))
+}
+// end
+
+// code: Own Chip Content
+/// The same small dot with a shorter gap for a chip.
+fn chip_dot_label(text: &str, k: &Theme) -> El {
+    row().items_center().gap(4.0).child(el().size(8.0, 8.0).radius(4.0).fill(k.brand)).child(say(
+        text,
+        type_::SM,
+        k.text_default,
+    ))
+}
+// end
