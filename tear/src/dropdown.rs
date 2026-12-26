@@ -178,6 +178,7 @@ pub fn model() -> Model<State> {
         view,
         poll: Some(poll),
         key_capture: None,
+        keep: None,
         note,
         drags: &[],
         spots: &["Menu", "Cut", "Paste", "Share", "Email", "Sms", "Copy link", "Small", "Medium", "Large", "Bold"],

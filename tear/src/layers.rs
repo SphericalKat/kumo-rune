@@ -126,6 +126,7 @@ pub fn model() -> Model<State> {
         view,
         poll: Some(poll),
         key_capture: None,
+        keep: None,
         note: |_| {},
         drags: &[],
         spots: &["Open layers", "Open inner", "Outer done", "Close outer", "Inner done", "Close"],

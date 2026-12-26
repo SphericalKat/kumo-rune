@@ -249,6 +249,7 @@ pub fn model() -> Model<State> {
         view,
         poll: None,
         key_capture: None,
+        keep: None,
         note: |s| s.before.set((s.volume, s.low, s.high, s.locked)),
         drags: &[
             ("vol", 0, 40),

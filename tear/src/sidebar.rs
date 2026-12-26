@@ -505,6 +505,10 @@ pub fn model() -> Model<State> {
         view,
         poll: Some(poll),
         key_capture: None,
+        keep: Some(|s| {
+            let side = s.side.clone();
+            Box::new(move |s| s.side = side)
+        }),
         note,
         drags: &[],
         spots: &[

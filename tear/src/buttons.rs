@@ -91,6 +91,7 @@ pub fn model() -> Model<State> {
         view,
         poll: None,
         key_capture: None,
+        keep: None,
         note: |_| {},
         drags: &[],
         spots: &["Theme", "Outline", "Primary", "Ghost", "Wifi", "Accept", "Red", "Blue"],

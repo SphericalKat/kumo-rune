@@ -168,6 +168,7 @@ pub fn model() -> Model<State> {
         view,
         poll: Some(poll),
         key_capture: Some(|s, ev, tx| s.ui.key_capture(ev, tx)),
+        keep: None,
         note,
         drags: &[],
         spots: &["Add", "Copy to clipboard", "Close", "Toast 1", "Toast 2", "Toast 3", "Toast 4", "Toast 5", "Toast 6"],

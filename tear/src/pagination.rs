@@ -92,6 +92,7 @@ pub fn model() -> Model<State> {
         view,
         poll: None,
         key_capture: None,
+        keep: None,
         note: |s| s.before.set(s.page.page()),
         drags: &[],
         spots: &["Page number", "Next page", "Previous page", "First page", "Last page"],

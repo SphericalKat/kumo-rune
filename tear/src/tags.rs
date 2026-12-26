@@ -105,6 +105,7 @@ pub fn model() -> Model<State> {
         view,
         poll: None,
         key_capture: None,
+        keep: None,
         note: |s| *s.before.borrow_mut() = s.tags.tags.clone(),
         drags: &[],
         spots: &["tags-field", "Remove a", "Remove b", "Remove c", "Remove d", "Remove e", "Remove f"],

@@ -53,6 +53,8 @@ const ENV: Env = Env { system_dark: false, scale: 2.0 };
 type Check<S> = fn(&App<S>, &Act) -> Result<(), Failure>;
 
 /// One screen and the rules it keeps. `spots` are element keys or accessible names.
+pub type Keep<S> = fn(&S) -> Box<dyn FnOnce(&mut S)>;
+
 pub struct Model<S: 'static> {
     pub id: &'static str,
     pub steps: u32,
@@ -61,6 +63,9 @@ pub struct Model<S: 'static> {
     pub poll: Option<fn(&mut S, f64, &mut Tx) -> bool>,
     /// Sees every key before the focused element, as `App::on_key_capture` does.
     pub key_capture: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+    /// Copies what the fresh window of the comparison would overwrite, and puts it back. The Sidebar's phone sheet notes
+    /// the focus when it mounts, and the fresh window has none.
+    pub keep: Option<Keep<S>>,
     /// Runs before every action. A model remembers there what its rules compare with.
     pub note: fn(&S),
     pub spots: &'static [&'static str],
@@ -390,11 +395,7 @@ impl<S: 'static> Host for Model<S> {
 impl<S: 'static> Model<S> {
     /// Draws the same state in a window without a past and compares.
     fn same_as_fresh(&self, app: &mut App<S>) -> [Result<(), Failure>; 2] {
-        // The phone sheet of the Sidebar notes the focus when it mounts. The fresh window has none and would write that
-        // into the state, so Escape would have no place to go back to.
-        if app.rt.elements().iter().any(|e| e.key.as_deref() == Some("side-opened")) {
-            return [Ok(()), Ok(())];
-        }
+        let put_back = self.keep.map(|keep| keep(&app.rt.state));
         let state = std::mem::replace(&mut app.rt.state, (self.init)());
         let mut fresh = Runtime::new(state, self.view, SIZE, app.rt.env());
         for _ in 0..4 {
@@ -418,6 +419,9 @@ impl<S: 'static> Model<S> {
             .collect();
         let frame = Frame::new(fresh.clock(), fresh.elements(), |_| None);
         app.rt.state = std::mem::replace(&mut fresh.state, (self.init)());
+        if let Some(put_back) = put_back {
+            put_back(&mut app.rt.state);
+        }
         let shown = rule("the-screen-shows-the-state", missing.is_empty(), || {
             format!("{missing:?} is missing. The same state shows it in a fresh window")
         });
