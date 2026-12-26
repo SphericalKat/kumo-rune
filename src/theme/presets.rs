@@ -5,7 +5,8 @@ use std::sync::LazyLock;
 use rune::Color;
 
 use super::Theme;
-use super::scheme::{ColorScheme, Polarity};
+use super::engine::ThemeEngine;
+use super::scheme::{ColorScheme, ContrastLevel, Polarity};
 
 struct PaletteSpec {
     name: &'static str,
@@ -195,6 +196,131 @@ impl ColorScheme {
             teal: 0x8fbcbb,
             purple: 0xb48ead,
             pink: 0xb48ead,
+        })
+    }
+
+    /// Nord Deep (darker Polar Night variant for high-depth / OLED dark UIs).
+    pub fn nord_deep() -> ColorScheme {
+        scheme_from_spec(PaletteSpec {
+            name: "Nord Deep",
+            polarity: Polarity::Dark,
+            bg: 0x191d24,
+            fg: 0xeceff4,
+            accent: 0x88c0d0,
+            surface: 0x1e222a,
+            elevated: 0x242933,
+            recessed: 0x13161c,
+            overlay: 0x242933,
+            border: 0x3b4252,
+            muted: 0xd8dee9,
+            info: 0x81a1c1,
+            success: 0xa3be8c,
+            warning: 0xebcb8b,
+            danger: 0xbf616a,
+            orange: 0xd08770,
+            teal: 0x8fbcbb,
+            purple: 0xb48ead,
+            pink: 0xb48ead,
+        })
+    }
+
+    /// Nord Frost Light (light variant emphasizing cool Frost blues).
+    pub fn nord_frost_light() -> ColorScheme {
+        scheme_from_spec(PaletteSpec {
+            name: "Nord Frost Light",
+            polarity: Polarity::Light,
+            bg: 0xeceff4,
+            fg: 0x2e3440,
+            accent: 0x5e81ac,
+            surface: 0xe5e9f0,
+            elevated: 0xdfe5ee,
+            recessed: 0xd8dee9,
+            overlay: 0xeceff4,
+            border: 0xc8d3e3,
+            muted: 0x4c566a,
+            info: 0x81a1c1,
+            success: 0xa3be8c,
+            warning: 0xebcb8b,
+            danger: 0xbf616a,
+            orange: 0xd08770,
+            teal: 0x8fbcbb,
+            purple: 0xb48ead,
+            pink: 0xb48ead,
+        })
+    }
+
+    /// Nord Frost (dark variant emphasizing muted Frost blue `nord9`).
+    pub fn nord_frost() -> ColorScheme {
+        scheme_from_spec(PaletteSpec {
+            name: "Nord Frost",
+            polarity: Polarity::Dark,
+            bg: 0x2e3440,
+            fg: 0xeceff4,
+            accent: 0x81a1c1,
+            surface: 0x3b4252,
+            elevated: 0x434c5e,
+            recessed: 0x242933,
+            overlay: 0x434c5e,
+            border: 0x4c566a,
+            muted: 0xd8dee9,
+            info: 0x88c0d0,
+            success: 0xa3be8c,
+            warning: 0xebcb8b,
+            danger: 0xbf616a,
+            orange: 0xd08770,
+            teal: 0x8fbcbb,
+            purple: 0xb48ead,
+            pink: 0xb48ead,
+        })
+    }
+
+    /// Nord Aurora Light (light variant accented with Aurora purple `nord15`).
+    pub fn nord_aurora_light() -> ColorScheme {
+        scheme_from_spec(PaletteSpec {
+            name: "Nord Aurora Light",
+            polarity: Polarity::Light,
+            bg: 0xeceff4,
+            fg: 0x2e3440,
+            accent: 0xb48ead,
+            surface: 0xe5e9f0,
+            elevated: 0xe5e9f0,
+            recessed: 0xd8dee9,
+            overlay: 0xeceff4,
+            border: 0xd8dee9,
+            muted: 0x4c566a,
+            info: 0x5e81ac,
+            success: 0xa3be8c,
+            warning: 0xebcb8b,
+            danger: 0xbf616a,
+            orange: 0xd08770,
+            teal: 0x8fbcbb,
+            purple: 0xb48ead,
+            pink: 0xbf616a,
+        })
+    }
+
+    /// Nord Aurora (dark variant accented with Aurora purple `nord15`).
+    pub fn nord_aurora() -> ColorScheme {
+        scheme_from_spec(PaletteSpec {
+            name: "Nord Aurora",
+            polarity: Polarity::Dark,
+            bg: 0x2e3440,
+            fg: 0xeceff4,
+            accent: 0xb48ead,
+            surface: 0x3b4252,
+            elevated: 0x434c5e,
+            recessed: 0x242933,
+            overlay: 0x434c5e,
+            border: 0x4c566a,
+            muted: 0xd8dee9,
+            info: 0x88c0d0,
+            success: 0xa3be8c,
+            warning: 0xebcb8b,
+            danger: 0xbf616a,
+            orange: 0xd08770,
+            teal: 0x8fbcbb,
+            purple: 0xb48ead,
+            pink: 0xd08770,
         })
     }
 
@@ -424,7 +550,7 @@ impl ColorScheme {
     }
 }
 
-/// All 17 built-in theme presets (Kumo Light/Dark plus 15 curated palettes).
+/// All 24 built-in theme presets (Kumo Light/Dark plus 22 curated palettes and variants).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemePreset {
     KumoLight,
@@ -435,6 +561,13 @@ pub enum ThemePreset {
     CatppuccinMocha,
     NordLight,
     Nord,
+    NordDeep,
+    NordFrostLight,
+    NordFrost,
+    NordAuroraLight,
+    NordAurora,
+    NordHighContrastLight,
+    NordHighContrast,
     TokyoNightDay,
     TokyoNight,
     GruvboxLight,
@@ -455,6 +588,13 @@ const ALL_PRESETS: &[ThemePreset] = &[
     ThemePreset::CatppuccinMocha,
     ThemePreset::NordLight,
     ThemePreset::Nord,
+    ThemePreset::NordDeep,
+    ThemePreset::NordFrostLight,
+    ThemePreset::NordFrost,
+    ThemePreset::NordAuroraLight,
+    ThemePreset::NordAurora,
+    ThemePreset::NordHighContrastLight,
+    ThemePreset::NordHighContrast,
     ThemePreset::TokyoNightDay,
     ThemePreset::TokyoNight,
     ThemePreset::GruvboxLight,
@@ -473,6 +613,15 @@ static CATPPUCCIN_MACCHIATO: LazyLock<Theme> =
 static CATPPUCCIN_MOCHA: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::catppuccin_mocha()));
 static NORD_LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::nord_light()));
 static NORD: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::nord()));
+static NORD_DEEP: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::nord_deep()));
+static NORD_FROST_LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::nord_frost_light()));
+static NORD_FROST: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::nord_frost()));
+static NORD_AURORA_LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::nord_aurora_light()));
+static NORD_AURORA: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::nord_aurora()));
+static NORD_HIGH_CONTRAST_LIGHT: LazyLock<Theme> =
+    LazyLock::new(|| ThemeEngine::new(ColorScheme::nord_light()).contrast(ContrastLevel::High).build());
+static NORD_HIGH_CONTRAST: LazyLock<Theme> =
+    LazyLock::new(|| ThemeEngine::new(ColorScheme::nord()).contrast(ContrastLevel::High).build());
 static TOKYO_NIGHT_DAY: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::tokyo_night_day()));
 static TOKYO_NIGHT: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::tokyo_night()));
 static GRUVBOX_LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme::from_scheme(ColorScheme::gruvbox_light()));
@@ -500,6 +649,13 @@ impl ThemePreset {
             ThemePreset::CatppuccinMocha => "Catppuccin Mocha",
             ThemePreset::NordLight => "Nord Light",
             ThemePreset::Nord => "Nord",
+            ThemePreset::NordDeep => "Nord Deep",
+            ThemePreset::NordFrostLight => "Nord Frost Light",
+            ThemePreset::NordFrost => "Nord Frost",
+            ThemePreset::NordAuroraLight => "Nord Aurora Light",
+            ThemePreset::NordAurora => "Nord Aurora",
+            ThemePreset::NordHighContrastLight => "Nord High Contrast Light",
+            ThemePreset::NordHighContrast => "Nord High Contrast",
             ThemePreset::TokyoNightDay => "Tokyo Night Day",
             ThemePreset::TokyoNight => "Tokyo Night",
             ThemePreset::GruvboxLight => "Gruvbox Light",
@@ -523,6 +679,13 @@ impl ThemePreset {
             ThemePreset::CatppuccinMocha => "catppuccin-mocha",
             ThemePreset::NordLight => "nord-light",
             ThemePreset::Nord => "nord",
+            ThemePreset::NordDeep => "nord-deep",
+            ThemePreset::NordFrostLight => "nord-frost-light",
+            ThemePreset::NordFrost => "nord-frost",
+            ThemePreset::NordAuroraLight => "nord-aurora-light",
+            ThemePreset::NordAurora => "nord-aurora",
+            ThemePreset::NordHighContrastLight => "nord-high-contrast-light",
+            ThemePreset::NordHighContrast => "nord-high-contrast",
             ThemePreset::TokyoNightDay => "tokyo-night-day",
             ThemePreset::TokyoNight => "tokyo-night",
             ThemePreset::GruvboxLight => "gruvbox-light",
@@ -546,6 +709,9 @@ impl ThemePreset {
             ThemePreset::KumoLight
             | ThemePreset::CatppuccinLatte
             | ThemePreset::NordLight
+            | ThemePreset::NordFrostLight
+            | ThemePreset::NordAuroraLight
+            | ThemePreset::NordHighContrastLight
             | ThemePreset::TokyoNightDay
             | ThemePreset::GruvboxLight
             | ThemePreset::RosePineDawn
@@ -555,6 +721,10 @@ impl ThemePreset {
             | ThemePreset::CatppuccinMacchiato
             | ThemePreset::CatppuccinMocha
             | ThemePreset::Nord
+            | ThemePreset::NordDeep
+            | ThemePreset::NordFrost
+            | ThemePreset::NordAurora
+            | ThemePreset::NordHighContrast
             | ThemePreset::TokyoNight
             | ThemePreset::GruvboxDark
             | ThemePreset::RosePine
@@ -573,6 +743,13 @@ impl ThemePreset {
             ThemePreset::CatppuccinMocha => Some(ColorScheme::catppuccin_mocha()),
             ThemePreset::NordLight => Some(ColorScheme::nord_light()),
             ThemePreset::Nord => Some(ColorScheme::nord()),
+            ThemePreset::NordDeep => Some(ColorScheme::nord_deep()),
+            ThemePreset::NordFrostLight => Some(ColorScheme::nord_frost_light()),
+            ThemePreset::NordFrost => Some(ColorScheme::nord_frost()),
+            ThemePreset::NordAuroraLight => Some(ColorScheme::nord_aurora_light()),
+            ThemePreset::NordAurora => Some(ColorScheme::nord_aurora()),
+            ThemePreset::NordHighContrastLight => Some(ColorScheme::nord_light().with_name(self.name())),
+            ThemePreset::NordHighContrast => Some(ColorScheme::nord().with_name(self.name())),
             ThemePreset::TokyoNightDay => Some(ColorScheme::tokyo_night_day()),
             ThemePreset::TokyoNight => Some(ColorScheme::tokyo_night()),
             ThemePreset::GruvboxLight => Some(ColorScheme::gruvbox_light()),
@@ -596,6 +773,13 @@ impl ThemePreset {
             ThemePreset::CatppuccinMocha => &CATPPUCCIN_MOCHA,
             ThemePreset::NordLight => &NORD_LIGHT,
             ThemePreset::Nord => &NORD,
+            ThemePreset::NordDeep => &NORD_DEEP,
+            ThemePreset::NordFrostLight => &NORD_FROST_LIGHT,
+            ThemePreset::NordFrost => &NORD_FROST,
+            ThemePreset::NordAuroraLight => &NORD_AURORA_LIGHT,
+            ThemePreset::NordAurora => &NORD_AURORA,
+            ThemePreset::NordHighContrastLight => &NORD_HIGH_CONTRAST_LIGHT,
+            ThemePreset::NordHighContrast => &NORD_HIGH_CONTRAST,
             ThemePreset::TokyoNightDay => &TOKYO_NIGHT_DAY,
             ThemePreset::TokyoNight => &TOKYO_NIGHT,
             ThemePreset::GruvboxLight => &GRUVBOX_LIGHT,
@@ -618,6 +802,10 @@ pub enum ThemeFamily {
     CatppuccinFrappe,
     CatppuccinMacchiato,
     Nord,
+    NordDeep,
+    NordFrost,
+    NordAurora,
+    NordHighContrast,
     TokyoNight,
     Gruvbox,
     RosePine,
@@ -631,6 +819,10 @@ const ALL_FAMILIES: &[ThemeFamily] = &[
     ThemeFamily::CatppuccinFrappe,
     ThemeFamily::CatppuccinMacchiato,
     ThemeFamily::Nord,
+    ThemeFamily::NordDeep,
+    ThemeFamily::NordFrost,
+    ThemeFamily::NordAurora,
+    ThemeFamily::NordHighContrast,
     ThemeFamily::TokyoNight,
     ThemeFamily::Gruvbox,
     ThemeFamily::RosePine,
@@ -652,6 +844,10 @@ impl ThemeFamily {
             ThemeFamily::CatppuccinFrappe => "Catppuccin Frappé",
             ThemeFamily::CatppuccinMacchiato => "Catppuccin Macchiato",
             ThemeFamily::Nord => "Nord",
+            ThemeFamily::NordDeep => "Nord Deep",
+            ThemeFamily::NordFrost => "Nord Frost",
+            ThemeFamily::NordAurora => "Nord Aurora",
+            ThemeFamily::NordHighContrast => "Nord High Contrast",
             ThemeFamily::TokyoNight => "Tokyo Night",
             ThemeFamily::Gruvbox => "Gruvbox",
             ThemeFamily::RosePine => "Rosé Pine",
@@ -668,6 +864,10 @@ impl ThemeFamily {
             ThemeFamily::CatppuccinFrappe => "catppuccin-frappe",
             ThemeFamily::CatppuccinMacchiato => "catppuccin-macchiato",
             ThemeFamily::Nord => "nord",
+            ThemeFamily::NordDeep => "nord-deep",
+            ThemeFamily::NordFrost => "nord-frost",
+            ThemeFamily::NordAurora => "nord-aurora",
+            ThemeFamily::NordHighContrast => "nord-high-contrast",
             ThemeFamily::TokyoNight => "tokyo-night",
             ThemeFamily::Gruvbox => "gruvbox",
             ThemeFamily::RosePine => "rose-pine",
@@ -688,7 +888,10 @@ impl ThemeFamily {
             ThemeFamily::Catppuccin | ThemeFamily::CatppuccinFrappe | ThemeFamily::CatppuccinMacchiato => {
                 ThemePreset::CatppuccinLatte
             }
-            ThemeFamily::Nord => ThemePreset::NordLight,
+            ThemeFamily::Nord | ThemeFamily::NordDeep => ThemePreset::NordLight,
+            ThemeFamily::NordFrost => ThemePreset::NordFrostLight,
+            ThemeFamily::NordAurora => ThemePreset::NordAuroraLight,
+            ThemeFamily::NordHighContrast => ThemePreset::NordHighContrastLight,
             ThemeFamily::TokyoNight => ThemePreset::TokyoNightDay,
             ThemeFamily::Gruvbox => ThemePreset::GruvboxLight,
             ThemeFamily::RosePine => ThemePreset::RosePineDawn,
@@ -705,6 +908,10 @@ impl ThemeFamily {
             ThemeFamily::CatppuccinFrappe => ThemePreset::CatppuccinFrappe,
             ThemeFamily::CatppuccinMacchiato => ThemePreset::CatppuccinMacchiato,
             ThemeFamily::Nord => ThemePreset::Nord,
+            ThemeFamily::NordDeep => ThemePreset::NordDeep,
+            ThemeFamily::NordFrost => ThemePreset::NordFrost,
+            ThemeFamily::NordAurora => ThemePreset::NordAurora,
+            ThemeFamily::NordHighContrast => ThemePreset::NordHighContrast,
             ThemeFamily::TokyoNight => ThemePreset::TokyoNight,
             ThemeFamily::Gruvbox => ThemePreset::GruvboxDark,
             ThemeFamily::RosePine => ThemePreset::RosePine,
@@ -738,17 +945,36 @@ mod tests {
 
     #[test]
     fn slug_round_trips() {
-        assert_eq!(ThemePreset::all().len(), 17);
+        assert_eq!(ThemePreset::all().len(), 24);
         for &preset in ThemePreset::all() {
             assert_eq!(ThemePreset::from_slug(preset.slug()), Some(preset));
         }
         assert_eq!(ThemePreset::from_slug("does-not-exist"), None);
 
-        assert_eq!(ThemeFamily::all().len(), 10);
+        assert_eq!(ThemeFamily::all().len(), 14);
         for &family in ThemeFamily::all() {
             assert_eq!(ThemeFamily::from_slug(family.slug()), Some(family));
         }
         assert_eq!(ThemeFamily::from_slug("does-not-exist"), None);
+    }
+
+    #[test]
+    fn nord_high_contrast_meets_wcag_aaa_on_neutral_surfaces() {
+        for preset in [ThemePreset::NordHighContrastLight, ThemePreset::NordHighContrast] {
+            let t = preset.theme();
+            let pairs = [
+                ("text_default on canvas", t.text_default, t.canvas),
+                ("text_default on base", t.text_default, t.base),
+                ("text_strong on canvas", t.text_strong, t.canvas),
+                ("text_strong on base", t.text_strong, t.base),
+                ("text_subtle on canvas", t.text_subtle, t.canvas),
+                ("text_subtle on base", t.text_subtle, t.base),
+            ];
+            for (label, fg, bg) in pairs {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(ratio >= 7.0, "{} failed AAA contrast for {label}: {ratio:.2} < 7.0", preset.name());
+            }
+        }
     }
 
     #[test]

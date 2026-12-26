@@ -266,7 +266,7 @@ Added to `Theme` (all `pub`), keeping existing fields untouched:
 
 ### 2.6 `ThemePreset` and `ThemeFamily`
 
-17 built-in presets:
+24 built-in presets:
 ```rust
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemePreset {
@@ -278,6 +278,13 @@ pub enum ThemePreset {
     CatppuccinMocha,
     NordLight,
     Nord,
+    NordDeep,
+    NordFrostLight,
+    NordFrost,
+    NordAuroraLight,
+    NordAurora,
+    NordHighContrastLight,
+    NordHighContrast,
     TokyoNightDay,
     TokyoNight,
     GruvboxLight,
@@ -293,13 +300,13 @@ Methods:
 - `pub const fn all() -> &'static [ThemePreset]`
 - `pub const fn name(self) -> &'static str`
 - `pub const fn slug(self) -> &'static str`
-  - Slugs: `"kumo-light"`, `"kumo-dark"`, `"catppuccin-latte"`, `"catppuccin-frappe"`, `"catppuccin-macchiato"`, `"catppuccin-mocha"`, `"nord-light"`, `"nord"`, `"tokyo-night-day"`, `"tokyo-night"`, `"gruvbox-light"`, `"gruvbox-dark"`, `"rose-pine-dawn"`, `"rose-pine"`, `"solarized-light"`, `"solarized-dark"`, `"dracula"`.
+  - Slugs: `"kumo-light"`, `"kumo-dark"`, `"catppuccin-latte"`, `"catppuccin-frappe"`, `"catppuccin-macchiato"`, `"catppuccin-mocha"`, `"nord-light"`, `"nord"`, `"nord-deep"`, `"nord-frost-light"`, `"nord-frost"`, `"nord-aurora-light"`, `"nord-aurora"`, `"nord-high-contrast-light"`, `"nord-high-contrast"`, `"tokyo-night-day"`, `"tokyo-night"`, `"gruvbox-light"`, `"gruvbox-dark"`, `"rose-pine-dawn"`, `"rose-pine"`, `"solarized-light"`, `"solarized-dark"`, `"dracula"`.
 - `pub fn from_slug(slug: &str) -> Option<ThemePreset>`
 - `pub const fn polarity(self) -> Polarity`
 - `pub fn scheme(self) -> Option<ColorScheme>` (`None` for `KumoLight`/`KumoDark`, `Some(...)` for all others)
 - `pub fn theme(self) -> &'static Theme` (cached in `LazyLock<Theme>`, returning `Theme::light()` / `Theme::dark()` for Kumo variants)
 
-10 theme families:
+14 theme families:
 ```rust
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeFamily {
@@ -309,6 +316,10 @@ pub enum ThemeFamily {
     CatppuccinFrappe,
     CatppuccinMacchiato,
     Nord,
+    NordDeep,
+    NordFrost,
+    NordAurora,
+    NordHighContrast,
     TokyoNight,
     Gruvbox,
     RosePine,
@@ -320,12 +331,15 @@ Methods:
 - `pub const fn all() -> &'static [ThemeFamily]`
 - `pub const fn name(self) -> &'static str`
 - `pub const fn slug(self) -> &'static str`
-  - Slugs: `"kumo"`, `"catppuccin"`, `"catppuccin-frappe"`, `"catppuccin-macchiato"`, `"nord"`, `"tokyo-night"`, `"gruvbox"`, `"rose-pine"`, `"solarized"`, `"dracula"`.
+  - Slugs: `"kumo"`, `"catppuccin"`, `"catppuccin-frappe"`, `"catppuccin-macchiato"`, `"nord"`, `"nord-deep"`, `"nord-frost"`, `"nord-aurora"`, `"nord-high-contrast"`, `"tokyo-night"`, `"gruvbox"`, `"rose-pine"`, `"solarized"`, `"dracula"`.
 - `pub fn from_slug(slug: &str) -> Option<ThemeFamily>`
 - `pub const fn light_preset(self) -> ThemePreset`
   - `Kumo -> KumoLight`
   - `Catppuccin | CatppuccinFrappe | CatppuccinMacchiato -> CatppuccinLatte`
-  - `Nord -> NordLight`
+  - `Nord | NordDeep -> NordLight`
+  - `NordFrost -> NordFrostLight`
+  - `NordAurora -> NordAuroraLight`
+  - `NordHighContrast -> NordHighContrastLight`
   - `TokyoNight -> TokyoNightDay`
   - `Gruvbox -> GruvboxLight`
   - `RosePine -> RosePineDawn`
@@ -337,6 +351,10 @@ Methods:
   - `CatppuccinFrappe -> CatppuccinFrappe`
   - `CatppuccinMacchiato -> CatppuccinMacchiato`
   - `Nord -> Nord`
+  - `NordDeep -> NordDeep`
+  - `NordFrost -> NordFrost`
+  - `NordAurora -> NordAurora`
+  - `NordHighContrast -> NordHighContrast`
   - `TokyoNight -> TokyoNight`
   - `Gruvbox -> GruvboxDark`
   - `RosePine -> RosePine`
@@ -525,6 +543,13 @@ Given `scheme`, `contrast`, `surface_elevation` (`e` clamped `[0.5, 2.0]`), `acc
 | Catppuccin Mocha | Dark | `#1e1e2e` | `#cdd6f4` | `#89b4fa` | `#181825` / `#313244` / `#11111b` / `#313244` | `#45475a` | `#a6adc8` | `#74c7ec` / `#a6e3a1` / `#f9e2af` / `#f38ba8` / `#fab387` / `#94e2d5` / `#cba6f7` / `#f5c2e7` |
 | Nord Light | Light | `#eceff4` | `#2e3440` | `#5e81ac` | `#e5e9f0` / `#e5e9f0` / `#d8dee9` / `#eceff4` | `#d8dee9` | `#4c566a` | `#5e81ac` / `#a3be8c` / `#ebcb8b` / `#bf616a` / `#d08770` / `#8fbcbb` / `#b48ead` / `#b48ead` |
 | Nord | Dark | `#2e3440` | `#eceff4` | `#88c0d0` | `#3b4252` / `#434c5e` / `#242933` / `#434c5e` | `#4c566a` | `#d8dee9` | `#81a1c1` / `#a3be8c` / `#ebcb8b` / `#bf616a` / `#d08770` / `#8fbcbb` / `#b48ead` / `#b48ead` |
+| Nord Deep | Dark | `#191d24` | `#eceff4` | `#88c0d0` | `#1e222a` / `#242933` / `#13161c` / `#242933` | `#3b4252` | `#d8dee9` | `#81a1c1` / `#a3be8c` / `#ebcb8b` / `#bf616a` / `#d08770` / `#8fbcbb` / `#b48ead` / `#b48ead` |
+| Nord Frost Light | Light | `#eceff4` | `#2e3440` | `#5e81ac` | `#e5e9f0` / `#dfe5ee` / `#d8dee9` / `#eceff4` | `#c8d3e3` | `#4c566a` | `#81a1c1` / `#a3be8c` / `#ebcb8b` / `#bf616a` / `#d08770` / `#8fbcbb` / `#b48ead` / `#b48ead` |
+| Nord Frost | Dark | `#2e3440` | `#eceff4` | `#81a1c1` | `#3b4252` / `#434c5e` / `#242933` / `#434c5e` | `#4c566a` | `#d8dee9` | `#88c0d0` / `#a3be8c` / `#ebcb8b` / `#bf616a` / `#d08770` / `#8fbcbb` / `#b48ead` / `#b48ead` |
+| Nord Aurora Light | Light | `#eceff4` | `#2e3440` | `#b48ead` | `#e5e9f0` / `#e5e9f0` / `#d8dee9` / `#eceff4` | `#d8dee9` | `#4c566a` | `#5e81ac` / `#a3be8c` / `#ebcb8b` / `#bf616a` / `#d08770` / `#8fbcbb` / `#b48ead` / `#bf616a` |
+| Nord Aurora | Dark | `#2e3440` | `#eceff4` | `#b48ead` | `#3b4252` / `#434c5e` / `#242933` / `#434c5e` | `#4c566a` | `#d8dee9` | `#88c0d0` / `#a3be8c` / `#ebcb8b` / `#bf616a` / `#d08770` / `#8fbcbb` / `#b48ead` / `#d08770` |
+| Nord High Contrast Light | Light | `ColorScheme::nord_light()` with `ContrastLevel::High` | | | | | | |
+| Nord High Contrast | Dark | `ColorScheme::nord()` with `ContrastLevel::High` | | | | | | |
 | Tokyo Night Day | Light | `#e1e2e7` | `#3760bf` | `#2e7de9` | `#d5d6db` / `#e9e9ec` / `#c4c8da` / `#e9e9ec` | `#a1a6c5` | `#6172b0` | `#007197` / `#587539` / `#8c6c3e` / `#f52a65` / `#b15c00` / `#118c74` / `#9854f1` / `#d20065` |
 | Tokyo Night | Dark | `#1a1b26` | `#c0caf5` | `#7aa2f7` | `#24283b` / `#292e42` / `#16161e` / `#292e42` | `#3b4261` | `#a9b1d6` | `#7dcfff` / `#9ece6a` / `#e0af68` / `#f7768e` / `#ff9e64` / `#73daca` / `#bb9af7` / `#ff007c` |
 | Gruvbox Light | Light | `#fbf1c7` | `#3c3836` | `#076678` | `#f2e5bc` / `#ebdbb2` / `#d5c4a1` / `#ebdbb2` | `#bdae93` | `#665c54` | `#076678` / `#79740e` / `#b57614` / `#9d0006` / `#af3a03` / `#427b58` / `#8f3f71` / `#b16286` |
