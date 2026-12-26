@@ -1413,6 +1413,7 @@ impl<'a> Popover<'a> {
             }));
         }
         let dismiss = on_close.or_else(|| close.clone());
+        let scrim_close = (self.modality == Modality::Modal && !hover_open).then(|| dismiss.clone()).flatten();
         trigger = trigger.on_visible_handler(scrolled_away(&self.ui.lens, &self.key, false));
         trigger = tab_owner(trigger, self.ui, &self.key, instant_close.clone().filter(|_| open && !hover_open));
         if let Some(delay) = self.hover_delay {
@@ -1545,6 +1546,10 @@ impl<'a> Popover<'a> {
             }
             if let Some(b) = self.backdrop {
                 layer.push(b.absolute(0.0, 0.0).w_full().h_full().role("presentation").unselectable().hit());
+            } else if let Some(close) = scrim_close {
+                // Modal: a press outside closes the popover, and nothing else on the page gets the pointer.
+                let scrim = el().key(format!("{}-scrim", self.key)).absolute(0.0, 0.0).w_full().h_full();
+                layer.push(scrim.role("presentation").unselectable().hit().on_press(close));
             }
         }
         if let Some(settle) = settled(
