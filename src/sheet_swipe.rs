@@ -250,7 +250,7 @@ impl ArenaMember for ScrimPan {
             }
             ArenaPointerKind::Move => {
                 let (dx, dy) = (ev.pos.0 - self.origin.0, ev.pos.1 - self.origin.1);
-                if dx * dx + dy * dy < SLOP * SLOP {
+                if dx * dx + dy * dy < TOUCH_SLOP * TOUCH_SLOP {
                     return ArenaDecision::Pending;
                 }
                 self.moved.set(true);
