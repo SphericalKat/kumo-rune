@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use kumo_rune::{
     DatePicker, DatePickerState, DateValue, Input, PageState, Pagination, RadioGroup, Slider, Tabs, TagInput,
     TagInputState, Theme,
@@ -14,6 +16,7 @@ pub struct State {
     page: PageState,
     ui: kumo_rune::Ui,
     told: usize,
+    page_before: Cell<usize>,
     other: TextEdit,
     range: (f32, f32),
     date: DatePickerState,
@@ -31,6 +34,7 @@ fn init() -> State {
         page: PageState::new(1),
         ui: kumo_rune::Ui::new(|s: &mut State| &mut s.ui),
         told: 1,
+        page_before: Cell::new(1),
         other: TextEdit::default(),
         range: (20.0, 60.0),
         date: DatePickerState::with_focus(None, day(15)),
@@ -39,14 +43,14 @@ fn init() -> State {
     }
 }
 
-fn typing(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn typing(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let tags = TagInput::new("tags", &s.tags, |s: &mut State| &mut s.tags).label("New tag").width(280.0).build(k);
     let page = Pagination::new("pages", &s.page, PAGES, |s: &mut State| &mut s.page)
         .on_change(|s: &mut State, page| s.told = page)
         .build(k);
     let other = Input::new(&s.other).label("Other").on_edit(|s: &mut State| &mut s.other).build(k);
-    col()
+    let page = col()
         .w_full()
         .h_full()
         .padding(40.0)
@@ -54,7 +58,8 @@ fn typing(s: &State, _: &mut Cx<State>) -> El {
         .items_start()
         .child(tags)
         .child(page)
-        .child(row().w(200.0).child(other))
+        .child(row().w(200.0).child(other));
+    kumo_rune::root(page, Vec::new())
 }
 
 fn check_typing(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -66,7 +71,7 @@ fn check_typing(app: &App<State>, act: &Act) -> Result<(), Failure> {
         format!("{tags:?}")
     })?;
     let draft = &s.tags.edit.text;
-    rule("draft-becomes-a-tag-when-focus-leaves", app.is_focused("New tag") || draft.is_empty(), || {
+    rule("draft-becomes-a-tag-when-focus-leaves", app.is_focused("tags-field") || draft.is_empty(), || {
         format!("{draft:?} stays as plain text")
     })?;
     let page = s.page.page();
@@ -80,7 +85,7 @@ fn check_typing(app: &App<State>, act: &Act) -> Result<(), Failure> {
         let want = match act.clicked() {
             Some("First page") => 1,
             Some("Last page") => PAGES,
-            _ => page,
+            _ => (s.page_before.get() + 1).min(PAGES),
         };
         rule("page-button-goes-there", page == want, || format!("on page {page}, want {want}"))?;
     }
@@ -94,17 +99,22 @@ pub fn typing_model() -> Model<State> {
         init,
         view: typing,
         poll: None,
-        spots: &["New tag", "Remove a", "Page number", "Next page", "First page", "Last page", "Other"],
+        key_capture: None,
+        keep: None,
+        note: |s| s.page_before.set(s.page.page()),
+        drags: &[],
+        spots: &["tags-field", "Remove a", "Page number", "Next page", "First page", "Last page", "Other"],
         keys: &["Tab", "Enter", "Backspace"],
         texts: &["a", "b", "3", "0", ",", " "],
         pastes: &["b, c,b"],
         waits: &[],
+        wheels: &[],
         check: check_typing,
     }
 }
 
-fn picking(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn picking(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let slider = Slider::range("range", "Range", s.range.0, s.range.1)
         .step(20.0)
         .on_range_change(|s: &mut State, low, high| s.range = (low, high))
@@ -126,7 +136,7 @@ fn picking(s: &State, _: &mut Cx<State>) -> El {
         .on_change(|s: &mut State, i| s.radio = Some(i))
         .build(k);
     let left = col().gap(40.0).items_start().child(slider).child(tabs).child(radio);
-    row().w_full().h_full().padding(40.0).gap(40.0).items_start().child(left).child(date)
+    kumo_rune::root(row().w_full().h_full().padding(40.0).gap(40.0).items_start().child(left).child(date), Vec::new())
 }
 
 fn check_picking(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -157,11 +167,16 @@ pub fn picking_model() -> Model<State> {
         init,
         view: picking,
         poll: None,
+        key_capture: None,
+        keep: None,
+        note: |_| {},
+        drags: &[],
         spots: &["Minimum", "Maximum", "Home", "Off", "Last", "Red", "Green", "Blue", "Next month", "Previous month"],
         keys: &["Tab", "BackTab", "Enter", "Space", "Left", "Right", "Up", "Down", "Home", "End"],
         texts: &[],
         pastes: &[],
         waits: &[],
+        wheels: &[],
         check: check_picking,
     }
 }
