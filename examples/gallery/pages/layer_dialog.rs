@@ -1,6 +1,6 @@
 use kumo_rune::{
-    Button, ButtonVariant, DropdownItem, Modality, Field, Input, LayerDialog, LayerDialogAction, LayerDialogAlign,
-    LayerDialogSize, Text, Theme, type_,
+    Button, ButtonVariant, DropdownItem, Field, Input, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize,
+    Modality, SwipeDirection, Text, Theme, type_,
 };
 use rune::{El, Span, TextEdit, col, el, rich, row};
 
@@ -32,6 +32,7 @@ pub struct State {
     pointer_open: bool,
     nonmodal_open: bool,
     trap_open: bool,
+    swipe_open: [bool; 3],
 }
 
 impl Default for State {
@@ -62,6 +63,7 @@ impl Default for State {
             pointer_open: false,
             nonmodal_open: false,
             trap_open: false,
+            swipe_open: [false; 3],
         }
     }
 }
@@ -597,6 +599,30 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k, layer);
     }
 
+    {
+        let body = secondary("Swipe the sheet left to close it. Phone width shows the sheet.", k);
+        LayerDialog::new(&s.ui, "layer-swipe-left", "Swipe Left", body, p.swipe_open[0])
+            .viewport(width, height)
+            .swipe_direction(SwipeDirection::Left)
+            .on_close(|s: &mut crate::State| page(s).swipe_open[0] = false)
+            .build(k, layer);
+    }
+    {
+        let body = secondary("Swipe the sheet right to close it. Phone width shows the sheet.", k);
+        LayerDialog::new(&s.ui, "layer-swipe-right", "Swipe Right", body, p.swipe_open[1])
+            .viewport(width, height)
+            .swipe_direction(SwipeDirection::Right)
+            .on_close(|s: &mut crate::State| page(s).swipe_open[1] = false)
+            .build(k, layer);
+    }
+    {
+        let body = secondary("Swipe the sheet up to close it. Phone width shows the sheet.", k);
+        LayerDialog::new(&s.ui, "layer-swipe-up", "Swipe Up", body, p.swipe_open[2])
+            .viewport(width, height)
+            .swipe_direction(SwipeDirection::Up)
+            .on_close(|s: &mut crate::State| page(s).swipe_open[2] = false)
+            .build(k, layer);
+    }
     vec![
         (
             "Action",
@@ -765,6 +791,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         (
             "Trap Focus",
             Button::new("Open trap focus").on_press(|s: &mut crate::State| page(s).trap_open = true).build(k),
+        ),
+        (
+            "Swipe Left",
+            Button::new("Open swipe left").on_press(|s: &mut crate::State| page(s).swipe_open[0] = true).build(k),
+        ),
+        (
+            "Swipe Right",
+            Button::new("Open swipe right").on_press(|s: &mut crate::State| page(s).swipe_open[1] = true).build(k),
+        ),
+        (
+            "Swipe Up",
+            Button::new("Open swipe up").on_press(|s: &mut crate::State| page(s).swipe_open[2] = true).build(k),
         ),
     ]
 }

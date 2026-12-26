@@ -542,16 +542,19 @@ pub(crate) struct SensitiveState {
 /// How long the scrollbar of a dialog stays after the last scroll, in seconds.
 const SCROLLBAR_SECS: f64 = 0.5;
 
+/// How far a finger moves before a phone sheet follows it, in points. Base UI's drawer waits this long too.
+const SWIPE_DEAD_ZONE: f32 = 20.0;
+
 /// A drag on a phone sheet, as Base UI's drawer follows it. Speeds are in points per millisecond.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Sheet {
-    /// How far the sheet is below its place.
+    /// How far the sheet has moved along its swipe direction. A positive value moves it toward the closing edge.
     pub y: f32,
     pub swiping: bool,
     /// The seconds the sheet takes to leave after a swipe that closes it.
     pub leaving: Option<f32>,
-    /// The pointer's travel and the time at the first move. The sheet follows from there.
-    start: Option<(f32, f64)>,
+    /// The time of the first move. The average speed of the swipe counts from there.
+    started: Option<f64>,
     last: Option<(f32, f64)>,
     rested: bool,
     speed: f32,
@@ -562,10 +565,17 @@ impl Sheet {
         *self = Sheet { swiping: true, ..Sheet::default() };
     }
 
+    /// Follows the finger. `travel` is how far it moved along the swipe direction. Movement against the
+    /// direction is damped with a square root, as Base UI does.
     pub(crate) fn pull(&mut self, travel: f32, now: f64) {
-        let (from, _) = *self.start.get_or_insert((travel, now));
-        let travel = travel - from;
-        self.y = if travel < 0.0 { -(-travel).sqrt() } else { travel };
+        self.started.get_or_insert(now);
+        self.y = if travel > SWIPE_DEAD_ZONE {
+            travel - SWIPE_DEAD_ZONE
+        } else if travel < -SWIPE_DEAD_ZONE {
+            -(-travel - SWIPE_DEAD_ZONE).sqrt()
+        } else {
+            0.0
+        };
         if let Some((y, at)) = self.last.filter(|(_, at)| now > *at) {
             // One move that hardly moves can come right before the release and does not count.
             let resting = (self.y - y).abs() < 1.0;
@@ -578,17 +588,18 @@ impl Sheet {
         self.last = Some((self.y, now));
     }
 
-    /// Ends the drag. Returns whether the sheet closes; if not, it goes back to its place.
-    pub(crate) fn release(&mut self, height: f32, now: f64) -> bool {
+    /// Ends the drag. `size` is the sheet's size along the swipe direction. Returns whether the sheet closes;
+    /// if not, it goes back to its place.
+    pub(crate) fn release(&mut self, size: f32, now: f64) -> bool {
         self.swiping = false;
-        let average = self.start.map_or(0.0, |(_, at)| self.y / millis(at, now).max(50.0));
-        if self.y <= 0.0 || (average < 0.5 && self.y <= (height * 0.5).max(10.0)) {
+        let average = self.started.map_or(0.0, |at| self.y / millis(at, now).max(50.0));
+        if self.y <= 0.0 || (average < 0.5 && self.y <= (size * 0.5).max(10.0)) {
             self.y = 0.0;
             return false;
         }
         let recent = self.last.is_some_and(|(_, at)| millis(at, now) <= 80.0);
         let speed = if recent && self.speed != 0.0 { self.speed } else { average };
-        let left = height - self.y;
+        let left = size - self.y;
         let share = if left <= 0.0 || speed <= 0.2 {
             1.0
         } else {
