@@ -466,7 +466,9 @@ impl Button {
                     let line = fade(accent, 0.5);
                     let edge = hover_edge(line, line, corners);
                     hover_ring_edge = Some(edge);
-                    shade(e).hover_fill(fade(accent, 0.1))
+                    // A `transition-colors` runs on the button itself, so that also this fill fades.
+                    let colors = Curve::tween_proportional(FAST, EASE);
+                    shade(e).hover_fill(fade(accent, 0.1)).hover_motion(colors, colors)
                 } else {
                     let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
                     hover_ring_edge = Some(edge);
@@ -604,7 +606,9 @@ impl Button {
             self.label.clone()
         };
         let mut button = headless::Button::new(still(e)).label(name);
-        if unavailable {
+        // As in a browser, a button that starts to load keeps the focus it has, and Tab passes it by.
+        let waits = loading && off && !self.disabled && !unavailable;
+        if unavailable || waits {
             button = button.aria_disabled(true);
         } else {
             button = button.disabled(off);
@@ -621,6 +625,9 @@ impl Button {
             button = button.on_press(press);
         }
         let mut e = button.build().busy(loading);
+        if waits {
+            e = e.tab_index(-1);
+        }
         if let Some(url) = self.href.clone().filter(|_| link_like) {
             e = e.href(url);
             e = e.role("link");
@@ -656,14 +663,6 @@ impl Button {
     pub fn build_with(self, ui: &Ui, key: impl Into<String>, k: &Theme, layer: &mut Vec<El>) -> El {
         self.build_inner(k, Some((ui, key.into())), layer)
     }
-}
-
-/// The colour of `top` on the opaque `below`, mixed in sRGB as a browser does it. [`Color`] holds linear light.
-pub(crate) fn over(top: Color, below: Color) -> Color {
-    let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-    let decode = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
-    let mix = |t: f32, b: f32| decode(encode(t) * top.a + encode(b) * (1.0 - top.a));
-    Color { r: mix(top.r, below.r), g: mix(top.g, below.g), b: mix(top.b, below.b), a: 1.0 }
 }
 
 /// A focus ring that overlays the button instead of taking room in its layout.

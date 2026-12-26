@@ -111,6 +111,7 @@ pub struct Artifacts<'a, S: 'static> {
     download: Option<FileActionFn<S>>,
     view_raw: Option<FileActionFn<S>>,
     on_location_change: Option<LocationHook>,
+    refresh_interval: Option<f32>,
 }
 
 impl<'a, S: 'static> Artifacts<'a, S> {
@@ -145,6 +146,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             download: None,
             view_raw: None,
             on_location_change: None,
+            refresh_interval: None,
         }
     }
 
@@ -294,9 +296,26 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         self
     }
 
+    /// Reloads the current place every `seconds` while the window is visible. Unset by default.
+    pub fn refresh_interval(mut self, seconds: f32) -> Self {
+        self.refresh_interval = Some(seconds);
+        self
+    }
+
     /// Builds the block; dialogs go into `layer`.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        let first_layer = layer.len();
         self.state.set_location_hook(self.on_location_change.clone().unwrap_or_default());
+        self.ui.artifacts.refresh.register(&self.key, self.refresh_interval, self.ui.now);
+        let refresh_due = self.ui.artifacts.refresh.due(&self.key);
+        let refresh_ui = if refresh_due { Some(std::rc::Rc::clone(&self.ui.lens)) } else { None };
+        let refresh_lens = if refresh_due {
+            let access = std::rc::Rc::clone(&self.access);
+            Some(state_lens(move |s: &mut S| access(s)))
+        } else {
+            None
+        };
+        let refresh_key = self.key.clone();
         let labels = self.labels.unwrap_or(&DEFAULT_LABELS);
         let arrived = self.state.arrival;
         let finish_access = Rc::clone(&self.access);
@@ -305,6 +324,8 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         if self.repository.is_none() && has_file_sidebar {
             root = root.h_full();
         }
+        let dialog_access = Rc::clone(&self.access);
+        let dialog_key = self.key.clone();
         let content = match &self.state.location {
             Some(Location::Repo(_)) => {
                 let parts = ArtifactsRepoParts {
@@ -353,6 +374,51 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     }),
                 ),
             );
+        }
+        if let (Some(ui_lens), Some(lens)) = (refresh_ui, refresh_lens) {
+            root = root.child(
+                el().key("artifacts-refresh")
+                    .absolute(0.0, 0.0)
+                    .size(1.0, 1.0)
+                    .inert()
+                    .a11y_hidden()
+                    .on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
+                        let ui = ui_lens(s.reborrow());
+                        ui.artifacts.refresh.clear_due(&refresh_key);
+                        lens(s.reborrow()).refresh();
+                        tx.animated();
+                    })),
+            );
+        }
+        let failure = &self.state.copy_failed;
+        let (close, edit) = (Rc::clone(&dialog_access), Rc::clone(&dialog_access));
+        let field = crate::Input::new(&failure.edit)
+            .mono()
+            .read_only(true)
+            .label(labels.copy_failed.clone())
+            .on_edit(move |s: &mut S| &mut edit(s).copy_failed.edit)
+            .key(format!("{dialog_key}-copy-text"))
+            .with(|e| e.select_all_on_focus(false))
+            .build(k);
+        let mut dialog = crate::LayerDialog::new(
+            self.ui,
+            format!("{dialog_key}-copy-failed"),
+            labels.copy_failed.clone(),
+            field,
+            failure.open,
+        )
+        .size(crate::LayerDialogSize::Sm)
+        .close_label(labels.close.clone())
+        .initial_focus(format!("{dialog_key}-copy-text"))
+        .on_close(move |s: &mut S| close(s).copy_failed.open = false);
+        if let Some(owner) = &failure.owner {
+            dialog = dialog.trigger_key(owner.clone());
+        }
+        dialog.build(k, layer);
+        // An open dialog keeps presses from the page's own watcher. Popovers and menus use the handler themselves.
+        for item in layer[first_layer..].iter_mut().filter(|item| item.handlers.on_any_press.is_none()) {
+            let e = std::mem::replace(item, el());
+            *item = crate::base::watch_presses(e);
         }
         root
     }

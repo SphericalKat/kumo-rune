@@ -123,9 +123,22 @@ pub(crate) fn browser_outline_for(key: &str, corners: [f32; 4], always: bool, k:
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
+/// The colour of `top` on the opaque `below`, mixed in sRGB as a browser does it. [`Color`] holds linear light.
+pub(crate) fn over(top: Color, below: Color) -> Color {
+    let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    let decode = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    let mix = |t: f32, b: f32| decode(encode(t) * top.a + encode(b) * (1.0 - top.a));
+    Color { r: mix(top.r, below.r), g: mix(top.g, below.g), b: mix(top.b, below.b), a: 1.0 }
+}
+
 /// Remembers the screen's scale, and says whether it changed.
 pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
+}
+
+/// The screen's scale in device pixels per point.
+pub(crate) fn screen_scale() -> f32 {
+    SCREEN_SCALE.get()
 }
 
 /// The way from this place to the nearest pixel edge of the screen.
@@ -654,7 +667,7 @@ pub(crate) fn keeps_focus(e: El, disabled: bool) -> El {
 }
 
 /// A callback that takes one value, with the app's state type erased.
-pub type On<T> = Rc<dyn Fn(T) -> TxHandler>;
+pub(crate) type On<T> = Rc<dyn Fn(T) -> TxHandler>;
 
 pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static) -> On<T> {
     let f = Rc::new(f);

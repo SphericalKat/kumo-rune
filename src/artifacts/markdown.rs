@@ -12,6 +12,9 @@ use rune::{
 };
 
 use super::labels::Labels;
+use super::types::MarkdownHref;
+
+type LinkHref<'a> = Option<&'a dyn Fn(&str) -> Option<String>>;
 use super::util::parent_path;
 use crate::Theme;
 use crate::Ui;
@@ -28,6 +31,7 @@ pub struct ArtifactsMarkdown {
     plain: bool,
     labels: Labels,
     link: Option<LinkHandler>,
+    href: Option<MarkdownHref>,
 }
 
 impl ArtifactsMarkdown {
@@ -40,6 +44,7 @@ impl ArtifactsMarkdown {
             plain: false,
             labels: Labels::default(),
             link: None,
+            href: None,
         }
     }
 
@@ -70,6 +75,11 @@ impl ArtifactsMarkdown {
         self
     }
 
+    pub(crate) fn on_link_href(mut self, href: MarkdownHref) -> Self {
+        self.href = Some(href);
+        self
+    }
+
     /// Draws the Markdown in a full-width article. Use `build_with_ui` to keep measured table widths.
     pub fn build(self, k: &Theme) -> El {
         self.build_in(k, None)
@@ -96,7 +106,16 @@ impl ArtifactsMarkdown {
                 }
             })
         });
-        let blocks = render_blocks(&self.source, &self.path, k.text_default, &self.labels, &handler, k, ui);
+        let blocks = render_blocks(
+            &self.source,
+            &self.path,
+            k.text_default,
+            &self.labels,
+            &handler,
+            self.href.as_deref(),
+            k,
+            ui,
+        );
         let content = stack_blocks(blocks, true);
         el().w_full().min_w(0.0).px(24.0).py(20.0).role("article").child(content)
     }
@@ -538,7 +557,14 @@ fn table_font(header: bool) -> TextStyle {
     if header { weight(style, 600.0) } else { style }
 }
 
-fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: &LinkHandler) -> El {
+fn inline_el(
+    pieces: &[Piece],
+    font: TextStyle,
+    ink: Color,
+    k: &Theme,
+    handler: &LinkHandler,
+    href: LinkHref<'_>,
+) -> El {
     let mut content = String::new();
     let mut spans: Vec<Span> = Vec::new();
     let mut decorations: Vec<TextDecoration> = Vec::new();
@@ -551,8 +577,13 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
             return;
         }
         let mut link = Link::new(start..end, target.id()).focused(focus_paint);
-        if let Target::External(href) = target {
-            link = link.href(href.clone());
+        match target {
+            Target::External(url) => link = link.href(url.clone()),
+            Target::Internal(id) => {
+                if let Some(address) = href.and_then(|f| f(id)) {
+                    link = link.href(address);
+                }
+            }
         }
         links.push(link);
     };
@@ -725,6 +756,7 @@ fn inline_pieces(text: &str, path: &str, image_label: &str) -> Vec<Piece> {
     out
 }
 
+#[expect(clippy::too_many_arguments, reason = "Markdown rendering passes the link handler and its addresses")]
 fn inline(
     text: &str,
     font: TextStyle,
@@ -732,10 +764,11 @@ fn inline(
     path: &str,
     labels: &Labels,
     handler: &LinkHandler,
+    href: LinkHref<'_>,
     k: &Theme,
 ) -> El {
     let pieces = inline_pieces(text, path, &labels.image);
-    inline_el(&pieces, font, ink, k, handler).wrap()
+    inline_el(&pieces, font, ink, k, handler, href).wrap()
 }
 
 struct Block {
@@ -775,12 +808,14 @@ fn stack_inner(blocks: Vec<Block>) -> (El, f32, f32) {
     (stack_blocks(blocks, false), top, bottom)
 }
 
+#[expect(clippy::too_many_arguments, reason = "Markdown rendering passes the link handler and its addresses")]
 fn render_blocks(
     source: &str,
     path: &str,
     ink: Color,
     labels: &Labels,
     handler: &LinkHandler,
+    href: LinkHref<'_>,
     k: &Theme,
     ui: Option<&Ui>,
 ) -> Vec<Block> {
@@ -818,6 +853,7 @@ fn render_blocks(
                 path,
                 labels,
                 handler,
+                href,
                 k,
             ));
             let (mt, mb, border, pb) = match level {
@@ -844,7 +880,7 @@ fn render_blocks(
                 quote.push(strip_quote(lines[i]));
                 i += 1;
             }
-            let inner = render_blocks(&quote.join("\n"), path, k.text_subtle, labels, handler, k, ui);
+            let inner = render_blocks(&quote.join("\n"), path, k.text_subtle, labels, handler, href, k, ui);
             let (content, inner_top, inner_bottom) = stack_inner(inner);
             let e = el().w_full().border_sides([0.0, 0.0, 0.0, 2.0], k.line).border_layout().pl(16.0).child(content);
             blocks.push(Block { el: e, mt: 16.0_f32.max(inner_top), mb: 16.0_f32.max(inner_bottom) });
@@ -865,7 +901,7 @@ fn render_blocks(
             let mut list = col().w_full().gap(4.0);
             for (n, item) in items.iter().enumerate() {
                 let text = task_text(item);
-                let content = inline(&text, body(), ink, path, labels, handler, k);
+                let content = inline(&text, body(), ink, path, labels, handler, href, k);
                 // A browser draws the dot itself, and sets the numbers in digits of one width.
                 let marker = if ordered {
                     let digits = tabular(body());
@@ -892,7 +928,7 @@ fn render_blocks(
                 rows.push(split_row(lines[i]));
                 i += 1;
             }
-            blocks.push(Block { el: table(&head, &rows, path, labels, handler, k, ui), mt: 16.0, mb: 16.0 });
+            blocks.push(Block { el: table(&head, &rows, path, labels, handler, href, k, ui), mt: 16.0, mb: 16.0 });
             continue;
         }
         let mut paragraph: Vec<&str> = Vec::new();
@@ -905,7 +941,7 @@ fn render_blocks(
             i += 1;
         }
         let text = paragraph.join(" ");
-        blocks.push(Block { el: inline(&text, body(), ink, path, labels, handler, k), mt: 12.0, mb: 12.0 });
+        blocks.push(Block { el: inline(&text, body(), ink, path, labels, handler, href, k), mt: 12.0, mb: 12.0 });
     }
     blocks
 }
@@ -1084,12 +1120,14 @@ fn starts_block(line: &str) -> bool {
     false
 }
 
+#[expect(clippy::too_many_arguments, reason = "Markdown rendering passes the link handler and its addresses")]
 fn table(
     head: &[String],
     rows: &[Vec<String>],
     path: &str,
     labels: &Labels,
     handler: &LinkHandler,
+    href: LinkHref<'_>,
     k: &Theme,
     ui: Option<&Ui>,
 ) -> El {
@@ -1105,7 +1143,7 @@ fn table(
     let mut cells: Vec<El> = Vec::with_capacity(columns * (rows.len() + 1));
     for (column, cell) in head.iter().enumerate() {
         let _ = column;
-        let content = table_cell_text(cell, table_font(true), k.text_default, path, labels, handler, k);
+        let content = table_cell_text(cell, table_font(true), k.text_default, path, labels, handler, href, k);
         let cell =
             row().items_center().padding(12.0).fill(k.base).border_sides([0.0, 0.0, 1.0, 0.0], k.fill).border_layout();
         cells.push(cell.child(content));
@@ -1113,7 +1151,7 @@ fn table(
     for (index, data) in rows.iter().enumerate() {
         for column in 0..columns {
             let text = data.get(column).map(String::as_str).unwrap_or("");
-            let content = table_cell_text(text, table_font(false), k.text_default, path, labels, handler, k);
+            let content = table_cell_text(text, table_font(false), k.text_default, path, labels, handler, href, k);
             let mut cell_el = row().items_center().padding(12.0);
             if index % 2 == 1 {
                 cell_el = cell_el.fill(k.elevated);
@@ -1157,7 +1195,7 @@ pub(super) fn scroll_table(
     ui: Option<&Ui>,
     k: &Theme,
 ) -> El {
-    let (tracks, grid_width) = match ui.and_then(|ui| ui.measured_width(&key)) {
+    let (tracks, grid_width) = match ui.and_then(|ui| ui.artifacts.measured_width(&key)) {
         Some(available) => table_tracks(&sizes.mins, &sizes.maxs, available),
         None => {
             let track = |&width: &f32| GridTrack::minmax(GridTrack::max_content(), GridTrack::fr(width));
@@ -1181,16 +1219,17 @@ pub(super) fn scroll_table(
         scroll = scroll.on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
             let width = rect[2];
             let ui = lens(s);
-            if ui.measured_width(&key).is_some_and(|known| (known - width).abs() < 0.01) {
+            if ui.artifacts.measured_width(&key).is_some_and(|known| (known - width).abs() < 0.01) {
                 tx.live_only();
             } else {
-                ui.set_measured_width(&key, width);
+                ui.artifacts.set_measured_width(&key, width);
             }
         }));
     }
     scroll
 }
 
+#[expect(clippy::too_many_arguments, reason = "Markdown rendering passes the link handler and its addresses")]
 fn table_cell_text(
     text: &str,
     font: TextStyle,
@@ -1198,9 +1237,10 @@ fn table_cell_text(
     path: &str,
     labels: &Labels,
     handler: &LinkHandler,
+    href: LinkHref<'_>,
     k: &Theme,
 ) -> El {
-    inline(text, font, ink, path, labels, handler, k).min_w(0.0).grow(1.0).shrink()
+    inline(text, font, ink, path, labels, handler, href, k).min_w(0.0).grow(1.0).shrink()
 }
 
 fn table_key(path: &str, head: &[String], rows: &[Vec<String>]) -> String {
