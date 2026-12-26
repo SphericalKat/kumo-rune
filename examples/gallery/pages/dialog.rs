@@ -19,6 +19,9 @@ pub struct State {
     pointer_open: bool,
     nonmodal_open: bool,
     trap_open: bool,
+    focus_open: bool,
+    confirm_count: u32,
+    return_count: u32,
 }
 
 impl Default for State {
@@ -36,6 +39,9 @@ impl Default for State {
             pointer_open: false,
             nonmodal_open: false,
             trap_open: false,
+            focus_open: false,
+            confirm_count: 0,
+            return_count: 0,
         }
     }
 }
@@ -495,6 +501,22 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k, layer);
     }
 
+    {
+        let close = TxHandler::new(|s: &mut crate::State, _| page(s).focus_open = false);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        let confirm = Button::new(format!("Confirm ({})", p.confirm_count))
+            .key("dialog-confirm")
+            .on_press(|s: &mut crate::State| page(s).confirm_count += 1)
+            .build(k);
+        Dialog::new("dialog-focus", "Focus", p.focus_open)
+            .text("Focus starts on Confirm. Escape and Cancel close it, and focus returns to Return here.")
+            .content(simple_dialog("Focus", lorem(), Some(actions(vec![cancel, confirm], k)), close, k))
+            .on_close(|s: &mut crate::State| page(s).focus_open = false)
+            .initial_focus("dialog-confirm")
+            .final_focus("dialog-return")
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
     let size_buttons = row().gap(8.0).children(size_meta.iter().enumerate().map(|(idx, &(_, label, _, px))| {
         Button::new(format!("{label} ({px})"))
             .on_press(move |s: &mut crate::State| page(s).sizes_open = Some(idx))
@@ -547,6 +569,17 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         (
             "Trap Focus",
             Button::new("Open trap focus").on_press(|s: &mut crate::State| page(s).trap_open = true).build(k),
+        ),
+        (
+            "Initial and Final Focus",
+            row().gap(8.0)
+                .child(Button::new("Open focus dialog").on_press(|s: &mut crate::State| page(s).focus_open = true).build(k))
+                .child(
+                    Button::new(format!("Return here ({})", p.return_count))
+                        .key("dialog-return")
+                        .on_press(|s: &mut crate::State| page(s).return_count += 1)
+                        .build(k),
+                ),
         ),
     ]
 }

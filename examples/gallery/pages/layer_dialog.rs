@@ -33,6 +33,9 @@ pub struct State {
     nonmodal_open: bool,
     trap_open: bool,
     swipe_open: [bool; 3],
+    focus_open: bool,
+    confirm_count: u32,
+    return_count: u32,
 }
 
 impl Default for State {
@@ -64,6 +67,9 @@ impl Default for State {
             nonmodal_open: false,
             trap_open: false,
             swipe_open: [false; 3],
+            focus_open: false,
+            confirm_count: 0,
+            return_count: 0,
         }
     }
 }
@@ -623,6 +629,24 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .on_close(|s: &mut crate::State| page(s).swipe_open[2] = false)
             .build(k, layer);
     }
+    {
+        let body = col()
+            .gap(8.0)
+            .child(secondary(&format!("Focus starts on Confirm. Confirm pressed {} times.", p.confirm_count), k))
+            .child(
+                Button::new(format!("Confirm ({})", p.confirm_count))
+                    .key("layer-confirm")
+                    .on_press(|s: &mut crate::State| page(s).confirm_count += 1)
+                    .build(k),
+            );
+        LayerDialog::new(&s.ui, "layer-focus", "Focus", body, p.focus_open)
+            .viewport(width, height)
+            .initial_focus("layer-confirm")
+            .final_focus("layer-return")
+            .on_close(|s: &mut crate::State| page(s).focus_open = false)
+            .build(k, layer);
+    }
+
     vec![
         (
             "Action",
@@ -803,6 +827,17 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         (
             "Swipe Up",
             Button::new("Open swipe up").on_press(|s: &mut crate::State| page(s).swipe_open[2] = true).build(k),
+        ),
+        (
+            "Initial and Final Focus",
+            row().gap(8.0)
+                .child(Button::new("Open focus layer").on_press(|s: &mut crate::State| page(s).focus_open = true).build(k))
+                .child(
+                    Button::new(format!("Return here ({})", p.return_count))
+                        .key("layer-return")
+                        .on_press(|s: &mut crate::State| page(s).return_count += 1)
+                        .build(k),
+                ),
         ),
     ]
 }
