@@ -97,11 +97,23 @@ fn arrowed(
                     let arrow = land(anchor, rect);
                     let [_, _, w, h] = rect;
                     let (w, h) = (w.max(1.0), h.max(1.0));
+                    let vertical = matches!(arrow.side, Side::Top | Side::Bottom);
+                    let along = match (show_arrow, vertical) {
+                        (true, true) => arrow.along / w,
+                        (true, false) => arrow.along / h,
+                        // As in Base UI, a panel without an arrow grows from its end while it ends with the trigger,
+                        // else from its start.
+                        (false, vertical) => {
+                            let axis = if vertical { 0 } else { 1 };
+                            let past = rect[axis] + rect[axis + 2] - anchor[axis] - anchor[axis + 2];
+                            if align == rune::Align::End && past.abs() <= 1.0 { 1.0 } else { 0.0 }
+                        }
+                    };
                     let origin = match arrow.side {
-                        Side::Top => [arrow.along / w, (h + gap) / h],
-                        Side::Bottom => [arrow.along / w, -gap / h],
-                        Side::Left => [(w + gap) / w, arrow.along / h],
-                        Side::Right => [-gap / w, arrow.along / h],
+                        Side::Top => [along, (h + gap) / h],
+                        Side::Bottom => [along, -gap / h],
+                        Side::Left => [(w + gap) / w, along],
+                        Side::Right => [-gap / w, along],
                     };
                     let [panel_w, panel_h] = panel_size.unwrap_or([w, h]);
                     let resolved = resolve_side(preferred, align, anchor, [panel_w, panel_h], window, gap, 5.0);
