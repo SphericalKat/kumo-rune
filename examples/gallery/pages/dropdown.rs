@@ -51,6 +51,12 @@ pub struct State {
     complete_open: bool,
     final_open: bool,
     final_missing_open: bool,
+    esc_open: bool,
+    esc_sub_open: bool,
+    esc_menu: String,
+    esc_sub: String,
+    esc_menu_n: u32,
+    esc_sub_n: u32,
     complete_menu: String,
     complete_sub_open: bool,
     complete_sub: String,
@@ -108,6 +114,12 @@ impl Default for State {
             complete_open: false,
             final_open: false,
             final_missing_open: false,
+            esc_open: false,
+            esc_sub_open: false,
+            esc_menu: String::from("none"),
+            esc_sub: String::from("none"),
+            esc_menu_n: 0,
+            esc_sub_n: 0,
             complete_menu: String::from("none"),
             complete_sub_open: false,
             complete_sub: String::from("none"),
@@ -542,6 +554,28 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     ).child(
         Button::new("Focus target").key("dd-final-target").build(k),
     );
+    let esc_demo = col().items_start().gap(8.0).child(
+        Dropdown::new(&s.ui, "dd-esc-parent", "Esc closes parent", page.esc_open)
+            .item(DropdownItem::new("Alpha"))
+            .submenu(
+                DropdownItem::new("More"),
+                Submenu::new()
+                    .close_parent_on_esc(true)
+                    .item(DropdownItem::new("Delta"))
+                    .on_open_change(|s: &mut crate::State, open| state(s).esc_sub_open = open)
+                    .on_open_change_complete(|s: &mut crate::State, open| {
+                        state(s).esc_sub = open.to_string();
+                        state(s).esc_sub_n += 1;
+                    }),
+            )
+            .on_open_change(|s: &mut crate::State, open| state(s).esc_open = open)
+            .on_open_change_complete(|s: &mut crate::State, open| {
+                state(s).esc_menu = open.to_string();
+                state(s).esc_menu_n += 1;
+            })
+            .build(Button::new("Esc closes parent"), k, layer),
+    ).child(Text::new(format!("Menu motion ended with open = {} (reports: {})", page.esc_menu, page.esc_menu_n)).size(Size::Sm).secondary().build(k))
+    .child(Text::new(format!("Submenu motion ended with open = {} (reports: {})", page.esc_sub, page.esc_sub_n)).size(Size::Sm).secondary().build(k));
     let modal_demo = row().gap(12.0).items_center().child(
         Dropdown::new(&s.ui, "dd-modal", "Non-modal menu", page.modal_open)
             .item(DropdownItem::new("Alpha"))
@@ -595,6 +629,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Submenu Anchor To Element", sub_anchor_demo),
         ("Open Change Complete", complete_demo),
         ("Final Focus", final_focus_demo),
+        ("Esc Closes Parent", esc_demo),
     ]
 }
 
