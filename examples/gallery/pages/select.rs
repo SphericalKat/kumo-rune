@@ -58,7 +58,7 @@ const SERVER_REGIONS: [(&str, &str, bool, bool); 5] = [
 
 const LOADING_NAMES: [&str; 5] = ["Visal", "John", "Alice", "Michael", "Sok"];
 
-const OPEN_COUNT: usize = 33;
+const OPEN_COUNT: usize = 34;
 
 pub struct State {
     open: Vec<SelectState>,
@@ -85,6 +85,7 @@ pub struct State {
     long_list: Option<String>,
     hover_off: Option<String>,
     highlighted: Option<String>,
+    last_complete: String,
 }
 
 impl Default for State {
@@ -114,6 +115,7 @@ impl Default for State {
             long_list: None,
             hover_off: None,
             highlighted: None,
+            last_complete: String::new(),
         }
     }
 }
@@ -575,6 +577,20 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .options(issues())
     .build(k, layer);
 
+    let complete = Select::new(&s.ui, "select-complete", &page.open[33], |s: &mut crate::State| {
+        &mut state(s).open[33]
+    })
+    .label("Issue Type")
+    .width(280.0)
+    .options(issues())
+    .on_open_change_complete(|s: &mut crate::State, open: bool| {
+        state(s).last_complete = if open { "opened".into() } else { "closed".into() };
+    })
+    .build(k, layer);
+    let complete_demo = col().items_start().gap(8.0).child(complete).child(
+        Text::new(format!("Last change complete: {}", page.last_complete)).size(Size::Sm).secondary().build(k),
+    );
+
     vec![
         ("Basic", hero),
         ("Basic", basic),
@@ -601,5 +617,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Read-Only", read_only),
         ("Offset and Anchor", anchored_demo),
         ("Non-Modal", non_modal),
+        ("Open Change Complete", complete_demo),
     ]
 }

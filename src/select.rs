@@ -8,7 +8,9 @@ use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
-use crate::base::{SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, ringed, row_fill, say, still};
+use crate::base::{
+    On, SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, on, ringed, row_fill, say, settled, still,
+};
 use crate::field::{FieldError, Label};
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
@@ -424,6 +426,7 @@ pub struct Select<'a> {
     disabled: bool,
     read_only: bool,
     modal: bool,
+    open_change_complete: Option<On<bool>>,
     error: Option<FieldError>,
     description: Option<String>,
     options: Vec<SelectOption>,
@@ -469,6 +472,7 @@ impl<'a> Select<'a> {
             disabled: false,
             read_only: false,
             modal: true,
+            open_change_complete: None,
             error: None,
             description: None,
             options: Vec::new(),
@@ -514,6 +518,7 @@ impl<'a> Select<'a> {
             disabled: false,
             read_only: false,
             modal: true,
+            open_change_complete: None,
             error: None,
             description: None,
             options: Vec::new(),
@@ -605,6 +610,13 @@ impl<'a> Select<'a> {
     /// keep the page usable. The default is `true`, as in Kumo.
     pub fn modal(mut self, modal: bool) -> Self {
         self.modal = modal;
+        self
+    }
+
+    /// Runs with `true` after the list has opened and with `false` after it has closed. The list has no
+    /// motion, so this runs once the change has been drawn.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.open_change_complete = Some(on(f));
         self
     }
 
@@ -964,6 +976,9 @@ impl<'a> Select<'a> {
             body = body.child(say(description.clone(), small, k.text_subtle).wrap());
         }
 
+        if let Some(done) = settled(&key, open, Anim::INSTANT, Anim::INSTANT, self.open_change_complete.as_ref()) {
+            layer.push(done);
+        }
         if !open {
             return body;
         }

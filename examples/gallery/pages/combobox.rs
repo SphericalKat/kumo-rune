@@ -157,6 +157,8 @@ pub struct State {
     read_only: SuggestState,
     anchored: SuggestState,
     modal_on: SuggestState,
+    complete: SuggestState,
+    last_complete: String,
     sizes_sm: SuggestState,
     sizes_sm_value: Option<String>,
     sizes_base: SuggestState,
@@ -213,6 +215,8 @@ impl Default for State {
             read_only: SuggestState::default(),
             anchored: SuggestState::default(),
             modal_on: SuggestState::default(),
+            complete: SuggestState::default(),
+            last_complete: String::new(),
             sizes_sm: SuggestState::default(),
             sizes_sm_value: None,
             sizes_base: SuggestState::default(),
@@ -688,6 +692,17 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .modal(true)
         .build(k, layer);
 
+    let complete = Combobox::new("cb-complete", "Fruit", &page.complete, |s: &mut crate::State| &mut state(s).complete)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .on_open_change_complete(|s: &mut crate::State, open: bool| {
+            state(s).last_complete = if open { "opened".into() } else { "closed".into() };
+        })
+        .build(k, layer);
+    let complete_demo = col().items_start().gap(8.0).child(complete).child(
+        Text::new(format!("Last change complete: {}", page.last_complete)).size(Size::Sm).secondary().build(k),
+    );
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -718,5 +733,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Read-Only", read_only),
         ("Offset and Anchor", anchored_demo),
         ("Modal", modal_on),
+        ("Open Change Complete", complete_demo),
     ]
 }

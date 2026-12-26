@@ -7,7 +7,9 @@ use rune::{
 };
 use rune_headless::{Dismiss, Lens, StrHandler, scrim_key};
 
-use crate::base::{SHADOW_LG, Size, browser_outline, glyph, ringed, row_fill, say, selection_color, still};
+use crate::base::{
+    On, SHADOW_LG, Size, browser_outline, glyph, on, ringed, row_fill, say, selection_color, settled, still,
+};
 use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
 use crate::select::SelectOption;
@@ -296,6 +298,7 @@ struct Common<'a> {
     error: Option<FieldError>,
     place: ListPlace,
     modal: bool,
+    open_change_complete: Option<On<bool>>,
     /// No surface around the field: the toolbar draws it.
     bare: bool,
 }
@@ -312,6 +315,7 @@ struct PopupWire {
     disabled: bool,
     read_only: bool,
     modal: bool,
+    open_change_complete: Option<On<bool>>,
     place: ListPlace,
     filter: Option<MatchFn>,
     prefiltered: bool,
@@ -786,6 +790,11 @@ impl PopupWire {
         max_height: Option<f32>,
         trigger_key: &str,
     ) {
+        if let Some(done) =
+            settled(&self.key, state.open, Anim::INSTANT, Anim::INSTANT, self.open_change_complete.as_ref())
+        {
+            layer.push(done);
+        }
         if !state.open {
             return;
         }
@@ -981,6 +990,7 @@ impl<'a> Autocomplete<'a> {
             read_only: false,
             modal: false,
             place: ListPlace::default(),
+            open_change_complete: None,
             width: None,
             field_label: None,
             description: None,
@@ -1109,6 +1119,13 @@ impl<'a> Autocomplete<'a> {
     /// as in Kumo.
     pub fn modal(mut self, modal: bool) -> Self {
         self.body.modal = modal;
+        self
+    }
+
+    /// Runs with `true` after the list has opened and with `false` after it has closed. The list has no
+    /// motion, so this runs once the change has been drawn.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.body.open_change_complete = Some(on(f));
         self
     }
 
@@ -1246,6 +1263,7 @@ impl<'a> Autocomplete<'a> {
             disabled,
             read_only: self.body.read_only,
             modal: self.body.modal,
+            open_change_complete: self.body.open_change_complete.clone(),
             place: self.body.place.clone(),
             filter: self.filter.clone(),
             prefiltered: self.prefiltered,
@@ -1443,6 +1461,7 @@ impl<'a> Combobox<'a> {
             read_only: false,
             modal: false,
             place: ListPlace::default(),
+            open_change_complete: None,
             width: None,
             field_label: None,
             description: None,
@@ -1637,6 +1656,13 @@ impl<'a> Combobox<'a> {
     /// as in Kumo.
     pub fn modal(mut self, modal: bool) -> Self {
         self.body.modal = modal;
+        self
+    }
+
+    /// Runs with `true` after the list has opened and with `false` after it has closed. The list has no
+    /// motion, so this runs once the change has been drawn.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.body.open_change_complete = Some(on(f));
         self
     }
 
@@ -1894,6 +1920,7 @@ impl<'a> Combobox<'a> {
             disabled: self.body.disabled,
             read_only: self.body.read_only,
             modal: self.body.modal,
+            open_change_complete: self.body.open_change_complete.clone(),
             place: self.body.place.clone(),
             filter: self.filter.clone(),
             prefiltered: self.prefiltered,
