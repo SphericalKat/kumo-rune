@@ -2,6 +2,7 @@
 //!
 //! In a page, `// code: Basic` starts a part and `// end` stops it. `// code: Basic | Sizes` gives a part to two demos.
 //! Parts with the same name are joined, in the order of the file.
+//! `// code: Basic #2` is for the second demo with the title "Basic".
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -77,21 +78,39 @@ fn kind(name: &str) -> Option<Token> {
     }
 }
 
+/// The names that the parts use for a page's demos: the titles, with a number after one that comes again.
+pub fn names(titles: impl IntoIterator<Item = &'static str>) -> Vec<String> {
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let number = |title| {
+        let count = seen.entry(title).or_default();
+        *count += 1;
+        if *count == 1 { title.to_owned() } else { format!("{title} #{count}") }
+    };
+    titles.into_iter().map(number).collect()
+}
+
 /// Stops when a demo has no code, or when code has no demo.
 #[cfg(debug_assertions)]
 pub fn check(s: &crate::State) {
     let (mut shown, mut wrong) = (0, Vec::new());
     for (_, slug, _) in pages::PAGES {
-        let titles: Vec<_> = pages::demos(slug, s, kumo_rune::Theme::light(), &mut Vec::new());
-        let titles: Vec<_> = titles.iter().map(|demo| demo.0).collect();
+        let demos = pages::demos(slug, s, kumo_rune::Theme::light(), &mut Vec::new());
+        let names = names(demos.iter().map(|demo| demo.0));
         let code = of(slug);
         // A page gets its code all at once.
         if code.is_empty() && std::env::var_os("GALLERY_CHECK").is_none() {
             continue;
         }
-        shown += titles.iter().filter(|title| code.contains_key(*title)).count();
-        wrong.extend(titles.iter().filter(|t| !code.contains_key(*t)).map(|t| format!("{slug}: no code for \"{t}\"")));
-        wrong.extend(code.keys().filter(|t| !titles.contains(t)).map(|t| format!("{slug}: no demo for \"{t}\"")));
+        shown += names.iter().filter(|name| code.contains_key(name.as_str())).count();
+        wrong.extend(
+            names.iter().filter(|n| !code.contains_key(n.as_str())).map(|n| format!("{slug}: no code for \"{n}\"")),
+        );
+        wrong.extend(
+            code.keys().filter(|n| !names.iter().any(|m| m == *n)).map(|n| format!("{slug}: no demo for \"{n}\"")),
+        );
+        if let Some(shown) = std::env::var_os("GALLERY_CHECK").filter(|page| page == slug) {
+            names.iter().for_each(|n| println!("--- {shown:?} {n}\n{}", code.get(n.as_str()).map_or("", |c| c)));
+        }
     }
     if std::env::var_os("GALLERY_CHECK").is_some() {
         println!("{shown} demos with code\n{}", wrong.join("\n"));
@@ -117,7 +136,7 @@ fn cut(slug: &str, source: &'static str) -> Snippets {
             }
         } else if let Some((_, lines)) = &mut open {
             lines.push(line);
-        } else if line.starts_with("pub struct State {") {
+        } else if line == "pub struct State {" {
             in_state = true;
         } else if line == "}" {
             in_state = false;

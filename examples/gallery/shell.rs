@@ -506,11 +506,12 @@ fn page_header(title: &str, k: &Theme, w: f32) -> El {
 fn demo_column(s: &State, slug: &str, demos: Demos, k: &Theme) -> El {
     let code = source::of(slug);
     let mut list = col().w_full().gap(32.0);
-    for (name, demo) in demos {
-        let title = rune::text(name).font(site_style(TextStyle { weight: 500.0, ..type_::BASE })).color(k.text_subtle);
+    let names = source::names(demos.iter().map(|demo| demo.0));
+    for ((title, demo), name) in demos.into_iter().zip(names) {
+        let title = rune::text(title).font(site_style(TextStyle { weight: 500.0, ..type_::BASE })).color(k.text_subtle);
         let mut stage =
             el().w_full().min_h(120.0).padding(24.0).center().child(demo).radius(8.0).border(1.0, k.hairline);
-        let code = code.get(name).map(|code| demo_code(s, format!("code-{slug}-{name}"), code, k));
+        let code = code.get(name.as_str()).map(|code| demo_code(s, format!("code-{slug}-{name}"), code, k));
         if code.is_some() {
             stage = stage.corners([8.0, 8.0, 0.0, 0.0]);
         }
