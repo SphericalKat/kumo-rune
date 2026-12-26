@@ -1,15 +1,15 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, Anim, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, ScrollSpec,
-    Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, Drag, DragHandler, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler,
+    Mods, ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
 use crate::base::{SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, ringed, row_fill, say, still};
-use crate::field::Label;
+use crate::field::{Label, is_click_release};
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
 use crate::popup::Tooltip;
@@ -141,6 +141,21 @@ impl Wiring {
             mem.typing.clear();
         });
         self.report(s, old, Some(i));
+    }
+
+    /// Closes the list when it is open, else opens it, as a press on the trigger does.
+    fn press_trigger(&self, mut s: StateAccess<'_>) {
+        if (self.state)(s.reborrow()).is_open() {
+            self.close(s);
+        } else {
+            let hl = self.selected_index();
+            let ring = self
+                .ui
+                .as_ref()
+                .and_then(|ui| (ui)(s.reborrow()).selects.get(&self.key).map(|mem| mem.keyboard_focus))
+                .unwrap_or(false);
+            self.open_state(s, hl, ring);
+        }
     }
 
     fn open_state(&self, mut s: StateAccess<'_>, highlight: Option<usize>, by_key: bool) {
@@ -842,19 +857,7 @@ impl<'a> Select<'a> {
         } else {
             trigger = trigger.focusable(true).press_on_down();
             let press = wiring.clone();
-            trigger = trigger.on_press(TxHandler::from_erased(move |mut s, _tx| {
-                if (press.state)(s.reborrow()).is_open() {
-                    press.close(s);
-                } else {
-                    let hl = press.selected_index();
-                    let ring = press
-                        .ui
-                        .as_ref()
-                        .and_then(|ui| (ui)(s.reborrow()).selects.get(&press.key).map(|mem| mem.keyboard_focus))
-                        .unwrap_or(false);
-                    press.open_state(s, hl, ring);
-                }
-            }));
+            trigger = trigger.on_press(TxHandler::from_erased(move |s, _tx| press.press_trigger(s)));
             let keys = wiring.clone();
             trigger = trigger.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.trigger_key(s, ev, tx)));
             let focus = wiring.clone();
@@ -910,7 +913,22 @@ impl<'a> Select<'a> {
                     label = label.trailing(trigger);
                 }
             }
-            body = body.child(label.build(k).unselectable());
+            let label = label.build(k).unselectable();
+            let label = if off {
+                label
+            } else {
+                let press = wiring.clone();
+                let anchor_key = anchor_key.clone();
+                label.role("label").w_fit().touch_drag_axis(true).on_drag_handler(DragHandler::from_erased(
+                    move |s, d: &mut Drag, tx| {
+                        if is_click_release(d) {
+                            tx.focus(anchor_key.clone(), false);
+                            press.press_trigger(s);
+                        }
+                    },
+                ))
+            };
+            body = body.child(label);
         }
         body = body.child(anchor);
         let small = SM.lh(13.0 * 1.375);

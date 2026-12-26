@@ -549,6 +549,34 @@ pub(crate) fn watch_focus(e: El) -> El {
     }))
 }
 
+thread_local! {
+    /// Whether a key other than Tab or Shift+Tab came after the last press. A key with no focus does not reach a key
+    /// handler, so a Tab that brings in the first focus leaves this flag as it was. Only the keys that reach a handler
+    /// set it, so the flag is false by default and after a press.
+    static OTHER_KEY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the focus came from Tab or Shift+Tab, so a field selects its text, as in a browser. The focus has a ring
+/// and no other key came since the last press. A click, a label press or a script's focus puts the caret where it was.
+pub(crate) fn focus_from_tab(tx: &Tx) -> bool {
+    !OTHER_KEY.get() && tx.focus_visible()
+}
+
+/// The focus handler that selects a field's text when Tab moved the focus into it. Other ways of focusing keep the
+/// caret. `when` is false where a field keeps its caret even after Tab, such as a combobox while its list is open.
+pub(crate) fn tab_select(lens: rune::EditLens, when: bool) -> rune::BoolHandler {
+    rune::BoolHandler::from_erased(move |states, on, tx| {
+        if on
+            && when
+            && focus_from_tab(tx)
+            && let Some(edit) = (lens.0)(states.into_inner())
+        {
+            let end = edit.text.len();
+            edit.set_selection(0, end);
+        }
+    })
+}
+
 /// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
 pub(crate) fn watch_keys(e: El) -> El {
     let e = watch_focus(e);
@@ -558,6 +586,7 @@ pub(crate) fn watch_keys(e: El) -> El {
         } else if !is_chord(ev) {
             KEYED.set(1.0);
         }
+        OTHER_KEY.set(!(ev.key == rune::Key::Tab && !is_chord(ev)));
         if !is_chord(ev) {
             set_keyed_at(tx);
             // Tab and the arrows move the focus after this. The read asks for nothing; it is the call that Rune answers
@@ -578,6 +607,7 @@ pub(crate) fn is_chord(ev: &KeyEvent) -> bool {
 pub(crate) fn watch_presses(e: El) -> El {
     e.on_any_press_handler(AnyPressHandler::any(|_, press, tx| {
         KEYED.set(0.0);
+        OTHER_KEY.set(false);
         let window = tx.window_key().map(str::to_owned);
         let Some(ringed) = KEYED_AT.with_borrow_mut(|at| at.remove(&window)).filter(|at| tx.focused_path() == Some(at))
         else {

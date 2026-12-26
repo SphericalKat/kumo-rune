@@ -291,6 +291,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
         let (read_only, disabled) = (self.read_only, self.disabled);
         let (rules_key, rules_paste, rules_blur) = (rules.clone(), rules.clone(), rules);
         let placeholder = self.placeholder.clone();
+        let lens = rune::EditLens::new(move |s: &mut S| &mut edit(s).edit);
         let field = bare(&self.state.edit, BASE, k, &placeholder)
             .placeholder(placeholder.clone(), fade(k.text_default, 0.5))
             .key(field_key)
@@ -305,7 +306,8 @@ impl<'a, S: 'static> TagInput<'a, S> {
             .shrink()
             .px(4.0)
             .py(2.0)
-            .on_edit(rune::edit_access(move |s: &mut S| &mut edit(s).edit))
+            .on_edit_handler(lens.clone())
+            .chain_on_focus_within_change_handler(crate::base::tab_select(lens, true))
             .on_input_change(move |s: &mut S, tx| {
                 if tx.input_cause() != Some(rune::InputCause::Paste) {
                     redraw(clear(s), tx, |state| state.message = None);

@@ -135,7 +135,9 @@ impl<'a> SensitiveInput<'a> {
     pub fn on_edit<S: 'static>(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
         let lens = EditLens::new(f);
         self.edit_lens = Some(lens.clone());
-        self.wire.push(Box::new(move |e| e.on_edit_handler(lens.clone())));
+        self.wire.push(Box::new(move |e| {
+            e.on_edit_handler(lens.clone()).chain_on_focus_within_change_handler(crate::base::tab_select(lens, true))
+        }));
         self
     }
 

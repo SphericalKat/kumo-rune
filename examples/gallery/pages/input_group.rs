@@ -1,5 +1,5 @@
 use kumo_rune::type_::SM;
-use kumo_rune::{Button, ButtonVariant, Field, InputGroup, Label, Loader, Size, Theme, Tooltip, Ui, icons};
+use kumo_rune::{Button, ButtonVariant, Field, InputGroup, Loader, Size, Theme, Tooltip, Ui, icons};
 use rune::{El, Side, Span, TextEdit, col, el, rich};
 
 use super::Demos;
@@ -54,44 +54,6 @@ impl Default for State {
 
 fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.input_group
-}
-
-fn label(
-    ui: &Ui,
-    key: &str,
-    text: &str,
-    optional: bool,
-    tooltip: Option<&str>,
-    k: &Theme,
-    layer: &mut Vec<El>,
-) -> El {
-    let mut l = Label::new(text);
-    if optional {
-        l = l.optional();
-    }
-    if let Some(tip) = tooltip {
-        let button = Button::icon_only(&icons::INFO, "More information")
-            .ghost()
-            .size(Size::Xs)
-            .icon_size(14.0)
-            .build(k);
-        l = l.trailing(Tooltip::new(ui, key, tip).build(button, k, layer));
-    }
-    l.build(k).unselectable()
-}
-
-fn field(label: Option<El>, control: El, under: Option<El>) -> El {
-    col().gap(8.0).children(label).child(control).children(under)
-}
-
-fn note(text: &str, k: &Theme) -> El {
-    let style = SM.lh(13.0 * 1.375);
-    rune::text(text).font(style).color(k.text_subtle).wrap()
-}
-
-fn error(text: &str, k: &Theme) -> El {
-    let style = SM.lh(13.0 * 1.375);
-    rune::text(text).font(style).color(k.text_danger).wrap()
 }
 
 /// An error message with one word in bold, as the Kumo page writes it.
@@ -280,16 +242,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).suffix[1])
         .build(k);
-    let f1 = field(
-        Some(label(&s.ui, "group-label", "Subdomain", false, None, k, layer)),
-        ok,
-        None,
-    );
-    let f2 = field(
-        Some(label(&s.ui, "group-label", "Subdomain", false, None, k, layer)),
-        bad,
-        Some(error("This subdomain is unavailable", k)),
-    );
+    let f1 = Field::new("Subdomain", ok).build(k);
+    let f2 = Field::new("Subdomain", bad).error("This subdomain is unavailable").build(k);
     out.push(("Suffix", col().w(288.0).gap(16.0).child(f1).child(f2)));
 
     // 8 Sizes
@@ -316,7 +270,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .end_button(help)
                 .ui(&s.ui)
                 .build(k);
-            field(Some(label(&s.ui, "group-label", names[i], false, None, k, layer)), g, None)
+            Field::new(names[i], g).build(k)
         })
         .collect();
     out.push(("Sizes", col().w(256.0).gap(16.0).children(size_fields)));
@@ -329,7 +283,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).states_error)
         .build(k);
-    let err_field = field(Some(label(&s.ui, "group-label", "Error State", false, None, k, layer)), err, None);
+    let err_field = Field::new("Error State", err).build(k);
     let disabled = InputGroup::new(&page.states_disabled)
         .label("Disabled")
         .placeholder("Search...")
@@ -337,11 +291,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .start_icon(&icons::MAGNIFYING_GLASS, k)
         .ui(&s.ui)
         .build(k);
-    let disabled_field = field(
-        Some(label(&s.ui, "group-label", "Disabled", false, None, k, layer)),
-        disabled,
-        None,
-    );
+    let disabled_field = Field::new("Disabled", disabled).build(k);
     let optional = InputGroup::new(&page.states_optional)
         .label("Optional Field")
         .placeholder("0.00")
@@ -349,11 +299,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).states_optional)
         .build(k);
-    let optional_field = field(
-        Some(label(&s.ui, "group-label", "Optional Field", true, None, k, layer)),
-        optional,
-        None,
-    );
+    let optional_field = Field::new("Optional Field", optional).required(false).build(k);
     let show = page.states_show;
     let eye = Button::icon_only(
         if show { &icons::EYE_SLASH } else { &icons::EYE },
@@ -368,19 +314,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).states_desc)
         .build(k);
-    let desc_field = field(
-        Some(label(
-            &s.ui,
-            "group-label-tooltip",
-            "With Description",
-            false,
-            Some("Your password is stored securely"),
-            k,
-            layer,
-        )),
-        desc,
-        Some(note("Must be at least 8 characters", k)),
-    );
+    let desc_field = Field::new("With Description", desc)
+        .label_tooltip(&s.ui, layer, "group-label-tooltip", "Your password is stored securely")
+        .description("Must be at least 8 characters")
+        .build(k);
     out.push((
         "States",
         col()
@@ -445,5 +382,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k);
     out.push(("Error Without Label", col().w(320.0).child(no_label)));
 
-    out
+    // A field fills its parent, so each demo hugs its content, as the stage did before.
+    out.into_iter().map(|(name, demo)| (name, col().w_fit().child(demo))).collect()
 }
