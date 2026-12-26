@@ -97,10 +97,6 @@ pub fn check(s: &crate::State) {
         let demos = pages::demos(slug, s, kumo_rune::Theme::light(), &mut Vec::new());
         let names = names(demos.iter().map(|demo| demo.0));
         let code = of(slug);
-        // A page gets its code all at once.
-        if code.is_empty() && std::env::var_os("GALLERY_CHECK").is_none() {
-            continue;
-        }
         shown += names.iter().filter(|name| code.contains_key(name.as_str())).count();
         wrong.extend(
             names.iter().filter(|n| !code.contains_key(n.as_str())).map(|n| format!("{slug}: no code for \"{n}\"")),
@@ -132,7 +128,15 @@ fn cut(slug: &str, source: &'static str) -> Snippets {
             let Some((names, lines)) = open.take() else { panic!("{slug}: an end without a start") };
             let part = if in_state { state(&lines) } else { unindent(&lines, 0) };
             for name in names.split(" | ") {
-                parts.entry(name).or_default().push(part.clone());
+                let parts = parts.entry(name).or_default();
+                match parts.last_mut() {
+                    // Fields that follow each other in the file make one struct.
+                    Some(last) if in_state && last.starts_with("struct State {") => {
+                        last.truncate(last.len() - "}".len());
+                        last.push_str(part.trim_start_matches("struct State {\n"));
+                    }
+                    _ => parts.push(part.clone()),
+                }
             }
         } else if let Some((_, lines)) = &mut open {
             lines.push(line);
