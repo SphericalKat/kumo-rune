@@ -80,7 +80,7 @@ pub use nav::{Collapsible, PageSelector, PageState, Pagination, PaginationLabels
 pub use palette::{
     CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightRange, HighlightedText, ResultItem,
 };
-pub use popup::{Popover, Tooltip};
+pub use popup::{Popover, PopoverAnchor, Tooltip, TrackCursorAxis};
 pub use radio::{RadioAppearance, RadioControlPosition, RadioGroup};
 pub use rune_headless::{DateLabels, DateRange, DateValue, Placement, SelectState, Weekday};
 pub use select::{Select, SelectOption};
