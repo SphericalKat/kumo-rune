@@ -298,6 +298,8 @@ struct Common<'a> {
     place: ListPlace,
     modal: bool,
     open_change_complete: Option<On<bool>>,
+    initial_focus: Option<String>,
+    final_focus: Option<String>,
     /// No surface around the field: the toolbar draws it.
     bare: bool,
 }
@@ -315,6 +317,8 @@ struct PopupWire {
     read_only: bool,
     modal: bool,
     open_change_complete: Option<On<bool>>,
+    initial_focus: Option<String>,
+    final_focus: Option<String>,
     place: ListPlace,
     filter: Option<MatchFn>,
     prefiltered: bool,
@@ -735,7 +739,6 @@ impl PopupWire {
             .pl(12.0)
             .pr(12.0)
             .selection_color(selection_color(k))
-            .autofocus()
             .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).search))
             .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
                 {
@@ -768,6 +771,7 @@ impl PopupWire {
                 true
             }))
             .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)));
+        let field = if self.initial_focus.is_none() { field.autofocus() } else { field };
         still(ringed(row().w_full().h(36.0).corners([8.0, 8.0, 0.0, 0.0]).fill(k.control), 1.0, k.line, &[]))
             .focus_within_flat()
             .focus_within_ring(1.5, 0.0, k.focus_soft())
@@ -855,20 +859,37 @@ impl PopupWire {
             .instant_entrances()
             .transition(Transition::none());
         // The popup exists only while the list is open, so its mount and unmount are the open and close changes.
-        let popup = match self.open_change_complete.clone() {
-            Some(done) => {
-                let leave = done.clone();
-                popup
-                    .on_mount_handler(TxHandler::from_erased(move |s, tx| done(true).call(s, tx)))
-                    .on_unmount_handler(TxHandler::from_erased(move |s, tx| leave(false).call(s, tx)))
-            }
-            None => popup,
-        };
+        let (mount_done, unmount_done) = (self.open_change_complete.clone(), self.open_change_complete.clone());
+        let (first, last) = (self.initial_focus.clone(), self.final_focus.clone());
+        let popup = popup
+            .on_mount_handler(TxHandler::from_erased(move |s, tx| {
+                if let Some(key) = &first {
+                    tx.focus(key.clone(), false);
+                }
+                if let Some(done) = &mount_done {
+                    done(true).call(s, tx);
+                }
+            }))
+            .on_unmount_handler(TxHandler::from_erased(move |s, tx| {
+                if let Some(key) = &last {
+                    tx.return_focus(key.clone(), tx.by_keys());
+                }
+                if let Some(done) = &unmount_done {
+                    done(false).call(s, tx);
+                }
+            }));
         // The list leaves the window together with its field.
-        let popup = if self.modal {
+        // Without a modal scrim, the field's focus loss closes the list. An initial focus outside the field never
+        // reaches the field, so that case needs an outside-press scrim too.
+        let popup = if self.modal || self.initial_focus.is_some() {
             let wire = self.clone();
             let on_dismiss = TxHandler::from_erased(move |s, _| wire.close(s));
-            Dismiss::modal_handler(scrim_key(anchor), on_dismiss).mount_anchored(popup, anchor, layer)
+            let dismiss = if self.modal {
+                Dismiss::modal_handler(scrim_key(anchor), on_dismiss)
+            } else {
+                Dismiss::non_modal_handler(scrim_key(anchor), on_dismiss)
+            };
+            dismiss.mount_anchored(popup, anchor, layer)
         } else {
             popup
         };
@@ -995,6 +1016,8 @@ impl<'a> Autocomplete<'a> {
             modal: false,
             place: ListPlace::default(),
             open_change_complete: None,
+            initial_focus: None,
+            final_focus: None,
             width: None,
             field_label: None,
             description: None,
@@ -1268,6 +1291,8 @@ impl<'a> Autocomplete<'a> {
             read_only: self.body.read_only,
             modal: self.body.modal,
             open_change_complete: self.body.open_change_complete.clone(),
+            initial_focus: self.body.initial_focus.clone(),
+            final_focus: self.body.final_focus.clone(),
             place: self.body.place.clone(),
             filter: self.filter.clone(),
             prefiltered: self.prefiltered,
@@ -1466,6 +1491,8 @@ impl<'a> Combobox<'a> {
             modal: false,
             place: ListPlace::default(),
             open_change_complete: None,
+            initial_focus: None,
+            final_focus: None,
             width: None,
             field_label: None,
             description: None,
@@ -1670,6 +1697,20 @@ impl<'a> Combobox<'a> {
         self
     }
 
+    /// The element that takes focus when the list opens, by its key. Without it, the search field takes focus.
+    /// Tab from this element does not close the list. Escape and an outside press still do.
+    pub fn initial_focus(mut self, key: impl Into<String>) -> Self {
+        self.body.initial_focus = Some(key.into());
+        self
+    }
+
+    /// The element that takes focus when the list closes, by its key. A button trigger takes focus by default.
+    /// Without a button trigger, focus stays in the field.
+    pub fn final_focus(mut self, key: impl Into<String>) -> Self {
+        self.body.final_focus = Some(key.into());
+        self
+    }
+
     /// The width of the trigger. Without it, the trigger fills its parent.
     pub fn width(mut self, points: f32) -> Self {
         self.body.width = Some(points);
@@ -1859,6 +1900,7 @@ impl<'a> Combobox<'a> {
         };
         let restore: Option<Rc<str>> = current_idx.map(|i| Rc::from(items[i].label.as_str()));
         let anchor = format!("{}-anchor", self.key);
+        let button_trigger = matches!(self.trigger, TriggerKind::Value | TriggerKind::Custom);
         let restore_focus = (self.search_placeholder.is_some()
             && matches!(self.trigger, TriggerKind::Value | TriggerKind::Custom))
         .then(|| anchor.clone());
@@ -1925,6 +1967,8 @@ impl<'a> Combobox<'a> {
             read_only: self.body.read_only,
             modal: self.body.modal,
             open_change_complete: self.body.open_change_complete.clone(),
+            initial_focus: self.body.initial_focus.clone(),
+            final_focus: self.body.final_focus.clone().or_else(|| button_trigger.then(|| anchor.clone())),
             place: self.body.place.clone(),
             filter: self.filter.clone(),
             prefiltered: self.prefiltered,
@@ -2199,7 +2243,8 @@ impl<'a> Combobox<'a> {
         }
         btn = btn.focusable(true).press_on_return();
         let toggle = wire.clone();
-        let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
+        let search_focus =
+            self.search_placeholder.as_ref().filter(|_| self.body.initial_focus.is_none()).map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
         btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
             let opened = toggle.toggle_trigger(s.reborrow());
@@ -2287,7 +2332,8 @@ impl<'a> Combobox<'a> {
         }
         btn = btn.focusable(true).press_on_return();
         let toggle = wire.clone();
-        let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
+        let search_focus =
+            self.search_placeholder.as_ref().filter(|_| self.body.initial_focus.is_none()).map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
         btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
             let opened = toggle.toggle_trigger(s.reborrow());
