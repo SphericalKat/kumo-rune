@@ -1809,7 +1809,10 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             k.line,
             &[crate::base::SHADOW_XS[0]],
         );
-        let visual = focus_ring(still(visual), k).cursor(Cursor::Pointer).unselectable().child(face.instant_changes());
+        let visual = focus_ring(still(focus_line_ring(visual, 8.0, k)), k)
+            .cursor(Cursor::Pointer)
+            .unselectable()
+            .child(face.instant_changes());
         let trigger = headless::Button::new(visual)
             .label(labels.ref_button(&name))
             .on_press(trigger_open)
