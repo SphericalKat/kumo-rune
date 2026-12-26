@@ -7,7 +7,7 @@ use std::time::Duration;
 use rune::{Color, Curve, El, GridTrack, LineFill, Span, Tx, TxHandler, col, el, row};
 use rune_highlights::{Highlighter, Lang};
 
-use crate::base::{EASE, FAST, Size};
+use crate::base::{EASE, Size};
 use crate::display::browser_focus;
 use crate::type_::MONO_LG;
 use crate::{Button, Theme, Ui};
@@ -307,7 +307,8 @@ impl<'a> Code<'a> {
             if done {
                 wrap
             } else {
-                let curve = Curve::tween_proportional(FAST, EASE);
+                // Kumo's `transition-opacity` uses Tailwind's default: 150 ms on the same ease.
+                let curve = Curve::tween_proportional(0.15, EASE);
                 wrap.group_opacity(0.0, 1.0).group_motion(curve, curve)
             }
         } else {
