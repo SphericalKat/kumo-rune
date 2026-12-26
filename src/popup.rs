@@ -520,8 +520,38 @@ fn guard_key(key: &str) -> String {
     format!("{key}-guard-start")
 }
 
+/// Moves the focus into a popover as it opens: to its initial focus key when that element is in the window, else to the panel.
+fn focus_on_open(initial: Option<String>, content: String, by_keys: bool, tx: &mut Tx) {
+    let Some(key) = initial else { return tx.focus_next_in(content, by_keys) };
+    tx.read_elements_erased(move |_s, elements, tx| {
+        if in_window(elements, &key) {
+            tx.focus(key, by_keys);
+        } else {
+            tx.focus_next_in(content, by_keys);
+        }
+    });
+}
+
+/// Hands the focus to a popover's final focus key when that element is in the window, else to its trigger.
+fn focus_after_close(
+    final_focus: Option<String>,
+    trigger: String,
+    tx: &mut Tx,
+    hand: impl Fn(&mut Tx, String) + 'static,
+) {
+    let Some(key) = final_focus else { return hand(tx, trigger) };
+    tx.read_elements_erased(move |_s, elements, tx| {
+        let target = if in_window(elements, &key) { key } else { trigger };
+        hand(tx, target);
+    });
+}
+
+fn in_window(elements: &[rune::ElementInfo], key: &str) -> bool {
+    elements.iter().any(|e| e.path.split('/').any(|seg| seg == key))
+}
+
 /// Moves the focus into a popover as it opens, and ties its Tab order to the trigger's place in the page.
-fn tab_loop(mut panel: El, ui: &Ui, key: &str, close: &TxHandler) -> El {
+fn tab_loop(mut panel: El, ui: &Ui, key: &str, close: &TxHandler, initial: Option<String>) -> El {
     let (content, trigger) = (headless::content_key(key), headless::trigger_key(key));
     let start = {
         let (lens, content, trigger) = (Rc::clone(&ui.lens), content.clone(), trigger.clone());
@@ -530,7 +560,7 @@ fn tab_loop(mut panel: El, ui: &Ui, key: &str, close: &TxHandler) -> El {
             match popups.tabbing(tx.clock()) {
                 Some(Way::Back) => tx.focus(trigger.clone(), true),
                 Some(Way::On) => tx.focus_next_in(content.clone(), true),
-                None => tx.focus_next_in(content.clone(), popups.entered_by_keys),
+                None => focus_on_open(initial.clone(), content.clone(), popups.entered_by_keys, tx),
             }
         })
     };
@@ -1127,6 +1157,8 @@ pub struct Popover<'a> {
     gap: f32,
     align_offset: f32,
     anchor: Option<Anchor>,
+    initial_focus: Option<String>,
+    final_focus: Option<String>,
     modality: Modality,
     backdrop: Option<El>,
     virtual_anchor: bool,
@@ -1158,6 +1190,8 @@ impl<'a> Popover<'a> {
             gap: 8.0,
             align_offset: 0.0,
             anchor: None,
+            initial_focus: None,
+            final_focus: None,
             modality: Modality::NonModal,
             backdrop: None,
             virtual_anchor: false,
@@ -1266,6 +1300,20 @@ impl<'a> Popover<'a> {
     /// Fades the panel without scaling it, as the legacy `Popover.Content` does.
     pub fn legacy(mut self) -> Self {
         self.legacy = true;
+        self
+    }
+
+    /// The key of the control that takes the focus when the panel opens by the mouse or a key.
+    /// Without it, the panel takes the focus. A panel opened by hover takes no focus.
+    pub fn initial_focus(mut self, key: impl Into<String>) -> Self {
+        self.initial_focus = Some(key.into());
+        self
+    }
+
+    /// The key of the control that takes the focus when the panel closes. Without it, or when the
+    /// key is not in the window, the trigger takes the focus.
+    pub fn final_focus(mut self, key: impl Into<String>) -> Self {
+        self.final_focus = Some(key.into());
         self
     }
 
@@ -1471,6 +1519,7 @@ impl<'a> Popover<'a> {
             }
             if let Some(close) = dismiss {
                 let (lens, key, outside) = (Rc::clone(&self.ui.lens), self.key.clone(), close.clone());
+                let final_focus = self.final_focus.clone();
                 let instant = instant_close.clone().unwrap_or_else(|| close.clone());
                 let (escape, tab_close) = (instant.clone(), instant.clone());
                 let content = headless::content_key(&self.key);
@@ -1482,22 +1531,27 @@ impl<'a> Popover<'a> {
                         // A press that takes the focus out of the popover closes it at once, any other press with motion.
                         // Another popup's trigger counts as a place that takes no focus, as in Base UI.
                         let (outside, held, instant) = (outside.clone(), tx.focus_within(&content), instant.clone());
+                        let (owner, back) = (headless::trigger_key(&key), final_focus.clone());
                         tx.read_elements_erased(move |s, elements, tx| {
                             if held && press_takes_focus(elements, [p.window_x, p.window_y]) {
                                 instant.call(s, tx);
                             } else {
                                 outside.call(s, tx);
+                                if held {
+                                    let target = back.filter(|k| in_window(elements, k)).unwrap_or(owner);
+                                    tx.return_focus(target, true);
+                                }
                             }
                         });
                     }
                 }));
                 if !hover_open {
-                    panel = tab_loop(panel, self.ui, &self.key, &tab_close);
+                    panel = tab_loop(panel, self.ui, &self.key, &tab_close, self.initial_focus.clone());
                 }
-                let owner = headless::trigger_key(&self.key);
+                let (owner, back) = (headless::trigger_key(&self.key), self.final_focus.clone());
                 panel = panel.chain_on_escape_handler(TxHandler::from_erased(move |s, tx| {
                     if !hover_open {
-                        tx.return_focus(owner.clone(), true);
+                        focus_after_close(back.clone(), owner.clone(), tx, |tx, key| tx.return_focus(key, true));
                     }
                     escape.call(s, tx);
                 }));
