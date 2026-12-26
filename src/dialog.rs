@@ -1106,14 +1106,25 @@ fn mount_with(
 ) {
     let fill = k.recessed.alpha(0.8);
     let non_modal = modality == Modality::NonModal;
+    let trap = modality == Modality::TrapFocus;
     if non_modal {
         dialog = dialog.modal(false);
     }
-    let scrim = el()
+    if trap {
+        // Tab stays in the dialog, but the page outside its layer stays live, so the wheel scrolls it.
+        dialog = dialog.click_outside(false).modal_scope(headless::dialog_layer_key(&id));
+    }
+    let mut scrim = el()
         .fill(fill)
         .transition(Transition::opacity())
         .transition_motion(enter, exit)
         .transition_opacity_motion(enter, exit);
+    if trap {
+        scrim = scrim.wheel_passes_below();
+        if let (true, Some(close)) = (pointer, close.clone()) {
+            scrim = scrim.on_press(close);
+        }
+    }
     let scrim = if fade_scrim {
         let curve = Curve::tween_proportional(0.15, EASE);
         recolor(scrim.animated_changes(), Property::Fill, fill, curve)
@@ -1151,7 +1162,7 @@ fn mount_with(
     if non_modal {
         layer.push(non_modal_scrim(&id, close.filter(|_| pointer), k));
     }
-    let place = if non_modal { place.wheel_passes_below() } else { place };
+    let place = if non_modal || trap { place.wheel_passes_below() } else { place };
     dialog.content(panel).scrim(scrim).layer_box(place).build(layer);
     let pushed: Vec<El> = layer.drain(start..).collect();
     let last = pushed.len();

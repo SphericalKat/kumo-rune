@@ -1,7 +1,5 @@
 //! The groups, menus, badges and sliding views of a sidebar.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
 use rune::live::Property;
@@ -39,12 +37,8 @@ fn side_motion(ctx: &SidebarContext) -> Anim {
     Curve::tween_proportional(ctx.animation(), SIDEBAR_EASE)
 }
 
-thread_local! {
-    static FOCUS_INK: RefCell<HashMap<String, Live<f32>>> = RefCell::default();
-}
-
-fn focus_ink(key: String) -> Live<f32> {
-    FOCUS_INK.with_borrow_mut(|map| map.entry(key).or_insert_with(|| Live::new(0.0)).clone())
+fn focus_ink(ctx: &SidebarContext, key: String) -> Live<f32> {
+    ctx.state.focus_inks.borrow_mut().entry(key).or_insert_with(|| Live::new(0.0)).clone()
 }
 
 fn item_wrap(ctx: &SidebarContext, item_id: Option<String>, collapsed: bool, button: El) -> El {
@@ -430,7 +424,7 @@ impl<'a> SidebarMenuButton<'a> {
         let button_key = ctx.keyed(&format!("menu-button-{label}"));
         let hover_key = ctx.keyed(&format!("menu-hover-{label}"));
         let color_curve: Anim = Curve::tween_proportional(ctx.animation(), EASE);
-        let focus_live = focus_ink(format!("{button_key}-focus"));
+        let focus_live = focus_ink(ctx, format!("{button_key}-focus"));
 
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
@@ -767,7 +761,7 @@ impl<'a> SidebarMenuSubButton<'a> {
         let button_key = ctx.keyed(&format!("sub-button-{label}"));
         let hover_key = ctx.keyed(&format!("sub-hover-{label}"));
         let color_curve: Anim = Curve::tween_proportional(0.15, EASE);
-        let focus_live = focus_ink(format!("{button_key}-focus"));
+        let focus_live = focus_ink(ctx, format!("{button_key}-focus"));
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
             extras.push(
@@ -912,24 +906,34 @@ impl<'a> SidebarMenuChevron<'a> {
     }
 
     /// Draws a 12 point caret that points down when `open` is true. It is hidden while the sidebar is collapsed,
-    /// brightens on hover and takes the strong text colour on focus.
+    /// brightens on hover and takes the strong text colour on keyboard focus.
     pub fn build(self, k: &Theme) -> El {
         let curve: Anim = Curve::tween_proportional(0.2, EASE);
-        let mut icon = recolor(
-            glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
-                .animated_changes()
-                .instant_entrances()
-                .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
-                .rotate_motion(curve)
-                .group_opacity(0.4, 1.0)
-                .group_motion(curve, curve),
+        let base = recolor(
+            glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default).frame_motion(Anim::INSTANT),
             Property::TextColor,
             k.text_default,
             self.color_motion,
         );
+        let mut icon = el().shrink_by(0.0).child(base);
         if let Some(key) = self.focus_key {
-            icon = icon.group_color(k.text_strong).group_focus_within(key).group_motion(curve, curve);
+            let strong = recolor(
+                glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_strong).absolute(0.0, 0.0).frame_motion(Anim::INSTANT),
+                Property::TextColor,
+                k.text_strong,
+                self.color_motion,
+            )
+            .live_opacity(focus_ink(self.ctx, format!("{key}-focus")).smooth_with(self.color_motion))
+            .a11y_hidden();
+            icon = icon.child(strong);
         }
+        icon = icon
+            .animated_changes()
+            .instant_entrances()
+            .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
+            .rotate_motion(curve)
+            .group_opacity(0.4, 1.0)
+            .group_motion(curve, curve);
         let mut wrap =
             row().grow(1.0).shrink_by(0.0).min_w(12.0).justify_end().items_center().hidden(self.ctx.is_collapsed());
         if let Some(key) = self.hover_key {

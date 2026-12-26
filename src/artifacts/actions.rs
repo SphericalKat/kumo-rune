@@ -143,7 +143,12 @@ impl SheetAction {
         let icon_ink = if self.danger { k.text_danger } else { k.text_subtle };
         let mut words = col().min_w(0.0).grow(1.0).shrink().child(say(self.label.clone(), BASE, ink).truncate());
         if let Some(hint) = self.hint {
-            words = words.child(ArtifactsFileLabel::new(hint).style(SM).color(k.text_subtle).build(k));
+            words = words.child(
+                ArtifactsFileLabel::new(format!("sheet-action-hint-{}", self.label), hint)
+                    .style(SM)
+                    .color(k.text_subtle)
+                    .build(k),
+            );
         }
         let mut body = sheet_row_classes(row(), k);
         if let Some(width) = self.width {
@@ -1680,7 +1685,10 @@ fn repo_action_rows(
             .gap(2.0)
             .py(4.0)
             .child(
-                ArtifactsFileLabel::new(base_name(&file.path)).style(weight(XS, 500.0)).color(k.text_subtle).build(k),
+                ArtifactsFileLabel::new(format!("file-details-name-{}", file.path), base_name(&file.path))
+                    .style(weight(XS, 500.0))
+                    .color(k.text_subtle)
+                    .build(k),
             )
             .child(say(file_details(file, labels), XS, k.text_subtle));
         list = list.child(el().role("listitem").child(info));
