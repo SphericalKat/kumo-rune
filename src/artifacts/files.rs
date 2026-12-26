@@ -1498,6 +1498,7 @@ fn readme_section<S: 'static>(
     )
 }
 
+#[expect(clippy::too_many_arguments, reason = "the row reads the block's inputs")]
 fn entry_row<S: 'static>(
     entry: &TreeEntry,
     key: &str,
