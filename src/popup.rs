@@ -884,7 +884,7 @@ impl<'a> Tooltip<'a> {
                 6.0,
                 self.gap,
                 5.0,
-                false,
+                true,
                 self.arrow,
                 self.arrow,
                 k,
@@ -916,6 +916,7 @@ impl<'a> Tooltip<'a> {
             FloatingPlacement::new(centered(placed_side, self.align))
                 .gap(self.ui.popups.whole_gap(&self.key, placed_side, self.gap))
                 .margin(5.0)
+                .shift(false)
                 // Kumo caps the tooltip's width, never its height, so it may overhang the window bottom.
                 .fit(false),
         );
