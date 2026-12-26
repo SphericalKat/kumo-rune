@@ -1104,7 +1104,8 @@ fn mount_with(
     let non_modal = modality == Modality::NonModal;
     let trap = modality == Modality::TrapFocus;
     if non_modal {
-        dialog = dialog.modal(false);
+        // The scrim takes the press and closes unless the touch was a pan, so the dialog's own outside press stays off.
+        dialog = dialog.modal(false).click_outside(false);
     }
     if trap {
         // Tab stays in the dialog, but the page outside its layer stays live, so the wheel scrolls it.
@@ -1136,7 +1137,8 @@ fn mount_with(
     let mut panel = watch_keys(panel);
     if let (true, true, Some(leave)) = (non_modal, pointer, close.clone()) {
         panel = panel.chain_on_focus_within_change_handler(BoolHandler::from_erased(move |s, inside, tx| {
-            if !inside {
+            // Focus that goes nowhere, as on a press on plain content, does not close, as in Base UI.
+            if !inside && tx.focused().is_some() {
                 leave.call(s, tx);
             }
         }));
