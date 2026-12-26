@@ -147,7 +147,11 @@ fn placement(
     } else if align != rune::Align::Center && collide.abs() <= 1.0 {
         if align == rune::Align::End { 1.0 } else { 0.0 }
     } else {
-        0.5
+        // Base UI's arrow position: the trigger's centre, measured in the panel. An align offset moves the panel,
+        // so the centre moves with it.
+        let anchor_mid =
+            if horizontal { anchor[0] + anchor[2] / 2.0 - visual[0] } else { anchor[1] + anchor[3] / 2.0 - visual[1] };
+        (anchor_mid / cross_len).clamp(0.0, 1.0)
     };
     let side = match arrow.side {
         Side::Top => (h + gap) / h,
