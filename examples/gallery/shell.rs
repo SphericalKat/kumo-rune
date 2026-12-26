@@ -34,20 +34,6 @@ const LINK: f32 = 34.5625;
 const LINK_MARGIN: f32 = 0.796875;
 const PANEL: f32 = 256.0;
 const DRAWER: f32 = 288.0;
-/// The top-level links of Kumo's drawer after Home, in Kumo's order.
-const TOP_LINKS: [(&str, &str); 11] = [
-    ("installation", "Installation"),
-    ("components-vs-blocks", "Components vs Blocks"),
-    ("contributing", "Contributing"),
-    ("colors", "Colors"),
-    ("accessibility", "Accessibility"),
-    ("figma", "Figma Resources"),
-    ("cli", "CLI"),
-    ("skill", "Design skill"),
-    ("registry", "Registry"),
-    ("streaming", "Streaming UI"),
-    ("changelog", "Changelog"),
-];
 
 /// A picture for the button under the menu icon, which draws itself.
 static NO_ICON: Icon = Icon::svg("kumo_no_icon", r#"<svg viewBox="0 0 20 20"></svg>"#);
@@ -328,12 +314,11 @@ fn group_panel(index: usize, open: bool, rows: Vec<El>) -> El {
 
 fn nav_body(s: &State, k: &Theme) -> El {
     let active = s.page.as_deref();
-    let mut links = col().w_full().gap(1.0).child(nav_link("home", "Home", false, active.is_none(), k));
-    for (slug, title) in TOP_LINKS {
-        links = links.child(nav_link(slug, title, false, active == Some(slug), k));
-    }
-    let mut content =
-        col().w_full().child(search::button(k)).child(links).child(el().w_full().h(1.0).my(16.0).fill(k.hairline));
+    let mut content = col()
+        .w_full()
+        .child(search::button(k))
+        .child(col().w_full().gap(1.0).child(nav_link("home", "Home", false, active.is_none(), k)))
+        .child(el().w_full().h(1.0).my(16.0).fill(k.hairline));
     let all = groups();
     let last = all.len().saturating_sub(1);
     for (index, (label, items)) in all.into_iter().enumerate() {
