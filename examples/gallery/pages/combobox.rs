@@ -161,6 +161,10 @@ pub struct State {
     behind: usize,
     complete: SuggestState,
     read_only_many: SuggestState,
+    focus: SuggestState,
+    app: SuggestState,
+    app_opened: usize,
+    app_closed: usize,
     opened: usize,
     closed: usize,
     sizes_sm: SuggestState,
@@ -223,6 +227,10 @@ impl Default for State {
             behind: 0,
             complete: SuggestState::default(),
             read_only_many: SuggestState::default(),
+            focus: SuggestState::default(),
+            app: SuggestState::default(),
+            app_opened: 0,
+            app_closed: 0,
             opened: 0,
             closed: 0,
             sizes_sm: SuggestState::default(),
@@ -721,6 +729,20 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         Text::new(format!("Opened: {} Closed: {}", page.opened, page.closed)).size(Size::Sm).secondary().build(k),
     );
 
+    let focus_demo = {
+        let start = Button::new("Start").key("cb-focus-start").build(k);
+        let end = Button::new("End").key("cb-focus-end").build(k);
+        let combobox = Combobox::new("cb-focus", "Fruits", &page.focus, |s: &mut crate::State| &mut state(s).focus)
+            .trigger_value()
+            .width(200.0)
+            .search("Search fruits")
+            .options(FRUITS[..10].iter().copied())
+            .initial_focus("cb-focus-start")
+            .final_focus("cb-focus-end")
+            .build(k, layer);
+        col().items_start().gap(8.0).child(row().gap(8.0).child(start).child(end)).child(combobox)
+    };
+
     let read_only_many = Combobox::new("cb-read-only-many", "Fruits", &page.read_only_many, |s: &mut crate::State| {
         &mut state(s).read_only_many
     })
@@ -730,6 +752,28 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .selected(["Apple", "Banana"])
     .read_only(true)
     .build(k, layer);
+
+    let app_list = Combobox::new("cb-app", "Fruit", &page.app, |s: &mut crate::State| &mut state(s).app)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .on_open_change_complete(|s: &mut crate::State, open: bool| {
+            if open { state(s).app_opened += 1 } else { state(s).app_closed += 1 }
+        })
+        .build(k, layer);
+    let app_buttons = row()
+        .gap(8.0)
+        .child(Button::new("Open from app").on_press(|s: &mut crate::State| state(s).app.open()).build(k))
+        .child(Button::new("Close from app").on_press(|s: &mut crate::State| state(s).app.close()).build(k))
+        .child(
+            Button::new("Open and close in one frame")
+                .on_press(|s: &mut crate::State| {
+                    state(s).app.open();
+                    state(s).app.close();
+                })
+                .build(k),
+        );
+    let app_count = Text::new(format!("Opened: {} Closed: {}", page.app_opened, page.app_closed)).size(Size::Sm).secondary().build(k);
+    let app_demo = col().items_start().gap(8.0).child(app_count).child(app_buttons).child(app_list);
 
     vec![
         ("Combobox", hero),
@@ -764,5 +808,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Behind and Non-Modal", behind_demo),
         ("Open Change Complete", complete_demo),
         ("Read-Only Multiple", read_only_many),
+        ("Initial and Final Focus", focus_demo),
+        ("App Driven", app_demo),
     ]
 }
