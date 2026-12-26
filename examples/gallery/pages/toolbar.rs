@@ -11,6 +11,7 @@ pub struct State {
     sizes: [TextEdit; 4],
     mixed: TextEdit,
     worker: TextEdit,
+    worker_error: TextEdit,
     labels: TextEdit,
     combo: SuggestState,
     combo_current: Option<String>,
@@ -32,6 +33,7 @@ impl Default for State {
             sizes: std::array::from_fn(|_| TextEdit::default()),
             mixed: TextEdit::default(),
             worker: TextEdit::default(),
+            worker_error: TextEdit::new("my-worker"),
             labels: TextEdit::default(),
             combo: SuggestState::default(),
             combo_current: None,
@@ -256,6 +258,19 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .button(Button::new("Three"))
             .build(k),
     );
+    let input_error = Toolbar::new("Worker subdomain")
+        .with(|e| e.w_full().max_w(512.0))
+        .track(&s.ui, "toolbar-input-group-error")
+        .input_group(
+            InputGroup::new(&page.worker_error)
+                .label("Worker subdomain")
+                .placeholder("my-worker")
+                .suffix(".workers.dev")
+                .error("This subdomain is unavailable")
+                .on_edit(|s: &mut crate::State| &mut state(s).worker_error),
+        )
+        .button(Button::new("Visit"))
+        .build(k);
     vec![
         ("Toolbar", dns),
         ("Select", select),
@@ -270,5 +285,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Disabled Items", disabled_items),
         ("Vertical", vertical),
         ("No Wrap", no_wrap),
+        ("Input Group Error", input_error),
     ]
 }
