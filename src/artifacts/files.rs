@@ -1510,7 +1510,7 @@ fn entry_row<S: 'static>(
 ) -> El {
     let is_folder = entry.kind == TreeEntryType::Tree;
     let path = join_path(folder, &entry.name);
-    let mut inner = row().min_w(0.0).items_center().gap(10.0);
+    let mut inner = row().grow(1.0).shrink().min_w(0.0).items_center().gap(10.0);
     if is_folder {
         inner = inner
             .child(glyph(&FOLDER_FILL, 16.0, k.brand).shrink_by(0.0))

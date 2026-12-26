@@ -1078,7 +1078,7 @@ fn commit_meta<S: 'static>(
         when = when.child(say(labels.first_commit.clone(), XS, k.text_subtle).nowrap());
     }
     let meta_line = if narrow {
-        col().w_full().gap(6.0).items_start().child(author_label).child(when)
+        col().w_full().gap(6.0).items_start().child(author_label.max_w_frac(1.0)).child(when)
     } else {
         row().flex_wrap().items_center().gaps(6.0, 4.0).child(author_label).child(when)
     };
