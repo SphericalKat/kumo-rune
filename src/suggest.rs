@@ -667,7 +667,7 @@ impl PopupWire {
             say(item.label.clone(), style, ink).a11y_hidden().h(style.line_px())
         };
         let mut e = row_fill(
-            el().grid_columns(&[GridTrack::max_content(), GridTrack::fixed(16.0)])
+            el().grid_columns(&[GridTrack::fr(1.0), GridTrack::fixed(16.0)])
                 .gap(8.0)
                 .mx(6.0)
                 .px(8.0)
