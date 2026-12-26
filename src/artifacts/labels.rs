@@ -273,6 +273,10 @@ pub struct Labels {
     pub media_speed_normal: String,
     /// The more menu item that opens the picture in picture window.
     pub media_picture_in_picture: String,
+    /// The more menu item that makes a video fill the window.
+    pub media_full_screen: String,
+    /// The more menu item that leaves full screen.
+    pub media_exit_full_screen: String,
     /// The title when a preview cannot be shown.
     pub preview_failed: String,
     /// The button that switches from a preview to the file's code.
@@ -675,6 +679,8 @@ impl Default for Labels {
             media_playback_speed: "Playback speed".into(),
             media_speed_normal: "Normal".into(),
             media_picture_in_picture: "Picture-in-Picture".into(),
+            media_full_screen: "Full screen".into(),
+            media_exit_full_screen: "Exit full screen".into(),
             preview_failed: "This file can't be previewed".into(),
             show_code: "Show code".into(),
             show_preview: "Show preview".into(),

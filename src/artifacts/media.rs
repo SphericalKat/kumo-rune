@@ -6,13 +6,15 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::f32::consts::PI;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rune::{
-    Anim, BoolHandler, Curve, Drag, DragHandler, Easing, El, Icon, Key, KeyEvent, KeyHandler, MediaSource, MediaStream,
-    Phase, Player, PlayerState, PointerHandler, StepPosition, SurfaceFit, Tx, TxHandler, col, el, row, text,
+    Anim, BoolHandler, Color, Curve, Drag, DragHandler, Easing, El, Family, Icon, Key, KeyEvent, KeyHandler,
+    MediaSource, MediaStream, Phase, Player, PlayerState, PointerHandler, StepPosition, SurfaceFit, TextStyle, Tx,
+    TxHandler, col, el, row, text,
 };
 
 use super::labels::Labels;
@@ -21,7 +23,6 @@ use crate::base::{On, focus_ring, glyph};
 use crate::dropdown::{Dropdown, DropdownItem, Submenu};
 use crate::icons;
 use crate::theme::Theme;
-use crate::type_::BASE;
 
 /// Seconds between two frames of the player while it plays or loads.
 const FRAME: Duration = Duration::from_millis(33);
@@ -29,8 +30,8 @@ const FRAME: Duration = Duration::from_millis(33);
 /// Seconds that a request for a build may wait before the block counts as gone.
 const IDLE_SECONDS: f64 = 0.5;
 
-/// Seconds that the video's controls stay up after the pointer rests while it plays.
-const REST_SECONDS: f64 = 3.0;
+/// Seconds that the video's controls stay up after the pointer rests while it plays. Chrome fades them after about 2.5.
+const REST_SECONDS: f64 = 2.5;
 
 /// Seconds that the Left and Right keys move the playback position.
 const KEY_SEEK: f64 = 5.0;
@@ -44,13 +45,24 @@ const AUDIO_WIDTH: f32 = 576.0;
 /// The width of the video, `max-w-3xl` in Kumo.
 const VIDEO_WIDTH: f32 = 768.0;
 
-/// The tallest the video is drawn, in points. Kumo uses `70vh`, which has no equal in Rune's preview.
-const VIDEO_MAX_HEIGHT: f32 = 480.0;
+/// The window height the video assumes when Rune has not measured the window yet, in points.
+const DEFAULT_WINDOW_HEIGHT: f32 = 768.0;
+
+/// The share of the window height that the video may take. Kumo uses `70vh`.
+const VIDEO_WINDOW_SHARE: f32 = 0.7;
 
 /// The audio bar's height. Chrome draws it 54 points tall.
 const BAR_HEIGHT: f32 = 54.0;
 /// A button and the rail's box. Chrome uses 32 points.
 const BUTTON: f32 = 32.0;
+/// A button of the video's controls. Chrome uses 48 points.
+const VIDEO_BUTTON: f32 = 48.0;
+/// The height of the video's rail. Chrome uses 24 points, with the track at its top.
+const VIDEO_RAIL: f32 = 24.0;
+/// The height of the video's band of buttons and rail. Chrome uses 72 points.
+const VIDEO_BAND: f32 = 72.0;
+/// The height of the shade under the video's controls. Chrome uses 112 points.
+const VIDEO_SHADE: f32 = 112.0;
 /// A button's icon. Chrome draws its 24-unit icon at 24 points.
 const ICON: f32 = 24.0;
 /// The height of a track. Chrome uses 4 points.
@@ -59,8 +71,6 @@ const TRACK_HEIGHT: f32 = 4.0;
 const KNOB: f32 = 12.0;
 /// The space before the track in a rail or in the open volume slider. Chrome uses 16 points.
 const TRACK_INSET: f32 = 16.0;
-/// The width of the volume group when the slider is open: the slider and the mute button. Chrome uses 100 points.
-const VOLUME_OPEN: f32 = 100.0;
 /// The width of the volume slider when open: the 16 points before its track and the 52-point track.
 const VOLUME_SLIDER_OPEN: f32 = 68.0;
 /// The space between the play button and the current time, in points.
@@ -100,6 +110,8 @@ pub(crate) struct MediaEntry {
     /// What the controls showed at the last poll. A change asks the app to build again.
     shown: Cell<Shown>,
     menu_open: Cell<bool>,
+    /// Whether the video fills the window, as set by `set_full_screen`.
+    full_screen: Cell<bool>,
     volume_open: Cell<bool>,
     /// Whether the pointer is over the rail. Its thumb shows then.
     rail_hover: Cell<bool>,
@@ -218,6 +230,7 @@ impl MediaEntry {
             drawn: Cell::new(0),
             shown: Cell::new(Shown::default()),
             menu_open: Cell::new(false),
+            full_screen: Cell::new(false),
             volume_open: Cell::new(false),
             rail_hover: Cell::new(false),
             scrub: Cell::new(None),
@@ -312,9 +325,62 @@ pub(super) fn render(input: &PreviewInput, kind: MediaKind) -> Result<El, Previe
     })
 }
 
+/// The look of one Chrome control set: the audio bar, or the controls over a video.
+#[derive(Clone, Copy)]
+struct Look {
+    /// The size of a button. Chrome's icon is 24 points in it.
+    button: f32,
+    /// The colour of the icons.
+    icon: Color,
+    /// The colour of the times.
+    time: Color,
+    /// The played part of a track, and the thumb.
+    played: Color,
+    /// The rest of a track once the file has loaded.
+    buffered: Color,
+    /// The rest of a track before the file has loaded.
+    unbuffered: Color,
+    /// The height of the rail's box.
+    rail: f32,
+    /// Whether the track sits at the top of the rail's box, as it does under a video.
+    at_top: bool,
+}
+
+/// The look of the audio bar. Chrome draws its controls in `WindowText`, black in light mode and white in dark mode.
+fn audio_look(k: &Theme) -> Look {
+    Look {
+        button: BUTTON,
+        icon: ink(k, 1.0),
+        time: ink(k, 0.87),
+        played: ink(k, 0.87),
+        buffered: ink(k, 0.54),
+        unbuffered: ink(k, 0.2),
+        rail: BUTTON,
+        at_top: false,
+    }
+}
+
+/// The look of the controls over a video. Chrome draws the times and the track in white, and the icons in `Window`,
+/// which is white in light mode and near black in dark mode.
+fn video_look(k: &Theme) -> Look {
+    let white = Color::srgb_u8(255, 255, 255);
+    let window = if k.dark { Color::srgb_u8(18, 18, 18) } else { white };
+    Look {
+        button: VIDEO_BUTTON,
+        icon: window,
+        time: white,
+        played: white,
+        buffered: white.alpha(0.54),
+        unbuffered: white.alpha(0.3),
+        rail: VIDEO_RAIL,
+        at_top: true,
+    }
+}
+
 /// The audio bar. Chrome draws it on the page with no fill, and its controls keep 10 points from each side.
 fn audio_bar(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     let shown = entry.snapshot(input.ui.now);
+    let look = audio_look(k);
     row()
         .key(format!("{}-bar", entry.key))
         .w_full()
@@ -322,12 +388,69 @@ fn audio_bar(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
         .h(BAR_HEIGHT)
         .items_center()
         .px(10.0)
-        .children(bar_parts(entry, input, k, shown))
+        .children(audio_parts(entry, input, k, shown, look))
 }
 
+/// The parts of the audio bar in order: play, time, rail, length, mute with volume, and the more menu.
+fn audio_parts(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Shown, look: Look) -> Vec<El> {
+    let (time, length) = times(shown);
+    vec![
+        play_button(entry, input, k, shown, look),
+        spacer(AFTER_PLAY),
+        time_text(clock_text(time), look.time),
+        spacer(AFTER_CURRENT),
+        time_text(remaining_text(length), look.time),
+        rail(entry, input.labels, shown, look),
+        volume_group(entry, input, k, shown, look),
+        more_menu(entry, input, k, shown, look),
+    ]
+}
+
+/// The video picture. Chrome's small controls sit over its lower 112 points, which fade with a 0.25 second ease when
+/// the pointer rests. A press on the picture plays or pauses it. In full screen the picture moves to a layer over the
+/// window, and its place keeps a black box.
 fn video_frame(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     let (w, h) = entry.player.natural_size().unwrap_or((16, 9));
+    let ratio = w as f32 / h as f32;
+    let max_height = window_height() * VIDEO_WINDOW_SHARE;
+    if entry.full_screen.get() {
+        let overlay = full_screen_layer(entry, input, k);
+        input.layer.borrow_mut().push(overlay);
+        return el()
+            .key(format!("{}-frame", entry.key))
+            .w_full()
+            .max_w(VIDEO_WIDTH)
+            .max_h(max_height)
+            .aspect_ratio(ratio)
+            .fill(Color::srgb_u8(0, 0, 0));
+    }
+    picture(entry, input, k).w_full().max_w(VIDEO_WIDTH).max_h(max_height).aspect_ratio(ratio)
+}
+
+/// The picture over the whole window. Escape leaves full screen, and the layer takes focus when it opens.
+fn full_screen_layer(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
+    let escape = {
+        let entry = Rc::clone(entry);
+        KeyHandler::from_erased(move |_s, ev: &KeyEvent, tx| {
+            if ev.key != Key::Escape {
+                return false;
+            }
+            set_full_screen(&entry, false, tx);
+            true
+        })
+    };
+    el().key(format!("{}-full-screen", entry.key))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(Color::srgb_u8(0, 0, 0))
+        .focusable(true)
+        .on_key_handler(escape)
+        .child(picture(entry, input, k).w_full().h_full())
+}
+
+/// The picture with its controls, at the size its caller gives it.
+fn picture(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     let shown = entry.snapshot(input.ui.now);
+    let look = video_look(k);
     let toggle = {
         let entry = Rc::clone(entry);
         TxHandler::from_erased(move |_s, tx| {
@@ -342,103 +465,122 @@ fn video_frame(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
             poke(tx);
         })
     };
-    let bar = col().key(format!("{}-bar", entry.key)).w_full().h_full().justify_end().child(
-        row()
-            .w_full()
-            .h(BAR_HEIGHT)
-            .items_center()
-            .gap(8.0)
-            .px(12.0)
-            .fill(k.elevated)
-            .opacity(if shown.controls { 1.0 } else { 0.0 })
-            .children(bar_parts(entry, input, k, shown)),
-    );
+    let band = col().key(format!("{}-band", entry.key)).w_full().h(VIDEO_BAND).children([
+        row().w_full().h(look.button).items_center().children(video_buttons(entry, input, k, shown, look)),
+        row().w_full().h(look.rail).children([rail(entry, input.labels, shown, look)]),
+    ]);
+    let shade = col()
+        .key(format!("{}-shade", entry.key))
+        .w_full()
+        .h(VIDEO_SHADE)
+        .justify_end()
+        .linear_gradient(PI, shade_stops())
+        .child(band);
+    let bar = col()
+        .key(format!("{}-bar", entry.key))
+        .w_full()
+        .h_full()
+        .justify_end()
+        .animated_changes()
+        .opacity(if shown.controls { 1.0 } else { 0.0 })
+        .opacity_motion(Anim::new(Curve::tween(0.25, Easing::EASE)))
+        .child(shade);
     el().key(format!("{}-picture", entry.key))
         .role("group")
         .label(input.path.to_owned())
-        .w_full()
-        .max_w(VIDEO_WIDTH)
-        .max_h(VIDEO_MAX_HEIGHT)
-        .aspect_ratio(w as f32 / h as f32)
-        .radius(10.0)
-        .clip_rounded(10.0)
         .video(&entry.player, SurfaceFit::Fit)
         .on_press(toggle)
         .on_pointer_move_local_handler(moved)
         .child(bar)
 }
 
-/// The parts of the bar in order: play, time, rail, length, mute with volume, and the more menu.
-fn bar_parts(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Shown) -> Vec<El> {
-    let labels = input.labels;
-    let scrubber = match entry.kind {
-        MediaKind::Audio => labels.media_scrubber_audio.clone(),
-        MediaKind::Video => labels.media_scrubber_video.clone(),
-    };
-    let length = shown.length_ms as f64 / 1000.0;
-    let time = shown.time_ms as f64 / 1000.0;
-    let play_label = if shown.playing { labels.media_pause.clone() } else { labels.media_play.clone() };
-    let play_icon = if shown.playing { &icons::PAUSE } else { &icons::PLAY };
-    let play = {
-        let entry = Rc::clone(entry);
-        let button = control_button(format!("{}-play", entry.key), play_label, play_icon, k);
-        button.on_press(TxHandler::from_erased(move |_s, tx| {
-            entry.toggle();
-            poke(tx);
-        }))
-    };
-    let mute_label = if shown.muted { labels.media_unmute.clone() } else { labels.media_mute.clone() };
-    let mute_icon = if shown.muted { &icons::SPEAKER_X } else { &icons::SPEAKER_HIGH };
-    let mute = {
-        let entry = Rc::clone(entry);
-        control_button(format!("{}-mute", entry.key), mute_label, mute_icon, k).on_press(TxHandler::from_erased(
-            move |_s, tx| {
-                entry.player.set_muted(!entry.player.muted());
-                poke(tx);
-            },
-        ))
-    };
-    let volume_group = {
-        let hovered = Rc::clone(entry);
-        let hover = BoolHandler::from_erased(move |_s, inside, tx| {
-            hovered.volume_open.set(inside);
-            poke(tx);
-        });
-        let open = shown.volume_open;
-        row()
-            .key(format!("{}-volume-group", entry.key))
-            .items_center()
-            .animated_changes()
-            .animated_width(if open { VOLUME_OPEN } else { BUTTON }, Anim::new(Curve::tween(MOTION, Easing::EASE)))
-            .children([volume_slider(entry, labels, k, shown), mute])
-            .on_hover_change_handler(hover)
-    };
-    let menu = more_menu(entry, input, k, shown);
+/// The buttons of the video's controls in order: play, time, length, a flexible gap, mute with volume, and the menu.
+fn video_buttons(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Shown, look: Look) -> Vec<El> {
+    let (time, length) = times(shown);
     vec![
-        play,
-        spacer(AFTER_PLAY),
-        time_text(time, k),
+        play_button(entry, input, k, shown, look),
+        time_text(clock_text(time), look.time),
         spacer(AFTER_CURRENT),
-        time_text(length, k),
-        rail(entry, &scrubber, k, shown),
-        volume_group,
-        menu,
+        time_text(remaining_text(length), look.time),
+        el().grow(1.0),
+        volume_group(entry, input, k, shown, look),
+        more_menu(entry, input, k, shown, look),
     ]
 }
 
-/// A time as the bar shows it: 14 points, at 87% of the text colour, as Chrome draws it.
-fn time_text(seconds: f64, k: &Theme) -> El {
-    text(clock_text(seconds)).font(BASE).color(k.text_default.alpha(0.87))
+/// The stops of Chrome's shade over the video: black that grows from transparent at the top of the 112 points to
+/// opaque at the bottom.
+fn shade_stops() -> Vec<(f32, Color)> {
+    const STOPS: [(f32, f32); 16] = [
+        (0.0, 0.0),
+        (8.1, 0.01),
+        (15.5, 0.047),
+        (22.5, 0.106),
+        (29.0, 0.176),
+        (35.3, 0.26),
+        (41.2, 0.353),
+        (47.1, 0.45),
+        (52.9, 0.55),
+        (58.8, 0.647),
+        (64.7, 0.74),
+        (71.0, 0.824),
+        (77.5, 0.894),
+        (84.5, 0.953),
+        (91.9, 0.99),
+        (100.0, 1.0),
+    ];
+    STOPS.iter().map(|(at, alpha)| (at / 100.0, Color::srgb_u8(0, 0, 0).alpha(*alpha))).collect()
+}
+
+/// The current time and the length, in seconds. The bar shows zero when the player has no length.
+fn times(shown: Shown) -> (f64, f64) {
+    (shown.time_ms as f64 / 1000.0, shown.length_ms as f64 / 1000.0)
+}
+
+/// The length after a slash, as Chrome writes it: `/ 0:06`.
+fn remaining_text(length: f64) -> String {
+    format!("/ {}", clock_text(length))
+}
+
+/// A time as the bar shows it: Chrome's 14-point Helvetica on 20 points.
+fn time_text(text_: String, color: Color) -> El {
+    text(text_).font(time_style()).color(color)
+}
+
+/// Chrome's time text. Chrome asks for Roboto and draws it in Helvetica on macOS.
+fn time_style() -> TextStyle {
+    TextStyle::new(14.0, 400.0).lh(20.0).family(Family::Named("Helvetica"))
+}
+
+/// Black or white at the given opacity, as the controls of the audio bar use.
+fn ink(k: &Theme, alpha: f32) -> Color {
+    let rgb = if k.dark { Color::srgb_u8(255, 255, 255) } else { Color::srgb_u8(0, 0, 0) };
+    rgb.alpha(alpha)
 }
 
 /// A gap of fixed width between two parts of the bar.
 fn spacer(width: f32) -> El {
-    el().w(width).h(BUTTON)
+    el().w(width)
 }
 
 /// Asks the app to build again on the next frame, after a handler changed the controls.
 fn poke(tx: &mut Tx) {
     tx.wake_after(Duration::ZERO);
+}
+
+/// Enters or leaves full screen for a player. Entering moves focus to the layer, so Escape reaches it.
+fn set_full_screen(entry: &MediaEntry, full: bool, tx: &mut Tx) {
+    entry.full_screen.set(full);
+    tx.set_full_screen(full);
+    if full {
+        tx.focus(format!("{}-full-screen", entry.key), true);
+    }
+    poke(tx);
+}
+
+/// The height of the window in points, or the default when Rune has not measured the window.
+fn window_height() -> f32 {
+    rune::memo::window_size().map_or(DEFAULT_WINDOW_HEIGHT, |(_, h)| h)
 }
 
 /// `m:ss`, or `h:mm:ss` from an hour on, as Chrome writes it. A negative time shows as zero.
@@ -448,73 +590,99 @@ fn clock_text(seconds: f64) -> String {
     if hours > 0 { format!("{hours}:{minutes:02}:{secs:02}") } else { format!("{minutes}:{secs:02}") }
 }
 
-fn control_button(key: String, label: String, icon: &'static Icon, k: &Theme) -> El {
+/// The play button, which plays or pauses the file.
+fn play_button(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Shown, look: Look) -> El {
+    let labels = input.labels;
+    let label = if shown.playing { labels.media_pause.clone() } else { labels.media_play.clone() };
+    let icon = if shown.playing { &icons::PAUSE } else { &icons::PLAY };
+    let entry = Rc::clone(entry);
+    control_button(format!("{}-play", entry.key), label, icon, look, k).on_press(TxHandler::from_erased(
+        move |_s, tx| {
+            entry.toggle();
+            poke(tx);
+        },
+    ))
+}
+
+fn control_button(key: String, label: String, icon: &'static Icon, look: Look, k: &Theme) -> El {
     let button = el()
         .key(key)
         .role("button")
         .label(label)
         .focusable(true)
-        .size(BUTTON, BUTTON)
-        .radius(BUTTON / 2.0)
+        .size(look.button, look.button)
+        .radius(look.button / 2.0)
         .center()
-        .child(glyph(icon, ICON, k.text_default));
+        .hover_fill(Color::srgb_u8(32, 33, 36).alpha(0.06))
+        .hover_motion(Anim::new(Curve::tween(0.25, Easing::EASE)), Anim::new(Curve::tween(0.25, Easing::EASE)))
+        .child(glyph(icon, ICON, look.icon));
     focus_ring(button, k)
 }
 
-/// The look of a slider: which part of the track is filled, and whether the thumb shows.
+/// Where the thumb of a slider sits, and how far the track is inset.
 #[derive(Clone, Copy)]
-struct SliderLook {
+struct Seek {
     /// Whether the file has loaded, so the rest of the track counts as buffered.
     loaded: bool,
     /// Whether the thumb shows.
     thumb: bool,
     /// The space before and after the track, in points.
     inset: (f32, f32),
+    /// The height of the slider's box.
+    height: f32,
+    /// Whether the track sits at the top of the box.
+    at_top: bool,
 }
 
-/// A slider with its track and thumb, drawn as Chrome draws a media control. The played part is 87% of the text
-/// colour. The rest is 54% when the file has loaded, and 20% before. The thumb fades in over 0.3 seconds.
-/// The thumb sits between the played part and the rest, so its centre is `fraction * (width - KNOB) + KNOB / 2`.
+/// A slider with its track and thumb, drawn as Chrome draws a media control. The played part, the buffered part and
+/// the rest use the colours of `look`. The thumb is 12 points and fades in over 0.3 seconds. Its centre sits on the
+/// track, so the centre is `fraction * (width - KNOB) + KNOB / 2`.
 fn slider(
     key: String,
     label: String,
     (value, max): (f64, f64),
     value_text: String,
     handlers: (DragHandler, KeyHandler),
-    look: SliderLook,
-    k: &Theme,
+    look: Look,
+    seek: Seek,
 ) -> El {
     let fraction = if max > 0.0 { (value / max).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let (drag, keys) = handlers;
-    let played = k.text_default.alpha(0.87);
-    let rest = k.text_default.alpha(if look.loaded { 0.54 } else { 0.2 });
-    let (left, right) = look.inset;
+    let rest = if seek.loaded { look.buffered } else { look.unbuffered };
+    let (left, right) = seek.inset;
+    let track = row().w_full().h_full().pl(left).pr(right);
+    let track = if seek.at_top { track.items_start() } else { track.items_center() };
     el().key(key)
         .role("slider")
         .label(label)
         .focusable(true)
-        .h(BUTTON)
+        .h(seek.height)
         .range_value(value, 0.0, max.max(1e-6))
         .a11y_value(value_text)
         .on_drag_handler(drag)
         .on_key_handler(keys)
         .child(
-            row().w_full().h_full().items_center().pl(left).pr(right).children([
-                el().h(TRACK_HEIGHT).grow(fraction).radius(TRACK_HEIGHT / 2.0).fill(played),
+            track.children([
+                el().h(TRACK_HEIGHT).grow(fraction).radius(TRACK_HEIGHT / 2.0).fill(look.played),
                 el().size(KNOB, KNOB)
                     .radius(KNOB / 2.0)
-                    .fill(played)
+                    .fill(look.played)
+                    .offset(0.0, if seek.at_top { -(KNOB - TRACK_HEIGHT) / 2.0 } else { 0.0 })
                     .animated_changes()
-                    .opacity(if look.thumb { 1.0 } else { 0.0 })
+                    .opacity(if seek.thumb { 1.0 } else { 0.0 })
                     .opacity_motion(Anim::new(Curve::tween(MOTION, Easing::EASE))),
                 el().h(TRACK_HEIGHT).grow(1.0 - fraction).radius(TRACK_HEIGHT / 2.0).fill(rest),
             ]),
         )
 }
 
-fn rail(entry: &Rc<MediaEntry>, label: &str, k: &Theme, shown: Shown) -> El {
-    let time = shown.time_ms as f64 / 1000.0;
-    let length = shown.length_ms as f64 / 1000.0;
+/// The rail that moves through the file. Dragging it seeks, and the arrow keys move by 5 seconds.
+fn rail(entry: &Rc<MediaEntry>, labels: &Labels, shown: Shown, look: Look) -> El {
+    let (time, length) = times(shown);
+    let scrubber = match entry.kind {
+        MediaKind::Audio => labels.media_scrubber_audio.clone(),
+        MediaKind::Video => labels.media_scrubber_video.clone(),
+    };
     let hovered = Rc::clone(entry);
     let hover = BoolHandler::from_erased(move |_s, inside, tx| {
         hovered.rail_hover.set(inside);
@@ -560,25 +728,60 @@ fn rail(entry: &Rc<MediaEntry>, label: &str, k: &Theme, shown: Shown) -> El {
             true
         })
     };
-    let look = SliderLook {
+    let seek = Seek {
         loaded: shown.state != STATE_LOADING,
         thumb: shown.rail_hover || shown.scrubbing,
         inset: (TRACK_INSET, TRACK_INSET),
+        height: look.rail,
+        at_top: look.at_top,
     };
     slider(
         format!("{}-rail", entry.key),
-        label.to_owned(),
+        scrubber,
         (time, length),
         format!("{} / {}", clock_text(time), clock_text(length)),
         (drag, keys),
         look,
-        k,
+        seek,
     )
     .grow(1.0)
     .on_hover_change_handler(hover)
 }
 
-fn volume_slider(entry: &Rc<MediaEntry>, labels: &Labels, k: &Theme, shown: Shown) -> El {
+/// The mute button and the volume slider that opens to its left. The mute button stays in place while the slider
+/// opens.
+fn volume_group(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Shown, look: Look) -> El {
+    let labels = input.labels;
+    let hovered = Rc::clone(entry);
+    let hover = BoolHandler::from_erased(move |_s, inside, tx| {
+        hovered.volume_open.set(inside);
+        poke(tx);
+    });
+    let mute = {
+        let entry = Rc::clone(entry);
+        let label = if shown.muted { labels.media_unmute.clone() } else { labels.media_mute.clone() };
+        let icon = if shown.muted { &icons::SPEAKER_X } else { &icons::SPEAKER_HIGH };
+        control_button(format!("{}-mute", entry.key), label, icon, look, k).on_press(TxHandler::from_erased(
+            move |_s, tx| {
+                entry.player.set_muted(!entry.player.muted());
+                poke(tx);
+            },
+        ))
+    };
+    let open = shown.volume_open;
+    row()
+        .key(format!("{}-volume-group", entry.key))
+        .items_center()
+        .animated_changes()
+        .animated_width(
+            if open { look.button + VOLUME_SLIDER_OPEN } else { look.button },
+            Anim::new(Curve::tween(MOTION, Easing::EASE)),
+        )
+        .children([volume_slider(entry, labels, shown, look), mute])
+        .on_hover_change_handler(hover)
+}
+
+fn volume_slider(entry: &Rc<MediaEntry>, labels: &Labels, shown: Shown, look: Look) -> El {
     let volume = if shown.muted { 0.0 } else { shown.volume_pct as f64 / 100.0 };
     let drag = {
         let entry = Rc::clone(entry);
@@ -605,7 +808,7 @@ fn volume_slider(entry: &Rc<MediaEntry>, labels: &Labels, k: &Theme, shown: Show
         })
     };
     let open = shown.volume_open;
-    let look = SliderLook { loaded: true, thumb: open, inset: (TRACK_INSET, 0.0) };
+    let seek = Seek { loaded: true, thumb: open, inset: (TRACK_INSET, 0.0), height: look.button, at_top: false };
     slider(
         format!("{}-volume", entry.key),
         labels.media_volume.clone(),
@@ -613,7 +816,7 @@ fn volume_slider(entry: &Rc<MediaEntry>, labels: &Labels, k: &Theme, shown: Show
         format!("{}%", shown.volume_pct),
         (drag, keys),
         look,
-        k,
+        seek,
     )
     .focusable(open)
     .animated_changes()
@@ -622,7 +825,7 @@ fn volume_slider(entry: &Rc<MediaEntry>, labels: &Labels, k: &Theme, shown: Show
     .opacity_motion(Anim::new(Curve::tween(SLIDER_STEP, Easing::Steps(1, StepPosition::End))))
 }
 
-fn more_menu(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Shown) -> El {
+fn more_menu(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Shown, look: Look) -> El {
     let labels = input.labels;
     let toggle: On<bool> = {
         let entry = Rc::clone(entry);
@@ -634,7 +837,7 @@ fn more_menu(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Sho
             })
         })
     };
-    let trigger = control_button(format!("{}-more", entry.key), labels.media_more.clone(), &icons::MEDIA_MORE, k);
+    let trigger = control_button(format!("{}-more", entry.key), labels.media_more.clone(), &icons::MEDIA_MORE, look, k);
     let rate = entry.player.rate();
     let speeds = SPEEDS.into_iter().map(|speed| {
         let entry = Rc::clone(entry);
@@ -653,6 +856,18 @@ fn more_menu(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Sho
     }
     menu =
         menu.submenu(DropdownItem::new(labels.media_playback_speed.clone()).icon(&icons::MEDIA_SPEED), speed_submenu);
+    if entry.kind == MediaKind::Video {
+        let (label, icon) = if entry.full_screen.get() {
+            (labels.media_exit_full_screen.clone(), &icons::FULLSCREEN_EXIT)
+        } else {
+            (labels.media_full_screen.clone(), &icons::FULLSCREEN)
+        };
+        let entry = Rc::clone(entry);
+        menu = menu.item(DropdownItem::new(label).icon(icon).on_press(TxHandler::from_erased(move |_s, tx| {
+            let full = !entry.full_screen.get();
+            set_full_screen(&entry, full, tx);
+        })));
+    }
     if entry.kind == MediaKind::Video && entry.player.can_enter_picture_in_picture() {
         let entry = Rc::clone(entry);
         menu = menu.item(
