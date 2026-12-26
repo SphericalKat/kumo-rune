@@ -48,7 +48,7 @@ fn circle(k: &Theme) -> El {
 }
 // end
 
-// code: Parallel Branches
+// code: Parallel Branches | Parallel Branches #2
 fn parallel(ui: &Ui, key: &str, k: &Theme, layer: &mut Vec<El>) -> El {
     Flow::new(ui, key)
         .node("Start")
@@ -72,7 +72,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let hero = parallel(&s.ui, "flow-hero", k, layer);
     // end
 
-    // code: Parallel Branches
+    // code: Parallel Branches #2
     let branches = parallel(&s.ui, "flow-parallel", k, layer);
     // end
 

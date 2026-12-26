@@ -101,6 +101,10 @@ const SHARED_BASH: &str = r##"cargo run"##;
 const SHARED_TOML: &str = r##"kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }"##;
 
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+    // code: Basic | Result | Rust | Highlight Lines | Line Numbers | Plain | Full Featured | Shared Provider
+    // `source::rust(code)` is `Code::new(code)` with the words coloured by `.token(range, token)`.
+    // end
+
     // code: Basic
     let basic = source::rust(BASIC).build(k);
     // end
