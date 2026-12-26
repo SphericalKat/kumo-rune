@@ -5,8 +5,8 @@ use std::rc::Rc;
 use rune::live::{Bound, Property};
 use rune::{
     Anim, AnimExt, AnyPressHandler, BoolHandler, Color, Cursor, Easing, El, IconSource, KeyEvent, KeyHandler, Live,
-    Pick, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, StateAccess, TextStyle, Transition, Tx, TxHandler,
-    el, icon, row, text,
+    Pick, PointerButton, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, StateAccess, TextStyle, Transition,
+    Tx, TxHandler, el, icon, row, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -778,6 +778,21 @@ pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static
         let f = Rc::clone(&f);
         TxHandler::new(move |s: &mut S, _| f(s, value.clone()))
     })
+}
+
+/// Runs `close` when a primary press lands at a point `outside` accepts.
+///
+/// The press is not stopped, so the page under it still gets it. Use this for a popup that must not cover the page.
+pub(crate) fn close_on_outside_press(
+    surface: El,
+    outside: impl Fn(StateAccess<'_>, [f32; 2]) -> bool + 'static,
+    close: impl Fn(StateAccess<'_>, &mut Tx) + 'static,
+) -> El {
+    surface.on_any_press_handler(AnyPressHandler::from_erased(move |mut s, button, p, tx| {
+        if button == PointerButton::Primary && outside(s.reborrow(), [p.window_x, p.window_y]) {
+            close(s, tx);
+        }
+    }))
 }
 
 /// Closes a popup without motion and reports the end, which [`settled`] cannot see then.

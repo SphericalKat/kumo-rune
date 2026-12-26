@@ -87,6 +87,10 @@ pub(crate) struct SelectMem {
     pub typing: String,
     pub typing_at: f64,
     pub anchor: Option<[f32; 4]>,
+    /// The rect of the element an open list is anchored to by key.
+    pub element: Option<[f32; 4]>,
+    /// The rect of the open list, so a press inside it does not close it.
+    pub list: Option<[f32; 4]>,
     pub pointer_focus: bool,
     pub keyboard_focus: bool,
     pub force_ring: bool,
