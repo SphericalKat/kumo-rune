@@ -2238,12 +2238,13 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 let key_handler =
                     finder_input_key_handler(self.key.clone(), move |s: &mut S| key_acc(s), paths, recent);
                 let finder_key = format!("{}-finder", self.key);
+                let cell = finder_cell_key(&controls_key);
                 let morph = ArtifactsSearchMorph::new(finder_key, self.state.finder_open, &self.state.finder_query)
                     .label(labels.find_file_by_name.clone())
                     .placeholder(labels.find_file_by_name.clone())
                     .cancel_label(labels.cancel_search.clone())
-                    .open_width(self.ui.artifacts.measured_width(&finder_cell_key(&controls_key)).unwrap_or(256.0))
-                    .follows_cell(self.ui.artifacts.finder_follows)
+                    .open_width(self.ui.artifacts.measured_width(&cell).unwrap_or(256.0))
+                    .follows_cell(self.ui.artifacts.finder_follows(&cell))
                     .on_edit(move |s: &mut S| &mut edit_acc(s).finder_query)
                     .on_open_change(move |s: &mut S, open| {
                         let state = open_acc(s);
