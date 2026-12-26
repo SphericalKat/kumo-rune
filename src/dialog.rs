@@ -178,7 +178,7 @@ impl<'a> Dialog<'a> {
         let content = self.content.unwrap_or_else(|| {
             let title_style = if has_icon { weight(LG, 600.0) } else { weight(XL, 600.0) };
             let title = say_pretty(self.title.clone(), title_style, k.text_default).wrap().role("heading").level(2);
-            let mut close = Button::icon_only(&icons::X, "Close");
+            let mut close = Button::icon_only(&icons::X, k.words.layer_dialog_close);
             if let Some(f) = &on_close {
                 close = close.on_press(f.clone());
             }

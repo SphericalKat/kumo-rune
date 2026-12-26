@@ -169,7 +169,7 @@ pub struct Words {
     pub label_optional: &'static str,
     /// The accessible name of the information button after a label.
     pub label_tooltip: &'static str,
-    /// The accessible name of the close button of a layer dialog.
+    /// The accessible name of the close button of a dialog or layer dialog.
     pub layer_dialog_close: &'static str,
     /// The text of the cancel button of a layer dialog alert.
     pub layer_dialog_cancel: &'static str,
