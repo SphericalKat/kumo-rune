@@ -9,21 +9,15 @@ use rune::{Anim, Color, Cursor, Curve, Easing, El, IconSource, Shadow, TextStyle
 
 use super::Demos;
 
-// code: Toggle & Collapsed State | Loading | Resizable | Peeking | Auto Scroll | Scroll to Item | Peek API
 const SIDEBAR_EASE: Easing = Easing::cubic(0.77, 0.0, 0.175, 1.0);
-// end
 
-// code: Toggle & Collapsed State | Loading | Resizable | Peeking | Auto Scroll | Scroll to Item | Sliding Views | Peek API
 fn glyph(source: impl Into<IconSource>, size: f32, color: Color) -> El {
     icon(source, size).color(color).a11y_hidden()
 }
-// end
 
-// code: Toggle & Collapsed State | Loading | Resizable | Peeking | Auto Scroll | Scroll to Item | Sliding Views | Peek API
 fn weight(style: TextStyle, weight: f32) -> TextStyle {
     TextStyle { weight, ..style }
 }
-// end
 
 fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El {
     let mut e = e.shadow_outside().box_shadow(Shadow { spread: width, color, ..Shadow::default() });
@@ -33,41 +27,29 @@ fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El {
     e
 }
 
-// code: Basic | Toggle & Collapsed State | Loading | Resizable | Right Side | Peeking | Auto Scroll | Transition Completion | Scroll to Item | Sliding Views | Peek API
 fn group(ctx: &SidebarContext, k: &Theme, children: Vec<El>) -> El {
     SidebarGroup::new(ctx).children(children).build(k)
 }
-// end
 
-// code: Basic | Toggle & Collapsed State | Loading | Resizable | Right Side | Peeking | Auto Scroll | Transition Completion | Scroll to Item | Sliding Views | Peek API
 fn label(ctx: &SidebarContext, k: &Theme, text: &str) -> El {
     SidebarGroupLabel::new(ctx, text).build(k)
 }
-// end
 
-// code: Basic | Toggle & Collapsed State | Loading | Resizable | Right Side | Peeking | Auto Scroll | Transition Completion | Scroll to Item | Sliding Views | Peek API
 fn menu(ctx: &SidebarContext, k: &Theme, children: Vec<El>) -> El {
     SidebarMenu::new(ctx).children(children).build(k)
 }
-// end
 
-// code: Basic | Auto Scroll | Transition Completion
 fn sub(ctx: &SidebarContext, k: &Theme, children: Vec<El>) -> El {
     SidebarMenuSub::new(ctx).children(children).build(k)
 }
-// end
 
-// code: Basic | Auto Scroll | Transition Completion | Scroll to Item
 fn item(ctx: &SidebarContext, k: &Theme, child: El) -> El {
     SidebarMenuItem::new(ctx).child(child).build(k)
 }
-// end
 
-// code: Basic
 fn sub_item(ctx: &SidebarContext, k: &Theme, child: El) -> El {
     SidebarMenuSubItem::new(ctx).child(child).build(k)
 }
-// end
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // code: Full
@@ -78,12 +60,10 @@ enum Surface {
 // end
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// code: Sliding Views
 enum ZoneSurface {
     Account,
     Zone,
 }
-// end
 
 pub struct State {
     // code: Full
@@ -183,25 +163,18 @@ impl Default for State {
     }
 }
 
-// code: Basic | Toggle & Collapsed State | Loading | Resizable | Right Side | Peeking | Auto Scroll | Transition Completion | Scroll to Item | Sliding Views | Peek API
 fn config(s: &crate::State) -> SidebarConfig {
     SidebarConfig::new().viewport_width(s.window.get().0)
 }
-// end
 
-// code: Basic | Toggle & Collapsed State | Loading | Resizable | Right Side | Peeking | Transition Completion | Scroll to Item | Sliding Views | Peek API
 fn container(child: El, k: &Theme) -> El {
     container_h(child, 540.0, k)
 }
-// end
 
-// code: Basic | Toggle & Collapsed State | Loading | Resizable | Right Side | Peeking | Auto Scroll | Transition Completion | Scroll to Item | Sliding Views | Peek API
 fn container_h(child: El, height: f32, k: &Theme) -> El {
     el().w_full().h(height).clip_rounded(8.0).radius(8.0).border(1.0, k.line).border_layout().fill(k.base).child(child)
 }
-// end
 
-// code: Basic | Toggle & Collapsed State | Loading | Resizable | Right Side | Peeking | Auto Scroll | Transition Completion | Scroll to Item | Sliding Views | Peek API
 fn demo_main(children: Vec<El>, k: &Theme) -> El {
     let _ = k;
     col()
@@ -215,7 +188,6 @@ fn demo_main(children: Vec<El>, k: &Theme) -> El {
         .padding(32.0)
         .children(children)
 }
-// end
 
 fn demo_main_fill(children: Vec<El>, k: &Theme) -> El {
     let _ = k;
@@ -231,19 +203,14 @@ fn demo_main_fill(children: Vec<El>, k: &Theme) -> El {
         .children(children)
 }
 
-// code: Basic | Right Side
 fn default_main(k: &Theme) -> El {
     demo_main(vec![say("Main content area", type_::BASE, k.text_subtle)], k)
 }
-// end
 
-// code: Toggle & Collapsed State | Loading | Resizable | Peeking | Auto Scroll | Scroll to Item | Peek API
 fn side_motion(ctx: &SidebarContext) -> Anim {
     Curve::tween_proportional(ctx.animation(), SIDEBAR_EASE)
 }
-// end
 
-// code: Toggle & Collapsed State | Loading | Resizable | Peeking | Auto Scroll | Scroll to Item | Peek API
 fn brand(ctx: &SidebarContext, k: &Theme) -> El {
     let collapsed = !ctx.is_mobile() && ctx.is_collapsed();
     let motion = side_motion(ctx);
@@ -286,9 +253,7 @@ fn brand(ctx: &SidebarContext, k: &Theme) -> El {
                 .animated_width(pad, motion),
         )
 }
-// end
 
-// code: Toggle & Collapsed State | Loading | Scroll to Item | Peek API
 fn action_button(key: impl Into<String>, label: impl Into<String>, press: TxHandler, k: &Theme) -> El {
     let colors = Curve::tween_proportional(0.1, Easing::cubic(0.4, 0.0, 0.2, 1.0));
     let outline = if k.dark { Color::srgb(0x99c8ff) } else { Color::srgb(0x005fcc) };
@@ -311,15 +276,11 @@ fn action_button(key: impl Into<String>, label: impl Into<String>, press: TxHand
         .on_press(press)
         .child(say(label, type_::BASE, k.text_default))
 }
-// end
 
-// code: Toggle & Collapsed State | Loading | Resizable | Peeking | Auto Scroll | Transition Completion | Scroll to Item | Peek API
 fn footer(ctx: &SidebarContext, k: &Theme) -> El {
     SidebarFooter::new(ctx).padding_x(11.0).child(SidebarTrigger::new(ctx).build(k)).build(k)
 }
-// end
 
-// code: Sliding Views
 fn account(index: usize) -> (&'static str, &'static rune::Icon) {
     match index {
         1 => ("Personal", &icons::STACK_DUOTONE),
@@ -327,7 +288,6 @@ fn account(index: usize) -> (&'static str, &'static rune::Icon) {
         _ => ("Company", &icons::CUBE_DUOTONE),
     }
 }
-// end
 
 fn account_switcher(ctx: &SidebarContext, ui: &Ui, current: usize, open: bool, k: &Theme, layer: &mut Vec<El>) -> El {
     let collapsed = !ctx.is_mobile() && ctx.is_collapsed();
@@ -388,7 +348,6 @@ fn account_switcher(ctx: &SidebarContext, ui: &Ui, current: usize, open: bool, k
 }
 
 #[allow(clippy::too_many_arguments)]
-// code: Basic
 fn compute_item(
     ui: &kumo_rune::Ui,
     ctx: &SidebarContext,
@@ -438,7 +397,6 @@ fn compute_item(
             .build(k),
     )
 }
-// end
 
 fn search_group(ctx: &SidebarContext, k: &'static Theme, ui: &Ui, layer: &mut Vec<El>) -> El {
     let collapsed = !ctx.is_mobile() && ctx.is_collapsed();
@@ -957,6 +915,45 @@ fn peek_api_demo(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> El
     // end
 }
 
+fn auto_scroll_overview(ctx: &SidebarContext, k: &'static Theme) -> El {
+    group(
+        ctx,
+        k,
+        vec![
+            label(ctx, k, "Overview"),
+            menu(
+                ctx,
+                k,
+                vec![
+                    SidebarMenuButton::new(ctx, "Home").icon(&icons::HOUSE).active(true).build(k),
+                    SidebarMenuButton::new(ctx, "Analytics").icon(&icons::CHART_BAR).build(k),
+                    SidebarMenuButton::new(ctx, "Domains").icon(&icons::GLOBE).build(k),
+                ],
+            ),
+        ],
+    )
+}
+
+fn auto_scroll_platform(ctx: &SidebarContext, k: &'static Theme) -> El {
+    group(
+        ctx,
+        k,
+        vec![
+            label(ctx, k, "Platform"),
+            menu(
+                ctx,
+                k,
+                vec![
+                    SidebarMenuButton::new(ctx, "Storage").icon(&icons::DATABASE).build(k),
+                    SidebarMenuButton::new(ctx, "Security").icon(&icons::SHIELD_CHECK).build(k),
+                    SidebarMenuButton::new(ctx, "Zero Trust").icon(&icons::LOCK).build(k),
+                    SidebarMenuButton::new(ctx, "Settings").icon(&icons::GEAR).build(k),
+                ],
+            ),
+        ],
+    )
+}
+
 fn auto_scroll_demo(s: &crate::State, k: &'static Theme) -> El {
     // code: Auto Scroll
     let st = &s.pages.sidebar.auto_scroll;
@@ -983,63 +980,32 @@ fn auto_scroll_demo(s: &crate::State, k: &'static Theme) -> El {
             .on_toggle(|s: &mut crate::State, open| s.pages.sidebar.auto_workers = open)
             .build(k),
     );
+    let build = group(
+        &ctx,
+        k,
+        vec![
+            label(&ctx, k, "Build"),
+            menu(
+                &ctx,
+                k,
+                vec![
+                    workers,
+                    SidebarMenuButton::new(&ctx, "Containers")
+                        .icon(&icons::CUBE)
+                        .child(SidebarMenuBadge::new(&ctx, "Beta").build(k))
+                        .build(k),
+                ],
+            ),
+        ],
+    );
+    let content = SidebarContent::new(&ctx)
+        .child(auto_scroll_overview(&ctx, k))
+        .child(auto_scroll_platform(&ctx, k))
+        .child(build)
+        .build(k);
     let sidebar = sb
         .header(SidebarHeader::new(&ctx).child(brand(&ctx, k)).build(k))
-        .body(
-            SidebarContent::new(&ctx)
-                .child(group(
-                    &ctx,
-                    k,
-                    vec![
-                        label(&ctx, k, "Overview"),
-                        menu(
-                            &ctx,
-                            k,
-                            vec![
-                                SidebarMenuButton::new(&ctx, "Home").icon(&icons::HOUSE).active(true).build(k),
-                                SidebarMenuButton::new(&ctx, "Analytics").icon(&icons::CHART_BAR).build(k),
-                                SidebarMenuButton::new(&ctx, "Domains").icon(&icons::GLOBE).build(k),
-                            ],
-                        ),
-                    ],
-                ))
-                .child(group(
-                    &ctx,
-                    k,
-                    vec![
-                        label(&ctx, k, "Platform"),
-                        menu(
-                            &ctx,
-                            k,
-                            vec![
-                                SidebarMenuButton::new(&ctx, "Storage").icon(&icons::DATABASE).build(k),
-                                SidebarMenuButton::new(&ctx, "Security").icon(&icons::SHIELD_CHECK).build(k),
-                                SidebarMenuButton::new(&ctx, "Zero Trust").icon(&icons::LOCK).build(k),
-                                SidebarMenuButton::new(&ctx, "Settings").icon(&icons::GEAR).build(k),
-                            ],
-                        ),
-                    ],
-                ))
-                .child(group(
-                    &ctx,
-                    k,
-                    vec![
-                        label(&ctx, k, "Build"),
-                        menu(
-                            &ctx,
-                            k,
-                            vec![
-                                workers,
-                                SidebarMenuButton::new(&ctx, "Containers")
-                                    .icon(&icons::CUBE)
-                                    .child(SidebarMenuBadge::new(&ctx, "Beta").build(k))
-                                    .build(k),
-                            ],
-                        ),
-                    ],
-                ))
-                .build(k),
-        )
+        .body(content)
         .footer(footer(&ctx, k))
         .main(demo_main(
             vec![say("Open Workers near the bottom of the list", type_::BASE, k.text_subtle).max_w_full().wrap()],
@@ -1062,63 +1028,44 @@ fn completion_demo(s: &crate::State, k: &'static Theme) -> El {
             s.pages.sidebar.completion_text = format!("Sidebar {}.", if open { "opened" } else { "collapsed" });
         });
     let ctx = sb.context();
+    let compute = item(
+        &ctx,
+        k,
+        SidebarMenuCollapsible::new(&s.ui, &ctx, "completion-compute", open)
+            .trigger(SidebarMenuButton::new(&ctx, "Compute").icon(&icons::CODE).chevron(open))
+            .content(sub(
+                &ctx,
+                k,
+                vec![
+                    SidebarMenuSubButton::new(&ctx, "Workers").build(k),
+                    SidebarMenuSubButton::new(&ctx, "Pages").build(k),
+                ],
+            ))
+            .on_toggle(|s: &mut crate::State, open| s.pages.sidebar.completion_compute = open)
+            .on_open_complete(|s: &mut crate::State, open| {
+                s.pages.sidebar.completion_text =
+                    format!("Compute section {}.", if open { "opened" } else { "collapsed" });
+            })
+            .build(k),
+    );
+    let overview = group(
+        &ctx,
+        k,
+        vec![
+            label(&ctx, k, "Overview"),
+            menu(
+                &ctx,
+                k,
+                vec![SidebarMenuButton::new(&ctx, "Home").icon(&icons::HOUSE).active(true).build(k), compute],
+            ),
+        ],
+    );
+    let hint = say("Toggle the sidebar or open Compute to see the completion callback.", type_::BASE, k.text_subtle);
+    let hint = if s.window.get().0 >= 768.0 && st.open() { hint.w_full().wrap() } else { hint };
     let sidebar = sb
-        .body(
-            SidebarContent::new(&ctx)
-                .child(group(
-                    &ctx,
-                    k,
-                    vec![
-                        label(&ctx, k, "Overview"),
-                        menu(
-                            &ctx,
-                            k,
-                            vec![
-                                SidebarMenuButton::new(&ctx, "Home").icon(&icons::HOUSE).active(true).build(k),
-                                item(
-                                    &ctx,
-                                    k,
-                                    SidebarMenuCollapsible::new(&s.ui, &ctx, "completion-compute", open)
-                                        .trigger(
-                                            SidebarMenuButton::new(&ctx, "Compute").icon(&icons::CODE).chevron(open),
-                                        )
-                                        .content(sub(
-                                            &ctx,
-                                            k,
-                                            vec![
-                                                SidebarMenuSubButton::new(&ctx, "Workers").build(k),
-                                                SidebarMenuSubButton::new(&ctx, "Pages").build(k),
-                                            ],
-                                        ))
-                                        .on_toggle(|s: &mut crate::State, open| {
-                                            s.pages.sidebar.completion_compute = open
-                                        })
-                                        .on_open_complete(|s: &mut crate::State, open| {
-                                            s.pages.sidebar.completion_text = format!(
-                                                "Compute section {}.",
-                                                if open { "opened" } else { "collapsed" }
-                                            );
-                                        })
-                                        .build(k),
-                                ),
-                            ],
-                        ),
-                    ],
-                ))
-                .build(k),
-        )
+        .body(SidebarContent::new(&ctx).child(overview).build(k))
         .footer(footer(&ctx, k))
-        .main(demo_main(
-            vec![say(text, type_::BASE, k.text_subtle).live_region(rune::LiveRegion::Polite), {
-                let hint = say(
-                    "Toggle the sidebar or open Compute to see the completion callback.",
-                    type_::BASE,
-                    k.text_subtle,
-                );
-                if s.window.get().0 >= 768.0 && st.open() { hint.w_full().wrap() } else { hint }
-            }],
-            k,
-        ))
+        .main(demo_main(vec![say(text, type_::BASE, k.text_subtle).live_region(rune::LiveRegion::Polite), hint], k))
         .build(k)
         .h_full();
     container(sidebar, k)
@@ -1210,6 +1157,51 @@ fn scroll_demo(s: &crate::State, k: &'static Theme) -> El {
     // end
 }
 
+fn sliding_account_content(ctx: &SidebarContext, k: &'static Theme) -> El {
+    SidebarContent::new(ctx)
+        .child(group(
+            ctx,
+            k,
+            vec![
+                label(ctx, k, "Account"),
+                menu(
+                    ctx,
+                    k,
+                    vec![
+                        SidebarMenuButton::new(ctx, "Home").icon(&icons::HOUSE).active(true).build(k),
+                        SidebarMenuButton::new(ctx, "Members").icon(&icons::USER).build(k),
+                        SidebarMenuButton::new(ctx, "Analytics").icon(&icons::CHART_BAR).build(k),
+                        SidebarMenuButton::new(ctx, "Settings").icon(&icons::GEAR).build(k),
+                    ],
+                ),
+            ],
+        ))
+        .build(k)
+}
+
+fn sliding_zone_content(ctx: &SidebarContext, k: &'static Theme) -> El {
+    SidebarContent::new(ctx)
+        .view("zone")
+        .child(group(
+            ctx,
+            k,
+            vec![
+                label(ctx, k, "Zone"),
+                menu(
+                    ctx,
+                    k,
+                    vec![
+                        SidebarMenuButton::new(ctx, "Overview").icon(&icons::GLOBE).active(true).build(k),
+                        SidebarMenuButton::new(ctx, "Security").icon(&icons::SHIELD_CHECK).build(k),
+                        SidebarMenuButton::new(ctx, "SSL/TLS").icon(&icons::LOCK).build(k),
+                        SidebarMenuButton::new(ctx, "Caching").icon(&icons::DATABASE).build(k),
+                    ],
+                ),
+            ],
+        ))
+        .build(k)
+}
+
 fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
     // code: Sliding Views
     let st = &s.pages.sidebar.sliding;
@@ -1243,45 +1235,6 @@ fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
         }))
         .child(glyph(&icons::ARROWS_LEFT_RIGHT, 16.0, Color::srgb(0xf6821f)).shrink_by(0.0))
         .child(say(header_label, weight(type_::SM, 600.0), k.text_strong).grow(1.0).truncate().shrink());
-    let account = SidebarContent::new(&ctx)
-        .child(group(
-            &ctx,
-            k,
-            vec![
-                label(&ctx, k, "Account"),
-                menu(
-                    &ctx,
-                    k,
-                    vec![
-                        SidebarMenuButton::new(&ctx, "Home").icon(&icons::HOUSE).active(true).build(k),
-                        SidebarMenuButton::new(&ctx, "Members").icon(&icons::USER).build(k),
-                        SidebarMenuButton::new(&ctx, "Analytics").icon(&icons::CHART_BAR).build(k),
-                        SidebarMenuButton::new(&ctx, "Settings").icon(&icons::GEAR).build(k),
-                    ],
-                ),
-            ],
-        ))
-        .build(k);
-    let zone = SidebarContent::new(&ctx)
-        .view("zone")
-        .child(group(
-            &ctx,
-            k,
-            vec![
-                label(&ctx, k, "Zone"),
-                menu(
-                    &ctx,
-                    k,
-                    vec![
-                        SidebarMenuButton::new(&ctx, "Overview").icon(&icons::GLOBE).active(true).build(k),
-                        SidebarMenuButton::new(&ctx, "Security").icon(&icons::SHIELD_CHECK).build(k),
-                        SidebarMenuButton::new(&ctx, "SSL/TLS").icon(&icons::LOCK).build(k),
-                        SidebarMenuButton::new(&ctx, "Caching").icon(&icons::DATABASE).build(k),
-                    ],
-                ),
-            ],
-        ))
-        .build(k);
     let views = SidebarSlidingViews::new(
         &ctx,
         match surface {
@@ -1289,8 +1242,8 @@ fn sliding_views_demo(s: &crate::State, k: &'static Theme) -> El {
             ZoneSurface::Zone => "zone",
         },
     )
-    .view("account", account)
-    .view("zone", zone)
+    .view("account", sliding_account_content(&ctx, k))
+    .view("zone", sliding_zone_content(&ctx, k))
     .build(k);
     let active = match surface {
         ZoneSurface::Account => "Account",
@@ -1726,14 +1679,9 @@ fn full_screen_mobile_demo(s: &crate::State, k: &'static Theme) -> El {
         .child(col().w_full().pt(4.0).pb(8.0).child(quick_search(k)))
         .children(nav_items(&s.ui, &ctx, k, selected, open_flags))
         .build(k);
-    let main = col()
-        .h_full()
-        .min_w(0.0)
-        .grow(1.0)
-        .shrink()
-        .child(main_header(&ctx, selected, k))
-        .child(demo_main_fill(
-        vec![
+    let main =
+        col().h_full().min_w(0.0).grow(1.0).shrink().child(main_header(&ctx, selected, k)).child(demo_main_fill(
+            vec![
             say(current, type_::BASE, k.text_default),
             say(
                 "Drill into the nav \u{2014} the trail is derived from the tree, so it always matches where you are.",
@@ -1743,8 +1691,8 @@ fn full_screen_mobile_demo(s: &crate::State, k: &'static Theme) -> El {
             .w_full()
             .wrap(),
         ],
-        k,
-    ));
+            k,
+        ));
     let sidebar = sb.header(header).body(content).main(main).build(k).h_full();
     let inner = el()
         .w(width)
