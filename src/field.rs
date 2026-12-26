@@ -180,7 +180,7 @@ pub(crate) fn under_error(control: El, error: FieldError, k: &Theme) -> El {
 
 /// Makes a press on `label` focus `control`, as a web `label` does. Returns `label` unchanged when `control`
 /// has no keyed element, so a press on it does nothing.
-pub fn focus_from_label(label: El, control: &El) -> El {
+fn focus_from_label(label: El, control: &El) -> El {
     match control_key(control) {
         Some(key) => {
             let key = key.to_owned();
