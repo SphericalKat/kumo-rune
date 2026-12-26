@@ -10,7 +10,7 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Anchor, EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, popup_holder, ringed, say,
+    Anchor, EASE, HolderLeave, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, popup_holder, ringed, say,
     settle_at_once, settled, watch_window, whole_place,
 };
 use crate::type_::{BASE, SM, weight};
@@ -928,7 +928,10 @@ impl<'a> Tooltip<'a> {
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
         let curve = panel_motion(self.motionless);
         let shown = self.open || self.ui.popups.tip_open(&self.key);
-        if let Some(settle) = settled(&self.key, shown, curve, curve, self.on_complete.as_ref()) {
+        // A tooltip that is cut off has reported its end already.
+        let cut = !shown && self.ui.popups.tips.cut.as_ref().is_some_and(|(key, _)| *key == self.key);
+        let exit = if cut { Anim::INSTANT } else { curve };
+        if let Some(settle) = settled(&self.key, shown, curve, exit, self.on_complete.as_ref()) {
             layer.push(
                 el().key(format!("{}-host", self.key))
                     .absolute(0.0, 0.0)
@@ -1553,9 +1556,6 @@ impl<'a> Popover<'a> {
         let on_close = self.close.clone();
         let hover_open = self.ui.popups.pop_hover_open(&self.key);
         let open = self.open || hover_open;
-        if open {
-            self.ui.popups.unmark_closed_at_once(&self.key);
-        }
         let exit_at_once = !open && self.ui.popups.closed_at_once(&self.key);
         let close = self.toggle.as_ref().map(|toggle| {
             let handler = toggle(false);
@@ -1589,6 +1589,7 @@ impl<'a> Popover<'a> {
                 let stick = popups.pop_just_hovered(&key, tx.clock());
                 let hovered = popups.pop_hover_open(&key);
                 popups.pop_hover_clear(&key);
+                popups.unmark_closed_at_once(&key);
                 popups.entered_by_keys = tx.by_keys();
                 if !open {
                     tx.focus(guard_key(&key), false);
@@ -1767,7 +1768,21 @@ impl<'a> Popover<'a> {
         }
         let mut own = Vec::new();
         let trigger = pop.build(&mut own);
-        layer.push(popup_holder(&self.key, exit_at_once, own));
+        let leave = self
+            .ui
+            .popups
+            .panel_rect(&self.key)
+            .zip(rune::memo::window_size())
+            .filter(|(_, (ww, wh))| *ww > 0.0 && *wh > 0.0)
+            .map(|(r, (ww, wh))| {
+                let o = self.ui.popups.origin(&self.key, self.side);
+                HolderLeave {
+                    scale: 0.9,
+                    origin: [(r[0] + o[0] * r[2]) / ww, (r[1] + o[1] * r[3]) / wh],
+                    curve: Curve::tween_proportional(POPUP, EASE),
+                }
+            });
+        layer.push(popup_holder(&self.key, exit_at_once, leave, own));
         trigger
     }
 }
@@ -1782,7 +1797,7 @@ pub(crate) fn menu_surface(fill: Color, k: &Theme) -> El {
 pub(crate) struct PopupState {
     /// The popovers that closed at once, by a key or a press that takes the focus. Their panel leaves without motion,
     /// until the next build that sees them open.
-    closed_at_once: RefCell<HashSet<String>>,
+    closed_at_once: HashSet<String>,
     arrows: HashMap<String, Arrow>,
     origins: HashMap<String, [f32; 2]>,
     sides: HashMap<String, rune::Side>,
@@ -1814,18 +1829,18 @@ pub(crate) struct PopupState {
 
 impl PopupState {
     /// Marks the popover with `key` as one that leaves without motion.
-    pub(crate) fn mark_closed_at_once(&self, key: &str) {
-        self.closed_at_once.borrow_mut().insert(key.to_owned());
+    pub(crate) fn mark_closed_at_once(&mut self, key: &str) {
+        self.closed_at_once.insert(key.to_owned());
     }
 
     /// Whether the popover with `key` was closed at once, and has not opened since.
     pub(crate) fn closed_at_once(&self, key: &str) -> bool {
-        self.closed_at_once.borrow().contains(key)
+        self.closed_at_once.contains(key)
     }
 
     /// Removes the mark of the popover with `key`, once it is open.
-    pub(crate) fn unmark_closed_at_once(&self, key: &str) {
-        self.closed_at_once.borrow_mut().remove(key);
+    pub(crate) fn unmark_closed_at_once(&mut self, key: &str) {
+        self.closed_at_once.remove(key);
     }
 
     /// The arrow position of the popup with `key`.
@@ -1834,6 +1849,11 @@ impl PopupState {
     }
 
     /// The scale origin of the popup with `key`.
+    /// The panel's rect in window points, from its last layout.
+    pub(crate) fn panel_rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.rects.get(key).map(|r| r[1])
+    }
+
     pub(crate) fn origin(&self, key: &str, side: rune::Side) -> [f32; 2] {
         self.origins.get(key).copied().unwrap_or_else(|| default_origin(side))
     }
@@ -2210,6 +2230,7 @@ impl PopupState {
 
     pub(crate) fn pop_hover_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
         let now = tx.clock();
+        self.closed_at_once.remove(key);
         self.bridge = None;
         let p = self.pop_hover.entry(key.to_owned()).or_default();
         p.hovered = true;

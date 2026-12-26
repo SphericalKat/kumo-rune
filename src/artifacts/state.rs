@@ -215,6 +215,8 @@ pub struct ArtifactsState {
     pub switcher_open: bool,
     /// The key of the branch and tag picker that is open.
     pub ref_picker_open: Option<String>,
+    /// The branch picker was closed by a key, so its panel leaves at once. Cleared when the picker opens.
+    pub ref_closed_at_once: bool,
     /// What you typed into the branch picker or the phone branch sheet.
     pub ref_query: TextEdit,
     /// The phone branch sheet is open.
@@ -308,6 +310,7 @@ impl Default for ArtifactsState {
             new_repo_menu_open: false,
             switcher_open: false,
             ref_picker_open: None,
+            ref_closed_at_once: false,
             ref_query: TextEdit::default(),
             branch_sheet_open: false,
             ref_highlight: 0,

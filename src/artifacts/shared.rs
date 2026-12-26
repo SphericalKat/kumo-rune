@@ -2155,16 +2155,6 @@ pub(crate) fn tipped(ui: &Ui, key: &str, text: impl Into<String>, trigger: El, k
     crate::Tooltip::new(ui, format!("{key}-tip"), text).build(trigger, k, layer)
 }
 
-/// Closes a popup at once after a key, as Kumo does. A click outside lets it fade.
-pub(super) fn closes_popup(close: TxHandler) -> TxHandler {
-    TxHandler::from_erased(move |s, tx| {
-        if tx.by_keys() {
-            tx.instant();
-        }
-        close.call(s, tx);
-    })
-}
-
 /// Closes a popup on a primary press outside its panel and its trigger, as `src/popup.rs` does.
 ///
 /// Unlike a headless popover's outside-press scrim, it lets the press reach the control under it. It leaves the

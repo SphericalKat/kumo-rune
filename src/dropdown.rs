@@ -3,14 +3,14 @@ use std::rc::Rc;
 
 use rune::{
     Align, Anim, AnyPressHandler, BoolHandler, Curve, DragHandler, El, HasPopup, IconSource, IntoPressHandler, Key,
-    KeyEvent, KeyHandler, Phase, PointerButton, PointerHandler, ScrollSpec, Side, StateAccess, TextStyle, Transition,
-    Tx, TxHandler, col, el, live::Property, row,
+    KeyEvent, KeyHandler, Phase, PointerButton, PointerHandler, ScrollSpec, Side, StateAccess, TextStyle, Tx,
+    TxHandler, col, el, live::Property, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Anchor, Beneath, EASE, FAST, On, POPUP, close_at_once, fade, glyph, on, popup_holder, popup_motion, recolor,
-    row_fill, say, settle_at_once, settled, watch_window,
+    Anchor, Beneath, EASE, FAST, HolderLeave, On, POPUP, close_at_once, fade, glyph, on, popup_holder, popup_motion,
+    recolor, row_fill, say, settle_at_once, settled, watch_window,
 };
 use crate::popup::{inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
@@ -694,16 +694,11 @@ impl<'a> Dropdown<'a> {
             .has_popup(Some(HasPopup::Menu))
             .modal(false)
             .floating(fp.clone());
-        let anchor = self.anchor.clone();
-        // The outermost element of the popup is the one the holder gains or loses, so its motion is set here.
-        pop = pop.wrap_anchored(move |el| {
-            let el = match &anchor {
-                Some(target) => anchored_to(&fp, el, target),
-                None => el,
-            };
-            el.transition(Transition::opacity()).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
-        });
-        let exit_by_key = !open && memory.closed_by_keys;
+        if let Some(target) = self.anchor.clone() {
+            pop = pop.wrap_anchored(move |el| anchored_to(&fp, el, &target));
+        }
+        // While the menu is open, only a submenu can leave the holder.
+        let exit_by_key = if open { memory.sub_closed_by_keys } else { memory.closed_by_keys };
         let mut popup: Vec<El> = Vec::new();
         if open {
             let default_target = if memory.by_keys && memory.active.is_none() {
@@ -807,7 +802,15 @@ impl<'a> Dropdown<'a> {
                 popup.extend(shield_holes(&anchor_key, &holes, memory.window));
             }
             popup.append(&mut sub_layers);
-            layer.push(popup_holder(&key, exit_by_key, popup).data(Beneath(anchor_key.clone())));
+            // A page or a dialog that goes away takes the holder with it, so the holder leaves as the popup does.
+            let leave = match (memory.popup_rect, memory.window) {
+                (Some([x, y, w, h]), Some((ww, wh))) if ww > 0.0 && wh > 0.0 => {
+                    Some(HolderLeave { scale: 0.95, origin: [(x + ox * w) / ww, (y + oy * h) / wh], curve })
+                }
+                _ => None,
+            };
+            let holder = popup_holder(&key, exit_by_key, leave, popup);
+            layer.push(holder.data(Beneath(anchor_key.clone())));
             return anchor;
         }
         if let Some(close) = &close {
@@ -815,7 +818,7 @@ impl<'a> Dropdown<'a> {
         }
         let anchor =
             pop.trigger(trig).build(&mut popup).children(settled(&key, open, enter, exit, self.complete.as_ref()));
-        layer.push(popup_holder(&key, exit_by_key, popup).data(Beneath(anchor_key.clone())));
+        layer.push(popup_holder(&key, exit_by_key, None, popup).data(Beneath(anchor_key.clone())));
         anchor
     }
 }
@@ -1396,12 +1399,9 @@ fn build_rows(
                         tx.focus_when_shown(first.clone(), true);
                     }
                 }));
-                let mut panel = Vec::new();
                 if is_open {
-                    submenu_popup(ctx, &sub_key, &key_el, &id, entries, &mut panel, wires, &ctl, (sub_enter, sub_exit));
+                    submenu_popup(ctx, &sub_key, &key_el, &id, entries, sub_layers, wires, &ctl, (sub_enter, sub_exit));
                 }
-                let sub_close_at_once = !is_open && ctx.memory.sub_closed_by_keys;
-                sub_layers.push(popup_holder(&sub_key, sub_close_at_once, panel));
                 wires.sub_triggers.push((key_el, id, first_key, ctl));
                 rows.push(e);
             }

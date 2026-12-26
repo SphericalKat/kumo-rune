@@ -26,14 +26,14 @@ use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_l
 use super::root::{Access, ArtifactsRepoParts, FileActionFn, moved, moved_lens};
 use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
-    FocusStop, closed_dialog, closes_on_outside_press, closes_popup, on_row_key, sheet_body_classes, sheet_row_classes,
-    tipped,
+    FocusStop, closed_dialog, closes_on_outside_press, on_row_key, sheet_body_classes, sheet_row_classes, tipped,
 };
 use super::state::BRANCH_LABEL_EASE;
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
 use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, linked, ref_label, resolve_location};
+use crate::base::popup_holder;
 use crate::base::smooth_scroll_axis;
 use crate::base::{EASE, SHADOW_LG, Size, focus_line_ring, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
@@ -1296,6 +1296,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             labels: &RefChoiceLabels::from(labels),
         });
         let open = self.state.ref_picker_open.as_deref() == Some(key.as_str());
+        let exit_at_once = !open && self.state.ref_closed_at_once;
         let default_branch = model.default_branch.clone();
         let current = model.current.clone();
         let pick = make_pick(&self.access, &key, default_branch.clone(), current.clone(), self.on_value_change.clone());
@@ -1315,6 +1316,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                     state.ref_picker_open = None;
                 } else {
                     state.ref_picker_open = Some(key.clone());
+                    state.ref_closed_at_once = false;
                     tx.focus(input_key.clone(), false);
                 }
                 state.ref_query = TextEdit::default();
@@ -1324,8 +1326,9 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
         let close = {
             let acc = Rc::clone(&self.access);
             let key = key.clone();
-            TxHandler::new(move |s: &mut S, _: &mut Tx| {
+            TxHandler::new(move |s: &mut S, tx: &mut Tx| {
                 let state = acc(s);
+                state.ref_closed_at_once = tx.by_keys();
                 if state.ref_picker_open.as_deref() == Some(key.as_str()) {
                     state.ref_picker_open = None;
                 }
@@ -1418,7 +1421,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             .label(name)
             .trigger(trigger)
             .floating(FloatingPlacement::new(Placement::BottomStart).gap(4.0).fit(false))
-            .dismiss(headless::Dismiss::escape_only_handler(closes_popup(close.clone())));
+            .dismiss(headless::Dismiss::escape_only_handler(close.clone()));
         if open {
             let flat: Rc<Vec<(String, String, bool)>> = Rc::new(
                 model
@@ -1498,8 +1501,8 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                             st.ref_picker_open = None;
                             st.ref_query = TextEdit::default();
                             st.ref_highlight = 0;
+                            st.ref_closed_at_once = true;
                         }
-                        tx.instant();
                         tx.focus_next_in("kit-root", true);
                         true
                     }
@@ -1630,13 +1633,14 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             );
             let owner = headless::trigger_key(&popup_key);
             let surface = surface.chain_on_escape_handler(TxHandler::from_erased(move |s, tx: &mut Tx| {
-                tx.instant();
                 tx.return_focus(owner.clone(), true);
                 close.call(s, tx);
             }));
             pop = pop.content(surface);
         }
-        let popup_el = pop.build(layer);
+        let mut own = Vec::new();
+        let popup_el = pop.build(&mut own);
+        layer.push(popup_holder(&popup_key, exit_at_once, None, own));
         if self.compact {
             el().w_fit().min_w(0.0).child(popup_el)
         } else if self.fit {
