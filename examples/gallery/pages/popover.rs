@@ -25,6 +25,7 @@ pub struct State {
     complete_open: bool,
     complete_count: u32,
     complete_last: Option<bool>,
+    hover_default: bool,
 }
 
 fn state(s: &mut crate::State) -> &mut State {
@@ -295,6 +296,15 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .child(complete_pop.build(Button::new("Open counted").build(k), k, layer))
         .child(reported);
     out.push(("Open change complete", complete_demo));
+    let hover_default = Popover::new(&s.ui, "pop-hover-default", page.hover_default)
+        .open_on_hover(None)
+        .title("Default hover delay")
+        .description("This popover opens 300 milliseconds after the pointer rests on its trigger.")
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_default = open);
+    out.push((
+        "Open on hover, default delay",
+        hover_default.build(Button::new("Hover for default").build(k), k, layer),
+    ));
     out
 }
 
