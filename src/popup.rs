@@ -10,8 +10,8 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Anchor, EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, ringed, say, settle_at_once, settled,
-    watch_window, whole_place,
+    Anchor, EASE, HolderLeave, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, popup_holder, ringed, say,
+    settle_at_once, settled, watch_window, whole_place,
 };
 use crate::place::{Frame, Landing, Request, Source, frame, place_rect, resolve_side};
 use crate::type_::{BASE, SM, weight};
@@ -516,12 +516,13 @@ fn tab_loop(mut panel: El, ui: &Ui, key: &str, close: &TxHandler, initial: Optio
         })
     };
     let end = {
+        let popup = key.to_owned();
         let (lens, close, trigger, content) = (Rc::clone(&ui.lens), close.clone(), trigger.clone(), content.clone());
         focus_guard(format!("{key}-guard-end"), move |mut s, tx| {
             let popups = &mut lens(s.reborrow()).popups;
             if popups.tabbing(tx.clock()).is_some() {
                 popups.leaving = true;
-                tx.instant();
+                popups.mark_closed_at_once(&popup);
                 close.call(s, tx);
                 tx.focus(trigger.clone(), true);
             } else {
@@ -567,14 +568,14 @@ pub(crate) fn pass_focus_on(trigger: El, ui: &Ui) -> El {
 fn tab_owner(trigger: El, ui: &Ui, key: &str, close: Option<TxHandler>) -> El {
     let trigger = pass_focus_on(trigger, ui);
     let Some(close) = close else { return trigger };
-    let (lens, guard) = (Rc::clone(&ui.lens), guard_key(key));
-    trigger.chain_on_key_handler(KeyHandler::from_erased(move |s, ev, tx| {
+    let (lens, guard, popup) = (Rc::clone(&ui.lens), guard_key(key), key.to_owned());
+    trigger.chain_on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| {
         let enter = ev.key == Key::Tab && !ev.mods.shift;
         if enter {
             lens(s).popups.entered_by_keys = true;
             tx.focus(guard.clone(), false);
         } else if ev.key == Key::Tab {
-            tx.instant();
+            lens(s.reborrow()).popups.mark_closed_at_once(&popup);
             close.call(s, tx);
         }
         enter
@@ -1413,6 +1414,10 @@ impl<'a> Popover<'a> {
         let on_close = self.close.clone();
         let hover_open = self.ui.popups.pop_hover_open(&self.key);
         let open = self.open || hover_open;
+        let exit_at_once = !open && self.ui.popups.closed_at_once(&self.key);
+        let curve = Curve::tween_proportional(POPUP, EASE);
+        let enter: Anim = if self.ui.popups.entering_at_once(&self.key) { Anim::INSTANT } else { curve };
+        let exit: Anim = if exit_at_once { Anim::INSTANT } else { curve };
         let close = self.toggle.as_ref().map(|toggle| {
             let handler = toggle(false);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
@@ -1427,8 +1432,7 @@ impl<'a> Popover<'a> {
             let done = settle_done.clone();
             TxHandler::from_erased(move |mut s, tx| {
                 lens(s.reborrow()).popups.pop_hover_clear(&key);
-                // A popover closed at once keeps its instant step; the dropdown's key steps do not use one.
-                tx.instant();
+                lens(s.reborrow()).popups.mark_closed_at_once(&key);
                 close_at_once(&toggle, done.as_ref(), s, tx);
             })
         });
@@ -1446,15 +1450,17 @@ impl<'a> Popover<'a> {
                 let stick = popups.pop_just_hovered(&key, tx.clock());
                 let hovered = popups.pop_hover_open(&key);
                 popups.pop_hover_clear(&key);
+                popups.unmark_closed_at_once(&key);
                 popups.entered_by_keys = tx.by_keys();
+                if tx.by_keys() && !open {
+                    popups.begin_opening_at_once(&key);
+                }
                 if !open || (hovered && stick) {
                     tx.focus(guard_key(&key), false);
                 }
-                if tx.by_keys() {
-                    tx.instant();
-                }
                 if pressed_open || (hovered && !stick) {
                     if tx.by_keys() {
+                        lens(s.reborrow()).popups.mark_closed_at_once(&key);
                         close_at_once(&toggle_on, complete.as_ref(), s, tx);
                     } else {
                         hide.call(s, tx);
@@ -1536,11 +1542,21 @@ impl<'a> Popover<'a> {
                 k,
             );
             landed_side = landed;
-            let curve = Curve::tween_proportional(POPUP, EASE);
+            if self.ui.popups.panel_entering(&self.key) {
+                panel = panel.instant_entrances();
+            }
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            panel = panel.on_mount_handler(TxHandler::from_erased(move |s, _| {
+                lens(s).popups.panel_mounted(&key);
+            }));
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            panel = panel.on_unmount_handler(TxHandler::from_erased(move |s, _| {
+                lens(s).popups.panel_unmounted(&key);
+            }));
             if self.legacy {
-                panel = panel.transition(Transition::opacity()).transition_motion(curve, curve);
+                panel = panel.transition(Transition::opacity()).transition_motion(enter, exit);
             } else {
-                panel = panel.transition(Transition::scale(0.9)).transition_motion(curve, curve);
+                panel = panel.transition(Transition::scale(0.9)).transition_motion(enter, exit);
             }
             if hover_open {
                 panel = hover_panel(panel, self.ui, &self.key);
@@ -1600,13 +1616,7 @@ impl<'a> Popover<'a> {
                 layer.push(scrim.role("presentation").unselectable().hit().on_press(close));
             }
         }
-        if let Some(settle) = settled(
-            &self.key,
-            open,
-            Curve::tween_proportional(POPUP, EASE),
-            Curve::tween_proportional(POPUP, EASE),
-            self.complete.as_ref(),
-        ) {
+        if let Some(settle) = settled(&self.key, open, enter, exit, self.complete.as_ref()) {
             layer.push(
                 el().key(format!("{}-host", self.key))
                     .absolute(0.0, 0.0)
@@ -1617,14 +1627,27 @@ impl<'a> Popover<'a> {
                     .child(settle),
             );
         }
-        pop.floating(
+        pop = pop.floating(
             FloatingPlacement::new(centered(landed_side, self.align))
                 .gap(self.ui.popups.whole_gap(&self.key, landed_side, self.gap))
                 .margin(margin)
                 .shift(false)
                 .fit(self.fit),
-        )
-        .build(layer)
+        );
+        let mut own = Vec::new();
+        let trigger = pop.build(&mut own);
+        let leave = self
+            .ui
+            .popups
+            .panel_rect(&self.key)
+            .zip(rune::memo::window_size())
+            .filter(|(_, (ww, wh))| *ww > 0.0 && *wh > 0.0)
+            .map(|(r, (ww, wh))| {
+                let o = self.ui.popups.origin(&self.key, self.side);
+                HolderLeave { scale: 0.9, origin: [(r[0] + o[0] * r[2]) / ww, (r[1] + o[1] * r[3]) / wh], curve }
+            });
+        layer.push(popup_holder(&self.key, exit_at_once, leave, own));
+        trigger
     }
 }
 
@@ -1636,6 +1659,12 @@ pub(crate) fn menu_surface(fill: Color, k: &Theme) -> El {
 /// Where each popup landed beside its trigger.
 #[derive(Default)]
 pub(crate) struct PopupState {
+    /// The popovers that closed at once, by a key or a press that takes the focus. Their panel leaves without motion,
+    /// until the next build that sees them open.
+    closed_at_once: HashSet<String>,
+    /// The popovers that a key is opening. The value is `false` until the panel is there, then `true`. A popover
+    /// with an entry enters without motion, and only the panel built in the first step has instant entrances.
+    opening_at_once: HashMap<String, bool>,
     arrows: HashMap<String, Arrow>,
     origins: HashMap<String, [f32; 2]>,
     sides: HashMap<String, rune::Side>,
@@ -1666,12 +1695,61 @@ pub(crate) struct PopupState {
 }
 
 impl PopupState {
+    /// Marks the popover with `key` as one that leaves without motion.
+    pub(crate) fn mark_closed_at_once(&mut self, key: &str) {
+        self.closed_at_once.insert(key.to_owned());
+    }
+
+    /// Whether the popover with `key` was closed at once, and has not opened since.
+    pub(crate) fn closed_at_once(&self, key: &str) -> bool {
+        self.closed_at_once.contains(key)
+    }
+
+    /// Removes the mark of the popover with `key`, once it is open.
+    pub(crate) fn unmark_closed_at_once(&mut self, key: &str) {
+        self.closed_at_once.remove(key);
+    }
+
+    /// Whether a key opened the popover with `key` and its panel has not left yet.
+    fn entering_at_once(&self, key: &str) -> bool {
+        self.opening_at_once.contains_key(key)
+    }
+
+    /// Whether the panel of `key` is not in the window yet, so this build brings it in.
+    fn panel_entering(&self, key: &str) -> bool {
+        self.opening_at_once.get(key) == Some(&false)
+    }
+
+    /// Records that a key opens the popover with `key`. The press handler calls this before it settles the open.
+    fn begin_opening_at_once(&mut self, key: &str) {
+        self.opening_at_once.insert(key.to_owned(), false);
+    }
+
+    /// Records that the panel of `key` is in the window. An app that opens the popover later animates again, once
+    /// it has closed.
+    fn panel_mounted(&mut self, key: &str) {
+        if let Some(there) = self.opening_at_once.get_mut(key) {
+            *there = true;
+        }
+        self.closed_at_once.remove(key);
+    }
+
+    /// Forgets the key when its panel leaves the window.
+    fn panel_unmounted(&mut self, key: &str) {
+        self.opening_at_once.remove(key);
+    }
+
     /// The arrow position of the popup with `key`.
     pub(crate) fn arrow(&self, key: &str) -> Option<Arrow> {
         self.arrows.get(key).copied()
     }
 
     /// The scale origin of the popup with `key`.
+    /// The panel's rect in window points, from its last layout.
+    pub(crate) fn panel_rect(&self, key: &str) -> Option<[f32; 4]> {
+        self.rects.get(key).map(|r| r[1])
+    }
+
     pub(crate) fn origin(&self, key: &str, side: rune::Side) -> [f32; 2] {
         self.origins.get(key).copied().unwrap_or_else(|| default_origin(side))
     }
@@ -2053,6 +2131,7 @@ impl PopupState {
 
     pub(crate) fn pop_hover_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
         let now = tx.clock();
+        self.closed_at_once.remove(key);
         self.bridge = None;
         let p = self.pop_hover.entry(key.to_owned()).or_default();
         p.hovered = true;
