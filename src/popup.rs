@@ -82,7 +82,7 @@ fn placement(
 ) -> Placed {
     let [_, _, w, h] = rect;
     let (w, h) = (w.max(1.0), h.max(1.0));
-    let req = Request { side: preferred, align, gap, margin, align_offset, contain, beside: true };
+    let req = Request { side: preferred, align, gap, margin, align_offset, contain, beside: true, arrow: show_arrow };
     let Landing { side: resolved, align, shift: [dx, dy], collide, visual } =
         place_rect(req, Frame { root, anchor, rect }, panel_size);
     let arrow = land(anchor, visual);
@@ -146,7 +146,8 @@ fn placed_now(
 }
 
 /// The panel of a tooltip or a popover, with an arrow that follows the trigger. `inner_edge` draws the edge inside the
-/// panel in dark mode, as Kumo does for all but the clipboard's tooltip.
+/// panel in dark mode, as Kumo does for all but the clipboard's tooltip. Also returns the side where the panel lands,
+/// for Rune to place it on.
 #[expect(clippy::too_many_arguments, reason = "panel, anchor, placement and motion settings")]
 fn arrowed(
     panel: El,
@@ -165,17 +166,32 @@ fn arrowed(
     show_arrow: bool,
     inner_edge: bool,
     k: &Theme,
-) -> El {
+) -> (El, Side) {
     let shape = Shape::new()
         .fill_svg(ARROW_FILL, k.base)
         .fill_svg(ARROW_EDGE, k.arrow_edge)
         .fill_svg(ARROW_STROKE, k.arrow_stroke);
     let arrow = el().size(20.0, 10.0).shape(shape).inert().a11y_hidden();
-    // The side asked for. Placement always starts from it, so a popup that landed on another side
-    // returns once there is room, as Floating UI does. The landed side only shapes the arrow.
+    // Placement always starts from the side asked for, so a popup that landed on another side returns once there is
+    // room, as Floating UI does. The side of the last pass only serves until this build's layouts are there.
     let requested = side;
-    let placed = ui.popups.arrow(key);
-    let side = placed.map_or_else(|| ui.popups.side(key, side), |a| a.side);
+    let trigger = headless::trigger_key(key);
+    let now = placed_now(
+        &anchor_kind,
+        &trigger,
+        requested,
+        align,
+        gap,
+        margin,
+        align_offset,
+        contain,
+        show_arrow,
+        &content_key,
+        natural.as_ref(),
+    );
+    let placed = now.as_ref().map(|p| p.arrow).or_else(|| ui.popups.arrow(key));
+    let landed = now.as_ref().map_or_else(|| ui.popups.side(key, requested), |p| p.side);
+    let side = placed.map_or(landed, |a| a.side);
     let along = placed.map(|a| a.along);
     // A panel that covers its anchor on the side's axis has nothing for an arrow to point at.
     let holder = if !show_arrow || ui.popups.covers_anchor(key, side) {
@@ -211,24 +227,10 @@ fn arrowed(
         .border(1.0, k.line)
         .inert();
     let (lens, id) = (Rc::clone(&ui.lens), key.to_owned());
-    let trigger = headless::trigger_key(key);
     let mut panel = panel.radius(radius).fill(k.base).shadow_outside();
     for shadow in SHADOW_MD {
         panel = panel.box_shadow(*shadow);
     }
-    let now = placed_now(
-        &anchor_kind,
-        &trigger,
-        requested,
-        align,
-        gap,
-        margin,
-        align_offset,
-        contain,
-        show_arrow,
-        &content_key,
-        natural.as_ref(),
-    );
     let (offset, origin) = match now {
         Some(p) => (p.shift, p.origin),
         None => {
@@ -238,7 +240,7 @@ fn arrowed(
     };
     panel = panel.offset(offset[0], offset[1]).origin(origin[0], origin[1]);
     let preferred = requested;
-    panel.key(content_key).child(edge).child(holder).on_layout_any(move |rect, tx: &mut Tx| {
+    let panel = panel.key(content_key).child(edge).child(holder).on_layout_any(move |rect, tx: &mut Tx| {
         let (lens, id) = (Rc::clone(&lens), id.clone());
         let trigger = trigger.clone();
         let anchor_kind = anchor_kind.clone();
@@ -327,7 +329,8 @@ fn arrowed(
         } else {
             place(None, tx);
         }
-    })
+    });
+    (panel, landed)
 }
 
 /// Reads the side a popup landed on from the two rectangles.
@@ -830,9 +833,10 @@ impl<'a> Tooltip<'a> {
 
     fn surface(self, tip: headless::Tooltip, k: &Theme) -> headless::Tooltip {
         let motionless = self.motionless;
-        let visible = !self.disabled && self.ui.is_visible(&self.key);
-        let open = !self.disabled && (self.open || self.ui.popups.tip_open(&self.key)) && visible;
-        let landed_side = self.ui.popups.side(&self.key, self.side);
+        // A tooltip that the app holds open stays beside its trigger out of view, as Kumo's does.
+        let hovered = self.ui.popups.tip_open(&self.key) && self.ui.is_visible(&self.key);
+        let open = !self.disabled && (self.open || hovered);
+        let mut landed_side = self.ui.popups.side(&self.key, self.side);
         let (pad_x, pad_y) = self.pad;
         let cut = !open && self.ui.popups.tips.cut.as_ref().is_some_and(|(key, _)| *key == self.key);
         let tracked = self.tracked_rect();
@@ -863,7 +867,7 @@ impl<'a> Tooltip<'a> {
                 }));
             }
             let anchor = tracked.map_or(PlacementAnchor::Trigger, PlacementAnchor::Rect);
-            let panel = arrowed(
+            let (panel, landed) = arrowed(
                 panel,
                 self.ui,
                 &self.key,
@@ -881,6 +885,7 @@ impl<'a> Tooltip<'a> {
                 self.arrow,
                 k,
             );
+            landed_side = landed;
             let curve = panel_motion(motionless);
             let escape = {
                 let (lens, key, done) = (Rc::clone(&self.ui.lens), self.key.clone(), self.on_complete.clone());
@@ -905,10 +910,8 @@ impl<'a> Tooltip<'a> {
                 // Kumo moves the positioner at once; only the popup's scale and opacity ease.
                 .offset_motion(Anim::INSTANT)
         });
-        // Rune flips the panel to the side that fits in this pass, as the placement below does. The side the
-        // panel landed on last pass only sets the gap that rounds to a whole pixel.
         let tip = tip.label(self.text).open(open || cut).floating(
-            FloatingPlacement::new(centered(self.side, self.align))
+            FloatingPlacement::new(centered(landed_side, self.align))
                 .gap(self.ui.popups.whole_gap(&self.key, landed_side, self.gap))
                 .margin(5.0)
                 .shift(false)
@@ -1481,19 +1484,13 @@ impl<'a> Popover<'a> {
             let gated = hover_gate(&self.ui.lens, &self.key, move |_, _| delay <= 0.0, hover);
             trigger = trigger.on_hover_change_handler(gated);
         }
-        let placed_side = self.ui.popups.side(&self.key, self.side);
+        let mut landed_side = self.ui.popups.side(&self.key, self.side);
         trigger = trigger.chain_on_layout_handler(LayoutHandler::from_erased({
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             move |s, rect, _| lens(s).popups.set_trigger_rect(&key, rect)
         }));
         let margin = if self.fit { 4.5 } else { 5.0 };
-        let mut pop = headless::Popover::new(self.key.clone()).open(open).modal(false).trigger(trigger).floating(
-            FloatingPlacement::new(centered(placed_side, self.align))
-                .gap(self.ui.popups.whole_gap(&self.key, placed_side, self.gap))
-                .margin(margin)
-                .shift(false)
-                .fit(self.fit),
-        );
+        let mut pop = headless::Popover::new(self.key.clone()).open(open).modal(false).trigger(trigger);
         if open {
             let line = BASE.lh(24.0);
             let name = self.label.or_else(|| self.title.clone());
@@ -1520,7 +1517,7 @@ impl<'a> Popover<'a> {
                 Some(Anchor::Key(k)) => PlacementAnchor::Key(k.clone()),
                 Some(Anchor::Rect(r)) => PlacementAnchor::Rect(*r),
             };
-            let mut panel = arrowed(
+            let (mut panel, landed) = arrowed(
                 panel,
                 self.ui,
                 &self.key,
@@ -1538,6 +1535,7 @@ impl<'a> Popover<'a> {
                 true,
                 k,
             );
+            landed_side = landed;
             let curve = Curve::tween_proportional(POPUP, EASE);
             if self.legacy {
                 panel = panel.transition(Transition::opacity()).transition_motion(curve, curve);
@@ -1619,7 +1617,14 @@ impl<'a> Popover<'a> {
                     .child(settle),
             );
         }
-        pop.build(layer)
+        pop.floating(
+            FloatingPlacement::new(centered(landed_side, self.align))
+                .gap(self.ui.popups.whole_gap(&self.key, landed_side, self.gap))
+                .margin(margin)
+                .shift(false)
+                .fit(self.fit),
+        )
+        .build(layer)
     }
 }
 

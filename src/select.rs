@@ -1411,6 +1411,7 @@ impl ListPlace {
             align_offset: self.align_offset,
             contain: true,
             beside: false,
+            arrow: false,
         }
     }
 

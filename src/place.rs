@@ -15,6 +15,8 @@ pub(crate) struct Request {
     /// Whether the panel may move to the sides beside its anchor when the sides along the edge do not fit. Popovers
     /// and tooltips do; lists do not, as Base UI's `fallbackAxisSide: 'none'`.
     pub(crate) beside: bool,
+    /// Whether the panel has an arrow. The arrow must still reach the anchor when the panel shifts.
+    pub(crate) arrow: bool,
 }
 
 /// Where a panel landed: its side and align after flips, its shift from the anchor's rectangle, and its rectangle.
@@ -55,7 +57,7 @@ pub(crate) fn frame(source: &Source<'_>, content: &str) -> Option<Frame> {
 
 /// Places a panel of `panel_size`, or of its own rectangle, in the frame.
 pub(crate) fn place_rect(req: Request, frame: Frame, panel_size: Option<[f32; 2]>) -> Landing {
-    let Request { side: preferred, align: requested, gap, margin, align_offset, contain, beside } = req;
+    let Request { side: preferred, align: requested, gap, margin, align_offset, contain, beside, arrow } = req;
     let Frame { root, anchor, rect } = frame;
     let window = [root[0], root[1], root[0] + root[2], root[1] + root[3]];
     let [_, _, w, h] = rect;
@@ -81,6 +83,16 @@ pub(crate) fn place_rect(req: Request, frame: Frame, panel_size: Option<[f32; 2]
         } else {
             0.0
         };
+        // The shift ends where the panel would leave its anchor, as Base UI's `limitShift`: a panel whose anchor is
+        // out of view goes out of view with it.
+        let n = usize::from(!horizontal);
+        let reach = match (arrow, horizontal) {
+            (false, _) => 0.0,
+            (true, true) => 10.0 + margin,
+            (true, false) => 5.0 + margin,
+        };
+        let (near, far) = (anchor[n] - rect[n + 2] + reach, anchor[n] + anchor[n + 2] - reach);
+        let moved = if moved > 0.0 { moved.min((far - start).max(0.0)) } else { moved.max((near - start).min(0.0)) };
         collide = moved;
         if horizontal {
             dx += moved;
