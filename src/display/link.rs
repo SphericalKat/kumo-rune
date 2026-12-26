@@ -33,6 +33,7 @@ pub struct Link {
     external: bool,
     content: Option<El>,
     pill: bool,
+    truncate: bool,
     pub(super) url: Option<String>,
     wire: Vec<Wire>,
 }
@@ -51,6 +52,7 @@ impl Link {
             external: false,
             content: None,
             pill: false,
+            truncate: false,
             url: Some(url),
             wire,
         }
@@ -68,6 +70,7 @@ impl Link {
             external: false,
             content: None,
             pill: false,
+            truncate: false,
             url: None,
             wire,
         }
@@ -103,6 +106,12 @@ impl Link {
         self
     }
 
+    /// Shortens the name with an ellipsis when the place is narrower than the name.
+    pub(crate) fn truncate(mut self) -> Self {
+        self.truncate = true;
+        self
+    }
+
     /// Round corners, as a link that wraps a badge has.
     pub fn pill(mut self) -> Self {
         self.pill = true;
@@ -128,6 +137,7 @@ impl Link {
         let hover_color = fade(ink, 0.7);
         let body = self.content.or_else(|| {
             let words = say(self.label.clone(), self.style, ink).a11y_hidden();
+            let words = if self.truncate { words.truncate().min_w(0.0).shrink() } else { words };
             Some(if plain {
                 hover_ink(words, ink, hover_color, motion)
             } else {
@@ -146,12 +156,14 @@ impl Link {
                 };
                 let rest = rule(fade(ink, k.link_line));
                 let lit = rule(ink).group_opacity(0.0, 1.0).group_motion(motion, motion);
-                el().child(recolor(words, Property::TextColor, ink, motion)).child(rest).child(lit)
+                let text = recolor(words, Property::TextColor, ink, motion);
+                let text = if self.truncate { text.min_w(0.0).shrink() } else { text };
+                let wrap = el().child(text).child(rest).child(lit);
+                if self.truncate { wrap.min_w(0.0).shrink() } else { wrap }
             })
         });
         let radius = if self.pill { 999.0 } else { 3.0 };
-        let mut e = row()
-            .w_fit()
+        let mut e = if self.truncate { row().min_w(0.0).shrink() } else { row().w_fit() }
             .items_center()
             .gap(em * 0.1875)
             .radius(radius)

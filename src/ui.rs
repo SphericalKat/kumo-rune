@@ -34,6 +34,8 @@ pub struct Ui {
     pub(crate) popups: PopupState,
     /// The focused child of each button group or toolbar, and whether the keyboard focused it.
     pub(crate) group_focus: Rc<RefCell<HashMap<String, (usize, bool)>>>,
+    /// The tab that Tab enters on in each tab bar, by key.
+    pub(crate) tab_stops: TabStops,
     pub(crate) toasts: crate::toast::Toasts,
     pub(crate) sensitive: SensitiveState,
     /// Folds that show any of their content: the open ones, and the closing ones until they are shut.
@@ -427,6 +429,77 @@ pub(crate) struct TabScroll {
     pub widths: Vec<f32>,
 }
 
+/// The tab a tab bar's Tab key enters on, and what the bar last saw.
+#[derive(Clone, Debug, Default)]
+struct TabStop {
+    /// The last tab that had focus, or the selected tab after a selection change while focus was outside.
+    index: usize,
+    /// The selected tab at the last build.
+    selected: usize,
+    /// Whether focus is on a tab of this bar.
+    in_bar: bool,
+    /// The labels of the tabs at the last build, so the entry can follow its tab when tabs move.
+    labels: Vec<String>,
+}
+
+/// The tab that Tab enters on in each tab bar, by key. Clones share the same memory.
+#[derive(Clone, Default)]
+pub(crate) struct TabStops(Rc<RefCell<HashMap<String, TabStop>>>);
+
+impl TabStops {
+    /// The tab that Tab enters on in the bar `key`, given its tab `labels` and `selected` tab.
+    ///
+    /// The entry follows its tab when other tabs move. It falls back to the selected tab when its
+    /// tab is gone. A selection change moves the entry to the selected tab only while focus is outside the bar.
+    pub(crate) fn entry(&self, key: &str, selected: usize, labels: &[&str]) -> usize {
+        let mut stops = self.0.borrow_mut();
+        let stop = stops.entry(key.to_owned()).or_insert_with(|| TabStop {
+            index: selected,
+            selected,
+            in_bar: false,
+            labels: Vec::new(),
+        });
+        // The app moved its selection when the tab it selected last time is not the one it selects now.
+        let moved = follow(&stop.labels, labels, stop.selected) != Some(selected);
+        stop.index =
+            if moved && !stop.in_bar { selected } else { follow(&stop.labels, labels, stop.index).unwrap_or(selected) };
+        stop.selected = selected;
+        stop.labels = labels.iter().map(|label| label.to_string()).collect();
+        stop.index
+    }
+
+    /// Remembers that tab `index` of the bar `key` gained or lost focus.
+    pub(crate) fn note_focus(&self, key: &str, index: usize, on: bool) {
+        let mut stops = self.0.borrow_mut();
+        let stop = stops.entry(key.to_owned()).or_default();
+        stop.in_bar = on;
+        if on {
+            stop.index = index;
+        }
+    }
+}
+
+/// Where the tab at `index` of the last build is now, in `labels`.
+///
+/// It keeps `index` when its label is unchanged or when the tab count is unchanged, so a renamed tab stays.
+/// Otherwise it takes the tab with the same label that is nearest to `index`, or none when no tab has that label.
+fn follow(old: &[String], labels: &[&str], index: usize) -> Option<usize> {
+    let before = old.get(index).filter(|name| !name.is_empty());
+    if before.is_some_and(|name| labels.get(index) == Some(&name.as_str())) {
+        return Some(index);
+    }
+    if old.len() == labels.len() && index < labels.len() {
+        return Some(index);
+    }
+    let name = before?;
+    labels
+        .iter()
+        .enumerate()
+        .filter(|(_, label)| **label == name.as_str())
+        .map(|(at, _)| at)
+        .min_by_key(|at| at.abs_diff(index))
+}
+
 /// The highlight, the open submenu and the trigger's box of one menu.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MenuMemory {
@@ -606,6 +679,7 @@ impl Ui {
             copied: None,
             popups: PopupState::default(),
             group_focus: Rc::new(RefCell::new(HashMap::new())),
+            tab_stops: TabStops::default(),
             toasts: crate::toast::Toasts::default(),
             sensitive: SensitiveState::default(),
             unfolded: Rc::default(),

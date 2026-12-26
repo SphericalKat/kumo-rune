@@ -105,6 +105,7 @@ impl<'a> ArtifactsAuthorLabel<'a> {
                     .variant(LinkVariant::Current)
                     .font(name_style)
                     .color(name_class)
+                    .truncate()
                     .build(k)
                     .help(self.person.email.clone()),
             );
@@ -1078,7 +1079,7 @@ fn commit_meta<S: 'static>(
         when = when.child(say(labels.first_commit.clone(), XS, k.text_subtle).nowrap());
     }
     let meta_line = if narrow {
-        col().w_full().gap(6.0).items_start().child(author_label).child(when)
+        col().w_full().gap(6.0).items_start().child(author_label.max_w_frac(1.0)).child(when)
     } else {
         row().flex_wrap().items_center().gaps(6.0, 4.0).child(author_label).child(when)
     };
@@ -1258,8 +1259,7 @@ fn changed_file_row<S: 'static>(
         }
         None => {
             row_el = row_el.child(
-                ArtifactsFileLabel::new(name)
-                    .key(format!("{prefix}-changed-file-{hash}-{}", file.path))
+                ArtifactsFileLabel::new(format!("{prefix}-changed-file-{hash}-{}", file.path), name)
                     .style(XS.mono())
                     .build(k)
                     .min_w(0.0)
@@ -1277,8 +1277,8 @@ fn file_link(name: String, key: String, press: TxHandler, nav: Option<RowNav>, k
     let ink = k.text_default;
     let len = name.len();
     let line = hover_line(len, style.size, ink);
-    let tail = file_label_tail(Some(&key), &name, style);
-    let base = ArtifactsFileLabel::new(name.clone()).key(key).style(style).build(k).a11y_hidden();
+    let tail = file_label_tail(&key, &name, style);
+    let base = ArtifactsFileLabel::new(key, name.clone()).style(style).build(k).a11y_hidden();
     let overlay = say(name.clone(), style, Color::TRANSPARENT)
         .text_decoration(line)
         .truncate_middle_with(MiddleTruncate::tail(tail))

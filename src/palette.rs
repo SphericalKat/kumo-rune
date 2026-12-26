@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, Color, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
-    PointerHandler, ScrollSpec, TextHighlight, TextStyle, Transition, TxHandler, col, el, live::Property, row,
+    Anim, Color, Cursor, Curve, Easing, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent,
+    KeyHandler, PointerHandler, ScrollSpec, StepPosition, TextHighlight, TextStyle, Transition, TxHandler, col, el,
+    live::Property, row,
 };
 use rune_headless::Lens;
 
@@ -904,6 +905,20 @@ fn mount_dialog(
     if let Some(done) = settled(&key, content.is_some(), curve, curve, complete.as_ref()) {
         host = host.child(done);
     }
+    let open = content.is_some();
+    let away = Curve::tween_proportional(0.18, Easing::Steps(1, StepPosition::End));
+    let cover = el()
+        .key(format!("{key}-cover"))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .role("none")
+        .modal_exempt(true)
+        .preserve_focus_on_press(true)
+        .animated_changes()
+        .offset(if open { 0.0 } else { -100_000.0 }, 0.0)
+        .offset_motion(if open { Anim::INSTANT } else { away });
+    // While open, the press goes to the panel's outside-press handler, so the cover takes no press.
+    let cover = if open { cover } else { cover.on_press(TxHandler::any(|tx| tx.live_only())) };
+    host = host.child(cover);
     if let Some(content) = content {
         let scrim = recolor(
             el().key(format!("{key}-scrim"))

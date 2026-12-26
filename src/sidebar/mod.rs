@@ -226,6 +226,8 @@ pub struct SidebarState {
     scrolls: Rc<RefCell<HashMap<String, ContentScroll>>>,
     /// How much of each folding part shows, by key.
     folds: Rc<RefCell<HashMap<String, Live<f32>>>>,
+    /// How far the text and icon of each menu item have gone to the focus colour, by key.
+    focus_inks: Rc<RefCell<HashMap<String, Live<f32>>>>,
 }
 
 impl Default for SidebarState {
@@ -246,6 +248,7 @@ impl Default for SidebarState {
             measured_width: 0.0,
             scrolls: Rc::default(),
             folds: Rc::default(),
+            focus_inks: Rc::default(),
         }
     }
 }

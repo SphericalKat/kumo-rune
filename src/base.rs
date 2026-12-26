@@ -168,14 +168,6 @@ pub(crate) fn browser_outline_for(key: &str, corners: [f32; 4], always: bool, k:
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
-/// The colour of `top` on the opaque `below`, mixed in sRGB as a browser does it. [`Color`] holds linear light.
-pub(crate) fn over(top: Color, below: Color) -> Color {
-    let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-    let decode = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
-    let mix = |t: f32, b: f32| decode(encode(t) * top.a + encode(b) * (1.0 - top.a));
-    Color { r: mix(top.r, below.r), g: mix(top.g, below.g), b: mix(top.b, below.b), a: 1.0 }
-}
-
 /// Remembers the screen's scale, and says whether it changed.
 pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
@@ -349,6 +341,16 @@ struct Glide {
     last: f32,
     frame_at: f64,
     scale: f32,
+    /// The number of the glide, from [`RUNS`]: a frame of an earlier glide does not match it.
+    run: u64,
+}
+
+/// The scroll view a glide moves: its key, and the window that shows it. One window's glide never moves a view of
+/// another window.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct GlideKey {
+    window: Option<String>,
+    view: String,
 }
 
 impl Glide {
@@ -362,8 +364,10 @@ impl Glide {
 }
 
 thread_local! {
-    /// The newest glide of each scroll view, by key. An older one stops.
-    static GLIDES: RefCell<HashMap<String, (u64, Option<Glide>)>> = RefCell::default();
+    /// The glide that runs in each scroll view of each window. A glide that ends leaves the map.
+    static GLIDES: RefCell<HashMap<GlideKey, Glide>> = RefCell::default();
+    /// The number of the last glide started on this thread.
+    static RUNS: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Chrome's programmatic smooth scroll: `cubic-bezier(0.4, 0, 0, 1)`, lasting `sqrt(device pixels) / 60` seconds,
@@ -373,18 +377,9 @@ fn scroll_duration(delta: f32, scale: f32) -> f32 {
     device_pixels.min(90.0) / 60.0
 }
 
-/// Scrolls the view keyed `key` vertically to `to`, as Chrome's `scrollTo({ top: to, behavior: "smooth" })` does.
-///
-/// Asking again for the target the view already glides to does nothing. A different target starts a new glide from
-/// the offset on the next frame. Call it with the key of the element that has [`rune::El::scroll`].
-///
-/// ```
-/// # use kumo_rune::smooth_scroll;
-/// # use rune::Tx;
-/// fn jump_to_usage(tx: &mut Tx) {
-///     smooth_scroll("table-of-contents", 320.0, tx);
-/// }
-/// ```
+/// Scrolls the view keyed `key` vertically to `to`, in a smooth glide.
+/// Asking again for the target that the view already glides to does nothing. A new target starts a new glide.
+/// Use the key of an element that has [`rune::El::scroll`].
 pub fn smooth_scroll(key: impl Into<String>, to: f32, tx: &mut Tx) {
     smooth_scroll_axis(key, 1, to, tx);
 }
@@ -408,13 +403,14 @@ pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, sta
     let scale = scale.max(1.0);
     let max = (pos.max[axis] * scale).floor() / scale;
     let to = ((to * scale).round() / scale).clamp(0.0, max);
+    let key = GlideKey { window: tx.window_key().map(str::to_owned), view: key };
     let mut schedule = None;
     GLIDES.with_borrow_mut(|glides| {
-        let entry = glides.entry(key.clone()).or_insert((0, None));
-        if entry.1.as_ref().is_some_and(|glide| start - glide.frame_at > 0.25) {
-            entry.1 = None;
+        // A glide last framed well before or after `start` belongs to a clock that has stopped: its window closed.
+        if glides.get(&key).is_some_and(|glide| (start - glide.frame_at).abs() > 0.25) {
+            glides.remove(&key);
         }
-        if let Some(glide) = entry.1.as_mut() {
+        if let Some(glide) = glides.get_mut(&key) {
             let target = glide.pending.unwrap_or(glide.target);
             if (target - to).abs() < 0.01 {
                 return;
@@ -422,43 +418,48 @@ pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, sta
             glide.pending = Some(to);
             return;
         }
-        entry.0 += 1;
-        entry.1 = Some(Glide {
-            initial: from,
-            target: to,
-            pending: None,
-            start,
-            seconds: scroll_duration(to - from, scale),
-            last: from,
-            frame_at: start,
-            scale,
-        });
-        schedule = Some(entry.0);
+        let run = RUNS.get() + 1;
+        RUNS.set(run);
+        glides.insert(
+            key.clone(),
+            Glide {
+                initial: from,
+                target: to,
+                pending: None,
+                start,
+                seconds: scroll_duration(to - from, scale),
+                last: from,
+                frame_at: start,
+                scale,
+                run,
+            },
+        );
+        schedule = Some(run);
     });
     if let Some(run) = schedule {
         glide_frame(key, axis, run, tx);
     }
 }
 
-fn glide_frame(key: String, axis: usize, run: u64, tx: &mut Tx) {
+fn glide_frame(key: GlideKey, axis: usize, run: u64, tx: &mut Tx) {
     // `Tx::clock` reads 0 in the callback of `read_scroll_offset`, so take the time here.
     tx.after_presented_erased(move |_, _, tx| {
         tx.live_only();
         let now = tx.clock();
-        tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+        let view = key.view.clone();
+        tx.read_scroll_offset_erased(view.clone(), move |_, pos, tx| {
             tx.live_only();
             let Some(pos) = pos else {
                 clear_glide(&key, run);
                 return;
             };
             let step = GLIDES.with_borrow_mut(|glides| {
-                let entry = glides.get_mut(&key)?;
-                if entry.0 != run {
+                let glide = glides.get_mut(&key)?;
+                if glide.run != run {
                     return None;
                 }
-                let glide = entry.1.as_mut()?;
                 if (pos.offset[axis] - glide.last).abs() > 1.0 {
-                    entry.1 = None;
+                    glides.remove(&key);
                     return None;
                 }
                 if let Some(target) = glide.pending.take() {
@@ -475,14 +476,14 @@ fn glide_frame(key: String, axis: usize, run: u64, tx: &mut Tx) {
                 glide.frame_at = now;
                 glide.last = value;
                 if !running {
-                    entry.1 = None;
+                    glides.remove(&key);
                 }
                 Some((value, running))
             });
             let Some((value, running)) = step else { return };
             let mut at = pos.offset;
             at[axis] = value;
-            tx.scroll_to_instant(key.clone(), at[0], at[1]);
+            tx.scroll_to_instant(view.clone(), at[0], at[1]);
             if running {
                 glide_frame(key, axis, run, tx);
             }
@@ -490,12 +491,10 @@ fn glide_frame(key: String, axis: usize, run: u64, tx: &mut Tx) {
     });
 }
 
-fn clear_glide(key: &str, run: u64) {
+fn clear_glide(key: &GlideKey, run: u64) {
     GLIDES.with_borrow_mut(|glides| {
-        if let Some(entry) = glides.get_mut(key)
-            && entry.0 == run
-        {
-            entry.1 = None;
+        if glides.get(key).is_some_and(|glide| glide.run == run) {
+            glides.remove(key);
         }
     });
 }
@@ -507,8 +506,21 @@ fn clear_glide(key: &str, run: u64) {
 static KEYED: LazyLock<Live<f32>> = LazyLock::new(|| Live::new(0.0));
 
 thread_local! {
-    /// The control that had the focus at the last key. A click on it keeps its ring.
-    static KEYED_AT: RefCell<Option<String>> = RefCell::default();
+    /// The control that had the focus at the last key, by window. A click on it keeps its ring.
+    static KEYED_AT: RefCell<HashMap<Option<String>, String>> = RefCell::default();
+}
+
+/// Notes the focused control of the window of `tx` as the one that had the focus at the last key. No focus clears it.
+fn set_keyed_at(tx: &Tx) {
+    let window = tx.window_key().map(str::to_owned);
+    KEYED_AT.with_borrow_mut(|at| match tx.focused_path() {
+        Some(path) => {
+            at.insert(window, path.to_owned());
+        }
+        None => {
+            at.remove(&window);
+        }
+    });
 }
 
 /// Notes the focus that comes into `e` with its ring, for [`keyboard_rings`]: by a key that brings it in from nowhere,
@@ -518,7 +530,7 @@ pub(crate) fn watch_focus(e: El) -> El {
         if inside && tx.focus_visible() {
             // Rune shows its own ring now. A see-through ring drawn twice is too dark.
             KEYED.set(0.0);
-            KEYED_AT.set(tx.focused_path().map(str::to_owned));
+            set_keyed_at(tx);
         }
     }))
 }
@@ -533,12 +545,10 @@ pub(crate) fn watch_keys(e: El) -> El {
             KEYED.set(1.0);
         }
         if !is_chord(ev) {
-            KEYED_AT.set(tx.focused_path().map(str::to_owned));
+            set_keyed_at(tx);
             // Tab and the arrows move the focus after this. The read asks for nothing; it is the call that Rune answers
             // after the layout.
-            tx.read_highlights_after_layout_erased("", [""; 0], |_, _, tx| {
-                KEYED_AT.set(tx.focused_path().map(str::to_owned));
-            });
+            tx.read_highlights_after_layout_erased("", [""; 0], |_, _, tx| set_keyed_at(tx));
         }
         false
     }))
@@ -554,13 +564,17 @@ pub(crate) fn is_chord(ev: &KeyEvent) -> bool {
 pub(crate) fn watch_presses(e: El) -> El {
     e.on_any_press_handler(AnyPressHandler::any(|_, press, tx| {
         KEYED.set(0.0);
-        let Some(ringed) = KEYED_AT.take().filter(|at| tx.focused_path() == Some(at)) else { return };
+        let window = tx.window_key().map(str::to_owned);
+        let Some(ringed) = KEYED_AT.with_borrow_mut(|at| at.remove(&window)).filter(|at| tx.focused_path() == Some(at))
+        else {
+            return;
+        };
         tx.element_at_with_erased(press.x, press.y, Pick::new().interactive(true), move |_, hit, _| {
             let inside =
                 |path: &str| path.strip_prefix(&ringed).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
             if hit.is_some_and(|hit| inside(hit.path.as_str())) {
                 KEYED.set(1.0);
-                KEYED_AT.set(Some(ringed));
+                KEYED_AT.with_borrow_mut(|at| at.insert(window, ringed));
             }
         });
     }))

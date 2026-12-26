@@ -1,7 +1,7 @@
 //! Location formatting, paths, time, bytes, fuzzy search and clone commands.
 
 use rune::time::{UNIX_EPOCH, system_now};
-use rune::{El, Mods, TxHandler};
+use rune::{El, Key, KeyHandler, Mods, TxHandler};
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv6Addr;
 use std::rc::Rc;
@@ -63,7 +63,15 @@ pub(crate) fn put_address(mut el: El, address: String) -> El {
     let role = el.role_name();
     if cfg!(target_arch = "wasm32") && matches!(role, "tab" | "treeitem") {
         let address: Rc<str> = address.into();
+        let keyed = address.clone();
         return el
+            .chain_on_key_handler(KeyHandler::from_erased(move |_, ev, tx| {
+                if ev.key != Key::Enter || !(ev.mods.cmd || ev.mods.ctrl || ev.mods.shift) {
+                    return false;
+                }
+                let _ = tx.open_url(&absolute_address(&keyed));
+                true
+            }))
             .on_middle_press(open_in_new_tab(address.clone()))
             .on_press_with(Mods { cmd: true, ..Mods::default() }, open_in_new_tab(address.clone()))
             .on_press_with(Mods { ctrl: true, ..Mods::default() }, open_in_new_tab(address.clone()))
