@@ -114,7 +114,8 @@ impl<'a> Dialog<'a> {
     /// Sets how the page outside behaves. `Modality::Modal` (`true`) blocks the page, traps Tab, and locks page scroll.
     /// `Modality::TrapFocus` blocks the page and traps Tab, but the wheel still scrolls the page.
     /// `Modality::NonModal` keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
-    /// out of it. A press on the scrim closes it too. `disable_pointer_dismissal` stops both closes.
+    /// to the page. A press on plain text in it keeps the focus. A press on the scrim closes it too.
+    /// `disable_pointer_dismissal` stops both closes.
     pub fn modal(mut self, modality: Modality) -> Self {
         self.modality = modality;
         self
@@ -624,7 +625,8 @@ impl<'a> LayerDialog<'a> {
     /// Sets how the page outside behaves. `Modality::Modal` (`true`) blocks the page, traps Tab, and locks page scroll.
     /// `Modality::TrapFocus` blocks the page and traps Tab, but the wheel still scrolls the page.
     /// `Modality::NonModal` keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
-    /// out of it. A press on the scrim closes it too. An alert is always `Modality::Modal`.
+    /// to the page. A press on plain text in it keeps the focus. A press on the scrim closes it too.
+    /// An alert is always `Modality::Modal`.
     pub fn modal(mut self, modality: Modality) -> Self {
         self.modality = modality;
         self

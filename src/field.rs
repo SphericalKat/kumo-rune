@@ -11,6 +11,8 @@ use crate::ui::Ui;
 
 /// The name of a control.
 ///
+/// A press on the label focuses the control of its field. On `Select`, the press also opens or closes the list.
+///
 /// ```
 /// # use kumo_rune::{Label, Theme};
 /// let k = Theme::light();

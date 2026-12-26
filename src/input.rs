@@ -110,6 +110,8 @@ pub(crate) use field_setters;
 
 /// A one-line text field.
 ///
+/// Tab and Shift+Tab select its text. A click, a press on its label, or a focus from code keeps the caret where it was.
+///
 /// ```
 /// # use kumo_rune::{Input, Theme};
 /// # use rune::TextEdit;
