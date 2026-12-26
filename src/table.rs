@@ -40,6 +40,7 @@ enum Edge {
 
 enum Head {
     Text(String),
+    Own(El),
     Check(CheckHead),
 }
 
@@ -56,6 +57,11 @@ impl Column {
     /// A column sized by its content.
     pub fn new(title: impl Into<String>) -> Column {
         Column { head: Head::Text(title.into()), width: ColWidth::Auto, align: Edge::Start, sticky: None, resize: None }
+    }
+
+    /// A column sized by its content, with your own element as the header, such as a label with a sort button.
+    pub fn el(content: El) -> Column {
+        Column { head: Head::Own(content), width: ColWidth::Auto, align: Edge::Start, sticky: None, resize: None }
     }
 
     /// A 40-point checkbox column. Rows put a [`CheckCell`] in this column.
@@ -75,6 +81,7 @@ impl Column {
         self
     }
 
+    /// Centres the header and cells. It has no effect on a checkbox column.
     pub fn center(mut self) -> Self {
         self.align = Edge::Center;
         self
@@ -109,6 +116,7 @@ pub struct CheckHead {
 }
 
 impl CheckHead {
+    /// Starts an enabled head checkbox with `checked` and the label "Select all rows".
     pub fn new(checked: bool) -> CheckHead {
         CheckHead { checked, mixed: false, disabled: false, label: "Select all rows".into(), toggle: None }
     }
@@ -119,6 +127,7 @@ impl CheckHead {
         self
     }
 
+    /// Dims the checkbox and stops it from toggling.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -130,6 +139,7 @@ impl CheckHead {
         self
     }
 
+    /// Runs with the new checked state when someone toggles the checkbox.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -146,6 +156,7 @@ pub struct CheckCell {
 }
 
 impl CheckCell {
+    /// Starts an enabled cell checkbox with `checked` and the label "Select row".
     pub fn new(checked: bool) -> CheckCell {
         CheckCell { checked, mixed: false, disabled: false, label: "Select row".into(), toggle: None }
     }
@@ -156,6 +167,7 @@ impl CheckCell {
         self
     }
 
+    /// Dims the checkbox and stops it from toggling.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -167,6 +179,7 @@ impl CheckCell {
         self
     }
 
+    /// Runs with the new checked state when someone toggles the checkbox.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -213,6 +226,7 @@ pub struct ResizeHandle {
 }
 
 impl ResizeHandle {
+    /// Starts a handle that does nothing until you set [`ResizeHandle::on_resize`].
     pub fn new() -> ResizeHandle {
         ResizeHandle { drag: None }
     }
@@ -262,6 +276,23 @@ struct Row {
 }
 
 /// Rows and columns of data.
+///
+/// Keep the selected row in your app state and mark it with [`Table::selected`] on each frame.
+///
+/// ```
+/// # use kumo_rune::{Column, Table, Text, Theme};
+/// struct App { selected: usize }
+/// let app = App { selected: 1 };
+/// let k = Theme::light();
+/// let text = |words: &str| Text::new(words).build(k);
+/// let _ = Table::new("Workers", [Column::new("Name"), Column::new("Requests").end()])
+///     .row([text("api"), text("120")])
+///     .on_press(|s: &mut App| s.selected = 0)
+///     .row([text("web"), text("80")])
+///     .selected(app.selected == 1)
+///     .on_press(|s: &mut App| s.selected = 1)
+///     .build(k);
+/// ```
 pub struct Table {
     label: String,
     columns: Vec<Column>,
@@ -390,6 +421,26 @@ impl Table {
                     }
                     cell
                 }
+                Head::Own(content) => {
+                    let mut cell = row()
+                        .items_center()
+                        .px(12.0)
+                        .py(head_py)
+                        .fill(head_bg)
+                        .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
+                        .border_layout()
+                        .role("columnheader")
+                        .child(content.clone());
+                    cell = match column.align {
+                        Edge::Start => cell,
+                        Edge::Center => cell.justify_center(),
+                        Edge::End => cell.justify_end(),
+                    };
+                    if column.resize.is_some() {
+                        cell = cell.hover_group_pointer();
+                    }
+                    cell
+                }
             };
             if let Some(side) = column.sticky {
                 cell = sticky_shell(cell, side, head_bg, if column.resize.is_some() { 3 } else { 2 });
@@ -419,7 +470,7 @@ impl Table {
                 let Some(content) = cells.next() else { break };
                 let cell = match &column.head {
                     Head::Check(_) => el().role("cell").fill(bg).items_center().child(content.w_full()),
-                    Head::Text(_) => {
+                    Head::Text(_) | Head::Own(_) => {
                         let mut cell = row().items_center().padding(12.0).fill(bg).role("cell").child(content);
                         cell = match column.align {
                             Edge::Start => cell,

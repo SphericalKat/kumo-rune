@@ -1,5 +1,5 @@
-use kumo_rune::{Button, DeleteResource, DeleteState as DeleteFlow, Theme};
-use rune::El;
+use kumo_rune::{Button, DeleteResource, DeleteState as DeleteFlow, DialogSize, Theme};
+use rune::{El, Tx};
 
 use super::Demos;
 
@@ -8,7 +8,9 @@ pub struct State {
     basic: DeleteFlow,
     worker: DeleteFlow,
     error: DeleteFlow,
-    deleting: [bool; 3],
+    small: DeleteFlow,
+    deleting: [bool; 4],
+    due: [Option<f64>; 4],
     error_msg: String,
 }
 
@@ -29,10 +31,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     )
     .deleting(p.deleting[0])
     .viewport(width, height)
-    .on_delete(|s: &mut crate::State| page(s).deleting[0] = true)
+    .on_delete(|s: &mut crate::State, tx: &mut Tx| {
+        let p = page(s);
+        p.deleting[0] = true;
+        p.due[0] = Some(tx.clock() + 2.0);
+    })
     .on_close(|s: &mut crate::State| {
-        page(s).basic.close();
-        page(s).deleting[0] = false;
+        let p = page(s);
+        p.basic.close();
+        p.deleting[0] = false;
+        p.due[0] = None;
     })
     .build(k, layer);
     DeleteResource::new(
@@ -45,10 +53,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     )
     .deleting(p.deleting[1])
     .viewport(width, height)
-    .on_delete(|s: &mut crate::State| page(s).deleting[1] = true)
+    .on_delete(|s: &mut crate::State, tx: &mut Tx| {
+        let p = page(s);
+        p.deleting[1] = true;
+        p.due[1] = Some(tx.clock() + 2.0);
+    })
     .on_close(|s: &mut crate::State| {
-        page(s).worker.close();
-        page(s).deleting[1] = false;
+        let p = page(s);
+        p.worker.close();
+        p.deleting[1] = false;
+        p.due[1] = None;
     })
     .build(k, layer);
     DeleteResource::new(
@@ -62,15 +76,40 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .deleting(p.deleting[2])
     .error((!p.error_msg.is_empty()).then(|| p.error_msg.clone()))
     .viewport(width, height)
-    .on_delete(|s: &mut crate::State| {
+    .on_delete(|s: &mut crate::State, tx: &mut Tx| {
         let p = page(s);
-        p.deleting[2] = false;
-        p.error_msg = "Something went wrong".into();
+        p.deleting[2] = true;
+        p.due[2] = Some(tx.clock() + 2.0);
     })
     .on_close(|s: &mut crate::State| {
-        page(s).error.close();
-        page(s).deleting[2] = false;
-        page(s).error_msg.clear();
+        let p = page(s);
+        p.error.close();
+        p.deleting[2] = false;
+        p.due[2] = None;
+        p.error_msg.clear();
+    })
+    .build(k, layer);
+    DeleteResource::new(
+        &s.ui,
+        "delete-small",
+        "Zone",
+        "example.com",
+        &p.small,
+        |s: &mut crate::State| &mut page(s).small,
+    )
+    .size(DialogSize::Sm)
+    .deleting(p.deleting[3])
+    .viewport(width, height)
+    .on_delete(|s: &mut crate::State, tx: &mut Tx| {
+        let p = page(s);
+        p.deleting[3] = true;
+        p.due[3] = Some(tx.clock() + 2.0);
+    })
+    .on_close(|s: &mut crate::State| {
+        let p = page(s);
+        p.small.close();
+        p.deleting[3] = false;
+        p.due[3] = None;
     })
     .build(k, layer);
     vec![
@@ -95,5 +134,34 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .on_press(|s: &mut crate::State| page(s).error.open())
                 .build(k),
         ),
+        (
+            "Small",
+            Button::new("Delete Zone")
+                .destructive()
+                .on_press(|s: &mut crate::State| page(s).small.open())
+                .build(k),
+        ),
     ]
+}
+
+pub(crate) fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
+    let p = page(s);
+    let mut changed = false;
+    for i in 0..4 {
+        let Some(at) = p.due[i] else { continue };
+        if clock < at {
+            tx.wake_at(at);
+            continue;
+        }
+        p.due[i] = None;
+        p.deleting[i] = false;
+        match i {
+            0 => p.basic.close(),
+            1 => p.worker.close(),
+            2 => p.error_msg = "Something went wrong".into(),
+            _ => p.small.close(),
+        }
+        changed = true;
+    }
+    changed
 }

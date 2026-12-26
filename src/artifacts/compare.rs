@@ -117,6 +117,7 @@ impl<'a, S: 'static> ArtifactsCompare<'a, S> {
         self
     }
 
+    /// Builds the compare tab from the loaded data. Returns an empty element when the block is not on the compare tab.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location().map(resolve_location) else {
             return el();
@@ -294,6 +295,7 @@ fn comparison<S: 'static>(
     .ui(view.ui)
     .leading(tabs)
     .hide_controls(shown_commits)
+    .width(view.width)
     .build(k, layer);
     body.push(toolbar);
 
@@ -351,7 +353,9 @@ fn comparison<S: 'static>(
     .on_collapse_all(Some(on_collapse))
     .hide_toolbar(true)
     .ui(view.ui)
-    .highlighter(view.options.highlighter.clone())
+    .render_diff(view.options.render_diff.clone())
+    .render_file_icon(view.options.render_file_icon.clone())
+    .previews(view.options.previews.clone())
     .width(view.width)
     .build(k, layer);
     let seed_files: Rc<Vec<DiffFile>> = Rc::new(files.clone());

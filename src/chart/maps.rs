@@ -1,6 +1,7 @@
 //! Bubble and choropleth maps, drawn with ECharts' layout and Rune's shapes.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::el::handlers::{BoolHandler, LayoutHandler, MagnifyHandler, PointerHandler, WheelHandler};
@@ -11,7 +12,9 @@ use rune::{
 
 use crate::base::{On, on};
 use crate::chart::color::ChartPalette;
-use crate::chart::geo::{GeoView, MapGeoJson, MapProjection, circle_points, contains, projected_aspect};
+use crate::chart::geo::{
+    GeoView, MapGeoJson, MapProjection, circle_outline, circle_points, contains, projected_aspect,
+};
 use crate::chart::motion::{Channel, Ease, Key, LEAVE_SECONDS, SETTLE_SECONDS, START_DELAY, Tween, Until, keys, lift};
 use crate::ui::{ChartHover, ChartMemory, ChartTarget};
 use crate::{Theme, Ui};
@@ -20,9 +23,19 @@ const ENTER_SECONDS: f64 = 0.5;
 const MAX_ZOOM_FACTOR: f32 = 8.0;
 
 /// The content of a map tooltip.
+///
+/// A tooltip is built for each hovered row; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::MapTooltip;
+/// let tip = MapTooltip::new("San Francisco").inline("SFO");
+/// # let _ = tip;
+/// ```
 #[derive(Clone, Debug)]
 pub struct MapTooltip {
+    /// The first line, in the default text colour. `None` leaves the line out.
     pub title: Option<String>,
+    /// The muted second line, or the same line when `inline` is set. `None` leaves it out.
     pub detail: Option<String>,
     /// One line, 12-point title and detail 8 points apart, instead of two stacked lines.
     pub inline: bool,
@@ -51,7 +64,28 @@ impl MapTooltip {
 type Accessor<'a, T, V> = Rc<dyn Fn(&T) -> V + 'a>;
 type Formatter<'a, T> = Rc<dyn Fn(&T) -> MapTooltip + 'a>;
 
-/// A bubble on a [`BubbleMap`].
+/// A map that draws a bubble at each row's longitude and latitude, sized by its value.
+///
+/// The app keeps `Ui` and the shared `MapGeoJson` between frames; `picked` is the app's own selection.
+///
+/// ```
+/// # use std::rc::Rc;
+/// # use kumo_rune::{BubbleMap, MapGeoJson, MapTooltip, Theme, Ui};
+/// struct App { ui: Ui, geo: Rc<MapGeoJson>, picked: Option<usize> }
+/// struct Office { city: &'static str, lon: f64, lat: f64, requests: f64 }
+/// let k = Theme::light();
+/// let geo = Rc::new(MapGeoJson::parse_compact("Square\t0,0 1,0 1,1 0,1\n"));
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), geo, picked: None };
+/// let offices = [Office { city: "London", lon: -0.12, lat: 51.5, requests: 1500.0 }];
+/// let map = BubbleMap::new(&app.ui, "requests", Rc::clone(&app.geo), &offices)
+///     .lng(|office| office.lon)
+///     .lat(|office| office.lat)
+///     .value(|office| office.requests)
+///     .name(|office| office.city.to_owned())
+///     .tooltip_formatter(|office| MapTooltip::new(office.city).inline("Europe"))
+///     .on_bubble_click(|s: &mut App, index| s.picked = Some(index));
+/// # let _ = map.build(k);
+/// ```
 pub struct BubbleMap<'a, T> {
     ui: &'a Ui,
     key: String,
@@ -549,7 +583,8 @@ pub(crate) struct Bubbles {
 type Leaving = (BubblePoint, f32);
 
 impl Bubbles {
-    /// Changes the map to `points` and returns the share and rank of every bubble at `now`, then the bubbles that are leaving.
+    /// Changes the map to `points` and returns the share and rank of every bubble at `now`, then the bubbles
+    /// that are leaving.
     fn set(
         &self,
         points: &[BubblePoint],
@@ -605,11 +640,11 @@ fn draw_bubble(mut shape: Shape, view: &GeoView, point: &BubblePoint, share: f32
     let [cx, cy] = view.point([point.lng, point.lat]);
     let circle = circle_points(cx, cy, radius, 64);
     let fill = lift(point.color, state);
-    shape = shape.fill(circle.clone(), fill.alpha(fill.a * alpha));
+    shape = shape.fill(circle, fill.alpha(fill.a * alpha));
     if point.border_width > 0.0 && point.border_color.a > 0.0 {
-        let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Round);
         let color = point.border_color.alpha(point.border_color.a * alpha);
-        shape = shape.stroke_styled(circle, true, point.border_width, style, color);
+        let outline = circle_outline(cx, cy, radius, point.border_width);
+        shape = shape.fill_path_with(&outline, FillRule::EvenOdd, color);
     }
     shape
 }
@@ -621,6 +656,24 @@ struct BubbleHit {
 }
 
 /// A region-shaded map. Data rows join to features by `name_property`.
+///
+/// The app keeps `Ui` and the shared `MapGeoJson` between frames; `picked` is the app's own selection.
+///
+/// ```
+/// # use std::rc::Rc;
+/// # use kumo_rune::{ChoroplethMap, MapGeoJson, Theme, Ui};
+/// struct App { ui: Ui, geo: Rc<MapGeoJson>, picked: Option<usize> }
+/// struct Country { name: &'static str, requests: f64 }
+/// let k = Theme::light();
+/// let geo = Rc::new(MapGeoJson::parse_compact("Square\t0,0 1,0 1,1 0,1\n"));
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), geo, picked: None };
+/// let traffic = [Country { name: "Square", requests: 4200.0 }];
+/// let map = ChoroplethMap::new(&app.ui, "traffic", Rc::clone(&app.geo), &traffic)
+///     .name(|country| country.name.to_owned())
+///     .value(|country| country.requests)
+///     .on_region_click(|s: &mut App, index| s.picked = Some(index));
+/// # let _ = map.build(k);
+/// ```
 pub struct ChoroplethMap<'a, T> {
     ui: &'a Ui,
     key: String,
@@ -878,17 +931,21 @@ impl<'a, T> ChoroplethMap<'a, T> {
                 })
             })
             .collect();
+        let borders = mem.map_or_else(|| shared_borders(&geo).into(), |m| m.borders.get(&geo));
         let shape = move |[w, h]: [f32; 2], _: f32| {
             let view = map_view(projection.as_ref(), [w, h], center, zoom, pan, zoom_extra);
-            let mut shape = Shape::new();
-            for (index, feature) in geo.features.iter().enumerate() {
-                let fill = match shape_rows.get(index).copied().flatten().and_then(|row| shape_values.get(row)) {
-                    Some(&value) => scale_color(&shape_colors, value, resolved_min, resolved_max),
-                    None => no_data,
-                };
-                let opacity = opacities[index];
-                let path = region_path(&view, feature);
-                shape = shape.fill_path_with(&path, FillRule::NonZero, fill.alpha(fill.a * opacity));
+            let fills: Vec<Color> = (shape_rows.iter().zip(&opacities))
+                .map(|(row, opacity)| {
+                    let fill = match row.and_then(|row| shape_values.get(row)) {
+                        Some(&value) => scale_color(&shape_colors, value, resolved_min, resolved_max),
+                        None => no_data,
+                    };
+                    fill.alpha(fill.a * opacity)
+                })
+                .collect();
+            let mut shape = close_borders(Shape::new(), &borders, &view, &fills);
+            for (feature, &fill) in geo.features.iter().zip(&fills) {
+                shape = shape.fill_path_with(&region_path(&view, feature), FillRule::NonZero, fill);
             }
             shape
         };
@@ -899,15 +956,22 @@ impl<'a, T> ChoroplethMap<'a, T> {
             && let Some(memory) = mem
             && let Some(tip) = memory.tip.get()
             && let Some(index) = tip.bubble()
-            && let Some(&Some(row)) = feature_row.get(index)
-            && let (Some(row), Some(name), Some(&value)) = (self.data.get(row), names.get(row), values.get(row))
         {
-            let content = if let Some(format) = &self.tooltip_formatter {
-                format(row)
-            } else {
-                MapTooltip::new(name.clone()).detail((self.value_format)(value))
-            };
-            canvas = canvas.child(tooltip_el(content, memory, [tip.x, tip.y], [width.floor(), height.floor()], k));
+            canvas = canvas.child(
+                if let Some(&Some(row)) = feature_row.get(index)
+                    && let (Some(row), Some(name), Some(&value)) = (self.data.get(row), names.get(row), values.get(row))
+                {
+                    let content = if let Some(format) = &self.tooltip_formatter {
+                        format(row)
+                    } else {
+                        MapTooltip::new(name.clone()).detail((self.value_format)(value))
+                    };
+                    tooltip_el(content, memory, [tip.x, tip.y], [width.floor(), height.floor()], k)
+                } else {
+                    let [x, y] = tooltip_place([tip.x, tip.y], [0.0, 0.0], [width.floor(), height.floor()]);
+                    memory.float_empty(x, y)
+                },
+            );
         }
 
         if self.show_legend {
@@ -966,8 +1030,8 @@ impl<'a, T> ChoroplethMap<'a, T> {
                 drag_map(memory, &p, roam);
                 let target = hit_region(&geo_hit, &view, [p.x, p.y]);
                 memory.hover_on(target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y }));
-                let on_data = target.is_some_and(|index| rows_hit.get(index).is_some_and(Option::is_some));
-                memory.point_tip(memory.hover.get().filter(|_| on_data), tx);
+                // A region without a row has a tooltip too, but an empty one.
+                memory.point_tip(memory.hover.get(), tx);
                 (target, old)
             };
             if old_target != target {
@@ -1138,6 +1202,97 @@ fn region_path(view: &GeoView, feature: &crate::MapFeature) -> Path {
     path
 }
 
+/// The borders that two regions of a map share.
+#[derive(Default)]
+pub(crate) struct Borders(RefCell<Option<Bordered>>);
+
+struct Bordered {
+    geo: Rc<MapGeoJson>,
+    borders: Rc<[Border]>,
+}
+
+struct Border {
+    lower: usize,
+    upper: usize,
+    points: Vec<[f32; 2]>,
+}
+
+impl Borders {
+    fn get(&self, geo: &Rc<MapGeoJson>) -> Rc<[Border]> {
+        let mut kept = self.0.borrow_mut();
+        if kept.as_ref().is_none_or(|kept| !Rc::ptr_eq(&kept.geo, geo)) {
+            *kept = None;
+        }
+        let new = || Bordered { geo: Rc::clone(geo), borders: shared_borders(geo).into() };
+        Rc::clone(&kept.get_or_insert_with(new).borders)
+    }
+}
+
+fn shared_borders(geo: &MapGeoJson) -> Vec<Border> {
+    // Neighbours round the same point differently.
+    let place = |point: [f32; 2]| point.map(|degrees| (degrees * 100.0).round() as i32);
+    let mut regions: HashMap<[i32; 2], Vec<usize>> = HashMap::new();
+    for (index, feature) in geo.features.iter().enumerate() {
+        for &point in feature.polygons.iter().flatten().flatten() {
+            let at = regions.entry(place(point)).or_default();
+            if at.last() != Some(&index) {
+                at.push(index);
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut borders: Vec<Border> = Vec::new();
+    for (index, feature) in geo.features.iter().enumerate() {
+        for ring in feature.polygons.iter().flatten() {
+            // Regions share an edge when they share both its ends. One of them can have more points between.
+            let mut last = None;
+            for (&from, &to) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                if place(from) == place(to) {
+                    continue;
+                }
+                let ends = &regions[&place(to)];
+                let mut edge = [place(from), place(to)];
+                edge.sort_unstable();
+                let other = regions[&place(from)]
+                    .iter()
+                    .copied()
+                    .find(|other| *other != index && ends.contains(other))
+                    .filter(|_| seen.insert(edge));
+                match (other, borders.last_mut()) {
+                    (Some(_), Some(border)) if last == other => border.points.push(to),
+                    (Some(other), _) => {
+                        let (lower, upper) = (index.min(other), index.max(other));
+                        borders.push(Border { lower, upper, points: vec![from, to] });
+                    }
+                    (None, _) => {}
+                }
+                last = other;
+            }
+        }
+    }
+    borders
+}
+
+/// Lays the colour of the lower region under each border of two regions. Without it the page shines through the
+/// soft edges of both, as a hairline that a browser does not show.
+fn close_borders(mut shape: Shape, borders: &[Border], view: &GeoView, fills: &[Color]) -> Shape {
+    for border in borders {
+        let color = under_color(fills[border.lower], fills[border.upper].a);
+        // Rune cuts a longer stroke into triangles in every frame, but not a single segment.
+        for ends in view.ring(&border.points).windows(2) {
+            shape = shape.segment(ends[0], ends[1], 1.0, LineCap::Butt, color);
+        }
+    }
+    shape
+}
+
+/// The colour under a border: just strong enough that a pixel shared in half by both regions lets as much of the
+/// page through as the regions do.
+fn under_color(lower: Color, upper: f32) -> Color {
+    let through = (1.0 - lower.a / 2.0) * (1.0 - upper / 2.0);
+    lower.alpha(1.0 - (1.0 - (lower.a + upper) / 2.0) / through)
+}
+
 fn draw_land(mut shape: Shape, geo: &MapGeoJson, view: &GeoView, color: Color) -> Shape {
     let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Miter).with_miter_limit(10.0);
     for feature in &geo.features {
@@ -1210,6 +1365,9 @@ pub(crate) fn measure_text(words: &str, style: TextStyle) -> f32 {
     rune::text::measure(words, &[], style, None).0
 }
 
+/// How high a line of 12-point text is among 13-point text in a browser.
+const INLINE_LINE: f32 = 20.5;
+
 fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f32; 2], k: &Theme) -> El {
     let title_style = arial(if tip.inline { 12.0 } else { 13.0 }, 700.0, 20.0);
     let detail_style = arial(if tip.inline { 12.0 } else { 13.0 }, 400.0, 20.0);
@@ -1217,7 +1375,7 @@ fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f
     let detail_w = tip.detail.as_deref().map_or(0.0, |s| measure_text(s, detail_style));
     let (width, height) = if tip.inline {
         let w = title_w + if tip.title.is_some() && tip.detail.is_some() { 8.0 } else { 0.0 } + detail_w + 18.0;
-        (w, 38.0)
+        (w, INLINE_LINE + 18.0)
     } else {
         let lines = usize::from(tip.title.is_some()) + usize::from(tip.detail.is_some());
         let gap = if lines > 1 { 2.0 } else { 0.0 };
@@ -1231,7 +1389,7 @@ fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f
         if let Some(detail) = &tip.detail {
             line = line.child(arial_text(detail.clone(), detail_style, k.text_subtle));
         }
-        line.gap(8.0)
+        line.gap(8.0).items_start().h(INLINE_LINE)
     } else {
         let mut column = col().gap(2.0);
         if let Some(title) = &tip.title {
@@ -1242,8 +1400,7 @@ fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f
         }
         column
     };
-    let x = if pointer[0] + width + 20.0 + 2.0 > view[0] { pointer[0] - width - 20.0 } else { pointer[0] + 20.0 };
-    let y = if pointer[1] + height + 20.0 > view[1] { pointer[1] - height - 20.0 } else { pointer[1] + 20.0 };
+    let [x, y] = tooltip_place(pointer, [width, height], view);
     let shadow = Shadow { x: 1.0, y: 2.0, blur: 10.0, spread: 0.0, color: Color::BLACK.alpha(0.2), inset: false };
     let shell = el()
         .padding(8.0)
@@ -1256,6 +1413,14 @@ fn tooltip_el(tip: MapTooltip, memory: &ChartMemory, pointer: [f32; 2], view: [f
         .a11y_hidden()
         .child(content);
     memory.float(shell, x, y)
+}
+
+/// Where ECharts puts a tooltip: 20 points below and right of the pointer, or on the other side where that does not fit.
+fn tooltip_place(pointer: [f32; 2], [width, height]: [f32; 2], view: [f32; 2]) -> [f32; 2] {
+    [
+        if pointer[0] + width + 20.0 + 2.0 > view[0] { pointer[0] - width - 20.0 } else { pointer[0] + 20.0 },
+        if pointer[1] + height + 20.0 > view[1] { pointer[1] - height - 20.0 } else { pointer[1] + 20.0 },
+    ]
 }
 
 /// Formats a number with commas, as `Number.toLocaleString` does.

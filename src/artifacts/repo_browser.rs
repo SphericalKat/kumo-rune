@@ -4,13 +4,15 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Blend, Current, Cursor, Curve, Easing, EditLens, El, Icon, IconSource, Key, KeyEvent, KeyHandler,
-    LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx,
-    TxHandler, Velocity, col, el, row,
+    Anim, AnimExt, Autocapitalize, Blend, Current, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, Icon, Key,
+    KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle,
+    Transition, Tx, TxHandler, Velocity, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
-use super::actions::{ArtifactsCloneButton, ArtifactsForkButton, ArtifactsRepoMenu, StateLens, state_lens};
+use super::actions::{
+    ArtifactsCloneButton, ArtifactsDeleteButton, ArtifactsForkButton, ArtifactsRepoMenu, StateLens, state_lens,
+};
 use super::commits::{ArtifactsCommitView, ArtifactsCommits};
 use super::compare::ArtifactsCompare;
 use super::file_tree::{ArtifactsFileSheet, ArtifactsFileTree, FileSearch};
@@ -18,24 +20,22 @@ use super::files::{
     ArtifactsFileControls, ArtifactsFileView, ArtifactsFiles, ArtifactsFinder, displayed_file_path, finder_cell_key,
     finder_input_key_handler,
 };
-use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
-use super::previews::find_preview_icon;
+use super::previews::options_file_icon;
 use super::refs::{RefChoiceLabels, RefChoicesInput, build_ref_choices, ref_for_location};
-use super::root::{Access, ArtifactsRepoParts, FileActionFn};
+use super::root::{Access, ArtifactsRepoParts, FileActionFn, moved, moved_lens};
 use super::shared::{
     ArtifactsErrorState, ArtifactsFileLabel, ArtifactsSearchMorph, ArtifactsSheetGroup, ArtifactsSkeletonText,
-    closed_dialog, closes_popup, popup_below, sheet_body_classes, sheet_row_classes, tipped,
+    closed_dialog, closes_on_outside_press, closes_popup, on_row_key, popup_below, sheet_body_classes,
+    sheet_row_classes, tipped,
 };
+use super::state::BRANCH_LABEL_EASE;
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
-use super::types::{
-    ArtifactsData, ArtifactsError, ArtifactsOptions, Location, NewToken, Repo, RepoLocation, RepoTarget, Tab,
-    TokenScope,
-};
+use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, ref_label, resolve_location};
-use crate::base::smooth_scroll;
-use crate::base::{EASE, EASE_OUT, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
+use crate::base::smooth_scroll_axis;
+use crate::base::{EASE, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::nav::tab_scroll_target;
@@ -57,10 +57,6 @@ const SWITCHER_LIMIT: usize = 50;
 const XS_MONO: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0).mono();
 const DRAWER_EASE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
 const DEFAULT_VIEWPORT_HEIGHT: f32 = 768.0;
-
-type ForkFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<Repo>, ArtifactsError>>;
-type DeleteFn<S> = Rc<dyn Fn(&mut S, &str, &RepoTarget) -> Result<Option<()>, ArtifactsError>>;
-type TokenFn<S> = Rc<dyn Fn(&mut S, TokenScope, &RepoTarget) -> Result<Option<NewToken>, ArtifactsError>>;
 
 pub(super) fn lens_of<S: 'static>(access: &Access<S>) -> StateLens {
     let access = Rc::clone(access);
@@ -92,7 +88,7 @@ fn toolbar_mode(width: f32) -> ToolbarMode {
 impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
     /// The breadcrumbs, name, description and actions. `actions` replaces the menu and Clone.
     pub fn header(&self, actions: Option<El>, k: &Theme, layer: &mut Vec<El>) -> El {
-        ArtifactsRepoHeader::new(self.ui, self.state, self.data, self.options, self.labels, Rc::clone(&self.access))
+        ArtifactsRepoHeader::new(self.ui, self.state, self.data, self.labels, Rc::clone(&self.access))
             .key(format!("{}-header", self.key))
             .width(self.width)
             .back(self.options.back)
@@ -180,12 +176,29 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
         k: &Theme,
         layer: &mut Vec<El>,
     ) -> El {
-        let mut button = ArtifactsForkButton::new(self.ui, self.state, self.data, self.options, self.labels)
+        let mut button = ArtifactsForkButton::new(self.ui, self.state, self.options, self.labels)
             .key(self.key.clone())
             .viewport(self.viewport_width, self.viewport_height)
             .state_lens(lens_of(&self.access));
         if let Some(fork) = self.fork_repo.clone() {
             button = button.on_fork(move |s, name, target| fork(s, name, target));
+        }
+        style(button).build(k, layer)
+    }
+
+    /// Delete, outside the menu. `style` sets its variant, size and label.
+    pub fn delete_button(
+        &self,
+        style: impl FnOnce(ArtifactsDeleteButton<'a>) -> ArtifactsDeleteButton<'a>,
+        k: &Theme,
+        layer: &mut Vec<El>,
+    ) -> El {
+        let mut button = ArtifactsDeleteButton::new(self.ui, self.state, self.options, self.labels)
+            .key(self.key.clone())
+            .viewport(self.viewport_width, self.viewport_height)
+            .state_lens(lens_of(&self.access));
+        if let Some(delete) = self.delete_repo.clone() {
+            button = button.on_delete(move |s, name, target| delete(s, name, target));
         }
         style(button).build(k, layer)
     }
@@ -195,16 +208,14 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
 pub(crate) struct ArtifactsRepoBrowser<'a, S: 'static> {
     view: ArtifactsRepoParts<'a, S>,
     back: bool,
-    viewport_width: f32,
     viewport_height: f32,
 }
 
 impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
     pub(crate) fn new(view: ArtifactsRepoParts<'a, S>) -> ArtifactsRepoBrowser<'a, S> {
         let back = view.options.back;
-        let viewport_width = view.viewport_width;
         let viewport_height = view.viewport_height;
-        ArtifactsRepoBrowser { view, back, viewport_width, viewport_height }
+        ArtifactsRepoBrowser { view, back, viewport_height }
     }
 
     pub(crate) fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -240,7 +251,9 @@ impl<'a, S: 'static> ArtifactsRepoBrowser<'a, S> {
                     Button::new(labels.back_to_repositories.clone())
                         .variant(ButtonVariant::Secondary)
                         .size(Size::Sm)
-                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).navigate(None)))
+                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &access, |state| state.navigate(None));
+                        }))
                         .build(k),
                 );
             }
@@ -331,7 +344,6 @@ pub(crate) struct ArtifactsRepoHeader<'a, S: 'static> {
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
-    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
     key: String,
@@ -345,7 +357,6 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
         ui: &'a Ui,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
-        options: &'a ArtifactsOptions,
         labels: &'a Labels,
         access: Access<S>,
     ) -> ArtifactsRepoHeader<'a, S> {
@@ -353,7 +364,6 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             ui,
             state,
             data,
-            options,
             labels,
             access,
             key: "artifacts".into(),
@@ -399,17 +409,19 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
 
         let heading_key = format!("{}-title", self.key);
         let title_font = if compact { weight(MD, 600.0) } else { weight(BASE, 600.0) };
-        let heading = row()
-            .key(heading_key.clone())
-            .role("heading")
-            .level(2)
-            .min_w(0.0)
-            .items_center()
-            .gap(8.0)
-            .focusable(true)
-            .tab_index(-1)
-            .no_focus_ring()
-            .child(say(name.clone(), title_font, k.text_default).truncate());
+        let heading = crate::display::browser_outline(
+            row()
+                .key(heading_key.clone())
+                .role("heading")
+                .level(2)
+                .min_w(0.0)
+                .items_center()
+                .gap(8.0)
+                .focusable(true)
+                .tab_index(-1),
+            k,
+        )
+        .child(say(name.clone(), title_font, k.text_default).truncate());
 
         let mut words = col().min_w(0.0).max_w(576.0).gap(2.0).child(heading);
         if info.is_none() && self.data.repo.error.is_none() {
@@ -454,8 +466,8 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                     .ghost()
                     .size(Size::Lg)
                     .icon_size(20.0)
-                    .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                        acc(s).navigate(None);
+                    .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                        moved(s, tx, &acc, |state| state.navigate(None));
                     }))
                     .build(k);
                 line = line.child(back.shrink_by(0.0));
@@ -470,7 +482,9 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                 header = header.on_mount(move |s: &mut S, tx: &mut Tx| {
                     let state = access(s);
                     state.arrival = false;
-                    tx.focus(heading_key.clone(), false);
+                    let ring = state.arrival_ring;
+                    state.arrival_ring = false;
+                    tx.focus(heading_key.clone(), ring);
                 });
             }
             if mobile_words {
@@ -493,8 +507,8 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                         .ghost()
                         .size(Size::Sm)
                         .with(|e| e.shrink_by(0.0))
-                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                            acc(s).navigate(None);
+                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &acc, |state| state.navigate(None));
                         }))
                         .build(k),
                 )
@@ -504,7 +518,6 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
                     ui: self.ui,
                     state: self.state,
                     data: self.data,
-                    options: self.options,
                     labels,
                     access: Rc::clone(&self.access),
                     key: format!("{}-switcher", self.key),
@@ -517,18 +530,33 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             row().grow(1.0)
         };
 
-        let top = row().w_full().min_w(0.0).items_center().gap(12.0).child(nav).child(actions);
-        let mut header = col().w_full().min_w(0.0).shrink_by(0.0).pt(12.0).pr(16.0).pb(8.0).pl(16.0).gap(8.0);
-        header = header.child(top).child(words);
+        let mut leading = col().min_w(0.0).grow(1.0).gap(8.0);
+        if self.back {
+            leading = leading.child(nav);
+        }
+        leading = leading.child(words);
+        let mut header = row()
+            .w_full()
+            .min_w(0.0)
+            .shrink_by(0.0)
+            .items_start()
+            .gap(12.0)
+            .pt(12.0)
+            .pr(16.0)
+            .pb(8.0)
+            .pl(16.0)
+            .child(leading)
+            .child(actions);
         if arrived {
             let access = Rc::clone(&self.access);
             header = header.on_mount(move |s: &mut S, tx: &mut Tx| {
                 let state = access(s);
                 state.arrival = false;
-                tx.focus(heading_key.clone(), false);
+                let ring = state.arrival_ring;
+                state.arrival_ring = false;
+                tx.focus(heading_key.clone(), ring);
             });
         }
-        let _ = top;
         header
     }
 }
@@ -537,7 +565,6 @@ struct RepoSwitcher<'a, S: 'static> {
     ui: &'a Ui,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
-    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
     key: String,
@@ -642,8 +669,8 @@ impl<S: 'static> RepoSwitcher<'_, S> {
                         .build_menu_item(format!("{}-item-{at}", self.key), at == 0)
                         .position_in_set(at + 1, shown.len().max(1))
                         .press_on_return()
-                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                            acc(s).open_repo(namespace.clone(), name.clone());
+                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &acc, |state| state.open_repo(namespace.clone(), name.clone()));
                         }));
                     list = list.child(item);
                     at += 1;
@@ -668,8 +695,8 @@ impl<S: 'static> RepoSwitcher<'_, S> {
                         .build_menu_item(format!("{}-item-{at}", self.key), shown.is_empty())
                         .position_in_set(at + 1, at + 1)
                         .press_on_return()
-                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                            acc(s).navigate(None);
+                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &acc, |state| state.navigate(None));
                         }));
                     list = list.child(item);
                 }
@@ -737,11 +764,27 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         if options.has_tokens {
             items.push((Tab::Tokens, labels.tokens.clone(), &icons::LOCK_SIMPLE));
         }
+        // Kumo keeps the Tokens tab mounted and hides it by class, so only the options and
+        // labels below count as child or text changes for its overflow observer.
+        let tab_sig = format!(
+            "{}|{}|{}|{}|{}|{}",
+            options.has_compare, options.has_tokens, labels.files, labels.compare, labels.commits, labels.tokens
+        );
         if compact {
             items.retain(|(tab, _, _)| *tab != Tab::Tokens || location.tab == Tab::Tokens);
         }
         let order: Vec<Tab> = items.iter().map(|(tab, _, _)| *tab).collect();
         let selected = order.iter().position(|tab| *tab == location.tab).unwrap_or(0);
+        // Leaving Tokens on a phone is still a move inside the same tab row. The Tokens
+        // slot appears by a class change, so the row only starts fresh when it appears.
+        let tokens_slot = order.len() == 4;
+        let keep_tokens_slot = tokens_slot || (compact && self.state.tab_before == Some(Tab::Tokens));
+        let mark_place = format!(
+            "{}-{}-{}",
+            location.namespace.as_deref().unwrap_or(""),
+            location.repo,
+            if keep_tokens_slot { 4 } else { 3 }
+        );
         let font = weight(BASE, 500.0);
         // Padding, a 14-point icon, a 6-point gap and the text; the tabs stand 16 points apart.
         let widths: Vec<f32> = items.iter().map(|(_, text, _)| advance(text, font) + 36.0).collect();
@@ -777,7 +820,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             let state = lens(s.reborrow());
             let strip = state.tab_strip;
             if let Some(target) = tab_scroll_target(strip.viewport, &widths, strip.offset, index, 12.0, 16.0) {
-                smooth_scroll(list_key.clone(), 0, target.clamp(0.0, strip.max), tx);
+                smooth_scroll_axis(list_key.clone(), 0, target.clamp(0.0, strip.max), tx);
             }
             let current = location.clone();
             if tab == current.tab {
@@ -797,8 +840,14 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                     next.head = current.git_ref.clone();
                 }
             }
-            state.navigate(Some(Location::Repo(next)));
-            state.arrival = false;
+            let was_open = current.tab == Tab::Commits;
+            let now = tx.clock();
+            moved_lens(s, tx, &lens, |state| {
+                state.navigate(Some(Location::Repo(next)));
+                state.arrival = false;
+                state.note_branch_label(was_open, now);
+            });
+            release_branch_label(tx, &lens);
         }));
         let tablist = tabs.build_tablist();
         // CSS shortens a move only when it turns back to where it began.
@@ -807,8 +856,10 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         } else {
             Curve::tween(0.2, EASE).blend(Blend::Merge).velocity(Velocity::Zero)
         };
+        // A new repository is a new tab bar in Kumo, and the Tokens tab appears and
+        // disappears with a class; start the indicator fresh when either changes.
         let mark = el()
-            .key(format!("{}-mark", self.key))
+            .key(format!("{}-mark-{}", self.key, mark_place))
             .absolute(12.0, 35.0)
             .h(2.0)
             .w(mark_w)
@@ -818,15 +869,18 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .animated_changes()
             .frame_motion(Anim::INSTANT)
             .fill(k.brand)
+            .transition(Transition::none())
             .inert()
             .a11y_hidden();
         let strip = self.state.tab_strip;
-        let overflow = strip.max > 1.0;
+        let overflow = self.state.tab_fade;
         let scroll_lens = lens_of(&self.access);
-        let mut view = row()
+        let view = row()
             .key(view_key)
             .w_full()
-            .h(37.0)
+            .h(38.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
+            .border_layout()
             .scroll_x()
             .scroll_margin(TAB_FADE)
             .scroll_mouse_drag(true)
@@ -835,24 +889,37 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .on_scroll_offset_handler(move |mut s: StateAccess, pos: ScrollPos, tx: &mut Tx| {
                 let state = scroll_lens(s.reborrow());
                 let next = TabStrip { offset: pos.offset[0], max: pos.max[0], viewport: pos.viewport[0] };
-                if state.tab_strip == next {
+                let prev = state.tab_strip;
+                // Kumo measures overflow on mount, resize, scroll and tab or label changes,
+                // not every frame; a tab shown by a class change keeps the old measurement.
+                let children = state.tab_sig != tab_sig;
+                if children {
+                    state.tab_sig = tab_sig.clone();
+                }
+                if prev.viewport <= 0.0
+                    || children
+                    || (prev.viewport - next.viewport).abs() > 0.01
+                    || (prev.offset - next.offset).abs() > 0.01
+                {
+                    state.tab_fade = next.max > 1.0;
+                }
+                if prev == next {
                     tx.live_only();
                 } else {
                     state.tab_strip = next;
                 }
             });
+        let mut clip = row().key(format!("{}-clip", self.key)).w_full().h(38.0);
         if overflow {
             let end = (strip.max - strip.offset).clamp(0.0, TAB_FADE);
-            view = view.clip_fade_x_linear(strip.offset.clamp(0.0, TAB_FADE), end);
+            clip = clip.clip_fade_x_linear(strip.offset.clamp(0.0, TAB_FADE), end);
         }
         col()
             .w_full()
             .min_w(0.0)
             .shrink_by(0.0)
             .h(38.0)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
-            .border_layout()
-            .child(view.child(el().w_fit().h(37.0).child(tablist).child(mark)))
+            .child(clip.child(view.child(el().w_fit().h(37.0).child(tablist).child(mark))))
     }
 }
 
@@ -903,11 +970,12 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
             .min_w(0.0)
             .grow(1.0)
             .shrink()
+            .mr(16.0)
             .items_center()
             .gap(2.0);
         if let Some(current) = current {
             crumbs = crumbs
-                .child(crumb_link(location.repo.clone(), String::new(), labels, Rc::clone(&self.access), k))
+                .child(crumb_link(location.repo.clone(), String::new(), 0.25, labels, Rc::clone(&self.access), k))
                 .child(glyph(&icons::CRUMB, 24.0, k.text_inactive));
             if depth > 2 {
                 crumbs = crumbs.child(self.parent_folders(&folders, k, layer)).child(glyph(
@@ -917,11 +985,9 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 ));
             } else {
                 for (name, path) in folders {
-                    crumbs = crumbs.child(crumb_link(name, path, labels, Rc::clone(&self.access), k)).child(glyph(
-                        &icons::CRUMB,
-                        24.0,
-                        k.text_inactive,
-                    ));
+                    crumbs = crumbs
+                        .child(crumb_link(name, path, 0.18, labels, Rc::clone(&self.access), k))
+                        .child(glyph(&icons::CRUMB, 24.0, k.text_inactive));
                 }
             }
             let label = if is_file {
@@ -984,10 +1050,11 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 let path = path.clone();
                 let item = headless::Button::new(focus_ring(still(visual), k))
                     .label(name.clone())
-                    .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                        let state = acc(s);
-                        state.parents_open = false;
-                        state.open_folder(path.clone());
+                    .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                        moved(s, tx, &acc, |state| {
+                            state.parents_open = false;
+                            state.open_folder(path.clone());
+                        });
                     }))
                     .build();
                 let _ = &close;
@@ -1003,25 +1070,35 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
     }
 }
 
-fn crumb_link<S: 'static>(label: String, path: String, labels: &Labels, access: Access<S>, k: &Theme) -> El {
+fn crumb_link<S: 'static>(
+    label: String,
+    path: String,
+    max_frac: f32,
+    labels: &Labels,
+    access: Access<S>,
+    k: &Theme,
+) -> El {
     let visual = still(row())
+        .min_w(0.0)
         .cursor(Cursor::Pointer)
         .hover_group_pointer()
         .radius(2.0)
-        .child(say(label.clone(), SM, k.text_subtle).truncate().group_color(k.text_default));
+        .child(say(label.clone(), SM, k.text_subtle).truncate().min_w(0.0).group_color(k.text_default));
     let _ = labels;
     headless::Button::new(focus_ring(visual, k))
         .label(label)
-        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| {
+        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| {
             let path = path.clone();
-            let state = access(s);
-            if path.is_empty() {
-                state.open_folder("");
-            } else {
-                state.open_folder(path);
-            }
+            moved(s, tx, &access, |state| {
+                if path.is_empty() {
+                    state.open_folder("");
+                } else {
+                    state.open_folder(path);
+                }
+            });
         }))
         .build()
+        .max_w_frac(max_frac)
 }
 
 // =============================================================================
@@ -1030,7 +1107,7 @@ fn crumb_link<S: 'static>(label: String, path: String, labels: &Labels, access: 
 
 const SHEET_MONO: TextStyle = TextStyle::new(13.0, 400.0).lh(18.57).mono();
 
-type PickHandler<S> = Rc<dyn Fn(&mut S, &str)>;
+type PickHandler<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
 type SheetKeyHandler<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
 
 /// Search branches and tags by name; an empty ref is the default branch.
@@ -1099,7 +1176,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
     }
 
     /// Called with the picked revision instead of opening it.
-    pub(crate) fn on_value_change(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
+    pub(crate) fn on_value_change(mut self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self {
         self.on_value_change = Some(Rc::new(f));
         self
     }
@@ -1128,6 +1205,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
         let labels = self.labels;
         let selected_ref = self.value.as_deref().unwrap_or(location.git_ref.as_str());
         let key = self.key.clone();
+        let popup_key = format!("{key}-popup");
         let trigger_key = format!("{key}-trigger");
         let model = build_ref_choices(&RefChoicesInput {
             refs: self.data.refs.data.as_ref(),
@@ -1143,19 +1221,23 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
         let name = self.label.clone().unwrap_or_else(|| labels.branch_or_tag.clone());
         let shown_ref = ref_label(&model.current);
         let shown = if shown_ref.is_empty() { labels.branch_or_tag.clone() } else { shown_ref.clone() };
+        let current_index =
+            model.groups.iter().flat_map(|group| group.items.iter()).position(|item| item.current).unwrap_or(0);
         let toggle = {
             let acc = Rc::clone(&self.access);
             let is_open = open;
             let key = key.clone();
-            TxHandler::new(move |s: &mut S, _: &mut Tx| {
+            let input_key = format!("{key}-input");
+            TxHandler::new(move |s: &mut S, tx: &mut Tx| {
                 let state = acc(s);
                 if is_open {
                     state.ref_picker_open = None;
                 } else {
                     state.ref_picker_open = Some(key.clone());
+                    tx.focus(input_key.clone(), false);
                 }
                 state.ref_query = TextEdit::default();
-                state.ref_highlight = 0;
+                state.ref_highlight = if is_open { 0 } else { current_index };
             })
         };
         let close = {
@@ -1210,23 +1292,29 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                 .press_on_return()
         } else {
             let inner = ringed(
-                row().h(26.0).items_center().pl(8.0).pr(24.0).gap(6.0).radius(6.0).fill(k.control),
+                row().w_full().h(26.0).items_center().pl(8.0).pr(24.0).gap(6.0).radius(6.0).fill(k.control),
                 1.0,
                 k.line,
                 &[],
             )
             .child(
                 row()
+                    .grow(1.0)
                     .min_w(0.0)
                     .items_center()
                     .gap(6.0)
                     .child(glyph(&icons::GIT_BRANCH, 14.0, k.text_subtle).shrink_by(0.0))
-                    .child(say(shown.clone(), XS_MONO, k.text_default).truncate().min_w(0.0)),
+                    .child(say(shown.clone(), XS_MONO, k.text_default).truncate().grow(1.0).shrink().min_w(0.0)),
             )
             .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).pin(None, Some(6.0), Some(6.0), None));
             let mut visual = still(inner);
-            visual = if self.fit { visual.min_w(self.min_width.unwrap_or(0.0)) } else { visual.w_full() };
-            headless::Button::new(focus_ring(visual, k))
+            visual = if self.fit {
+                visual.min_w(self.min_width.unwrap_or(0.0)).max_w(self.max_width.unwrap_or(176.0))
+            } else {
+                visual.w_full()
+            };
+            let visual = visual.focus_within_flat().focus_ring(1.5, 0.0, k.focus_soft()).focus_ring_always();
+            headless::Button::new(visual)
                 .label(name.clone())
                 .on_press(toggle)
                 .build()
@@ -1234,13 +1322,13 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                 .role("combobox")
                 .press_on_return()
         };
-
-        let mut pop = headless::Popover::new(format!("{key}-popup"))
+        let mut pop = headless::Popover::new(popup_key.clone())
             .open(open)
+            .modal(false)
             .label(name)
             .trigger(trigger)
             .floating(FloatingPlacement::new(Placement::BottomStart).gap(4.0).fit(false))
-            .on_close_handler(closes_popup(close.clone()));
+            .dismiss(headless::Dismiss::escape_only_handler(closes_popup(close.clone())));
         if open {
             let flat: Rc<Vec<(String, String, bool)>> = Rc::new(
                 model
@@ -1295,7 +1383,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                             && total > 0
                         {
                             let next = git_ref.clone();
-                            key_pick(s.reborrow().downcast::<S>(), &next);
+                            key_pick(s.reborrow().downcast::<S>(), &next, tx);
                         }
                         true
                     }
@@ -1307,6 +1395,21 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                             st.ref_highlight = 0;
                         }
                         tx.focus(trigger_key.clone(), false);
+                        true
+                    }
+                    Key::Tab => {
+                        if ev.mods.shift {
+                            tx.focus(trigger_key.clone(), true);
+                            return true;
+                        }
+                        {
+                            let st = key_lens(s.reborrow());
+                            st.ref_picker_open = None;
+                            st.ref_query = TextEdit::default();
+                            st.ref_highlight = 0;
+                        }
+                        tx.instant();
+                        tx.focus_next_in("kit-root", true);
                         true
                     }
                     _ => false,
@@ -1418,7 +1521,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                     let next = item.git_ref.clone();
                     let option = headless::Button::new(visual)
                         .label(item.label.clone())
-                        .on_press(TxHandler::new(move |s: &mut S, _: &mut Tx| press(s, &next)))
+                        .on_press(TxHandler::new(move |s: &mut S, tx: &mut Tx| press(s, &next, tx)))
                         .build()
                         .role("option");
                     section = section.child(option);
@@ -1428,7 +1531,19 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             }
             popup = popup.child(list);
             let surface = ringed(popup, 1.0, k.line, SHADOW_LG).focus_group();
-            pop = pop.content(surface.transition(Transition::none()));
+            let surface = closes_on_outside_press(
+                surface.transition(Transition::none()),
+                popup_key.clone(),
+                format!("{key}-trigger"),
+                close.clone(),
+            );
+            let owner = headless::trigger_key(&popup_key);
+            let surface = surface.chain_on_escape_handler(TxHandler::from_erased(move |s, tx: &mut Tx| {
+                tx.instant();
+                tx.return_focus(owner.clone(), true);
+                close.call(s, tx);
+            }));
+            pop = pop.content(surface);
         }
         let popup_el = pop.build(layer);
         if self.compact {
@@ -1459,7 +1574,7 @@ fn make_pick<S: 'static>(
 ) -> PickHandler<S> {
     let acc = Rc::clone(access);
     let key = key.to_owned();
-    Rc::new(move |s: &mut S, next: &str| {
+    Rc::new(move |s: &mut S, next: &str, tx: &mut Tx| {
         {
             let state = acc(s);
             if state.ref_picker_open.as_deref() == Some(key.as_str()) {
@@ -1473,11 +1588,12 @@ fn make_pick<S: 'static>(
         }
         let mapped = ref_for_location(next, &default_branch);
         if let Some(handler) = &on_value_change {
-            handler(s, &mapped);
+            handler(s, &mapped, tx);
         } else {
-            let state = acc(s);
-            state.set_ref(mapped);
-            state.arrival = false;
+            moved(s, tx, &acc, |state| {
+                state.set_ref(mapped);
+                state.arrival = false;
+            });
         }
     })
 }
@@ -1571,11 +1687,13 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
 
         let icon_box =
             row().w(40.0).shrink_by(0.0).justify_center().child(glyph(&icons::GIT_BRANCH, 14.0, k.text_default));
-        let label_curve: Anim = if expanded {
-            Curve::tween_proportional(0.075, EASE_OUT).delay(0.125)
-        } else {
-            Curve::tween_proportional(0.075, EASE_OUT)
-        };
+        let stored = self.state.branch_label_open == Some(expanded);
+        let factor = if stored { self.state.branch_label_factor.clamp(0.0, 1.0) } else { 1.0 };
+        // A turn back to open keeps the opacity for one frame, which ends the old fade, and then waits and fades in.
+        let held = expanded && stored && self.state.branch_label_held;
+        let wait = if expanded && stored { self.state.branch_label_wait } else { 0.0 };
+        let fade =
+            Curve::tween(0.075 * factor, BRANCH_LABEL_EASE).delay(wait).blend(Blend::Merge).velocity(Velocity::Zero);
         let label_row = row()
             .min_w(0.0)
             .grow(1.0)
@@ -1584,9 +1702,17 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             .gap(8.0)
             .key(format!("{}-label", self.key))
             .animated_changes()
+            .transition(Transition::none())
             .frame_motion(Anim::INSTANT)
-            .opacity(if expanded { 1.0 } else { 0.0 })
-            .opacity_motion(label_curve)
+            .opacity(if held {
+                1.0 - factor
+            } else if expanded {
+                1.0
+            } else {
+                0.0
+            })
+            .opacity_motion(if held { Anim::INSTANT } else { fade });
+        let label_row = label_row
             .child(
                 ArtifactsFileLabel::new(name.clone()).style(weight(BASE.lh(20.0), 500.0)).build(k).grow(1.0).min_w(0.0),
             )
@@ -1643,7 +1769,7 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                 let acc = Rc::clone(&self.access);
                 let default_branch = default_branch.clone();
                 let current = current.clone();
-                TxHandler::new(move |s: &mut S, _: &mut Tx| {
+                TxHandler::new(move |s: &mut S, tx: &mut Tx| {
                     {
                         let state = acc(s);
                         state.branch_sheet_open = false;
@@ -1654,16 +1780,17 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                         return;
                     }
                     let mapped = ref_for_location(&next, &default_branch);
-                    let state = acc(s);
-                    state.set_ref(mapped);
-                    state.arrival = false;
+                    moved(s, tx, &acc, |state| {
+                        state.set_ref(mapped);
+                        state.arrival = false;
+                    });
                 })
             };
             let enter_acc = Rc::clone(&self.access);
             let enter_refs = Rc::clone(&flat);
             let enter_default = default_branch.clone();
             let enter_current = current.clone();
-            let on_key: SheetKeyHandler<S> = Rc::new(move |s, event, _tx| {
+            let on_key: SheetKeyHandler<S> = Rc::new(move |s, event, tx| {
                 if event.key != Key::Enter {
                     return false;
                 }
@@ -1679,9 +1806,10 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                 }
                 if !next.is_empty() && next != enter_current {
                     let mapped = ref_for_location(&next, &enter_default);
-                    let state = enter_acc(s);
-                    state.set_ref(mapped);
-                    state.arrival = false;
+                    moved(s, tx, &enter_acc, |state| {
+                        state.set_ref(mapped);
+                        state.arrival = false;
+                    });
                 }
                 true
             });
@@ -1697,11 +1825,16 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     .placeholder(labels.find_ref.clone())
                     .with(move |mut e| {
                         e = e.on_edit_handler(edit_lens);
-                        e = e.role("searchbox").spellcheck(false);
+                        e = e
+                            .role("searchbox")
+                            .spellcheck(false)
+                            .autocapitalize(Autocapitalize::None)
+                            .autocorrect(false)
+                            .enter_key_hint(EnterKeyHint::Go);
                         e.on_input_key_handler(key_handler)
                     })
                     .build(k);
-                col().w(content_width).shrink_by(0.0).pb(8.0).fill(k.base).child(group)
+                col().w(content_width).shrink_by(0.0).sticky_top(0.0).paint_order(10).pb(8.0).fill(k.base).child(group)
             };
             let mut content = col().w(content_width).shrink_by(0.0).child(search);
             let error = self.data.refs.error.as_ref();
@@ -1731,6 +1864,8 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     content = content.child(el().w(content_width).pb(8.0).child(banner));
                 }
             }
+            let row_keys: Rc<Vec<String>> =
+                Rc::new((0..flat.len()).map(|index| format!("{}-row-{index}", self.key)).collect());
             let mut rows = col().w(viewport_width - 12.0).shrink_by(0.0);
             let mut flat_index = 0;
             for group in &model.groups {
@@ -1753,11 +1888,14 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     if item.current {
                         visual = visual.child(glyph(&icons::CHECK, 20.0, k.text_default).shrink_by(0.0));
                     }
+                    let nav_keys = Rc::clone(&row_keys);
+                    let row_index = flat_index;
                     let row_el = headless::Button::new(visual)
                         .label(item.label.clone())
                         .on_press(make_row_pick(item.git_ref.clone()))
                         .build()
-                        .key(format!("{}-row-{flat_index}", self.key));
+                        .key(format!("{}-row-{flat_index}", self.key))
+                        .on_key_any(move |event, tx| on_row_key(event, nav_keys.as_slice(), row_index, tx));
                     sheet_rows.push(el().role("listitem").child(row_el));
                     flat_index += 1;
                 }
@@ -1940,7 +2078,15 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     k.line,
                     &[crate::base::SHADOW_XS[0]],
                 )
-                .child(icon);
+                .child(icon)
+                .child(
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .radius(6.0)
+                        .focus_ring(1.0, 0.0, pointer_focus_ring(k))
+                        .focus_ring_always()
+                        .inert()
+                        .a11y_hidden(),
+                );
                 let toggle = headless::Button::new(focus_ring(still(visual), k))
                     .label(label.clone())
                     .expanded(sidebar_open)
@@ -1996,7 +2142,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 let paths = FileSearch::of(self.data).paths;
                 let recent = self.state.recent_files.clone();
                 let key_handler =
-                    finder_input_key_handler(controls_key.clone(), move |s: &mut S| key_acc(s), paths, recent);
+                    finder_input_key_handler(self.key.clone(), move |s: &mut S| key_acc(s), paths, recent);
                 let finder_key = format!("{}-finder", self.key);
                 let morph = ArtifactsSearchMorph::new(finder_key, self.state.finder_open, &self.state.finder_query)
                     .label(labels.find_file_by_name.clone())
@@ -2031,7 +2177,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                         .shrink()
                         .items_center()
                         .gap(6.0)
-                        .child(ArtifactsFileIcon::new(path.clone()).size(14.0).build(k))
+                        .child(options_file_icon(&path, self.options, 14.0, k))
                         .child(ArtifactsFileLabel::new(base_name(&path)).style(weight(SM, 500.0)).build(k)),
                 );
             }
@@ -2060,6 +2206,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     self.state,
                     &self.state.tree,
                     self.data,
+                    self.options,
                     labels,
                     move |s: &mut S| sheet_access(s),
                     move |s: &mut S| &mut tree_access(s).tree,
@@ -2068,7 +2215,6 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 .key(self.key.clone())
                 .on_retry(refresh_handler(&self.access))
                 .on_keep_searching(self.keep_searching.clone())
-                .preview_icon(preview_icon_of(self.options))
                 .build(k, layer)
                 .w_full();
                 sheet_slot = sheet_slot.child(sheet.instant_changes());
@@ -2096,6 +2242,15 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
     }
 }
 
+/// Lets a branch label that turned open fade in from the next frame on.
+pub(super) fn release_branch_label(tx: &mut Tx, lens: &StateLens) {
+    let lens = Rc::clone(lens);
+    tx.after_presented_erased(move |mut s, _, tx| {
+        tx.animated();
+        lens(s.reborrow()).release_branch_label(tx.clock());
+    });
+}
+
 /// The split-panel icon: the divider slides one point toward where a press takes it.
 fn sidebar_icon(key: String, open: bool, hovered: bool, k: &Theme) -> El {
     let ink = k.text_default;
@@ -2110,19 +2265,23 @@ fn sidebar_icon(key: String, open: bool, hovered: bool, k: &Theme) -> El {
             .size(12.0, 12.0)
             .offset(lean, 0.0)
             .offset_motion(Curve::tween_proportional(0.2, EASE))
+            .transition(Transition::none())
             .animated_changes()
-            .child(glyph(&SIDEBAR_DIVIDER, 12.0, ink)),
+            .child(glyph(&SIDEBAR_DIVIDER, 12.0, ink).transition(Transition::none())),
     )
 }
 
 /// Controls the Commits tab hides at once, and the Files tab brings back after the branch picker has moved.
+///
+/// Kumo gives these slots `transition-[opacity,visibility] delay-150 duration-75` while Files is
+/// active and `invisible opacity-0` with no transition on Commits. The first mount shows whole.
 fn returning(e: El, files: bool) -> El {
     let back = Curve::tween_proportional(0.075, EASE).delay(0.15);
-    e.animated_changes().frame_motion(Anim::INSTANT).opacity(if files { 1.0 } else { 0.0 }).opacity_motion(if files {
-        back
-    } else {
-        Anim::INSTANT
-    })
+    e.mount_whole()
+        .animated_changes()
+        .frame_motion(Anim::INSTANT)
+        .opacity(if files { 1.0 } else { 0.0 })
+        .opacity_motion(if files { back } else { Anim::INSTANT })
 }
 
 struct ArtifactsRepoContent<'v, 'a, S: 'static> {
@@ -2163,12 +2322,13 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                     .fit(true)
                     .min_width(128.0)
                     .max_width(256.0)
-                    .on_value_change(move |s: &mut S, next: &str| {
+                    .on_value_change(move |s: &mut S, next: &str, tx: &mut Tx| {
                         let mut next_location = base_location.clone();
                         next_location.base = next.to_owned();
-                        let state = acc_base(s);
-                        state.navigate(Some(Location::Repo(next_location)));
-                        state.arrival = false;
+                        moved(s, tx, &acc_base, |state| {
+                            state.navigate(Some(Location::Repo(next_location)));
+                            state.arrival = false;
+                        });
                     })
                     .build(k, layer);
                 let head_location = location.clone();
@@ -2180,12 +2340,13 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                     .fit(true)
                     .min_width(128.0)
                     .max_width(256.0)
-                    .on_value_change(move |s: &mut S, next: &str| {
+                    .on_value_change(move |s: &mut S, next: &str, tx: &mut Tx| {
                         let mut next_location = head_location.clone();
                         next_location.head = next.to_owned();
-                        let state = acc_head(s);
-                        state.navigate(Some(Location::Repo(next_location)));
-                        state.arrival = false;
+                        moved(s, tx, &acc_head, |state| {
+                            state.navigate(Some(Location::Repo(next_location)));
+                            state.arrival = false;
+                        });
                     })
                     .build(k, layer);
                 let view_access = Rc::clone(&access);
@@ -2369,8 +2530,15 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         .h_full()
                         .scroll(ScrollSpec::default())
                     };
-                    let hidden = el().hidden(finder_open).h_full().min_h(0.0).child(pane);
-                    column.child(hidden)
+                    // `El::hidden` would lose the scroll position, which a browser keeps.
+                    let mut under =
+                        el().key(format!("{prefix}-under-finder")).opacity_motion(Anim::INSTANT).child(pane);
+                    under = if finder_open {
+                        under.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).opacity(0.0).inert().a11y_hidden()
+                    } else {
+                        under.h_full().min_h(0.0)
+                    };
+                    column.child(under)
                 };
 
                 if compact {
@@ -2391,8 +2559,7 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
                         move |s: &mut S| &mut tree_access(s).tree,
                     )
                     .key(view.key.clone())
-                    .on_retry(refresh_handler(&access))
-                    .preview_icon(preview_icon_of(view.options));
+                    .on_retry(refresh_handler(&access));
                     if let Some(current) = readme_current {
                         tree = tree.current(current);
                     }
@@ -2417,7 +2584,7 @@ fn refresh_handler<S: 'static>(access: &Access<S>) -> TxHandler {
     TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).refresh())
 }
 
-fn preview_icon_of(options: &ArtifactsOptions) -> impl Fn(&str) -> Option<IconSource> + 'static {
-    let previews = options.previews.clone();
-    move |path| find_preview_icon(&previews, path)
+/// Kumo's `focus:ring-kumo-focus/50` on a button border, mixed in sRGB over the toolbar surface.
+fn pointer_focus_ring(k: &Theme) -> rune::Color {
+    crate::button::over(k.focus_soft(), if k.dark { k.base } else { k.canvas })
 }

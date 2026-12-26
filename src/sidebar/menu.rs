@@ -1,16 +1,35 @@
 //! The groups, menus, badges and sliding views of a sidebar.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
+use rune::live::Property;
 use rune::{
-    Anim, AnimExt, BoolHandler, Color, Cursor, Curve, El, IconSource, IntoPressHandler, Side, TextStyle, TxHandler,
-    col, el, row,
+    Anim, AnimExt, BoolHandler, Color, Cursor, Curve, El, IconSource, IntoPressHandler, Live, Side, TextStyle,
+    TxHandler, col, el, row,
 };
 
 use super::{SIDEBAR_EASE, SidebarContext};
-use crate::base::{EASE, On, Wire, glyph, landed, on, say, wired};
+use crate::base::{EASE, On, Wire, glyph, landed, on, recolor, say, wired};
 use crate::type_::{SM, weight};
 use crate::{Theme, Ui, icons};
+
+#[derive(Clone, Copy)]
+struct MenuActive;
+
+fn is_active(e: &El) -> bool {
+    e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<MenuActive>()))
+}
+
+fn has_active(e: &El) -> bool {
+    is_active(e) || e.children.iter().any(has_active)
+}
+
+#[derive(Clone)]
+struct GroupLabelText(String);
+
+struct SidebarGroupTag;
 
 fn collapsed(ctx: &SidebarContext) -> bool {
     !ctx.is_mobile() && ctx.is_collapsed()
@@ -18,6 +37,14 @@ fn collapsed(ctx: &SidebarContext) -> bool {
 
 fn side_motion(ctx: &SidebarContext) -> Anim {
     Curve::tween_proportional(ctx.animation(), SIDEBAR_EASE)
+}
+
+thread_local! {
+    static FOCUS_INK: RefCell<HashMap<String, Live<f32>>> = RefCell::default();
+}
+
+fn focus_ink(key: String) -> Live<f32> {
+    FOCUS_INK.with_borrow_mut(|map| map.entry(key).or_insert_with(|| Live::new(0.0)).clone())
 }
 
 fn item_wrap(ctx: &SidebarContext, item_id: Option<String>, collapsed: bool, button: El) -> El {
@@ -32,6 +59,8 @@ fn item_wrap(ctx: &SidebarContext, item_id: Option<String>, collapsed: bool, but
 }
 
 /// A group of menu items with an optional label.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarGroup {
     children: Vec<El>,
 }
@@ -41,102 +70,137 @@ impl SidebarGroup {
         SidebarGroup { children: Vec::new() }
     }
 
+    /// Adds one child after the existing ones.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child after the existing ones, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws the children in a column with a one point gap.
     pub fn build(self, _k: &Theme) -> El {
-        col().w_full().min_w(0.0).gap(1.0).children(self.children)
+        col().w_full().min_w(0.0).gap(1.0).data(SidebarGroupTag).children(self.children)
     }
 }
 
 /// The heading of a group. It folds to a divider between groups while the sidebar is collapsed.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarGroupLabel<'a> {
     ctx: &'a SidebarContext,
     label: String,
-    first: bool,
 }
 
 impl<'a> SidebarGroupLabel<'a> {
+    /// A group heading with the given text.
     pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarGroupLabel<'a> {
-        SidebarGroupLabel { ctx, label: label.into(), first: false }
+        SidebarGroupLabel { ctx, label: label.into() }
     }
 
-    /// Marks this label as the first group's label: less top margin, and no divider while collapsed.
-    pub fn first(mut self) -> Self {
-        self.first = true;
-        self
-    }
-
+    /// Draws the heading, or a one point divider between groups while the desktop sidebar is collapsed. The
+    /// first label gets 8 points of top margin and the others 16.
     pub fn build(self, k: &Theme) -> El {
-        let ctx = self.ctx;
-        let mobile = ctx.is_mobile();
-        let shown = mobile || !ctx.is_collapsed();
-        let line_on = !self.first && !mobile && ctx.is_collapsed();
-        let text_h = SM.line_px();
-        let top = if self.first { 8.0 } else { 16.0 };
-        let content_h = top + text_h + 8.0;
-        let expanded_total = 1.0 + content_h;
-        let collapsed_total = if self.first { 1.0 } else { 25.0 };
-        let margin_off = if self.first { 0.0 } else { 12.0 };
-        let motion: Anim = if mobile { Anim::INSTANT } else { side_motion(ctx) };
-        let outer_h = if shown { expanded_total } else { collapsed_total };
-        let clip_h = if shown { content_h } else { 0.0 };
-        let offset_y = if shown { 0.0 } else { margin_off };
-        let line_opacity = if line_on { 1.0 } else { 0.0 };
-        let font = weight(SM, 500.0);
-
-        let inner = row()
-            .key(ctx.keyed(&format!("group-label-inner-{}", self.label)))
-            .w_full()
-            .px(12.0)
-            .pt(top)
-            .pb(8.0)
-            .child(say(self.label.clone(), font, k.text_subtle).truncate().shrink());
-        let clip = col()
-            .key(ctx.keyed(&format!("group-label-clip-{}", self.label)))
-            .w_full()
-            .min_w(0.0)
-            .clip_rounded(0.0)
-            .frame_motion(Anim::INSTANT)
-            .animated_changes()
-            .instant_entrances()
-            .animated_height(clip_h, motion)
-            .child(landed(inner));
-        let line = el()
-            .key(ctx.keyed(&format!("group-label-line-{}", self.label)))
-            .w_full()
-            .h(1.0)
-            .fill(k.line)
-            .opacity(line_opacity)
-            .opacity_motion(motion)
-            .frame_motion(Anim::INSTANT);
-        let border_box = col()
-            .key(ctx.keyed(&format!("group-label-box-{}", self.label)))
-            .w_full()
-            .offset(0.0, offset_y)
-            .offset_motion(motion)
-            .frame_motion(Anim::INSTANT)
-            .child(clip)
-            .child(line);
-        col()
-            .key(ctx.keyed(&format!("group-label-{}", self.label)))
-            .w_full()
-            .min_w(0.0)
-            .animated_changes()
-            .instant_entrances()
-            .animated_height(outer_h, motion)
-            .child(border_box)
+        build_group_label(self.ctx, k, self.label, false)
     }
 }
 
+fn build_group_label(ctx: &SidebarContext, k: &Theme, label_text: String, first: bool) -> El {
+    let mobile = ctx.is_mobile();
+    let shown = mobile || !ctx.is_collapsed();
+    let line_on = !first && !mobile && ctx.is_collapsed();
+    let text_h = SM.line_px();
+    let top = if first { 8.0 } else { 16.0 };
+    let content_h = top + text_h + 8.0;
+    let expanded_total = 1.0 + content_h;
+    let collapsed_total = if first { 1.0 } else { 25.0 };
+    let margin_off = if first { 0.0 } else { 12.0 };
+    let motion: Anim = if mobile { Anim::INSTANT } else { side_motion(ctx) };
+    let outer_h = if shown { expanded_total } else { collapsed_total };
+    let clip_h = if shown { content_h } else { 0.0 };
+    let offset_y = if shown { 0.0 } else { margin_off };
+    let line_opacity = if line_on { 1.0 } else { 0.0 };
+    let font = weight(SM, 500.0);
+
+    let inner = row()
+        .key(ctx.keyed(&format!("group-label-inner-{label_text}")))
+        .w_full()
+        .px(12.0)
+        .pt(top)
+        .pb(8.0)
+        .child(say(label_text.clone(), font, k.text_subtle).truncate().shrink());
+    let clip = col()
+        .key(ctx.keyed(&format!("group-label-clip-{label_text}")))
+        .w_full()
+        .min_w(0.0)
+        .clip_rounded(0.0)
+        .frame_motion(Anim::INSTANT)
+        .animated_changes()
+        .instant_entrances()
+        .animated_height(clip_h, motion)
+        .child(landed(inner));
+    let line = recolor(
+        el().key(ctx.keyed(&format!("group-label-line-{label_text}"))).w_full().h(1.0).fill(k.line),
+        Property::Fill,
+        k.line,
+        motion,
+    )
+    .opacity(line_opacity)
+    .opacity_motion(motion)
+    .frame_motion(Anim::INSTANT);
+    let border_box = col()
+        .key(ctx.keyed(&format!("group-label-box-{label_text}")))
+        .w_full()
+        .offset(0.0, offset_y)
+        .offset_motion(motion)
+        .frame_motion(Anim::INSTANT)
+        .child(clip)
+        .child(line);
+    let label = col()
+        .key(ctx.keyed(&format!("group-label-{label_text}")))
+        .w_full()
+        .min_w(0.0)
+        .animated_changes()
+        .instant_entrances()
+        .animated_height(outer_h, motion)
+        .child(border_box);
+    if first { label } else { label.data(GroupLabelText(label_text)) }
+}
+
+/// Gives the label of the first group in a content list the first-group spacing, as Kumo's `:first-child` does.
+pub(super) fn mark_first_group(children: &mut [El], ctx: &SidebarContext, k: &Theme) {
+    let Some(first) = children.first_mut() else { return };
+    if !first.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<SidebarGroupTag>())) {
+        return;
+    }
+    replace_first_label(first, ctx, k);
+}
+
+fn replace_first_label(e: &mut El, ctx: &SidebarContext, k: &Theme) -> bool {
+    let text = e
+        .cold
+        .rare_get()
+        .and_then(|r| r.data.iter().find_map(|d| d.downcast_ref::<GroupLabelText>()))
+        .map(|t| t.0.clone());
+    if let Some(text) = text {
+        *e = build_group_label(ctx, k, text, true);
+        return true;
+    }
+    for child in &mut e.children {
+        if replace_first_label(child, ctx, k) {
+            return true;
+        }
+    }
+    false
+}
+
 /// A list of menu items.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenu {
     children: Vec<El>,
 }
@@ -146,22 +210,27 @@ impl SidebarMenu {
         SidebarMenu { children: Vec::new() }
     }
 
+    /// Adds one child after the existing ones.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child after the existing ones, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws the children in a column with a one point gap and the list role.
     pub fn build(self, _k: &Theme) -> El {
         col().w_full().min_w(0.0).gap(1.0).role("list").children(self.children)
     }
 }
 
 /// An explicit list item, for wrapping a collapsible section.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuItem<'a> {
     ctx: &'a SidebarContext,
     item_id: Option<String>,
@@ -179,16 +248,19 @@ impl<'a> SidebarMenuItem<'a> {
         self
     }
 
+    /// Adds one child after the existing ones.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child after the existing ones, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws the children in a list item and clips them while the desktop sidebar is collapsed.
     pub fn build(self, _k: &Theme) -> El {
         let ctx = self.ctx;
         let mut item = col().w_full().min_w(0.0).role("listitem").children(self.children);
@@ -203,6 +275,8 @@ impl<'a> SidebarMenuItem<'a> {
 }
 
 /// A primary menu button, with an icon, an active state and an optional link.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuButton<'a> {
     ctx: &'a SidebarContext,
     label: String,
@@ -219,6 +293,7 @@ pub struct SidebarMenuButton<'a> {
 }
 
 impl<'a> SidebarMenuButton<'a> {
+    /// A base-size button with the given label. It starts inactive, without an icon, link or tooltip.
     pub fn new(ctx: &'a SidebarContext, label: impl Into<String>) -> SidebarMenuButton<'a> {
         SidebarMenuButton {
             ctx,
@@ -236,17 +311,20 @@ impl<'a> SidebarMenuButton<'a> {
         }
     }
 
+    /// The icon before the label. It draws at 16 points in the base row and 14 points in the compact row.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
     }
 
+    /// Gives the button its tint fill to mark the current page.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
     }
 
-    /// `Size::Sm` is the compact row; every other size is the normal one.
+    /// `Size::Xs` and `Size::Sm` give the compact row: 28 points tall with 8 points of side padding. Other sizes
+    /// give the base row: 34 points tall with 12 points of side padding.
     pub fn size(mut self, size: crate::Size) -> Self {
         self.size = size;
         self
@@ -270,6 +348,8 @@ impl<'a> SidebarMenuButton<'a> {
         self
     }
 
+    /// Runs when the button is pressed. If the button also triggers a collapsible section, the section toggle
+    /// runs after it.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
@@ -293,6 +373,7 @@ impl<'a> SidebarMenuButton<'a> {
         self
     }
 
+    /// Draws the button inside a list item. This form ignores `tooltip`; use `build_with` to show it.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let item_id = self.item_id.clone();
@@ -340,18 +421,22 @@ impl<'a> SidebarMenuButton<'a> {
         let ink = k.text_default;
         let font = if small { SM } else { weight(SM, 500.0) };
         let icon_size = if small { 14.0 } else { 16.0 };
-        let rest = if self.active { k.tint } else { Color::TRANSPARENT };
+        let active = self.active;
+        let active_child = self.children.iter().any(has_active);
+        let rest = if active && !active_child { k.tint } else { Color::TRANSPARENT };
         let shift = if ctx.is_collapsed() { -3.0 } else { 0.0 };
         let shift_motion: Anim = Curve::tween_proportional(ctx.animation(), EASE);
         let label = self.label.clone();
         let button_key = ctx.keyed(&format!("menu-button-{label}"));
         let hover_key = ctx.keyed(&format!("menu-hover-{label}"));
         let color_curve: Anim = Curve::tween_proportional(ctx.animation(), EASE);
+        let focus_live = focus_ink(format!("{button_key}-focus"));
 
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
             extras.push(
                 SidebarMenuChevron::new(ctx, open)
+                    .color_motion(color_curve)
                     .named(&label)
                     .hover_with(hover_key.clone())
                     .focus_with(button_key.clone())
@@ -370,16 +455,45 @@ impl<'a> SidebarMenuButton<'a> {
             .animated_changes()
             .instant_entrances();
         if let Some(icon) = self.icon.take() {
-            content = content.child(landed(
-                glyph(icon, icon_size, ink)
-                    .key(ctx.keyed(&format!("menu-icon-{label}")))
+            let base = recolor(
+                glyph(icon.clone(), icon_size, ink).frame_motion(Anim::INSTANT),
+                Property::TextColor,
+                ink,
+                color_curve,
+            );
+            let strong = recolor(
+                glyph(icon, icon_size, k.text_strong).absolute(0.0, 0.0).frame_motion(Anim::INSTANT),
+                Property::TextColor,
+                k.text_strong,
+                color_curve,
+            )
+            .live_opacity(focus_live.clone().smooth_with(color_curve));
+            content = content.child(
+                el().key(ctx.keyed(&format!("menu-icon-{label}")))
                     .shrink_by(0.0)
                     .opacity(0.4)
-                    .group_color(k.text_strong)
-                    .group_focus_within(button_key.clone())
-                    .group_motion(color_curve, color_curve),
-            ));
+                    .child(base)
+                    .child(strong),
+            );
         }
+        let label_base = recolor(
+            say(self.label.clone(), font, ink).truncate().frame_motion(Anim::INSTANT),
+            Property::TextColor,
+            ink,
+            color_curve,
+        );
+        let label_strong = recolor(
+            say(self.label.clone(), font, k.text_strong)
+                .truncate()
+                .absolute(0.0, 0.0)
+                .w_full()
+                .frame_motion(Anim::INSTANT),
+            Property::TextColor,
+            k.text_strong,
+            color_curve,
+        )
+        .live_opacity(focus_live.clone().smooth_with(color_curve))
+        .a11y_hidden();
         content = content.child(landed(
             row()
                 .key(ctx.keyed(&format!("menu-label-{label}")))
@@ -389,14 +503,7 @@ impl<'a> SidebarMenuButton<'a> {
                 .items_center()
                 .gap(8.0)
                 .clip_rounded(0.0)
-                .child(
-                    say(self.label.clone(), font, ink)
-                        .truncate()
-                        .shrink()
-                        .group_color(k.text_strong)
-                        .group_focus_within(button_key.clone())
-                        .group_motion(color_curve, color_curve),
-                )
+                .child(el().shrink().min_w(0.0).child(label_base).child(label_strong))
                 .children(extras),
         ));
 
@@ -413,6 +520,7 @@ impl<'a> SidebarMenuButton<'a> {
             .fill(rest)
             .hover_fill(k.tint)
             .focus_fill(k.tint)
+            .hover_group_pointer()
             .no_focus_ring()
             .focusable(true)
             .press_on_return()
@@ -435,6 +543,14 @@ impl<'a> SidebarMenuButton<'a> {
         if let Some(key) = controls {
             button = button.controls(key);
         }
+        let focus_set = focus_live.clone();
+        button = button.on_focus_change_any(move |focused, tx| {
+            let target = if focused && tx.focus_visible() { 1.0 } else { 0.0 };
+            if focus_set.get() != target {
+                focus_set.set(target);
+                tx.animated();
+            }
+        });
         let press = match (self.press.take(), extra_press) {
             (Some(first), Some(second)) => Some(TxHandler::from_erased(move |mut s, tx| {
                 first.call(s.reborrow(), tx);
@@ -447,11 +563,16 @@ impl<'a> SidebarMenuButton<'a> {
         if let Some(press) = press {
             button = button.on_press(press);
         }
+        if active {
+            button = button.data(MenuActive);
+        }
         wired(button, self.wire)
     }
 }
 
 /// A badge inside a menu button. It hides while the sidebar is collapsed.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuBadge<'a> {
     ctx: &'a SidebarContext,
     text: String,
@@ -462,6 +583,8 @@ impl<'a> SidebarMenuBadge<'a> {
         SidebarMenuBadge { ctx, text: text.into() }
     }
 
+    /// Draws an 11 point pill with a dashed hairline border and 6 points of side padding. It hides while the
+    /// sidebar is collapsed.
     pub fn build(self, k: &Theme) -> El {
         let font = TextStyle { size: 11.0, weight: 500.0, ..SM }.lh(11.0);
         row()
@@ -482,6 +605,8 @@ impl<'a> SidebarMenuBadge<'a> {
 }
 
 /// An indented list of sub-items, with a vertical guide line.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuSub {
     children: Vec<El>,
 }
@@ -491,16 +616,19 @@ impl SidebarMenuSub {
         SidebarMenuSub { children: Vec::new() }
     }
 
+    /// Adds one child after the existing ones.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child after the existing ones, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
     }
 
+    /// Draws the children 28 points in from the left with a vertical hairline at 19 points, clipped to the sidebar.
     pub fn build(self, k: &Theme) -> El {
         col()
             .w_full()
@@ -522,6 +650,8 @@ impl SidebarMenuSub {
 }
 
 /// An explicit item inside a sub-menu.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuSubItem {
     children: Vec<El>,
 }
@@ -531,11 +661,13 @@ impl SidebarMenuSubItem {
         SidebarMenuSubItem { children: Vec::new() }
     }
 
+    /// Adds one child after the existing ones.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds each child after the existing ones, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
         self
@@ -547,6 +679,8 @@ impl SidebarMenuSubItem {
 }
 
 /// A button inside a sub-menu.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuSubButton<'a> {
     ctx: &'a SidebarContext,
     label: String,
@@ -572,31 +706,38 @@ impl<'a> SidebarMenuSubButton<'a> {
         }
     }
 
+    /// Gives the button its tint fill to mark the current page.
     pub fn active(mut self, active: bool) -> Self {
         self.active = active;
         self
     }
 
+    /// Opens `url` when pressed, and reads as a link.
     pub fn href(mut self, url: impl Into<String>) -> Self {
         self.href = Some(url.into());
         self
     }
 
+    /// Runs when the button is pressed. If the button also triggers a collapsible section, the section toggle
+    /// runs after it.
     pub fn on_press<M>(mut self, handler: impl IntoPressHandler<M>) -> Self {
         self.press = Some(handler.into_tx_handler());
         self
     }
 
+    /// Adds a child after the label, such as a badge or chevron.
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Adds the rotating chevron for a collapsible trigger, pointing down when `open` is true.
     pub fn chevron(mut self, open: bool) -> Self {
         self.chevron = Some(open);
         self
     }
 
+    /// Adds a function that rewrites the SidebarMenuSubButton element before it is drawn.
     pub fn with(mut self, f: impl FnOnce(El) -> El + 'static) -> Self {
         self.wire.push(Box::new(f));
         self
@@ -626,16 +767,36 @@ impl<'a> SidebarMenuSubButton<'a> {
         let button_key = ctx.keyed(&format!("sub-button-{label}"));
         let hover_key = ctx.keyed(&format!("sub-hover-{label}"));
         let color_curve: Anim = Curve::tween_proportional(0.15, EASE);
+        let focus_live = focus_ink(format!("{button_key}-focus"));
         let mut extras = std::mem::take(&mut self.children);
         if let Some(open) = self.chevron {
             extras.push(
                 SidebarMenuChevron::new(ctx, open)
+                    .color_motion(color_curve)
                     .named(&label)
                     .hover_with(hover_key.clone())
                     .focus_with(button_key.clone())
                     .build(k),
             );
         }
+        let label_base = recolor(
+            say(self.label.clone(), font, ink).truncate().frame_motion(Anim::INSTANT),
+            Property::TextColor,
+            ink,
+            color_curve,
+        );
+        let label_strong = recolor(
+            say(self.label.clone(), font, k.text_strong)
+                .truncate()
+                .absolute(0.0, 0.0)
+                .w_full()
+                .frame_motion(Anim::INSTANT),
+            Property::TextColor,
+            k.text_strong,
+            color_curve,
+        )
+        .live_opacity(focus_live.clone().smooth_with(color_curve))
+        .a11y_hidden();
         let content = row()
             .key(ctx.keyed(&format!("sub-content-{label}")))
             .grow(1.0)
@@ -646,14 +807,7 @@ impl<'a> SidebarMenuSubButton<'a> {
             .clip_rounded(0.0)
             .animated_changes()
             .instant_entrances()
-            .child(landed(
-                say(self.label.clone(), font, ink)
-                    .truncate()
-                    .shrink()
-                    .group_color(k.text_strong)
-                    .group_focus_within(button_key.clone())
-                    .group_motion(color_curve, color_curve),
-            ))
+            .child(el().shrink().min_w(0.0).child(label_base).child(label_strong))
             .children(extras.into_iter().map(landed));
         let mut button = row()
             .key(button_key)
@@ -668,6 +822,7 @@ impl<'a> SidebarMenuSubButton<'a> {
             .fill(rest)
             .hover_fill(k.tint)
             .focus_fill(k.tint)
+            .hover_group_pointer()
             .no_focus_ring()
             .focusable(true)
             .press_on_return()
@@ -690,6 +845,14 @@ impl<'a> SidebarMenuSubButton<'a> {
         if let Some(key) = controls {
             button = button.controls(key);
         }
+        let focus_set = focus_live.clone();
+        button = button.on_focus_change_any(move |focused, tx| {
+            let target = if focused && tx.focus_visible() { 1.0 } else { 0.0 };
+            if focus_set.get() != target {
+                focus_set.set(target);
+                tx.animated();
+            }
+        });
         let press = match (self.press.take(), extra_press) {
             (Some(first), Some(second)) => Some(TxHandler::from_erased(move |mut s, tx| {
                 first.call(s.reborrow(), tx);
@@ -702,22 +865,35 @@ impl<'a> SidebarMenuSubButton<'a> {
         if let Some(press) = press {
             button = button.on_press(press);
         }
+        if self.active {
+            button = button.data(MenuActive);
+        }
         wired(button, self.wire)
     }
 }
 
 /// The chevron of a collapsible menu button. It rotates when open and brightens under the pointer.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuChevron<'a> {
     ctx: &'a SidebarContext,
     open: bool,
     name: Option<String>,
     hover_key: Option<String>,
     focus_key: Option<String>,
+    color_motion: Anim,
 }
 
 impl<'a> SidebarMenuChevron<'a> {
     pub fn new(ctx: &'a SidebarContext, open: bool) -> SidebarMenuChevron<'a> {
-        SidebarMenuChevron { ctx, open, name: None, hover_key: None, focus_key: None }
+        let color_motion = Curve::tween_proportional(ctx.animation(), EASE);
+        SidebarMenuChevron { ctx, open, name: None, hover_key: None, focus_key: None, color_motion }
+    }
+
+    /// The curve of the button's text colour, which the arrow follows. Main buttons take 250 ms, sub buttons 150 ms.
+    pub(crate) fn color_motion(mut self, motion: Anim) -> Self {
+        self.color_motion = motion;
+        self
     }
 
     pub(crate) fn named(mut self, name: impl Into<String>) -> Self {
@@ -735,15 +911,22 @@ impl<'a> SidebarMenuChevron<'a> {
         self
     }
 
+    /// Draws a 12 point caret that points down when `open` is true. It is hidden while the sidebar is collapsed,
+    /// brightens on hover and takes the strong text colour on focus.
     pub fn build(self, k: &Theme) -> El {
         let curve: Anim = Curve::tween_proportional(0.2, EASE);
-        let mut icon = glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
-            .animated_changes()
-            .instant_entrances()
-            .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
-            .rotate_motion(curve)
-            .group_opacity(0.4, 1.0)
-            .group_motion(curve, curve);
+        let mut icon = recolor(
+            glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
+                .animated_changes()
+                .instant_entrances()
+                .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
+                .rotate_motion(curve)
+                .group_opacity(0.4, 1.0)
+                .group_motion(curve, curve),
+            Property::TextColor,
+            k.text_default,
+            self.color_motion,
+        );
         if let Some(key) = self.focus_key {
             icon = icon.group_color(k.text_strong).group_focus_within(key).group_motion(curve, curve);
         }
@@ -761,6 +944,8 @@ impl<'a> SidebarMenuChevron<'a> {
 }
 
 /// A collapsible section inside a menu.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarMenuCollapsible<'a> {
     ctx: &'a SidebarContext,
     key: String,
@@ -789,26 +974,33 @@ impl<'a> SidebarMenuCollapsible<'a> {
         }
     }
 
+    /// Sets the main menu button that toggles the section. It gets the expanded and controls attributes and a
+    /// press handler. If you set a sub trigger too, this one wins.
     pub fn trigger(mut self, button: SidebarMenuButton<'a>) -> Self {
         self.trigger_menu = Some(button);
         self
     }
 
+    /// Sets the sub-menu button that toggles the section instead of a main button.
     pub fn trigger_sub(mut self, button: SidebarMenuSubButton<'a>) -> Self {
         self.trigger_sub = Some(button);
         self
     }
 
+    /// Adds one element to the collapsing panel.
     pub fn content(mut self, child: El) -> Self {
         self.content.push(child);
         self
     }
 
+    /// Adds each element to the collapsing panel, in order.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.content.extend(children);
         self
     }
 
+    /// Runs with the next open state when someone presses the trigger, or when keyboard focus opens or closes
+    /// the section.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -826,6 +1018,9 @@ impl<'a> SidebarMenuCollapsible<'a> {
         self
     }
 
+    /// Draws the trigger and the collapsing panel. The panel stays inert and hidden from assistive technology
+    /// while closed. On desktop it hides whenever the sidebar is collapsed; on mobile it shows only while the
+    /// sheet is open.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
         let key = self.key;
@@ -865,6 +1060,7 @@ impl<'a> SidebarMenuCollapsible<'a> {
         } else {
             self.trigger_sub.map(|button| button.build_trigger(k, is_open, content_key.clone(), toggle_handler))
         };
+        let active_inside = trigger.as_ref().is_some_and(has_active) || self.content.iter().any(has_active);
 
         let complete_motion = motion.completion(if shown { 2 } else { 1 });
         let mut panel = col()
@@ -915,7 +1111,8 @@ impl<'a> SidebarMenuCollapsible<'a> {
                         } else {
                             (false, false)
                         }
-                    } else if st.keyboard_expanded.remove(&key) {
+                    } else if st.keyboard_expanded.contains(&key) && !active_inside {
+                        st.keyboard_expanded.remove(&key);
                         (false, true)
                     } else {
                         (false, false)
@@ -941,45 +1138,31 @@ impl<'a> SidebarMenuCollapsible<'a> {
     }
 }
 
-/// How [`SidebarSlidingViews`] names its slide direction. Kumo accepts the prop and slides by key order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SidebarSlideDirection {
-    #[default]
-    Left,
-    Right,
-}
-
 /// Horizontal navigation surfaces that slide when the active key changes.
+///
+/// See [`Sidebar`](crate::Sidebar) for an example.
 pub struct SidebarSlidingViews<'a> {
     ctx: &'a SidebarContext,
     active: String,
     views: Vec<(String, El)>,
-    direction: SidebarSlideDirection,
 }
 
 impl<'a> SidebarSlidingViews<'a> {
+    /// A sliding view container with `active_key` as the open view. It starts with no views.
     pub fn new(ctx: &'a SidebarContext, active_key: impl Into<String>) -> SidebarSlidingViews<'a> {
-        SidebarSlidingViews {
-            ctx,
-            active: active_key.into(),
-            views: Vec::new(),
-            direction: SidebarSlideDirection::Left,
-        }
+        SidebarSlidingViews { ctx, active: active_key.into(), views: Vec::new() }
     }
 
+    /// Adds a view with its key and content. Views slide in the order you add them.
     pub fn view(mut self, value: impl Into<String>, content: El) -> Self {
         self.views.push((value.into(), content));
         self
     }
 
-    pub fn direction(mut self, direction: SidebarSlideDirection) -> Self {
-        self.direction = direction;
-        self
-    }
-
+    /// Draws the views in a row shifted so the active view shows. Views other than the active one are inert and
+    /// hidden from assistive technology. An `active_key` that matches no view shows the first view.
     pub fn build(self, _k: &Theme) -> El {
         let ctx = self.ctx;
-        let _ = self.direction;
         let active_index =
             self.views.iter().position(|(value, _)| *value == self.active).map(|i| i as i32).unwrap_or(-1);
         let width = if ctx.is_mobile() {

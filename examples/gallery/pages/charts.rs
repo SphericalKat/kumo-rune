@@ -48,7 +48,6 @@ fn small_items(k: &Theme, inactive: bool) -> Vec<El> {
 
 pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let default = col()
-        .w_full()
         .items_start()
         .child(heading("Active State", k))
         .child(row().mt(16.0).gap(16.0).children(large_items(k, false)))
@@ -63,7 +62,6 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         );
 
     let compact = col()
-        .w_full()
         .items_start()
         .child(heading("Active State", k))
         .child(row().mt(16.0).gap(16.0).children(small_items(k, false)))
@@ -77,8 +75,5 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .child(ChartLegend::small("", Color::TRANSPARENT, "").loading(true).build(k)),
         );
 
-    vec![
-        ("LargeItem", col().w_full().items_start().child(default)),
-        ("SmallItem", col().w_full().items_start().child(compact)),
-    ]
+    vec![("LargeItem", default), ("SmallItem", compact)]
 }

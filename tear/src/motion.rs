@@ -4,6 +4,8 @@
 //! around halfway. Everything else lands at once.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::Write;
+use std::sync::Mutex;
 
 use rune::ElementInfo;
 use tear_host::Failure;
@@ -28,6 +30,7 @@ pub struct Part {
     /// With the ancestors' share.
     opacity: f32,
     scale: f32,
+    turn: f32,
     fill: Color,
     ink: Color,
     border: Color,
@@ -35,6 +38,8 @@ pub struct Part {
     free: bool,
     paints: bool,
     hidden: bool,
+    /// Only a colour for the part it lies on, which has it mixed into its own.
+    layer: bool,
 }
 
 type Color = [f32; 4];
@@ -45,10 +50,12 @@ pub struct Frame {
 }
 
 impl Frame {
-    pub fn new(time: f64, elements: Vec<ElementInfo>) -> Frame {
+    /// `turn` gives the angle of the part with this key.
+    pub fn new(time: f64, elements: Vec<ElementInfo>, turn: impl Fn(&str) -> Option<f32>) -> Frame {
         let color = |c: Option<rune::Color>| c.map_or([0.0; 4], |c| oklab([c.r, c.g, c.b, c.a]));
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut parts: Vec<Part> = Vec::with_capacity(elements.len());
+        let words: Vec<_> = elements.iter().map(|e| (e.text.is_some() || e.role == "icon", e.text.clone())).collect();
         for e in elements {
             let twin = seen.entry(e.path.clone()).or_default();
             *twin += 1;
@@ -56,15 +63,20 @@ impl Frame {
             let fill = color(e.effective_fill);
             let above = e.parent.and_then(|p| parts.get(p));
             let up = above.is_some_and(|p| p.free);
+            // The library puts a scrollbar's thumb where the scroll is, whatever its layout. Kumo has no transition there.
+            let goal = if fits("*-scrollbar-thumb", &path) { e.rect } else { e.target };
             let hidden = above.is_some_and(|p| p.hidden) || (e.target[2] <= 0.0 && e.target[3] <= 0.0);
+            let turns = KUMO.iter().any(|m| m.what == What::Turn && fits(m.at, &path));
+            let turn = e.key.as_deref().filter(|_| turns).and_then(&turn).unwrap_or(0.0);
             parts.push(Part {
+                turn,
                 path,
                 parent: e.parent,
                 leaving: e.exiting,
                 inert: e.inert,
                 expanded: e.expanded,
                 rect: e.rect,
-                goal: e.target,
+                goal,
                 scrolled: e.scrolled,
                 opacity: e.opacity,
                 scale: e.scale,
@@ -74,8 +86,10 @@ impl Frame {
                 border: color(e.border_color),
                 free: up || e.scrolling || e.loop_phase.is_some() || e.revealing,
                 paints: fill[3] > 0.0 || e.text.is_some() || e.border_color.is_some() || e.role == "icon",
+                layer: false,
             });
         }
+        mix_layers(&mut parts, |i| words[i].0, |a, b| words[a] == words[b], |i| words[i].1.is_some());
         let holders: Vec<usize> = parts.iter().filter(|p| p.paints).filter_map(|p| p.parent).collect();
         for mut at in holders {
             while !std::mem::replace(&mut parts[at].paints, true) {
@@ -84,6 +98,11 @@ impl Frame {
             }
         }
         Frame { time, parts }
+    }
+
+    /// Whether the part waits for its removal, inert and unseen.
+    pub fn is_cut(&self, i: usize) -> bool {
+        self.parts[i].inert && self.parts[i].opacity < 0.01
     }
 
     fn up(&self, i: usize) -> Option<&Part> {
@@ -106,8 +125,10 @@ impl Frame {
         let place = |r: [f32; 4], base: [f32; 4], outer: f32, own: f32| {
             [(r[0] - base[0]) / outer, (r[1] - base[1]) / outer, r[2] / own, r[3] / own]
         };
-        let (base, goal, outer) = up.map_or(([0.0; 4], [0.0; 4], 1.0), |u| (u.rect, u.goal, u.scale));
-        (place(p.rect, base, outer.max(0.01), p.scale.max(0.01)), place(p.goal, goal, 1.0, 1.0))
+        // Where it would be if nothing were scrolled. A scroll is judged by the models.
+        let still = |p: &Part| [p.rect[0] + p.scrolled[0], p.rect[1] + p.scrolled[1], p.rect[2], p.rect[3]];
+        let (base, goal, outer) = up.map_or(([0.0; 4], [0.0; 4], 1.0), |u| (still(u), u.goal, u.scale));
+        (place(still(p), base, outer.max(0.01), p.scale.max(0.01)), place(p.goal, goal, 1.0, 1.0))
     }
 
     /// The first child, by order in the tree.
@@ -128,6 +149,8 @@ pub enum What {
     Height,
     /// A turn by 180 degrees, read from the box around the turned square.
     HalfTurn,
+    /// The angle in radians, which the box of the part does not show for a quarter turn.
+    Turn,
     Fill,
     TextColor,
     Border,
@@ -155,6 +178,8 @@ pub enum Keys {
     Same,
     /// Base UI sets `data-instant` for some keys and not for others.
     Either,
+    /// A tooltip, see `Watch::tip_at_once`.
+    Tip,
 }
 
 /// One transition of Kumo.
@@ -239,6 +264,8 @@ struct Track {
     ends: [Option<Color>; 2],
     log: VecDeque<String>,
     missed: bool,
+    /// Opened by the focus, which Base UI shows and hides without motion.
+    focused: bool,
     seen: f64,
 }
 
@@ -249,6 +276,8 @@ struct Run {
     begin: f64,
     /// The way made in each frame, and the seconds it took.
     steps: Vec<(f32, f64)>,
+    /// The last step with its direction.
+    last: Color,
     on: bool,
     /// Not cut into by an action.
     whole: bool,
@@ -283,7 +312,14 @@ pub struct Watch {
     pub by_key: bool,
     /// Whether anything happened since the last frame.
     pub touched: bool,
+    touched_at: f64,
     key_until: f64,
+    /// When the pointer last went down.
+    pub pressed_at: Option<f64>,
+    /// When a press last put the focus on another control. Base UI then closes a popup at once, `data-instant="focus"`.
+    pub refocused_at: Option<f64>,
+    /// When each tooltip was last open.
+    tips: HashMap<String, f64>,
     pub fault: Option<Failure>,
 }
 
@@ -294,10 +330,15 @@ impl Watch {
 
     pub fn see(&mut self, frame: Frame) {
         if self.touched {
-            self.key_until = if self.by_key { frame.time + 0.1 } else { f64::NEG_INFINITY };
+            self.touched_at = frame.time;
+            // Focus can come back later than the key, as when a dialog has closed. Base UI shows what focus opens at once.
+            self.key_until = if self.by_key { f64::INFINITY } else { f64::NEG_INFINITY };
+        }
+        for p in frame.parts.iter().filter(|p| fits("*-tooltip", &p.path) && !p.leaving && !p.inert) {
+            self.tips.insert(p.path.clone(), frame.time);
         }
         for i in 0..frame.parts.len() {
-            if frame.parts[i].free {
+            if frame.parts[i].free || frame.parts[i].layer {
                 continue;
             }
             // A part without a size is `display: none`. It has no motion of its own, but a panel can open from there.
@@ -324,6 +365,37 @@ impl Watch {
         self.unshown = frame.parts.iter().filter_map(mounted).collect();
         let since = |p: &Part| (p.path.clone(), self.leaving.get(&p.path).copied().unwrap_or(time));
         self.leaving = frame.parts.iter().filter(|p| p.leaving).map(since).collect();
+        // A popup that is gone from one frame to the next without its exit.
+        let before = self.before(&frame);
+        let refocused = self.refocused_at.is_some_and(|at| time - at < 5.0 * FRAME);
+        let gone = |(path, n): &(String, usize), t: &Track| {
+            let m = KUMO[*n];
+            let shown = self.last.iter().flat_map(|l| &l.parts).find(|p| p.path == *path);
+            let at_once = match m.keys {
+                Keys::Same => false,
+                Keys::Either => time <= self.key_until || refocused,
+                Keys::Tip => {
+                    time <= self.key_until
+                        || t.focused
+                        || shown.is_some_and(|p| self.tip_at_once(&frame, p))
+                        || self.pressed_at.is_some_and(|at| time - at < 4.0 * FRAME)
+                }
+            };
+            m.enters
+                && m.what == What::Opacity
+                && t.seen != time
+                && !at_once
+                && time - before < 2.5 * FRAME
+                && shown.is_some_and(|p| p.opacity > 0.3)
+        };
+        let gone = self
+            .tracks
+            .iter()
+            .find(|(key, t)| gone(key, t))
+            .map(|((path, _), t)| format!("{path} vanished. {}", t.log.back().map_or("", String::as_str)));
+        if let Some(message) = gone {
+            self.fail("a-popup-leaves-with-its-motion", message);
+        }
         self.tracks.retain(|_, t| t.seen == time);
         self.runs.retain(|_, r| r.seen == time);
         let paths: HashSet<&str> = frame.parts.iter().map(|p| p.path.as_str()).collect();
@@ -363,7 +435,6 @@ impl Watch {
             return;
         }
         if let Some(file) = std::env::var_os("TEAR_SURVEY") {
-            use std::io::Write;
             let mut file =
                 std::fs::OpenOptions::new().append(true).create(true).open(file).expect("the survey file opens");
             let line = format!("{}\t{name}\t{}\n", self.model, message.replace(['\t', '\n'], " "));
@@ -381,13 +452,33 @@ impl Watch {
         let ms = if part.leaving { m.out } else { m.ms };
         let first = self.last.is_none();
         let before = self.before(frame);
+        // It came and went between two seen frames. Nothing tells how far it had come.
+        if part.leaving && m.enters && !first && !self.tracks.contains_key(&(part.path.clone(), n)) {
+            return;
+        }
+        let tip = m.keys == Keys::Tip;
+        // Taken off the screen without motion, it has no size to judge.
+        let cut = frame.is_cut(i);
+        if tip && m.what == What::Scale && cut {
+            return;
+        }
+        let tip_at_once = tip && self.tip_at_once(frame, part);
         let track = self.tracks.entry((part.path.clone(), n)).or_insert_with(|| {
             let rest = Css::rest(if first || !m.enters { goal } else { goal_of(frame, i, false) });
-            Track { now: rest, before: rest, ends: [None; 2], log: VecDeque::new(), missed: false, seen: 0.0 }
+            Track {
+                now: rest,
+                before: rest,
+                ends: [None; 2],
+                log: VecDeque::new(),
+                missed: false,
+                focused: false,
+                seen: 0.0,
+            }
         });
         track.seen = frame.time;
         let turned = (goal - track.now.to).abs() > 0.05;
         if turned {
+            used(n);
             track.before = track.now;
             track.now = track.before.turn(m, goal, ms, before);
         }
@@ -426,9 +517,11 @@ impl Watch {
                 }
                 (if long > 0.0 { dot / long } else { track.now.to }, if over { 0.02 } else { 0.04 })
             }
-            What::TextColor | What::Border => unreachable!("this colour is timed"),
+            What::TextColor | What::Border | What::Turn => unreachable!("this is timed"),
         };
-        if m.keys == Keys::Either && frame.time <= self.key_until && (seen - shape(goal)).abs() <= slack {
+        let by_key = m.keys != Keys::Same && frame.time <= self.key_until;
+        track.focused |= tip && turned && by_key && !part.leaving && !cut;
+        if (by_key || tip_at_once || track.focused) && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);
             track.before = track.now;
         }
@@ -446,7 +539,13 @@ impl Watch {
         if turned && misses((low, high)) {
             // A browser shows one more frame of the old motion and turns then. A part that did so follows that curve
             // from here on. A part that turned at once does not get the extra frame.
-            let late = track.before.turn(m, goal, ms, frame.time);
+            // Between two seen frames the pointer moves in smaller steps, so the turn may lie there too.
+            let turn = |step: u32| {
+                let at = before + (frame.time - before) * f64::from(step) / 4.0;
+                track.before.turn(m, goal, ms, at)
+            };
+            let apart = |css: &Css| (shape(css.at(m.ease, frame.time)) - seen).abs();
+            let late = (1..=4).map(turn).min_by(|a, b| apart(a).total_cmp(&apart(b))).expect("there are four");
             let wide = band(&late, &track.before);
             if !misses(wide) {
                 track.now = late;
@@ -479,6 +578,15 @@ impl Watch {
         }
     }
 
+    /// Whether Base UI moves this tooltip without motion, `data-instant`: its trigger was pressed, or another tooltip
+    /// takes over, up to 400 ms after that one closed. What the keyboard does is looked at where this is called.
+    fn tip_at_once(&self, frame: &Frame, part: &Part) -> bool {
+        let closes = part.leaving || part.inert && part.opacity < 0.01;
+        let since = if closes { 0.0 } else { 0.4 + FRAME };
+        let other = self.tips.iter().any(|(path, seen)| *path != part.path && frame.time - seen <= since);
+        other || closes && self.pressed_at.is_some_and(|at| frame.time - at < 4.0 * FRAME)
+    }
+
     /// Holds a change with an unknown end to its time.
     fn take_time(&mut self, frame: &Frame, i: usize, n: usize, m: &Move) {
         let part = &frame.parts[i];
@@ -496,6 +604,7 @@ impl Watch {
             What::Width => (one(own[2]), 0.3),
             What::Height => (one(own[3]), 0.3),
             What::HalfTurn => (one(part.rect[2] / part.goal[2].max(0.1)), 0.02),
+            What::Turn => (one(part.turn), 0.01),
             What::Fill => (part.fill, 0.01),
             What::TextColor => (part.ink, 0.01),
             What::Border => (part.border, 0.01),
@@ -517,6 +626,7 @@ impl Watch {
             from: value,
             begin: before,
             steps: Vec::new(),
+            last: Color::default(),
             on: false,
             whole: true,
             moved: if shown_before { frame.time } else { f64::NEG_INFINITY },
@@ -526,7 +636,15 @@ impl Watch {
         let step = gap(&run.at, &value);
         let moves = step > slack * if run.on { 0.1 } else { 1.0 };
         let old = std::mem::replace(&mut run.at, value);
-        if moves && (!run.on || self.touched) {
+        // An action may turn a motion back a frame or two later, once the state has changed. Without an action near it,
+        // a way back is a flash and is judged.
+        let way: Color = std::array::from_fn(|n| value[n] - old[n]);
+        let back = run.on && way.iter().zip(run.last).map(|(a, b)| a * b).sum::<f32>() < 0.0;
+        let turned = self.touched || back && frame.time - self.touched_at < 3.5 * FRAME;
+        if moves {
+            run.last = way;
+        }
+        if moves && (!run.on || turned) {
             // A turn holds still for a frame or two. What follows is the rest of a motion, not a new one.
             let rested = frame.time - run.moved > 5.0 * FRAME;
             (run.whole, run.from, run.begin) = (!run.on && rested, old, before);
@@ -534,10 +652,22 @@ impl Watch {
         }
         if moves {
             run.moved = frame.time;
+            used(n);
+        }
+        // One still frame is a new target that takes over, as when a toast makes room again. Two are the end.
+        if run.on && !moves && frame.time - run.moved < 1.5 * FRAME {
+            return;
         }
         let ended = run.on && !moves;
         run.on = moves;
         if moves {
+            // One eased motion speeds up once and then slows down. If it speeds up again, it has a new target, as a toast
+            // that leaves while it still makes room, and CSS starts its time anew.
+            // The same holds if it goes back.
+            let again = matches!(run.steps[..], [.., (a, _), (b, _)] if b < a && step > b * 1.5 && step > slack);
+            if again || back {
+                run.begin = before;
+            }
             run.steps.push((step, frame.time - before));
         }
         let (took, total) = ((frame.time - run.begin) * 1000.0, gap(&run.from, &value));
@@ -587,7 +717,7 @@ impl Watch {
         let away: [f32; 4] = std::array::from_fn(|n| own[n] - goal[n]);
         let has = |what: &[What]| what.iter().any(|w| listed.contains(w));
         // A turned or growing part moves around its origin.
-        let turned = has(&[What::HalfTurn, What::Scale]);
+        let turned = has(&[What::HalfTurn, What::Turn, What::Scale]);
         let still = self.stills.entry(part.path.clone()).or_default();
         let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink, part.border);
         let old = still.look.replace(look).unwrap_or(look);
@@ -602,9 +732,13 @@ impl Watch {
             !has(&[What::TextColor]) && far(&old.4, &look.4, 0.004),
             !has(&[What::Border]) && far(&old.5, &look.5, 0.004),
         ];
+        // A popup goes where its anchor goes, and that may sit in a dialog that still grows. At rest the place is
+        // compared with a fresh window.
+        let carried =
+            fits("*-content", &part.path) && frame.parts.iter().any(|p| fits("*-dialog", &p.path) && p.scale < 0.999);
         let mut fault = None;
         for (n, (run, changed)) in still.runs.iter_mut().zip(changed).enumerate() {
-            *run = if changed && !self.touched { *run + 1 } else { 0 };
+            *run = if changed && !self.touched && !(n == 0 && carried) { *run + 1 } else { 0 };
             if *run > 2 {
                 fault = Some(n);
             }
@@ -644,6 +778,82 @@ impl Watch {
     }
 }
 
+/// Gives every part the colour a person sees. Rune fades a colour by laying it over the old one: a highlight is a
+/// child of the size of its row, and a text that changes its colour is there twice. Neither is a part of its own.
+/// A layer that Kumo's table names stays one.
+fn mix_layers(
+    parts: &mut [Part],
+    writes: impl Fn(usize) -> bool,
+    same: impl Fn(usize, usize) -> bool,
+    text: impl Fn(usize) -> bool,
+) {
+    let mut below: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
+    for (i, part) in parts.iter().enumerate() {
+        if let Some(up) = part.parent {
+            below[up].push(i);
+        }
+    }
+    let over = |under: Color, top: Color, share: f32| -> Color {
+        std::array::from_fn(|n| top[n] * share + under[n] * (1.0 - share * top[3]))
+    };
+    let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.6);
+    // The lit copy of a text can be bolder and so wider.
+    let starts = |a: [f32; 4], b: [f32; 4]| near([a[0], a[1], 0.0, a[3]], [b[0], b[1], 0.0, b[3]]);
+    let named = |path: &str| KUMO.iter().any(|m| matches!(m.what, What::Fill | What::Opacity) && fits(m.at, path));
+    for up in 0..parts.len() {
+        let share = |parts: &[Part], i: usize| parts[i].opacity / parts[up].opacity.max(0.001);
+        if let [a, b] = below[up][..]
+            && writes(a)
+            && same(a, b)
+            && starts(parts[a].goal, parts[b].goal)
+            && below[a].is_empty()
+            && below[b].is_empty()
+            // Nothing says which icon it is. Two that are both there in full are two halves of one picture.
+            && (text(a) || share(parts, a) + share(parts, b) < 1.02)
+        {
+            // Two copies that fade against each other add up, `dissolve` in Rune. Otherwise the second covers the first.
+            let (low, high) = (share(parts, a), share(parts, b));
+            let rest = parts[a].ink.map(|c| c * low);
+            parts[up].ink = if low + high < 1.02 {
+                std::array::from_fn(|n| rest[n] + parts[b].ink[n] * high)
+            } else {
+                over(rest, parts[b].ink, high)
+            };
+            (parts[a].layer, parts[b].layer) = (true, true);
+        }
+        for &i in &below[up] {
+            let part = &parts[i];
+            if part.fill[3] > 0.0
+                && !writes(i)
+                && below[i].is_empty()
+                && near(part.goal, parts[up].goal)
+                && !named(&part.path)
+            {
+                parts[up].fill = over(parts[up].fill, part.fill, share(parts, i));
+                parts[i].layer = true;
+            }
+        }
+    }
+}
+
+/// Tells the survey which lines of Kumo's table had a motion to judge. A line without one checks nothing.
+fn used(n: usize) {
+    static USED: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
+    let Some(file) = std::env::var_os("TEAR_SURVEY") else { return };
+    let line = |mark: &str, m: &Move| format!("-\t{mark}\t{} {:?}\n", m.at, m.what);
+    let mut lines = String::new();
+    let mut used = USED.lock().expect("no thread stops while it holds the lock");
+    let used = used.get_or_insert_with(|| {
+        lines = KUMO.iter().map(|m| line("=table", m)).collect();
+        HashSet::new()
+    });
+    if used.insert(n) {
+        lines += &line("=used", KUMO[n]);
+        let mut file = std::fs::OpenOptions::new().append(true).create(true).open(file).expect("the survey file opens");
+        file.write_all(lines.as_bytes()).expect("the survey is written");
+    }
+}
+
 /// From Rune's linear colour to Oklab times alpha, the space in which a browser mixes Kumo's colours.
 fn oklab([r, g, b, a]: Color) -> Color {
     let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
@@ -662,23 +872,23 @@ pub fn same_as_fresh(now: &Frame, fresh: &Frame) -> Result<(), Failure> {
     let there: HashMap<&str, usize> = fresh.parts.iter().enumerate().map(|(i, p)| (p.path.as_str(), i)).collect();
     // A listed opacity can follow the pointer or the focus, which the fresh window does not have.
     // The words of a masked field change places at once, sensitive-input.tsx:395 and :401.
-    let words = ["mask/#0/#0/#0", "mask/#0/#0/#1"];
+    // The ring of an outline button gives way to its border under the pointer, button.tsx:82.
+    let words = ["mask/#0/#0/#0", "mask/#0/#0/#1", "outline/#0/#1", "outline/#0/#0/#1"];
     let hovers = |path: &str| {
         KUMO.iter().any(|m| m.what == What::Opacity && fits(m.at, path)) || words.iter().any(|at| fits(at, path))
     };
     let mut skip = vec![false; now.parts.len()];
     for (i, part) in now.parts.iter().enumerate() {
         skip[i] = part.parent.is_some_and(|p| skip[p]) || hovers(&part.path);
-        if part.free || !part.paints || part.opacity < 0.01 {
+        if part.free || part.layer || !part.paints || part.opacity < 0.01 {
             continue;
         }
         let Some(&j) = there.get(part.path.as_str()) else { continue };
-        let unscrolled = |f: &Frame, i: usize| {
-            let up = f.up(i).map_or([0.0; 2], |p| p.scrolled);
-            let (own, own_scroll) = (f.boxes(i).0, f.parts[i].scrolled);
-            [own[0] + own_scroll[0] - up[0], own[1] + own_scroll[1] - up[1], own[2], own[3]]
-        };
-        let (a, b) = (unscrolled(now, i), unscrolled(fresh, j));
+        // Neither is drawn, or it is a thumb that takes its place only once the library has seen a scroll.
+        if part.hidden && fresh.parts[j].hidden || fits("*-scrollbar-thumb", &part.path) {
+            continue;
+        }
+        let (a, b) = (now.boxes(i).0, fresh.boxes(j).0);
         let (o, p) = (part.opacity, fresh.parts[j].opacity);
         if a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.6) || (!skip[i] && (o - p).abs() > 0.01) {
             return Err(Failure::assert(

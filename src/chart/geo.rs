@@ -3,20 +3,46 @@
 use std::f64::consts::FRAC_PI_2;
 use std::rc::Rc;
 
+use rune::shape::Path;
+
 /// One ring of `[longitude, latitude]` points.
 pub type Ring = Vec<[f32; 2]>;
 /// A polygon: its exterior ring followed by any holes.
 pub type Polygon = Vec<Ring>;
 
 /// A collection of named regions, like a GeoJSON `FeatureCollection`.
+///
+/// The app parses the map once and keeps the result in an `Rc` to pass to each map.
+/// Each line of the compact format is a name, a tab, then polygons of `lon,lat` points.
+/// Rings in a polygon are separated by `|` and polygons by `;`.
+///
+/// ```
+/// # use kumo_rune::MapGeoJson;
+/// let world = MapGeoJson::parse_compact("Square\t0,0 1,0 1,1 0,1\n");
+/// # let _ = world.features;
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct MapGeoJson {
+    /// The regions, in file order.
     pub features: Vec<MapFeature>,
 }
 
 /// One named region: a name, its properties and its polygons.
+///
+/// A feature is plain data; the app keeps nothing extra for it between frames.
+///
+/// ```
+/// # use kumo_rune::MapFeature;
+/// let square = MapFeature {
+///     name: "Square".into(),
+///     properties: vec![("name".into(), "Square".into())],
+///     polygons: vec![vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]]],
+/// };
+/// # let _ = square;
+/// ```
 #[derive(Clone, Debug)]
 pub struct MapFeature {
+    /// The region name. It also appears in `properties` under "name".
     pub name: String,
     /// Feature properties, including `name`. Used to join data rows to regions.
     pub properties: Vec<(String, String)>,
@@ -80,6 +106,15 @@ impl MapFeature {
 ///
 /// The default is a latitude-clamped Mercator, matching d3-geo's `geoMercator()` as Kumo uses
 /// it. Supply your own with [`MapProjection::custom`].
+///
+/// A projection is fixed; the app can build it once and keep it between frames.
+///
+/// ```
+/// # use kumo_rune::MapProjection;
+/// let projection = MapProjection::mercator();
+/// let point = projection.project([-122.42, 37.77]);
+/// # let _ = point;
+/// ```
 #[derive(Clone)]
 pub struct MapProjection {
     project: Rc<dyn Fn([f64; 2]) -> [f64; 2]>,
@@ -268,6 +303,19 @@ pub(crate) fn circle_points(cx: f32, cy: f32, radius: f32, steps: usize) -> Vec<
             [cx + cos * radius, cy + sin * radius]
         })
         .collect()
+}
+
+/// The outline of a circle, filled as one shape. A stroke lays its short pieces over each other, and their soft edges
+/// add up to a line that is too wide.
+pub(crate) fn circle_outline(cx: f32, cy: f32, radius: f32, width: f32) -> Path {
+    let mut path = Path::new();
+    for radius in [radius + width / 2.0, (radius - width / 2.0).max(0.0)] {
+        for (i, point) in circle_points(cx, cy, radius, 128).into_iter().enumerate() {
+            path = if i == 0 { path.move_to(point) } else { path.line_to(point) };
+        }
+        path = path.close();
+    }
+    path
 }
 
 /// Whether `point` lies inside the projected polygons, respecting holes.

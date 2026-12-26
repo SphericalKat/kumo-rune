@@ -47,6 +47,11 @@ fn shown(_: &Frame, _: usize, there: bool) -> f32 {
     f32::from(there)
 }
 
+/// Ours keeps a tooltip that goes at once for a moment, see `Frame::is_cut`.
+fn tip_shown(f: &Frame, i: usize, there: bool) -> f32 {
+    f32::from(there && !f.is_cut(i))
+}
+
 fn scale_95(_: &Frame, _: usize, there: bool) -> f32 {
     if there { 1.0 } else { 0.95 }
 }

@@ -2,8 +2,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::{
-    Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, LayoutHandler, LiveRegion,
-    PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
+    Align, Beat, BoolHandler, Color, Drag, DragHandler, Easing, El, IntoPressHandler, Key, KeyEvent, KeyHandler,
+    LayoutHandler, LiveRegion, PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
 };
 
 use crate::base::{SHADOW_LG, Size, browser_outline, fade, glyph, ringed, say};
@@ -42,6 +42,7 @@ pub(crate) enum ToastDir {
     Up,
 }
 
+/// A button in a toast's action row.
 #[derive(Clone)]
 pub struct ToastAction {
     label: String,
@@ -64,11 +65,13 @@ impl ToastAction {
         self
     }
 
+    /// The style of the action button. Secondary by default.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// Runs when someone presses the action button.
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
@@ -77,6 +80,27 @@ impl ToastAction {
 
 /// A short message in the corner of the window. Show it with [`Ui::toast`].
 #[derive(Clone)]
+///
+/// Your app keeps one `Ui`; `Ui::toast` adds a toast and returns its id.
+///
+/// ```
+/// # use kumo_rune::{Theme, Toast, ToastAction, Ui};
+/// # use rune::Tx;
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// fn saved(s: &mut App, tx: &mut Tx) {
+///     s.ui.toast(
+///         Toast::new("Saved")
+///             .description("Your changes are stored.")
+///             .action_with(ToastAction::new("Undo").on_press(|_: &mut App, _: &mut Tx| {})),
+///         tx,
+///     );
+/// }
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// kumo_rune::toasts(&app.ui, k, &mut layer);
+/// let _ = saved;
+/// ```
 pub struct Toast {
     title: Option<String>,
     description: Option<String>,
@@ -135,11 +159,13 @@ impl Toast {
         self
     }
 
+    /// Adds an action with its own style and callback.
     pub fn action_with(mut self, action: ToastAction) -> Self {
         self.actions.push(action);
         self
     }
 
+    /// Adds each action to the action row.
     pub fn actions(mut self, actions: impl IntoIterator<Item = ToastAction>) -> Self {
         self.actions.extend(actions);
         self
@@ -163,7 +189,7 @@ impl Toast {
         self
     }
 
-    /// How long it stays. The default is 5 seconds; `None` keeps it until someone closes it.
+    /// How long it stays in seconds. The default is 5. `None`, or zero, keeps it until someone closes it.
     pub fn seconds(mut self, seconds: Option<f64>) -> Self {
         self.timeout = Some(seconds);
         self
@@ -208,6 +234,9 @@ struct Trans {
     start: f64,
     dur: f32,
     ease: Ease,
+    /// Where a turn leads back to, and the share of the full time that this way takes.
+    back: f32,
+    share: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,7 +249,20 @@ enum Ease {
 
 impl Trans {
     fn new(from: f32, to: f32, start: f64, dur: f32, ease: Ease) -> Trans {
-        Trans { from, to, start, dur, ease }
+        Trans { from, to, start, dur, ease, back: from, share: 1.0 }
+    }
+
+    /// Moves on to `to` from where it is. Like a CSS transition, a way back takes only the share of `dur` that the way
+    /// there has covered.
+    fn retarget(&self, to: f32, start: f64, dur: f32, ease: Ease) -> Trans {
+        let from = self.sample(start);
+        let next = Trans::new(from, to, start, dur, ease);
+        if !self.active(start) || (self.back - to).abs() > 0.001 {
+            return next;
+        }
+        let covered = (from - self.from) / (self.to - self.from);
+        let share = (covered * self.share + 1.0 - self.share).clamp(0.0, 1.0);
+        Trans { dur: dur * share, back: self.to, share, ..next }
     }
 
     fn sample(&self, clock: f64) -> f32 {
@@ -391,6 +433,16 @@ impl ToastItem {
         self.drag = None;
     }
 
+    /// The move of a toast that leaves takes its full time, even when it goes back to where it came in: Kumo writes that
+    /// place in another way, so CSS sees no way back.
+    fn moved(&self, now: &Trans, to: f32, start: f64) -> Trans {
+        if self.ending {
+            Trans::new(now.sample(start), to, start, MOVE_SECS, Ease::Move)
+        } else {
+            now.retarget(to, start, MOVE_SECS, Ease::Move)
+        }
+    }
+
     fn retarget(&mut self, target: [f32; 6], start: f64) {
         let [tx, ty, ts, to, th, tc] = target;
         if self.force_retarget || !self.initialized {
@@ -405,31 +457,60 @@ impl ToastItem {
             return;
         }
         if (self.tgt[0] - tx).abs() > 0.01 {
-            self.x = Trans::new(self.x.sample(start), tx, start, MOVE_SECS, Ease::Move);
+            self.x = self.moved(&self.x, tx, start);
         }
         if (self.tgt[1] - ty).abs() > 0.01 {
-            self.y = Trans::new(self.y.sample(start), ty, start, MOVE_SECS, Ease::Move);
+            self.y = self.moved(&self.y, ty, start);
         }
         if (self.tgt[2] - ts).abs() > 0.0005 {
-            self.scale = Trans::new(self.scale.sample(start), ts, start, MOVE_SECS, Ease::Move);
+            self.scale = self.moved(&self.scale, ts, start);
         }
         if (self.tgt[3] - to).abs() > 0.001 {
-            self.opacity = Trans::new(self.opacity.sample(start), to, start, FADE_SECS, Ease::Soft);
+            self.opacity = self.opacity.retarget(to, start, FADE_SECS, Ease::Soft);
         }
         if (self.tgt[4] - th).abs() > 0.01 {
-            let from = if self.resized { th } else { self.h.sample(start) };
-            self.h = Trans::new(from, th, start, HEIGHT_SECS, Ease::Soft);
+            self.h = if self.resized {
+                Trans::new(th, th, start, HEIGHT_SECS, Ease::Soft)
+            } else {
+                self.h.retarget(th, start, HEIGHT_SECS, Ease::Soft)
+            };
         }
         self.resized = false;
         if (self.tgt[5] - tc).abs() > 0.001 {
-            self.content = Trans::new(self.content.sample(start), tc, start, CONTENT_SECS, Ease::Content);
+            self.content = self.content.retarget(tc, start, CONTENT_SECS, Ease::Content);
         }
         self.tgt = target;
     }
 }
 
+/// Handles the window-wide F6 capture for toasts: enter the viewport from anywhere, return from inside.
+pub(crate) fn key_capture(ui: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.key != Key::Function(6) || ui.toasts.items.is_empty() {
+        return false;
+    }
+    if tx.focus_within("kumo-toasts") {
+        restore_f6(ui, tx);
+        return true;
+    }
+    ui.toasts.f6_from = Some(tx.focused().map(str::to_owned));
+    tx.focus("kumo-toasts", true);
+    true
+}
+
+fn restore_f6(ui: &mut Ui, tx: &mut Tx) -> bool {
+    let Some(from) = ui.toasts.f6_from.take() else { return false };
+    match from {
+        Some(key) => tx.focus(key, true),
+        None => tx.blur(),
+    }
+    true
+}
+
 /// Updates the toasts for this frame. Returns true when the view must be built again.
 pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
+    if !tx.focus_within("kumo-toasts") {
+        ui.toasts.prev_focus = tx.focused().map(str::to_owned);
+    }
     let mut changed = std::mem::take(&mut ui.toasts.dirty);
     let before_len = ui.toasts.items.len();
 
@@ -848,6 +929,34 @@ fn apply_timeout(item: &mut ToastItem, timeout: Option<f64>, expanded: bool, clo
     }
 }
 
+fn return_focus(ui: &mut Ui, closing: &str, tx: &mut Tx) {
+    if !tx.focus_within(closing) {
+        return;
+    }
+    if !tx.focus_visible() {
+        match ui.toasts.prev_focus.clone() {
+            Some(key) => tx.focus(key, false),
+            None => tx.blur(),
+        }
+        return;
+    }
+    let next = ui
+        .toasts
+        .items
+        .iter()
+        .position(|t| t.key == closing)
+        .and_then(|i| {
+            let items = &ui.toasts.items;
+            items.iter().skip(i + 1).find(|t| !t.ending).or_else(|| items[..i].iter().rev().find(|t| !t.ending))
+        })
+        .map(|t| t.key.clone());
+    if let Some(key) = next {
+        tx.focus(key, true);
+    } else if !restore_f6(ui, tx) {
+        tx.blur();
+    }
+}
+
 pub(crate) fn dismiss(ui: &mut Ui, id: &str, clock: f64) {
     if let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == id && !t.ending) {
         t.start_ending(clock, ToastDir::None, 0.0, 0.0);
@@ -874,6 +983,9 @@ pub(crate) fn set_focus(ui: &mut Ui, on: bool) {
 }
 
 /// Draws the toasts of `ui` over the window, in the bottom right corner.
+///
+/// Show a toast with [`Ui::toast`], and call [`Ui::key_capture`] from the app's `on_key_capture` hook
+/// so that F6 can move focus into the toasts.
 pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
     let window_w = rune::memo::window_width().unwrap_or(1088.0);
     let small = window_w < 640.0;
@@ -920,40 +1032,81 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
         stack = stack.child(card(item, ui, pin_bottom, stack_w, k));
     }
 
-    let view = el()
+    let lens_region = Rc::clone(&ui.lens);
+    let stack = stack
         .key("kumo-toasts")
+        .modal_exempt(true)
         .role("region")
         .label("Notifications")
         .live_region(LiveRegion::Polite)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .child(stack);
+        .focusable(true)
+        .tab_index(-1)
+        .landmark_entry()
+        .no_focus_ring()
+        .on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| {
+            let shift = ev.mods.shift;
+            let from_region = tx.focused() == Some("kumo-toasts");
+            if ev.key == Key::Escape && from_region {
+                return true;
+            }
+            let ui = lens_region(s.reborrow());
+            if ev.key == Key::Function(6) {
+                if restore_f6(ui, tx) {
+                    return true;
+                }
+                if let Some(key) = ui.toasts.prev_focus.clone() {
+                    tx.focus(key, true);
+                }
+                return true;
+            }
+            if ev.key != Key::Tab {
+                return false;
+            }
+            if from_region {
+                return shift && restore_f6(ui, tx);
+            }
+            let active: Vec<&ToastItem> = ui.toasts.items.iter().filter(|t| !t.ending && !t.limited).collect();
+            let first = active.first().map(|t| t.key.as_str());
+            let last_close = active.last().map(|t| format!("{}-close", t.key));
+            let focused = tx.focused();
+            if shift {
+                if focused.is_some() && focused == first {
+                    return restore_f6(ui, tx);
+                }
+            } else if let (Some(close), Some(focused)) = (last_close.as_deref(), focused)
+                && focused == close
+            {
+                return restore_f6(ui, tx);
+            }
+            false
+        }));
+    let view = el().key("kumo-toast-layer").absolute(0.0, 0.0).w_full().h_full().child(stack);
     layer.push(view);
     for toast in &ui.toasts.clipboard {
-        let mut panel = ringed(
-            row()
-                .items_center()
-                .px(12.0)
-                .py(6.0)
-                .radius(6.0)
-                .fill(k.base)
-                .child(say(toast.text.clone(), XS, k.text_default))
-                .transition(Transition::none()),
-            1.0,
-            k.line,
-            SHADOW_LG,
-        );
-        if toast.bumps > 0 {
-            panel = panel.sequence(Sequence::new(BUMP));
-        }
-        layer.push(
-            panel
-                .key(format!("clipboard-toast-{}-{}", toast.anchor, toast.bumps))
-                .anchored(toast.anchor.clone(), toast.side, Align::Center, 8.0)
-                .inert(),
-        );
+        layer.push(ringed(clipboard_panel(toast, &toast.anchor, k), 1.0, k.line, &[]).inert());
     }
+}
+
+/// The shadow of the "Copied" toast at `anchor`. In Kumo the copy button covers it, so it draws in the page while the
+/// toast itself stays in the layer, where no scroll area cuts it. `spot` lies where the button is.
+pub(crate) fn clipboard_shadow(ui: &Ui, anchor: &str, spot: &str, k: &Theme) -> Option<El> {
+    let toast = ui.toasts.clipboard.iter().find(|t| t.anchor == anchor)?;
+    Some(ringed(clipboard_panel(toast, spot, k), 0.0, k.line, SHADOW_LG).inert())
+}
+
+fn clipboard_panel(toast: &ClipboardToast, spot: &str, k: &Theme) -> El {
+    let mut panel = row()
+        .items_center()
+        .px(12.0)
+        .py(6.0)
+        .radius(6.0)
+        .fill(k.base)
+        .child(say(toast.text.clone(), XS, k.text_default))
+        .transition(Transition::none());
+    if toast.bumps > 0 {
+        panel = panel.sequence(Sequence::new(BUMP));
+    }
+    panel.key(format!("clipboard-toast-{spot}-{}", toast.bumps)).anchored(spot, toast.side, Align::Center, 8.0)
 }
 
 fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> El {
@@ -979,9 +1132,11 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
     let lens_close = Rc::clone(&ui.lens);
     let close_key = item.key.clone();
     let close = Button::icon_only(&icons::X, "Close")
+        .key(format!("{}-close", item.key))
         .toast_close(close_ink)
         .on_press(TxHandler::from_erased(move |mut s, tx| {
             let clock = tx.clock();
+            return_focus(lens_close(s.reborrow()), &close_key, tx);
             dismiss(lens_close(s.reborrow()), &close_key, clock);
         }))
         .build(k);
@@ -1100,6 +1255,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         }))
         .on_escape_handler(TxHandler::from_erased(move |mut s, tx| {
             let clock = tx.clock();
+            return_focus(lens_escape(s.reborrow()), &esc_key, tx);
             dismiss(lens_escape(s.reborrow()), &esc_key, clock);
         }));
     root = browser_outline(root, 12.0, false, k).child(surface);
@@ -1160,6 +1316,10 @@ pub(crate) struct Toasts {
     pub(crate) focus: bool,
     pub(crate) leave_pending: bool,
     pub(crate) dirty: bool,
+    /// Where focus was before it entered the toasts.
+    pub(crate) prev_focus: Option<String>,
+    /// Where F6 took focus from: `Some(None)` means the page had no focus.
+    pub(crate) f6_from: Option<Option<String>>,
     /// Clipboard toasts anchored to their copy button.
     pub(crate) clipboard: Vec<ClipboardToast>,
 }

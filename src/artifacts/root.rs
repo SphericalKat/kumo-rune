@@ -1,20 +1,23 @@
 //! The root Artifacts block and its layout.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use rune::{El, IntoPressHandler, LayoutHandler, Tx, TxHandler, col, el};
+use rune::{El, IntoPressHandler, LayoutHandler, StateAccess, Tx, TxHandler, col, el};
 
-use super::actions::state_lens;
+use super::actions::{StateLens, state_lens};
 use super::labels::Labels;
 use super::repo_list::ArtifactsRepoList;
 use super::shared::ARTIFACTS_ROOT_KEY;
-use super::state::{ArtifactsState, settle_finished};
-use super::types::{
-    ArtifactsData, ArtifactsError, ArtifactsOptions, CreateRepoInput, FileData, Location, NewToken, Repo, RepoTarget,
-    Tab, TokenScope,
+use super::state::{
+    ArtifactsState, LocationAccessHandler, LocationChangeHandler, LocationHook, TabStrip, settle_finished,
 };
-use super::util::{derive_repo_state, find_readme, resolve_location};
+use super::types::{
+    ArtifactsData, ArtifactsError, ArtifactsNavigateDetails, ArtifactsOptions, CreateRepoInput, FileData, Location,
+    NewToken, Repo, RepoTarget, Tab, TokenScope,
+};
+use super::util::{derive_repo_state, find_readme, format_location, resolve_location};
 use crate::{Theme, Ui};
 
 static DEFAULT_LABELS: LazyLock<Labels> = LazyLock::new(Labels::default);
@@ -44,6 +47,8 @@ pub(crate) type FileActionFn<S> = Rc<dyn Fn(&mut S, &FileData, &mut Tx)>;
 /// Draws a repository in place of the default layout.
 type RepositoryLayout<'a, S> = Box<dyn FnOnce(&ArtifactsRepoParts<'a, S>, &Theme, &mut Vec<El>) -> El + 'a>;
 
+type LocationFn<S> = Rc<dyn Fn(&mut S, Option<Location>, ArtifactsNavigateDetails, &mut Tx)>;
+
 /// The parts of one repository, for a layout of your own with [`Artifacts::repository`].
 ///
 /// Every part reads the same place, data and actions as the block.
@@ -60,7 +65,6 @@ pub struct ArtifactsRepoParts<'a, S: 'static> {
     pub(crate) viewport_width: f32,
     pub(crate) viewport_height: f32,
     pub(crate) arrived: bool,
-    pub(crate) create_repo: Option<CreateRepoFn<S>>,
     pub(crate) fork_repo: Option<ForkRepoFn<S>>,
     pub(crate) delete_repo: Option<DeleteRepoFn<S>>,
     pub(crate) create_token: Option<CreateTokenFn<S>>,
@@ -106,6 +110,7 @@ pub struct Artifacts<'a, S: 'static> {
     keep_searching: Option<TxHandler>,
     download: Option<FileActionFn<S>>,
     view_raw: Option<FileActionFn<S>>,
+    on_location_change: Option<LocationHook>,
 }
 
 impl<'a, S: 'static> Artifacts<'a, S> {
@@ -139,6 +144,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             keep_searching: None,
             download: None,
             view_raw: None,
+            on_location_change: None,
         }
     }
 
@@ -262,8 +268,35 @@ impl<'a, S: 'static> Artifacts<'a, S> {
         self
     }
 
+    /// Runs when the block moves to another place.
+    ///
+    /// `location` is where it moved; `details.replace` is true for a correction such as opening
+    /// a folder named as a file. The app owns the place: setting `ArtifactsState::location` or
+    /// calling `ArtifactsState::navigate` in the callback refuses or redirects the move; the
+    /// callback does not run again for that app move. Moving the block through the public
+    /// `ArtifactsState` methods outside the block does not run this callback.
+    pub fn on_location_change(
+        mut self,
+        handler: impl Fn(&mut S, Option<Location>, ArtifactsNavigateDetails, &mut Tx) + 'static,
+    ) -> Self {
+        let handler: LocationFn<S> = Rc::new(handler);
+        let typed_fn = Rc::clone(&handler);
+        let typed: LocationChangeHandler = Rc::new(move |s: &mut dyn std::any::Any, location, details, tx| {
+            if let Some(app) = s.downcast_mut::<S>() {
+                typed_fn(app, location, details, tx);
+            }
+        });
+        let access_fn = Rc::clone(&handler);
+        let access: LocationAccessHandler = Rc::new(move |s: StateAccess<'_>, location, details, tx| {
+            access_fn(s.downcast::<S>(), location, details, tx);
+        });
+        self.on_location_change = Some(LocationHook { typed: Some(typed), access: Some(access) });
+        self
+    }
+
     /// Builds the block; dialogs go into `layer`.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
+        self.state.set_location_hook(self.on_location_change.clone().unwrap_or_default());
         let labels = self.labels.unwrap_or(&DEFAULT_LABELS);
         let arrived = self.state.arrival;
         let finish_access = Rc::clone(&self.access);
@@ -286,7 +319,6 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                     viewport_width: self.viewport_width,
                     viewport_height: self.viewport_height,
                     arrived,
-                    create_repo: self.create_repo,
                     fork_repo: self.fork_repo,
                     delete_repo: self.delete_repo,
                     create_token: self.create_token,
@@ -308,6 +340,8 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                 .load_more(self.load_more)
                 .build(k, layer),
         };
+        root = root.child(content);
+        // After the content: in front of it, this element would shift the page and lose its scroll position and focus.
         if self.state.finished() {
             let access = finish_access;
             let lens = state_lens(move |s: &mut S| access(s));
@@ -320,8 +354,148 @@ impl<'a, S: 'static> Artifacts<'a, S> {
                 ),
             );
         }
-        root.child(content)
+        root
     }
+}
+
+/// What a refused move must leave as it was: scroll and view memory that belongs to the place,
+/// not to the navigation controls that close while the move is asked for.
+struct MoveMemory {
+    tab_strip: TabStrip,
+    tab_fade: bool,
+    tab_sig: String,
+    description_expanded: bool,
+    expanded_files: HashSet<String>,
+    recent_files: Vec<String>,
+    recent_key: String,
+}
+
+impl MoveMemory {
+    fn of(state: &ArtifactsState) -> MoveMemory {
+        MoveMemory {
+            tab_strip: state.tab_strip,
+            tab_fade: state.tab_fade,
+            tab_sig: state.tab_sig.clone(),
+            description_expanded: state.description_expanded,
+            expanded_files: state.expanded_files.clone(),
+            recent_files: state.recent_files.clone(),
+            recent_key: state.recent_key.clone(),
+        }
+    }
+
+    fn restore(self, state: &mut ArtifactsState) {
+        state.tab_strip = self.tab_strip;
+        state.tab_fade = self.tab_fade;
+        state.tab_sig = self.tab_sig;
+        state.description_expanded = self.description_expanded;
+        state.expanded_files = self.expanded_files;
+        state.recent_files = self.recent_files;
+        state.recent_key = self.recent_key;
+    }
+}
+
+/// Runs a block move and calls the app's location hook in the same handler.
+///
+/// Returns true when the app put the place back, refusing the move.
+pub(crate) fn moved<S: 'static>(
+    s: &mut S,
+    tx: &mut Tx,
+    access: &Access<S>,
+    change: impl FnOnce(&mut ArtifactsState),
+) -> bool {
+    moved_details(s, tx, access, ArtifactsNavigateDetails::default(), change)
+}
+
+/// Runs a block move that replaces the history entry. Returns true when refused.
+pub(crate) fn moved_replace<S: 'static>(
+    s: &mut S,
+    tx: &mut Tx,
+    access: &Access<S>,
+    change: impl FnOnce(&mut ArtifactsState),
+) -> bool {
+    moved_details(s, tx, access, ArtifactsNavigateDetails { replace: true }, change)
+}
+
+fn moved_details<S: 'static>(
+    s: &mut S,
+    tx: &mut Tx,
+    access: &Access<S>,
+    details: ArtifactsNavigateDetails,
+    change: impl FnOnce(&mut ArtifactsState),
+) -> bool {
+    let (before, before_location, before_expanded, before_memory) = {
+        let state = access(s);
+        (
+            format_location(state.location.as_ref()),
+            state.location.clone(),
+            state.expanded.clone(),
+            MoveMemory::of(state),
+        )
+    };
+    change(access(s));
+    let (after, location, hook) = {
+        let state = access(s);
+        (format_location(state.location.as_ref()), state.location.clone(), state.location_change().typed)
+    };
+    if after != before {
+        if let Some(hook) = hook {
+            hook(s, location, details, tx);
+        }
+        let state = access(s);
+        if state.location == before_location {
+            state.expanded = before_expanded;
+            before_memory.restore(state);
+            state.arrival = false;
+            return true;
+        }
+    }
+    false
+}
+
+/// Runs a block move from an erased handler and calls the app's location hook. Returns true when refused.
+pub(crate) fn moved_lens(
+    s: StateAccess<'_>,
+    tx: &mut Tx,
+    lens: &StateLens,
+    change: impl FnOnce(&mut ArtifactsState),
+) -> bool {
+    moved_lens_details(s, tx, lens, ArtifactsNavigateDetails::default(), change)
+}
+
+fn moved_lens_details(
+    mut s: StateAccess<'_>,
+    tx: &mut Tx,
+    lens: &StateLens,
+    details: ArtifactsNavigateDetails,
+    change: impl FnOnce(&mut ArtifactsState),
+) -> bool {
+    let (before, before_location, before_expanded, before_memory) = {
+        let state = lens(s.reborrow());
+        (
+            format_location(state.location.as_ref()),
+            state.location.clone(),
+            state.expanded.clone(),
+            MoveMemory::of(state),
+        )
+    };
+    change(lens(s.reborrow()));
+    let (after, location, hook) = {
+        let state = lens(s.reborrow());
+        (format_location(state.location.as_ref()), state.location.clone(), state.location_change().access)
+    };
+    if after != before {
+        if let Some(hook) = hook {
+            hook(s.reborrow(), location, details, tx);
+        }
+        let state = lens(s.reborrow());
+        if state.location == before_location {
+            state.expanded = before_expanded;
+            before_memory.restore(state);
+            state.arrival = false;
+            return true;
+        }
+    }
+    false
 }
 
 /// True when the files view has a sidebar, so the root fills its parent's height.

@@ -8,8 +8,9 @@ use kumo_rune::artifacts::{
     FileStatusLabels, Labels, ListResource, Location, Page, Person, PreviewError, PreviewInput, RefEntry, Refs, Repo,
     RepoLocation, Resource, Tab, Timestamp, TreeEntry, builtins, now_millis, previews,
 };
-use kumo_rune::{Badge, BadgeVariant, ButtonVariant, CodeLang, Select, SelectState, Size, Text, Theme, highlight, say};
-use rune::{El, FileDialogOptions, Icon, LayoutHandler, Span, StateAccess, Tx, col, rich, row};
+use kumo_rune::type_::BASE;
+use kumo_rune::{Badge, BadgeVariant, ButtonVariant, Select, SelectState, Size, Text, Theme, say};
+use rune::{Color, El, FileDialogOptions, Icon, LayoutHandler, Span, SpanBox, StateAccess, TextStyle, Tx, col, el, rich, row};
 
 use super::Demos;
 use super::artifacts_data::{DEMO_NAMESPACES, DemoApi, DemoMode};
@@ -338,7 +339,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         can_import: true,
         can_fork: true,
         can_delete: true,
-        ..base_options()
+        ..ArtifactsOptions::default()
     };
 
     // 0. Hero: the whole block on the made-up API across two namespaces.
@@ -350,7 +351,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let hero = col().w_full().on_layout_handler(measure()).child(hero);
 
     // 1. Repository: the starter loaders inside one repository.
-    let repo_options = base_options();
+    let repo_options = ArtifactsOptions::default();
     let repo_data = starter_data(page.repository.location.as_ref(), "");
     let repository = Artifacts::new(&s.ui, &page.repository, &repo_data, &repo_options, |s: &mut crate::State| {
         &mut state(s).repository
@@ -366,7 +367,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let load = load_states(page, &s.ui, width, window, k, layer);
 
     // 3. State: the starter loaders with the place in plain app state.
-    let state_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..base_options() };
+    let state_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..ArtifactsOptions::default() };
     let state_data = starter_data(page.state_demo.location.as_ref(), "");
     let state_demo = state_artifacts(&s.ui, page, width, window, &state_options, &state_data, k, layer);
     let state_demo = col().w_full().on_layout_handler(measure()).child(state_demo.min_h(520.0));
@@ -375,7 +376,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let hash_options = ArtifactsOptions {
         namespaces: vec!["alpha".into(), "beta".into()],
         can_fork: true,
-        ..base_options()
+        ..ArtifactsOptions::default()
     };
     let hash_data = hash_data(page);
     let hash = Artifacts::new(&s.ui, &page.hash.artifacts, &hash_data, &hash_options, |s: &mut crate::State| {
@@ -401,7 +402,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let hash = hash_col;
 
     // 5. Router link: a URL shown above the block, parsed into its place.
-    let router_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..base_options() };
+    let router_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..ArtifactsOptions::default() };
     let router_data = starter_data(page.router.location.as_ref(), "");
     let router_url = match &page.router.location {
         None => "/repos".to_owned(),
@@ -475,6 +476,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     ]
 }
 
+#[expect(clippy::too_many_arguments, reason = "the demo page passes its parts on")]
 fn state_artifacts(
     ui: &kumo_rune::Ui,
     page: &State,
@@ -511,7 +513,7 @@ fn load_states(page: &State, ui: &kumo_rune::Ui, width: f32, window: (f32, f32),
             })
             .build(k, layer);
     let data = load_data(page);
-    let options = ArtifactsOptions { can_create: true, ..base_options() };
+    let options = ArtifactsOptions { can_create: true, ..ArtifactsOptions::default() };
     let artifacts =
         Artifacts::new(ui, &page.load.artifacts, &data, &options, |s: &mut crate::State| &mut state(s).load.artifacts)
             .key("artifacts-load")
@@ -698,6 +700,7 @@ fn scene_data(scene: &DemoScene, options: &ArtifactsOptions) -> ArtifactsData {
     data
 }
 
+#[expect(clippy::too_many_arguments, reason = "the demos share one builder")]
 fn demo_artifacts<'a>(
     ui: &'a kumo_rune::Ui,
     scene: &'a DemoScene,
@@ -852,16 +855,6 @@ fn composed_layout(
     }
 }
 
-/// What every demo shares: code coloured by the library's own small highlighter.
-fn base_options() -> ArtifactsOptions {
-    ArtifactsOptions {
-        highlighter: Some(std::rc::Rc::new(|code, language| {
-            CodeLang::from_name(language).map_or_else(Vec::new, |lang| highlight(code, lang))
-        })),
-        ..ArtifactsOptions::default()
-    }
-}
-
 fn download(file: &FileData, tx: &mut Tx) {
     if let Some(url) = &file.url {
         let _ = tx.open_url(url);
@@ -877,9 +870,13 @@ fn download(file: &FileData, tx: &mut Tx) {
     });
 }
 
-/// The built-in previews, HTML, which is off by default, and a checklist for `.todo` files.
+/// The built-in previews, with Markdown replaced by the app's renderer, HTML,
+/// which is off by default, and a checklist for `.todo` files.
 fn demo_previews() -> Vec<ArtifactsPreview> {
-    let mut list = previews();
+    let mut list: Vec<ArtifactsPreview> = previews().into_iter().filter(|preview| preview.id != "markdown").collect();
+    let mut markdown = builtins().markdown;
+    markdown.render = std::rc::Rc::new(|input| markdown_preview(input).map(Into::into));
+    list.push(markdown);
     list.push(builtins().html);
     list.push(
         ArtifactsPreview::new("todo", ArtifactsPreviewMatch::new().extensions(["todo"]), todo_preview)
@@ -887,6 +884,105 @@ fn demo_previews() -> Vec<ArtifactsPreview> {
     );
     list
 }
+
+/// The app's own Markdown preview: plain text, for the README's shapes only.
+fn markdown_preview(input: &PreviewInput) -> Result<El, PreviewError> {
+    let (k, body, ink) = (input.theme, BASE.lh(24.0), input.theme.text_default);
+    let mut lines = input.text.lines().peekable();
+    let (mut blocks, mut rows) = (Vec::new(), Vec::new());
+    let starts = |line: &str| line.starts_with(['#', '>', '|', '`', '-']);
+    while let Some(raw) = lines.find(|l| !l.trim().is_empty()) {
+        let line = raw.trim_start();
+        if line.starts_with("```") {
+            let mono = TextStyle { size: 14.0, ..body }.mono();
+            let code = lines.by_ref().take_while(|l| !l.trim_start().starts_with("```")).map(|l| say(l, mono, ink));
+            blocks.push(col().w_full().min_w(0.0).children(code));
+        } else if let Some(text) = line.strip_prefix("## ").or_else(|| line.strip_prefix("# ")).or_else(|| line.strip_prefix("> ")) {
+            blocks.push(md_inline(text, body, ink, k));
+        } else if line.starts_with("- [") {
+            rows.clear();
+            let mut item = line;
+            loop {
+                let done = item.strip_prefix("- [x] ").or_else(|| item.strip_prefix("- [X] "));
+                let (done, label) = if let Some(l) = done { (true, l) } else if let Some(l) = item.strip_prefix("- [ ] ") { (false, l) } else { blocks.push(say(item, body, ink).wrap()); break };
+                let (fill, border, tick) = [(0xf8f8f8, 0xd2d2d2, 0), (0xd2d2d2, 0xd2d2d2, 0xededed), (0x2c2c2c, 0x626262, 0), (0x757575, 0x757575, 0x525252)][(k.dark as usize) * 2 + done as usize];
+                let mut check = el().size(13.0, 13.0).shrink().mt(4.0).radius(3.0).fill(Color::srgb(fill)).border(1.0, Color::srgb(border)).border_layout();
+                if tick != 0 { check = check.center().child(rune::icon(&NATIVE_CHECK, 13.0).color(Color::srgb(tick))); }
+                rows.push(row().h(24.0).gap(3.94).items_start().child(check).child(say(label, body, ink).wrap()));
+                let Some(next) = lines.next_if(|l| l.trim_start().starts_with("- [")) else { break };
+                item = next.trim_start();
+            }
+            blocks.push(col().w_full().min_w(0.0).children(rows.clone()));
+        } else if line.starts_with('|') && lines.peek().is_some_and(|l| l.contains("---")) {
+            let mut table = vec![line.trim().trim_matches('|').split('|').map(str::trim).collect::<Vec<_>>()];
+            lines.next();
+            while let Some(next) = lines.next_if(|l| l.trim_start().starts_with('|')) {
+                table.push(next.trim().trim_matches('|').split('|').map(str::trim).collect::<Vec<_>>());
+            }
+            blocks.push(md_table(&table, (input.width - 48.0).max(0.0), body, ink, k));
+        } else {
+            let mut words = vec![line.trim()];
+            while let Some(next) = lines.next_if(|l| !l.trim().is_empty() && !starts(l.trim_start())) { words.push(next.trim()); }
+            blocks.push(md_inline(&words.join(" "), body, ink, k));
+        }
+    }
+    Ok(el().w_full().min_w(0.0).px(24.0).py(20.0).child(col().w_full().min_w(0.0).children(blocks)))
+}
+fn md_segments(text: &str) -> Vec<(String, bool)> {
+    let (mut out, mut rest) = (Vec::new(), text);
+    while let Some(c) = rest.chars().next() {
+        if c == '`' && let Some(end) = rest[1..].find('`') {
+            out.push((rest[1..1 + end].to_owned(), true));
+            rest = &rest[end + 2..];
+        } else if c == '[' && let Some(mid) = rest.find("](") && let Some(end) = rest[mid + 2..].find(')') {
+            out.extend(md_segments(&rest[1..mid]));
+            rest = &rest[mid + 3 + end..];
+        } else {
+            let next = rest[c.len_utf8()..].find(['`', '[']).map_or(rest.len(), |n| n + c.len_utf8());
+            match out.last_mut() {
+                Some((last, false)) => last.push_str(&rest[..next]),
+                _ => out.push((rest[..next].to_owned(), false)),
+            }
+            rest = &rest[next..];
+        }
+    }
+    out
+}
+fn md_inline(text: &str, font: TextStyle, ink: Color, k: &Theme) -> El {
+    if !text.contains(['`', '[']) {
+        return say(text, font, ink).wrap();
+    }
+    let (mut content, mut spans, mut boxes) = (String::new(), Vec::new(), Vec::new());
+    for (part, code) in md_segments(text) {
+        let (start, end) = (content.len(), content.len() + part.len());
+        content.push_str(&part);
+        if code {
+            spans.push(Span::new(start, end).mono().size(font.size * 0.875).weight(500.0).color(ink));
+            boxes.push((start..end, SpanBox::new().bg(k.base).radius(4.0).pad_x(7.0, 7.0).pad_y(3.0, 3.25).border(k.hairline, 1.0)));
+        }
+    }
+    let out = rich(content, spans).font(font).color(ink).wrap();
+    if boxes.is_empty() { out } else { out.span_boxes(boxes) }
+}
+fn md_table(rows: &[Vec<&str>], available: f32, body: TextStyle, ink: Color, k: &Theme) -> El {
+    let bold = TextStyle { weight: 700.0, ..body };
+    let measure = |text: &str, style: TextStyle| rune::text::measure(&md_segments(text).iter().map(|s| s.0.as_str()).collect::<String>(), &[], style, None).0;
+    let mut widths = [0.0f32; 2];
+    for (row, cells) in rows.iter().enumerate() {
+        for (i, cell) in cells.iter().enumerate().take(2) { widths[i] = widths[i].max(measure(cell, if row == 0 { bold } else { body })); }
+    }
+    let total = (widths[0] + widths[1]).min(available);
+    let columns = [widths[0].min(total), (total - widths[0].min(total)).max(0.0)];
+    col().w(total).min_w(0.0).children(rows.iter().enumerate().map(|(index, cells)| {
+        let style = if index == 0 { bold } else { body };
+        row().w(total).items_center().children(cells.iter().take(2).enumerate().map(|(i, cell)| {
+            let text = md_inline(cell, style, ink, k);
+            if index == 0 { col().w(columns[i]).items_center().child(text) } else { col().w(columns[i]).min_w(0.0).child(text) }
+        }))
+    }))
+}
+const NATIVE_CHECK: Icon = Icon::svg("native_check",
+    r##"<svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.9 6.6 5.4 9.1 10.2 3.5"/></svg>"##);
 
 const CHECK_SQUARE_FILL: Icon = Icon::svg(
     "check_square_fill",

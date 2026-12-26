@@ -44,28 +44,42 @@ pub(crate) fn control_box(
     if hover.direct.is_some() {
         e = e.hover_group_pointer();
     }
-    e = e.children(children);
-    let mut ring_el = el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0)).radius(radius + 1.0).border(1.0, ring);
+    let mut back = el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0)).radius(radius + 1.0).fill(ring);
     if continuous {
-        ring_el = ring_el.continuous_corners();
+        back = back.continuous_corners();
     }
     if let Some(c) = hover.group {
-        ring_el = ring_el.group_border(c);
+        back = back.group_fill(c);
     }
     if let Some(c) = hover.direct {
-        ring_el = ring_el.hover_border(c);
+        back = back.hover_fill(c);
     } else {
-        ring_el = ring_el.inert();
+        back = back.inert();
     }
-    e = e.child(ring_el);
+    e = e.child(back);
     for (ring, always) in [(focus.pointer, true), (focus.keyboard, false)] {
         let Some((width, color)) = ring else { continue };
-        let mut f = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius);
+        let mut f = el().pin(Some(0.5), Some(0.5), Some(0.5), Some(0.5)).radius(radius - 0.5).inert();
         if continuous {
             f = f.continuous_corners();
         }
-        f = f.focus_ring(width, 0.0, color).inert();
+        f = f.focus_ring(width + 0.5, 0.0, color);
         e = if always { e.child(f.focus_ring_always()) } else { e.children(keyboard_rings(f)) };
     }
-    e
+    let mut face = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(fill).inert();
+    if continuous {
+        face = face.continuous_corners();
+    }
+    e = e.child(face);
+    e.children(children)
+}
+
+/// Lines to the right of and below a joined card. The card's fill stops at them, as with `bg-clip-padding`.
+pub(crate) fn divided(e: El, right: bool, bottom: bool, line: Color) -> El {
+    if !right && !bottom {
+        return e;
+    }
+    let [r, b] = [right, bottom].map(|on| if on { 1.0 } else { 0.0 });
+    let lines = el().pin(Some(0.0), Some(0.0), Some(-r), Some(-b)).border_sides([0.0, r, b, 0.0], line).inert();
+    e.mr(r).mb(b).child(lines)
 }

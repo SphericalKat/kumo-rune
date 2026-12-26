@@ -12,6 +12,22 @@ use crate::chart::motion::{Channel, lift};
 use crate::ui::{ChartHover, ChartTarget};
 use crate::{Theme, Ui};
 
+/// Where an edge inset is measured: points, or a percentage of the chart's width.
+#[derive(Clone, Copy)]
+enum Inset {
+    Points(f32),
+    Percent(f32),
+}
+
+impl Inset {
+    fn resolve(self, width: f32) -> f64 {
+        match self {
+            Inset::Points(points) => points as f64,
+            Inset::Percent(percent) => (width * percent / 100.0) as f64,
+        }
+    }
+}
+
 /// How long the chart takes to draw itself from the left, in seconds.
 const ENTER_SECONDS: f64 = 1.0;
 
@@ -41,11 +57,23 @@ impl From<String> for TooltipValue {
 }
 
 /// A node of a Sankey chart.
+///
+/// A node is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::SankeyNode;
+/// let node = SankeyNode::new("Users").value(103600.0).tooltip("Sessions", 1250.0).tooltip("Plan", "Pro");
+/// # let _ = node;
+/// ```
 #[derive(Clone, Debug)]
 pub struct SankeyNode {
+    /// The node's label and the title of its default tooltip.
     pub name: String,
+    /// The value shown above the label, and a lower bound for the node's height.
     pub value: Option<f64>,
+    /// The node fill. Without it, the chart's default node colour or the palette decides.
     pub color: Option<Color>,
+    /// Extra key and value rows for a custom tooltip. The default tooltip ignores them.
     pub tooltip_data: Vec<(String, TooltipValue)>,
 }
 
@@ -75,10 +103,21 @@ impl SankeyNode {
 }
 
 /// A link from one node to another, by node index.
+///
+/// A link is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::SankeyLink;
+/// let link = SankeyLink::new(0, 1, 100.0);
+/// # let _ = link;
+/// ```
 #[derive(Clone, Debug)]
 pub struct SankeyLink {
+    /// The index of the source node in the chart's nodes.
     pub source: usize,
+    /// The index of the target node in the chart's nodes.
     pub target: usize,
+    /// The flow value. It sets the link's thickness and adds to both node totals; non-finite values count as zero.
     pub value: f64,
 }
 
@@ -105,9 +144,22 @@ pub enum LinkColor {
 }
 
 /// The content and size of a custom tooltip.
+///
+/// A tooltip is built when it shows; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{ChartTooltip, Text, Theme};
+/// let k = Theme::light();
+/// let content = Text::new("100 MB").build(k);
+/// let tip = ChartTooltip::new(content, 120.0, 40.0);
+/// # let _ = tip;
+/// ```
 pub struct ChartTooltip {
+    /// The element drawn inside the tooltip box.
     pub content: El,
+    /// The width in points, used to keep the tooltip inside the chart.
     pub width: f32,
+    /// The height in points, used to keep the tooltip inside the chart.
     pub height: f32,
 }
 
@@ -119,14 +171,46 @@ impl ChartTooltip {
 
 /// The item a Sankey tooltip describes.
 pub enum SankeyTooltipParams {
-    Node { name: String, node: SankeyNode, color: Color },
-    Link { name: String, source: String, target: String, value: f64 },
+    /// The pointer is over a node.
+    Node {
+        /// The node's name.
+        name: String,
+        /// The node as the chart receives it, with its value, colour and extra tooltip rows.
+        node: SankeyNode,
+        /// The node's fill colour.
+        color: Color,
+    },
+    /// The pointer is over a link.
+    Link {
+        /// The link's name, written as `source → target`.
+        name: String,
+        /// The source node's name.
+        source: String,
+        /// The target node's name.
+        target: String,
+        /// The flow value.
+        value: f64,
+    },
 }
 
 type Click = Rc<dyn Fn(StateAccess<'_>, usize)>;
 type Formatter = Rc<dyn Fn(SankeyTooltipParams) -> Option<ChartTooltip>>;
 
 /// A Sankey diagram of flows between nodes.
+///
+/// The app keeps `Ui` between frames for hover state, and its own selection if it needs one.
+///
+/// ```
+/// # use kumo_rune::{SankeyChart, SankeyLink, SankeyNode, Theme, Ui};
+/// struct App { ui: Ui, selected: Option<usize> }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), selected: None };
+/// let k = Theme::light();
+/// let nodes = vec![SankeyNode::new("Users").value(100.0), SankeyNode::new("Apps").value(100.0)];
+/// let links = vec![SankeyLink::new(0, 1, 100.0)];
+/// let chart = SankeyChart::new(&app.ui, "requests", nodes, links)
+///     .on_node_click(|s: &mut App, index| s.selected = Some(index));
+/// # let _ = chart.build(&k);
+/// ```
 pub struct SankeyChart<'a> {
     ui: &'a Ui,
     key: String,
@@ -141,8 +225,8 @@ pub struct SankeyChart<'a> {
     format_value: Rc<dyn Fn(f64) -> String>,
     tooltip_formatter: Option<Formatter>,
     default_node_color: Option<Color>,
-    left: Option<f32>,
-    right: Option<f32>,
+    left: Option<Inset>,
+    right: Option<Inset>,
     link_color: LinkColor,
     link_opacity: f32,
     is_dark_mode: Option<bool>,
@@ -177,21 +261,25 @@ impl<'a> SankeyChart<'a> {
         }
     }
 
+    /// The chart's height in points. 400 by default.
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
         self
     }
 
+    /// The width of each node's bar in points. 8 by default.
     pub fn node_width(mut self, width: f32) -> Self {
         self.node_width = width;
         self
     }
 
+    /// The gap between nodes in the same column, in points. 10 by default.
     pub fn node_padding(mut self, padding: f32) -> Self {
         self.node_padding = padding;
         self
     }
 
+    /// Sets whether the SankeyChart shows its tooltip.
     pub fn show_tooltip(mut self, show: bool) -> Self {
         self.show_tooltip = show;
         self
@@ -203,11 +291,14 @@ impl<'a> SankeyChart<'a> {
         self
     }
 
+    /// Puts values above the label or after it on the same line. Stacked by default.
     pub fn node_label_layout(mut self, layout: NodeLabelLayout) -> Self {
         self.node_label_layout = layout;
         self
     }
 
+    /// Formats node label values and link values in the default tooltip.
+    /// By default it rounds to three decimals and groups thousands with commas.
     pub fn format_value(mut self, format: impl Fn(f64) -> String + 'static) -> Self {
         self.format_value = Rc::new(format);
         self
@@ -219,33 +310,49 @@ impl<'a> SankeyChart<'a> {
         self
     }
 
+    /// The fill for nodes that set no colour of their own. Without it the palette decides.
     pub fn default_node_color(mut self, color: Color) -> Self {
         self.default_node_color = Some(color);
         self
     }
 
-    /// Left padding of the layout in points. The default is 5% of the width.
+    /// Left inset of the layout in points. The default is 5% of the width.
     pub fn left(mut self, points: f32) -> Self {
-        self.left = Some(points);
+        self.left = Some(Inset::Points(points));
         self
     }
 
-    /// Right padding of the layout in points. The default is 20% of the width.
+    /// Left inset of the layout as a percentage of the chart's width. The default is 5%.
+    pub fn left_percent(mut self, percent: f32) -> Self {
+        self.left = Some(Inset::Percent(percent));
+        self
+    }
+
+    /// Right inset of the layout in points. The default is 20% of the width.
     pub fn right(mut self, points: f32) -> Self {
-        self.right = Some(points);
+        self.right = Some(Inset::Points(points));
         self
     }
 
+    /// Right inset of the layout as a percentage of the chart's width. The default is 20%.
+    pub fn right_percent(mut self, percent: f32) -> Self {
+        self.right = Some(Inset::Percent(percent));
+        self
+    }
+
+    /// Gradient takes the source node's colour. Gray uses a fixed grey at 0.4 opacity.
     pub fn link_color(mut self, color: LinkColor) -> Self {
         self.link_color = color;
         self
     }
 
+    /// The opacity of gradient links. 0.5 by default; Gray links ignore it and draw at 0.4.
     pub fn link_opacity(mut self, opacity: f32) -> Self {
         self.link_opacity = opacity;
         self
     }
 
+    /// Picks the dark or light palette. It follows the theme by default.
     pub fn dark(mut self, dark: bool) -> Self {
         self.is_dark_mode = Some(dark);
         self
@@ -366,10 +473,16 @@ impl<'a> SankeyChart<'a> {
         if self.show_tooltip
             && let Some(memory) = mem
             && let Some(hover) = tip_hover
-            && let Some(tip) =
-                chart.tooltip(hover, k, self.tooltip_formatter.as_deref(), &self.format_value, &self.nodes)
+            && matches!(hover.target, ChartTarget::Node(_) | ChartTarget::Link(_))
         {
-            canvas = canvas.child(memory.float(tooltip_shell(tip.border, tip.content, k), tip.x, tip.y));
+            if let Some(tip) =
+                chart.tooltip(hover, k, self.tooltip_formatter.as_deref(), &self.format_value, &self.nodes)
+            {
+                canvas = canvas.child(memory.float(tooltip_shell(tip.border, tip.content, k), tip.x, tip.y));
+            } else {
+                let (x, y) = tooltip_position(hover.x, hover.y, 0.0, 0.0, width, self.height);
+                canvas = canvas.child(memory.float_empty(x, y));
+            }
         }
         root = root.child(canvas);
 
@@ -449,8 +562,8 @@ impl<'a> SankeyChart<'a> {
 
     fn compute(&self, width: f32, k: &Theme, hover: &Option<ChartHover>) -> Chart {
         let height = self.height;
-        let left = self.left.unwrap_or(width * 0.05) as f64;
-        let right = self.right.unwrap_or(width * 0.20) as f64;
+        let left = self.left.map_or(width as f64 * 0.05, |inset| inset.resolve(width));
+        let right = self.right.map_or(width as f64 * 0.20, |inset| inset.resolve(width));
         let layout = sankey_layout(
             &self.nodes,
             &self.links,
@@ -595,10 +708,11 @@ impl<'a> SankeyChart<'a> {
             let y1 = layout.info_y + n1.y + edge.sy;
             let x2 = layout.info_x + n2.x;
             let y2 = layout.info_y + n2.y + edge.ty;
-            let cpx1 = x1 * 0.5 + x2 * 0.5;
-            let cpx2 = x1 * 0.5 + x2 * 0.5;
             let extent = edge.dy.max(1.0);
-            let points = link_polygon(x1, y1, cpx1, y1, cpx2, y2, x2, y2, extent);
+            let level = |y: f64| crate::base::quarter_pixel(y as f32) as f64;
+            let above = link_line([x1, level(y1)], [x2, level(y2)]);
+            let below = link_line([x1, level(y1 + extent)], [x2, level(y2 + extent)]);
+            let points: Vec<[f64; 2]> = above.into_iter().chain(below.into_iter().rev()).collect();
             let source_color = node_colors[edge.node1];
             let color = match self.link_color {
                 LinkColor::Gradient => source_color,
@@ -1114,33 +1228,12 @@ fn cubic_point(p0: [f64; 2], p1: [f64; 2], p2: [f64; 2], p3: [f64; 2], t: f64) -
     [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]]
 }
 
-#[allow(clippy::too_many_arguments)]
-fn link_polygon(
-    x1: f64,
-    y1: f64,
-    cpx1: f64,
-    cpy1: f64,
-    cpx2: f64,
-    cpy2: f64,
-    x2: f64,
-    y2: f64,
-    extent: f64,
-) -> Vec<[f64; 2]> {
+/// One side of a link, as points along its curve.
+fn link_line(from: [f64; 2], to: [f64; 2]) -> Vec<[f64; 2]> {
     const STEPS: usize = 48;
-    let p0 = [x1, y1];
-    let p1 = [cpx1, cpy1];
-    let p2 = [cpx2, cpy2];
-    let p3 = [x2, y2];
-    let mut points = Vec::with_capacity(STEPS * 2 + 2);
-    for i in 0..=STEPS {
-        points.push(cubic_point(p0, p1, p2, p3, i as f64 / STEPS as f64));
-    }
-    for i in (0..=STEPS).rev() {
-        let mut p = cubic_point(p0, p1, p2, p3, i as f64 / STEPS as f64);
-        p[1] += extent;
-        points.push(p);
-    }
-    points
+    let middle = (from[0] + to[0]) / 2.0;
+    let point = |i: usize| cubic_point(from, [middle, from[1]], [middle, to[1]], to, i as f64 / STEPS as f64);
+    (0..=STEPS).map(point).collect()
 }
 
 fn link_shape(edge: &AbsEdge, color: Color) -> Shape {

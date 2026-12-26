@@ -1,5 +1,5 @@
-use kumo_rune::{Button, Combobox, SuggestState, Theme};
-use rune::{El, el, row};
+use kumo_rune::{Button, Combobox, SelectOption, Size, SuggestState, Text, Theme, icons, say, type_};
+use rune::{El, TextStyle, col, el, icon, row};
 
 use super::Demos;
 
@@ -182,6 +182,24 @@ pub struct State {
     error_value: Option<String>,
     disabled_input: SuggestState,
     disabled_value: SuggestState,
+    rows: SuggestState,
+    empty_content: SuggestState,
+    own_placeholder: SuggestState,
+    own_placeholder_id: Option<String>,
+    own_value: SuggestState,
+    own_value_id: Option<String>,
+    own_trigger: SuggestState,
+    own_trigger_id: Option<String>,
+    own_chips: SuggestState,
+    own_chip_ids: Vec<String>,
+    own_filter: SuggestState,
+    ready: SuggestState,
+    limit_loop: SuggestState,
+    closed_click: SuggestState,
+    auto_hl: SuggestState,
+    hover_off: SuggestState,
+    highlight_cb: SuggestState,
+    highlighted_text: String,
 }
 
 impl Default for State {
@@ -217,6 +235,24 @@ impl Default for State {
             error_value: None,
             disabled_input: SuggestState::new("Apple"),
             disabled_value: SuggestState::default(),
+            rows: SuggestState::default(),
+            empty_content: SuggestState::default(),
+            own_placeholder: SuggestState::default(),
+            own_placeholder_id: None,
+            own_value: SuggestState::default(),
+            own_value_id: Some("en".into()),
+            own_trigger: SuggestState::default(),
+            own_trigger_id: Some("de".into()),
+            own_chips: SuggestState::default(),
+            own_chip_ids: vec!["googlebot".into(), "bingbot".into()],
+            own_filter: SuggestState::default(),
+            ready: SuggestState::default(),
+            limit_loop: SuggestState::default(),
+            closed_click: SuggestState::default(),
+            auto_hl: SuggestState::default(),
+            hover_off: SuggestState::default(),
+            highlight_cb: SuggestState::default(),
+            highlighted_text: "none".into(),
         }
     }
 }
@@ -227,7 +263,54 @@ fn state(s: &mut crate::State) -> &mut State {
 
 fn language_label(index: usize) -> String {
     let (_, label, emoji) = LANGUAGES[index];
-    format!("{emoji}  {label}")
+    format!("{emoji} {label}")
+}
+
+/// A row with a tint square before its label, and the plain disabled row for Banana.
+fn fruit_rows(k: &Theme) -> Vec<SelectOption> {
+    let rich = |id: &str, label: &str| {
+        SelectOption::new(id, label).content(
+            row()
+                .items_center()
+                .gap(8.0)
+                .child(el().size(16.0, 16.0).radius(4.0).fill(k.tint))
+                .child(say(label, type_::BASE, k.text_default)),
+        )
+    };
+    vec![
+        rich("apple", "Apple"),
+        rich("apricot", "Apricot"),
+        rich("avocado", "Avocado"),
+        SelectOption::new("banana", "Banana").disabled(true),
+        rich("blackberry", "Blackberry"),
+    ]
+}
+
+/// Own empty-state content: a tint square followed by a line in the small subtle style.
+fn empty_fruit(k: &Theme) -> El {
+    row()
+        .items_center()
+        .gap(8.0)
+        .child(el().size(16.0, 16.0).radius(4.0).fill(k.tint))
+        .child(say("No matching fruit", TextStyle { size: 14.8, ..type_::BASE.lh(16.0) }, k.text_subtle))
+}
+
+/// A small brand dot followed by text in the given style and colour.
+fn dot_label(text: &str, font: rune::TextStyle, ink: rune::Color, k: &Theme) -> El {
+    row()
+        .items_center()
+        .gap(8.0)
+        .child(el().size(8.0, 8.0).radius(4.0).fill(k.brand))
+        .child(say(text, font, ink))
+}
+
+/// The same small dot with a shorter gap for a chip.
+fn chip_dot_label(text: &str, k: &Theme) -> El {
+    row()
+        .items_center()
+        .gap(4.0)
+        .child(el().size(8.0, 8.0).radius(4.0).fill(k.brand))
+        .child(say(text, type_::SM, k.text_default))
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
@@ -438,6 +521,142 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k, layer),
     );
 
+    let rows = Combobox::new("cb-rows", "Fruit", &page.rows, |s: &mut crate::State| &mut state(s).rows)
+        .placeholder("Please select")
+        .options(fruit_rows(k))
+        .build(k, layer);
+
+    let empty_content = Combobox::new("cb-empty-content", "Fruit", &page.empty_content, |s: &mut crate::State| {
+        &mut state(s).empty_content
+    })
+    .placeholder("Please select")
+    .options(FRUITS)
+    .empty_content(empty_fruit(k))
+    .build(k, layer);
+
+    let own_placeholder = LANGUAGES
+        .iter()
+        .enumerate()
+        .fold(
+            Combobox::new("cb-own-placeholder", "Language", &page.own_placeholder, |s: &mut crate::State| {
+                &mut state(s).own_placeholder
+            })
+            .trigger_value()
+            .placeholder_content(dot_label("Pick a language", type_::BASE, k.text_placeholder, k)),
+            |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+        )
+        .current(page.own_placeholder_id.as_deref())
+        .on_change(|s: &mut crate::State, id| state(s).own_placeholder_id = id.map(str::to_owned))
+        .build(k, layer);
+
+    let own_value = LANGUAGES
+        .iter()
+        .enumerate()
+        .fold(
+            Combobox::new("cb-own-value", "Language", &page.own_value, |s: &mut crate::State| &mut state(s).own_value)
+                .trigger_value()
+                .value_content(dot_label("English", type_::BASE, k.text_default, k)),
+            |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+        )
+        .current(page.own_value_id.as_deref())
+        .on_change(|s: &mut crate::State, id| state(s).own_value_id = id.map(str::to_owned))
+        .build(k, layer);
+
+    let custom_trigger = LANGUAGES
+        .iter()
+        .enumerate()
+        .fold(
+            Combobox::new("cb-own-trigger", "Language", &page.own_trigger, |s: &mut crate::State| {
+                &mut state(s).own_trigger
+            })
+            .trigger_custom()
+            .trigger_content(
+                row()
+                    .items_center()
+                    .gap(4.0)
+                    .child(dot_label("Deutsch", TextStyle { weight: 500.0, ..type_::XS }, k.text_default, k))
+                    .child(icon(&icons::CARET_UP_DOWN, 14.0).color(k.text_subtle).a11y_hidden()),
+            ),
+            |c, (i, (id, label, _))| c.option_shown(*id, language_label(i), *label),
+        )
+        .current(page.own_trigger_id.as_deref())
+        .on_change(|s: &mut crate::State, id| state(s).own_trigger_id = id.map(str::to_owned))
+        .build(k, layer);
+
+    let own_chips = BOTS
+        .iter()
+        .fold(
+            Combobox::new("cb-own-chips", "Bots", &page.own_chips, |s: &mut crate::State| &mut state(s).own_chips)
+                .multiple(true)
+                .width(400.0)
+                .placeholder("Select bots")
+                .chip_content(|_, label| chip_dot_label(label, k))
+                .selected(page.own_chip_ids.clone()),
+            |c, (id, label, author)| c.option_detail(*id, *label, *author),
+        )
+        .on_change_many(|s: &mut crate::State, ids| state(s).own_chip_ids = ids.to_vec())
+        .build(k, layer);
+
+    let own_filter = Combobox::new("cb-own-filter", "Fruit", &page.own_filter, |s: &mut crate::State| {
+        &mut state(s).own_filter
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .filter(|label, query| label.to_lowercase().starts_with(&query.to_lowercase()))
+    .build(k, layer);
+
+    let ready = Combobox::new("cb-ready-filter", "Fruit", &page.ready, |s: &mut crate::State| &mut state(s).ready)
+        .placeholder("Search fruits…")
+        .options(["Banana", "Mango"])
+        .prefiltered(true)
+        .build(k, layer);
+
+    let limit_loop = Combobox::new("cb-limit-loop", "Fruit", &page.limit_loop, |s: &mut crate::State| {
+        &mut state(s).limit_loop
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .limit(3)
+    .loop_focus(false)
+    .build(k, layer);
+
+    let closed_click = Combobox::new("cb-closed-click", "Fruit", &page.closed_click, |s: &mut crate::State| {
+        &mut state(s).closed_click
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .open_on_input_click(false)
+    .build(k, layer);
+
+    let auto_hl = Combobox::new("cb-auto-hl", "Fruit", &page.auto_hl, |s: &mut crate::State| &mut state(s).auto_hl)
+        .placeholder("Search fruits…")
+        .options(FRUITS)
+        .auto_highlight(true)
+        .build(k, layer);
+
+    let hover_off = Combobox::new("cb-hover-off", "Fruit", &page.hover_off, |s: &mut crate::State| &mut state(s).hover_off)
+        .placeholder("Search fruits…")
+        .options(FRUITS)
+        .auto_highlight(true)
+        .highlight_item_on_hover(false)
+        .build(k, layer);
+
+    let highlight_cb = col().w_fit().gap(12.0).child(el().w(320.0).child(
+        Combobox::new("cb-highlight-cb", "Fruit", &page.highlight_cb, |s: &mut crate::State| &mut state(s).highlight_cb)
+            .placeholder("Search fruits…")
+            .options(FRUITS)
+            .on_item_highlighted(|s: &mut crate::State, id| {
+                state(s).highlighted_text = id.unwrap_or("none").to_owned();
+            })
+            .build(k, layer),
+    ));
+    let highlight_cb = highlight_cb.child(
+        Text::new(format!("Highlighted: {}", page.highlighted_text))
+            .size(Size::Sm)
+            .secondary()
+            .build(k),
+    );
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -452,5 +671,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Disabled", disabled),
         ("Disabled Items", disabled_items),
         ("Error State", error),
+        ("Own Row Content and Disabled", rows),
+        ("Empty State with Own Content", empty_content),
+        ("Own Placeholder Content", own_placeholder),
+        ("Own Value Content", own_value),
+        ("Own Custom Trigger Content", custom_trigger),
+        ("Own Chip Content", own_chips),
+        ("Own Match Function", own_filter),
+        ("Ready-Filtered List", ready),
+        ("Limit and No Loop", limit_loop),
+        ("Closed on Input Click", closed_click),
+        ("Auto Highlight While Typing", auto_hl),
+        ("No Hover Highlight", hover_off),
+        ("Highlight Callback", highlight_cb),
     ]
 }

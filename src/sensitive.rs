@@ -1,11 +1,12 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Color, Cursor, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion, TextEdit, TxHandler,
-    el, row,
+    Anim, BoolHandler, Color, Cursor, EditLens, El, IntoPressHandler, Key, KeyEvent, KeyHandler, LiveRegion, TextEdit,
+    TxHandler, el, row,
 };
 
 use crate::base::{EASE, FAST, On, Size, Wire, field_width, glyph, keyboard_rings, on, ringed, say, wired};
+use crate::field::FieldError;
 use crate::input::{bare, metrics};
 use crate::type_::XS;
 use crate::{Field, Theme, Ui, icons};
@@ -13,19 +14,36 @@ use crate::{Field, Theme, Ui, icons};
 const COPIED_SECS: f64 = 2.0;
 
 /// A field that hides its value until someone selects it.
+/// Your app keeps the `TextEdit` and whether the value is revealed between frames.
+///
+/// ```
+/// # use kumo_rune::{SensitiveInput, Theme, Ui};
+/// # use rune::TextEdit;
+/// struct App { ui: Ui, key: TextEdit, revealed: bool }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), key: TextEdit::new("secret"), revealed: false };
+/// let k = Theme::light();
+/// let _ = SensitiveInput::new(&app.ui, "api-key", &app.key, app.revealed)
+///     .label("API key")
+///     .on_reveal(|s: &mut App, on| s.revealed = on)
+///     .on_edit(|s: &mut App| &mut s.key)
+///     .build(k);
+/// ```
 pub struct SensitiveInput<'a> {
     ui: &'a Ui,
     key: String,
     edit: &'a TextEdit,
     revealed: bool,
     label: Option<String>,
+    placeholder: String,
+    tooltip: Option<(&'a mut Vec<El>, String)>,
     size: Size,
     disabled: bool,
     read_only: bool,
     description: Option<String>,
-    error: Option<String>,
+    error: Option<FieldError>,
     reveal: Option<On<bool>>,
     on_copy: Option<TxHandler>,
+    edit_lens: Option<EditLens>,
     wire: Vec<Wire>,
 }
 
@@ -42,9 +60,12 @@ impl<'a> SensitiveInput<'a> {
             disabled: false,
             read_only: false,
             description: None,
+            placeholder: String::new(),
+            tooltip: None,
             error: None,
             reveal: None,
             on_copy: None,
+            edit_lens: None,
             wire: Vec::new(),
         }
     }
@@ -52,6 +73,18 @@ impl<'a> SensitiveInput<'a> {
     /// The name screen readers read, and the label above the field.
     pub fn label(mut self, text: impl Into<String>) -> Self {
         self.label = Some(text.into());
+        self
+    }
+
+    /// Text shown while the field is empty.
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        self.placeholder = text.into();
+        self
+    }
+
+    /// Adds an information button after the label that shows `text` in a tooltip. It needs a `label`, as in Kumo.
+    pub fn label_tooltip(mut self, layer: &'a mut Vec<El>, text: impl Into<String>) -> Self {
+        self.tooltip = Some((layer, text.into()));
         self
     }
 
@@ -79,9 +112,10 @@ impl<'a> SensitiveInput<'a> {
         self
     }
 
-    /// A message below the field that also turns its ring red.
-    pub fn error(mut self, text: impl Into<String>) -> Self {
-        self.error = Some(text.into());
+    /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
+    /// `Option` of either. An empty message shows nothing.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
         self
     }
 
@@ -99,7 +133,9 @@ impl<'a> SensitiveInput<'a> {
 
     /// Where the value lives, as in [`crate::Input::on_edit`].
     pub fn on_edit<S: 'static>(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
-        self.wire.push(Box::new(move |e| e.on_edit(f)));
+        let lens = EditLens::new(f);
+        self.edit_lens = Some(lens.clone());
+        self.wire.push(Box::new(move |e| e.on_edit_handler(lens.clone())));
         self
     }
 
@@ -131,7 +167,7 @@ impl<'a> SensitiveInput<'a> {
         });
 
         let mut container = ringed(
-            row().key(self.key.clone()).h(h).px(pad).items_center().radius(radius).fill(k.control),
+            row().key(self.key.clone()).w_full().h(h).px(pad).items_center().radius(radius).fill(k.control),
             1.0,
             if invalid { k.danger } else { k.line },
             &[],
@@ -145,10 +181,17 @@ impl<'a> SensitiveInput<'a> {
             container = container.cursor(Cursor::NotAllowed);
         }
         let (flens, fkey) = (Rc::clone(&self.ui.lens), self.key.clone());
+        // A browser puts the caret at the start of a field that has not had it, and back at its last place otherwise.
+        let visited = format!("sensitive-visited:{}", self.key);
+        let left_key = visited.clone();
         let hide_on_leave = if self.revealed && has_value { hide.clone() } else { None };
         container = container.on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
-            let was = flens(s.reborrow()).is_sensitive_focus(&fkey);
-            flens(s.reborrow()).set_sensitive_focus(&fkey, inside);
+            let ui = flens(s.reborrow());
+            let was = ui.is_sensitive_focus(&fkey);
+            ui.set_sensitive_focus(&fkey, inside);
+            if !inside && !masked {
+                ui.set_flag(&left_key, true);
+            }
             if !inside
                 && was
                 && let Some(hide) = &hide_on_leave
@@ -162,7 +205,12 @@ impl<'a> SensitiveInput<'a> {
         {
             container = container.on_focus_lost_handler(away);
         }
+        let (hlens, hkey) = (Rc::clone(&self.ui.lens), self.key.clone());
+        container = container.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+            hlens(s.reborrow()).set_sensitive_hover(&hkey, on);
+        }));
         let focused = self.ui.is_sensitive_focus(&self.key);
+        let hovered = self.ui.is_sensitive_hover(&self.key);
         let ring = |corners| {
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring(2.0, 0.0, k.brand).inert()
         };
@@ -181,11 +229,18 @@ impl<'a> SensitiveInput<'a> {
             if !self.disabled {
                 let show = toggle(true);
                 let (key, read_only, lens) = (self.key.clone(), self.read_only, Rc::clone(&self.ui.lens));
+                let edit_lens = self.edit_lens.clone();
                 mask = mask.focusable(true).press_on_return().on_press(TxHandler::from_erased(move |mut s, tx| {
                     if let Some(show) = &show {
                         show.call(s.reborrow(), tx);
                     }
                     if !read_only {
+                        if !lens(s.reborrow()).flag(&visited) {
+                            if let Some(edit_lens) = &edit_lens {
+                                edit_lens.call(s.reborrow()).set_selection(0, 0);
+                            }
+                            lens(s.reborrow()).set_flag(&visited, true);
+                        }
                         tx.focus_in(key.clone(), "value", false);
                     } else {
                         lens(s.reborrow()).set_sensitive_focus(&key, false);
@@ -226,7 +281,7 @@ impl<'a> SensitiveInput<'a> {
             container = container.child(spacer).child(mask);
         } else {
             let ink = if self.disabled { k.text_subtle } else { k.text_default };
-            let mut field = bare(self.edit, font, k, "")
+            let mut field = bare(self.edit, font, k, &self.placeholder)
                 .key("value")
                 .label(aria.clone())
                 .color(ink)
@@ -273,6 +328,7 @@ impl<'a> SensitiveInput<'a> {
                         .group_color(k.text_default)
                         .group_focus_within("toggle"),
                 );
+            eye = crate::base::browser_outline(eye, 4.0, false, k);
             if shown {
                 eye = eye.press_on_return();
                 if let Some(hide) = hide.clone() {
@@ -295,8 +351,9 @@ impl<'a> SensitiveInput<'a> {
             let done = self.ui.is_copied(&self.key);
             let (lens, id, value) = (Rc::clone(&self.ui.lens), self.key.clone(), self.edit.text.clone());
             let then = self.on_copy;
-            let rest = if self.edit.focused || focused { 1.0 } else { 0.0015 };
             let motion = rune::Curve::tween_proportional(FAST, EASE);
+            let visible = self.edit.focused || focused || hovered;
+            let opacity = self.ui.sensitive_copy_opacity(&self.key, visible);
             let copy = row()
                 .key("copy")
                 .role("button")
@@ -306,15 +363,21 @@ impl<'a> SensitiveInput<'a> {
                 .press_on_return()
                 .pin(None, Some(-21.0), Some(8.0), None)
                 .animated_changes()
-                .group_opacity(rest, 1.0)
-                .group_motion(motion, motion)
+                .opacity(if visible { 1.0 } else { 0.0015 })
+                .live_opacity(opacity.smooth_with(motion))
                 .px(8.0)
                 .py(2.0)
                 .corners([6.0, 6.0, 0.0, 0.0])
                 .fill(k.brand)
                 .hover_brightness(1.2)
                 .no_focus_ring()
-                .children(keyboard_rings(ring([6.0, 6.0, 0.0, 0.0])))
+                // The ring reaches under the fill, so the page does not shine through between them.
+                .children(keyboard_rings(
+                    el().pin(Some(0.5), Some(0.5), Some(0.5), Some(0.5))
+                        .corners([5.5, 5.5, 0.0, 0.0])
+                        .focus_ring(2.5, 0.0, k.brand)
+                        .inert(),
+                ))
                 .cursor(Cursor::Pointer)
                 .on_press(TxHandler::from_erased(move |mut s, tx| {
                     lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);
@@ -328,7 +391,11 @@ impl<'a> SensitiveInput<'a> {
 
         match self.label {
             Some(label) => {
-                let field = Field::new(label, container).error(self.error).fit();
+                let key = format!("{}-label-tooltip", self.key);
+                let mut field = Field::new(label, container).error(self.error).fit();
+                if let Some((layer, text)) = self.tooltip {
+                    field = field.label_tooltip(self.ui, layer, key, text);
+                }
                 match self.description {
                     Some(text) => field.description(text).build(k),
                     None => field.build(k),

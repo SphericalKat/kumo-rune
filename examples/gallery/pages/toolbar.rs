@@ -1,5 +1,6 @@
 use kumo_rune::{
-    Button, Combobox, Input, InputGroup, Select, SelectState, Size, SuggestState, Text, Theme, Toolbar, icons,
+    Button, Combobox, Input, InputGroup, Select, SelectState, Size, SuggestState, Text, Theme, Toolbar,
+    ToolbarOrientation, icons,
 };
 use rune::{El, TextEdit, col, el, row};
 
@@ -15,6 +16,13 @@ pub struct State {
     combo_current: Option<String>,
     select: SelectState,
     select_current: Option<String>,
+    bar_upload: u32,
+    bar_docs: u32,
+    bar_search: TextEdit,
+    save: u32,
+    skip: u32,
+    load: u32,
+    note: TextEdit,
 }
 
 impl Default for State {
@@ -29,6 +37,13 @@ impl Default for State {
             combo_current: None,
             select: SelectState::new(),
             select_current: Some("name".into()),
+            bar_upload: 0,
+            bar_docs: 0,
+            bar_search: TextEdit::default(),
+            save: 0,
+            skip: 0,
+            load: 0,
+            note: TextEdit::new("locked"),
         }
     }
 }
@@ -111,7 +126,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .button(Button::new("Visit"))
         .build(k);
-    let widths = [157.0, 161.0, 190.0, 198.0];
+    // As wide as a browser makes the fields on this screen.
+    let widths = if s.scale < 1.5 { [157.0, 161.0, 190.0, 198.0] } else { [148.0, 152.0, 183.0, 191.0] };
     let sizes = col().gap(12.0).children(SIZES.into_iter().enumerate().map(|(i, (name, size))| {
         let label = el().w(40.0).child(Text::new(name).size(Size::Sm).secondary().build(k));
         let bar = Toolbar::new(format!("{name} controls"))
@@ -149,6 +165,97 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .button(Button::icon_only(&icons::MAGNIFYING_GLASS, "Search"))
         .build(k);
+    // A disabled bar: the buttons and the input ignore presses, and the link still works.
+    let bar_disabled = col()
+        .w(420.0)
+        .gap(8.0)
+        .child(
+            Toolbar::new("Actions")
+                .disabled(true)
+                .track(&s.ui, "toolbar-disabled")
+                .with(|e| e.w_full())
+                .button(
+                    Button::new(format!("Upload {}", page.bar_upload))
+                        .icon(&icons::UPLOAD_SIMPLE)
+                        .on_press(|s: &mut crate::State| state(s).bar_upload += 1),
+                )
+                .input(
+                    Input::new(&page.bar_search)
+                        .placeholder("Search")
+                        .on_edit(|s: &mut crate::State| &mut state(s).bar_search),
+                )
+                .link(
+                    Button::new(format!("Docs {}", page.bar_docs))
+                        .href("#docs")
+                        .on_press(|s: &mut crate::State| state(s).bar_docs += 1),
+                )
+                .build(k),
+        )
+        .child(
+            Text::new(format!("Upload {} · Docs {} · Value: [{}]", page.bar_upload, page.bar_docs, page.bar_search.text))
+                .size(Size::Xs)
+                .secondary()
+                .build(k),
+        );
+    // Disabled items: Save stays in the focus order, Skip does not, and Load is loading.
+    let disabled_items = col()
+        .w(420.0)
+        .gap(8.0)
+        .child(
+            Toolbar::new("Actions")
+                .track(&s.ui, "toolbar-disabled-items")
+                .with(|e| e.w_full())
+                .button(
+                    Button::new(format!("Save {}", page.save))
+                        .disabled(true)
+                        .on_press(|s: &mut crate::State| state(s).save += 1),
+                )
+                .button(
+                    Button::new(format!("Skip {}", page.skip))
+                        .disabled(true)
+                        .focusable_when_disabled(false)
+                        .on_press(|s: &mut crate::State| state(s).skip += 1),
+                )
+                .button(
+                    Button::new(format!("Load {}", page.load))
+                        .loading(true)
+                        .on_press(|s: &mut crate::State| state(s).load += 1),
+                )
+                .input(
+                    Input::new(&page.note)
+                        .placeholder("Note")
+                        .disabled(true)
+                        .on_edit(|s: &mut crate::State| &mut state(s).note),
+                )
+                .build(k),
+        )
+        .child(
+            Text::new(format!(
+                "Save {} · Skip {} · Load {} · Value: [{}]",
+                page.save, page.skip, page.load, page.note.text
+            ))
+            .size(Size::Xs)
+            .secondary()
+            .build(k),
+        );
+    let vertical = col().w(420.0).items_center().child(
+        Toolbar::new("Actions")
+            .orientation(ToolbarOrientation::Vertical)
+            .track(&s.ui, "toolbar-vertical-controls")
+            .button(Button::new("Upload").icon(&icons::UPLOAD_SIMPLE))
+            .button(Button::icon_only(&icons::FUNNEL_SIMPLE, "Filter"))
+            .button(Button::icon_only(&icons::GEAR_SIX, "Settings"))
+            .build(k),
+    );
+    let no_wrap = col().w(420.0).items_center().child(
+        Toolbar::new("Actions")
+            .loop_focus(false)
+            .track(&s.ui, "toolbar-no-wrap")
+            .button(Button::new("One"))
+            .button(Button::new("Two"))
+            .button(Button::new("Three"))
+            .build(k),
+    );
     vec![
         ("Toolbar", dns),
         ("Select", select),
@@ -159,5 +266,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Actions", actions),
         ("Links", links),
         ("Labels", labels),
+        ("Disabled", bar_disabled),
+        ("Disabled Items", disabled_items),
+        ("Vertical", vertical),
+        ("No Wrap", no_wrap),
     ]
 }

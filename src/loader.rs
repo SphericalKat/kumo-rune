@@ -15,6 +15,12 @@ pub(crate) fn spinner(size: f32, color: Color) -> El {
 }
 
 /// A turning ring for work without a known end.
+///
+/// ```
+/// # use kumo_rune::{Loader, Theme};
+/// let k = Theme::light();
+/// let _ = Loader::new().build(k);
+/// ```
 pub struct Loader {
     size: f32,
     color: Option<Color>,
@@ -42,6 +48,7 @@ impl Loader {
         self
     }
 
+    /// The ring colour. The main text colour by default.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
@@ -65,8 +72,6 @@ impl Default for Loader {
     }
 }
 
-const HIDDEN: &[Beat] = &[Beat::new(0.0).opacity(0.0), Beat::new(1.0e9).opacity(0.0)];
-
 /// How a [`SkeletonLine`] looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SkeletonVariant {
@@ -78,6 +83,12 @@ pub enum SkeletonVariant {
 }
 
 /// A placeholder for one line of text.
+///
+/// ```
+/// # use kumo_rune::{SkeletonLine, Theme};
+/// let k = Theme::light();
+/// let _ = SkeletonLine::new().build(k);
+/// ```
 pub struct SkeletonLine {
     seed: u64,
     min_width: f32,
@@ -127,6 +138,7 @@ impl SkeletonLine {
         self
     }
 
+    /// The flat shimmer or the sketch outline.
     pub fn variant(mut self, variant: SkeletonVariant) -> Self {
         self.variant = variant;
         self

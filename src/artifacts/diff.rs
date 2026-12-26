@@ -145,7 +145,7 @@ pub fn diff_source_lines(text: &str) -> Vec<String> {
 
 /// Line diff of two texts, grouped into hunks like `git diff`.
 ///
-/// A changed span over [`MAX_DIFF_LINES`] lines on either side, or one that takes too long, shows as
+/// A changed span over `MAX_DIFF_LINES` lines on either side, or one that takes too long, shows as
 /// removed and re-added lines with `approximate: true`.
 pub fn compute_file_diff(old_text: &str, new_text: &str, context_lines: usize) -> ParsedFileDiff {
     let a = split_text(old_text);

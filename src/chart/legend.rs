@@ -1,30 +1,36 @@
 //! Chart legend items, copied from Kumo's `Legend.tsx`.
 
-use rune::{BoolHandler, Color, Cursor, Easing, El, LoopSpec, StateAccess, TextStyle, TxHandler, col, el, row};
+use rune::{BoolHandler, Color, Cursor, El, StateAccess, TextStyle, TxHandler, col, el, row};
 
 use crate::Theme;
 use crate::base::say;
+use crate::display::browser_outline;
+use crate::loader::shimmer_line;
 use crate::type_::{XS, weight};
 
 const VALUE: TextStyle = TextStyle::new(16.0, 500.0).lh(16.0);
 const LEADING_XS: TextStyle = TextStyle::new(12.0, 400.0).lh(12.0);
 
-/// The shimmer sweep on a skeleton bar.
-const SHINE: [(f32, f32); 3] = [(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)];
+/// CSS `1ch` in 16-point Inter.
+const CH: f32 = 10.09375;
 
-/// A compact bar with a sliding highlight.
-pub(crate) fn skeleton(width: f32, height: f32, k: &Theme) -> El {
-    let ink = if k.dark { Color::WHITE } else { Color::BLACK };
-    let peak = if k.dark { 0.05 } else { 0.08 };
-    let sweep = LoopSpec::slide(1.5, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::EASE_IN_OUT);
-    let shine = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .linear_gradient(std::f32::consts::FRAC_PI_2, SHINE.map(|(at, a)| (at, ink.alpha(a * peak))))
-        .looping(sweep);
-    el().w(width).h(height).radius(2.0).clip_rounded(2.0).fill(k.skeleton).a11y_hidden().child(shine)
-}
+/// Timing seeds for the skeleton bars. They give the durations and delays Kumo's instance gets on its page.
+const LARGE_LABEL: u64 = 2375;
+const LARGE_VALUE: u64 = 2036;
+const SMALL_LABEL: u64 = 846;
+const SMALL_VALUE: u64 = 1762;
 
 /// Kumo's chart legend: large stacked items and small inline items.
+///
+/// A legend is built from values you already have; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::{ChartLegend, ChartPalette, Semantic, Theme};
+/// let k = Theme::light();
+/// let requests = ChartLegend::large("Requests", ChartPalette::semantic(Semantic::Neutral, k), "1,234").unit("req/s");
+/// let errors = ChartLegend::small("Errors", ChartPalette::semantic(Semantic::Attention, k), "12");
+/// # let _ = (requests.build(k), errors.build(k));
+/// ```
 pub struct ChartLegend;
 
 impl ChartLegend {
@@ -40,6 +46,18 @@ impl ChartLegend {
 }
 
 /// A legend item, either stacked with a large value or inline and compact.
+///
+/// The app keeps its own selection flag; the item only reports presses and hovers.
+///
+/// ```
+/// # use kumo_rune::{ChartPalette, LegendItem, Semantic, Theme};
+/// # struct App { hidden: bool }
+/// let k = Theme::light();
+/// let item = LegendItem::large("Requests", ChartPalette::semantic(Semantic::Neutral, k), "1,234")
+///     .unit("req/s")
+///     .on_press(|s: &mut App| s.hidden = !s.hidden);
+/// # let _ = item.build(k);
+/// ```
 pub struct LegendItem {
     large: bool,
     name: String,
@@ -109,8 +127,15 @@ impl LegendItem {
         let mut root = if self.loading {
             if self.large {
                 let dot = el().size(8.0, 8.0).radius(4.0).fill(k.fill);
-                let top = row().items_center().gap(8.0).child(dot).child(skeleton(48.0, 12.0, k));
-                col().min_w(168.0).gap(8.0).py(8.0).a11y_hidden().child(top).child(skeleton(30.0, 20.0, k))
+                let top =
+                    row().items_center().gap(8.0).child(dot).child(shimmer_line(8.0 * CH, 12.0, 2.0, LARGE_LABEL, k));
+                col().min_w(168.0).gap(8.0).py(8.0).a11y_hidden().child(top).child(shimmer_line(
+                    5.0 * CH,
+                    20.0,
+                    2.0,
+                    LARGE_VALUE,
+                    k,
+                ))
             } else {
                 let dot = el().size(8.0, 8.0).radius(4.0).fill(k.fill);
                 row()
@@ -119,8 +144,8 @@ impl LegendItem {
                     .gap(8.0)
                     .a11y_hidden()
                     .child(dot)
-                    .child(skeleton(30.0, 12.0, k))
-                    .child(skeleton(18.0, 12.0, k))
+                    .child(shimmer_line(5.0 * CH, 12.0, 2.0, SMALL_LABEL, k))
+                    .child(shimmer_line(3.0 * CH, 12.0, 2.0, SMALL_VALUE, k))
             }
         } else if self.large {
             let dot = dim(el().size(8.0, 8.0).radius(4.0).fill(self.color));
@@ -144,12 +169,9 @@ impl LegendItem {
         if !self.name.is_empty() {
             root = root.key(format!("legend-{}", self.name));
         }
-        let interactive = self.press.is_some();
-        if interactive {
-            root = root.role("button").focusable(true).cursor(Cursor::Pointer);
-            if let Some(press) = self.press {
-                root = root.on_press(press);
-            }
+        root = root.role("button");
+        if let Some(press) = self.press {
+            root = browser_outline(root, k).focusable(true).press_on_return().cursor(Cursor::Pointer).on_press(press);
         }
         if let Some(hover) = self.hover {
             root = root.on_hover_change_handler(hover);

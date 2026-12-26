@@ -13,10 +13,10 @@ pub const MOVES: &[Move] = &[
     timed("*-mark", What::Width, 200.0, DEFAULT),
     // tabs.tsx:313, `transition-all duration-200` covers the indicator's colours
     timed("*-mark", What::Fill, 200.0, DEFAULT),
-    timed("*-mark", What::Border, 200.0, DEFAULT),
     // sidebar.tsx:972, :1133, `transition-[width] duration-(--sidebar-animation-duration)`, 250 ms
     timed("side-nav", What::X, 250.0, SIDEBAR),
-    timed("side-nav", What::Width, 250.0, SIDEBAR),
+    // sidebar.tsx:937: the rail is `data-sidebar="sidebar"` and takes the width of the sidebar.
+    timed("side-aside", What::Width, 250.0, SIDEBAR),
     // sidebar.tsx:849
     timed("side-backdrop", What::Opacity, 250.0, SIDEBAR),
     // sidebar.tsx:1532
@@ -30,7 +30,7 @@ pub const MOVES: &[Move] = &[
     timed("side-collapse-*-content/#0", What::Height, 250.0, SIDEBAR),
     // sidebar.tsx:2554, `transition-[transform,rotate,opacity] duration-200`
     timed("side-menu-chevron-icon-*", What::Opacity, 200.0, DEFAULT),
-    timed("side-menu-chevron-icon-*", What::HalfTurn, 200.0, DEFAULT),
+    timed("side-menu-chevron-icon-*", What::Turn, 200.0, DEFAULT),
     // sidebar.tsx:1092, `transition-opacity duration-150`
     timed("side-scrollbar", What::Opacity, 150.0, DEFAULT),
     // code-highlighted.tsx:121, `transition-opacity` (100 ms, default ease), live-motion demo 8

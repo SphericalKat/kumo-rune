@@ -6,14 +6,15 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use rune::{
-    Anim, Color, Cursor, Curve, Easing, El, Key, KeyEvent, LayoutHandler, LineCap, LineJoin, Shape, StateAccess,
-    StrokeStyle, Transition, Tx, TxHandler, col, el,
+    Anim, AnimExt, Color, Cursor, Curve, Easing, El, FillRule, Key, KeyEvent, LayoutHandler, LineCap, LineJoin, Shape,
+    StateAccess, StrokeStyle, Transition, Tx, TxHandler, col, el,
 };
 use rune_headless::Lens;
 
 use crate::Theme;
 use crate::base::{SHADOW_LG, say};
 use crate::chart::color::ChartPalette;
+use crate::chart::geo::{circle_outline, circle_points};
 use crate::type_::{XS, weight};
 use crate::ui::lens;
 
@@ -28,6 +29,18 @@ const DELTA2: f64 = 0.25;
 const COS_MIN_DISTANCE: f64 = 0.8660254037844387;
 
 /// One geographic point drawn on the globe.
+///
+/// A marker is plain data; the app rebuilds the list each frame and keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::GlobeMarker;
+/// # use rune::Color;
+/// let marker = GlobeMarker::new("San Francisco", -122.42, 37.77)
+///     .description("SFO")
+///     .color(Color::srgb(0xF6821F))
+///     .radius(8.0);
+/// # let _ = marker;
+/// ```
 #[derive(Clone, Debug)]
 pub struct GlobeMarker {
     /// Longitude in decimal degrees.
@@ -40,7 +53,7 @@ pub struct GlobeMarker {
     pub description: Option<String>,
     /// Marker fill, overriding the globe's marker colour.
     pub color: Option<Color>,
-    /// Marker radius in view-box pixels, overriding the globe's marker radius.
+    /// Marker radius in view-box units, overriding the globe's marker radius.
     pub radius: Option<f32>,
 }
 
@@ -56,11 +69,13 @@ impl GlobeMarker {
         self
     }
 
+    /// The marker fill, overriding the globe's marker colour.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
+    /// The marker radius in view-box units, overriding the globe's marker radius.
     pub fn radius(mut self, radius: f32) -> Self {
         self.radius = Some(radius);
         self
@@ -87,13 +102,23 @@ struct GlobeDrag {
 }
 
 /// What a [`GlobeMap`] remembers between frames: its rotation, tooltip and drag.
+///
+/// The app keeps `GlobeState` in its own state and calls `poll` from its poll hook so auto-rotation runs.
+///
+/// ```
+/// # use kumo_rune::{GlobeMap, GlobeState, Theme};
+/// struct App { globe: GlobeState }
+/// let app = App { globe: GlobeState::new([-10.0, -20.0, 0.0]) };
+/// # fn poll(s: &mut App, clock: f64, tx: &mut rune::Tx) -> bool { s.globe.poll(clock, tx) }
+/// # let _ = poll;
+/// let _ = GlobeMap::new(&app.globe, |s: &mut App| &mut s.globe).build(Theme::light());
+/// ```
 #[derive(Clone, Debug)]
 pub struct GlobeState {
     rotation: [f32; 3],
     tooltip: Option<GlobeTooltip>,
     drag: Option<GlobeDrag>,
     focused: bool,
-    root_focused: bool,
     focused_marker: Option<usize>,
     auto_rotate: bool,
     auto_speed: f32,
@@ -116,7 +141,6 @@ impl GlobeState {
             tooltip: None,
             drag: None,
             focused: false,
-            root_focused: false,
             focused_marker: None,
             auto_rotate: false,
             auto_speed: 4.0,
@@ -158,6 +182,20 @@ type MarkerClick = Rc<dyn Fn(StateAccess<'_>, &GlobeMarker)>;
 type RotationChange = Rc<dyn Fn(StateAccess<'_>, [f32; 3])>;
 
 /// An orthographic globe with hatched land and geographic markers.
+///
+/// The app keeps `GlobeState` between frames and calls its `poll` from the app's poll hook.
+///
+/// ```
+/// # use kumo_rune::{GlobeMap, GlobeMarker, GlobeState, Theme};
+/// struct App { globe: GlobeState, picked: Option<String> }
+/// let app = App { globe: GlobeState::default(), picked: None };
+/// let k = Theme::light();
+/// let globe = GlobeMap::new(&app.globe, |s: &mut App| &mut s.globe)
+///     .markers([GlobeMarker::new("San Francisco", -122.42, 37.77).description("SFO")])
+///     .show_graticule(true)
+///     .on_marker_click(|s: &mut App, marker| s.picked = Some(marker.name.clone()));
+/// # let _ = globe.build(k);
+/// ```
 pub struct GlobeMap<'a> {
     state: &'a GlobeState,
     access: Lens<GlobeState>,
@@ -221,7 +259,7 @@ impl<'a> GlobeMap<'a> {
         self
     }
 
-    /// Spacing between land hatch lines in view-box pixels.
+    /// Spacing between land hatch lines in view-box units.
     pub fn land_hatch_spacing(mut self, spacing: f32) -> Self {
         self.land_hatch_spacing = spacing;
         self
@@ -239,7 +277,7 @@ impl<'a> GlobeMap<'a> {
         self
     }
 
-    /// Default marker radius in view-box pixels.
+    /// Default marker radius in view-box units.
     pub fn marker_radius(mut self, radius: f32) -> Self {
         self.marker_radius = radius;
         self
@@ -346,7 +384,6 @@ impl<'a> GlobeMap<'a> {
             });
         }
         e = e.role("group").label(self.aria_label.clone()).justify_center().items_center();
-        let ring_color = if k.dark { Color::srgb(0x99C8FF) } else { Color::srgb(0x005FCC) };
         // Only the markers fade; everything else lands at once.
         let mut content =
             el().w_full().h_full().aspect_fit(1.0).clip_rounded(0.0).instant_changes().instant_entrances();
@@ -396,14 +433,17 @@ impl<'a> GlobeMap<'a> {
                 let (scale, ox, oy) = viewbox_transform(w, h);
                 let (cx, cy) = (ox + pos[0] as f32 * scale, oy + pos[1] as f32 * scale);
                 let circle = circle_points(cx, cy, radius * scale, 128);
-                Shape::new().fill(circle.clone(), fill).stroke_styled(circle, true, 2.0 * scale, round_round(), base)
+                let outline = circle_outline(cx, cy, radius * scale, 2.0 * scale);
+                Shape::new().fill(circle, fill).fill_path_with(&outline, FillRule::EvenOdd, base)
             });
             let overlay = el()
                 .key(format!("globe-marker-{index}"))
                 .transition(Transition::none())
                 .animated_changes()
                 .frame_motion(Anim::INSTANT)
-                .opacity_motion(Curve::tween_proportional(0.1, Easing::cubic(0.4, 0.0, 0.2, 1.0)))
+                .opacity_motion(
+                    Curve::tween_proportional(0.1, Easing::cubic(0.4, 0.0, 0.2, 1.0)).preserve_reduced_easing(),
+                )
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()
@@ -575,6 +615,24 @@ impl<'a> GlobeMap<'a> {
                     }
                     rune::Phase::Up => {
                         state.drag = None;
+                        if show_tooltip {
+                            let projection = Orthographic::new(state.rotation);
+                            let (scale, ox, oy) = viewbox_transform(drag.w, drag.h);
+                            if scale > 0.0 {
+                                let center = projection.invert(CENTER, CENTER);
+                                let point = [(drag.x - ox) / scale, (drag.y - oy) / scale];
+                                if let Some(marker) = marker_at(&drag_markers, &projection, center, point, safe_radius)
+                                    .and_then(|index| drag_markers.get(index))
+                                {
+                                    state.tooltip = Some(GlobeTooltip {
+                                        name: marker.name.clone(),
+                                        detail: marker.detail(),
+                                        x: drag.x - ox,
+                                        y: drag.y - oy,
+                                    });
+                                }
+                            }
+                        }
                     }
                 }
             }));
@@ -614,11 +672,6 @@ impl<'a> GlobeMap<'a> {
             let state = focus_access(s.reborrow());
             state.focused = inside;
         }));
-        let root_access = Rc::clone(&self.access);
-        e = e.on_focus_change_handler(rune::BoolHandler::from_erased(move |mut s, inside, _| {
-            root_access(s.reborrow()).root_focused = inside;
-        }));
-
         // The tooltip.
         if let Some(tip) = &self.state.tooltip {
             let name_style = weight(XS, 700.0);
@@ -645,12 +698,16 @@ impl<'a> GlobeMap<'a> {
             }
             content = content.child(panel);
         }
-        e = e.child(content);
-        if self.state.root_focused {
-            e = e.child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).border(1.0, ring_color).inert().a11y_hidden(),
-            );
-        }
+        // Chrome outlines a focused svg after a press too, with a nearly square outer corner and a rounder inner one.
+        let ring = |radius: f32| {
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(radius)
+                .focus_ring(1.0, -1.0, crate::display::browser_focus(k))
+                .focus_ring_always()
+                .inert()
+                .a11y_hidden()
+        };
+        e = e.child(content).child(ring(0.5)).child(ring(2.75).focus_ring_radius(2.75));
         e
     }
 }
@@ -696,15 +753,6 @@ fn viewbox_transform(w: f32, h: f32) -> (f32, f32, f32) {
     let ox = (w - VIEWBOX as f32 * scale) / 2.0;
     let oy = (h - VIEWBOX as f32 * scale) / 2.0;
     (scale, ox, oy)
-}
-
-fn circle_points(cx: f32, cy: f32, r: f32, count: usize) -> Vec<[f32; 2]> {
-    (0..count)
-        .map(|i| {
-            let angle = i as f32 / count as f32 * std::f32::consts::TAU;
-            [cx + r * angle.cos(), cy + r * angle.sin()]
-        })
-        .collect()
 }
 
 fn round_round() -> StrokeStyle {

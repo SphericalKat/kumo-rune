@@ -296,6 +296,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .node_label_layout(NodeLabelLayout::Inline)
         .build(k);
 
+    let percent = SankeyChart::new(&s.ui, "sankey-8", basic_nodes(), basic_links())
+        .height(350.0)
+        .left_percent(12.0)
+        .right_percent(18.0)
+        .build(k);
+
     vec![
         ("Basic Sankey", basic("sankey-0")),
         ("Basic", basic("sankey-1")),
@@ -305,5 +311,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         ("Interactive", interactive),
         ("Drill-Down Filtering", drill),
         ("Inline Label Layout", inline),
+        ("Percentage Insets", percent),
     ]
 }

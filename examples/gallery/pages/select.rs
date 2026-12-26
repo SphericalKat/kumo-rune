@@ -58,7 +58,7 @@ const SERVER_REGIONS: [(&str, &str, bool, bool); 5] = [
 
 const LOADING_NAMES: [&str; 5] = ["Visal", "John", "Alice", "Michael", "Sok"];
 
-const OPEN_COUNT: usize = 27;
+const OPEN_COUNT: usize = 29;
 
 pub struct State {
     open: Vec<SelectState>,
@@ -83,6 +83,8 @@ pub struct State {
     food: Option<String>,
     server_region: Option<String>,
     long_list: Option<String>,
+    hover_off: Option<String>,
+    highlighted: Option<String>,
 }
 
 impl Default for State {
@@ -110,6 +112,8 @@ impl Default for State {
             food: None,
             server_region: None,
             long_list: None,
+            hover_off: None,
+            highlighted: None,
         }
     }
 }
@@ -494,6 +498,37 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .on_change(|s, id| state(s).long_list = Some(id.to_owned()))
     .build(k, layer);
 
+    let hover_off = Select::new(&s.ui, "select-hover-off", &page.open[27], |s: &mut crate::State| {
+        &mut state(s).open[27]
+    })
+    .name("Fruit")
+    .width(200.0)
+    .placeholder("Choose a fruit...")
+    .highlight_item_on_hover(false)
+    .current(page.hover_off.as_deref())
+    .options(fruit())
+    .on_change(|s, id| state(s).hover_off = Some(id.to_owned()))
+    .build(k, layer);
+
+    let highlighted = Select::new(&s.ui, "select-highlighted", &page.open[28], |s: &mut crate::State| {
+        &mut state(s).open[28]
+    })
+    .name("Fruit")
+    .width(200.0)
+    .placeholder("Choose a fruit...")
+    .options(fruit())
+    .on_item_highlighted(|s: &mut crate::State, item| state(s).highlighted = item.map(str::to_owned))
+    .build(k, layer);
+    let highlighted_demo = col().items_start().gap(8.0).child(highlighted).child(
+        row()
+            .child(Text::new("Highlighted: ").size(Size::Sm).secondary().build(k))
+            .child(
+                Text::new(page.highlighted.clone().unwrap_or_else(|| "none".into()))
+                    .size(Size::Sm)
+                    .build(k),
+            ),
+    );
+
     vec![
         ("Basic", hero),
         ("Basic", basic),
@@ -514,5 +549,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Grouped Options", grouped),
         ("Groups with Disabled", grouped_disabled),
         ("Long List (Scrolling Test)", long_list),
+        ("Highlight Item On Hover Off", hover_off),
+        ("Item Highlighted", highlighted_demo),
     ]
 }

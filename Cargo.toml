@@ -12,9 +12,25 @@ publish = false
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["text-full", "text-edit", "woff2", "icons", "animated-icons", "css-grid"] }
 rune-headless = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 
-[dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = true, features = ["svg-text"] }
+
+# Rune's default features for the web, all but `embedded-fonts`: with the built-in IBM Plex Mono, Rune never asks the
+# browser for the fonts of `src/type_.rs`. The native-only defaults (such as x11, dbus and metal) are left out too.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
+    "a11y-tree", "aat", "accessibility", "animated", "animated-icons",
+    "app-drag", "autohint", "bmp", "cpu-boot", "css-grid",
+    "devtools", "full-runtime", "gif", "headless", "icc",
+    "ico", "icons", "jpeg", "json", "jspi",
+    "layer-effects", "media", "memory-inspect", "partial-damage", "png",
+    "retained-paint", "spellcheck", "svg", "svg-raster", "svg-text",
+    "terminal-grid", "text-edit", "text-full", "text-selection", "tt-hinting",
+    "uber-shaders", "virtual-list", "web-browser", "web-video", "webp",
+    "wgsl-compiler",
+] }
 
 [lints.rust]
 unsafe_code = "forbid"

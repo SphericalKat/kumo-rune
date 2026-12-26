@@ -11,7 +11,8 @@ use kumo_rune::artifacts::{
     ArtifactsData, ArtifactsError, ArtifactsOptions, Author, AuthorDirectory, ChangeStatus, ChangedFile, Commit,
     CommitDetail, CommitDiff, CompareDiff, CompareMode, CreateMode, CreateRepoInput, DiffFile, DiffFileContents,
     DiffFileKind, ErrorCode, FileContents, FileData, ListResource, Location, NewToken, Page, Person, RefEntry, Refs,
-    Repo, Resource, Tab, Timestamp, Token, TokenScope, TokenState, TreeEntry, TreeEntryType, iso_from_millis,
+    Repo, Resource, Tab, Timestamp, Token, TokenScope, TokenState, TreeEntry, TreeEntryType, compute_file_diff,
+    format_unified_patch, iso_from_millis,
 };
 
 // =============================================================================
@@ -1407,185 +1408,20 @@ fn diff_file(path: &str, before: Option<&FileValue>, after: Option<&FileValue>) 
     });
     let old_text = old_text.unwrap_or("");
     let new_text = new_text.unwrap_or("");
-    let diff = compute_diff(old_text, new_text);
+    let mut diff = compute_file_diff(old_text, new_text, 3);
+    diff.path = path.to_owned();
+    diff.status = status;
+    diff.old_path = before.map(|_| path.to_owned());
+    diff.new_path = after.map(|_| path.to_owned());
     Some(DiffFile {
         path: path.to_owned(),
         status,
         kind: DiffFileKind::Text,
         additions: diff.additions,
         deletions: diff.deletions,
-        patch: unified_patch(path, status, old_text, new_text),
+        patch: format_unified_patch(&diff),
         old_file: before.map(|_| DiffFileContents { contents: old_text.to_owned(), ..DiffFileContents::default() }),
         new_file: after.map(|_| DiffFileContents { contents: new_text.to_owned(), ..DiffFileContents::default() }),
         ..DiffFile::default()
     })
-}
-
-// =============================================================================
-// A small line diff for the demo patches. Replace with the block's engine when
-// it lands so the demos use the same hunks as Kumo.
-// =============================================================================
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Op {
-    Equal,
-    Delete,
-    Insert,
-}
-
-struct DiffResult {
-    additions: u32,
-    deletions: u32,
-}
-
-fn split_text(text: &str) -> (Vec<&str>, bool) {
-    if text.is_empty() {
-        return (vec![], false);
-    }
-    let mut lines: Vec<&str> = text.split('\n').collect();
-    let missing = lines.last().is_some_and(|line| !line.is_empty());
-    if !missing {
-        lines.pop();
-    }
-    (lines, missing)
-}
-
-fn diff_ops(a: &[&str], b: &[&str]) -> Vec<Op> {
-    let mut prefix = 0;
-    while prefix < a.len() && prefix < b.len() && a[prefix] == b[prefix] {
-        prefix += 1;
-    }
-    let mut suffix = 0;
-    while suffix < a.len() - prefix && suffix < b.len() - prefix && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix] {
-        suffix += 1;
-    }
-    let left = &a[prefix..a.len() - suffix];
-    let right = &b[prefix..b.len() - suffix];
-    let (n, m) = (left.len(), right.len());
-    let mut table = vec![vec![0u32; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            table[i][j] =
-                if left[i] == right[j] { table[i + 1][j + 1] + 1 } else { table[i + 1][j].max(table[i][j + 1]) };
-        }
-    }
-    let mut ops = vec![Op::Equal; prefix];
-    let (mut i, mut j) = (0, 0);
-    while i < n && j < m {
-        if left[i] == right[j] {
-            ops.push(Op::Equal);
-            i += 1;
-            j += 1;
-        } else if table[i + 1][j] >= table[i][j + 1] {
-            ops.push(Op::Delete);
-            i += 1;
-        } else {
-            ops.push(Op::Insert);
-            j += 1;
-        }
-    }
-    while i < n {
-        ops.push(Op::Delete);
-        i += 1;
-    }
-    while j < m {
-        ops.push(Op::Insert);
-        j += 1;
-    }
-    ops.extend(std::iter::repeat_n(Op::Equal, suffix));
-    ops
-}
-
-fn compute_diff(old_text: &str, new_text: &str) -> DiffResult {
-    let (old_lines, _) = split_text(old_text);
-    let (new_lines, _) = split_text(new_text);
-    let ops = diff_ops(&old_lines, &new_lines);
-    let additions = ops.iter().filter(|op| **op == Op::Insert).count() as u32;
-    let deletions = ops.iter().filter(|op| **op == Op::Delete).count() as u32;
-    DiffResult { additions, deletions }
-}
-
-fn unified_patch(path: &str, status: ChangeStatus, old_text: &str, new_text: &str) -> String {
-    let (old_lines, old_missing) = split_text(old_text);
-    let (new_lines, new_missing) = split_text(new_text);
-    let ops = diff_ops(&old_lines, &new_lines);
-    let mut out = vec![format!("diff --git a/{path} b/{path}")];
-    match status {
-        ChangeStatus::Added => out.push("new file mode 100644".into()),
-        ChangeStatus::Deleted => out.push("deleted file mode 100644".into()),
-        ChangeStatus::Renamed => {
-            out.push(format!("rename from {path}"));
-            out.push(format!("rename to {path}"));
-        }
-        ChangeStatus::Modified => {}
-    }
-    let old_name = if status == ChangeStatus::Added { "/dev/null".to_owned() } else { format!("a/{path}") };
-    let new_name = if status == ChangeStatus::Deleted { "/dev/null".to_owned() } else { format!("b/{path}") };
-    let count = ops.len();
-    let mut old_at = vec![0usize; count + 1];
-    let mut new_at = vec![0usize; count + 1];
-    for i in 0..count {
-        old_at[i + 1] = old_at[i] + usize::from(ops[i] != Op::Insert);
-        new_at[i + 1] = new_at[i] + usize::from(ops[i] != Op::Delete);
-    }
-    let mut hunks: Vec<Vec<String>> = Vec::new();
-    let context = 3;
-    let mut i = 0;
-    while i < count {
-        if ops[i] == Op::Equal {
-            i += 1;
-            continue;
-        }
-        let mut end = i;
-        let mut scan = i;
-        while scan < count {
-            if ops[scan] != Op::Equal {
-                end = scan + 1;
-                scan += 1;
-            } else if scan - end < 2 * context {
-                scan += 1;
-            } else {
-                break;
-            }
-        }
-        let from = i.saturating_sub(context);
-        let to = (end + context).min(count);
-        let old_lines_count = old_at[to] - old_at[from];
-        let new_lines_count = new_at[to] - new_at[from];
-        let old_start = if old_lines_count > 0 { old_at[from] + 1 } else { old_at[from] };
-        let new_start = if new_lines_count > 0 { new_at[from] + 1 } else { new_at[from] };
-        let mut lines = vec![format!("@@ -{old_start},{old_lines_count} +{new_start},{new_lines_count} @@")];
-        for at in from..to {
-            let (prefix, text, no_newline) = match ops[at] {
-                Op::Equal => {
-                    let index = new_at[at];
-                    (' ', new_lines[index], new_missing && index + 1 == new_lines.len())
-                }
-                Op::Delete => {
-                    let index = old_at[at];
-                    ('-', old_lines[index], old_missing && index + 1 == old_lines.len())
-                }
-                Op::Insert => {
-                    let index = new_at[at];
-                    ('+', new_lines[index], new_missing && index + 1 == new_lines.len())
-                }
-            };
-            lines.push(format!("{prefix}{text}"));
-            if no_newline {
-                lines.push("\\ No newline at end of file".into());
-            }
-        }
-        hunks.push(lines);
-        i = to;
-    }
-    if !hunks.is_empty() {
-        out.push(format!("--- {old_name}"));
-        out.push(format!("+++ {new_name}"));
-        for hunk in hunks {
-            out.extend(hunk);
-        }
-    }
-    let mut patch = out.join("\n");
-    patch.push('\n');
-    patch
 }

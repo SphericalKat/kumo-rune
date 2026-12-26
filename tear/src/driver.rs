@@ -1,5 +1,6 @@
 //! Runs a view without a window, and drives it with the pointer, the keyboard and the clock.
 
+use rune::a11y::Role;
 use rune::{Cx, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, Tx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -52,12 +53,19 @@ const ENV: Env = Env { system_dark: false, scale: 2.0 };
 type Check<S> = fn(&App<S>, &Act) -> Result<(), Failure>;
 
 /// One screen and the rules it keeps. `spots` are element keys or accessible names.
+pub type Keep<S> = fn(&S) -> Box<dyn FnOnce(&mut S)>;
+
 pub struct Model<S: 'static> {
     pub id: &'static str,
     pub steps: u32,
     pub init: fn() -> S,
     pub view: fn(&S, &mut Cx<S>) -> El,
     pub poll: Option<fn(&mut S, f64, &mut Tx) -> bool>,
+    /// Sees every key before the focused element, as `App::on_key_capture` does.
+    pub key_capture: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+    /// Copies what the fresh window of the comparison would overwrite, and puts it back. The Sidebar's phone sheet notes
+    /// the focus when it mounts, and the fresh window has none.
+    pub keep: Option<Keep<S>>,
     /// Runs before every action. A model remembers there what its rules compare with.
     pub note: fn(&S),
     pub spots: &'static [&'static str],
@@ -79,15 +87,21 @@ impl<S> Clone for Model<S> {
 
 pub struct App<S: 'static> {
     pub rt: Runtime<S>,
+    key_capture: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
     /// The last text put on the clipboard by the last action.
     pub copied: Option<String>,
     /// Whether the last action pointed at a control that was on screen and enabled.
     pub hit: bool,
-    /// The screen before the last action.
+    /// The screen before the last action, and before the one ahead of it if that was cut short.
     before: Vec<ElementInfo>,
+    earlier: Vec<ElementInfo>,
     pointer: (f32, f32),
+    /// The path of the focus before the last press.
+    pressed_with: Option<String>,
     /// Whether the last action was cut short by this one.
     hurried: bool,
+    /// The spot of the last action, if that was a click cut short.
+    turnable: Option<String>,
     /// Seconds since the last frame that was checked, and whether it had motion.
     unseen: f64,
     moving: bool,
@@ -144,16 +158,39 @@ impl<S> App<S> {
 
     fn frame(&mut self, seconds: f64) {
         // Toasts move by a timer that wakes for every frame, which the runtime does not count as motion.
-        let moving = self.rt.frame(seconds) || self.rt.next_wake().is_some_and(|wait| wait.as_secs_f64() < 1.1 * FRAME);
+        let mut moving =
+            self.rt.frame(seconds) || self.rt.next_wake().is_some_and(|wait| wait.as_secs_f64() < 1.1 * FRAME);
+        for id in self.rt.core_mut().take_after_presented() {
+            self.rt.core_mut().answer_after_presented(id, rune::PresentedOutcome::Presented(None));
+            moving = true;
+        }
         self.unseen += seconds;
+        // The focus follows a press a frame later.
+        if self.watch.pressed_at.is_some_and(|at| self.rt.clock() - at < 3.0 * FRAME)
+            && self.focus().is_some_and(|e| Some(&e.path) != self.pressed_with.as_ref())
+        {
+            self.watch.refocused_at = self.watch.pressed_at;
+        }
         // A frame like the one before says nothing new. A pointer on its way is seen 60 times a second.
         let new = moving || self.moving || self.watch.touched || self.unseen > 6.0 * FRAME;
         if new && self.unseen > FRAME - 0.001 {
-            self.watch.see(Frame::new(self.rt.clock(), self.rt.elements()));
+            let turn = |key: &str| self.rt.presented_pose(key).map(|p| p.rotation());
+            self.watch.see(Frame::new(self.rt.clock(), self.rt.elements(), turn));
             (self.unseen, self.moving) = (0.0, moving);
         } else if !new {
             self.watch.quiet = self.rt.clock();
         }
+    }
+
+    fn press(&mut self, x: f32, y: f32) {
+        self.pressed_with = self.focus().map(|e| e.path);
+        self.rt.pointer_down(x, y);
+        self.watch.pressed_at = Some(self.rt.clock());
+    }
+
+    /// Whether this key was on the screen before the last action or shortly before that.
+    pub fn lately_had(&self, key: &str) -> bool {
+        self.before.iter().chain(&self.earlier).any(|e| e.key.as_deref() == Some(key))
     }
 
     fn touch(&mut self, by_key: bool) {
@@ -177,25 +214,36 @@ impl<S> App<S> {
             }
         }
         self.pointer = (x1, y1);
-        // A part in motion can leave the place where the pointer went.
-        self.hit = self.at(spot).is_some_and(|e| {
+        self.hit = self.under(spot);
+    }
+
+    /// Whether the pointer is on the spot. A part in motion can leave the place where the pointer went.
+    fn under(&self, spot: &str) -> bool {
+        let (px, py) = self.pointer;
+        self.at(spot).is_some_and(|e| {
             let [x, y, w, h] = e.rect;
-            !e.disabled && (x..=x + w).contains(&x1) && (y..=y + h).contains(&y1)
-        });
+            !e.disabled && (x..=x + w).contains(&px) && (y..=y + h).contains(&py)
+        })
     }
 
     fn apply(&mut self, step: &Step) {
         (self.copied, self.hit) = (None, false);
-        self.before = self.rt.elements();
-        self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)));
+        self.turnable = step.act.clicked().filter(|_| step.then.is_some()).map(str::to_owned);
+        let before = std::mem::replace(&mut self.before, self.rt.elements());
+        self.earlier = if self.hurried { before } else { Vec::new() };
+        // Waiting and a change of the theme are no input: what the last key began goes on.
+        let idle = matches!(step.act, Act::Wait(_) | Act::Theme);
+        self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)) || idle && self.watch.by_key);
         match &step.act {
             Act::Move(spot) => self.slide(spot, false),
             Act::Click(spot) | Act::SlowClick(spot) => {
                 self.slide(spot, matches!(step.act, Act::SlowClick(_)));
                 let (x, y) = self.pointer;
-                self.rt.pointer_down(x, y);
+                self.press(x, y);
                 self.touch(false);
                 self.run(f64::from(step.hold + 1) * FRAME);
+                // A click needs the part under the pointer at the press and at the release, as in a browser.
+                self.hit &= self.under(spot);
                 self.rt.pointer_up(x, y);
                 self.touch(false);
             }
@@ -204,7 +252,7 @@ impl<S> App<S> {
                 let (mut x, y) = self.pointer;
                 x += *off as f32;
                 self.rt.pointer_move(x, y);
-                self.rt.pointer_down(x, y);
+                self.press(x, y);
                 self.touch(false);
                 self.run(f64::from(step.hold + 1) * FRAME);
                 for _ in 0..by.abs() {
@@ -229,7 +277,14 @@ impl<S> App<S> {
                 let base = name.strip_prefix("Shift").filter(|_| name != "ShiftLeft").unwrap_or(name);
                 let base = if name == "ShiftLeft" { "Left" } else { base };
                 let mods = if shift { Mods::SHIFT } else { Mods::NONE };
-                self.rt.key(KeyEvent { key: key(base), mods });
+                let event = KeyEvent { key: key(base), mods };
+                let mut used = false;
+                if let Some(capture) = self.key_capture {
+                    self.rt.update(|s, tx| used = capture(s, &event, tx));
+                }
+                if !used {
+                    self.rt.key(event);
+                }
             }
             Act::Type(text) => {
                 for c in text.chars() {
@@ -283,6 +338,7 @@ fn key(name: &str) -> Key {
         "PageDown" => Key::PageDown,
         "Backspace" => Key::Backspace,
         "Space" => Key::Text(" ".into()),
+        "F6" => Key::Function(6),
         other => panic!("unknown key {other}"),
     }
 }
@@ -303,11 +359,15 @@ impl<S: 'static> Host for Model<S> {
         rt.poll = self.poll;
         let mut app = App {
             rt,
+            key_capture: self.key_capture,
             copied: None,
             hit: false,
             before: Vec::new(),
+            earlier: Vec::new(),
             pointer: (590.0, 490.0),
+            pressed_with: None,
             hurried: false,
+            turnable: None,
             unseen: 0.0,
             moving: true,
             watch: Watch::new(self.id),
@@ -320,7 +380,7 @@ impl<S: 'static> Host for Model<S> {
         (self.note)(&app.rt.state);
         app.apply(&step);
         if step.then.is_none() {
-            let mut faults = vec![(self.check)(app, &step.act)];
+            let mut faults = vec![(self.check)(app, &step.act), says_once(app)];
             if std::env::var_os("TEAR_OWN").is_none() {
                 faults.extend(self.same_as_fresh(app));
             }
@@ -343,6 +403,7 @@ impl<S: 'static> Host for Model<S> {
 impl<S: 'static> Model<S> {
     /// Draws the same state in a window without a past and compares.
     fn same_as_fresh(&self, app: &mut App<S>) -> [Result<(), Failure>; 2] {
+        let put_back = self.keep.map(|keep| keep(&app.rt.state));
         let state = std::mem::replace(&mut app.rt.state, (self.init)());
         let mut fresh = Runtime::new(state, self.view, SIZE, app.rt.env());
         for _ in 0..4 {
@@ -364,13 +425,46 @@ impl<S: 'static> Model<S> {
                 None => true,
             })
             .collect();
-        let frame = Frame::new(fresh.clock(), fresh.elements());
+        let frame = Frame::new(fresh.clock(), fresh.elements(), |_| None);
         app.rt.state = std::mem::replace(&mut fresh.state, (self.init)());
+        if let Some(put_back) = put_back {
+            put_back(&mut app.rt.state);
+        }
         let shown = rule("the-screen-shows-the-state", missing.is_empty(), || {
             format!("{missing:?} is missing. The same state shows it in a fresh window")
         });
         [shown, app.watch.last().map_or(Ok(()), |now| same_as_fresh(now, &frame))]
     }
+}
+
+/// A text that is drawn twice for its colour fade must still be read once.
+fn says_once<S>(app: &App<S>) -> Result<(), Failure> {
+    // A text of the author can repeat itself. Only a name that was put together is judged.
+    for e in app.rt.elements().iter().filter(|e| !e.exiting && e.text.is_none()) {
+        let words: Vec<&str> = e.accessible_name.as_deref().unwrap_or_default().split_whitespace().collect();
+        let (first, second) = words.split_at(words.len() / 2);
+        rule("a-name-says-its-words-once", words.is_empty() || first != second, || {
+            format!("{} is named {:?}", e.path, words.join(" "))
+        })?;
+    }
+    let tree = app.rt.accessibility_tree();
+    let nodes: std::collections::HashMap<_, _> = tree.nodes.iter().map(|(id, node)| (*id, node)).collect();
+    for (_, parent) in &tree.nodes {
+        // Outside a control. Rune itself leaves out what a control's name already says.
+        let mut read = std::collections::HashSet::new();
+        for node in parent.children().iter().filter_map(|id| nodes.get(id)) {
+            if node.role() != Role::Label {
+                continue;
+            }
+            if let (Some(text), Some(b)) = (node.value().or(node.label()), node.bounds()) {
+                let place = [b.x0, b.y0].map(|v| v.round() as i64);
+                rule("a-text-is-read-once", read.insert((text.to_owned(), place)), || {
+                    format!("{text:?} is in the tree twice at {place:?} of {:?} {:?}", parent.role(), parent.label())
+                })?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Half of the steps wait for rest. The others are cut short after 17 to 300 ms.
@@ -425,6 +519,11 @@ impl<S: 'static> Test for Model<S> {
         all.extend(drags.map(|(s, off, by)| step("drag", Act::Drag(s.to_string(), *off, *by))));
         all.push(step("theme", Act::Theme));
         all.extend(self.wheels.iter().map(|dy| step("wheel", Act::Wheel(*dy))));
+        // The same click again turns a motion halfway. By chance alone that is rare in a model with many controls.
+        if let Some(spot) = app.turnable.as_ref().filter(|s| app.at(s).is_some()) {
+            let others = all.len() as u32;
+            all.push(step("again", Act::Click(spot.clone())).weight(others));
+        }
         all
     }
 

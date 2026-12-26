@@ -12,14 +12,20 @@ use rune::{StateAccess, TextEdit, Tx};
 use super::actions::StateLens;
 use super::diff_view::DiffViewState;
 use super::file_tree::ArtifactsTreeState;
-use super::types::{ArtifactsError, CompareMode, CreateMode, DiffMode, Location, NewToken, Repo, RepoLocation, Tab};
+use super::types::{
+    ArtifactsError, ArtifactsNavigateDetails, CompareMode, CreateMode, DiffMode, Location, NewToken, Repo,
+    RepoLocation, Tab,
+};
 
 /// How wide the file toolbar lays itself out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToolbarMode {
+    /// The full toolbar. Used from 768 points wide.
     #[default]
     Wide,
+    /// The compact toolbar. Used from 640 to 768 points wide, with its own sidebar toggle.
     Narrow,
+    /// The phone layout. Used below 640 points wide. The branch picker and file tree open as sheets in a 56 point bar.
     Mobile,
 }
 
@@ -28,8 +34,11 @@ pub enum ToolbarMode {
 pub enum RepoDialog {
     /// The phone action sheet.
     Actions,
+    /// The clone dialog. It shows the Git URL and a button that creates a token and copies the clone command.
     Clone,
+    /// The fork dialog. You name the new repository and the fork handler creates it.
     Fork,
+    /// The delete dialog. You type the repository name to confirm the delete handler.
     Delete,
 }
 
@@ -44,11 +53,19 @@ pub enum CompareView {
 /// The fields of the create or import form.
 #[derive(Clone, Debug, Default)]
 pub struct CreateForm {
+    /// The repository name in the create, import and fork forms. The delete form holds the typed confirmation here.
     pub name: TextEdit,
+    /// The repository description in the create and import forms. The fork, delete and clone forms hold the
+    /// repository owner here to mark which dialog is open.
     pub description: TextEdit,
+    /// The source repository URL in the import form. Only the import form uses it.
     pub url: TextEdit,
+    /// The source branch in the import form. Leave it empty for the repository's default branch. Only the
+    /// import form uses it.
     pub branch: TextEdit,
+    /// Whether an action started from a form still runs. The form disables its fields and shows its button as busy.
     pub pending: bool,
+    /// The error banner the create, import, fork, delete, clone and new-token forms show. Clearing it hides the banner.
     pub error: Option<String>,
 }
 
@@ -127,13 +144,36 @@ pub(crate) fn settle_finished(mut s: StateAccess<'_>, lens: &StateLens, tx: &mut
     }
 }
 
+/// A location-change callback with the app state erased behind `Any`.
+pub(crate) type LocationChangeHandler =
+    Rc<dyn for<'a, 'b> Fn(&'a mut dyn std::any::Any, Option<Location>, ArtifactsNavigateDetails, &'b mut Tx)>;
+
+/// A location-change callback that receives the erased app state access.
+pub(crate) type LocationAccessHandler =
+    Rc<dyn for<'a, 'b> Fn(StateAccess<'a>, Option<Location>, ArtifactsNavigateDetails, &'b mut Tx)>;
+
+#[derive(Clone, Default)]
+pub(crate) struct LocationHook {
+    pub(crate) typed: Option<LocationChangeHandler>,
+    pub(crate) access: Option<LocationAccessHandler>,
+}
+
+impl fmt::Debug for LocationHook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("LocationHook").field(&self.typed.is_some()).finish()
+    }
+}
+
 /// The place in the block and the open controls.
 #[derive(Clone, Debug)]
 pub struct ArtifactsState {
     /// Where the block shows. `None` is the repository list.
     pub location: Option<Location>,
+    /// The location-change callback installed by the root builder.
+    pub(crate) location_hook: std::cell::RefCell<LocationHook>,
     /// The repository list's search text.
     pub filter: TextEdit,
+    /// Whether the repository list's search field is open. It stays open when the query is empty.
     pub filtering: bool,
     /// The file finder is open.
     pub finder_open: bool,
@@ -145,16 +185,21 @@ pub struct ArtifactsState {
     pub recent_key: String,
     /// Open folders in the file tree.
     pub expanded: HashSet<String>,
+    /// Whether the file tree sidebar is open. It starts open. The narrow desktop layout uses
+    /// `narrow_sidebar_open` instead.
     pub sidebar_open: bool,
     /// The sidebar is open in the narrow desktop layout. It starts closed there.
     pub narrow_sidebar_open: bool,
     /// The pointer is over the sidebar button, so its divider leans the way it will move.
     pub(crate) sidebar_hover: bool,
+    /// The toolbar layout for the current width. The block updates it as the width changes.
     pub toolbar_mode: ToolbarMode,
     /// The repository menu's open dialog.
     pub repo_dialog: Option<RepoDialog>,
     /// The clone popover or sheet is open.
     pub clone_open: bool,
+    /// The clone popover has lost its body and leaves with the next frame.
+    pub(crate) clone_emptied: bool,
     /// The repository list's New repository menu is open.
     pub new_repo_menu_open: bool,
     /// The repository switcher menu in the header is open.
@@ -179,6 +224,8 @@ pub struct ArtifactsState {
     pub file_menu_open: bool,
     /// The last navigation asked the next view to take focus.
     pub arrival: bool,
+    /// The single invisible keyboard stop that holds the focus place after a control left.
+    pub focus_stop: Option<String>,
     /// The last navigation came from the keyboard, so the arrival focus shows its ring.
     pub arrival_ring: bool,
     /// The file key whose code view shows every line.
@@ -195,16 +242,30 @@ pub struct ArtifactsState {
     pub diff_mode: DiffMode,
     /// Files opened in a diff list, by path.
     pub expanded_files: HashSet<String>,
+    /// The open tab of the compare view: files or commits.
     pub compare_view: CompareView,
+    /// The fields of the open create, import, fork, delete, clone or new-token form.
     pub create_form: CreateForm,
     /// Bump this to reload the current place from the app's data.
     pub generation: u64,
     pub(crate) waiting: Option<Waiting>,
     pub(crate) tab_strip: TabStrip,
+    /// Whether the tabs show the edge fade: refreshed only on mount, resize and scroll, as Kumo's observer does.
+    pub(crate) tab_fade: bool,
+    /// The mounted tab set and labels the last overflow measurement saw.
+    pub(crate) tab_sig: String,
     /// The tab before this one.
     pub(crate) tab_before: Option<Tab>,
     /// Whether the last press on a tab went back to the tab before.
     pub(crate) tab_returns: bool,
+    /// The branch label's last target (Commits is open), when it last changed, and the reversing factor of that change.
+    pub(crate) branch_label_open: Option<bool>,
+    pub(crate) branch_label_since: f64,
+    pub(crate) branch_label_factor: f32,
+    /// The label turned open in this frame and keeps its opacity; the next frame starts the fade.
+    pub(crate) branch_label_held: bool,
+    /// Seconds left of the wait before the label fades in.
+    pub(crate) branch_label_wait: f32,
 }
 
 /// How far the repository's tabs are scrolled, and how far they can go.
@@ -219,6 +280,7 @@ impl Default for ArtifactsState {
     fn default() -> ArtifactsState {
         ArtifactsState {
             location: None,
+            location_hook: std::cell::RefCell::new(LocationHook::default()),
             filter: TextEdit::default(),
             filtering: false,
             finder_open: false,
@@ -232,6 +294,7 @@ impl Default for ArtifactsState {
             toolbar_mode: ToolbarMode::Wide,
             repo_dialog: None,
             clone_open: false,
+            clone_emptied: false,
             new_repo_menu_open: false,
             switcher_open: false,
             ref_picker_open: None,
@@ -244,6 +307,7 @@ impl Default for ArtifactsState {
             diff: DiffViewState::new(),
             file_menu_open: false,
             arrival: false,
+            focus_stop: None,
             arrival_ring: false,
             show_all_lines: None,
             finder_limit_query: String::new(),
@@ -257,13 +321,63 @@ impl Default for ArtifactsState {
             generation: 0,
             waiting: None,
             tab_strip: TabStrip::default(),
+            tab_fade: false,
+            tab_sig: String::new(),
             tab_before: None,
             tab_returns: false,
+            branch_label_open: None,
+            branch_label_since: 0.0,
+            branch_label_factor: 1.0,
+            branch_label_held: false,
+            branch_label_wait: 0.0,
         }
     }
 }
 
+/// Kumo's `ease-out` class on the branch label: cubic-bezier(0, 0, 0.2, 1).
+pub(crate) const BRANCH_LABEL_EASE: rune::Easing = rune::Easing::cubic(0.0, 0.0, 0.2, 1.0);
+
+/// Seconds the branch label waits before it fades in.
+const BRANCH_LABEL_WAIT: f64 = 0.125;
+
 impl ArtifactsState {
+    /// Records a tab press that may switch the branch label, with the time and factor CSS uses for the new transition.
+    pub(crate) fn note_branch_label(&mut self, was_open: bool, now: f64) {
+        let open = self.repo_location().is_some_and(|location| location.tab == Tab::Commits);
+        if self.branch_label_open != Some(was_open) {
+            self.branch_label_open = Some(was_open);
+            self.branch_label_since = now - 10.0;
+            self.branch_label_factor = 1.0;
+        }
+        if open == was_open {
+            return;
+        }
+        let since = (now - self.branch_label_since).max(0.0);
+        let old_factor = self.branch_label_factor.clamp(0.0, 1.0);
+        let fade = 0.075 * f64::from(old_factor);
+        let active = since - if was_open { BRANCH_LABEL_WAIT } else { 0.0 };
+        let p = if active <= 0.0 {
+            0.0
+        } else if fade <= 1e-9 {
+            1.0
+        } else {
+            f64::from(BRANCH_LABEL_EASE.eval((active / fade).min(1.0) as f32))
+        };
+        let f_new = (p * f64::from(old_factor) + (1.0 - f64::from(old_factor))).abs().clamp(0.0, 1.0);
+        self.branch_label_open = Some(open);
+        self.branch_label_since = now;
+        self.branch_label_factor = f_new as f32;
+        self.branch_label_held = open;
+    }
+
+    /// Starts the fade of a held branch label with what is left of its wait.
+    pub(crate) fn release_branch_label(&mut self, now: f64) {
+        if self.branch_label_held {
+            self.branch_label_held = false;
+            self.branch_label_wait = (BRANCH_LABEL_WAIT - (now - self.branch_label_since)).max(0.0) as f32;
+        }
+    }
+
     /// The repository list, with the sidebar open and the split diff layout.
     pub fn new() -> ArtifactsState {
         ArtifactsState::default()
@@ -276,13 +390,38 @@ impl ArtifactsState {
         state
     }
 
+    /// Installs the erased location callback for this build.
+    pub(crate) fn set_location_hook(&self, hook: LocationHook) {
+        *self.location_hook.borrow_mut() = hook;
+    }
+
+    pub(crate) fn location_change(&self) -> LocationHook {
+        self.location_hook.borrow().clone()
+    }
+
     /// The open repository and where in it, if the block is in one.
     pub fn repo_location(&self) -> Option<&RepoLocation> {
         self.location.as_ref().and_then(Location::repo)
     }
 
     /// Goes somewhere. Closes transient controls and clears the finder when it leaves the files view.
+    ///
+    /// This is the app moving the block, so `Artifacts::on_location_change` does not run.
     pub fn navigate(&mut self, location: Option<Location>) {
+        self.navigate_inner(location, false);
+    }
+
+    /// Goes somewhere and shows the arrival focus ring when `ring` is true.
+    pub(crate) fn navigate_ring(&mut self, location: Option<Location>, ring: bool) {
+        self.navigate_inner(location, ring);
+    }
+
+    /// Goes somewhere after a folder correction. The caller supplies `replace`.
+    pub(crate) fn navigate_replacing(&mut self, location: Option<Location>) {
+        self.navigate_inner(location, false);
+    }
+
+    fn navigate_inner(&mut self, location: Option<Location>, ring: bool) {
         let same_repo = match (&self.location, &location) {
             (Some(Location::Repo(before)), Some(Location::Repo(after))) => {
                 before.repo == after.repo && before.namespace == after.namespace && before.git_ref == after.git_ref
@@ -296,11 +435,22 @@ impl ArtifactsState {
             _ => false,
         };
         let leaving_create = matches!(&self.location, Some(Location::Create(_)));
+        let same_tabs = matches!(
+            (&self.location, &location),
+            (Some(Location::Repo(before)), Some(Location::Repo(after)))
+                if before.repo == after.repo && before.namespace == after.namespace
+        );
+        if !same_tabs {
+            // A new repository mounts a fresh tab list, which measures its overflow again.
+            self.tab_strip = TabStrip::default();
+            self.tab_fade = false;
+            self.tab_sig.clear();
+        }
         self.location = location;
 
         self.new_repo_menu_open = false;
         self.arrival = true;
-        self.arrival_ring = false;
+        self.arrival_ring = ring;
         self.switcher_open = false;
         self.ref_picker_open = None;
         self.ref_query = TextEdit::default();
@@ -313,6 +463,7 @@ impl ArtifactsState {
         self.file_menu_open = false;
         self.repo_dialog = None;
         self.clone_open = false;
+        self.clone_emptied = false;
         self.token_sheet = None;
         self.token_confirm = None;
         if leaving_create {
@@ -421,6 +572,7 @@ impl ArtifactsState {
         self.navigate(None);
     }
 
+    /// Flips `sidebar_open`. It does not change `narrow_sidebar_open`.
     pub fn toggle_sidebar(&mut self) {
         self.sidebar_open = !self.sidebar_open;
     }

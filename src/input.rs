@@ -1,7 +1,8 @@
-use rune::{Color, Cursor, El, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
+use rune::{CaretStyle, Color, Cursor, El, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
 
 use crate::Theme;
 use crate::base::{Size, Wire, field_width, focus_ring, ringed, selection_color, still, wired};
+use crate::field::{FieldError, under_error};
 use crate::type_::{BASE, XS};
 
 /// Height, side padding, inner padding, radius and text for a field size.
@@ -13,6 +14,16 @@ pub(crate) fn metrics(size: Size) -> (f32, f32, f32, f32, TextStyle) {
         Size::Base => (h, 12.0, 8.0, 8.0, BASE),
         Size::Lg => (h, 16.0, 10.0, 8.0, BASE),
     }
+}
+
+/// Chrome draws a caret and a selection at the font's height, while Rune trims its caret by a fifth of the
+/// line box and fills the selection with the whole line box. Use the font's line height for the caret, and
+/// its rounded ascent plus descent for the selection.
+pub(crate) fn field_line(edit: &TextEdit, font: TextStyle) -> f32 {
+    if edit.anchor == edit.focus {
+        return font.line_px();
+    }
+    if font.size > 12.0 { (0.96875 * font.size).round() + (0.2412 * font.size).round() } else { font.line_px() }
 }
 
 /// The surface and ring of a field. The ring thickens while focus is inside.
@@ -28,6 +39,7 @@ pub(crate) fn bare(edit: &TextEdit, style: TextStyle, k: &Theme, placeholder: &s
     text_input(edit, style)
         .color(k.text_default)
         .caret_color(k.text_default)
+        .caret_style(CaretStyle::new().width(1.0))
         .placeholder(placeholder, k.text_placeholder)
         .focus_ring(0.0, 0.0, Color::TRANSPARENT)
         .single_line()
@@ -64,7 +76,7 @@ macro_rules! field_setters {
             self.with(move |e| e.read_only(read_only))
         }
 
-        /// Where the text lives: `.on_edit(|s: &mut App| &mut s.name)`. Without it the field is read-only.
+        /// Where your app keeps the text: `.on_edit(|s: &mut App| &mut s.field)`. Without it the field is read-only.
         pub fn on_edit<S: 'static>(self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
             self.with(move |e| e.on_edit(f))
         }
@@ -96,8 +108,9 @@ pub(crate) use field_setters;
 /// # use kumo_rune::{Input, Theme};
 /// # use rune::TextEdit;
 /// struct App { name: TextEdit }
-/// # let s = App { name: TextEdit::default() };
-/// Input::new(&s.name).placeholder("Name").on_edit(|s: &mut App| &mut s.name).build(Theme::light());
+/// let s = App { name: TextEdit::default() };
+/// Input::new(&s.name).placeholder("Name").error("A name is required").on_edit(|s: &mut App| &mut s.name)
+///     .build(Theme::light());
 /// ```
 pub struct Input<'a> {
     pub(crate) edit: &'a TextEdit,
@@ -107,6 +120,8 @@ pub struct Input<'a> {
     width: Option<f32>,
     invalid: bool,
     disabled: bool,
+    focusable_when_disabled: bool,
+    error: Option<FieldError>,
     wire: Vec<Wire>,
 }
 
@@ -121,11 +136,28 @@ impl<'a> Input<'a> {
             width: None,
             invalid: false,
             disabled: false,
+            focusable_when_disabled: true,
+            error: None,
             wire: Vec::new(),
         }
     }
 
     field_setters!();
+
+    /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
+    /// `Option` of either. An empty message shows nothing.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
+        self.invalid |= self.error.is_some();
+        self
+    }
+
+    /// Whether a disabled input stays in the focus order inside a `Toolbar`. On by default.
+    /// Outside a toolbar the option has no effect.
+    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
+        self.focusable_when_disabled = focusable;
+        self
+    }
 
     /// The control height.
     pub fn size(mut self, size: Size) -> Self {
@@ -133,7 +165,8 @@ impl<'a> Input<'a> {
         self
     }
 
-    /// Fills the parent's width unless you set one.
+    /// The field's width. Without it the field fills a column or a grid cell, and is as wide as a browser makes it
+    /// (about 20 characters) in a row or a plain `el`.
     pub fn width(mut self, points: f32) -> Self {
         self.width = Some(points);
         self
@@ -144,16 +177,22 @@ impl<'a> Input<'a> {
         self.width
     }
 
+    /// Whether this builder is disabled.
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// Whether a `Toolbar` keeps this input in the focus order while it is disabled. Only a `Toolbar` reads it.
+    pub(crate) fn keeps_focus_when_disabled(&self) -> bool {
+        self.focusable_when_disabled
+    }
+
     /// The text element alone, with its padding, for a container that draws the surface.
     pub(crate) fn face(self, k: &Theme) -> El {
         let (h, pad, _, _, font) = metrics(self.size);
         let ink = if self.disabled { k.text_inactive } else { k.text_default };
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
-        let line = if font.size > 12.0 {
-            (0.96875 * font.size).round() + (0.2412 * font.size).round()
-        } else {
-            font.line_px()
-        };
+        let line = field_line(self.edit, font);
         let fitted = font.lh(line);
         let e = bare(self.edit, fitted, k, &self.placeholder)
             .color(ink)
@@ -174,11 +213,15 @@ impl<'a> Input<'a> {
     }
 
     /// Draws the field.
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(mut self, k: &Theme) -> El {
         let (_, _, _, radius, _) = metrics(self.size);
-        let (invalid, width) = (self.invalid, self.width);
+        let (invalid, width, error) = (self.invalid, self.width, self.error.take());
         let e = field_box(row(), k, radius, invalid).child(self.face(k).shrink());
-        if let Some(w) = width { e.w(w) } else { e }
+        let e = if let Some(w) = width { e.w(w) } else { e };
+        match error {
+            Some(error) => under_error(e, error, k),
+            None => e,
+        }
     }
 }
 

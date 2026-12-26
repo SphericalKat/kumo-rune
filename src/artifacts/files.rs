@@ -6,20 +6,19 @@ use std::rc::Rc;
 use rune::text::advance;
 use rune::{
     Anim, AnimExt, Color, Cursor, Curve, El, GridTrack, HasPopup, Icon, IconSource, JustifySelf, Key, KeyEvent,
-    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Tx, TxHandler, col, el, row,
+    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
 use super::code::{MAX_LINES, artifacts_code};
 use super::file_tree::FileSearch;
-use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::markdown::ArtifactsMarkdown;
 use super::previews::{
     ArtifactsPreview, MAX_PREVIEW_BYTES, PreviewSlot, file_byte_size, find_preview_for_file, find_preview_for_path,
-    find_preview_icon, preview_byte_limit,
+    options_file_icon, preview_byte_limit,
 };
-use super::root::FileActionFn;
+use super::root::{FileActionFn, moved, moved_lens, moved_replace};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsFileListRetry, ArtifactsMatches,
     ArtifactsSkeleton, ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus,
@@ -36,7 +35,7 @@ use super::util::{
     parent_path, resolve_location, split_lines,
 };
 use crate::base::{
-    EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, on, ringed, say, say_pretty,
+    EASE, SHADOW_LG, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, ringed, say, say_pretty,
     still, toward,
 };
 use crate::popup::Tips;
@@ -221,9 +220,15 @@ pub fn finder_input_key_handler<S: 'static>(
             let Some(first) = matches.first() else {
                 return false;
             };
-            state.open_file(first.clone());
-            state.arrival = true;
-            state.arrival_ring = tx.by_keys();
+            let ring = tx.by_keys();
+            let refused = moved(s, tx, &access, |state| {
+                state.open_file(first.clone());
+                state.arrival = true;
+                state.arrival_ring = ring;
+            });
+            if refused {
+                tx.blur();
+            }
             true
         }
         Key::Down => {
@@ -322,9 +327,11 @@ impl<'a, S: 'static> Ctx<'a, S> {
                     ..RepoLocation::default()
                 }
             };
-            let state = access(s);
-            state.navigate(Some(Location::Repo(next)));
-            state.arrival_ring = tx.by_keys();
+            let ring = tx.by_keys();
+            moved(s, tx, &access, |state| {
+                state.navigate(Some(Location::Repo(next)));
+                state.arrival_ring = ring;
+            });
         })
     }
 }
@@ -463,10 +470,10 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
                     let labels = ctx.labels;
                     let access = Rc::clone(&ctx.access);
                     let labels = labels.clone();
-                    let previews = ctx.options.previews.clone();
+                    let options = ctx.options.clone();
                     let theme = *k;
                     let rows = DirectoryRows::new(entries)
-                        .render(move |entry| entry_row(entry, &folder, &labels, &access, &previews, &theme))
+                        .render(move |entry| entry_row(entry, &folder, &labels, &access, &options, &theme))
                         .key(list_key)
                         .build(k);
                     body = body.child(rows);
@@ -646,12 +653,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .min_w(0.0)
                             .items_center()
                             .gap(6.0)
-                            .child(
-                                ArtifactsFileIcon::new(&path)
-                                    .preview(find_preview_icon(&ctx.options.previews, &path))
-                                    .size(14.0)
-                                    .build(k),
-                            )
+                            .child(options_file_icon(&path, ctx.options, 14.0, k))
                             .child(ArtifactsFileLabel::new(&name).style(weight(XS, 600.0)).build(k)),
                     );
                 }
@@ -699,7 +701,9 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .labels(ctx.labels)
                             .ui(ctx.ui)
                             .on_link_handler(link)
-                            .highlighter(ctx.options.highlighter.clone())
+                            .render_file_icon(ctx.options.render_file_icon.clone())
+                            .render_diff(ctx.options.render_diff.clone())
+                            .previews(ctx.options.previews.clone())
                             .on_download(download_handler(&ctx.on_download, data));
                         if let Some(open) = &ctx.on_view_raw {
                             let open = Rc::clone(open);
@@ -709,8 +713,10 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         if view_state.kind == Some(FileKind::Text) {
                             let access = Rc::clone(&ctx.access);
                             let target = path.clone();
-                            slot = slot.on_show_code(move |s: &mut S| {
-                                show_view_in(access(s), &target, FileViewKind::Code);
+                            slot = slot.on_show_code(move |s: &mut S, tx: &mut Tx| {
+                                moved(s, tx, &access, |state| {
+                                    show_view_in(state, &target, FileViewKind::Code);
+                                });
                             });
                         }
                         parts.push(slot.width(ctx.width).build(k, layer));
@@ -727,12 +733,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                     };
                     parts.push(
                         ArtifactsEmpty::new(ctx.labels.binary_file.clone())
-                            .icon(
-                                ArtifactsFileIcon::new(&data.path)
-                                    .preview(find_preview_icon(&ctx.options.previews, &data.path))
-                                    .size(32.0)
-                                    .build(k),
-                            )
+                            .icon(options_file_icon(&data.path, ctx.options, 32.0, k))
                             .description(description)
                             .build(k),
                     );
@@ -742,7 +743,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         if truncated { lines.iter().take(MAX_LINES).cloned().collect() } else { lines.clone() };
                     let contents = if truncated { shown.join("\n") } else { data.file.contents.clone() };
                     let input = super::types::RenderCodeInput { path: path.clone(), contents, lines: shown, truncated };
-                    let code = artifacts_code(&input, ctx.options.highlighter.as_ref(), k);
+                    let code = artifacts_code(&input, k);
                     let section = el()
                         .key(section_key.clone())
                         .role("region")
@@ -824,8 +825,10 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                 ..RepoLocation::default()
             };
             let access = Rc::clone(&ctx.access);
-            root = root.on_mount(move |s: &mut S, _: &mut Tx| {
-                access(s).navigate(Some(Location::Repo(next.clone())));
+            root = root.on_mount(move |s: &mut S, tx: &mut Tx| {
+                moved_replace(s, tx, &access, |state| {
+                    state.navigate_replacing(Some(Location::Repo(next.clone())));
+                });
             });
         } else if ctx.arrived && ready {
             let access = Rc::clone(&ctx.access);
@@ -884,12 +887,6 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         self
     }
 
-    /// Adds path content, such as breadcrumbs or the file name.
-    pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
-        self.children.extend(children);
-        self
-    }
-
     /// The finder morph that expands over the path content.
     pub fn finder(mut self, finder: El) -> Self {
         self.finder = Some(finder);
@@ -924,6 +921,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         let mut fading = row()
             .key(format!("{prefix}-content"))
             .min_w(0.0)
+            .transition(Transition::none())
             .animated_changes()
             .frame_motion(Anim::INSTANT)
             .opacity(if finder_open { 0.0 } else { 1.0 })
@@ -939,7 +937,14 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             fading = fading.inert().a11y_hidden();
         }
         // Only the row fades; the parts in it change at once.
-        let mut content = row().min_w(0.0).grow(1.0).shrink().items_center().gap(8.0).instant_changes();
+        let mut content = row()
+            .min_w(0.0)
+            .grow(1.0)
+            .shrink()
+            .items_center()
+            .gap(8.0)
+            .instant_changes()
+            .transition(Transition::none());
         content = content.children(self.children);
         if ctx.state.toolbar_mode == ToolbarMode::Wide {
             let preview = if let Some(pending) = &pending {
@@ -1130,6 +1135,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             index + 1 == recent.len(),
                             &self.on_reveal,
                             &tips,
+                            ctx.options,
                             k,
                         );
                         list = list.child(
@@ -1158,7 +1164,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let match_list: Rc<Vec<String>> = Rc::new(all_matches);
                 let row_keys = Rc::clone(&keys);
                 let row_matches = Rc::clone(&match_list);
-                let row_total = row_matches.len();
+                let row_total = visible;
                 let row_query = query_raw.clone();
                 let row_labels = ctx.labels.clone();
                 let row_access = Rc::clone(&ctx.access);
@@ -1167,6 +1173,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let row_tips = tips.clone();
                 let show_sidebar = has_sidebar && self.on_reveal.is_some();
                 let theme = *k;
+                let row_options = ctx.options.clone();
                 let access = Rc::clone(&ctx.access);
                 let query_for_limit = query_raw.clone();
                 let matches = ArtifactsMatches::new(paths, &ctx.state.recent_files, query_raw.clone())
@@ -1184,10 +1191,12 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                             index + 1 == row_total,
                             &row_reveal,
                             &row_tips,
+                            &row_options,
                             &theme,
                         )
                     })
                     .key(self.controls_key.clone())
+                    .row_keys(false)
                     .limit(limit)
                     .complete(complete)
                     .folders_read(search.folders_read)
@@ -1216,7 +1225,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
             }
             out
         });
-        el().w_full().min_w(0.0).child(body)
+        col().w_full().min_w(0.0).child(body)
     }
 }
 
@@ -1331,9 +1340,9 @@ fn file_view_skeleton(k: &Theme, toolbar: bool, readme: bool, width: f32) -> El 
     out.child(rows)
 }
 
-fn readme_title(name: &str, path: &str, k: &Theme) -> El {
+fn readme_title(name: &str, path: &str, options: &ArtifactsOptions, k: &Theme) -> El {
     section_title(k, true)
-        .child(ArtifactsFileIcon::new(path).size(14.0).build(k))
+        .child(options_file_icon(path, options, 14.0, k))
         .child(ArtifactsFileLabel::new(name).style(weight(XS, 600.0)).build(k))
 }
 
@@ -1373,7 +1382,7 @@ fn readme_section<S: 'static>(
         return Some(
             ArtifactsSkeleton::new()
                 .labels(ctx.labels)
-                .child(readme_title(&entry.name, readme_path, k))
+                .child(readme_title(&entry.name, readme_path, ctx.options, k))
                 .child(body)
                 .build(k),
         );
@@ -1391,7 +1400,9 @@ fn readme_section<S: 'static>(
             .labels(ctx.labels)
             .ui(ctx.ui)
             .on_link_handler(link)
-            .highlighter(ctx.options.highlighter.clone())
+            .render_file_icon(ctx.options.render_file_icon.clone())
+            .render_diff(ctx.options.render_diff.clone())
+            .previews(ctx.options.previews.clone())
             .on_download(download_handler(&ctx.on_download, file))
             .fallback(fallback);
         if let Some(open) = &ctx.on_view_raw {
@@ -1407,7 +1418,7 @@ fn readme_section<S: 'static>(
             .label(entry.name.clone())
             .w_full()
             .min_w(0.0)
-            .child(readme_title(&entry.name, readme_path, k))
+            .child(readme_title(&entry.name, readme_path, ctx.options, k))
             .child(body),
     )
 }
@@ -1417,7 +1428,7 @@ fn entry_row<S: 'static>(
     folder: &str,
     labels: &Labels,
     access: &Access<S>,
-    previews: &[ArtifactsPreview],
+    options: &ArtifactsOptions,
     k: &Theme,
 ) -> El {
     let is_folder = entry.kind == TreeEntryType::Tree;
@@ -1429,7 +1440,7 @@ fn entry_row<S: 'static>(
             .child(say(entry.name.clone(), SM, k.text_default).truncate().min_w(0.0).grow(1.0).shrink());
     } else {
         inner = inner
-            .child(ArtifactsFileIcon::new(&path).preview(find_preview_icon(previews, &path)).size(16.0).build(k))
+            .child(options_file_icon(&path, options, 16.0, k))
             .child(ArtifactsFileLabel::new(&entry.name).style(SM).build(k).min_w(0.0).grow(1.0).shrink());
     }
     if entry.kind == TreeEntryType::Gitlink {
@@ -1444,14 +1455,16 @@ fn entry_row<S: 'static>(
     let access = Rc::clone(access);
     let target = path.clone();
     let press = TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-        let state = access(s);
-        if is_folder {
-            state.open_folder(target.clone());
-        } else {
-            state.open_file(target.clone());
-        }
-        state.arrival = true;
-        state.arrival_ring = tx.by_keys();
+        let ring = tx.by_keys();
+        moved(s, tx, &access, |state| {
+            if is_folder {
+                state.open_folder(target.clone());
+            } else {
+                state.open_file(target.clone());
+            }
+            state.arrival = true;
+            state.arrival_ring = ring;
+        });
     });
     headless::Button::new(base.child(inner)).on_press(press).build()
 }
@@ -1526,12 +1539,7 @@ fn large_text_file<S: 'static>(ctx: &Ctx<'_, S>, file: &FileData, size: u64, k: 
         .gap(20.0)
         .px(16.0)
         .py(if ctx.width >= 640.0 { 80.0 } else { 48.0 })
-        .child(
-            ArtifactsFileIcon::new(&file.path)
-                .preview(find_preview_icon(&ctx.options.previews, &file.path))
-                .size(36.0)
-                .build(k),
-        )
+        .child(options_file_icon(&file.path, ctx.options, 36.0, k))
         .child(words)
         .child(
             say_pretty(ctx.labels.large_file_hint.clone(), SM, k.text_subtle)
@@ -1604,20 +1612,18 @@ fn view_tabs<S: 'static>(
         .radius(6.0)
         .fill(k.base)
         .paint_order(1)
+        .transition(Transition::none())
         .animated_changes()
         .frame_motion(Anim::INSTANT)
         .inert()
         .a11y_hidden();
     let indicator = ringed(indicator, 1.0, k.line, SHADOW_SM);
     let track = el().absolute(0.0, 0.0).w(total).h(26.0).radius(6.0).fill(k.recessed).inert().a11y_hidden();
-    let change = {
+    let lens = super::actions::state_lens({
         let access = Rc::clone(&access);
-        let path = path.to_owned();
-        on(move |s: &mut S, index: usize| {
-            let next = if index == 1 { FileViewKind::Code } else { FileViewKind::Preview };
-            show_view_in(access(s), &path, next);
-        })
-    };
+        move |s: &mut S| access(s)
+    });
+    let path = path.to_owned();
     let tabs_key = format!("{prefix}-view-tabs");
     let items = labels_text.into_iter().enumerate().map(|(index, label)| {
         let trigger = row()
@@ -1637,9 +1643,20 @@ fn view_tabs<S: 'static>(
         .tabs(items)
         .tablist(row().h(34.0).items_center().gap(0.0).px(2.0).py(4.0).ml(-2.0).mt(-4.0).paint_order(2).w_fit());
     let mut tabs = tabs;
-    tabs = tabs.on_select_handler(Rc::new(move |s, index, _, tx| change(index).call(s, tx)));
-    let mut outer =
-        el().h(26.0).w(total).shrink_by(0.0).mr(4.0).child(track).child(indicator).child(tabs.build_tablist());
+    tabs = tabs.on_select_handler(Rc::new(move |s, index, _, tx| {
+        let next = if index == 1 { FileViewKind::Code } else { FileViewKind::Preview };
+        moved_lens(s, tx, &lens, |state| show_view_in(state, &path, next));
+    }));
+    let mut outer = el()
+        .h(26.0)
+        .w(total)
+        .shrink_by(0.0)
+        .mr(4.0)
+        .radius(6.0)
+        .child(track)
+        .child(indicator)
+        .child(tabs.build_tablist());
+    outer = outer.transition(Transition::none());
     if inert {
         outer = outer.inert().a11y_hidden();
     }
@@ -1703,7 +1720,9 @@ fn file_actions<S: 'static>(
             items.push((
                 alternate.icon.clone(),
                 alternate.label.clone(),
-                TxHandler::new(move |s: &mut S, _: &mut Tx| show_view_in(access(s), &path, next)),
+                TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                    moved(s, tx, &access, |state| show_view_in(state, &path, next));
+                }),
             ));
         }
         if let Some(key) = &copy_key {
@@ -1736,13 +1755,7 @@ fn file_actions<S: 'static>(
             .pl(32.0)
             .pr(8.0)
             .py(8.0)
-            .child(
-                ArtifactsFileIcon::new(&file.path)
-                    .preview(find_preview_icon(&ctx.options.previews, &file.path))
-                    .size(14.0)
-                    .build(k)
-                    .absolute(8.0, 11.0),
-            )
+            .child(options_file_icon(&file.path, ctx.options, 14.0, k).absolute(8.0, 11.0))
             .child(say_pretty(base_name(&file.path), weight(SM.lh(20.0), 500.0), k.text_default).wrap().wrap_anywhere())
             .child(say(file_details(file, labels), XS, k.text_subtle));
         header = header.key(format!("{menu_key}-label"));
@@ -1794,19 +1807,17 @@ fn finder_row<S: 'static>(
     last: bool,
     on_reveal: &Option<RevealFn<S>>,
     tips: &Tips,
+    options: &ArtifactsOptions,
     k: &Theme,
 ) -> El {
     let folder = parent_path(path);
     let name = base_name(path);
     let mut visual = row().min_w(0.0).grow(1.0).shrink().items_center().gap(10.0).pl(16.0).pr(4.0).py(10.0);
-    if !last {
-        visual = visual.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
-    }
     visual = visual
         .cursor(Cursor::Pointer)
         .hover_fill(k.tint)
         .focus_ring(2.0, -2.0, k.brand)
-        .child(ArtifactsFileIcon::new(path).size(16.0).build(k));
+        .child(options_file_icon(path, options, 16.0, k));
     let mut text = row().min_w(0.0).grow(1.0).shrink().items_center();
     if !folder.is_empty() {
         text = text.child(
@@ -1830,10 +1841,15 @@ fn finder_row<S: 'static>(
     let acc = Rc::clone(access);
     let target = path.to_owned();
     let press = TxHandler::new(move |s: &mut S, tx: &mut Tx| {
-        let state = acc(s);
-        state.open_file(target.clone());
-        state.arrival = true;
-        state.arrival_ring = tx.by_keys();
+        let ring = tx.by_keys();
+        let refused = moved(s, tx, &acc, |state| {
+            state.open_file(target.clone());
+            state.arrival = true;
+            state.arrival_ring = ring;
+        });
+        if refused {
+            tx.blur();
+        }
     });
     let trigger_key = finder_trigger_key(prefix);
     let input_key = finder_input_key(prefix);
@@ -1853,20 +1869,19 @@ fn finder_row<S: 'static>(
             }
             if event.key == Key::Up && index == 0 {
                 tx.focus(input_key.clone(), true);
+                tx.scroll_into_view(input_key.clone());
                 return true;
             }
             on_row_key(event, nav_keys.as_slice(), index, tx)
         });
-    let mut item = row()
-        .w_full()
-        .min_w(0.0)
-        .items_center()
-        .gap(4.0)
-        .pr(8.0)
-        .hover_group()
-        .hover_fill(k.tint)
+    let mut item = row().w_full().min_w(0.0).items_center().gap(4.0).pr(8.0).hover_group().hover_fill(k.tint);
+    let mut anchor = row().grow(1.0).min_w(0.0).shrink().items_center();
+    if !last {
+        anchor = anchor.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
+    }
+    item = item
         .child(el().absolute(0.0, 0.0).w_full().h_full().fill(Color::TRANSPARENT).group_fill(k.tint).inert())
-        .child(row_button);
+        .child(anchor.child(row_button));
     if reveal && let Some(reveal) = on_reveal {
         let reveal = Rc::clone(reveal);
         let target = path.to_owned();

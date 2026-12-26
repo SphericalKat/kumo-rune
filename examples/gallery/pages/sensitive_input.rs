@@ -1,5 +1,6 @@
+use kumo_rune::type_::SM;
 use kumo_rune::{Button, SensitiveInput, Size, Text, Theme};
-use rune::{El, TextEdit, col, row};
+use rune::{El, Span, TextEdit, col, rich, row};
 
 use super::Demos;
 
@@ -19,6 +20,10 @@ pub struct State {
     readonly_revealed: bool,
     described_key: TextEdit,
     described_revealed: bool,
+    placeholder_key: TextEdit,
+    placeholder_revealed: bool,
+    error_content_key: TextEdit,
+    error_content_revealed: bool,
 }
 
 impl Default for State {
@@ -40,6 +45,10 @@ impl Default for State {
             readonly_revealed: false,
             described_key: TextEdit::new("my-secret-value"),
             described_revealed: false,
+            placeholder_key: TextEdit::default(),
+            placeholder_revealed: false,
+            error_content_key: TextEdit::new("invalid-key"),
+            error_content_revealed: false,
         }
     }
 }
@@ -48,7 +57,17 @@ fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.sensitive_input
 }
 
-pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+/// An error message with one word in bold, as the Kumo page writes it.
+fn message(before: &str, strong: &str, after: &str, k: &Theme) -> El {
+    let full = format!("{before}{strong}{after}");
+    let start = before.len();
+    rich(full, vec![Span::new(start, start + strong.len()).weight(700.0)])
+        .font(SM.lh(13.0 * 1.375))
+        .color(k.text_danger)
+        .wrap()
+}
+
+pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let page = &s.pages.sensitive_input;
     let hero = col().w(320.0).child(
         SensitiveInput::new(&s.ui, "api-key", &page.api_key, page.api_revealed)
@@ -148,5 +167,34 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .on_edit(|s| &mut state(s).described_key)
                 .build(k),
         );
-    vec![("Default", hero), ("Sizes", sizes), ("Controlled", controlled), ("States", states)]
+    let placeholder = col().w(320.0).child(
+        SensitiveInput::new(&s.ui, "placeholder-key", &page.placeholder_key, page.placeholder_revealed)
+            .label("API Key")
+            .placeholder("sk_live_…")
+            .label_tooltip(&mut *layer, "Used to authenticate API requests.")
+            .on_reveal(|s: &mut crate::State, on| state(s).placeholder_revealed = on)
+            .on_edit(|s| &mut state(s).placeholder_key)
+            .build(k),
+    );
+    let error_content = col().w(320.0).child(
+        SensitiveInput::new(
+            &s.ui,
+            "error-content-key",
+            &page.error_content_key,
+            page.error_content_revealed,
+        )
+        .label("API Key")
+        .error(message("This ", "API key", " is not valid.", k))
+        .on_reveal(|s: &mut crate::State, on| state(s).error_content_revealed = on)
+        .on_edit(|s| &mut state(s).error_content_key)
+        .build(k),
+    );
+    vec![
+        ("Default", hero),
+        ("Sizes", sizes),
+        ("Controlled", controlled),
+        ("States", states),
+        ("Placeholder and Tooltip", placeholder),
+        ("Error Content", error_content),
+    ]
 }

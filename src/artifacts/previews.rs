@@ -9,18 +9,17 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Cursor, El, IconSource, Image, IntoPressHandler, LinkHandler, Shape, Span, SurfaceFit, TextStyle, Tx, TxHandler,
-    col, el, rich, row,
+    Cursor, El, IconSource, Image, IntoPressHandler, LinkHandler, Shape, Span, SurfaceFit, TextStyle, TxHandler, col,
+    el, rich, row,
 };
 
-use super::code::Highlighter;
 use super::diff::{format_unified_patch, parse_unified_patch};
 use super::diff_view::{ArtifactsDiffList, DiffViewState, initially_expanded};
 use super::glyphs::ArtifactsFileIcon;
 use super::labels::Labels;
 use super::markdown::{ArtifactsMarkdown, ColumnSizes, plain_text, scroll_table};
 use super::shared::{ArtifactsEmpty, ArtifactsLoading, footer_classes};
-use super::types::{DiffFile, DiffFileKind, DiffMode, FileData};
+use super::types::{ArtifactsOptions, DiffFile, DiffFileKind, DiffMode, DiffRenderer, FileData, FileIconRenderer};
 use super::util::{base_name, format_bytes};
 
 use rune_headless::Lens;
@@ -38,6 +37,7 @@ const DIFF_SNIFF_BYTES: usize = 16 * 1024;
 /// A preview renderer failed; the slot shows its error state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreviewError {
+    /// What went wrong, as `Display` shows it. The preview slot shows its own generic message instead.
     pub message: String,
 }
 
@@ -55,12 +55,19 @@ impl fmt::Display for PreviewError {
 
 impl std::error::Error for PreviewError {}
 
+/// A last check on the loaded file, such as sniffing its contents.
+pub type PreviewTest = Rc<dyn Fn(&FileData) -> bool>;
+
 /// Which files a preview accepts.
 #[derive(Clone, Default)]
 pub struct ArtifactsPreviewMatch {
+    /// File names to match, ignoring case. A name includes its extension, such as `"package.json"`.
     pub names: Option<Vec<String>>,
+    /// Extensions to match, ignoring case and without the leading dot. A longer extension such as `"tar.gz"`
+    /// beats a shorter one.
     pub extensions: Option<Vec<String>>,
-    pub test: Option<fn(&FileData) -> bool>,
+    /// A last check on the loaded file. The preview matches only when it returns true.
+    pub test: Option<PreviewTest>,
 }
 
 impl ArtifactsPreviewMatch {
@@ -68,18 +75,21 @@ impl ArtifactsPreviewMatch {
         ArtifactsPreviewMatch::default()
     }
 
+    /// Sets the file names to match. A name match beats any extension match.
     pub fn names(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.names = Some(names.into_iter().map(Into::into).collect());
         self
     }
 
+    /// Sets the extensions to match.
     pub fn extensions(mut self, extensions: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.extensions = Some(extensions.into_iter().map(Into::into).collect());
         self
     }
 
-    pub fn test(mut self, test: fn(&FileData) -> bool) -> Self {
-        self.test = Some(test);
+    /// Sets the check on the loaded file. It runs after a name or extension match.
+    pub fn test(mut self, test: impl Fn(&FileData) -> bool + 'static) -> Self {
+        self.test = Some(Rc::new(test));
         self
     }
 }
@@ -93,16 +103,25 @@ pub enum PreviewNeeds {
 
 /// What a preview renderer receives.
 pub struct PreviewInput<'a> {
+    /// The file's path in the repository.
     pub path: &'a str,
+    /// The file's contents as text.
     pub text: &'a str,
+    /// The file's raw URL, when the app's data provides one.
     pub url: Option<&'a str>,
+    /// The file's size in bytes.
     pub size: u64,
+    /// The loaded file.
     pub file: &'a FileData,
+    /// The block's localized text.
     pub labels: &'a Labels,
+    /// The block's link handler, which Markdown links use.
     pub link: Option<&'a LinkHandler>,
+    /// The theme the preview draws with.
     pub theme: &'a Theme,
-    pub highlighter: Option<&'a Highlighter>,
+    /// The window UI. Image previews need it for the picture cache and return an error without it.
     pub ui: Option<&'a Ui>,
+    /// The app's open handler, shown as the Open button on PDF, audio, video and HTML cards.
     pub open: Option<&'a TxHandler>,
     /// Saves the file, for a preview that shows only a part of it.
     pub download: Option<&'a TxHandler>,
@@ -110,43 +129,87 @@ pub struct PreviewInput<'a> {
     pub width: f32,
     /// Where menus and dialogs of the preview go.
     pub layer: &'a RefCell<Vec<El>>,
+    /// The app's custom file icon renderer, when the block has one.
+    pub render_file_icon: Option<&'a FileIconRenderer>,
+    /// The app's custom diff renderer, when the block has one.
+    pub render_diff: Option<&'a DiffRenderer>,
+    /// The previews whose icons file icons fall back to.
+    pub previews: &'a [ArtifactsPreview],
 }
 
-/// Renders one preview, or returns an error the slot shows with a code button.
-pub type PreviewRender = for<'a> fn(&PreviewInput<'a>) -> Result<El, PreviewError>;
+/// What a preview renderer gives back.
+pub enum PreviewState {
+    /// The preview is ready; the slot shows this element.
+    Ready(El),
+    /// The preview is not ready yet; the slot shows its loading state. The renderer runs again when the app
+    /// draws the next frame.
+    Loading,
+}
+
+impl From<El> for PreviewState {
+    fn from(el: El) -> PreviewState {
+        PreviewState::Ready(el)
+    }
+}
+
+/// Renders one preview as it goes: an element when ready, [`PreviewState::Loading`] while its data is on the way,
+/// or an error the slot shows with a code button. The closure can hold the app's state, so it can return a new
+/// state on each frame.
+pub type PreviewRender = Rc<dyn for<'a> Fn(&PreviewInput<'a>) -> Result<PreviewState, PreviewError>>;
 
 /// A file preview, shown beside the Code view.
 #[derive(Clone)]
 pub struct ArtifactsPreview {
+    /// The preview's name, such as `"markdown"`. The slot uses it in the key that remembers whether you chose
+    /// to show a large file.
     pub id: String,
+    /// Which files the preview accepts.
     pub r#match: ArtifactsPreviewMatch,
+    /// What the preview reads. A `Url` preview matches only files with a raw URL and is not subject to the
+    /// text size limit.
     pub needs: Option<PreviewNeeds>,
+    /// The largest file in bytes the preview accepts. Defaults to 1 MiB for text previews and no limit for
+    /// URL previews.
     pub max_bytes: Option<u64>,
+    /// The name shown in the preview tab and on the button that opens it. Defaults to the block's Preview label.
     pub label: Option<String>,
+    /// The icon file icons use for matching files. It wins over the built-in file glyph.
     pub icon: Option<IconSource>,
+    /// Draws the preview for a matched file.
     pub render: PreviewRender,
 }
 
 impl ArtifactsPreview {
-    pub fn new(id: impl Into<String>, r#match: ArtifactsPreviewMatch, render: PreviewRender) -> ArtifactsPreview {
+    /// A preview for the files that `match` accepts. `render` returns an [`El`], or a [`PreviewState`] when its data
+    /// may still be on the way.
+    pub fn new<S: Into<PreviewState>>(
+        id: impl Into<String>,
+        r#match: ArtifactsPreviewMatch,
+        render: impl Fn(&PreviewInput<'_>) -> Result<S, PreviewError> + 'static,
+    ) -> ArtifactsPreview {
+        let render: PreviewRender = Rc::new(move |input| render(input).map(Into::into));
         ArtifactsPreview { id: id.into(), r#match, needs: None, max_bytes: None, label: None, icon: None, render }
     }
 
+    /// Sets what the preview reads. The default treats the file as text and skips binary files.
     pub fn needs(mut self, needs: PreviewNeeds) -> Self {
         self.needs = Some(needs);
         self
     }
 
+    /// Sets the largest file size in bytes the preview accepts.
     pub fn max_bytes(mut self, max_bytes: u64) -> Self {
         self.max_bytes = Some(max_bytes);
         self
     }
 
+    /// Sets the name shown in the preview tab and on the button that opens it.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
     }
 
+    /// Sets the icon file icons use for matching files.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
         self
@@ -185,7 +248,7 @@ pub fn find_preview<'a>(previews: &'a [ArtifactsPreview], target: PreviewTarget<
     for preview in previews {
         let names = preview.r#match.names.as_ref();
         let wanted = preview.r#match.extensions.as_ref();
-        let test = preview.r#match.test;
+        let test = preview.r#match.test.as_deref();
         let score = if names.is_some() || wanted.is_some() {
             let score = path_match_score(&preview.r#match, &name, &extensions);
             if score < 0 {
@@ -254,6 +317,23 @@ pub fn find_preview_icon(previews: &[ArtifactsPreview], path: &str) -> Option<Ic
     best.and_then(|preview| preview.icon.clone())
 }
 
+/// A file's icon with the app's custom renderer first, then a matching preview icon, then the built-in glyph.
+pub(crate) fn file_icon(
+    path: &str,
+    render: Option<&FileIconRenderer>,
+    previews: &[ArtifactsPreview],
+    size: f32,
+    k: &Theme,
+) -> El {
+    let custom = render.and_then(|render| render(path));
+    ArtifactsFileIcon::new(path).custom(custom).preview(find_preview_icon(previews, path)).size(size).build(k)
+}
+
+/// A file's icon from the block's options.
+pub(crate) fn options_file_icon(path: &str, options: &ArtifactsOptions, size: f32, k: &Theme) -> El {
+    file_icon(path, options.render_file_icon.as_ref(), &options.previews, size, k)
+}
+
 fn path_extensions(name: &str) -> Vec<String> {
     let segments: Vec<&str> = name.split('.').collect();
     if segments.len() <= 1 {
@@ -279,15 +359,28 @@ fn path_match_score(m: &ArtifactsPreviewMatch, name: &str, extensions: &[String]
 
 /// The built-in previews, keyed as in Kumo.
 pub struct Builtins {
+    /// The built-in Markdown preview. It matches `.md`, `.markdown` and `.mdx` files.
     pub markdown: ArtifactsPreview,
+    /// The built-in SVG preview. It matches `.svg` files and renders them from their text.
     pub svg: ArtifactsPreview,
+    /// The built-in image preview for PNG, JPEG, GIF, WebP, AVIF, ICO, BMP and animated PNG files. It reads
+    /// the file's raw URL.
     pub image: ArtifactsPreview,
+    /// The built-in CSV and TSV table preview. It accepts files up to 2 MiB.
     pub csv: ArtifactsPreview,
+    /// The built-in JSON tree preview. It matches `.json`, `.jsonc`, `.geojson` and `.webmanifest` files.
     pub json: ArtifactsPreview,
+    /// The built-in diff preview. It matches `.diff` and `.patch` files whose text looks like a unified patch.
     pub diff: ArtifactsPreview,
+    /// The built-in PDF card. It reads the file's raw URL and shows an Open button when the app sets `open`.
     pub pdf: ArtifactsPreview,
+    /// The built-in audio card for MP3, WAV, Ogg, M4A, FLAC, AAC and Opus files. It reads the file's raw URL
+    /// and shows an Open button when the app sets `open`.
     pub audio: ArtifactsPreview,
+    /// The built-in video card for MP4, WebM, MOV, M4V and OGV files. It reads the file's raw URL and shows
+    /// an Open button when the app sets `open`.
     pub video: ArtifactsPreview,
+    /// The built-in HTML card. It is opt-in and stays out of [`previews`].
     pub html: ArtifactsPreview,
 }
 
@@ -383,7 +476,18 @@ fn picture(
     let k = input.theme;
     if let Some(error) = image.error() {
         images.drawn(key);
-        return Err(PreviewError::new(error.to_string()));
+        let message = error.to_string();
+        // Rune's ImageError is only a String (`rune-image/src/lib.rs:501`), with no kind. Match the shortest
+        // stable words of every codec stub (`need rune's \`...\` feature`), so an absent decoder shows the
+        // file card while a broken file of an enabled decoder keeps its error.
+        let missing = message.contains("need rune's `")
+            || message.contains("need rune-image's `")
+            || message.contains("disabled on wasm32 without the `")
+            || message.contains("not supported on 32-bit ARM targets");
+        if missing {
+            return render_file_card(input);
+        }
+        return Err(PreviewError::new(message));
     }
     if !image.is_ready() {
         return Ok(ArtifactsLoading::new().label(input.labels.loading_preview.clone()).build(k));
@@ -469,7 +573,7 @@ fn hex_value(byte: u8) -> Option<u8> {
 fn render_file_card(input: &PreviewInput) -> Result<El, PreviewError> {
     let k = input.theme;
     let mut card = ArtifactsEmpty::new(base_name(input.path))
-        .icon(ArtifactsFileIcon::new(input.path).size(32.0).build(k))
+        .icon(file_icon(input.path, input.render_file_icon, input.previews, 32.0, k))
         .description(format_bytes(input.size));
     if let Some(open) = input.open {
         card = card.contents(Button::new("Open".to_owned()).size(Size::Sm).on_press(open.clone()).build(k));
@@ -496,7 +600,9 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
         let state = DiffViewState::default();
         let list = ArtifactsDiffList::new(&files, DiffMode::Split, input.labels, &state, |s: &mut DiffViewState| s)
             .hide_toolbar(true)
-            .highlighter(input.highlighter.cloned())
+            .render_diff(input.render_diff.cloned())
+            .render_file_icon(input.render_file_icon.cloned())
+            .previews(input.previews.to_vec())
             .width(input.width);
         return Ok(list.build(k, &mut input.layer.borrow_mut()).inert());
     };
@@ -547,7 +653,9 @@ fn render_diff(input: &PreviewInput) -> Result<El, PreviewError> {
         .on_expand_all(Some(Rc::new(move |()| open_all.clone())))
         .on_collapse_all(Some(Rc::new(move |()| close_all.clone())))
         .ui(Some(ui))
-        .highlighter(input.highlighter.cloned())
+        .render_diff(input.render_diff.cloned())
+        .render_file_icon(input.render_file_icon.cloned())
+        .previews(input.previews.to_vec())
         .width(input.width);
     Ok(list.build(k, &mut input.layer.borrow_mut()))
 }
@@ -618,10 +726,13 @@ fn delimited_table(input: &PreviewInput) -> El {
         let mut cells: Vec<El> = Vec::with_capacity(columns * (shown.len() + 1));
         for column in 0..columns {
             let text = head.get(column).map(String::as_str).unwrap_or("");
-            let mut cell = row().w_full().items_center().padding(12.0).pb(12.5).fill(k.base);
-            if shown.is_empty() {
-                cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
-            }
+            let cell = row()
+                .w_full()
+                .items_center()
+                .padding(12.0)
+                .fill(k.base)
+                .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
+                .border_layout();
             let words = plain_text(text.to_owned(), table_font(true), k.text_default);
             cells.push(cell.child(words.wrap().wrap_greedy().min_w(0.0).grow(1.0).shrink()));
         }
@@ -629,9 +740,6 @@ fn delimited_table(input: &PreviewInput) -> El {
             for column in 0..columns {
                 let text = data.get(column).map(String::as_str).unwrap_or("");
                 let mut cell = row().w_full().items_center().padding(12.0);
-                if index == 0 {
-                    cell = cell.pt(12.5).border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
-                }
                 if index % 2 == 1 {
                     cell = cell.fill(k.elevated);
                 }
@@ -1109,7 +1217,7 @@ fn json_node(name: Option<&str>, value: &Json, depth: usize, key_path: &str, inp
     let summary_text = rich(content, spans).font(font).color(k.text_default).wrap().wrap_greedy();
     let triangle = if open { [[0.0, 7.0], [7.5, 7.0], [3.75, 13.5]] } else { [[0.0, 6.5], [6.5, 10.25], [0.0, 14.0]] };
     let color = k.text_subtle;
-    let marker = el().w(12.7).h(20.0).shrink().shape_with(move |_, _| Shape::new().fill(triangle, color));
+    let marker = el().w(10.2).h(20.0).shrink().shape_with(move |_, _| Shape::new().fill(triangle, color));
     let mut summary = row()
         .w_full()
         .min_h(20.0)
@@ -1300,10 +1408,11 @@ fn patch_files(text: &str) -> Vec<DiffFile> {
 }
 
 // =============================================================================
-// Preview execution: size gate and failure state
+// Preview execution: size gate, loading and failure state
 // =============================================================================
 
-/// One preview, with its size consent gate and failure state.
+/// One preview, with its size consent gate, its loading state while the renderer
+/// returns [`PreviewState::Loading`], and its failure state.
 pub struct PreviewSlot<'a> {
     preview: Option<&'a ArtifactsPreview>,
     file: &'a FileData,
@@ -1312,13 +1421,13 @@ pub struct PreviewSlot<'a> {
     link: Option<LinkHandler>,
     on_show_code: Option<TxHandler>,
     fallback: Option<El>,
-    highlighter: Option<Highlighter>,
-    consent_key: Option<String>,
-    loading: bool,
     ui: Option<&'a Ui>,
     open: Option<TxHandler>,
     download: Option<TxHandler>,
     width: f32,
+    render_file_icon: Option<FileIconRenderer>,
+    render_diff: Option<DiffRenderer>,
+    previews: Vec<ArtifactsPreview>,
 }
 
 impl<'a> PreviewSlot<'a> {
@@ -1331,13 +1440,13 @@ impl<'a> PreviewSlot<'a> {
             link: None,
             on_show_code: None,
             fallback: None,
-            highlighter: None,
-            consent_key: None,
-            loading: false,
             ui: None,
             open: None,
             download: None,
             width: 1024.0,
+            render_file_icon: None,
+            render_diff: None,
+            previews: Vec::new(),
         }
     }
 
@@ -1357,11 +1466,6 @@ impl<'a> PreviewSlot<'a> {
         self
     }
 
-    pub fn on_link<S: 'static>(mut self, handler: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.link = Some(LinkHandler::new(move |s: &mut S, id: &str, _: &mut Tx| handler(s, id)));
-        self
-    }
-
     pub fn on_link_handler(mut self, handler: LinkHandler) -> Self {
         self.link = Some(handler);
         self
@@ -1374,22 +1478,6 @@ impl<'a> PreviewSlot<'a> {
 
     pub fn fallback(mut self, fallback: El) -> Self {
         self.fallback = Some(fallback);
-        self
-    }
-
-    pub fn highlighter(mut self, highlighter: Option<Highlighter>) -> Self {
-        self.highlighter = highlighter;
-        self
-    }
-
-    pub fn consent_key(mut self, key: impl Into<String>) -> Self {
-        self.consent_key = Some(key.into());
-        self
-    }
-
-    /// Shows the loading state instead of rendering the preview.
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
         self
     }
 
@@ -1411,6 +1499,24 @@ impl<'a> PreviewSlot<'a> {
         self
     }
 
+    /// Draws file icons in the preview cards with the app's custom renderer.
+    pub fn render_file_icon(mut self, render: Option<FileIconRenderer>) -> Self {
+        self.render_file_icon = render;
+        self
+    }
+
+    /// Draws diff previews with the app's custom diff renderer.
+    pub fn render_diff(mut self, render: Option<DiffRenderer>) -> Self {
+        self.render_diff = render;
+        self
+    }
+
+    /// The previews whose icons file icons fall back to.
+    pub fn previews(mut self, previews: Vec<ArtifactsPreview>) -> Self {
+        self.previews = previews;
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let PreviewSlot {
             preview,
@@ -1420,17 +1526,16 @@ impl<'a> PreviewSlot<'a> {
             link,
             on_show_code,
             fallback,
-            highlighter,
-            consent_key,
-            loading,
             ui,
             open,
             download,
             width,
+            render_file_icon,
+            render_diff,
+            previews,
         } = self;
         let size = size.unwrap_or_else(|| file_byte_size(file));
-        let consent_key =
-            consent_key.unwrap_or_else(|| format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path));
+        let consent_key = format!("{}:{}", preview.map_or("", |p| p.id.as_str()), file.path);
         let shown = ui.is_some_and(|ui| ui.preview_shown(&consent_key));
         if size > preview_byte_limit(preview) && !shown {
             let mut button = Button::new(labels.show_anyway.clone()).size(Size::Sm);
@@ -1442,12 +1547,9 @@ impl<'a> PreviewSlot<'a> {
                 }));
             }
             return ArtifactsEmpty::new(labels.too_large_to_preview(&format_bytes(size)))
-                .icon(ArtifactsFileIcon::new(file.path.clone()).size(32.0).build(k))
+                .icon(file_icon(&file.path, render_file_icon.as_ref(), &previews, 32.0, k))
                 .contents(button.build(k))
                 .build(k);
-        }
-        if loading {
-            return ArtifactsLoading::new().label(labels.loading_preview.clone()).build(k);
         }
         let Some(preview) = preview else {
             return fallback.unwrap_or_else(col);
@@ -1462,21 +1564,24 @@ impl<'a> PreviewSlot<'a> {
             labels: &labels,
             link: link.as_ref(),
             theme: k,
-            highlighter: highlighter.as_ref(),
             ui,
             open: open.as_ref(),
             download: download.as_ref(),
             width,
             layer: &menus,
+            render_file_icon: render_file_icon.as_ref(),
+            render_diff: render_diff.as_ref(),
+            previews: &previews,
         };
         let drawn = (preview.render)(&input);
         layer.append(&mut menus.borrow_mut());
         match drawn {
-            Ok(el) => el,
+            Ok(PreviewState::Ready(el)) => el,
+            Ok(PreviewState::Loading) => ArtifactsLoading::new().label(labels.loading_preview.clone()).build(k),
             Err(_) => {
                 let mut empty = ArtifactsEmpty::new(labels.preview_failed.clone())
                     .description(labels.something_went_wrong.clone())
-                    .icon(ArtifactsFileIcon::new(file.path.clone()).size(32.0).build(k));
+                    .icon(file_icon(&file.path, render_file_icon.as_ref(), &previews, 32.0, k));
                 if let Some(on_show_code) = on_show_code {
                     empty = empty
                         .contents(Button::new(labels.show_code.clone()).size(Size::Sm).on_press(on_show_code).build(k));

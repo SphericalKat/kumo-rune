@@ -117,7 +117,13 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 } else {
                     // Base UI push: with both thumbs on one value the last used thumb lies on top
                     // and takes the press.
-                    let moves_low = if (pl - ph).abs() < 0.01 { s.last.get() == 0 } else { named_low };
+                    // The focus counts as use, `SliderRoot.js`.
+                    let last_low = match (app.had_focus("Minimum"), app.had_focus("Maximum")) {
+                        (true, _) => true,
+                        (_, true) => false,
+                        _ => s.last.get() == 0,
+                    };
+                    let moves_low = if (pl - ph).abs() < 0.01 { last_low } else { named_low };
                     let (want_low, want_high) = if moves_low {
                         let low = want_value(pl, by);
                         (low, ph.max(low))
@@ -248,6 +254,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
+        key_capture: None,
+        keep: None,
         note: |s| s.before.set((s.volume, s.low, s.high, s.locked)),
         drags: &[
             ("vol", 0, 40),

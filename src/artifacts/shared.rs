@@ -5,23 +5,24 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use rune::{
-    Anim, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, GrowthSpec, IconSource,
-    IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, Span, Spring, StateAccess, StateRef,
-    TextDecoration, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
+    Anim, AnyPressHandler, Autocapitalize, Color, Cursor, Curve, Easing, EditLens, El, GrowthSpec, IconSource,
+    IntoPressHandler, Key, KeyEvent, KeyHandler, LayoutHandler, MiddleTruncate, PointerButton, Span, Spring,
+    StateAccess, StateRef, TextDecoration, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
+use super::actions::StateLens;
 use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
-use crate::InputGroup;
 use crate::base::{
-    EASE, EASE_OUT, POPUP, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still,
+    EASE, EASE_OUT, POPUP, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
 };
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
 use crate::type_::{BASE, LG, SM, XS, weight};
 use crate::{Button, ButtonVariant, Loader, Theme, Ui, icons};
+use rune::BoolHandler;
 
 /// The root key of the Artifacts block, used to keep scrolling inside the block.
 pub const ARTIFACTS_ROOT_KEY: &str = "artifacts-root";
@@ -77,17 +78,6 @@ pub fn status_of_list<T>(list: Option<&ListResource<T>>, is_empty: impl Fn(&Page
     }
 }
 
-/// Applies the shared header layout: wrapped row, 12-point gaps, hairline bottom border, 16/12 padding.
-pub fn header_classes(e: El, k: &Theme) -> El {
-    e.flex_wrap()
-        .items_center()
-        .gap(12.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
-        .border_layout()
-        .px(16.0)
-        .py(12.0)
-}
-
 /// Applies the shared title row layout; style its text as 14-point semibold in `text_default`.
 pub fn title_classes(e: El) -> El {
     e.min_w(0.0).items_center().gap(8.0)
@@ -108,19 +98,159 @@ pub fn row_classes(e: El, k: &Theme) -> El {
     row_frame(e, k, true)
 }
 
-/// Applies the shared row layout without the bottom divider, for the last row of a list.
-pub fn row_last_classes(e: El, k: &Theme) -> El {
-    row_frame(e, k, false)
+/// One invisible stop that holds the place of a control that left while it had the focus.
+#[derive(Clone)]
+pub struct FocusStop {
+    state: StopState,
+    key: String,
+    held: bool,
+}
+
+#[derive(Clone)]
+enum StopState {
+    Art(StateLens),
+    Diff(headless::Lens<super::diff_view::DiffViewState>),
+}
+
+impl StopState {
+    fn take(&self, mut s: StateAccess<'_>, key: &str) {
+        let own = match self {
+            Self::Art(lens) => &mut lens(s.reborrow()).focus_stop,
+            Self::Diff(lens) => &mut lens(s.reborrow()).focus_stop,
+        };
+        if own.as_deref() == Some(key) {
+            *own = None;
+        }
+    }
+}
+
+impl FocusStop {
+    /// A stop for `key` in the artifacts state reached by `lens`.
+    pub fn new(state: &super::state::ArtifactsState, lens: StateLens, key: impl Into<String>) -> Self {
+        let key = key.into();
+        let held = state.focus_stop.as_deref() == Some(key.as_str());
+        Self { state: StopState::Art(lens), key, held }
+    }
+
+    /// A stop for `key` in a diff view state reached by `lens`; `held` is its held key now.
+    pub fn for_diff(
+        lens: headless::Lens<super::diff_view::DiffViewState>,
+        held: Option<&str>,
+        key: impl Into<String>,
+    ) -> Self {
+        let key = key.into();
+        let held = held == Some(key.as_str());
+        Self { state: StopState::Diff(lens), key, held }
+    }
+
+    /// Wraps `handler`: if the control holds the focus now, the stop takes it once the change shows.
+    pub fn on_press(&self, handler: TxHandler) -> TxHandler {
+        let (state, key, control) = (self.state.clone(), self.key.clone(), self.control_key());
+        TxHandler::from_erased(move |mut s, tx| {
+            if tx.focus_within(&control) {
+                match &state {
+                    StopState::Art(lens) => lens(s.reborrow()).focus_stop = Some(key.clone()),
+                    StopState::Diff(lens) => lens(s.reborrow()).focus_stop = Some(key.clone()),
+                }
+                tx.focus(key.clone(), false);
+            }
+            handler.call(s.reborrow(), tx);
+        })
+    }
+
+    /// Puts `control` into `place`, and the stop directly after it while held, so Shift+Tab reaches the control.
+    ///
+    /// `control` may hold several controls. Returns `None` when there is none and nothing is held, so no
+    /// layout is added.
+    pub fn around(&self, place: El, control: Option<El>) -> Option<El> {
+        self.build(place, control, false)
+    }
+
+    /// Like [`Self::around`], with the stop directly before the control, for a control that Kumo builds anew:
+    /// Tab reaches the new one.
+    pub fn before(&self, place: El, control: Option<El>) -> Option<El> {
+        self.build(place, control, true)
+    }
+
+    fn build(&self, place: El, control: Option<El>, before: bool) -> Option<El> {
+        if control.is_none() && !self.held {
+            return None;
+        }
+        let stop = self.held.then(|| {
+            let (state, own) = (self.state.clone(), self.key.clone());
+            el().key(self.key.clone())
+                .pin(Some(0.0), Some(0.0), None, None)
+                .size(1.0, 1.0)
+                .fill(Color::TRANSPARENT)
+                .role("none")
+                .focusable(true)
+                .tab_index(-1)
+                .no_focus_ring()
+                .hover_passes_below()
+                .wheel_passes_below()
+                .a11y_hidden()
+                .chain_on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _tx| {
+                    if !on {
+                        state.take(s.reborrow(), &own);
+                    }
+                }))
+        });
+        let control = control.map(|control| control.key(self.control_key()));
+        let place = place.key(format!("{}-place", self.key));
+        Some(if before {
+            place.children(stop.into_iter().chain(control))
+        } else {
+            place.children(control.into_iter().chain(stop))
+        })
+    }
+
+    fn control_key(&self) -> String {
+        format!("{}-control", self.key)
+    }
 }
 
 /// Drops the bottom divider of a built row when it is the last of its list.
-pub(super) fn drop_last_divider(row: El, index: usize, count: usize) -> El {
-    if index + 1 == count { row.border_sides([0.0; 4], Color::TRANSPARENT) } else { row }
+pub(super) fn drop_last_divider(mut row: El, index: usize, count: usize) -> El {
+    if index + 1 != count {
+        return row;
+    }
+    if row.children.iter().any(|child| child.key_ref() == Some(ROW_DIVIDER_KEY)) {
+        row.children.retain(|child| child.key_ref() != Some(ROW_DIVIDER_KEY));
+        for child in &mut row.children {
+            if child.key_ref() == Some(ROW_RING_KEY) {
+                child.set_pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+            }
+        }
+        row.pb(10.0)
+    } else {
+        row.border_sides([0.0; 4], Color::TRANSPARENT)
+    }
 }
 
 /// Adds hover tint, pointer cursor and the inset brand focus ring to a row.
 pub fn interactive_row_classes(e: El, k: &Theme) -> El {
-    still(e).cursor(Cursor::Pointer).hover_fill(k.tint).focus_ring(2.0, -2.0, k.brand)
+    let mut e = still(e)
+        .cursor(Cursor::Pointer)
+        .hover_fill(k.tint)
+        .no_focus_ring()
+        .border_sides([0.0; 4], Color::TRANSPARENT)
+        .pb(11.0);
+    let ring = el()
+        .key(ROW_RING_KEY)
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(1.0))
+        .focus_ring(2.0, -2.0, k.brand)
+        .inert()
+        .a11y_hidden();
+    let divider = el()
+        .key(ROW_DIVIDER_KEY)
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .h(1.0)
+        .fill(k.hairline)
+        .inert()
+        .a11y_hidden();
+    e.children.insert(0, ring);
+    e.children.insert(1, divider);
+    e
 }
 
 /// Applies the phone-sheet row layout: 48-point minimum height, 12-point gap and hover tint.
@@ -143,17 +273,10 @@ pub fn sheet_body_classes(e: El, viewport_height: f32) -> El {
     e.min_h((viewport_height * 0.85 - 136.0).max(0.0))
 }
 
-/// Keeps a badge still when its row is hovered; Rune badges do not ring on row hover.
-pub fn static_badge_classes(e: El) -> El {
-    e
-}
-
 /// Text with its query matches marked in the warning tint with a brand underline.
 pub struct MatchedText {
     text: String,
     query: String,
-    filename: bool,
-    short: Option<String>,
     style: TextStyle,
     ink: Option<Color>,
 }
@@ -161,19 +284,7 @@ pub struct MatchedText {
 impl MatchedText {
     /// `text` is the full text; `query` marks its matches.
     pub fn new(text: impl Into<String>, query: impl Into<String>) -> MatchedText {
-        MatchedText { text: text.into(), query: query.into(), filename: false, short: None, style: BASE, ink: None }
-    }
-
-    /// Also marks abbreviation matches inside the filename.
-    pub fn filename(mut self) -> Self {
-        self.filename = true;
-        self
-    }
-
-    /// Shows `short` instead of `text` and maps the matches onto it.
-    pub fn short(mut self, short: impl Into<String>) -> Self {
-        self.short = Some(short.into());
-        self
+        MatchedText { text: text.into(), query: query.into(), style: BASE, ink: None }
     }
 
     /// Sets the text style; the default is 14 on 21.
@@ -191,19 +302,13 @@ impl MatchedText {
     /// Builds the text.
     pub fn build(self, k: &Theme) -> El {
         let ink = self.ink.unwrap_or(k.text_default);
-        let short = self.short.as_deref().filter(|short| !short.is_empty());
-        let visible = short.unwrap_or(&self.text);
+        let visible = &self.text;
         if self.query.trim().is_empty() {
             return say(visible, self.style, ink);
         }
-        let positions = match_positions(&self.text, &self.query, self.filename);
+        let positions = match_positions(visible, &self.query, false);
         let chars: Vec<char> = visible.chars().collect();
         let visible_len = chars.len();
-        let text_len = self.text.chars().count();
-        let split = match short {
-            Some(short) => short.find('…').map_or(-1isize, |at| short_prefix_chars(short, at) as isize),
-            None => -1,
-        };
         let mut offsets = Vec::with_capacity(visible_len + 1);
         let mut at = 0usize;
         offsets.push(0);
@@ -211,19 +316,7 @@ impl MatchedText {
             at += ch.len_utf8();
             offsets.push(at);
         }
-        let marked_at = |i: usize| -> bool {
-            if i == visible_len {
-                return false;
-            }
-            let index = if split < 0 || (i as isize) < split {
-                i as isize
-            } else if i as isize == split {
-                -1
-            } else {
-                i as isize + text_len as isize - visible_len as isize
-            };
-            index >= 0 && positions.contains(&(index as usize))
-        };
+        let marked_at = |i: usize| -> bool { i < visible_len && positions.contains(&i) };
         let mut spans = Vec::new();
         let mut decorations = Vec::new();
         let mut start = 0usize;
@@ -233,8 +326,15 @@ impl MatchedText {
             if next != marked || i == visible_len {
                 if marked && start < i {
                     let range = offsets[start]..offsets[i];
-                    spans.push(Span::new(range.start, range.end).color(k.text_strong).bg(k.warning_tint, 0.0));
-                    decorations.push(TextDecoration::underline(range).color(k.brand).offset(2.0));
+                    let size = self.style.size;
+                    spans.push(Span::new(range.start, range.end).color(k.text_strong));
+                    decorations.push(mark_bg(range.clone(), size, k));
+                    decorations.push(
+                        TextDecoration::underline(range)
+                            .color(k.brand)
+                            .thickness(whole_pixels(size * 0.0625))
+                            .offset(2.0 - size * 348.0 / 2048.0),
+                    );
                 }
                 start = i;
                 marked = next;
@@ -287,7 +387,7 @@ impl ArtifactsFileLabel {
             .truncate_middle_with(MiddleTruncate::tail(filename_tail(&self.name)));
         if !self.query.trim().is_empty() {
             let positions = match_positions(&self.name, &self.query, true);
-            let spans = marked_spans(&self.name, &positions, ink, k);
+            let spans = marked_spans(&self.name, &positions, ink, k, self.style.size);
             if !spans.spans.is_empty() {
                 e = e.spans(spans.spans).text_decorations(spans.decorations).span_radius(2.0);
             }
@@ -493,12 +593,6 @@ impl<'a> ArtifactsSkeleton<'a> {
     /// Adds skeleton content, hidden from screen readers.
     pub fn child(mut self, e: El) -> Self {
         self.children.push(e);
-        self
-    }
-
-    /// Adds skeleton content, hidden from screen readers.
-    pub fn children(mut self, items: impl IntoIterator<Item = El>) -> Self {
-        self.children.extend(items);
         self
     }
 
@@ -932,6 +1026,7 @@ pub struct ArtifactsListFooter<'a, T> {
     retry_icon: Option<IconSource>,
     retry: Option<TxHandler>,
     load_more: Option<TxHandler>,
+    stop: Option<FocusStop>,
     labels: Option<&'a Labels>,
 }
 
@@ -946,6 +1041,7 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
             retry_icon: None,
             retry: None,
             load_more: None,
+            stop: None,
             labels: None,
         }
     }
@@ -986,12 +1082,18 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         self
     }
 
+    /// Keeps the place of the button for the keyboard with a held stop.
+    pub fn stop(mut self, stop: FocusStop) -> Self {
+        self.stop = Some(stop);
+        self
+    }
+
     /// Builds the footer, or `None` when the list has no more pages.
     pub fn build(self, k: &Theme) -> Option<El> {
         let list = self.list?;
         let page = list.data.as_ref()?;
         if !page.has_more {
-            return None;
+            return self.stop.as_ref().and_then(|stop| stop.around(col().w_full(), None));
         }
         let labels = labels_or(self.labels);
         let failed_more = list.failed == Some(LoadFailure::More) && list.error.is_some();
@@ -1020,9 +1122,16 @@ impl<'a, T> ArtifactsListFooter<'a, T> {
         }
         let handler = if failed_more { self.retry } else { self.load_more };
         if let Some(handler) = handler {
-            button = button.on_press(handler);
+            button = match &self.stop {
+                Some(stop) => button.on_press(stop.on_press(handler)),
+                None => button.on_press(handler),
+            };
         }
-        Some(footer.child(button.build(k)))
+        let footer = footer.child(button.build(k));
+        match &self.stop {
+            Some(stop) => stop.around(col().w_full(), Some(footer)),
+            None => Some(footer),
+        }
     }
 }
 
@@ -1040,7 +1149,13 @@ pub fn on_row_key<K: AsRef<str>>(event: &KeyEvent, rows: &[K], current: usize, t
         Key::Up => current.saturating_sub(1),
         _ => return false,
     };
-    tx.focus(rows[next].as_ref().to_owned(), true);
+    let key = rows[next].as_ref().to_owned();
+    tx.focus(key.clone(), true);
+    if event.key == Key::End {
+        tx.scroll_to_bottom_instant(key);
+    } else {
+        tx.scroll_into_view(key);
+    }
     true
 }
 
@@ -1074,12 +1189,6 @@ impl<'a> DirectoryRows<'a> {
     /// A unique key for this list; change it to reset scrolling when the folder changes.
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
-        self
-    }
-
-    /// The estimated row height for windowing, 40 points by default.
-    pub fn row_height(mut self, points: f32) -> Self {
-        self.row_height = points;
         self
     }
 
@@ -1136,12 +1245,6 @@ impl ArtifactsSheetGroup {
         ArtifactsSheetGroup { title: title.into(), children: Vec::new() }
     }
 
-    /// Adds a row.
-    pub fn child(mut self, child: El) -> Self {
-        self.children.push(child);
-        self
-    }
-
     /// Adds rows.
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
@@ -1158,74 +1261,6 @@ impl ArtifactsSheetGroup {
                 .child(say(self.title, weight(XS, 500.0), k.text_subtle).pt(12.0).pb(4.0))
                 .child(col().children(self.children)),
         )
-    }
-}
-
-/// A sticky search field at the top of a phone sheet.
-pub struct ArtifactsSheetSearch<'a> {
-    edit: &'a TextEdit,
-    lens: Option<EditLens>,
-    label: Option<String>,
-    placeholder: String,
-    key_handler: Option<KeyHandler>,
-}
-
-impl<'a> ArtifactsSheetSearch<'a> {
-    /// `edit` holds the search text.
-    pub fn new(edit: &'a TextEdit) -> ArtifactsSheetSearch<'a> {
-        ArtifactsSheetSearch { edit, lens: None, label: None, placeholder: String::new(), key_handler: None }
-    }
-
-    /// The screen-reader label; the placeholder is used when omitted.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The placeholder text.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = placeholder.into();
-        self
-    }
-
-    /// Where the search text lives in your state.
-    pub fn on_edit<S: 'static>(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
-        self.lens = Some(EditLens::new(f));
-        self
-    }
-
-    /// Keys in the field; returning `true` consumes the key.
-    pub fn on_key<S: 'static>(mut self, f: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self {
-        self.key_handler = Some(KeyHandler::new(f));
-        self
-    }
-
-    /// Builds the sticky search bar.
-    pub fn build(self, k: &Theme) -> El {
-        let label = self.label.unwrap_or_else(|| self.placeholder.clone());
-        let (lens, key_handler, placeholder) = (self.lens, self.key_handler, self.placeholder);
-        let group = InputGroup::new(self.edit)
-            .size(Size::Lg)
-            .start_icon(&icons::MAGNIFYING_GLASS, k)
-            .label(label)
-            .placeholder(placeholder)
-            .with(move |mut e| {
-                if let Some(lens) = lens {
-                    e = e.on_edit_handler(lens);
-                }
-                e = e
-                    .role("searchbox")
-                    .spellcheck(false)
-                    .autocapitalize(Autocapitalize::None)
-                    .autocorrect(false)
-                    .enter_key_hint(EnterKeyHint::Go);
-                if let Some(handler) = key_handler {
-                    e = e.on_input_key_handler(handler);
-                }
-                e
-            })
-            .build(k);
-        col().w_full().sticky_top(0.0).paint_order(10).mx(-16.0).fill(k.base).px(16.0).pb(8.0).child(group)
     }
 }
 
@@ -1406,6 +1441,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .shrink()
             .motion(Spring::NONE)
             .frame_motion(Anim::INSTANT)
+            .transition(Transition::none())
             .cursor(if open { Cursor::Default } else { Cursor::Pointer })
             .no_focus_ring()
             .child(icon);
@@ -1493,6 +1529,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .fill(Color::TRANSPARENT)
             .hover_fill(k.tint)
             .hover_motion(curve, curve)
+            .transition(Transition::none())
             .animated_changes();
         container = match self.open_width {
             OpenWidth::Points(points) if open => {
@@ -1516,6 +1553,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .min_w(0.0)
             .h_full()
             .items_center()
+            .transition(Transition::none())
             .clip_rounded(6.0)
             .pl(if open { 8.0 } else { 0.0 })
             .pr(if open { 2.0 } else { 0.0 })
@@ -1624,7 +1662,9 @@ pub struct ArtifactsMatches<'a> {
     folders_read: usize,
     walking: bool,
     keep_searching: Option<TxHandler>,
+    footer_inset: f32,
     labels: Option<&'a Labels>,
+    row_keys: bool,
 }
 
 impl<'a> ArtifactsMatches<'a> {
@@ -1642,13 +1682,21 @@ impl<'a> ArtifactsMatches<'a> {
             folders_read: 0,
             walking: false,
             keep_searching: None,
+            footer_inset: 0.0,
             labels: None,
+            row_keys: true,
         }
     }
 
     /// The start of its keys. Give each block in a window its own.
     pub fn key(mut self, key: impl Into<String>) -> Self {
         self.key = key.into();
+        self
+    }
+
+    /// Whether rows without their own arrow-key handler navigate the list (default true).
+    pub fn row_keys(mut self, on: bool) -> Self {
+        self.row_keys = on;
         self
     }
 
@@ -1694,6 +1742,12 @@ impl<'a> ArtifactsMatches<'a> {
         self
     }
 
+    /// Insets the footer rule from a full-bleed phone-sheet body.
+    pub(crate) fn footer_inset(mut self, points: f32) -> Self {
+        self.footer_inset = points;
+        self
+    }
+
     /// Uses `labels` for the copy.
     pub fn labels(mut self, labels: &'a Labels) -> Self {
         self.labels = Some(labels);
@@ -1734,25 +1788,32 @@ impl<'a> ArtifactsMatches<'a> {
             let row_key = match_row_key(&self.key, index);
             let keys = self.key.clone();
             let row = render(path.as_str()).key(row_key.clone());
-            list = list.child(
-                el().key(index.to_string())
-                    .role("listitem")
-                    .position_in_set(index + 1, count)
-                    .on_key_any(move |event, tx| {
-                        let next = match event.key {
-                            Key::Home => 0,
-                            Key::End => count - 1,
-                            Key::Down => (index + 1).min(count - 1),
-                            Key::Up => index.saturating_sub(1),
-                            _ => return false,
-                        };
-                        tx.focus(match_row_key(&keys, next), true);
-                        true
-                    })
-                    .child(row),
-            );
+            let mut item = el().key(index.to_string()).role("listitem").position_in_set(index + 1, count);
+            if self.row_keys {
+                item = item.on_key_any(move |event, tx| {
+                    let next = match event.key {
+                        Key::Home => 0,
+                        Key::End => count - 1,
+                        Key::Down => (index + 1).min(count - 1),
+                        Key::Up => index.saturating_sub(1),
+                        _ => return false,
+                    };
+                    let key = match_row_key(&keys, next);
+                    tx.focus(key.clone(), true);
+                    if event.key == Key::End {
+                        tx.scroll_to_bottom_instant(key);
+                    } else {
+                        tx.scroll_into_view(key);
+                    }
+                    true
+                });
+            }
+            list = list.child(item.child(row));
         }
         let mut footer = footer_classes(row(), k).flex_wrap().items_center().gap(12.0);
+        if self.footer_inset > 0.0 {
+            footer = footer.mx(self.footer_inset);
+        }
         footer = footer.child(el().role("status").child(say(
             labels.match_count(visible.len(), matches.len()),
             XS,
@@ -1786,16 +1847,6 @@ impl<'a> ArtifactsMatches<'a> {
     }
 }
 
-/// Reveals `key` inside scroll viewports at or below the artifacts root `root`, never outside it.
-pub fn scroll_element_into_container(tx: &mut Tx, root: &str, key: &str) {
-    tx.scroll_into_view_in(root, key);
-}
-
-/// Reveals `key` inside scroll viewports below [`ARTIFACTS_ROOT_KEY`].
-pub fn scroll_into_container(tx: &mut Tx, key: &str) {
-    tx.scroll_into_view_in(ARTIFACTS_ROOT_KEY, key);
-}
-
 fn labels_or(labels: Option<&Labels>) -> &Labels {
     labels.unwrap_or(&DEFAULT_LABELS)
 }
@@ -1803,6 +1854,9 @@ fn labels_or(labels: Option<&Labels>) -> &Labels {
 fn morph_curve() -> Anim {
     Curve::tween_proportional(0.2, Easing::cubic(0.2, 0.0, 0.0, 1.0))
 }
+
+const ROW_DIVIDER_KEY: &str = "row-divider";
+const ROW_RING_KEY: &str = "row-ring";
 
 fn row_frame(e: El, k: &Theme, divider: bool) -> El {
     let e = still(e).w_full().min_w(0.0).items_center().gap(10.0).px(16.0).py(10.0);
@@ -1864,16 +1918,28 @@ fn filename_tail(name: &str) -> usize {
     (end - suffix).clamp(1, end - 1)
 }
 
-fn short_prefix_chars(short: &str, at: usize) -> usize {
-    short[..at].chars().count()
-}
-
 struct MarkedSpans {
     spans: Vec<Span>,
     decorations: Vec<TextDecoration>,
 }
 
-fn marked_spans(text: &str, positions: &std::collections::HashSet<usize>, ink: Color, k: &Theme) -> MarkedSpans {
+/// The warning background behind matched letters: Inter's ascent 1984 + descent 494 of 2048 at `size`.
+fn mark_bg(range: std::ops::Range<usize>, size: f32, k: &Theme) -> TextDecoration {
+    let ascent = size * 1984.0 / 2048.0;
+    let descent = size * 494.0 / 2048.0;
+    TextDecoration::underline(range)
+        .color(k.warning_tint)
+        .thickness(ascent + descent)
+        .offset(-(ascent + size * 348.0 / 2048.0))
+}
+
+fn marked_spans(
+    text: &str,
+    positions: &std::collections::HashSet<usize>,
+    ink: Color,
+    k: &Theme,
+    size: f32,
+) -> MarkedSpans {
     let chars: Vec<char> = text.chars().collect();
     let mut offsets = Vec::with_capacity(chars.len() + 1);
     let mut at = 0usize;
@@ -1892,8 +1958,14 @@ fn marked_spans(text: &str, positions: &std::collections::HashSet<usize>, ink: C
             if start < i {
                 let range = offsets[start]..offsets[i];
                 if marked {
-                    spans.push(Span::new(range.start, range.end).color(k.text_strong).bg(k.warning_tint, 0.0));
-                    decorations.push(TextDecoration::underline(range).color(k.brand).offset(2.0));
+                    spans.push(Span::new(range.start, range.end).color(k.text_strong));
+                    decorations.push(mark_bg(range.clone(), size, k));
+                    decorations.push(
+                        TextDecoration::underline(range)
+                            .color(k.brand)
+                            .thickness(whole_pixels(size * 0.0625))
+                            .offset(2.0 - size * 348.0 / 2048.0),
+                    );
                 } else {
                     spans.push(Span::new(range.start, range.end).color(ink));
                 }
@@ -1986,6 +2058,31 @@ pub(super) fn closes_popup(close: TxHandler) -> TxHandler {
         }
         close.call(s, tx);
     })
+}
+
+/// Closes a popup on a primary press outside its panel and its trigger, as `src/popup.rs` does.
+///
+/// Unlike a headless popover's outside-press scrim, it lets the press reach the control under it. It leaves the
+/// motion alone: `Tx::instant` would also stop what that control moves, such as the tabs' underline.
+pub(super) fn closes_on_outside_press(surface: El, popup_key: String, trigger_key: String, close: TxHandler) -> El {
+    surface.on_any_press_handler(AnyPressHandler::from_erased(move |_s, button, p, tx| {
+        if button != PointerButton::Primary {
+            return;
+        }
+        let at = [p.window_x, p.window_y];
+        let (popup_key, trigger_key, close) = (popup_key.clone(), trigger_key.clone(), close.clone());
+        tx.read_elements_erased(move |s, elements, tx| {
+            let in_popup = elements
+                .iter()
+                .any(|e| e.path.split('/').any(|seg| seg.starts_with(&popup_key)) && crate::popup::inside(at, e.rect));
+            let on_trigger = elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some(trigger_key.as_str()) && crate::popup::inside(at, e.rect));
+            if !in_popup && !on_trigger {
+                close.call(s, tx);
+            }
+        });
+    }))
 }
 
 /// The key of a file search result, shared by the list and the search field's arrow keys.

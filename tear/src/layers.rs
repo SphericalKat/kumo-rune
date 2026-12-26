@@ -100,7 +100,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     if app.hit && act.clicked() == Some("Open layers") && !app.had("Outer body") {
         rule("opening-shows-the-outer-dialog", s.outer, || "the outer dialog stayed closed".into())?;
     }
-    if app.hit && act.clicked() == Some("Open inner") && !app.had("Inner body") {
+    // The backdrop of a closing Dialog still takes the clicks, in Kumo too.
+    let covered = app.lately_had("inner-scrim");
+    if app.hit && act.clicked() == Some("Open inner") && !app.had("Inner body") && !covered {
         rule("opening-shows-the-inner-dialog", s.inner && s.outer, || {
             format!("inner is {}, outer is {}", s.inner, s.outer)
         })?;
@@ -110,7 +112,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             format!("inner is {}, outer is {}", s.inner, s.outer)
         })?;
     }
-    if app.hit && act.clicked() == Some("Outer done") && app.had("Outer body") && !app.had("Inner body") {
+    if app.hit && act.clicked() == Some("Outer done") && app.had("Outer body") && !covered {
         rule("outer-action-closes-the-outer-dialog", !s.outer, || "the outer dialog stays open".into())?;
     }
     Ok(())
@@ -123,6 +125,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
+        key_capture: None,
+        keep: None,
         note: |_| {},
         drags: &[],
         spots: &["Open layers", "Open inner", "Outer done", "Close outer", "Inner done", "Close"],

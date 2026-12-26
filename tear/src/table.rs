@@ -112,6 +112,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: None,
+        key_capture: None,
+        keep: None,
         note: |s| s.before.set((s.a, s.b, s.c)),
         drags: &[],
         spots: &["Select all rows", "Select Alpha", "Select Beta", "Select Gamma"],

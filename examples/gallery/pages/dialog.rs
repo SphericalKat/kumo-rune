@@ -101,15 +101,12 @@ fn rich_text(content: &str, mono_ranges: &[(usize, usize)], cut: usize, k: &Them
         .font(type_::MD)
         .color(k.text_subtle)
         .wrap()
-        .wrap_greedy()
-        .offset(0.0, 0.5);
+        .wrap_greedy();
     let rest = rich(tail.to_owned(), spans(lead, tail.len()))
         .font(type_::MD)
         .color(k.text_subtle)
         .wrap()
-        .wrap_greedy()
-        .mt(1.0)
-        .offset(0.0, 0.5);
+        .wrap_greedy();
     col().w_full().child(first).child(rest)
 }
 
@@ -243,6 +240,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
         let save = Button::new("Save").primary().on_press(close.clone()).build(k);
         Dialog::new(format!("dialog-{i}"), "Save changes", p.open[i])
+            .text(lorem())
             .content(simple_dialog("Save changes", lorem(), Some(actions(vec![cancel, save], k)), close, k))
             .on_close(set_closed(i))
             .ui(&s.ui).viewport(width, height)
@@ -251,6 +249,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     {
         let close = close_handler(1);
         Dialog::new("dialog-1", "Modal Title", p.open[1])
+            .text(lorem())
             .content(simple_dialog("Modal Title", lorem(), None, close, k))
             .on_close(set_closed(1))
             .ui(&s.ui).viewport(width, height)
@@ -266,6 +265,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         let close = TxHandler::new(move |s: &mut crate::State, _| page(s).sizes_open = None);
         Dialog::new(format!("dialog-size-{key}"), format!("{label} Dialog"), p.sizes_open == Some(idx))
             .size(size)
+            .text(format!(
+                "This size=\"{key}\" dialog should stay at {px} wide regardless of the content below."
+            ))
             .content(sizes_content(label, key, px, close.clone(), k))
             .on_close(move |s: &mut crate::State| page(s).sizes_open = None)
             .ui(&s.ui).viewport(width, height)
@@ -274,6 +276,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     {
         let close = close_handler(3);
         Dialog::new("dialog-3", "Delete Account?", p.open[3])
+            .text("This action cannot be undone. All your data will be permanently removed from our servers. Are you sure \
+                 you want to proceed?")
             .alert()
             .content(alert_dialog(
                 "Delete Account?",
@@ -291,6 +295,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     {
         let close = close_handler(4);
         Dialog::new("dialog-4", "Delete Project?", p.open[4])
+            .text("This action cannot be undone. This will permanently delete the project and all associated data.")
             .alert()
             .content(alert_dialog(
                 "Delete Project?",
@@ -330,6 +335,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(desc)
             .child(box_el);
         Dialog::new("dialog-6", "Max width override", p.open[6])
+            .text(content)
             .content(content_el)
             .on_close(set_closed(6))
             .ui(&s.ui).viewport(width, height)
@@ -360,6 +366,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(select_el)
             .child(actions(vec![cancel, create], k));
         Dialog::new("dialog-7", "Create Resource", p.open[7])
+            .text("Select a region for your new resource.")
             .content(content)
             .on_close(set_closed(7))
             .ui(&s.ui).viewport(width, height)
@@ -390,6 +397,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(el().w_full().child(combo_el))
             .child(actions(vec![cancel, create], k));
         Dialog::new("dialog-8", "Create Resource", p.open[8])
+            .text("Search and select a region for your new resource.")
             .content(content)
             .on_close(set_closed(8))
             .ui(&s.ui).viewport(width, height)
@@ -422,6 +430,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     .child(Button::new("Close").on_press(close.clone()).build(k)),
             );
         Dialog::new("dialog-9", "Resource Actions", p.open[9])
+            .text("Choose an action for the selected resource.")
             .content(content)
             .on_close(set_closed(9))
             .ui(&s.ui).viewport(width, height)

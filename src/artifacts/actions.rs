@@ -8,13 +8,13 @@
 use std::rc::Rc;
 
 use rune::{
-    Cursor, Curve, El, Icon, IconSource, IntoPressHandler, LiveRegion, ScrollSpec, StateAccess, TextEdit, Tx,
-    TxHandler, col, el, row,
+    Cursor, Curve, El, Icon, IconSource, LiveRegion, ScrollSpec, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use super::files::{FileViewKind, can_download, file_view};
 use super::labels::Labels;
+use super::root::moved_lens;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, closed_dialog, closes_popup, copy_text,
     is_copied, popup_below, sheet_row_classes, tipped,
@@ -131,12 +131,8 @@ impl SheetAction {
         self
     }
 
-    pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
-        self.press = Some(press.into_tx_handler());
-        self
-    }
-
-    pub(super) fn press(mut self, press: TxHandler) -> Self {
+    /// Runs on press, when the row is enabled.
+    pub fn on_press(mut self, press: TxHandler) -> Self {
         self.press = Some(press);
         self
     }
@@ -172,7 +168,6 @@ pub struct ArtifactsForkButton<'a> {
     key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
-    data: &'a ArtifactsData,
     options: &'a ArtifactsOptions,
     labels: &'a Labels,
     viewport: (f32, f32),
@@ -184,10 +179,11 @@ pub struct ArtifactsForkButton<'a> {
 }
 
 impl<'a> ArtifactsForkButton<'a> {
+    /// A fork button with the small size and the block's Fork label. Call `access` or `state_lens` so it can
+    /// open its dialog.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
-        data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
         labels: &'a Labels,
     ) -> ArtifactsForkButton<'a> {
@@ -195,7 +191,6 @@ impl<'a> ArtifactsForkButton<'a> {
             key: "artifacts".into(),
             ui,
             state,
-            data,
             options,
             labels,
             viewport: (1024.0, 768.0),
@@ -219,11 +214,13 @@ impl<'a> ArtifactsForkButton<'a> {
         self
     }
 
+    /// The button style. Secondary by default.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = Some(variant);
         self
     }
 
+    /// The button size. Small by default.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -259,6 +256,8 @@ impl<'a> ArtifactsForkButton<'a> {
         self
     }
 
+    /// Draws the button and, when its dialog is open, the dialog into `layer`. Returns an empty element
+    /// outside a repository or when `can_fork` is off.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();
@@ -275,9 +274,6 @@ impl<'a> ArtifactsForkButton<'a> {
             .size(self.size);
         if let Some(variant) = self.variant {
             button = button.variant(variant);
-        }
-        if self.size == Size::Sm || self.size == Size::Xs {
-            button = button.with(|e| e.gap(6.0));
         }
         button = button.key(format!("{}-fork-trigger", self.key));
         if let Some(lens) = lens.clone() {
@@ -317,7 +313,6 @@ pub struct ArtifactsDeleteButton<'a> {
     key: String,
     ui: &'a Ui,
     state: &'a ArtifactsState,
-    data: &'a ArtifactsData,
     options: &'a ArtifactsOptions,
     labels: &'a Labels,
     viewport: (f32, f32),
@@ -329,10 +324,11 @@ pub struct ArtifactsDeleteButton<'a> {
 }
 
 impl<'a> ArtifactsDeleteButton<'a> {
+    /// A delete button with the small size. It shows only a trash icon unless you call `label`. Call `access`
+    /// or `state_lens` so it can open its dialog.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
-        data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
         labels: &'a Labels,
     ) -> ArtifactsDeleteButton<'a> {
@@ -340,7 +336,6 @@ impl<'a> ArtifactsDeleteButton<'a> {
             key: "artifacts".into(),
             ui,
             state,
-            data,
             options,
             labels,
             viewport: (1024.0, 768.0),
@@ -364,11 +359,13 @@ impl<'a> ArtifactsDeleteButton<'a> {
         self
     }
 
+    /// The button style. SecondaryDestructive by default.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = Some(variant);
         self
     }
 
+    /// The button size. Small by default.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
@@ -404,6 +401,8 @@ impl<'a> ArtifactsDeleteButton<'a> {
         self
     }
 
+    /// Draws the button and, when its dialog is open, the dialog into `layer`. Returns an empty element
+    /// outside a repository or when `can_delete` is off.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();
@@ -417,13 +416,7 @@ impl<'a> ArtifactsDeleteButton<'a> {
         let lens = self.lens.clone();
         let variant = self.variant.unwrap_or(ButtonVariant::SecondaryDestructive);
         let mut button = match &self.label {
-            Some(label) => {
-                let mut button = Button::new(label.clone()).icon(&icons::TRASH).variant(variant).size(self.size);
-                if self.size == Size::Sm || self.size == Size::Xs {
-                    button = button.with(|e| e.gap(6.0));
-                }
-                button
-            }
+            Some(label) => Button::new(label.clone()).icon(&icons::TRASH).variant(variant).size(self.size),
             None => Button::icon_only(&icons::TRASH, self.labels.delete_label(&name)).variant(variant).size(self.size),
         };
         button = button.key(format!("{}-delete-trigger", self.key));
@@ -515,15 +508,6 @@ impl<'a> ArtifactsRepoMenu<'a> {
     /// The window size, for dialogs and sheets.
     pub fn viewport(mut self, width: f32, height: f32) -> Self {
         self.viewport = (width, height);
-        self
-    }
-
-    /// Where the block's state lives in your app state.
-    pub fn access<S: 'static>(
-        mut self,
-        access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
-    ) -> Self {
-        self.lens = Some(state_lens(access));
         self
     }
 
@@ -661,13 +645,14 @@ impl<'a> ArtifactsRepoMenu<'a> {
                     self.labels.tokens.clone(),
                     &icons::LOCK_SIMPLE,
                     false,
-                    TxHandler::from_erased(move |mut s, _tx| {
-                        let state = lens(s.reborrow());
-                        state.create_form.error = None;
-                        state.create_form.pending = false;
+                    TxHandler::from_erased(move |s, tx| {
                         let mut next = location.clone();
                         next.tab = Tab::Tokens;
-                        state.navigate(Some(Location::Repo(next)));
+                        moved_lens(s, tx, &lens, |state| {
+                            state.create_form.error = None;
+                            state.create_form.pending = false;
+                            state.navigate(Some(Location::Repo(next)));
+                        });
                     }),
                 ));
             }
@@ -795,6 +780,8 @@ pub struct ArtifactsCloneButton<'a> {
 }
 
 impl<'a> ArtifactsCloneButton<'a> {
+    /// A clone button with the primary variant and the small size. Call `access` or `state_lens`; without a
+    /// lens the button renders nothing.
     pub fn new(
         ui: &'a Ui,
         state: &'a ArtifactsState,
@@ -838,16 +825,19 @@ impl<'a> ArtifactsCloneButton<'a> {
         self
     }
 
+    /// The button style. Primary by default. The button in an empty repository ignores it and stays primary.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// The button size. Small by default. The icon-only phone button ignores it and uses Size::Lg.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
     }
 
+    /// Replaces the button's text. The icon-only phone button uses it as its accessible label.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
@@ -883,6 +873,9 @@ impl<'a> ArtifactsCloneButton<'a> {
         self
     }
 
+    /// Draws the button and opens the clone popover in wide layouts or the clone sheet below 640 points.
+    /// Returns an empty element without a lens, outside a repository, when `can_clone` is off, or when the
+    /// loaded repository has no https remote.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let Some(location) = self.state.repo_location() else {
             return el();
@@ -944,23 +937,22 @@ impl<'a> ArtifactsCloneButton<'a> {
                 .icon_size(20.0)
                 .with(|e| e.radius(6.0))
         } else {
-            let mut button = Button::new(text.clone()).variant(self.variant).size(self.size).icon(&icons::TERMINAL);
-            if self.size == Size::Sm || self.size == Size::Xs {
-                button = button.with(|e| e.gap(6.0));
-            }
-            button
+            Button::new(text.clone()).variant(self.variant).size(self.size).icon(&icons::TERMINAL)
         };
         button = button.disabled(disabled).key(format!("{}-clone-trigger", self.key));
         if !disabled {
             let lens = Rc::clone(&lens);
-            button = button.on_press(TxHandler::from_erased(move |mut s, _tx| {
+            button = button.on_press(TxHandler::from_erased(move |mut s, tx| {
                 let state = lens(s.reborrow());
                 state.create_form.error = None;
                 state.create_form.pending = false;
                 if compact {
                     open_clone_sheet(state, CLONE_BUTTON_OWNER);
+                } else if state.clone_open && !state.clone_emptied {
+                    close_clone_popover(state, &lens, tx);
                 } else {
-                    state.clone_open = !state.clone_open;
+                    state.clone_open = true;
+                    state.clone_emptied = false;
                 }
             }));
         }
@@ -988,9 +980,9 @@ impl<'a> ArtifactsCloneButton<'a> {
         let popover_open = self.state.clone_open;
         let close = {
             let lens = Rc::clone(&lens);
-            TxHandler::from_erased(move |mut s, _tx| {
+            TxHandler::from_erased(move |mut s, tx| {
                 let state = lens(s.reborrow());
-                state.clone_open = false;
+                close_clone_popover(state, &lens, tx);
                 state.create_form.error = None;
                 state.create_form.pending = false;
             })
@@ -1013,25 +1005,53 @@ impl<'a> ArtifactsCloneButton<'a> {
                         .child(say(title.clone(), weight(SM.lh(20.0), 600.0), k.text_default).key("clone-title"))
                         .child(say_pretty(description, XS, k.text_subtle).wrap().key("clone-desc")),
                 );
-            for child in clone_body(
-                self.ui,
-                self.state,
-                self.data,
-                self.options,
-                self.labels,
-                &lens,
-                self.create_token.as_ref(),
-                &repo_name,
-                Size::Base,
-                k,
-            ) {
-                panel = panel.child(child);
+            let emptied = self.state.clone_emptied;
+            if !emptied {
+                panel = panel.children(clone_body(
+                    self.ui,
+                    self.state,
+                    self.data,
+                    self.options,
+                    self.labels,
+                    &lens,
+                    self.create_token.as_ref(),
+                    &repo_name,
+                    Size::Base,
+                    k,
+                ));
             }
-            let panel = ringed(panel, 1.0, k.line, SHADOW_MD);
-            pop = pop.content(popup_below(panel, true, 6.0, 204.0, 0.9));
+            let panel = SHADOW_MD
+                .iter()
+                .fold(panel.shadow_outside(), |e, shadow| e.box_shadow(*shadow))
+                .box_shadow(rune::Shadow { spread: 1.0, color: k.line, inset: k.dark, ..rune::Shadow::default() });
+            pop = pop.content(popup_below(panel, true, 6.0, if emptied { 86.0 } else { 204.0 }, 0.9));
         }
         pop.build(layer)
     }
+}
+
+/// Closes the clone popover as Kumo does: the body goes at once, and what is left of the popover fades.
+///
+/// Rune fades the last frame that it drew, so the popover stays for one frame without its body.
+fn close_clone_popover(state: &mut ArtifactsState, lens: &StateLens, tx: &mut Tx) {
+    if tx.by_keys() {
+        state.clone_open = false;
+        return;
+    }
+    if !state.clone_open || state.clone_emptied {
+        return;
+    }
+    state.clone_emptied = true;
+    let lens = Rc::clone(lens);
+    tx.after_presented_erased(move |mut s, _, tx| {
+        let state = lens(s.reborrow());
+        // A press may have opened it again.
+        if state.clone_emptied {
+            tx.animated();
+            state.clone_open = false;
+            state.clone_emptied = false;
+        }
+    });
 }
 
 #[expect(clippy::too_many_arguments, reason = "the dialog reads the block's inputs")]
@@ -1102,17 +1122,22 @@ fn fork_dialog(
         let handler = fork.clone();
         let settle: Settle = {
             let lens = Rc::clone(&lens);
-            Rc::new(move |mut s, result, _tx| match result {
+            Rc::new(move |s, result, tx| match result {
                 Ok(ActionResult::Repo(repo)) => {
-                    let state = lens(s.reborrow());
-                    state.create_form.name = TextEdit::new(suggestion.clone());
-                    state.create_form.error = None;
-                    state.create_form.description = TextEdit::default();
-                    state.navigate(Some(Location::Repo(RepoLocation {
-                        namespace: new_namespace.clone(),
-                        repo: repo.name,
-                        ..RepoLocation::default()
-                    })));
+                    moved_lens(s, tx, &lens, |state| {
+                        state.create_form.name = TextEdit::new(suggestion.clone());
+                        state.create_form.error = None;
+                        state.create_form.description = TextEdit::default();
+                        let ring = state.arrival_ring;
+                        state.navigate_ring(
+                            Some(Location::Repo(RepoLocation {
+                                namespace: new_namespace.clone(),
+                                repo: repo.name,
+                                ..RepoLocation::default()
+                            })),
+                            ring,
+                        );
+                    });
                 }
                 Ok(_) => {}
                 Err(error) => {
@@ -1133,6 +1158,7 @@ fn fork_dialog(
                 return;
             };
             lens(s.reborrow()).create_form.error = None;
+            lens(s.reborrow()).arrival_ring = tx.by_keys();
             let reply = handler(s.reborrow(), &current, &target);
             answer(s, &lens, reply, Rc::clone(&settle), tx);
         })
@@ -1243,14 +1269,16 @@ fn delete_dialog(
         let copy_key = copy_key.clone();
         let settle: Settle = {
             let lens = Rc::clone(&lens);
-            Rc::new(move |mut s, result, _tx| match result {
+            Rc::new(move |mut s, result, tx| match result {
                 Ok(_) => {
-                    let state = lens(s.reborrow());
-                    state.create_form.name = TextEdit::default();
-                    state.create_form.error = None;
-                    state.create_form.description = TextEdit::default();
-                    state.navigate(None);
-                    clear_copied(ui_lens(s), &copy_key);
+                    clear_copied(ui_lens(s.reborrow()), &copy_key);
+                    moved_lens(s, tx, &lens, |state| {
+                        state.create_form.name = TextEdit::default();
+                        state.create_form.error = None;
+                        state.create_form.description = TextEdit::default();
+                        let ring = state.arrival_ring;
+                        state.navigate_ring(None, ring);
+                    });
                 }
                 Err(error) => {
                     lens(s).create_form.error =
@@ -1270,6 +1298,7 @@ fn delete_dialog(
                 return;
             };
             lens(s.reborrow()).create_form.error = None;
+            lens(s.reborrow()).arrival_ring = tx.by_keys();
             let reply = handler(s.reborrow(), &name, &target);
             answer(s, &lens, reply, Rc::clone(&settle), tx);
         })
@@ -1277,7 +1306,8 @@ fn delete_dialog(
     let mut copy_row = still(row())
         .w_full()
         .min_w(0.0)
-        .items_start()
+        .h(16.0 + 13.0 * 20.0 / 14.0)
+        .items_center()
         .gap(8.0)
         .radius(6.0)
         .fill(k.tint)
@@ -1579,7 +1609,7 @@ fn repo_action_rows(
                 SheetAction::new(&icons::TERMINAL, labels.clone.clone())
                     .width(row_width)
                     .disabled(data.repo.data.is_none())
-                    .press(TxHandler::from_erased(move |mut s, _tx| {
+                    .on_press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
                         open_clone_sheet(state, MENU_OWNER);
                     }))
@@ -1592,7 +1622,7 @@ fn repo_action_rows(
             list = list.child(
                 SheetAction::new(&icons::GIT_FORK, labels.fork.clone())
                     .width(row_width)
-                    .press(TxHandler::from_erased(move |mut s, _tx| {
+                    .on_press(TxHandler::from_erased(move |mut s, _tx| {
                         let state = lens(s.reborrow());
                         open_fork(state, MENU_OWNER, &repo);
                     }))
@@ -1607,18 +1637,19 @@ fn repo_action_rows(
             list = list.child(
                 SheetAction::new(&icons::LOCK_SIMPLE, labels.tokens.clone())
                     .width(row_width)
-                    .press(TxHandler::from_erased(move |mut s, _tx| {
-                        let state = lens(s.reborrow());
-                        state.create_form.error = None;
-                        state.create_form.pending = false;
-                        state.repo_dialog = None;
-                        state.navigate(Some(Location::Repo(RepoLocation {
-                            namespace: namespace.clone(),
-                            repo: repo.clone(),
-                            git_ref: git_ref.clone(),
-                            tab: Tab::Tokens,
-                            ..RepoLocation::default()
-                        })));
+                    .on_press(TxHandler::from_erased(move |s, tx| {
+                        moved_lens(s, tx, &lens, |state| {
+                            state.create_form.error = None;
+                            state.create_form.pending = false;
+                            state.repo_dialog = None;
+                            state.navigate(Some(Location::Repo(RepoLocation {
+                                namespace: namespace.clone(),
+                                repo: repo.clone(),
+                                git_ref: git_ref.clone(),
+                                tab: Tab::Tokens,
+                                ..RepoLocation::default()
+                            })));
+                        });
                     }))
                     .build(k),
             );
@@ -1647,19 +1678,20 @@ fn repo_action_rows(
             list = list.child(
                 SheetAction::new(alternate.icon, alternate.label)
                     .width(row_width)
-                    .press(TxHandler::from_erased(move |mut s, _tx| {
-                        let state = lens(s.reborrow());
-                        state.create_form.error = None;
-                        state.create_form.pending = false;
-                        state.repo_dialog = None;
-                        state.navigate(Some(Location::Repo(RepoLocation {
-                            namespace: namespace.clone(),
-                            repo: repo.clone(),
-                            git_ref: git_ref.clone(),
-                            file: Some(path.clone()),
-                            plain: next_plain,
-                            ..RepoLocation::default()
-                        })));
+                    .on_press(TxHandler::from_erased(move |s, tx| {
+                        moved_lens(s, tx, &lens, |state| {
+                            state.create_form.error = None;
+                            state.create_form.pending = false;
+                            state.repo_dialog = None;
+                            state.navigate(Some(Location::Repo(RepoLocation {
+                                namespace: namespace.clone(),
+                                repo: repo.clone(),
+                                git_ref: git_ref.clone(),
+                                file: Some(path.clone()),
+                                plain: next_plain,
+                                ..RepoLocation::default()
+                            })));
+                        });
                     }))
                     .build(k),
             );
@@ -1675,7 +1707,7 @@ fn repo_action_rows(
             SheetAction::new(icon, label)
                 .width(row_width)
                 .hint(file.path.clone())
-                .press(TxHandler::from_erased(move |mut s, tx| {
+                .on_press(TxHandler::from_erased(move |mut s, tx| {
                     let ui = ui_lens(s.reborrow());
                     copy_text(ui, &key, &path, tx);
                 }))
@@ -1689,7 +1721,7 @@ fn repo_action_rows(
             list = list.child(
                 SheetAction::new(&icons::DOWNLOAD_SIMPLE, labels.download.clone())
                     .width(row_width)
-                    .press(TxHandler::from_erased(move |s, tx| download(s, &file, tx)))
+                    .on_press(TxHandler::from_erased(move |s, tx| download(s, &file, tx)))
                     .build(k),
             );
         }
@@ -1702,7 +1734,7 @@ fn repo_action_rows(
             SheetAction::new(&icons::TRASH, labels.delete_repository.clone())
                 .width(row_width)
                 .danger()
-                .press(TxHandler::from_erased(move |mut s, _tx| {
+                .on_press(TxHandler::from_erased(move |mut s, _tx| {
                     let state = lens(s.reborrow());
                     open_delete(state, MENU_OWNER);
                 }))

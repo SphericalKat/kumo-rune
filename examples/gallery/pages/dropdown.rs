@@ -19,6 +19,29 @@ pub struct State {
     avatar: bool,
     links: bool,
     long: bool,
+    close_on_click: bool,
+    close_check: bool,
+    close_radio: &'static str,
+    hover_off: bool,
+    tracked: bool,
+    highlighted: Option<String>,
+    sub_controlled: bool,
+    sub_controlled_open: bool,
+    sub_default: bool,
+    sub_disabled: bool,
+    sub_esc: bool,
+    hover_root: bool,
+    hover_slow: bool,
+    sub_hover_off: bool,
+    sub_hover_off_open: bool,
+    sub_hover_delays: bool,
+    sub_hover_delays_open: bool,
+    hover_both: bool,
+    hover_both_open: bool,
+    hover_both_sub: bool,
+    hover_close: bool,
+    hover_close_open: bool,
+    hover_close_sub: bool,
 }
 
 impl Default for State {
@@ -39,6 +62,29 @@ impl Default for State {
             avatar: false,
             links: false,
             long: false,
+            close_on_click: false,
+            close_check: true,
+            close_radio: "one",
+            hover_off: false,
+            tracked: false,
+            highlighted: None,
+            sub_controlled: false,
+            sub_controlled_open: false,
+            sub_default: false,
+            sub_disabled: false,
+            sub_esc: false,
+            hover_root: false,
+            hover_slow: false,
+            sub_hover_off: false,
+            sub_hover_off_open: false,
+            sub_hover_delays: false,
+            sub_hover_delays_open: false,
+            hover_both: false,
+            hover_both_open: false,
+            hover_both_sub: false,
+            hover_close: false,
+            hover_close_open: false,
+            hover_close_sub: false,
         }
     }
 }
@@ -190,6 +236,216 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     })
     .on_open_change(|s: &mut crate::State, open| state(s).long = open)
     .build(Button::new("Open long list"), k, layer);
+    let close_on_click = Dropdown::new(&s.ui, "dd-close-on-click", "Close on click", page.close_on_click)
+        .item(DropdownItem::new("Plain closes"))
+        .item(DropdownItem::new("Plain stays open").close_on_click(false))
+        .item(DropdownItem::new("Link closes").href("/settings").close_on_click(true))
+        .item(
+            DropdownItem::new("Checkbox closes")
+                .checkbox(page.close_check)
+                .close_on_click(true)
+                .on_checked_change(|s: &mut crate::State, on| state(s).close_check = on),
+        )
+        .radio_group([DropdownItem::new("Radio stays open").radio(page.close_radio == "one").on_press(
+            |s: &mut crate::State| state(s).close_radio = "one",
+        )])
+        .on_open_change(|s: &mut crate::State, open| state(s).close_on_click = open)
+        .build(Button::new("Close on click"), k, layer);
+    let hover_off = Dropdown::new(&s.ui, "dd-hover-off", "Hover off", page.hover_off)
+        .item(DropdownItem::new("Alpha"))
+        .item(DropdownItem::new("Beta"))
+        .item(DropdownItem::new("Gamma"))
+        .highlight_item_on_hover(false)
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_off = open)
+        .build(Button::new("Hover off"), k, layer);
+    let tracked = Dropdown::new(&s.ui, "dd-tracked", "Track highlight", page.tracked)
+        .item(DropdownItem::new("Alpha"))
+        .item(DropdownItem::new("Beta"))
+        .item(DropdownItem::new("Gamma"))
+        .on_item_highlighted(|s: &mut crate::State, item| state(s).highlighted = item.map(str::to_owned))
+        .on_open_change(|s: &mut crate::State, open| state(s).tracked = open)
+        .build(Button::new("Track highlight"), k, layer);
+    let tracked_demo = col().items_start().gap(8.0).child(tracked).child(
+        row()
+            .child(Text::new("Highlighted: ").size(Size::Sm).secondary().build(k))
+            .child(
+                Text::new(page.highlighted.clone().unwrap_or_else(|| "none".into()))
+                    .size(Size::Sm)
+                    .build(k),
+            ),
+    );
+    let sub_controlled = Dropdown::new(&s.ui, "dd-sub-controlled", "Controlled submenu", page.sub_controlled)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new()
+                .item(DropdownItem::new("Delta"))
+                .item(DropdownItem::new("Epsilon"))
+                .open(page.sub_controlled_open)
+                .on_open_change(|s: &mut crate::State, open| state(s).sub_controlled_open = open),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .on_open_change(|s: &mut crate::State, open| state(s).sub_controlled = open)
+        .build(Button::new("Controlled submenu"), k, layer);
+    let sub_controlled_demo = col().items_start().gap(8.0).child(sub_controlled).child(
+        row()
+            .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.sub_controlled_open { "true" } else { "false" }).size(Size::Sm).build(k)),
+    );
+    let sub_default = Dropdown::new(&s.ui, "dd-sub-default", "Default open submenu", page.sub_default)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new().item(DropdownItem::new("Delta")).item(DropdownItem::new("Epsilon")).default_open(),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .on_open_change(|s: &mut crate::State, open| state(s).sub_default = open)
+        .build(Button::new("Default open submenu"), k, layer);
+    let sub_disabled = Dropdown::new(&s.ui, "dd-sub-disabled", "Disabled submenu", page.sub_disabled)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new().item(DropdownItem::new("Delta")).item(DropdownItem::new("Epsilon")).disabled(true),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .on_open_change(|s: &mut crate::State, open| state(s).sub_disabled = open)
+        .build(Button::new("Disabled submenu"), k, layer);
+    let sub_esc = Dropdown::new(&s.ui, "dd-sub-esc", "Escape closes menu", page.sub_esc)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new()
+                .item(DropdownItem::new("Delta"))
+                .item(DropdownItem::new("Epsilon"))
+                .close_parent_on_esc(true),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .on_open_change(|s: &mut crate::State, open| state(s).sub_esc = open)
+        .build(Button::new("Escape closes menu"), k, layer);
+    let hover_root = Dropdown::new(&s.ui, "dd-hover-root", "Open on hover", page.hover_root)
+        .item(DropdownItem::new("Alpha"))
+        .item(DropdownItem::new("Beta"))
+        .item(DropdownItem::new("Gamma"))
+        .open_on_hover(true)
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_root = open)
+        .build(Button::new("Open on hover"), k, layer);
+    let hover_root_demo = col().items_start().gap(8.0).child(hover_root).child(
+        row()
+            .child(Text::new("Open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_root { "true" } else { "false" }).size(Size::Sm).build(k)),
+    );
+    let hover_slow = Dropdown::new(&s.ui, "dd-hover-slow", "Hover delays", page.hover_slow)
+        .item(DropdownItem::new("Alpha"))
+        .item(DropdownItem::new("Beta"))
+        .item(DropdownItem::new("Gamma"))
+        .open_on_hover(true)
+        .delay(0.3)
+        .close_delay(0.2)
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_slow = open)
+        .build(Button::new("Hover delays"), k, layer);
+    let hover_slow_demo = col().items_start().gap(8.0).child(hover_slow).child(
+        row()
+            .child(Text::new("Open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_slow { "true" } else { "false" }).size(Size::Sm).build(k)),
+    );
+    let sub_hover_off = Dropdown::new(&s.ui, "dd-sub-hover-off", "Submenu hover off", page.sub_hover_off)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new()
+                .item(DropdownItem::new("Delta"))
+                .item(DropdownItem::new("Epsilon"))
+                .open_on_hover(false)
+                .on_open_change(|s: &mut crate::State, open| state(s).sub_hover_off_open = open),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .on_open_change(|s: &mut crate::State, open| state(s).sub_hover_off = open)
+        .build(Button::new("Submenu hover off"), k, layer);
+    let sub_hover_off_demo = col().items_start().gap(8.0).child(sub_hover_off).child(
+        row()
+            .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
+            .child(
+                Text::new(if page.sub_hover_off_open { "true" } else { "false" })
+                    .size(Size::Sm)
+                    .build(k),
+            ),
+    );
+    let sub_hover_delays =
+        Dropdown::new(&s.ui, "dd-sub-hover-delays", "Submenu delays", page.sub_hover_delays)
+            .item(DropdownItem::new("Alpha"))
+            .submenu(
+                DropdownItem::new("More"),
+                Submenu::new()
+                    .item(DropdownItem::new("Delta"))
+                    .item(DropdownItem::new("Epsilon"))
+                    .delay(0.3)
+                    .close_delay(0.2)
+                    .on_open_change(|s: &mut crate::State, open| state(s).sub_hover_delays_open = open),
+            )
+            .item(DropdownItem::new("Gamma"))
+            .on_open_change(|s: &mut crate::State, open| state(s).sub_hover_delays = open)
+            .build(Button::new("Submenu delays"), k, layer);
+    let sub_hover_delays_demo = col().items_start().gap(8.0).child(sub_hover_delays).child(
+        row()
+            .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
+            .child(
+                Text::new(if page.sub_hover_delays_open { "true" } else { "false" })
+                    .size(Size::Sm)
+                    .build(k),
+            ),
+    );
+    let hover_both = Dropdown::new(&s.ui, "dd-hover-both", "Hover menu with submenu", page.hover_both)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new()
+                .item(DropdownItem::new("Delta"))
+                .item(DropdownItem::new("Epsilon"))
+                .delay(0.1)
+                .close_delay(0.2)
+                .on_open_change(|s: &mut crate::State, open| state(s).hover_both_sub = open),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .open_on_hover(true)
+        .delay(0.1)
+        .close_delay(0.2)
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_both_open = open)
+        .build(Button::new("Hover menu with submenu"), k, layer);
+    let hover_both_demo = col().items_start().gap(8.0).child(hover_both).child(
+        row()
+            .child(Text::new("Open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_both_open { "true" } else { "false" }).size(Size::Sm).build(k)),
+    ).child(
+        row()
+            .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_both_sub { "true" } else { "false" }).size(Size::Sm).build(k)),
+    );
+    let hover_close = Dropdown::new(&s.ui, "dd-hover-close", "Hover close timer", page.hover_close)
+        .item(DropdownItem::new("Alpha"))
+        .submenu(
+            DropdownItem::new("More"),
+            Submenu::new()
+                .item(DropdownItem::new("Delta"))
+                .item(DropdownItem::new("Epsilon"))
+                .delay(0.1)
+                .close_delay(0.5)
+                .on_open_change(|s: &mut crate::State, open| state(s).hover_close_sub = open),
+        )
+        .item(DropdownItem::new("Gamma"))
+        .open_on_hover(true)
+        .delay(0.1)
+        .close_delay(0.5)
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_close_open = open)
+        .build(Button::new("Hover close timer"), k, layer);
+    let hover_close_demo = col().items_start().gap(8.0).child(hover_close).child(
+        row()
+            .child(Text::new("Open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_close_open { "true" } else { "false" }).size(Size::Sm).build(k)),
+    ).child(
+        row()
+            .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
+            .child(Text::new(if page.hover_close_sub { "true" } else { "false" }).size(Size::Sm).build(k)),
+    );
     vec![
         ("Default", basic),
         ("Basic Dropdown", basic2),
@@ -200,6 +456,19 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Custom Trigger with Avatar", avatar),
         ("Navigation Links", links),
         ("Long List", long),
+        ("Close on Click", close_on_click),
+        ("Highlight Item On Hover Off", hover_off),
+        ("Item Highlighted", tracked_demo),
+        ("Controlled Submenu", sub_controlled_demo),
+        ("Default Open Submenu", sub_default),
+        ("Disabled Submenu", sub_disabled),
+        ("Close Parent On Esc", sub_esc),
+        ("Open On Hover", hover_root_demo),
+        ("Hover Delays", hover_slow_demo),
+        ("Submenu Hover Off", sub_hover_off_demo),
+        ("Submenu Hover Delays", sub_hover_delays_demo),
+        ("Hover Menu With Submenu", hover_both_demo),
+        ("Hover Close Timer", hover_close_demo),
     ]
 }
 

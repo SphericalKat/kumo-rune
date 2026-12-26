@@ -2,13 +2,13 @@ use std::rc::Rc;
 
 use rune::{
     Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
-    PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, row,
+    PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, live::Property, row,
 };
 use rune_headless as headless;
 
 use crate::base::{
-    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, ringed, say, say_pretty,
-    still, watch_keys,
+    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, page_highlight, recolor,
+    ringed, say, say_pretty, selectable_texts, still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -38,7 +38,14 @@ impl DialogSize {
     }
 }
 
-/// A question or a form over the window.
+/// A modal dialog: a question or a form over the window.
+///
+/// ```
+/// # use kumo_rune::{Dialog, Theme};
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Dialog::new("saved", "Saved", false).text("Your changes are safe.").build(k, &mut layer);
+/// ```
 pub struct Dialog<'a> {
     key: String,
     open: bool,
@@ -85,6 +92,7 @@ impl<'a> Dialog<'a> {
         self
     }
 
+    /// The panel width. 384 points by default; `max_width` and the window can make it narrower.
     pub fn size(mut self, size: DialogSize) -> Self {
         self.size = size;
         self
@@ -158,21 +166,11 @@ impl<'a> Dialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             if let Some(ui) = self.ui {
-                ui.closing_shield(&self.key, layer);
+                ui.closing_shield(&self.key, 0.15, true, layer);
             }
             return;
         }
-        let on_close = self.close.take().map(|close| {
-            if let Some(ui) = self.ui {
-                let (lens, key) = (Rc::clone(&ui.lens), self.key.clone());
-                TxHandler::from_erased(move |mut s, tx| {
-                    lens(s.reborrow()).begin_close(&key, 0.15, tx);
-                    close.call(s, tx);
-                })
-            } else {
-                close
-            }
-        });
+        let on_close = self.close.take();
         let cap_h = (h - if desktop { 96.0 } else { 64.0 }).max(0.0);
         let width = self.max_width.map_or_else(|| self.size.width(), |m| m.min(self.size.width()));
         let max_w = width.min((w - 32.0).max(0.0));
@@ -216,13 +214,23 @@ impl<'a> Dialog<'a> {
         if let Some(text) = self.text {
             dialog = dialog.description(text);
         }
-        let view = still(col()).w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(content);
+        let view = still(col())
+            .selection_group(true)
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(content);
         let panel = ringed(
             col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view),
             1.0,
             k.line,
             SHADOW_DIALOG,
         );
+        let panel = match self.ui {
+            Some(ui) => ui.watch_dialog(&self.key, panel, 0.15, EASE),
+            None => panel,
+        };
         let curve = Curve::tween_proportional(0.15, EASE);
         mount_with(
             dialog,
@@ -230,6 +238,7 @@ impl<'a> Dialog<'a> {
             Transition::scale(0.9),
             curve,
             curve,
+            true,
             place,
             on_close,
             self.key.clone(),
@@ -317,16 +326,19 @@ impl LayerDialogAction {
         self
     }
 
+    /// Shows a spinner and stops presses while work is pending.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
     }
 
+    /// Dims the button and stops its press. The menu caret disables only when every menu item is disabled.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
+    /// Runs when someone presses the action button.
     pub fn on_press<M>(mut self, press: impl IntoPressHandler<M>) -> Self {
         self.press = Some(press.into_tx_handler());
         self
@@ -340,6 +352,7 @@ impl LayerDialogAction {
         self
     }
 
+    /// Runs with the menu's new open state.
     pub fn on_menu_open<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.menu_toggle = Some(crate::base::on(f));
         self
@@ -347,6 +360,22 @@ impl LayerDialogAction {
 }
 
 /// A dialog with a raised page inside a tinted frame.
+///
+/// Your app keeps the open flag and one `Ui` between frames.
+///
+/// ```
+/// # use kumo_rune::{LayerDialog, LayerDialogAction, Text, Theme, Ui};
+/// struct App { ui: Ui, open: bool }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), open: false };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let body = Text::new("Update the Worker settings.").build(k);
+/// let _ = LayerDialog::new(&app.ui, "edit-worker", "Edit Worker", body, app.open)
+///     .description("Changes apply on the next request.")
+///     .action(LayerDialogAction::new("Save").on_press(|s: &mut App| s.open = false))
+///     .on_close(|s: &mut App| s.open = false)
+///     .build(k, &mut layer);
+/// ```
 pub struct LayerDialog<'a> {
     ui: &'a Ui,
     key: String,
@@ -393,6 +422,8 @@ impl<'a> LayerDialog<'a> {
         }
     }
 
+    /// Quiet text under the title. It is also read as the dialog's description and folds away when the
+    /// header condenses.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
@@ -410,11 +441,14 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
+    /// The panel width on desktop. 576 points by default. On a phone the dialog fills the width.
     pub fn size(mut self, size: LayerDialogSize) -> Self {
         self.size = size;
         self
     }
 
+    /// Where the dialog sits on desktop. Center by default; Top puts it 64 points from the top. On a
+    /// phone it always sits at the bottom.
     pub fn align(mut self, align: LayerDialogAlign) -> Self {
         self.align = align;
         self
@@ -438,11 +472,14 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
+    /// The accessible label of the header close button. "Close" by default; the button only shows
+    /// when there is no action.
     pub fn close_label(mut self, label: impl Into<String>) -> Self {
         self.close_label = Some(label.into());
         self
     }
 
+    /// The main action in the footer. It adds the dismiss button and replaces the header close button.
     pub fn action(mut self, action: LayerDialogAction) -> Self {
         self.action = Some(action);
         self
@@ -482,22 +519,15 @@ impl<'a> LayerDialog<'a> {
         };
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
+            let seconds = if desktop { 0.2 } else { self.ui.sheet(&self.key).leaving.unwrap_or(0.4) as f64 };
+            self.ui.closing_shield(&self.key, seconds, false, layer);
             return;
         }
         let condensed = self.ui.condensed(&self.key);
         let close_label = self.close_label.take().unwrap_or_else(|| "Close".into());
         let dismiss_label =
             self.dismiss_label.take().unwrap_or_else(|| if self.alert { "Cancel".into() } else { "Close".into() });
-        let ui_lens = Rc::clone(&self.ui.lens);
-        let ui_key = self.key.clone();
-        let close = self.close.take().map(|close| {
-            let lens = Rc::clone(&ui_lens);
-            let key = ui_key.clone();
-            TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).clear_dialog(&key);
-                close.call(s, tx);
-            })
-        });
+        let close = self.close.take();
         let sheet = self.ui.sheet(&self.key);
 
         let px = if desktop { 18.0 } else { 16.0 };
@@ -582,24 +612,24 @@ impl<'a> LayerDialog<'a> {
                 }
             })
             .child(content);
-        // The scrollbar waits for a move of the pointer: a dialog that opens under it does not show the bar.
-        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let enter = PointerHandler::from_erased(move |s, _, _| lens(s).set_bar_hover(&key, true));
-        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let leave = BoolHandler::from_erased(move |s, on, _| {
-            if !on {
-                lens(s).set_bar_hover(&key, false);
-            }
-        });
-        let body_view = col()
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .child(scroller)
-            .children(scrollbar(self.ui, &self.key, k))
-            .on_pointer_move_local_handler(enter)
-            .on_hover_change_handler(leave);
-        let mut primary = still(col())
+        let body_view = col().w_full().shrink().min_h(0.0).child(scroller).children(scrollbar(self.ui, &self.key, k));
+        // On a phone the sheet slides in under a resting pointer: Kumo's bar waits for a move there. On desktop the dialog opens in place under it.
+        let body_view = if desktop {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            body_view.on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| lens(s).set_bar_hover(&key, on)))
+        } else {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let enter = PointerHandler::from_erased(move |s, _, _| lens(s).set_bar_hover(&key, true));
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let leave = BoolHandler::from_erased(move |s, on, _| {
+                if !on {
+                    lens(s).set_bar_hover(&key, false);
+                }
+            });
+            body_view.on_pointer_move_local_handler(enter).on_hover_change_handler(leave)
+        };
+        let primary = still(col())
+            .selection_group(true)
             .w_full()
             .shrink()
             .min_h(0.0)
@@ -608,6 +638,8 @@ impl<'a> LayerDialog<'a> {
             .fill(k.base)
             .child(head)
             .child(body_view);
+        // The phone card takes a swipe, which would keep every text in it out of the selection.
+        let mut primary = selectable_texts(primary, page_highlight(k.dark));
         let mut dismiss = Button::new(dismiss_label).disabled(self.dismiss_disabled);
         if let Some(close) = &close {
             dismiss = dismiss.on_press(close.clone());
@@ -649,7 +681,10 @@ impl<'a> LayerDialog<'a> {
             .max_h(cap_h)
             .padding(6.0)
             .fill(k.elevated)
-            .child(focus_anchor());
+            .focusable(true)
+            .tab_index(-1)
+            .no_focus_ring()
+            .child(focus_first(headless::dialog_key(&self.key)));
         if desktop {
             card = ringed(card.radius(12.0), 1.0, k.line, SHADOW_DIALOG);
         } else {
@@ -688,7 +723,11 @@ impl<'a> LayerDialog<'a> {
                     let sheet = lens(s).sheet_mut(&key);
                     match d.phase {
                         Phase::Down if d.touch() || on_rim(d) => sheet.grab(),
-                        Phase::Move if sheet.swiping => sheet.pull(d.dy, tx.clock()),
+                        Phase::Move if sheet.swiping => {
+                            sheet.pull(d.dy, tx.clock());
+                            // The release can come in the same frame, and must still animate.
+                            tx.animated();
+                        }
                         Phase::Up if sheet.swiping => {
                             sheet.release(d.h, tx.clock());
                             tx.animated();
@@ -737,12 +776,14 @@ impl<'a> LayerDialog<'a> {
         let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
             lens(s.reborrow()).set_panel_rect(&key, rect);
         }));
+        let card = self.ui.watch_dialog(&self.key, card, if desktop { 0.2 } else { 0.45 }, DRAWER);
         mount_with(
             dialog,
             card,
             from,
             enter,
             exit,
+            false,
             place,
             close.filter(|_| !self.dismiss_disabled),
             self.key.clone(),
@@ -760,11 +801,12 @@ fn viewport_key(key: &str) -> String {
 /// The scrollbar over the content of the dialog with `key`. It shows while the pointer is there or the content scrolls.
 fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
     let [offset, max, viewport] = ui.scroll_pos(key).filter(|[_, max, viewport]| *max > 0.5 && *viewport > 30.0)?;
-    let track = viewport - 14.0;
+    let track = viewport - 12.0;
     let size = (track * viewport / (viewport + max)).max(16.0);
-    let room = track - size;
+    let room = track - size - 2.0;
     let fade = Curve::tween_proportional(FAST, EASE);
     let thumb = el()
+        .key(format!("{key}-thumb"))
         .pin(Some(1.0), Some(1.0 + (offset / max).clamp(0.0, 1.0) * room), None, None)
         .w(6.0)
         .h(size)
@@ -776,6 +818,7 @@ fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
         .press_motion(fade, fade);
     let viewport_key = viewport_key(key);
     let bar = el()
+        .key(format!("{key}-scrollbar"))
         .pin(None, Some(6.0), Some(2.0), Some(6.0))
         .w(8.0)
         .a11y_hidden()
@@ -826,14 +869,19 @@ fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut
     row().w_fit().child(ButtonGroup::new(a.menu_label).child(button).build(k)).child(trigger)
 }
 
-fn focus_anchor() -> El {
+/// Gives the focus to the dialog `panel` when it opens, so that a screen reader reads its name and description.
+///
+/// Rune focuses a control inside the dialog, and never the panel while it holds a text field. This element takes that
+/// focus and hands it on, so that no field gains and loses the focus.
+fn focus_first(panel: String) -> El {
     el().pin(Some(0.0), Some(0.0), None, None)
         .size(1.0, 1.0)
-        .role("none")
         .focusable(true)
+        .tab_index(-1)
         .autofocus()
         .no_focus_ring()
         .a11y_hidden()
+        .on_mount_handler(TxHandler::any(move |tx| tx.focus(panel.clone(), false)))
 }
 
 /// The place of a closed dialog. It stays, so that the panel can leave it and turn back halfway.
@@ -854,6 +902,7 @@ fn mount_with(
     from: Transition,
     enter: Anim,
     exit: Anim,
+    fade_scrim: bool,
     place: El,
     close: Option<TxHandler>,
     id: String,
@@ -861,12 +910,25 @@ fn mount_with(
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
+    let fill = k.recessed.alpha(0.8);
     let scrim = el()
-        .fill(k.recessed.alpha(0.8))
+        .fill(fill)
         .transition(Transition::opacity())
         .transition_motion(enter, exit)
         .transition_opacity_motion(enter, exit);
-    let panel = watch_keys(moving(panel, from, enter, exit));
+    let scrim = if fade_scrim {
+        let curve = Curve::tween_proportional(0.15, EASE);
+        recolor(scrim.animated_changes(), Property::Fill, fill, curve)
+    } else {
+        scrim
+    };
+    // Rune drops `fade_last` when a panel leaves while its opacity still enters. A sheet enters solid, so this ends at once.
+    let solid = from.removal.opacity_window != (0.0, 1.0);
+    let mut panel = moving(panel, from, enter, exit);
+    if solid {
+        panel = panel.transition_opacity_motion(Anim::INSTANT, exit);
+    }
+    let panel = watch_keys(panel);
     if let Some(close) = close {
         dialog = dialog.on_close_handler(close);
     }

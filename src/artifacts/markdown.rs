@@ -31,6 +31,8 @@ pub struct ArtifactsMarkdown {
 }
 
 impl ArtifactsMarkdown {
+    /// A renderer for `source`, with `path` as the file path that relative links resolve from. It starts with
+    /// the default labels and no link handler.
     pub fn new(source: impl Into<String>, path: impl Into<String>) -> ArtifactsMarkdown {
         ArtifactsMarkdown {
             source: source.into(),
@@ -47,6 +49,7 @@ impl ArtifactsMarkdown {
         self
     }
 
+    /// Sets the block's localized text. Code blocks, tables and images use it for their accessible labels.
     pub fn labels(mut self, labels: &Labels) -> Self {
         self.labels = labels.clone();
         self
@@ -67,6 +70,7 @@ impl ArtifactsMarkdown {
         self
     }
 
+    /// Draws the Markdown in a full-width article. Use `build_with_ui` to keep measured table widths.
     pub fn build(self, k: &Theme) -> El {
         self.build_in(k, None)
     }
@@ -541,11 +545,12 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
     let mut boxes: Vec<(std::ops::Range<usize>, SpanBox)> = Vec::new();
     let mut links: Vec<Link> = Vec::new();
     let mut current_link: Option<(Target, usize, usize)> = None;
+    let focus_paint = rune::LinkPaint::new().ring(crate::display::browser_focus(k), 2.0);
     let flush = |target: &Target, start: usize, end: usize, links: &mut Vec<Link>| {
         if start >= end {
             return;
         }
-        let mut link = Link::new(start..end, target.id());
+        let mut link = Link::new(start..end, target.id()).focused(focus_paint);
         if let Target::External(href) = target {
             link = link.href(href.clone());
         }
@@ -578,11 +583,13 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
         let mut span = Span::new(start, end);
         let mut any = false;
         if piece.code {
-            span = span.mono().size(font.size * CODE_SIZE);
+            let code_size = font.size * CODE_SIZE;
+            // Kumo's inline code is `bg-kumo-recessed px-1 py-0.5`: 2 points above and below the run.
+            span = span.mono().size(code_size);
             span = span.color(if linked { k.text_link } else { ink });
             boxes.push((
                 start..end,
-                SpanBox::new().bg(k.recessed).radius(4.0).pad_x(CODE_PAD, CODE_PAD).pad_y(2.0, 2.0),
+                SpanBox::new().bg(k.recessed).radius(4.0).pad_x(CODE_PAD, CODE_PAD).pad_y(2.0, 2.25),
             ));
             any = true;
         } else if linked {
@@ -598,7 +605,10 @@ fn inline_el(pieces: &[Piece], font: TextStyle, ink: Color, k: &Theme, handler: 
             any = true;
         }
         if linked {
-            decorations.push(TextDecoration::underline(start..end).color(k.text_link).offset(-1.0));
+            let size = if piece.code { font.size * CODE_SIZE } else { font.size };
+            let font_base = if piece.code { 130.0 } else { 348.0 };
+            let offset = 1.0 - size * font_base / 2048.0;
+            decorations.push(TextDecoration::underline(start..end).color(k.text_link).offset(offset));
             any = true;
         }
         if any {
@@ -792,7 +802,7 @@ fn render_blocks(
                 i += 1;
             }
             i += 1;
-            blocks.push(Block { el: code_block(&code.join("\n"), ink, labels, k), mt: 16.0, mb: 16.0 });
+            blocks.push(Block { el: code_block(&code.join("\n"), blocks.len(), ink, labels, k), mt: 16.0, mb: 16.0 });
             continue;
         }
         if let Some((level, content)) = heading(line) {
@@ -911,7 +921,19 @@ fn fence_marker(line: &str) -> Option<&'static str> {
     }
 }
 
-fn code_block(code: &str, ink: Color, labels: &Labels, k: &Theme) -> El {
+/// Covers the hairline with the page colour while the block keyed `target` has the focus ring.
+fn block_hairline(target: &str, k: &Theme) -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(6.0)
+        .focus_ring_for(target.to_owned(), 1.0, 0.0, k.base)
+        .inert()
+        .a11y_hidden()
+}
+
+fn code_block(code: &str, index: usize, ink: Color, labels: &Labels, k: &Theme) -> El {
+    let mut hash = DefaultHasher::new();
+    (code, index).hash(&mut hash);
+    let key = format!("md-pre-{:x}", hash.finish());
     let font = TextStyle { size: 12.0, ..BASE }.lh(20.0).mono();
     let body = plain_text(code.to_owned(), font, ink).nowrap();
     let pre = el()
@@ -924,8 +946,9 @@ fn code_block(code: &str, ink: Color, labels: &Labels, k: &Theme) -> El {
         .focus_ring(2.0, -2.0, k.brand)
         .role("group")
         .label(labels.code.clone())
+        .key(key.clone())
         .child(el().padding(12.0).child(body));
-    ringed(el().w_full().radius(6.0).child(pre), 1.0, k.hairline, &[])
+    ringed(el().w_full().radius(6.0).child(pre).child(block_hairline(&key, k)), 1.0, k.hairline, &[])
 }
 
 fn heading(line: &str) -> Option<(u8, &str)> {
@@ -1083,10 +1106,8 @@ fn table(
     for (column, cell) in head.iter().enumerate() {
         let _ = column;
         let content = table_cell_text(cell, table_font(true), k.text_default, path, labels, handler, k);
-        let mut cell = row().items_center().padding(12.0).pb(12.5).fill(k.base);
-        if rows.is_empty() {
-            cell = cell.border_sides([0.0, 0.0, 1.0, 0.0], k.fill);
-        }
+        let cell =
+            row().items_center().padding(12.0).fill(k.base).border_sides([0.0, 0.0, 1.0, 0.0], k.fill).border_layout();
         cells.push(cell.child(content));
     }
     for (index, data) in rows.iter().enumerate() {
@@ -1094,17 +1115,15 @@ fn table(
             let text = data.get(column).map(String::as_str).unwrap_or("");
             let content = table_cell_text(text, table_font(false), k.text_default, path, labels, handler, k);
             let mut cell_el = row().items_center().padding(12.0);
-            if index == 0 {
-                cell_el = cell_el.pt(12.5).border_sides([1.0, 0.0, 0.0, 0.0], k.fill);
-            }
             if index % 2 == 1 {
                 cell_el = cell_el.fill(k.elevated);
             }
             cells.push(cell_el.child(content));
         }
     }
-    let scroll = scroll_table(table_key(path, head, rows), &sizes, cells, labels, ui, k).radius(6.0).clip_rounded(6.0);
-    ringed(el().w_full().radius(6.0).child(scroll), 1.0, k.hairline, &[])
+    let key = table_key(path, head, rows);
+    let scroll = scroll_table(key.clone(), &sizes, cells, labels, ui, k).key(key.clone()).radius(6.0).clip_rounded(6.0);
+    ringed(el().w_full().radius(6.0).child(scroll).child(block_hairline(&key, k)), 1.0, k.hairline, &[])
 }
 
 /// The narrowest and widest each column of a table can be, with its padding.

@@ -69,6 +69,8 @@ pub fn model() -> Model<State> {
         },
         view,
         poll: Some(poll),
+        key_capture: None,
+        keep: None,
         note: |_| {},
         drags: &[],
         spots: &["copy", "mask", "value", "toggle", "Other"],

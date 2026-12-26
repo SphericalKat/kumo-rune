@@ -12,13 +12,13 @@ Use it as a git dependency, because Rune is also a git dependency.
 
 Your app must use the same Rune `git` URL and `rev` as kumo-rune.
 Otherwise Cargo builds two copies of Rune, and the Rune types in your app do not match the types in kumo-rune.
-The Rune revision in kumo-rune `0.1.0` is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
+The Rune revision in kumo-rune `0.2.0` is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
 
 Add these lines to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.1.0" }
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.2.0" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 ```
 
@@ -30,8 +30,8 @@ The repository's `rust-toolchain.toml` selects channel `1.99.1`, the `clippy` an
 Save this code as `src/main.rs`:
 
 ```rust
-use kumo_rune::{Button, Dialog, Switch, Theme, Toast, Ui, toasts, type_};
-use rune::{App, AppSpec, Cx, El, Tx, col, text};
+use kumo_rune::{Button, LayerDialog, Switch, Text, Theme, Toast, Ui, toasts, type_};
+use rune::{App, AppSpec, Cx, El, KeyEvent, Tx, col};
 
 struct State {
     ui: Ui,
@@ -51,6 +51,10 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
 }
 
+fn capture_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    s.ui.key_capture(event, tx)
+}
+
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let k = Theme::of(cx.system_dark());
     let mut layer = Vec::new();
@@ -61,7 +65,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .padding(24.0)
         .gap(16.0)
         .fill(k.canvas)
-        .child(text("Kumo for Rune").font(type_::XL).color(k.text_default))
+        .items_start()
+        .child(Text::new("Kumo for Rune").heading().level(1).build(k))
         .child(
             Button::new("Open dialog")
                 .primary()
@@ -70,7 +75,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
         .child(
             Button::new("Show toast")
-                .on_press(|s: &mut State, tx: &mut Tx| s.ui.toast(Toast::new("Saved"), tx))
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    s.ui.toast(Toast::new("Saved"), tx);
+                })
                 .build(k),
         )
         .child(
@@ -80,8 +87,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .build(k),
         );
 
-    Dialog::new("example-dialog", "Saved", s.dialog_open)
-        .text("The dialog sits in the layer.")
+    let body = Text::new("The dialog sits in the layer.").build(k);
+    LayerDialog::new(&s.ui, "example-dialog", "Example", body, s.dialog_open)
         .on_close(|s: &mut State| s.dialog_open = false)
         .build(k, &mut layer);
     toasts(&s.ui, k, &mut layer);
@@ -96,110 +103,257 @@ fn main() {
         poll: Some(poll),
         ..AppSpec::new("Kumo for Rune", (640.0, 480.0), init, view)
     })
+    .on_key_capture(capture_key)
     .srgb_blend(true)
     .font_smoothing(rune::FontSmoothing::Off)
     .run();
 }
 ```
 
-This app sets up the library in the same way as the gallery example:
+The parts of this app:
 
-- `type_::FONTS` and `type_::FAMILIES` load the bundled Inter fonts and set the sans and mono families.
-- `Theme::of(cx.system_dark())` selects the light or dark Kumo theme from the system colour scheme.
-- `layer` collects overlays from `Dialog`, `toasts`, and other components that open popups.
-- `kumo_rune::root(page, layer)` places `layer` over `page`.
-- `Ui::new` creates the window state for tooltips, toasts, and copy feedback.
-- Set `AppSpec::poll` to a function that returns `Ui::poll(clock, tx)`.
-- `srgb_blend(true)` and `font_smoothing(rune::FontSmoothing::Off)` match the gallery's render settings.
+- `type_::FONTS` and `type_::FAMILIES` load the Inter fonts and set the sans and mono families.
+- `Theme::of(cx.system_dark())` takes the light or the dark theme, as the system asks.
+- `layer` collects the popups. `kumo_rune::root(page, layer)` draws them over `page`.
+- `Ui` holds what the components remember between frames: tooltips, toasts, copy feedback, and more. Keep one per window, and call `Ui::poll` from `AppSpec::poll`.
+- `srgb_blend(true)` and `font_smoothing(rune::FontSmoothing::Off)` make text and see-through colours look as they do in a browser.
+- `capture_key` passes key events to `s.ui.key_capture(event, tx)` from the app's `on_key_capture` hook. F6 then moves focus into the toasts and back. Without that call, F6 does nothing. While no toast shows, `key_capture` returns `false` and leaves F6 to your app.
 
-## State and layers
+## State and popups
 
-Your app owns the open, selected, checked, and typed state, and it passes callbacks to components.
-Components read those values from your state and call your callbacks with the next value.
-For example, `Dialog` takes `open` and `on_close`, `Switch` takes `on` and `on_change`, and `Tabs` takes `selected` and `on_change`.
-Components that hold internal interaction state, such as `Select`, `DatePicker`, `Pagination`, `TagInput`, `Autocomplete`, `Combobox`, and `CommandPalette`, take a reference to that state and an accessor closure that returns it from your app state.
+Your app owns the open, selected, checked, and typed values.
+A component reads them from your state and calls your callback with the next value.
+For example, `LayerDialog` takes `open` and `on_close`, `Switch` takes `on` and `on_change`, and `Tabs` takes `selected` and `on_change`.
 
-Components that open popups take a `layer: &mut Vec<El>` argument.
-`Dialog`, `LayerDialog`, and `toasts` also take `layer`.
-These components push their overlay elements into the vector.
-Pass the vector to `kumo_rune::root(page, layer)` so the overlays draw over the page.
+Some components also have a state of their own, such as `SelectState`, `DatePickerState`, `PageState`, `TagInputState`, `SuggestState`, `SidebarState`, `DeleteState`, and `GlobeState`.
+Keep that state in yours.
+Pass a reference to it and a closure that finds it: `|s: &mut State| &mut s.select`.
 
-Keep one `Ui` value in your state.
-It holds the open tooltip, the toasts, and the last copy.
-Forward the window's poll hook to `Ui::poll`.
+A component that opens a popup takes `layer: &mut Vec<El>` in `build`.
+Make one `layer` in every `view`, pass it to all of these components, and give it to `kumo_rune::root`.
+Build a dialog in every `view`, also while it is closed.
+It then plays its closing animation as Kumo does.
+
+People can select the text of a page and of its popups, as on a web page.
+Text in buttons, links, and other things to press is left out.
+Call `.unselectable()` on an element to leave out its text too.
+
+## Use the design skill
+
+`skills/kumo-rune/SKILL.md` holds design rules for coding agents, with an example in Rust for each rule.
+It follows the `kumo-design` skill that Cloudflare publishes for Kumo.
+Run this command in your project to add it:
+
+```sh
+npx skills add https://github.com/SphericalKat/kumo-rune/tree/v0.2.0/skills/kumo-rune
+```
+
+You can also copy the folder `skills/kumo-rune` into the skills folder of your agent.
+For Claude Code, that is `.claude/skills/`.
 
 ## Components
+
+### Actions
 
 | Component | Description |
 | --- | --- |
 | `Button` | A button with a label, an icon, or both. |
 | `ButtonGroup` | A row of joined buttons. |
+| `Toolbar` | Buttons, links and fields joined in one bar. |
+
+### Forms
+
+| Component | Description |
+| --- | --- |
 | `Checkbox` | A box to tick, with optional mixed and invalid states. |
+| `CheckboxGroup` | A set of checkboxes under one legend. |
 | `RadioGroup` | One choice from a few, in list, card, or segmented appearance. |
 | `Switch` | An on/off switch. |
-| `ClipboardText` | Text with a button that copies it and confirms the copy through `Ui`. |
-| `DatePicker` | A calendar month for one day or a range of days. |
-| `Dialog` | A question or a form over the window. |
-| `LayerDialog` | A dialog with a raised page inside a tinted frame. |
-| `Text` | Text in Kumo's sizes and colours. |
+| `SwitchGroup` | A set of switches under one legend. |
+| `Field` | A label, a control, and a description or error under it. |
+| `Label` | The name of a control, with an optional note and trailing element. |
+| `Input` | A single-line text field. |
+| `InputArea` | A text field with several lines and a corner handle to resize it. It can also grow with its text. |
+| `InputGroup` | A text field with parts inside its frame: an icon, a suffix, or a button. |
+| `SensitiveInput` | A field that hides its value until someone shows it. |
+| `TagInput` | A field that turns what you type into tags. |
+| `Slider` | A number, or a range between two numbers, on a track. |
+| `DatePicker` | A calendar month where someone chooses a day, several days, or a range of days. |
+| `Select` | One choice, or several, from a list that opens at the field. |
+| `Autocomplete` | A text field that suggests ways to finish what you type. |
+| `Combobox` | One choice, or several, from a long list that you search by typing. |
+
+### Text and data
+
+| Component | Description |
+| --- | --- |
+| `Text` | Text in Kumo's sizes and colours. It wraps, or ends with an ellipsis after one line. |
 | `Link` | A text link that opens a URL or runs a press handler. |
 | `Badge` | A small label for a state or a count. |
 | `StatusDot` | A 7-point dot that shows a state. |
 | `Banner` | A message across the width of its parent. |
 | `LayerCard` | A card with a quiet header and a raised body. |
 | `Meter` | A bar that shows how much of a limit is used. |
-| `Breadcrumbs` | Where a page sits in the app. |
-| `Code` | A block of code with optional token colours. |
-| `Empty` | What to show when there is nothing to list. |
-| `Grid` | Children in equal columns, chosen by the available width. |
+| `ClipboardText` | Text with a button that copies it. It can hide the text. |
+| `InlineCopyText` | A short value that copies itself when pressed, with an icon on hover or keyboard focus. |
+| `Code` | A block of code with syntax colours. It can show line numbers, marked lines, and a copy button. |
+| `HighlightedText` | Text with the matches of a search marked. |
+| `Empty` | A placeholder to show when there is nothing to list. |
+| `Grid` | A grid of children in columns, chosen by the available width. |
 | `Column` | One column of a `Table`. |
 | `Table` | Rows and columns of data. |
-| `TableOfContents` | Links to the headings of a page. |
-| `Flow` | Steps joined by arrows, with optional parallel nodes. |
-| `CloudflareLogo` | The Cloudflare logo. |
-| `Field` | A label, description, and error message around a control. |
-| `Label` | The name of a control, with an optional note and trailing element. |
-| `Input` | A single-line text field. |
-| `InputArea` | A text field with several lines. |
-| `InputGroup` | A text field with parts inside its surface: an icon, a suffix, or a button. |
-| `SensitiveInput` | A field that hides its value until someone reveals it. |
-| `TagInput` | A field that turns what you type into tags. |
-| `Toolbar` | Buttons and fields joined in one bar. |
+| `Flow` | A diagram of steps, branches and connectors. |
 | `Loader` | A turning ring for work without a known end. |
 | `SkeletonLine` | A placeholder for one line of text. |
+| `CloudflareLogo` | The Cloudflare logo. |
+| `PoweredByCloudflare` | A badge that links to Cloudflare. |
+
+### Navigation
+
+| Component | Description |
+| --- | --- |
+| `Breadcrumbs` | A trail of links that shows where a page sits in the app. |
 | `Tabs` | A row of pages, one of them open. |
 | `Pagination` | Buttons and a field that move between pages. |
 | `Collapsible` | A title that folds its content away. |
-| `Dropdown` | A menu of commands under a button. |
-| `DropdownItem` | One item in a `Dropdown`. |
-| `Popover` | A small panel beside its trigger. |
-| `Select` | One choice from a list that opens under the field. |
-| `Tooltip` | A name or a hint that shows on hover or keyboard focus. |
-| `Slider` | A number, or a range between two numbers, on a track. |
-| `Autocomplete` | A text field that suggests ways to finish what you type. |
-| `Combobox` | One choice from a long list that you search by typing. |
-| `CommandPalette` | A window-wide search for commands and pages. |
-| `Toast` | A short message in the corner of the window. Show it with `Ui::toast`, and draw it with `toasts`. |
-| `toasts` | Draws the toasts of a `Ui` in the bottom right corner. |
-| `kbd` | One key, or keys pressed together. |
-| `surface` | A plain surface with a ring and a small shadow. |
-| `pressable` | Runs a press handler from any element and adds Kumo's focus ring. |
-| `search_input` | An `InputGroup` with the search icon. |
+| `TableOfContents` | Links to the headings of a page. |
+| `Sidebar` | The navigation beside a page, and a drawer in a narrow window. Its parts start with `Sidebar`: `SidebarHeader`, `SidebarContent`, `SidebarFooter`, `SidebarGroup`, `SidebarMenu`, `SidebarMenuButton`, `SidebarTrigger`, and more. |
 
-The crate also exports `Size`, `Theme`, `Ui`, `root`, the `icons` and `type_` modules, and these supporting types: `ButtonVariant`, `RadioAppearance`, `BadgeVariant`, `BannerVariant`, `LinkVariant`, `GridVariant`, `Token`, `ToastVariant`, `TagInputState`, `PageState`, `SuggestState`, `DatePickerState`, `DateRange`, `DateValue`, `Placement`, `SelectOption`, and `SelectState`.
+### Popups
+
+| Component | Description |
+| --- | --- |
+| `Dialog` | A modal dialog: a question or a form over the window. Kumo has deprecated it: use `LayerDialog`. |
+| `LayerDialog` | A dialog with a raised page inside a tinted frame. |
+| `Popover` | A small panel beside its trigger. |
+| `Tooltip` | A name or a hint that shows while the pointer rests on a control, or while the keyboard focuses it. |
+| `Toast` | A short message in the corner of the window. |
+| `CommandPalette` | A window-wide search for commands and pages. |
+| `CommandPaletteDialog` | A modal dialog that holds a command palette or another view. |
+| `CommandPalettePanel` | A command palette panel without the dialog around it, for swapping views in one dialog. |
+| `Dropdown` | A menu of commands under a trigger. |
+
+### Charts
+
+| Component | Description |
+| --- | --- |
+| `ChartLegend` | Legend items for charts, large and stacked or small and inline. |
+| `TimeseriesChart` | A time-series line or stacked bar chart. |
+| `PieChart` | A pie chart drawn from named slices. |
+| `SankeyChart` | A Sankey diagram of flows between nodes. |
+| `BubbleMap` | A map with a bubble at each row's longitude and latitude, sized by value. |
+| `ChoroplethMap` | A map that shades regions by value, joining rows to features by a property name. |
+| `GlobeMap` | A globe with hatched land and markers. It can turn by itself. |
+
+### Blocks
+
+| Component | Description |
+| --- | --- |
+| `PageHeader` | The top of a page: where it is, what it is, and its tabs. |
+| `ResourceListPage` | A page that lists resources, with help beside the list in wide windows. |
+| `DeleteResource` | A dialog that asks for the name of a resource before it deletes it. |
+| `Artifacts` | A browser for repositories: files, commits, comparisons, and tokens. It is in the module `artifacts`. |
+
+### Helpers
+
+| Component | Description |
+| --- | --- |
+| `kbd` | One key, or keys pressed together. |
+| `surface` | A plain panel with a ring and a small shadow that clips its content to its corners. |
+| `pressable` | Runs a press handler from any element and adds Kumo's focus ring. |
+| `search_input` | A one-line field that shows a magnifying glass. |
+| `toasts` | Draws the toasts of a `Ui` in the bottom right corner. Show one with `Ui::toast`. |
+| `root` | The root of a window: your page with its popups over it. |
+| `say` | Text in any style, with the baseline and line breaks of a browser. |
+| `say_pretty` | As `say`, but the last line of a paragraph is not one short word. |
+| `format_number` | A number as text, with commas between the thousands. |
+| `cloudflare_logo_svg` | The SVG source of the Cloudflare logo. |
+| `highlight` | The syntax tokens of a piece of code. |
+
+The crate also exports the `Theme`, the `icons`, the text styles in `type_`, and the types that these components take.
+Run `cargo doc --open` in your project to see all of them.
 
 ## Differences from Kumo
 
-kumo-rune does not include these Kumo components:
+kumo-rune matches Kumo's looks and behavior except for the points below.
+These are the differences an app is likely to meet.
+Our working comparison table has the full list and measurements.
 
-- Sidebar
-- Chart
-- Menubar
-- InlineCopyText
-- the DateRangePicker field
+### Not included
 
-On a two-thumb `Slider`, clicking the track does not move a thumb.
-An `InputArea` has no corner handle to resize it.
+- `Menubar` and `DateRangePicker`: Kumo deprecates them. Use `Tabs` and `DatePicker` with `DatePickerState::new_range`.
+- Kumo's general `Chart`, which takes arbitrary ECharts options. Use the charts listed above.
+- `KumoLocaleProvider`, which translates the built-in words of all components at once. Pass your words to each component, for example with `.labels(...)`.
+
+### Choices that protect data or keyboard users
+
+- `SensitiveInput` hides a copied value when focus moves away. Its focus returns to the field after the eye button hides it.
+- In a narrow window, the closed `Sidebar` drawer is skipped by Tab. Its button says "Expand sidebar" while the drawer is closed.
+- `Code` shows its copy button when the button has keyboard focus.
+- Tab reaches `TableOfContents` entries that only have a click handler.
+- Components follow the system setting for reduced motion.
+
+### Code colours
+
+`Code` uses Rune's `rune-highlights` crate instead of Shiki, so token boundaries and some colours differ from Kumo.
+On held-out sample files, about 12.1 to 14.1 % of characters differ in light colour and 9.0 to 11.6 % in dark colour.
+
+### Caused by Rune
+
+Rune's rendering and input layer cause a few small differences:
+
+- `Tabs` does not bounce at its ends on a trackpad.
+- A `Sidebar` row lights on pointer movement, not while a still pointer sits over scrolling content.
+- `InputGroup` scrolling is by parts of a pixel; full fields scroll by a whole pixel.
+- An outline `Button` that turns off under the pointer fades from its normal text colour.
+- `Slider` values and `DatePicker` days sit on whole pixels instead of soft-edged subpixels.
+- `CloudflareLogo` edges differ by up to a tenth of a level.
+- A focus ring does not appear after Shift alone, and it waits for a second click after any other key.
+- Chinese, Japanese, and Korean text uses the system's chosen fonts.
+- Selected text has slightly rounded corners and covers padding in a `Badge`.
+- Link buttons and the ends of an `InputGroup` cannot be selected.
+- Copied text separates paragraphs with a line break instead of an empty line.
+- Long press or right click opens Rune's own menu, which can copy the text.
+- A finger swipe on a page that cannot scroll selects text under the finger.
+
+### The gallery
+
+The gallery follows Kumo's site, with these differences:
+
+- The closed `Collapsible` title on the home page stays left instead of centred.
+- `PageHeader` follows the library source rather than the website's tighter copy.
+- `Flow` nodes are 40 points high, as in an app, instead of the website's 35.5.
+- Search finds every page, and Cmd+Enter opens a page in place in a native window.
+- The second bar of the menu icon ends 0.03 pixels beside the original.
+
+## Browser builds
+
+In a browser, an animation that starts from a click or a key can skip its first part, up to a quarter of a second.
+The cause is a fault in Rune, [issue 12021](https://github.com/anomalyco/rune/issues/12021), and it lasts until Rune fixes that issue.
+Native apps are not affected.
+
+For a web app, use this dependency block in `Cargo.toml`.
+It leaves Rune's default fonts off, including `embedded-mono`, so fixed-width text uses the browser's Menlo instead of Rune's built-in IBM Plex Mono.
+
+```toml
+[dependencies]
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.2.0" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
+    "a11y-tree", "aat", "accessibility", "animated", "animated-icons",
+    "app-drag", "autohint", "bmp", "cpu-boot", "css-grid",
+    "devtools", "full-runtime", "gif", "headless", "icc",
+    "ico", "icons", "jpeg", "json", "jspi",
+    "layer-effects", "media", "memory-inspect", "partial-damage", "png",
+    "retained-paint", "spellcheck", "svg", "svg-raster", "svg-text",
+    "terminal-grid", "text-edit", "text-full", "text-selection", "tt-hinting",
+    "uber-shaders", "virtual-list", "web-browser", "web-video", "webp",
+    "wgsl-compiler",
+] }
+```
+
+Serve `highlights.wasm` beside `app.js`.
+Copy `crates/rune-highlights/vendor/highlights.wasm` from Rune's repository into that folder.
+Until it loads, `Code` blocks show plain text; they redraw with colours when it arrives.
 
 ## Run the gallery
 
@@ -216,7 +370,10 @@ See `LICENSE`.
 
 kumo-rune copies code, colours, and icons from Kumo v2.22.0 (commit `e300bc4e`), licensed under MIT by Cloudflare, Inc.
 The Inter fonts come from the Inter project under the SIL Open Font License 1.1.
-The icons come from Phosphor Icons under the MIT license.
+Most icons come from Phosphor Icons under the MIT license.
+The file type icons of `Artifacts` come from Pierre under the MIT license.
+Parts of the charts are ported from Apache ECharts (Apache License 2.0) and d3-geo (ISC license).
+Parts of the popups and of the date picker are ported from Base UI, Floating UI, and React DayPicker, all under the MIT license.
 kumo-rune depends on Rune, licensed under the MIT license by Anomaly.
 See `THIRD_PARTY.md` for the full notices.
 

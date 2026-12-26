@@ -41,7 +41,8 @@ impl Strand {
     }
 }
 
-/// A tick by its axis and value, and its place: the exact position, the position of its line, and two edges of the plot.
+/// A tick by its axis and value, and its place: the exact position, the position of its line, and two edges
+/// of the plot.
 pub(crate) type Mark = ((bool, u64), [f32; 4]);
 
 /// Where everything goes in one step of a change.
@@ -153,6 +154,11 @@ impl Scene {
         state.leaving.retain(|(_, _, fade)| fade.end() > now);
         self.until.set(if started.is_some() { state.end() } else { 0.0 });
         state.view(strands, now)
+    }
+
+    /// The strands as they look at `now`.
+    pub(crate) fn at(&self, strands: &[Strand], now: f64) -> Vec<StrandView> {
+        self.state.borrow().view(strands, now).strands
     }
 
     pub(crate) fn step(&self, clock: f64) -> bool {

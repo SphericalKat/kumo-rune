@@ -42,7 +42,7 @@ fn note(s: &State) {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let k = Theme::of(cx.system_dark());
     let plain =
-        PLAIN.iter().fold(TableOfContents::new("On this page"), |toc, label| toc.plain_item(*label, false)).build(&k);
+        PLAIN.iter().fold(TableOfContents::new("On this page"), |toc, label| toc.plain_item(*label, false)).build(k);
     let links = SPY.iter().enumerate().fold(TableOfContents::new("Sections"), |toc, (i, title)| {
         toc.item(*title, s.active == i, move |s: &mut State, _tx: &mut Tx| {
             s.active = i;
@@ -53,7 +53,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .iter()
         .map(|title| {
             let copy = format!("Section copy for {title}. ").repeat(8);
-            col().w_full().h(SECTION).child(Text::new(*title).build(&k)).child(Text::new(copy).build(&k))
+            col().w_full().h(SECTION).child(Text::new(*title).build(k)).child(Text::new(copy).build(k))
         })
         .collect();
     let scroller = col()
@@ -70,8 +70,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w(150.0)
         .gap(12.0)
         .child(el().key("plain-toc").w(140.0).child(plain))
-        .child(Button::new("Start").build(&k));
-    let right = el().key("link-toc").w(150.0).child(links.build(&k));
+        .child(Button::new("Start").build(k));
+    let right = el().key("link-toc").w(150.0).child(links.build(k));
     let page = row()
         .w_full()
         .h_full()
@@ -104,7 +104,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     let s = &app.rt.state;
     let before_active = s.before_active.get();
     let before_clicked = s.before_clicked.get();
-    let k = Theme::of(false);
+    let k = Theme::of(app.rt.env().system_dark);
     // 382dd0b, 0794e1e: only the active entry wears the brand line.
     for (i, title) in SPY.iter().enumerate() {
         let brand = bar_fill(app, title).is_some_and(|fill| same(fill, k.brand));
@@ -157,6 +157,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
+        key_capture: None,
+        keep: None,
         note,
         drags: &[],
         spots: &[

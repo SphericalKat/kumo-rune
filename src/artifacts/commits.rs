@@ -4,18 +4,20 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use rune::{
-    Anim, Beat, Color, Cursor, El, IntoPressHandler, JustifySelf, LoopSpec, MiddleTruncate, Pixels, Sequence,
-    SurfaceFit, TextDecoration, TextStyle, Tx, TxHandler, col, el, row,
+    Beat, Color, Cursor, El, IntoPressHandler, JustifySelf, LoopSpec, MiddleTruncate, Pixels, Sequence, SurfaceFit,
+    TextDecoration, TextStyle, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
 use super::diff_view::{ArtifactsDiffBrowser, ArtifactsDiffToolbar, DiffViewState, initially_expanded};
 use super::labels::Labels;
+use super::repo_browser::{lens_of, release_branch_label};
+use super::root::moved;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsListFooter, ArtifactsSkeleton,
-    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, ResourceStateOptions,
-    SKELETON_WIDTHS, drop_last_divider, list_classes, on_row_key, resource_state, row_classes, stale_error,
-    stale_list_error, status_of, status_of_list,
+    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, FocusStop,
+    ResourceStateOptions, SKELETON_WIDTHS, drop_last_divider, list_classes, on_row_key, resource_state, row_classes,
+    stale_error, stale_list_error, status_of, status_of_list,
 };
 use super::state::ArtifactsState;
 use super::types::{
@@ -23,7 +25,7 @@ use super::types::{
     DiffMode, Location, Person, RepoLocation, Resource, ShownAuthor, Tab, Timestamp,
 };
 use super::util::{ResolvedLocation, message_body, resolve_location, short_hash, subject_or, to_millis};
-use crate::base::{EASE, On, Size, glyph, ringed, say, say_pretty, still};
+use crate::base::{EASE, On, Size, glyph, ringed, say, say_pretty, still, whole_pixels};
 use crate::display::{Badge, BadgeVariant, browser_outline};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::{Button, ButtonVariant, Link, LinkVariant, Theme, Ui, icons};
@@ -48,53 +50,6 @@ struct RowNav {
 // =============================================================================
 // Author: avatar, name, inline role
 // =============================================================================
-
-/// A rounded square with an author's photo or their initials, coloured from their email.
-///
-/// Reads the shown author from `authors`. Without photo pixels it shows initials.
-pub struct ArtifactsAvatar {
-    person: Person,
-    author: ShownAuthor,
-    size: f32,
-    decorative: bool,
-    photo: Option<Pixels>,
-}
-
-impl ArtifactsAvatar {
-    /// `authors` says how the block shows the person.
-    pub fn new(person: &Person, authors: &AuthorDirectory) -> ArtifactsAvatar {
-        ArtifactsAvatar {
-            person: person.clone(),
-            author: authors.shown(person),
-            size: 18.0,
-            decorative: false,
-            photo: None,
-        }
-    }
-
-    /// Side length in points. Default 18.
-    pub fn size(mut self, points: f32) -> Self {
-        self.size = points;
-        self
-    }
-
-    /// Hides the avatar from assistive technology when an enclosing control already names the author.
-    pub fn decorative(mut self, decorative: bool) -> Self {
-        self.decorative = decorative;
-        self
-    }
-
-    /// The decoded photo for the author, drawn over the initials.
-    pub fn photo(mut self, pixels: Option<Pixels>) -> Self {
-        self.photo = pixels;
-        self
-    }
-
-    /// Builds the avatar.
-    pub fn build(self, k: &Theme) -> El {
-        avatar_view(&self.person, &self.author, self.size, self.decorative, self.photo, k)
-    }
-}
 
 /// An author's avatar, name (a link when the author has an `href`) and their agent role.
 pub struct ArtifactsAuthorLabel<'a> {
@@ -122,12 +77,6 @@ impl<'a> ArtifactsAuthorLabel<'a> {
     /// Avatar side length in points. Default 18.
     pub fn size(mut self, points: f32) -> Self {
         self.size = points;
-        self
-    }
-
-    /// The line height of the text around the label, for its height. Default 16, the height of 12-point text.
-    pub fn line_height(mut self, points: f32) -> Self {
-        self.line_height = points;
         self
     }
 
@@ -312,6 +261,7 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
                 .retry_label(labels.retry_commits.clone())
                 .retry_icon(&icons::ARROWS_CLOCKWISE)
                 .labels(labels)
+                .stop(FocusStop::new(self.state, lens_of(&self.access), format!("{list_key}-load-anchor")))
                 .on_retry(refresh);
             if let Some(load_more) = self.load_more.clone() {
                 footer = footer.on_load_more(load_more);
@@ -627,7 +577,9 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
                         diff_state: self.diff,
                         diff_access: &self.diff_access,
                         key: &changed_key,
-                        highlighter: self.options.highlighter.clone(),
+                        render_diff: self.options.render_diff.clone(),
+                        render_file_icon: self.options.render_file_icon.clone(),
+                        previews: self.options.previews.clone(),
                         width: self.width,
                         ui: self.ui,
                     };
@@ -712,7 +664,9 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
 
 /// What a diff view inside a commit or compare view reads.
 struct DiffCtx<'a, S: 'static> {
-    highlighter: Option<super::code::Highlighter>,
+    render_diff: Option<super::types::DiffRenderer>,
+    render_file_icon: Option<super::types::FileIconRenderer>,
+    previews: Vec<super::previews::ArtifactsPreview>,
     state: &'a ArtifactsState,
     labels: &'a Labels,
     access: &'a Access<S>,
@@ -743,8 +697,15 @@ fn status_name(status: ArtifactsStatus) -> &'static str {
 
 fn navigate_handler<S: 'static>(access: &Access<S>, target: RepoLocation) -> TxHandler {
     let access = Rc::clone(access);
-    TxHandler::new(move |s: &mut S, _tx: &mut Tx| {
-        access(s).navigate(Some(Location::Repo(target.clone())));
+    let lens = lens_of(&access);
+    TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+        let now = tx.clock();
+        moved(s, tx, &access, |state| {
+            let was_open = state.repo_location().is_some_and(|location| location.tab == Tab::Commits);
+            state.navigate(Some(Location::Repo(target.clone())));
+            state.note_branch_label(was_open, now);
+        });
+        release_branch_label(tx, &lens);
     })
 }
 
@@ -837,10 +798,20 @@ fn initials_color(email: &str, k: &Theme) -> (Color, Color) {
     }
 }
 
+/// The browser's own underline, one point below the baseline.
+///
+/// Rune measures from Inter's underline position, 348/2048 em below the baseline, and rounds to a device pixel.
+fn hover_line(len: usize, em: f32, ink: Color) -> TextDecoration {
+    TextDecoration::underline(0..len)
+        .color(ink)
+        .thickness(whole_pixels(em * 0.0625))
+        .offset(1.0 - em * (348.0 / 2048.0) + 0.15)
+}
+
 /// Text that underlines while an enclosing link is hovered or has keyboard focus.
 fn hover_underline(label: String, style: TextStyle, ink: Color) -> El {
     let len = label.len();
-    let line = TextDecoration::underline(0..len).color(ink).thickness(style.size * 0.0625);
+    let line = hover_line(len, style.size, ink);
     let words = say(label.clone(), style, ink).a11y_hidden();
     let solid = say(label, style, Color::TRANSPARENT)
         .text_decoration(line)
@@ -848,7 +819,6 @@ fn hover_underline(label: String, style: TextStyle, ink: Color) -> El {
         .absolute(0.0, 0.0)
         .w_full()
         .group_opacity(0.0, 1.0)
-        .group_motion(Anim::INSTANT, Anim::INSTANT)
         .inert();
     el().child(words).child(solid)
 }
@@ -860,7 +830,7 @@ fn back_link(label: String, press: TxHandler, k: &Theme) -> El {
         .min_h(28.0)
         .items_center()
         .gap(6.0)
-        .hover_group()
+        .hover_group_pointer()
         .cursor(Cursor::Pointer)
         .unselectable()
         .child(glyph(&icons::ARROW_LEFT, 14.0, ink))
@@ -876,7 +846,7 @@ fn simple_link(label: String, style: TextStyle, press: TxHandler, k: &Theme) -> 
         .shrink()
         .max_w_frac(1.0)
         .items_center()
-        .hover_group()
+        .hover_group_pointer()
         .cursor(Cursor::Pointer)
         .unselectable()
         .child(hover_underline(label.clone(), style, ink));
@@ -888,7 +858,7 @@ fn subject_link(label: &str, desktop: bool, press: TxHandler, nav: Option<&RowNa
     let style = weight(SM, 500.0);
     let ink = k.text_default;
     let len = label.len();
-    let line = TextDecoration::underline(0..len).color(ink).thickness(style.size * 0.0625);
+    let line = hover_line(len, style.size, ink);
     let mut words = say_pretty(label.to_owned(), style, ink).a11y_hidden();
     let mut overlay = say_pretty(label.to_owned(), style, Color::TRANSPARENT)
         .text_decoration(line)
@@ -896,7 +866,6 @@ fn subject_link(label: &str, desktop: bool, press: TxHandler, nav: Option<&RowNa
         .absolute(0.0, 0.0)
         .w_full()
         .group_opacity(0.0, 1.0)
-        .group_motion(Anim::INSTANT, Anim::INSTANT)
         .inert();
     if desktop {
         words = words.truncate();
@@ -921,7 +890,7 @@ fn subject_link(label: &str, desktop: bool, press: TxHandler, nav: Option<&RowNa
             move |event, tx| on_row_key(event, rows.as_slice(), index, tx)
         });
     }
-    headless::Button::new(content).label(label.to_owned()).on_press(press).build()
+    headless::Button::new(content).label(label.to_owned()).on_press(press).build().no_focus_ring()
 }
 
 /// CommitRow's loading look: subject, author and time, hash and Browse files.
@@ -1261,7 +1230,7 @@ fn file_link(name: String, press: TxHandler, nav: Option<RowNav>, k: &Theme) -> 
     let style = XS.mono();
     let ink = k.text_default;
     let len = name.len();
-    let line = TextDecoration::underline(0..len).color(ink).thickness(style.size * 0.0625);
+    let line = hover_line(len, style.size, ink);
     let tail = file_tail(&name);
     let base = ArtifactsFileLabel::new(name.clone()).style(style).build(k).a11y_hidden();
     let overlay = say(name.clone(), style, Color::TRANSPARENT)
@@ -1271,7 +1240,6 @@ fn file_link(name: String, press: TxHandler, nav: Option<RowNav>, k: &Theme) -> 
         .absolute(0.0, 0.0)
         .w_full()
         .group_opacity(0.0, 1.0)
-        .group_motion(Anim::INSTANT, Anim::INSTANT)
         .inert();
     let mut content = el()
         .min_w(0.0)
@@ -1387,6 +1355,7 @@ fn commit_diff_files<S: 'static>(
     .on_expand_all(Some(on_expand.clone()))
     .on_collapse_all(Some(on_collapse.clone()))
     .ui(ctx.ui)
+    .width(ctx.width)
     .build(k, layer);
     let browser = ArtifactsDiffBrowser::new(files, mode, labels, ctx.diff_state, {
         let diff_access = Rc::clone(ctx.diff_access);
@@ -1403,7 +1372,9 @@ fn commit_diff_files<S: 'static>(
     .on_collapse_all(Some(on_collapse))
     .hide_toolbar(true)
     .ui(ctx.ui)
-    .highlighter(ctx.highlighter.clone())
+    .render_diff(ctx.render_diff.clone())
+    .render_file_icon(ctx.render_file_icon.clone())
+    .previews(ctx.previews.clone())
     .width(ctx.width)
     .build(k, layer);
 

@@ -7,11 +7,11 @@ use rune_headless as headless;
 
 use super::labels::Labels;
 use super::repo_browser::lens_of;
-use super::root::{Access, CreateRepoFn};
+use super::root::{Access, CreateRepoFn, moved, moved_lens};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsListFooter, ArtifactsSearchMorph, ArtifactsSkeleton,
-    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, SKELETON_WIDTHS,
-    closed_dialog, interactive_row_classes, list_classes, on_row_key, row_classes, row_last_classes, stale_list_error,
+    ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, FocusStop, SKELETON_WIDTHS,
+    closed_dialog, drop_last_divider, interactive_row_classes, list_classes, on_row_key, row_classes, stale_list_error,
     status_of_list, title_classes,
 };
 use super::state::{ActionResult, ArtifactsState, Settle, answer};
@@ -138,8 +138,8 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             let back = Button::new(labels.back_to_repositories.clone())
                 .variant(ButtonVariant::Secondary)
                 .size(Size::Sm)
-                .on_press(move |s: &mut S| {
-                    acc(s).navigate(None);
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    moved(s, tx, &acc, |state| state.navigate(None));
                 })
                 .build(k);
             let card = ArtifactsEmpty::new(labels.action_unavailable.clone())
@@ -157,7 +157,6 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         let has_more = page.is_some_and(|page| page.has_more);
         let total_count = page.and_then(|page| page.total_count);
         let total = if partial { 0 } else { total_count.unwrap_or(if has_more { 0 } else { visible.len() }) };
-        let can_page = has_more && !visible.is_empty() && total_count.is_none_or(|total| visible.len() < total);
         let pending = !query.is_empty() && repos.data.is_none() && (repos.error.is_none() || repos.fetching);
         let empty = !partial
             && query.is_empty()
@@ -222,15 +221,15 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         .side_offset(6.0)
                         .on_open_change(move |s: &mut S, open| acc_menu(s).new_repo_menu_open = open)
                         .item(DropdownItem::new(labels.create_from_scratch.clone()).icon(&FILE_PLUS).on_press(
-                            move |s: &mut S| {
-                                acc_create(s).start_create(CreateMode::Empty);
+                            move |s: &mut S, tx: &mut Tx| {
+                                moved(s, tx, &acc_create, |state| state.start_create(CreateMode::Empty));
                             },
                         ))
                         .item(
                             DropdownItem::new(labels.import_from_existing.clone())
                                 .icon(&icons::DOWNLOAD_SIMPLE)
-                                .on_press(move |s: &mut S| {
-                                    acc_import(s).start_create(CreateMode::Import);
+                                .on_press(move |s: &mut S, tx: &mut Tx| {
+                                    moved(s, tx, &acc_import, |state| state.start_create(CreateMode::Import));
                                 }),
                         );
                     header = header.child(menu.build(trigger, k, layer));
@@ -244,8 +243,8 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         .size(Size::Sm)
                         .icon(&icons::PLUS)
                         .key(format!("{prefix}-new"))
-                        .on_press(move |s: &mut S| {
-                            acc(s).start_create(mode);
+                        .on_press(move |s: &mut S, tx: &mut Tx| {
+                            moved(s, tx, &acc, |state| state.start_create(mode));
                         })
                         .build(k);
                     header = header.child(button);
@@ -259,7 +258,23 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 CreateMode::Empty => self.create_repo.clone(),
                 CreateMode::Import => self.import_repo.clone(),
             };
-            create_dialog(self.ui, k, layer, &prefix, labels, state, &access, mode, namespace, keep_namespace, submit);
+            // The menu gives its trigger a key of its own.
+            let trigger =
+                if can_create && can_import { format!("{prefix}-new-menu-trigger") } else { format!("{prefix}-new") };
+            create_dialog(
+                self.ui,
+                k,
+                layer,
+                &prefix,
+                labels,
+                state,
+                &access,
+                mode,
+                namespace,
+                keep_namespace,
+                submit,
+                trigger,
+            );
         } else {
             let window = rune::memo::window_size().unwrap_or((1024.0, 768.0));
             closed_dialog(self.ui, format!("{prefix}-create-dialog"), window, k, layer);
@@ -341,8 +356,8 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                         Button::new(labels.import_existing.clone())
                             .variant(variant)
                             .size(Size::Sm)
-                            .on_press(move |s: &mut S| {
-                                acc(s).start_create(CreateMode::Import);
+                            .on_press(move |s: &mut S, tx: &mut Tx| {
+                                moved(s, tx, &acc, |state| state.start_create(CreateMode::Import));
                             })
                             .build(k),
                     );
@@ -354,8 +369,8 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                             .primary()
                             .size(Size::Sm)
                             .icon(&icons::PLUS)
-                            .on_press(move |s: &mut S| {
-                                acc(s).start_create(CreateMode::Empty);
+                            .on_press(move |s: &mut S, tx: &mut Tx| {
+                                moved(s, tx, &acc, |state| state.start_create(CreateMode::Empty));
                             })
                             .build(k),
                     );
@@ -373,7 +388,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
             let mut list = list_classes(col()).key(format!("{prefix}-rows")).role("list").busy(pending);
             for (index, repo) in visible.iter().enumerate() {
                 let row_key = keys[index].clone();
-                let base = if index + 1 == count { row_last_classes(row(), k) } else { row_classes(row(), k) };
+                let base = row_classes(row(), k);
                 let mut visual = interactive_row_classes(base, k);
                 let mut left = col().min_w(0.0).grow(1.0).gap(2.0).mr(if compact { 16.0 } else { 40.0 });
                 left = left.child(say(repo.name.clone(), weight(SM, 500.0), k.text_default).truncate().max_w(576.0));
@@ -392,13 +407,14 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
                 let acc = Rc::clone(&access);
                 let namespace = repo.namespace.clone();
                 let name = repo.name.clone();
-                let pressed = TxHandler::new(move |s: &mut S, _: &mut Tx| {
-                    acc(s).open_repo(namespace.clone(), name.clone());
+                let pressed = TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+                    moved(s, tx, &acc, |state| state.open_repo(namespace.clone(), name.clone()));
                 });
                 let nav_keys = Rc::clone(&keys);
                 let row_el = headless::Button::new(visual).on_press(pressed).build().key(row_key).on_key(
                     move |_s: &mut S, event: &KeyEvent, tx: &mut Tx| on_row_key(event, nav_keys.as_slice(), index, tx),
                 );
+                let row_el = drop_last_divider(row_el, index, count);
                 list = list.child(
                     el().key(format!("{}-{}", repo.namespace.as_deref().unwrap_or(""), repo.name))
                         .role("listitem")
@@ -410,10 +426,14 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         };
         card = card.child(body);
 
-        if can_page {
-            let mut footer =
-                ArtifactsListFooter::new(Some(repos), labels.load_more_repositories_failed.clone()).labels(labels);
+        if page.is_some() {
+            let mut footer = ArtifactsListFooter::new(Some(repos), labels.load_more_repositories_failed.clone())
+                .labels(labels)
+                .stop(FocusStop::new(self.state, lens_of(&access), format!("{prefix}-load-anchor")));
             footer = footer.on_retry(refresh.clone());
+            if repos.fetching && !query.is_empty() {
+                footer = footer.disabled(true);
+            }
             if let Some(load_more) = self.load_more.clone() {
                 footer = footer.on_load_more(load_more);
             }
@@ -444,9 +464,12 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         if state.arrival && status != ArtifactsStatus::Loading {
             let acc = Rc::clone(&access);
             outer = outer.on_mount(move |s: &mut S, tx: &mut Tx| {
-                acc(s).arrival = false;
+                let state = acc(s);
+                state.arrival = false;
+                let ring = state.arrival_ring;
+                state.arrival_ring = false;
                 if let Some(target) = &focus_target {
-                    tx.focus(target.clone(), false);
+                    tx.focus(target.clone(), ring);
                 }
             });
         }
@@ -487,6 +510,7 @@ fn create_dialog<S: 'static>(
     namespace: String,
     keep_namespace: bool,
     submit: Option<CreateRepoFn<S>>,
+    trigger: String,
 ) {
     let form = &state.create_form;
     let name = form.name.text.trim().to_owned();
@@ -503,10 +527,13 @@ fn create_dialog<S: 'static>(
 
     let close: TxHandler = {
         let access = Rc::clone(access);
-        TxHandler::new(move |s: &mut S, _: &mut Tx| {
-            let state = access(s);
-            if !state.create_form.pending {
-                state.navigate(None);
+        TxHandler::new(move |s: &mut S, tx: &mut Tx| {
+            if !access(s).create_form.pending {
+                moved(s, tx, &access, |state| {
+                    state.navigate(None);
+                    // The dialog gives the focus back to its button, not to the first row.
+                    state.arrival = false;
+                });
             }
         })
     };
@@ -520,19 +547,19 @@ fn create_dialog<S: 'static>(
         let settle: Settle = {
             let lens = Rc::clone(&lens);
             let namespace = namespace.clone();
-            Rc::new(move |s, result, _tx| {
-                let state = lens(s);
-                match result {
-                    Ok(ActionResult::Repo(created)) => {
-                        let mut location = RepoLocation::new(created.name);
-                        location.namespace = keep_namespace.then(|| namespace.clone());
-                        state.navigate(Some(location.into()));
-                    }
-                    Ok(_) => {}
-                    Err(cause) => {
-                        state.create_form.error =
-                            Some(cause.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
-                    }
+            Rc::new(move |s, result, tx| match result {
+                Ok(ActionResult::Repo(created)) => {
+                    let mut location = RepoLocation::new(created.name);
+                    location.namespace = keep_namespace.then(|| namespace.clone());
+                    moved_lens(s, tx, &lens, |state| {
+                        let ring = state.arrival_ring;
+                        state.navigate_ring(Some(location.into()), ring);
+                    });
+                }
+                Ok(_) => {}
+                Err(cause) => {
+                    lens(s).create_form.error =
+                        Some(cause.quota_message().unwrap_or_else(|| labels.something_went_wrong.clone()));
                 }
             })
         };
@@ -566,6 +593,7 @@ fn create_dialog<S: 'static>(
                 url: if mode == CreateMode::Import { Some(url) } else { None },
                 branch: if mode == CreateMode::Import && !branch.is_empty() { Some(branch) } else { None },
             };
+            lens(s.reborrow()).arrival_ring = tx.by_keys();
             let reply = callback(s.reborrow().downcast::<S>(), &input);
             answer(s, &lens, reply, Rc::clone(&settle), tx);
         })
@@ -637,7 +665,7 @@ fn create_dialog<S: 'static>(
         .dismiss_label(labels.cancel.clone())
         .dismiss_disabled(pending)
         .on_close(close)
-        .trigger_key(format!("{prefix}-new"))
+        .trigger_key(trigger)
         .still()
         .action(LayerDialogAction::new(title).loading(pending).disabled(!can_submit).on_press(submit_handler));
     dialog.build(k, layer);

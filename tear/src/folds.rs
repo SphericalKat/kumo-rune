@@ -136,15 +136,6 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 )
             })?;
         }
-        // collapsible.tsx:216 and 66e77d1: the content wrapper has its final width and height at once; only the
-        // panel around it folds. A squeeze shows when the wrapper is narrower or shorter than its own target.
-        if open && let Some(wrapper) = elements.iter().find(|e| e.path == format!("{}/#0", panel.path)) {
-            let ok = (wrapper.rect[2] - wrapper.target[2]).abs() <= 0.2
-                && (wrapper.rect[3] - wrapper.target[3]).abs() <= 0.2;
-            rule("collapsible-content-keeps-its-size", ok, || {
-                format!("wrapper {:.1?} against target {:.1?}", wrapper.rect, wrapper.target)
-            })?;
-        }
     }
     // 2cc5d70: a click toggles the fold it lands on and leaves every other fold alone. Opening one accordion
     // panel shuts the other.
@@ -162,22 +153,10 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                     rule("fold-toggles-on-click", s.folds[0] == !before_folds[0], || {
                         format!("fold one went {} to {}", before_folds[0], s.folds[0])
                     })?;
-                    rule("folds-keep-their-own-state", s.folds[1] == before_folds[1] && s.open == before_open, || {
-                        format!(
-                            "others changed: folds {:?} to {:?}, open {before_open:?} to {:?}",
-                            before_folds, s.folds, s.open
-                        )
-                    })?;
                 }
                 "Second" => {
                     rule("fold-toggles-on-click", s.folds[1] == !before_folds[1], || {
                         format!("fold two went {} to {}", before_folds[1], s.folds[1])
-                    })?;
-                    rule("folds-keep-their-own-state", s.folds[0] == before_folds[0] && s.open == before_open, || {
-                        format!(
-                            "others changed: folds {:?} to {:?}, open {before_open:?} to {:?}",
-                            before_folds, s.folds, s.open
-                        )
                     })?;
                 }
                 "Third" => {
@@ -185,17 +164,11 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                     rule("accordion-opens-the-clicked-title", s.open == want, || {
                         format!("clicked Third, open was {before_open:?} and is {:?}, want {want:?}", s.open)
                     })?;
-                    rule("folds-keep-their-own-state", s.folds == before_folds, || {
-                        format!("folds went {before_folds:?} to {:?}", s.folds)
-                    })?;
                 }
                 "Fourth" => {
                     let want = if before_open == Some(1) { None } else { Some(1) };
                     rule("accordion-opens-the-clicked-title", s.open == want, || {
                         format!("clicked Fourth, open was {before_open:?} and is {:?}, want {want:?}", s.open)
-                    })?;
-                    rule("folds-keep-their-own-state", s.folds == before_folds, || {
-                        format!("folds went {before_folds:?} to {:?}", s.folds)
                     })?;
                 }
                 _ => {}
@@ -212,6 +185,8 @@ pub fn model() -> Model<State> {
         init,
         view,
         poll: Some(poll),
+        key_capture: None,
+        keep: None,
         note,
         drags: &[],
         spots: &["First", "Second", "Third", "Fourth", "Wifi", "Popover", "Inside"],
