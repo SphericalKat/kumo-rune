@@ -1,5 +1,5 @@
-use kumo_rune::{Button, Popover, Size, Text, Theme, icons};
-use rune::{El, ScrollSpec, Side, col, el, row};
+use kumo_rune::{Button, Modality, Popover, Size, Text, Theme, icons};
+use rune::{Align, El, ScrollSpec, Side, col, el, row};
 
 use super::Demos;
 
@@ -15,6 +15,17 @@ pub struct State {
     custom: bool,
     hover: bool,
     selected: Option<usize>,
+    gap: bool,
+    offset: bool,
+    anchor_key: bool,
+    anchor_rect: bool,
+    modal: [bool; 3],
+    modal_clicks: u32,
+    arrow: [bool; 6],
+    complete_open: bool,
+    complete_count: u32,
+    complete_last: Option<bool>,
+    hover_default: bool,
 }
 
 fn state(s: &mut crate::State) -> &mut State {
@@ -52,11 +63,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     ));
     let overflow_list = {
         let items = (1..=10).map(|i| {
-            let mut line = row()
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .child(Text::new(format!("Notification {i}")).size(Size::Sm).build(k));
+            let mut line =
+                row().w_full().px(12.0).py(8.0).child(Text::new(format!("Notification {i}")).size(Size::Sm).build(k));
             if i < 10 {
                 line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
             }
@@ -88,11 +96,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     ));
     let tall_list = {
         let items = (1..=12).map(|i| {
-            let mut line = row()
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .child(Text::new(format!("Row {i}")).size(Size::Sm).build(k));
+            let mut line = row().w_full().px(12.0).py(8.0).child(Text::new(format!("Row {i}")).size(Size::Sm).build(k));
             if i < 12 {
                 line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout();
             }
@@ -132,9 +136,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let close_button = close_pop.close_button(Button::new("Close").size(Size::Sm)).build(k);
     out.push((
         "With Close Button",
-        close_pop
-            .content(row().mt(12.0).child(close_button))
-            .build(Button::new("Open Settings").build(k), k, layer),
+        close_pop.content(row().mt(12.0).child(close_button)).build(Button::new("Open Settings").build(k), k, layer),
     ));
     let sides = [
         (Side::Bottom, "Bottom", "Popover on bottom (default)."),
@@ -160,20 +162,13 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .justify_start()
         .with(|e| e.grow(1.0).shrink().flex_basis(0.0))
         .build(k);
-    let profile = Button::new("Profile")
-        .size(Size::Sm)
-        .justify_start()
-        .with(|e| e.grow(1.0).shrink().flex_basis(0.0))
-        .build(k);
-    let top = row()
-        .items_center()
-        .gap(12.0)
-        .child(rune::el().size(40.0, 40.0).radius(20.0).fill(k.recessed))
-        .child(
-            col()
-                .child(Text::new("Jane Doe").bold().leading(24.0).build(k))
-                .child(Text::new("jane@example.com").size(Size::Sm).secondary().build(k)),
-        );
+    let profile =
+        Button::new("Profile").size(Size::Sm).justify_start().with(|e| e.grow(1.0).shrink().flex_basis(0.0)).build(k);
+    let top = row().items_center().gap(12.0).child(rune::el().size(40.0, 40.0).radius(20.0).fill(k.recessed)).child(
+        col()
+            .child(Text::new("Jane Doe").bold().leading(24.0).build(k))
+            .child(Text::new("jane@example.com").size(Size::Sm).secondary().build(k)),
+    );
     let bottom = row()
         .w_full()
         .mt(12.0)
@@ -185,9 +180,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .child(sign_out);
     out.push((
         "Custom Content",
-        custom_pop
-            .content(col().w_full().child(top).child(bottom))
-            .build(Button::new("User Profile").build(k), k, layer),
+        custom_pop.content(col().w_full().child(top).child(bottom)).build(
+            Button::new("User Profile").build(k),
+            k,
+            layer,
+        ),
     ));
     let hover_pop = Popover::new(&s.ui, "pop-hover", page.hover)
         .open_on_hover(0.2)
@@ -197,11 +194,119 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let got_it = hover_pop.close_button(Button::new("Got it").size(Size::Sm)).build(k);
     out.push((
         "Open on Hover",
-        hover_pop
-            .content(row().mt(12.0).child(got_it))
-            .build(Button::new("Hover Me").build(k), k, layer),
+        hover_pop.content(row().mt(12.0).child(got_it)).build(Button::new("Hover Me").build(k), k, layer),
     ));
     out.push(("Virtual Anchor", virtual_anchor(s, k, layer)));
+    let gap_pop = Popover::new(&s.ui, "pop-gap", page.gap)
+        .gap(24.0)
+        .title("Gap of 24 points")
+        .description("The panel sits 24 points from the trigger.")
+        .on_open_change(|s: &mut crate::State, open| state(s).gap = open);
+    out.push(("Gap", gap_pop.build(Button::new("Open with gap").build(k), k, layer)));
+    let offset_pop = Popover::new(&s.ui, "pop-offset", page.offset)
+        .align(Align::Start)
+        .align_offset(16.0)
+        .title("Aligned start, offset 16 points")
+        .description("The panel moves 16 points along the trigger's edge.")
+        .on_open_change(|s: &mut crate::State, open| state(s).offset = open);
+    out.push(("Align offset", offset_pop.build(Button::new("Open with offset").build(k), k, layer)));
+    let by_key = Popover::new(&s.ui, "pop-anchor-key", page.anchor_key)
+        .anchor("pop-anchor-target")
+        .title("Anchored by key")
+        .description("The panel points at the Anchor target button, not at its own trigger.")
+        .on_open_change(|s: &mut crate::State, open| state(s).anchor_key = open);
+    let (w, h) = rune::memo::window_size().unwrap_or((1024.0, 768.0));
+    let by_rect = Popover::new(&s.ui, "pop-anchor-rect", page.anchor_rect)
+        .anchor([w * 0.5 - 0.5, h * 0.5 - 0.5, 1.0, 1.0])
+        .title("Anchored by rectangle")
+        .description("The panel points at a point in the middle of the window.")
+        .on_open_change(|s: &mut crate::State, open| state(s).anchor_rect = open);
+    let anchors = row()
+        .flex_wrap()
+        .gap(16.0)
+        .items_center()
+        .child(Button::new("Anchor target").key("pop-anchor-target").build(k))
+        .child(by_key.build(Button::new("Open by key").build(k), k, layer))
+        .child(by_rect.build(Button::new("Open by rectangle").build(k), k, layer));
+    out.push(("Anchor", anchors));
+    let modes = [(Modality::NonModal, "Non-modal"), (Modality::TrapFocus, "Trap focus"), (Modality::Modal, "Modal")];
+    let mut modal_row = row().flex_wrap().gap(12.0).items_center();
+    for (i, (mode, name)) in modes.into_iter().enumerate() {
+        let pop = Popover::new(&s.ui, format!("pop-modal-{i}"), page.modal[i])
+            .modal(mode)
+            .title(name)
+            .description("With this panel open, press outside, scroll outside, and press Tab.")
+            .on_open_change(move |s: &mut crate::State, open| state(s).modal[i] = open);
+        modal_row = modal_row.child(pop.build(Button::new(name).build(k), k, layer));
+    }
+    let paragraphs = (1..=12).map(|i| {
+        Text::new(format!("Paragraph {i}. Scroll this text while a panel is open to see whether the page reacts."))
+            .size(Size::Sm)
+            .build(k)
+    });
+    let scroll_text = col()
+        .w(240.0)
+        .max_h(120.0)
+        .gap(8.0)
+        .scroll(ScrollSpec::default())
+        .focusable(true)
+        .focus_ring(2.0, 0.0, k.brand)
+        .label("Scrollable text")
+        .children(paragraphs);
+    let counter = Button::new("Press me").on_press(|s: &mut crate::State| state(s).modal_clicks += 1).build(k);
+    let pressed = Text::new(format!("Page button presses: {}", page.modal_clicks)).size(Size::Sm).build(k);
+    let modal_demo = col()
+        .gap(12.0)
+        .child(row().items_center().gap(12.0).child(counter).child(pressed))
+        .child(modal_row)
+        .child(scroll_text);
+    out.push(("Modal", modal_demo));
+    let mut arrows = row().flex_wrap().gap(12.0).items_center();
+    for (i, (align, name)) in
+        [(Align::Start, "Start"), (Align::Center, "Centre"), (Align::End, "End")].into_iter().enumerate()
+    {
+        for (j, offset) in [0.0_f32, 16.0].into_iter().enumerate() {
+            let idx = i * 2 + j;
+            let label = if offset == 0.0 { name.to_owned() } else { format!("{name}, offset 16") };
+            let pop = Popover::new(&s.ui, format!("pop-arrow-{idx}"), page.arrow[idx])
+                .arrow(false)
+                .align(align)
+                .align_offset(offset)
+                .title(label.clone())
+                .on_open_change(move |s: &mut crate::State, open| state(s).arrow[idx] = open);
+            arrows = arrows.child(pop.build(Button::new(label).build(k), k, layer));
+        }
+    }
+    out.push(("No arrow", arrows));
+    let complete_pop = Popover::new(&s.ui, "pop-complete", page.complete_open)
+        .title("Completion callback")
+        .description("The text next to the trigger counts each completed open and close.")
+        .on_open_change(|s: &mut crate::State, open| state(s).complete_open = open)
+        .on_open_change_complete(|s: &mut crate::State, open| {
+            state(s).complete_count += 1;
+            state(s).complete_last = Some(open);
+        });
+    let last = page.complete_last.map_or("none".to_owned(), |open| open.to_string());
+    let reported =
+        Text::new(format!("Reported {} times, last value {last}", page.complete_count)).size(Size::Sm).build(k);
+    let complete_demo = row()
+        .flex_wrap()
+        .gap(12.0)
+        .items_center()
+        .child(complete_pop.build(Button::new("Open counted").build(k), k, layer))
+        .child(reported);
+    out.push(("Open change complete", complete_demo));
+    let hover_default = Popover::new(&s.ui, "pop-hover-default", page.hover_default)
+        .open_on_hover(None)
+        .title("Default hover delay")
+        .description("This popover opens 300 milliseconds after the pointer rests on its trigger.")
+        .on_open_change(|s: &mut crate::State, open| state(s).hover_default = open);
+    let inner = Button::new("Inner action").size(Size::Sm).build(k);
+    let hover_default = hover_default.content(row().mt(12.0).child(inner));
+    out.push((
+        "Open on hover, default delay",
+        hover_default.build(Button::new("Hover for default").build(k), k, layer),
+    ));
     out
 }
 
@@ -214,13 +319,7 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
         .child(row().grow(1.723).shrink().flex_basis(0.0).px(16.0).py(8.0).child(head_cell("Name")))
         .child(row().grow(1.0).shrink().flex_basis(0.0).px(16.0).py(8.0).child(head_cell("Status")))
         .child(row().w(48.0).px(16.0).py(8.0));
-    let mut table = col()
-        .w_full()
-        .radius(8.0)
-        .border(1.0, k.hairline)
-        .border_layout()
-        .clip_rounded(8.0)
-        .child(header);
+    let mut table = col().w_full().radius(8.0).border(1.0, k.hairline).border_layout().clip_rounded(8.0).child(header);
     for (i, (name, status)) in data.into_iter().enumerate() {
         let selected = s.pages.popover.selected == Some(i);
         let actions = Button::icon_only(&icons::DOTS_THREE, format!("Actions for {name}"))
@@ -231,15 +330,7 @@ fn virtual_anchor(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> E
         let mut line = row()
             .w_full()
             .fill(if selected { k.recessed } else { k.base })
-            .child(
-                row()
-                    .grow(1.723)
-                    .shrink()
-                    .flex_basis(0.0)
-                    .px(16.0)
-                    .py(8.0)
-                    .child(Text::new(name).mono().build(k)),
-            )
+            .child(row().grow(1.723).shrink().flex_basis(0.0).px(16.0).py(8.0).child(Text::new(name).mono().build(k)))
             .child(
                 row()
                     .grow(1.0)
