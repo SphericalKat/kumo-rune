@@ -101,17 +101,40 @@ fn store_placed(
     let (w, h) = (w.max(1.0), h.max(1.0));
     let [panel_w, panel_h] = panel_size.unwrap_or([w, h]);
     let resolved = resolve_side(preferred, align, anchor, [panel_w, panel_h], window, gap, margin);
-    let (dx, mut dy) = align_shift(resolved, align, align_offset);
+    let (mut dx, mut dy) = align_shift(resolved, align, align_offset);
     if contain {
-        let top_min = window[1] + margin;
-        let bottom_max = window[3] - margin;
-        let top = rect[1] + dy;
-        let bottom = top + h;
-        if bottom > bottom_max + 0.01 {
-            let wanted = if h <= bottom_max - top_min { bottom_max - h } else { top_min };
-            dy += wanted - top;
-        } else if top < top_min - 0.01 {
-            dy += top_min - top;
+        // Kumo shifts a popup along its trigger's edge to keep it in the window. It does not move the popup
+        // across the side, so a popup whose trigger left the window stays beside it.
+        let horizontal = matches!(resolved, Side::Top | Side::Bottom);
+        let (lo, hi, start) = if horizontal {
+            (window[0] + margin, window[2] - margin - w, rect[0] + dx)
+        } else {
+            (window[1] + margin, window[3] - margin - h, rect[1] + dy)
+        };
+        let moved = if start < lo - 0.01 {
+            lo - start
+        } else if hi >= lo && start > hi + 0.01 {
+            hi - start
+        } else {
+            0.0
+        };
+        if horizontal {
+            dx += moved;
+        } else {
+            dy += moved;
+        }
+        // Only when no side fits does the popup move across the side, to keep its top edge or all of it visible.
+        if horizontal && !side_fits(resolved, align, anchor, [panel_w, panel_h], window, gap, margin) {
+            let top_min = window[1] + margin;
+            let bottom_max = window[3] - margin;
+            let top = rect[1] + dy;
+            let bottom = top + h;
+            if bottom > bottom_max + 0.01 {
+                let wanted = if h <= bottom_max - top_min { bottom_max - h } else { top_min };
+                dy += wanted - top;
+            } else if top < top_min - 0.01 {
+                dy += top_min - top;
+            }
         }
     }
     let visual = [rect[0] + dx, rect[1] + dy, w, h];
@@ -333,6 +356,20 @@ fn side_overflow(side: Side, r: [f32; 4], win: [f32; 4], pad: f32) -> [f32; 3] {
     }
 }
 
+/// Whether a popup of `size` fits on `side` of its anchor, along that side's axis.
+fn side_fits(
+    side: Side,
+    align: rune::Align,
+    anchor: [f32; 4],
+    size: [f32; 2],
+    win: [f32; 4],
+    gap: f32,
+    margin: f32,
+) -> bool {
+    let pad = margin + 1.0;
+    side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad)[0] <= 0.0
+}
+
 fn resolve_side(
     preferred: Side,
     align: rune::Align,
@@ -353,10 +390,7 @@ fn resolve_side(
         Side::Top | Side::Bottom => [Side::Right, Side::Left],
         Side::Left | Side::Right => [Side::Bottom, Side::Top],
     };
-    let same_axis = |side: Side| {
-        let ov = side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad);
-        ov[0] <= 0.0
-    };
+    let same_axis = |side: Side| side_fits(side, align, anchor, size, win, gap, margin);
     if same_axis(preferred) {
         return preferred;
     }
@@ -364,8 +398,7 @@ fn resolve_side(
         return opposite;
     }
     for side in fallback {
-        let ov = side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad);
-        if ov[0] <= 0.0 {
+        if same_axis(side) {
             return side;
         }
     }
@@ -769,7 +802,7 @@ impl<'a> Tooltip<'a> {
         let drain = Rc::clone(&self.ui.lens);
         let mut trigger = self.surface(tip, k).build(layer);
         if has_callbacks {
-            trigger = trigger.on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
+            trigger = trigger.chain_on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
                 let calls = std::mem::take(&mut drain(s.reborrow()).popups.tips.ready);
                 for (cb, open) in calls {
                     cb(open).call(s.reborrow(), tx);
@@ -1337,7 +1370,7 @@ impl<'a> Popover<'a> {
             trigger = trigger.on_hover_change_handler(gated);
         }
         let placed_side = self.ui.popups.side(&self.key, self.side);
-        trigger = trigger.on_layout_handler(LayoutHandler::from_erased({
+        trigger = trigger.chain_on_layout_handler(LayoutHandler::from_erased({
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             move |s, rect, _| lens(s).popups.set_trigger_rect(&key, rect)
         }));
@@ -1346,6 +1379,7 @@ impl<'a> Popover<'a> {
             FloatingPlacement::new(centered(placed_side, self.align))
                 .gap(self.ui.popups.whole_gap(&self.key, placed_side, self.gap))
                 .margin(margin)
+                .shift(false)
                 .fit(self.fit),
         );
         let dismiss = on_close.or_else(|| close.clone());
