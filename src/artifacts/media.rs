@@ -110,6 +110,9 @@ pub(crate) struct MediaEntry {
     menu_open: Cell<bool>,
     /// Whether the video fills the window, as set by `set_full_screen`.
     full_screen: Cell<bool>,
+    /// The window size at the last build before full screen. A smaller window while full screen means the system
+    /// left full screen.
+    window_before: Cell<Option<(f32, f32)>>,
     volume_open: Cell<bool>,
     /// Whether the pointer is over the rail. Its thumb shows then.
     rail_hover: Cell<bool>,
@@ -229,6 +232,7 @@ impl MediaEntry {
             shown: Cell::new(Shown::default()),
             menu_open: Cell::new(false),
             full_screen: Cell::new(false),
+            window_before: Cell::new(None),
             volume_open: Cell::new(false),
             rail_hover: Cell::new(false),
             scrub: Cell::new(None),
@@ -409,6 +413,13 @@ fn video_frame(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     let (w, h) = entry.player.natural_size().unwrap_or((16, 9));
     let ratio = w as f32 / h as f32;
     let max_height = window_height() * VIDEO_WINDOW_SHARE;
+    let window = rune::memo::window_size();
+    if entry.full_screen.get() && window_shrank(window, entry.window_before.get()) {
+        entry.full_screen.set(false);
+    }
+    if !entry.full_screen.get() {
+        entry.window_before.set(window);
+    }
     if entry.full_screen.get() {
         let overlay = full_screen_layer(entry, input, k);
         input.layer.borrow_mut().push(overlay);
@@ -570,6 +581,11 @@ fn set_full_screen(entry: &MediaEntry, full: bool, tx: &mut Tx) {
         tx.focus(format!("{}-full-screen", entry.key), true);
     }
     poke(tx);
+}
+
+/// Whether the window is now shorter than it was before full screen, which means the system left full screen.
+fn window_shrank(now: Option<(f32, f32)>, before: Option<(f32, f32)>) -> bool {
+    matches!((now, before), (Some((_, h)), Some((_, before_h))) if h < before_h)
 }
 
 /// The height of the window in points, or the default when Rune has not measured the window.
