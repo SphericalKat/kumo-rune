@@ -415,7 +415,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let content = col()
         .w_full()
         .padding(32.0)
-        .child(header("Non-Modal", type_::XL, close, k))
+        .child(header("Non-modal", type_::XL, close, k))
         .child(kumo_rune::say(LOREM.to_owned(), type_::MD, k.text_subtle).wrap())
         .child(row().w_full().justify_end().gap(8.0).mt(32.0).child(cancel));
     Dialog::new("dialog-nonmodal", "Non-modal", s.pages.dialog.nonmodal_open)

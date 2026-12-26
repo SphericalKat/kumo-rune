@@ -21,9 +21,12 @@ pub struct State {
     // end
 }
 
+fn helper() -> TableOfContentsActive {
+    TableOfContentsActive::new(["a", "b", "last", "missing"])
+}
+
 impl Default for State {
     fn default() -> State {
-        let helper = || TableOfContentsActive::new(["a", "b", "last", "missing"]);
         State {
             interactive: 0,
             spy: TableOfContentsActive::new(SPY).root("toc-scrollspy-scroll"),

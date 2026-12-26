@@ -115,6 +115,9 @@ pages! {
     }
 }
 
+/// The source of this file, for the words that several pages share.
+pub const SHARED: &str = include_str!("mod.rs");
+
 /// Runs the timers of the demos.
 pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     toast::poll(s, clock, tx)

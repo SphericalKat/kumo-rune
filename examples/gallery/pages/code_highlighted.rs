@@ -2,7 +2,6 @@ use kumo_rune::{Code, CodeLang, CodeVariant, Theme};
 use rune::{El, col, el};
 
 use super::Demos;
-use crate::source;
 
 #[derive(Default)]
 pub struct State {}
@@ -85,12 +84,13 @@ let options = EmbeddedOptions {
 };
 
 println!("{}", options.target);"##;
-const FULL: &str = r##"use kumo_rune::{Code, Theme};
+const FULL: &str = r##"use kumo_rune::{Code, CodeLang, Theme};
 use rune::{El, col};
 
 fn code_example(code: &str, k: &'static Theme) -> El {
     col().child(
         Code::new(code)
+            .lang(CodeLang::Rust)
             .show_copy_button(true)
             .show_line_numbers(true)
             .build(k),
@@ -101,20 +101,16 @@ const SHARED_BASH: &str = r##"cargo run"##;
 const SHARED_TOML: &str = r##"kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }"##;
 
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
-    // code: Basic | Result | Rust | Highlight Lines | Line Numbers | Plain | Full Featured | Shared Provider
-    // `source::rust(code)` is `Code::new(code)` with the words coloured by `.token(range, token)`.
-    // end
-
     // code: Basic
-    let basic = source::rust(BASIC).build(k);
+    let basic = Code::new(BASIC).lang(CodeLang::Rust).build(k);
     // end
 
     // code: Result
-    let result = source::rust(RESULT).build(k);
+    let result = Code::new(RESULT).lang(CodeLang::Rust).build(k);
     // end
 
     // code: Rust
-    let rust_block = source::rust(RUST).build(k);
+    let rust_block = Code::new(RUST).lang(CodeLang::Rust).build(k);
     // end
 
     // code: Bash
@@ -130,11 +126,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     // end
 
     // code: Highlight Lines
-    let highlight_lines = source::rust(HIGHLIGHT).highlight_lines([5, 6]).build(k);
+    let highlight_lines = Code::new(HIGHLIGHT).lang(CodeLang::Rust).highlight_lines([5, 6]).build(k);
     // end
 
     // code: Line Numbers
-    let line_numbers = source::rust(LINES).show_line_numbers(true).build(k);
+    let line_numbers = Code::new(LINES).lang(CodeLang::Rust).show_line_numbers(true).build(k);
     // end
 
     // code: Copy Button
@@ -143,11 +139,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
 
     // code: Plain
     let plain_left = {
-        let block = source::rust(PLAIN).variant(CodeVariant::Plain).show_line_numbers(true);
+        let block = Code::new(PLAIN).lang(CodeLang::Rust).variant(CodeVariant::Plain).show_line_numbers(true);
         el().padding(8.0).border_sides([0.0, 1.0, 0.0, 0.0], k.line).border_layout().child(block.build(k))
     };
     let plain_right = {
-        let block = source::rust(PLAIN)
+        let block = Code::new(PLAIN).lang(CodeLang::Rust)
             .variant(CodeVariant::Plain)
             .show_copy_button(true)
             .highlight_lines([6, 7, 8, 9])
@@ -159,12 +155,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
 
     // code: Full Featured
     let full_featured =
-        source::rust(FULL).show_copy_button(true).highlight_lines([6, 7, 8, 9]).copies(&s.ui, "code-full").build(k);
+        Code::new(FULL).lang(CodeLang::Rust).show_copy_button(true).highlight_lines([6, 7, 8, 9]).copies(&s.ui, "code-full").build(k);
     // end
 
     // code: Shared Provider
     let shared_provider = col()
-        .child(source::rust(SHARED_RUST).build(k))
+        .child(Code::new(SHARED_RUST).lang(CodeLang::Rust).build(k))
         .child(Code::new(SHARED_BASH).lang(CodeLang::Bash).build(k))
         .child(Code::new(SHARED_TOML).lang(CodeLang::Toml).build(k));
     // end

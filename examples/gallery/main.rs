@@ -154,7 +154,7 @@ fn route(url: &str) -> (Option<String>, Option<usize>) {
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = pages::poll(s, clock, tx) | search::poll(s, tx) | source::poll(tx);
+    let mut changed = pages::poll(s, clock, tx) | search::poll(s, tx);
     if s.address != s.page {
         s.address.clone_from(&s.page);
         let _ = tx.push_url(&format!("#{}", s.page.as_deref().unwrap_or_default()));

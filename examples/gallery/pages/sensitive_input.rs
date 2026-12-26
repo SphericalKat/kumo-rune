@@ -38,9 +38,12 @@ pub struct State {
     // end
 }
 
+fn secret() -> TextEdit {
+    TextEdit::new("secret-api-key-123")
+}
+
 impl Default for State {
     fn default() -> State {
-        let secret = || TextEdit::new("secret-api-key-123");
         State {
             api_key: TextEdit::new("sk_live_abc123xyz789"),
             api_revealed: false,

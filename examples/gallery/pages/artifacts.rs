@@ -358,18 +358,8 @@ fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.artifacts
 }
 
-fn measure() -> LayoutHandler {
-    LayoutHandler::from_erased(|s: StateAccess<'_>, rect: [f32; 4], _: &mut rune::Tx| {
-        state(s.downcast::<crate::State>()).width = rect[2];
-    })
-}
-
-pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let page = &s.pages.artifacts;
-    let window = s.window.get();
-    // The first frame comes before the first measure.
-    let width = if page.width > 0.0 { page.width } else { (window.0 - 48.0).max(0.0) };
-    let demo_options = |namespaces: Vec<String>| ArtifactsOptions {
+fn demo_options(namespaces: Vec<String>) -> ArtifactsOptions {
+    ArtifactsOptions {
         namespaces,
         has_tokens: true,
         has_compare: true,
@@ -380,7 +370,26 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         can_fork: true,
         can_delete: true,
         ..ArtifactsOptions::default()
-    };
+    }
+}
+
+fn measure() -> LayoutHandler {
+    LayoutHandler::from_erased(|s: StateAccess<'_>, rect: [f32; 4], _: &mut rune::Tx| {
+        state(s.downcast::<crate::State>()).width = rect[2];
+    })
+}
+
+pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+    // code: Hero | Repository | Load States | State | Hash | Router Link | Composed | Renderers | Links | Refresh
+    let window = s.window.get();
+    // The first frame comes before the first measure.
+    let width = if s.pages.artifacts.width > 0.0 { s.pages.artifacts.width } else { (window.0 - 48.0).max(0.0) };
+    // end
+
+    // code: Hero | Composed | Renderers | Links | Refresh
+    // `DemoApi`, `DemoMode` and `DEMO_NAMESPACES` are a made-up server:
+    // examples/gallery/pages/artifacts_data.rs in the kumo-rune repository.
+    // end
 
     // 0. Hero: the whole block on the made-up API across two namespaces.
     // code: Hero
@@ -619,11 +628,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         }
     })
     .labels(&french)
-    .repository(move |parts, k, layer| {
+    .repository(move |parts, k, popups| {
         let action = if width < 640.0 {
-            parts.menu(k, layer)
+            parts.menu(k, popups)
         } else {
-            parts.clone_button(|button| button.variant(ButtonVariant::Primary).size(Size::Sm), k, layer)
+            parts.clone_button(|button| button.variant(ButtonVariant::Primary).size(Size::Sm), k, popups)
         };
         let left = col()
             .w_full()
@@ -633,10 +642,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .fill(k.base)
             .border(1.0, k.hairline)
             .border_layout()
-            .child(parts.header(Some(action), k, layer))
+            .child(parts.header(Some(action), k, popups))
             .child(parts.tabs(k))
-            .child(parts.path_bar(k, layer))
-            .child(parts.content(k, layer));
+            .child(parts.path_bar(k, popups))
+            .child(parts.content(k, popups));
         let tab = s
             .pages
             .artifacts
@@ -660,7 +669,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(parts.fork_button(
                 |button| button.variant(ButtonVariant::Outline).label("Dupliquer ce dépôt"),
                 k,
-                layer,
+                popups,
             ));
         if wide {
             row().w_full().items_stretch().gap(16.0).child(left.grow(1.0)).child(aside.w(256.0).shrink_by(0.0))

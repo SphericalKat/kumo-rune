@@ -114,7 +114,7 @@ const WORKERS: [&str; 6] =
     ["production-api", "staging-api", "image-resizer", "auth-gateway", "email-router", "analytics-ingest"];
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    // code: Action #2
+    // code: Action
     let (width, height) = s.window.get();
     let action_trigger =
         Button::new("Open settings").on_press(|s: &mut crate::State| s.pages.layer_dialog.open[0] = true).build(k);
@@ -152,6 +152,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // end
 
     // The second action dialog uses the same code as the first, with index 2.
+
+    // code: Action #2
+    let (width, height) = s.window.get();
     let action_trigger_2 =
         Button::new("Open settings").on_press(|s: &mut crate::State| s.pages.layer_dialog.open[2] = true).build(k);
     let body = col()
@@ -185,6 +188,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .viewport(width, height)
         .on_close(|s: &mut crate::State| s.pages.layer_dialog.open[2] = false)
         .build(k, layer);
+    // end
 
     // code: Informational
     let (width, height) = s.window.get();

@@ -34,16 +34,18 @@ pub struct State {
 impl Default for State {
     fn default() -> State {
         let (now, data) = load_data();
-        State {
-            now: now.unwrap_or_else(|| system_now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64)),
-            data,
+        let state = State {
+            now: system_now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64),
+            data: Vec::new(),
             follow: SelectState::new(),
             follow_x: false,
             hovered: None,
             hidden: Cell::new([false; 4]),
             dark: Cell::new(None),
             range: None,
-        }
+        };
+        // A capture can bring its own time and data.
+        State { now: now.unwrap_or(state.now), data, ..state }
     }
 }
 

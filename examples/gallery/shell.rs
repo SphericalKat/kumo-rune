@@ -2,7 +2,7 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use kumo_rune::{Button, Dropdown, DropdownItem, Text, Theme, icons, type_};
+use kumo_rune::{Button, Code, CodeLang, Dropdown, DropdownItem, Text, Theme, icons, type_};
 use rune::{
     Anim, Color, Cursor, Curve, Easing, El, GridTrack, Icon, ScrollSpec, TextStyle, TxHandler, col, el, icon, row,
 };
@@ -511,7 +511,7 @@ fn demo_column(s: &State, slug: &str, demos: Demos, k: &Theme) -> El {
         let title = rune::text(title).font(site_style(TextStyle { weight: 500.0, ..type_::BASE })).color(k.text_subtle);
         let mut stage =
             el().w_full().min_h(120.0).padding(24.0).center().child(demo).radius(8.0).border(1.0, k.hairline);
-        let code = code.get(name.as_str()).map(|code| demo_code(s, format!("code-{slug}-{name}"), code, k));
+        let code = code.get(name.as_str()).map(|code| demo_code(s, &format!("code-{slug}-{name}"), code, k));
         if code.is_some() {
             stage = stage.corners([8.0, 8.0, 0.0, 0.0]);
         }
@@ -521,16 +521,23 @@ fn demo_column(s: &State, slug: &str, demos: Demos, k: &Theme) -> El {
     list
 }
 
-/// The code under a demo's box. The box draws the line between them.
-fn demo_code(s: &State, key: String, code: &str, k: &Theme) -> El {
-    let mut block = source::rust(code).show_copy_button(true).copies(&s.ui, key).build(k);
-    // A finger cannot hover, so the button always shows where the window is narrow.
-    if s.window.get().0 < LG
-        && let Some(copy) = block.children.pop()
-    {
-        block = block.child(copy.group_opacity(1.0, 1.0));
-    }
-    block.corners([0.0, 0.0, 8.0, 8.0]).border_sides([0.0, 1.0, 1.0, 1.0], k.hairline).border_layout()
+/// The code under a demo's box, in one block or more. The box draws the line above them.
+fn demo_code(s: &State, key: &str, snippet: &source::Snippet, k: &Theme) -> El {
+    let last = snippet.len() - 1;
+    let blocks = snippet.iter().enumerate().map(|(i, code)| {
+        let key = format!("{key}-{i}");
+        let mut block =
+            Code::new(code.as_str()).lang(CodeLang::Rust).show_copy_button(true).copies(&s.ui, key).build(k);
+        // A finger cannot hover, so the button always shows where the window is narrow.
+        if s.window.get().0 < LG
+            && let Some(copy) = block.children.pop()
+        {
+            block = block.child(copy.group_opacity(1.0, 1.0));
+        }
+        let round = if i == last { 8.0 } else { 0.0 };
+        block.corners([0.0, 0.0, round, round]).border_sides([0.0, 1.0, 1.0, 1.0], k.hairline).border_layout()
+    });
+    col().w_full().children(blocks)
 }
 
 fn page_body(s: &State, slug: &str, demos: Demos, k: &Theme) -> El {
