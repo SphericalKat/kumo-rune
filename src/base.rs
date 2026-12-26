@@ -821,11 +821,24 @@ pub(crate) fn watch_window(e: El, handler: PointerHandler) -> El {
     e.data(WatchesPointer).on_pointer_move_local_handler(handler)
 }
 
-/// Takes the pointer watchers off the open popups.
+/// Takes the pointer watchers off the open popups, including popups inside another element of the layer.
 pub(crate) fn take_watches(layer: &mut [El]) -> Vec<PointerHandler> {
-    let marked = |e: &El| e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<WatchesPointer>()));
-    let popups = layer.iter_mut().filter(|e| marked(e));
-    popups.filter_map(|e| e.handlers.on_pointer_move.take()).map(PointerHandler).collect()
+    let mut out = Vec::new();
+    for e in layer.iter_mut() {
+        take_watch(e, &mut out);
+    }
+    out
+}
+
+fn take_watch(e: &mut El, out: &mut Vec<PointerHandler>) {
+    if e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<WatchesPointer>()))
+        && let Some(handler) = e.handlers.on_pointer_move.take()
+    {
+        out.push(PointerHandler(handler));
+    }
+    for child in e.children.iter_mut() {
+        take_watch(child, out);
+    }
 }
 
 /// Keeps a layer that has no place of its own directly below the popup of the trigger with this key.
