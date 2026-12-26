@@ -433,7 +433,9 @@ impl Button {
                     let line = fade(accent, 0.5);
                     let edge = hover_edge(line, line, corners);
                     hover_ring_edge = Some(edge);
-                    shade(e).hover_fill(fade(accent, 0.1))
+                    // A `transition-colors` runs on the button itself, so that also this fill fades.
+                    let colors = Curve::tween_proportional(FAST, EASE);
+                    shade(e).hover_fill(fade(accent, 0.1)).hover_motion(colors, colors)
                 } else {
                     let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
                     hover_ring_edge = Some(edge);

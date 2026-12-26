@@ -2124,7 +2124,8 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                         .radius(6.0)
                         .fill(k.base)
                         .hover_fill(k.tint)
-                        .hover_group_pointer(),
+                        .hover_group_pointer()
+                        .cursor(Cursor::Pointer),
                     1.0,
                     k.line,
                     &[crate::base::SHADOW_XS[0]],

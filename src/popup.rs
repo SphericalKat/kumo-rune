@@ -715,13 +715,14 @@ impl TipWires<'_> {
             }
         });
         let (lens, key, _) = own();
-        let mut trigger = trigger.cursor(Cursor::Default).chain_on_pressing_change_handler(BoolHandler::from_erased(
-            move |s, down, tx| {
+        // A button keeps its hand: in Kumo its `cursor-pointer` wins over the tooltip's `cursor-default`.
+        let cursor = trigger.handlers.cursor.unwrap_or(Cursor::Default);
+        let mut trigger =
+            trigger.cursor(cursor).chain_on_pressing_change_handler(BoolHandler::from_erased(move |s, down, tx| {
                 if down {
                     lens(s).popups.tip_press(&key, tx);
                 }
-            },
-        ));
+            }));
         if let Some(focused) = self.focused {
             let (lens, key, _) = own();
             trigger = trigger
