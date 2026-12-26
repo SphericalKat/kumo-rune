@@ -75,8 +75,6 @@ const TRACK_INSET: f32 = 16.0;
 const VOLUME_SLIDER_OPEN: f32 = 68.0;
 /// The space between the play button and the current time, in points.
 const AFTER_PLAY: f32 = 5.0;
-/// The space between the current time and the length, in points.
-const AFTER_CURRENT: f32 = 4.0;
 /// The length of the width and opacity changes of the volume group and of the thumb. Chrome uses 0.3 seconds.
 const MOTION: f32 = 0.3;
 /// The length of the step that shows the open volume slider. Chrome uses 0.28 seconds.
@@ -112,6 +110,9 @@ pub(crate) struct MediaEntry {
     menu_open: Cell<bool>,
     /// Whether the video fills the window, as set by `set_full_screen`.
     full_screen: Cell<bool>,
+    /// The window size at the last build before full screen. A smaller window while full screen means the system
+    /// left full screen.
+    window_before: Cell<Option<(f32, f32)>>,
     volume_open: Cell<bool>,
     /// Whether the pointer is over the rail. Its thumb shows then.
     rail_hover: Cell<bool>,
@@ -231,6 +232,7 @@ impl MediaEntry {
             shown: Cell::new(Shown::default()),
             menu_open: Cell::new(false),
             full_screen: Cell::new(false),
+            window_before: Cell::new(None),
             volume_open: Cell::new(false),
             rail_hover: Cell::new(false),
             scrub: Cell::new(None),
@@ -397,9 +399,7 @@ fn audio_parts(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: S
     vec![
         play_button(entry, input, k, shown, look),
         spacer(AFTER_PLAY),
-        time_text(clock_text(time), look.time),
-        spacer(AFTER_CURRENT),
-        time_text(remaining_text(length), look.time),
+        time_text(time_label(time, length), look.time),
         rail(entry, input.labels, shown, look),
         volume_group(entry, input, k, shown, look),
         more_menu(entry, input, k, shown, look),
@@ -413,6 +413,13 @@ fn video_frame(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     let (w, h) = entry.player.natural_size().unwrap_or((16, 9));
     let ratio = w as f32 / h as f32;
     let max_height = window_height() * VIDEO_WINDOW_SHARE;
+    let window = rune::memo::window_size();
+    if entry.full_screen.get() && window_shrank(window, entry.window_before.get()) {
+        entry.full_screen.set(false);
+    }
+    if !entry.full_screen.get() {
+        entry.window_before.set(window);
+    }
     if entry.full_screen.get() {
         let overlay = full_screen_layer(entry, input, k);
         input.layer.borrow_mut().push(overlay);
@@ -499,9 +506,7 @@ fn video_buttons(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown:
     let (time, length) = times(shown);
     vec![
         play_button(entry, input, k, shown, look),
-        time_text(clock_text(time), look.time),
-        spacer(AFTER_CURRENT),
-        time_text(remaining_text(length), look.time),
+        time_text(time_label(time, length), look.time),
         el().grow(1.0),
         volume_group(entry, input, k, shown, look),
         more_menu(entry, input, k, shown, look),
@@ -537,9 +542,9 @@ fn times(shown: Shown) -> (f64, f64) {
     (shown.time_ms as f64 / 1000.0, shown.length_ms as f64 / 1000.0)
 }
 
-/// The length after a slash, as Chrome writes it: `/ 0:06`.
-fn remaining_text(length: f64) -> String {
-    format!("/ {}", clock_text(length))
+/// The current time and the length as one text, as Chrome writes them: `0:01 / 0:06`.
+fn time_label(time: f64, length: f64) -> String {
+    format!("{} / {}", clock_text(time), clock_text(length))
 }
 
 /// A time as the bar shows it: Chrome's 14-point Helvetica on 20 points.
@@ -576,6 +581,11 @@ fn set_full_screen(entry: &MediaEntry, full: bool, tx: &mut Tx) {
         tx.focus(format!("{}-full-screen", entry.key), true);
     }
     poke(tx);
+}
+
+/// Whether the window is now shorter than it was before full screen, which means the system left full screen.
+fn window_shrank(now: Option<(f32, f32)>, before: Option<(f32, f32)>) -> bool {
+    matches!((now, before), (Some((_, h)), Some((_, before_h))) if h < before_h)
 }
 
 /// The height of the window in points, or the default when Rune has not measured the window.
@@ -692,8 +702,8 @@ fn rail(entry: &Rc<MediaEntry>, labels: &Labels, shown: Shown, look: Look) -> El
         let entry = Rc::clone(entry);
         DragHandler::from_erased(move |_s, d: &mut Drag, tx: &mut Tx| {
             let Some(length) = entry.player.duration().filter(|len| *len > 0.0) else { return };
-            let travel = (d.w - KNOB).max(1.0);
-            let target = f64::from(((d.x - KNOB / 2.0) / travel).clamp(0.0, 1.0)) * length;
+            let travel = (d.w - 2.0 * TRACK_INSET - KNOB).max(1.0);
+            let target = f64::from(((d.x - TRACK_INSET - KNOB / 2.0) / travel).clamp(0.0, 1.0)) * length;
             match d.phase {
                 Phase::Down => {
                     d.data = entry.player.time() as f32;
@@ -786,8 +796,8 @@ fn volume_slider(entry: &Rc<MediaEntry>, labels: &Labels, shown: Shown, look: Lo
     let drag = {
         let entry = Rc::clone(entry);
         DragHandler::from_erased(move |_s, d: &mut Drag, tx: &mut Tx| {
-            let travel = (d.w - KNOB).max(1.0);
-            let volume = ((d.x - KNOB / 2.0) / travel).clamp(0.0, 1.0);
+            let travel = (d.w - TRACK_INSET - KNOB).max(1.0);
+            let volume = ((d.x - TRACK_INSET - KNOB / 2.0) / travel).clamp(0.0, 1.0);
             entry.player.set_volume(volume);
             entry.player.set_muted(volume <= 0.0);
             poke(tx);
