@@ -13,8 +13,8 @@ use super::actions::{SheetAction, StateLens};
 use super::labels::Labels;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorBanner, ArtifactsErrorState, ArtifactsSkeleton, ArtifactsSkeletonRows,
-    ArtifactsSkeletonShape, ArtifactsSkeletonText, SKELETON_WIDTHS, closed_dialog, list_classes, row_classes,
-    stale_list_error,
+    ArtifactsSkeletonShape, ArtifactsSkeletonText, FocusStop, SKELETON_WIDTHS, closed_dialog, list_classes,
+    row_classes, stale_list_error,
 };
 use super::state::{ArtifactsState, Settle, answer};
 use super::types::{
@@ -175,6 +175,12 @@ impl<'a> ArtifactsTokens<'a> {
                 let total = sorted.len();
                 let target = target_for(self.state, self.data, self.options);
                 let mut list = list_classes(col()).role("list");
+                let stop = FocusStop::new(self.state, Rc::clone(&lens), "token-revoke-anchor");
+                if let Some(marker) = stop.marker() {
+                    list = list.child(marker);
+                } else {
+                    list = list.child(el().key("token-revoke-anchor").size(0.0, 0.0).inert().a11y_hidden());
+                }
                 for (index, token) in sorted.iter().enumerate() {
                     let row = token_row(
                         self.ui,
@@ -189,6 +195,7 @@ impl<'a> ArtifactsTokens<'a> {
                         pending,
                         confirmation.as_deref(),
                         failure.as_deref(),
+                        &stop,
                         k,
                     );
                     list = list.child(el().role("listitem").position_in_set(index + 1, total).child(row));
@@ -299,6 +306,7 @@ fn token_row(
     pending: bool,
     confirmation: Option<&str>,
     failure: Option<&str>,
+    stop: &FocusStop,
     k: &Theme,
 ) -> El {
     let _ = (ui, failure);
@@ -352,7 +360,8 @@ fn token_row(
                     .max_w(160.0)
                     .wrap_anywhere()
                     .shrink()
-                    .key(format!("token-id-{}", token.id)),
+                    .key(format!("token-id-{}", token.id))
+                    .help(token.id.clone()),
             )
     } else {
         let metadata = format!("{scope} · {}", expiry.unwrap_or(created));
@@ -366,7 +375,11 @@ fn token_row(
                     .items_center()
                     .gap(8.0)
                     .child(
-                        say(token.id.clone(), weight(MONO, 500.0), k.text_default).min_w(0.0).shrink().wrap_anywhere(),
+                        say(token.id.clone(), weight(MONO, 500.0), k.text_default)
+                            .min_w(0.0)
+                            .shrink()
+                            .wrap_anywhere()
+                            .help(token.id.clone()),
                     )
                     .child(row().shrink().items_center().gap(8.0).child(badge)),
             )
@@ -378,13 +391,27 @@ fn token_row(
     {
         let confirming = confirmation == Some(token.id.as_str());
         if desktop {
-            let id = token.id.clone();
+            let actions_key = format!("token-actions-{}", token.id);
+            let row_actions_key = actions_key.clone();
             let lens_toggle = Rc::clone(lens);
-            let toggle = TxHandler::from_erased(move |mut s, _tx| {
+            let toggle_id = token.id.clone();
+            let toggle = TxHandler::from_erased(move |mut s, tx| {
+                let ring = tx.by_keys();
                 let state = lens_toggle(s.reborrow());
                 clear_token_failure(state);
-                let next = if state.token_confirm.as_deref() == Some(id.as_str()) { None } else { Some(id.clone()) };
+                let next = if state.token_confirm.as_deref() == Some(toggle_id.as_str()) {
+                    None
+                } else {
+                    Some(toggle_id.clone())
+                };
+                let confirming_next = next.is_some();
                 state.token_confirm = next;
+                let target = if confirming_next {
+                    format!("token-keep-{}", toggle_id)
+                } else {
+                    format!("token-revoke-{}", toggle_id)
+                };
+                tx.focus(target, ring);
             });
             let aria = if confirming { labels.keep.clone() } else { labels.revoke_token_for(&token.id) };
             let text = if confirming { labels.keep.clone() } else { labels.revoke.clone() };
@@ -393,25 +420,31 @@ fn token_row(
                 .disabled(pending)
                 .on_press(toggle)
                 .with(move |e| e.label(aria.clone()));
-            let mut actions = row()
+            let button_key =
+                if confirming { format!("token-keep-{}", token.id) } else { format!("token-revoke-{}", token.id) };
+            let aria = labels.revoke_token_for(&token.id);
+            let press = revoke_handler(lens, Some(handler), target.clone(), token.id.clone());
+            let danger_key = if confirming {
+                "token-revoke-anchor-control".to_string()
+            } else {
+                format!("token-danger-{}", token.id)
+            };
+            let press = stop.on_press(press);
+            let danger = Button::new(labels.revoke_token.clone())
+                .destructive()
+                .size(Size::Sm)
+                .loading(pending)
+                .on_press(press)
+                .with(move |e| e.label(aria.clone()).hidden(!confirming))
+                .key(danger_key)
+                .build(k);
+            let actions = row()
                 .shrink()
                 .items_center()
                 .gap(6.0)
-                .key(format!("token-actions-{}", token.id))
-                .child(button.key(format!("token-revoke-{}", token.id)).build(k));
-            if confirming {
-                let aria = labels.revoke_token_for(&token.id);
-                let press = revoke_handler(lens, Some(handler), target.clone(), token.id.clone());
-                actions = actions.child(
-                    Button::new(labels.revoke_token.clone())
-                        .destructive()
-                        .size(Size::Sm)
-                        .loading(pending)
-                        .on_press(press)
-                        .with(move |e| e.label(aria.clone()))
-                        .build(k),
-                );
-            }
+                .key(row_actions_key)
+                .child(button.key(button_key).build(k))
+                .child(danger);
             out = out.child(actions);
         } else {
             let id = token.id.clone();

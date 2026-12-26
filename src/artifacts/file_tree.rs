@@ -20,9 +20,11 @@ use super::shared::{
     ResourceStateOptions, SKELETON_WIDTHS, closed_dialog, resource_state,
 };
 use super::state::ArtifactsState;
-use super::types::{ArtifactsData, ArtifactsError, ArtifactsOptions, Resource, TreeEntry, TreeEntryType};
+use super::types::{
+    ArtifactsData, ArtifactsError, ArtifactsOptions, Location, RepoLocation, Resource, Tab, TreeEntry, TreeEntryType,
+};
 use super::util::{
-    base_name, derive_repo_state, find_paths, find_readme, join_path, parent_path, ref_label, resolve_location,
+    base_name, derive_repo_state, find_paths, find_readme, join_path, linked, parent_path, ref_label, resolve_location,
 };
 use crate::base::{EASE, FAST, On, SHADOW_LG, SHADOW_XS, Size, fade, glyph, on, ringed, say, still};
 use crate::dialog::LayerDialog;
@@ -91,21 +93,21 @@ pub fn index_file_tree(paths: &[String]) -> FileTreeIndex {
             }
             let next = if base.is_empty() { part.to_owned() } else { format!("{base}/{part}") };
             if !folders.contains(&next) {
-                folders.folders.entry(base.clone()).or_default().push(TreeEntry {
-                    name: part.to_owned(),
-                    kind: TreeEntryType::Tree,
-                    ..TreeEntry::default()
-                });
+                folders
+                    .folders
+                    .entry(base.clone())
+                    .or_default()
+                    .push(TreeEntry { name: part.to_owned(), kind: TreeEntryType::Tree });
                 folders.set(next.clone(), Vec::new());
             }
             base = next;
         }
         if !name.is_empty() {
-            folders.folders.entry(base).or_default().push(TreeEntry {
-                name: name.to_owned(),
-                kind: TreeEntryType::Blob,
-                ..TreeEntry::default()
-            });
+            folders
+                .folders
+                .entry(base)
+                .or_default()
+                .push(TreeEntry { name: name.to_owned(), kind: TreeEntryType::Blob });
         }
     }
     folders
@@ -862,6 +864,7 @@ impl<'a> FileTree<'a> {
                         (focus_wire.access)(s).cursor = Some(focus_path.clone());
                     }
                 }));
+            row_el = row_el.help(item.path.clone());
             if item.directory {
                 row_el = row_el.expanded(item.expanded);
             } else {
@@ -1806,7 +1809,12 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 st.sheet.open = false;
                 st.sheet.rows_ready = false;
             }
-            moved(s, tx, &pick_access, |state| state.open_file(path));
+            let ring = tx.by_keys();
+            moved(s, tx, &pick_access, |state| {
+                state.open_file(path);
+                state.arrival = true;
+                state.arrival_ring = ring;
+            });
         });
         let go_access = Rc::clone(&self.tree_access);
         let go_block = Rc::clone(&self.access);
@@ -1830,6 +1838,9 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             let query = query.clone();
             let theme = *k;
             let icon_options = self.options.clone();
+            let row_namespace = location.namespace.clone();
+            let row_repo = location.repo.clone();
+            let row_git_ref = location.git_ref.clone();
             move |row_path: &str, folder_path: Option<String>, full_label: bool| -> El {
                 let pressed = Rc::clone(&pick);
                 let row_path_owned = row_path.to_owned();
@@ -1839,7 +1850,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                     .grow(1.0)
                     .shrink()
                     .child(ArtifactsFileLabel::new(base_name(row_path)).query(query.clone()).build(&theme));
-                if let Some(folder) = folder_path {
+                if let Some(folder) = folder_path.filter(|folder| !folder.is_empty()) {
                     label_col = label_col.child(
                         MatchedText::new(folder, query.clone())
                             .style(SM)
@@ -1848,19 +1859,28 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                             .truncate(),
                     );
                 }
+                let is_current = Some(row_path_owned.as_str()) == current.as_deref();
                 let content = sheet_row(&theme).child(icon).child(label_col);
-                let content = if Some(row_path_owned.as_str()) == current.as_deref() {
-                    content.fill(theme.tint)
-                } else {
-                    content
-                };
+                let content = if is_current { content.fill(theme.tint) } else { content };
                 let name = if full_label { row_path_owned.clone() } else { base_name(row_path) };
-                headless::Button::new(content)
+                let mut row = headless::Button::new(content)
                     .label(name)
                     .on_press(TxHandler::new(move |s: &mut S, tx| {
                         pressed(s, &row_path_owned, tx);
                     }))
-                    .build()
+                    .build();
+                if is_current {
+                    row = row.current(Current::Page);
+                }
+                let target = Location::Repo(RepoLocation {
+                    namespace: row_namespace.clone(),
+                    repo: row_repo.clone(),
+                    git_ref: row_git_ref.clone(),
+                    tab: Tab::Files,
+                    file: Some(row_path.to_owned()),
+                    ..RepoLocation::default()
+                });
+                linked(row, &icon_options, Some(&target))
             }
         };
 

@@ -7,17 +7,15 @@
 
 use std::rc::Rc;
 
-use rune::{
-    Cursor, Curve, El, Icon, IconSource, LiveRegion, ScrollSpec, StateAccess, TextEdit, Tx, TxHandler, col, el, row,
-};
-use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
+use rune::{Cursor, Curve, El, Icon, IconSource, LiveRegion, StateAccess, TextEdit, Tx, TxHandler, col, el, row};
+use rune_headless::{self as headless, Lens};
 
 use super::files::{FileViewKind, can_download, file_view};
 use super::labels::Labels;
 use super::root::moved_lens;
 use super::shared::{
-    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, clear_copied, closed_dialog, closes_popup, copy_text,
-    is_copied, popup_below, sheet_row_classes, tipped,
+    ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, FocusStop, clear_copied, closed_dialog, copy_text,
+    is_copied, sheet_row_classes, tipped,
 };
 use super::state::{ActionResult, ArtifactsState, RepoDialog, Settle, answer};
 use super::types::{
@@ -26,13 +24,16 @@ use super::types::{
 };
 use super::util::{
     NAME_MAX_LENGTH, base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote,
-    join_path, now_millis, repo_path, resolve_location, valid_name,
+    join_path, now_millis, repo_path, resolve_location, valid_name, with_namespace,
 };
-use crate::base::{EASE, SHADOW_LG, SHADOW_MD, Size, fade, focus_ring, glyph, ringed, say, say_pretty, still};
+use crate::base::{EASE, On, Size, fade, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::{LayerDialog, LayerDialogAction, LayerDialogSize};
 use crate::loader::Loader;
 use crate::type_::{BASE, MONO, SM, XS, weight};
-use crate::{Banner, BannerVariant, Button, ButtonVariant, Field, Input, Theme, Ui, icons};
+use crate::{
+    Banner, BannerVariant, Button, ButtonVariant, Dropdown, DropdownItem, Field, Input, Popover, Theme, Tooltip, Ui,
+    icons,
+};
 
 /// Reaches [`ArtifactsState`] inside your app state.
 pub type StateLens = Lens<ArtifactsState>;
@@ -681,29 +682,40 @@ impl<'a> ArtifactsRepoMenu<'a> {
                     }),
                 ));
             }
-            {
-                let lens = Rc::clone(&lens);
-                trigger_button = trigger_button.on_press(TxHandler::from_erased(move |mut s, _tx| {
-                    let state = lens(s.reborrow());
-                    state.create_form.error = None;
-                    state.create_form.pending = false;
-                    state.repo_dialog =
-                        if state.repo_dialog == Some(RepoDialog::Actions) { None } else { Some(RepoDialog::Actions) };
-                }));
-            }
-            let trigger = trigger_button.build(k).press_on_return();
-            let name = self.labels.repository_actions.clone();
-            let trigger = tipped(self.ui, &format!("{}-repo-menu", self.key), name, trigger, k, layer);
-            repo_menu(
-                &format!("{}-repo-menu", self.key),
+            let open_lens = Rc::clone(&lens);
+            let toggle: On<bool> = Rc::new(move |open| {
+                let (lens, close) = (Rc::clone(&open_lens), close.clone());
+                TxHandler::from_erased(move |mut s, tx| {
+                    if open {
+                        let state = lens(s.reborrow());
+                        state.create_form.error = None;
+                        state.create_form.pending = false;
+                        state.repo_dialog = Some(RepoDialog::Actions);
+                    } else {
+                        close.call(s, tx);
+                    }
+                })
+            });
+            let trigger = trigger_button.build(k);
+            let mut menu = Dropdown::new(
+                self.ui,
+                format!("{}-repo-menu", self.key),
                 self.labels.repository_actions.clone(),
                 menu_open,
-                items,
-                trigger,
-                Some(close),
-                k,
-                layer,
             )
+            .on_open_handler(toggle);
+            for (text, icon, danger, press) in items {
+                let mut item = DropdownItem::new(text).icon(icon).on_press(press);
+                if danger {
+                    item = item.danger();
+                }
+                menu = menu.item(item);
+            }
+            let trigger = menu.build(trigger, k, layer);
+            let name = self.labels.repository_actions.clone();
+            Tooltip::new(self.ui, format!("{}-repo-menu-tip", self.key), name)
+                .disabled(menu_open)
+                .build(trigger, k, layer)
         };
 
         if has_clone {
@@ -940,20 +952,13 @@ impl<'a> ArtifactsCloneButton<'a> {
             Button::new(text.clone()).variant(self.variant).size(self.size).icon(&icons::TERMINAL)
         };
         button = button.disabled(disabled).key(format!("{}-clone-trigger", self.key));
-        if !disabled {
+        if compact && !disabled {
             let lens = Rc::clone(&lens);
-            button = button.on_press(TxHandler::from_erased(move |mut s, tx| {
+            button = button.on_press(TxHandler::from_erased(move |mut s, _| {
                 let state = lens(s.reborrow());
                 state.create_form.error = None;
                 state.create_form.pending = false;
-                if compact {
-                    open_clone_sheet(state, CLONE_BUTTON_OWNER);
-                } else if state.clone_open && !state.clone_emptied {
-                    close_clone_popover(state, &lens, tx);
-                } else {
-                    state.clone_open = true;
-                    state.clone_emptied = false;
-                }
+                open_clone_sheet(state, CLONE_BUTTON_OWNER);
             }));
         }
         let trigger = button.build(k);
@@ -977,36 +982,44 @@ impl<'a> ArtifactsCloneButton<'a> {
             return trigger;
         }
 
-        let popover_open = self.state.clone_open;
-        let close = {
+        let toggle: On<bool> = {
             let lens = Rc::clone(&lens);
-            TxHandler::from_erased(move |mut s, tx| {
-                let state = lens(s.reborrow());
-                close_clone_popover(state, &lens, tx);
-                state.create_form.error = None;
-                state.create_form.pending = false;
+            Rc::new(move |open| {
+                let lens = Rc::clone(&lens);
+                TxHandler::from_erased(move |mut s, tx| {
+                    let state = lens(s.reborrow());
+                    state.create_form.error = None;
+                    state.create_form.pending = false;
+                    if open {
+                        state.clone_open = true;
+                        state.clone_emptied = false;
+                    } else {
+                        close_clone_popover(state, &lens, tx);
+                    }
+                })
             })
         };
-        let mut pop = headless::Popover::new(format!("{}-clone-popover", self.key))
-            .open(popover_open)
-            .label(self.labels.clone_title(&repo_name))
-            .trigger(trigger)
-            .floating(FloatingPlacement::new(Placement::BottomEnd).gap(6.0).fit(false))
-            .on_close_handler(closes_popup(close));
-        if popover_open {
+        let mut pop = Popover::new(self.ui, format!("{}-clone-popover", self.key), self.state.clone_open)
+            .align(rune::Align::End)
+            .gap(6.0)
+            .arrow(false)
+            .pad(16.0)
+            .label(self.labels.clone_title(&repo_name));
+        if !disabled {
+            pop = pop.on_open_handler(toggle);
+        }
+        if self.state.clone_open {
             let panel_width = 352.0_f32.min((self.viewport.0 - 32.0).max(0.0));
             let title = self.labels.clone_title(&repo_name);
             let description = self.labels.clone_description(clone_scope(self.options.allow_write_tokens));
-            let mut panel =
-                col().key("clone-popover").w(panel_width).gap(12.0).padding(16.0).radius(8.0).fill(k.base).child(
-                    col()
-                        .key("clone-head")
-                        .gap(2.0)
-                        .child(say(title.clone(), weight(SM.lh(20.0), 600.0), k.text_default).key("clone-title"))
-                        .child(say_pretty(description, XS, k.text_subtle).wrap().key("clone-desc")),
-                );
-            let emptied = self.state.clone_emptied;
-            if !emptied {
+            let mut panel = col().key("clone-popover").gap(12.0).child(
+                col()
+                    .key("clone-head")
+                    .gap(2.0)
+                    .child(say(title.clone(), weight(SM.lh(20.0), 600.0), k.text_default).key("clone-title"))
+                    .child(say_pretty(description, XS, k.text_subtle).wrap().key("clone-desc")),
+            );
+            if !self.state.clone_emptied {
                 panel = panel.children(clone_body(
                     self.ui,
                     self.state,
@@ -1020,13 +1033,9 @@ impl<'a> ArtifactsCloneButton<'a> {
                     k,
                 ));
             }
-            let panel = SHADOW_MD
-                .iter()
-                .fold(panel.shadow_outside(), |e, shadow| e.box_shadow(*shadow))
-                .box_shadow(rune::Shadow { spread: 1.0, color: k.line, inset: k.dark, ..rune::Shadow::default() });
-            pop = pop.content(popup_below(panel, true, 6.0, if emptied { 86.0 } else { 204.0 }, 0.9));
+            pop = pop.width(panel_width).content(panel);
         }
-        pop.build(layer)
+        pop.build(trigger, k, layer)
     }
 }
 
@@ -1034,8 +1043,9 @@ impl<'a> ArtifactsCloneButton<'a> {
 ///
 /// Rune fades the last frame that it drew, so the popover stays for one frame without its body.
 fn close_clone_popover(state: &mut ArtifactsState, lens: &StateLens, tx: &mut Tx) {
-    if tx.by_keys() {
+    if tx.commit.snaps() {
         state.clone_open = false;
+        state.clone_emptied = false;
         return;
     }
     if !state.clone_open || state.clone_emptied {
@@ -1252,11 +1262,11 @@ fn delete_dialog(
     });
     let copy = {
         let ui_lens = Rc::clone(&ui.lens);
+        let state_for_copy = Rc::clone(lens);
         let text = name.to_owned();
         let key = copy_key.clone();
-        TxHandler::from_erased(move |mut s, tx| {
-            let ui = ui_lens(s.reborrow());
-            copy_text(ui, &key, &text, tx);
+        TxHandler::from_erased(move |_s, tx| {
+            copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &text, 1.6, tx);
         })
     };
     let submit = {
@@ -1508,14 +1518,20 @@ fn clone_body(
                     clear_clone_copied(ui_lens(s.reborrow()));
                     return;
                 };
-                tx.copy(&commands.git);
                 let time = super::tokens::short_time(expires.unwrap_or(now));
-                let due = tx.clock() + CLONE_COPIED_RESET_SECS;
-                {
-                    let ui = ui_lens(s.reborrow());
-                    ui.copied = Some((format!("{CLONE_COPIED_PREFIX}{time}"), due));
-                }
-                tx.wake_at(due);
+                let ui_done = Rc::clone(&ui_lens);
+                let lens_done = Rc::clone(&lens);
+                let failed_label = labels.clone_copy_failed.clone();
+                Ui::copy_then(commands.git, tx, move |mut s, tx, worked| {
+                    if worked {
+                        let due = tx.clock() + CLONE_COPIED_RESET_SECS;
+                        ui_done(s.reborrow()).copied = Some((format!("{CLONE_COPIED_PREFIX}{time}"), due));
+                        tx.wake_at(due);
+                    } else {
+                        clear_clone_copied(ui_done(s.reborrow()));
+                        lens_done(s.reborrow()).create_form.error = Some(failed_label.clone());
+                    }
+                });
             })
         };
         TxHandler::from_erased(move |mut s, tx| {
@@ -1534,16 +1550,16 @@ fn clone_body(
     let icon: &Icon = if token_error.is_some() { &icons::ARROWS_CLOCKWISE } else { &icons::COPY };
     let opacity = if copied_time.is_some() { 0.0 } else { 1.0 };
     let curve = Curve::tween_proportional(0.15, EASE);
+    let stop = FocusStop::new(state, Rc::clone(lens), "clone-copy-anchor");
     let button = Button::new(label)
         .primary()
         .size(size)
         .loading(pending)
         .icon(icon)
-        .key("clone-copy-button")
-        .on_press(copy)
+        .on_press(stop.on_press(copy))
         .with(move |e| e.w_full().opacity(opacity).opacity_motion(curve).animated_changes())
         .build(k);
-    let mut wrapper = el().key("clone-button-wrap").w_full().shrink().child(button);
+    let mut wrapper = stop.around(el().w_full().shrink(), Some(button)).unwrap_or_else(|| el().w_full().shrink());
     if let Some(time) = copied_time {
         let text = labels.copied_until(&time);
         wrapper = wrapper.child(
@@ -1575,7 +1591,7 @@ fn clone_body(
             .w_full()
             .gap(6.0)
             .child(say(labels.git_url.clone(), weight(XS, 500.0), k.text_subtle).key("clone-url-label"))
-            .child(clone_url_row(ui, url_key, remote, size, labels.copy_row(&labels.git_url), k)),
+            .child(clone_url_row(ui, lens, url_key, remote, size, labels.copy_row(&labels.git_url), k)),
     );
     out
 }
@@ -1701,15 +1717,15 @@ fn repo_action_rows(
         let (label, icon) =
             if copied { (labels.copied.clone(), &icons::CHECK) } else { (labels.copy_path.clone(), &icons::COPY) };
         let ui_lens = Rc::clone(&ui.lens);
+        let state_for_copy = Rc::clone(lens);
         let path = file.path.clone();
         let key = copy_key.clone();
         list = list.child(
             SheetAction::new(icon, label)
                 .width(row_width)
                 .hint(file.path.clone())
-                .on_press(TxHandler::from_erased(move |mut s, tx| {
-                    let ui = ui_lens(s.reborrow());
-                    copy_text(ui, &key, &path, tx);
+                .on_press(TxHandler::from_erased(move |_s, tx| {
+                    copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &path, 1.6, tx);
                 }))
                 .build(k),
         );
@@ -1754,68 +1770,15 @@ fn repo_action_rows(
     body
 }
 
-#[expect(clippy::too_many_arguments, reason = "one menu with its items")]
-fn repo_menu(
-    key: &str,
-    label: String,
-    open: bool,
-    items: Vec<(String, &'static Icon, bool, TxHandler)>,
-    trigger: El,
-    close: Option<TxHandler>,
+fn clone_url_row(
+    ui: &Ui,
+    state_lens: &StateLens,
+    key: String,
+    remote: String,
+    size: Size,
+    copy_label: String,
     k: &Theme,
-    layer: &mut Vec<El>,
 ) -> El {
-    let mut pop = headless::Popover::new(key.to_owned())
-        .open(open)
-        .role("menu")
-        .label(label)
-        .has_popup(Some(rune::HasPopup::Menu))
-        .trigger(trigger)
-        .floating(FloatingPlacement::new(Placement::BottomEnd).gap(8.0));
-    if let Some(close) = &close {
-        pop = pop.on_close_handler(closes_popup(close.clone()));
-    }
-    if open {
-        let count = items.len();
-        let mut rows = col().w_full().padding(6.0);
-        for (at, (text, icon, danger, press)) in items.into_iter().enumerate() {
-            let ink = if danger { k.text_danger } else { k.text_default };
-            let visual = still(row())
-                .items_center()
-                .gap(8.0)
-                .px(8.0)
-                .py(6.0)
-                .pl(32.0)
-                .unselectable()
-                .w_full()
-                .radius(6.0)
-                .focus_highlight(k.tint)
-                .no_focus_ring()
-                .child(glyph(icon, 16.0, ink).absolute(8.0, 8.5))
-                .child(say(text.clone(), BASE, ink).a11y_hidden().grow(1.0).shrink());
-            let item = headless::MenuItem::new(at.to_string(), text)
-                .visual(visual)
-                .build_menu_item(format!("{key}-item-{at}"), at == 0)
-                .position_in_set(at + 1, count)
-                .press_on_return();
-            let close = close.clone();
-            let item = item.on_press(TxHandler::from_erased(move |mut s, tx| {
-                if let Some(close) = &close {
-                    close.call(s.reborrow(), tx);
-                }
-                press.call(s, tx);
-            }));
-            rows = rows.child(item);
-        }
-        let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
-        let surface =
-            ringed(col().min_w(144.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG).focus_group().child(view);
-        pop = pop.content(popup_below(surface, true, 8.0, 33.0 * count as f32 + 12.0, 0.95));
-    }
-    pop.build(layer)
-}
-
-fn clone_url_row(ui: &Ui, key: String, remote: String, size: Size, copy_label: String, k: &Theme) -> El {
     let (h, radius, font) = match size {
         Size::Xs | Size::Sm => (26.0, 6.0, XS.mono()),
         Size::Base => (36.0, 8.0, MONO),
@@ -1836,6 +1799,7 @@ fn clone_url_row(ui: &Ui, key: String, remote: String, size: Size, copy_label: S
             .child(glyph(icon, icon_size, k.text_default))
     };
     let (lens, id) = (Rc::clone(&ui.lens), key.clone());
+    let state_for_copy = Rc::clone(state_lens);
     let value = remote.clone();
     let copy = still(row())
         .key(format!("{key}-copy"))
@@ -1853,8 +1817,8 @@ fn clone_url_row(ui: &Ui, key: String, remote: String, size: Size, copy_label: S
         .hover_fill(k.tint)
         .focus_ring(2.0, -2.0, k.brand)
         .cursor(Cursor::Pointer)
-        .on_press(TxHandler::from_erased(move |mut s, tx| {
-            lens(s.reborrow()).copy_for(&id, &value, 1.5, tx);
+        .on_press(TxHandler::from_erased(move |_s, tx| {
+            copy_text(Rc::clone(&lens), Rc::clone(&state_for_copy), &id, &value, 1.5, tx);
         }))
         .child(face(&icons::CHECK, done, h))
         .child(face(&icons::COPY, !done, -h));
@@ -1968,14 +1932,6 @@ fn can_clone(options: &ArtifactsOptions, data: &ArtifactsData) -> bool {
 
 fn clone_scope(allow_write_tokens: bool) -> TokenScope {
     if allow_write_tokens { TokenScope::Write } else { TokenScope::Read }
-}
-
-fn with_namespace(options: &ArtifactsOptions, namespace: Option<&str>) -> Option<String> {
-    if options.namespaces.len() == 1 {
-        None
-    } else {
-        namespace.map(str::to_owned).or_else(|| options.namespaces.first().cloned())
-    }
 }
 
 fn target_for(state: &ArtifactsState, repo_name: &str, options: Option<&ArtifactsOptions>) -> RepoTarget {

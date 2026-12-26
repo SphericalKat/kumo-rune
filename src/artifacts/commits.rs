@@ -3,6 +3,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
+use rune::time::LocalTime;
 use rune::{
     Beat, Color, Cursor, El, IntoPressHandler, JustifySelf, LoopSpec, MiddleTruncate, Pixels, Sequence, SurfaceFit,
     TextDecoration, TextStyle, Tx, TxHandler, col, el, row,
@@ -24,7 +25,7 @@ use super::types::{
     ArtifactsData, ArtifactsOptions, AuthorDirectory, ChangeStatus, ChangedFile, Commit, CommitDiff, DiffFile,
     DiffMode, Location, Person, RepoLocation, Resource, ShownAuthor, Tab, Timestamp,
 };
-use super::util::{ResolvedLocation, message_body, resolve_location, short_hash, subject_or, to_millis};
+use super::util::{ResolvedLocation, linked, message_body, resolve_location, short_hash, subject_or, to_millis};
 use crate::base::{EASE, On, Size, glyph, ringed, say, say_pretty, still, whole_pixels};
 use crate::display::{Badge, BadgeVariant, browser_outline};
 use crate::type_::{BASE, SM, XS, weight};
@@ -138,6 +139,7 @@ impl<'a> ArtifactsAuthorLabel<'a> {
 pub struct ArtifactsCommits<'a, S: 'static> {
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
+    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
     key: String,
@@ -152,12 +154,14 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
     pub fn new(
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
+        options: &'a ArtifactsOptions,
         labels: &'a Labels,
         access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
     ) -> ArtifactsCommits<'a, S> {
         ArtifactsCommits {
             state,
             data,
+            options,
             labels,
             access: Rc::new(access),
             key: "artifacts".into(),
@@ -245,9 +249,11 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
             for (index, commit) in items.iter().enumerate() {
                 let access = Rc::clone(&self.access);
                 let mut row =
-                    ArtifactsCommitRow::new(commit, self.state, self.data, labels, move |s: &mut S| access(s))
-                        .width(self.width)
-                        .nav(row_keys[index].clone(), Rc::clone(&row_keys), index);
+                    ArtifactsCommitRow::new(commit, self.state, self.data, self.options, labels, move |s: &mut S| {
+                        access(s)
+                    })
+                    .width(self.width)
+                    .nav(row_keys[index].clone(), Rc::clone(&row_keys), index);
                 row = row.photos(self.photos.clone());
                 list = list.child(
                     el().key(commit.hash.clone())
@@ -285,8 +291,11 @@ impl<'a, S: 'static> ArtifactsCommits<'a, S> {
             let target = row_keys.first().cloned().unwrap_or(root_key);
             let access = Rc::clone(&self.access);
             root = root.on_mount(move |s: &mut S, tx: &mut Tx| {
-                access(s).arrival = false;
-                tx.focus(target.clone(), false);
+                let state = access(s);
+                state.arrival = false;
+                let ring = state.arrival_ring;
+                state.arrival_ring = false;
+                tx.focus(target.clone(), ring);
             });
         }
         root
@@ -298,6 +307,7 @@ pub struct ArtifactsCommitRow<'a, S: 'static> {
     commit: &'a Commit,
     state: &'a ArtifactsState,
     data: &'a ArtifactsData,
+    options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
     width: f32,
@@ -311,6 +321,7 @@ impl<'a, S: 'static> ArtifactsCommitRow<'a, S> {
         commit: &'a Commit,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
+        options: &'a ArtifactsOptions,
         labels: &'a Labels,
         access: impl for<'b> Fn(&'b mut S) -> &'b mut ArtifactsState + 'static,
     ) -> ArtifactsCommitRow<'a, S> {
@@ -318,6 +329,7 @@ impl<'a, S: 'static> ArtifactsCommitRow<'a, S> {
             commit,
             state,
             data,
+            options,
             labels,
             access: Rc::new(access),
             width: 1024.0,
@@ -356,8 +368,10 @@ impl<'a, S: 'static> ArtifactsCommitRow<'a, S> {
         let subject_text = subject_or(&commit.message, &labels.no_message);
         let committed = to_millis(&commit.committed_at);
 
-        let subject_press = navigate_handler(&self.access, location_with(&location, Some(commit.hash.clone())));
+        let subject_target = location_with(&location, Some(commit.hash.clone()));
+        let subject_press = navigate_handler(&self.access, subject_target.clone());
         let subject = subject_link(&subject_text, desktop, subject_press, self.nav.as_ref(), k);
+        let subject = linked(subject, self.options, Some(&Location::Repo(subject_target)));
 
         let shown = self.data.authors.shown(&commit.author);
         let photo = self.photos.as_ref().zip(shown.avatar_url.as_deref()).and_then(|(photos, url)| photos(url));
@@ -388,15 +402,14 @@ impl<'a, S: 'static> ArtifactsCommitRow<'a, S> {
                 ..RepoLocation::default()
             };
             let aria = labels.browse_files_at(&short);
-            let press = navigate_handler(&self.access, browse_target);
-            row_el = row_el.child(
-                Button::icon_only(&icons::CODE, aria.clone())
-                    .variant(ButtonVariant::Ghost)
-                    .size(Size::Sm)
-                    .on_press(press)
-                    .with(move |e| e.help(aria.clone()))
-                    .build(k),
-            );
+            let press = navigate_handler(&self.access, browse_target.clone());
+            let browse = Button::icon_only(&icons::CODE, aria.clone())
+                .variant(ButtonVariant::Ghost)
+                .size(Size::Sm)
+                .on_press(press)
+                .with(move |e| e.help(aria.clone()))
+                .build(k);
+            row_el = row_el.child(linked(browse, self.options, Some(&Location::Repo(browse_target))));
         }
         row_el
     }
@@ -421,12 +434,14 @@ pub struct ArtifactsCommitView<'a, S: 'static> {
     key: String,
     width: f32,
     arrived: bool,
-    ui: Option<&'a Ui>,
+    ui: &'a Ui,
 }
 
 impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
     /// `access` and `diff_access` reach the block's state and the diff view's state in the app's state.
+    #[expect(clippy::too_many_arguments, reason = "the view reads the block's inputs and two state lenses")]
     pub fn new(
+        ui: &'a Ui,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
@@ -446,7 +461,7 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
             key: "artifacts".into(),
             width: 1024.0,
             arrived: false,
-            ui: None,
+            ui,
         }
     }
 
@@ -465,13 +480,6 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
     /// The last navigation asked this view to take focus when it loads.
     pub fn arrived(mut self, arrived: bool) -> Self {
         self.arrived = arrived;
-        self
-    }
-
-    /// Builds the commit view; the diff options menu opens into `layer`.
-    /// Lets the buttons of the diff show their tooltips.
-    pub fn ui(mut self, ui: &'a Ui) -> Self {
-        self.ui = Some(ui);
         self
     }
 
@@ -525,7 +533,8 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
             tab: Tab::Commits,
             ..RepoLocation::default()
         };
-        let back = back_link(labels.all_commits.clone(), navigate_handler(&self.access, back_target), k);
+        let back = back_link(labels.all_commits.clone(), navigate_handler(&self.access, back_target.clone()), k);
+        let back = linked(back, self.options, Some(&Location::Repo(back_target)));
         let browse_target = RepoLocation {
             namespace: location.namespace.clone(),
             repo: location.repo.clone(),
@@ -535,8 +544,9 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
         };
         let browse = Button::new(labels.browse_files.clone())
             .size(Size::Sm)
-            .on_press(navigate_handler(&self.access, browse_target))
+            .on_press(navigate_handler(&self.access, browse_target.clone()))
             .build(k);
+        let browse = linked(browse, self.options, Some(&Location::Repo(browse_target)));
         let header = row()
             .w_full()
             .shrink()
@@ -561,6 +571,7 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
                 parent_missing,
                 &location,
                 labels,
+                self.options,
                 &self.access,
                 self.options.photos.as_ref(),
                 &self.data.authors,
@@ -573,6 +584,7 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
                     let ctx = DiffCtx {
                         state: self.state,
                         labels,
+                        options: self.options,
                         access: &self.access,
                         diff_state: self.diff,
                         diff_access: &self.diff_access,
@@ -601,6 +613,7 @@ impl<'a, S: 'static> ArtifactsCommitView<'a, S> {
                 body.push(commit_path_files(
                     self.state,
                     labels,
+                    self.options,
                     &self.access,
                     &changed_key,
                     &hash,
@@ -669,12 +682,13 @@ struct DiffCtx<'a, S: 'static> {
     previews: Vec<super::previews::ArtifactsPreview>,
     state: &'a ArtifactsState,
     labels: &'a Labels,
+    options: &'a ArtifactsOptions,
     access: &'a Access<S>,
     diff_state: &'a DiffViewState,
     diff_access: &'a DiffAccess<S>,
     key: &'a str,
     width: f32,
-    ui: Option<&'a Ui>,
+    ui: &'a Ui,
 }
 
 // =============================================================================
@@ -700,9 +714,10 @@ fn navigate_handler<S: 'static>(access: &Access<S>, target: RepoLocation) -> TxH
     let lens = lens_of(&access);
     TxHandler::new(move |s: &mut S, tx: &mut Tx| {
         let now = tx.clock();
+        let ring = tx.by_keys();
         moved(s, tx, &access, |state| {
             let was_open = state.repo_location().is_some_and(|location| location.tab == Tab::Commits);
-            state.navigate(Some(Location::Repo(target.clone())));
+            state.navigate_ring(Some(Location::Repo(target.clone())), ring);
             state.note_branch_label(was_open, now);
         });
         release_branch_label(tx, &lens);
@@ -978,6 +993,21 @@ fn commit_files_skeleton(k: &Theme) -> El {
         .child(list)
 }
 
+/// `12/22/2026, 10:23:40 AM`, as `Date.toLocaleString` writes it in en-US.
+fn locale_time(ms: i64) -> String {
+    let at = LocalTime::at(ms);
+    let hour = if at.hour.is_multiple_of(12) { 12 } else { at.hour % 12 };
+    format!(
+        "{}/{}/{}, {hour}:{:02}:{:02} {}",
+        at.month,
+        at.day,
+        at.year,
+        at.minute,
+        at.second,
+        if at.hour < 12 { "AM" } else { "PM" }
+    )
+}
+
 #[expect(clippy::too_many_arguments, reason = "the commit's meta line reads the row's peers")]
 fn commit_meta<S: 'static>(
     commit: &Commit,
@@ -985,6 +1015,7 @@ fn commit_meta<S: 'static>(
     parent_missing: bool,
     location: &ResolvedLocation,
     labels: &Labels,
+    options: &ArtifactsOptions,
     access: &Access<S>,
     photos: Option<&AvatarPhotos>,
     authors: &AuthorDirectory,
@@ -1018,7 +1049,7 @@ fn commit_meta<S: 'static>(
     match committed {
         Some(ms) => {
             let ago = labels.time_ago(ms);
-            when = when.child(say(labels.committed(&ago), XS, k.text_subtle).nowrap());
+            when = when.child(say(labels.committed(&ago), XS, k.text_subtle).nowrap().help(locale_time(ms)));
         }
         None => {
             let raw = match &commit.committed_at {
@@ -1035,8 +1066,9 @@ fn commit_meta<S: 'static>(
         let short = short_hash(&parent);
         let mut row_parts = row().items_center().child(say(format!("{} ", labels.parent), XS, k.text_subtle));
         let target = location_with(location, Some(parent.clone()));
-        let press = navigate_handler(access, target);
-        row_parts = row_parts.child(simple_link(short, XS.mono(), press, k));
+        let press = navigate_handler(access, target.clone());
+        row_parts =
+            row_parts.child(linked(simple_link(short, XS.mono(), press, k), options, Some(&Location::Repo(target))));
         let extra = commit.parents.len().saturating_sub(1);
         if extra > 0 {
             row_parts = row_parts.child(say(format!(" +{extra}"), XS, k.text_subtle));
@@ -1069,6 +1101,7 @@ fn too_many_files<S: 'static>(
     hash: &str,
     location: &ResolvedLocation,
     labels: &Labels,
+    options: &ArtifactsOptions,
     access: &Access<S>,
     k: &Theme,
 ) -> El {
@@ -1082,8 +1115,9 @@ fn too_many_files<S: 'static>(
     let button = Button::new(labels.browse_files_at(&short_hash(hash)))
         .variant(ButtonVariant::Secondary)
         .size(Size::Sm)
-        .on_press(navigate_handler(access, target))
+        .on_press(navigate_handler(access, target.clone()))
         .build(k);
+    let button = linked(button, options, Some(&Location::Repo(target)));
     el().role("region").label(labels.too_many_files_changed.clone()).child(
         ArtifactsEmpty::new(labels.too_many_files_changed.clone())
             .icon(glyph(&icons::GIT_COMMIT, 32.0, k.text_default))
@@ -1097,6 +1131,7 @@ fn too_many_files<S: 'static>(
 fn commit_path_files<S: 'static>(
     state: &ArtifactsState,
     labels: &Labels,
+    options: &ArtifactsOptions,
     access: &Access<S>,
     prefix: &str,
     hash: &str,
@@ -1110,7 +1145,7 @@ fn commit_path_files<S: 'static>(
         return el();
     };
     let Some(files) = files.filter(|files| !(truncated && files.is_empty())) else {
-        return too_many_files(hash, &location, labels, access, k);
+        return too_many_files(hash, &location, labels, options, access, k);
     };
     let file_count = if !truncated {
         labels.files_changed(files.len())
@@ -1165,7 +1200,7 @@ fn commit_path_files<S: 'static>(
                 rows: Rc::clone(&row_keys),
                 index: position,
             });
-            let row = changed_file_row(file, hash, parent.as_deref(), &location, labels, access, nav, k);
+            let row = changed_file_row(file, hash, parent.as_deref(), &location, labels, options, access, nav, k);
             let row = drop_last_divider(row, index, files.len());
             list = list
                 .child(el().key(file.path.clone()).role("listitem").position_in_set(index + 1, files.len()).child(row));
@@ -1186,6 +1221,7 @@ fn changed_file_row<S: 'static>(
     parent: Option<&str>,
     location: &ResolvedLocation,
     labels: &Labels,
+    options: &ArtifactsOptions,
     access: &Access<S>,
     nav: Option<RowNav>,
     k: &Theme,
@@ -1214,8 +1250,9 @@ fn changed_file_row<S: 'static>(
                 }),
                 ..RepoLocation::default()
             };
-            let press = navigate_handler(access, target);
-            row_el = row_el.child(file_link(name, press, nav, k));
+            let press = navigate_handler(access, target.clone());
+            let link = file_link(name, press, nav, k);
+            row_el = row_el.child(linked(link, options, Some(&Location::Repo(target))));
         }
         None => {
             row_el = row_el
@@ -1308,6 +1345,7 @@ fn commit_diff_files<S: 'static>(
         return commit_path_files(
             ctx.state,
             labels,
+            ctx.options,
             ctx.access,
             ctx.key,
             hash,
@@ -1342,7 +1380,7 @@ fn commit_diff_files<S: 'static>(
         })
     });
 
-    let toolbar = ArtifactsDiffToolbar::new(files, mode, labels, ctx.diff_state, {
+    let toolbar = ArtifactsDiffToolbar::new(ctx.ui, files, mode, labels, ctx.diff_state, {
         let diff_access = Rc::clone(ctx.diff_access);
         move |s: &mut S| diff_access(s)
     })
@@ -1350,14 +1388,13 @@ fn commit_diff_files<S: 'static>(
     .stats(data.stats)
     .truncated(data.truncated)
     .omitted_files(data.omitted_files)
-    .on_mode_change(Some(on_mode.clone()))
+    .on_mode_change_handler(Some(on_mode.clone()))
     .any_expanded(any_expanded)
-    .on_expand_all(Some(on_expand.clone()))
-    .on_collapse_all(Some(on_collapse.clone()))
-    .ui(ctx.ui)
+    .on_expand_all_handler(Some(on_expand.clone()))
+    .on_collapse_all_handler(Some(on_collapse.clone()))
     .width(ctx.width)
     .build(k, layer);
-    let browser = ArtifactsDiffBrowser::new(files, mode, labels, ctx.diff_state, {
+    let browser = ArtifactsDiffBrowser::new(ctx.ui, files, mode, labels, ctx.diff_state, {
         let diff_access = Rc::clone(ctx.diff_access);
         move |s: &mut S| diff_access(s)
     })
@@ -1365,13 +1402,12 @@ fn commit_diff_files<S: 'static>(
     .stats(data.stats)
     .truncated(data.truncated)
     .omitted_files(data.omitted_files)
-    .on_mode_change(Some(on_mode))
+    .on_mode_change_handler(Some(on_mode))
     .expanded(Some(expanded))
-    .on_toggle(Some(on_toggle))
-    .on_expand_all(Some(on_expand))
-    .on_collapse_all(Some(on_collapse))
+    .on_toggle_handler(Some(on_toggle))
+    .on_expand_all_handler(Some(on_expand))
+    .on_collapse_all_handler(Some(on_collapse))
     .hide_toolbar(true)
-    .ui(ctx.ui)
     .render_diff(ctx.render_diff.clone())
     .render_file_icon(ctx.render_file_icon.clone())
     .previews(ctx.previews.clone())
