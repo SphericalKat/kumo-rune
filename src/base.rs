@@ -535,6 +535,32 @@ pub(crate) fn watch_focus(e: El) -> El {
     }))
 }
 
+thread_local! {
+    /// Whether the last key was Tab or Shift+Tab. Every other key clears it.
+    static TAB_PRESSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the focus came from Tab or Shift+Tab, so a field selects its text, as in a browser. A click, a label
+/// press or a script's focus puts the caret where it was.
+pub(crate) fn focus_from_tab(tx: &Tx) -> bool {
+    TAB_PRESSED.get() && tx.focus_visible()
+}
+
+/// The focus handler that selects a field's text when Tab moved the focus into it. Other ways of focusing keep the
+/// caret. `when` is false where a field keeps its caret even after Tab, such as a combobox while its list is open.
+pub(crate) fn tab_select(lens: rune::EditLens, when: bool) -> rune::BoolHandler {
+    rune::BoolHandler::from_erased(move |states, on, tx| {
+        if on
+            && when
+            && focus_from_tab(tx)
+            && let Some(edit) = (lens.0)(states.into_inner())
+        {
+            let end = edit.text.len();
+            edit.set_selection(0, end);
+        }
+    })
+}
+
 /// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
 pub(crate) fn watch_keys(e: El) -> El {
     let e = watch_focus(e);
@@ -544,6 +570,7 @@ pub(crate) fn watch_keys(e: El) -> El {
         } else if !is_chord(ev) {
             KEYED.set(1.0);
         }
+        TAB_PRESSED.set(ev.key == rune::Key::Tab && !is_chord(ev));
         if !is_chord(ev) {
             set_keyed_at(tx);
             // Tab and the arrows move the focus after this. The read asks for nothing; it is the call that Rune answers

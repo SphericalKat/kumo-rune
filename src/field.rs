@@ -219,7 +219,7 @@ fn focus_control_at(elements: &[ElementInfo], at: [f32; 2], tx: &mut Tx) {
     let scope = format!("{parent}/{CONTROL_KEY}");
     let within = |path: &str| path == scope || path.strip_prefix(&scope).is_some_and(|rest| rest.starts_with('/'));
     if !elements.iter().any(|e| e.focused && within(&e.path)) {
-        tx.focus_next_in(scope, false);
+        tx.focus_in_path(parent, CONTROL_KEY, false);
     }
 }
 

@@ -1923,8 +1923,8 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     .start_icon(&icons::MAGNIFYING_GLASS, k)
                     .label(labels.find_ref.clone())
                     .placeholder(labels.find_ref.clone())
+                    .edit_lens(edit_lens)
                     .with(move |mut e| {
-                        e = e.on_edit_handler(edit_lens);
                         e = e
                             .role("searchbox")
                             .spellcheck(false)
