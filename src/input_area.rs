@@ -1,3 +1,4 @@
+use rune::EditLens;
 use std::rc::Rc;
 
 use rune::{
@@ -65,6 +66,7 @@ pub struct InputArea<'a> {
     disabled: bool,
     error: Option<FieldError>,
     ui: Option<&'a Ui>,
+    lens: Option<EditLens>,
     wire: Vec<Wire>,
 }
 
@@ -85,6 +87,7 @@ impl<'a> InputArea<'a> {
             disabled: false,
             error: None,
             ui: None,
+            lens: None,
             wire: Vec::new(),
         }
     }
@@ -164,6 +167,10 @@ impl<'a> InputArea<'a> {
             .px(px)
             .py(8.0)
             .selection_color(selection_color(k));
+        let field = match self.lens {
+            Some(lens) => field.on_edit_handler(lens),
+            None => field,
+        };
         let field = wired(field, self.wire);
 
         let (mut body, handle) = if self.auto_resize {

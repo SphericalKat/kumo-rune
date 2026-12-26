@@ -1,5 +1,5 @@
-use kumo_rune::{Select, SelectOption, SelectState, Size, Text, Theme};
-use rune::{Align, El, Side, Tx, col, el, row};
+use kumo_rune::{Button, Link, Select, SelectOption, SelectState, Size, Text, Theme};
+use rune::{Align, El, Side, TextStyle, Tx, col, el, row, text};
 
 use super::Demos;
 
@@ -58,7 +58,7 @@ const SERVER_REGIONS: [(&str, &str, bool, bool); 5] = [
 
 const LOADING_NAMES: [&str; 5] = ["Visal", "John", "Alice", "Michael", "Sok"];
 
-const OPEN_COUNT: usize = 29;
+const OPEN_COUNT: usize = 37;
 
 pub struct State {
     open: Vec<SelectState>,
@@ -85,6 +85,11 @@ pub struct State {
     long_list: Option<String>,
     hover_off: Option<String>,
     highlighted: Option<String>,
+    opened: usize,
+    closed: usize,
+    behind: usize,
+    app_opened: usize,
+    app_closed: usize,
 }
 
 impl Default for State {
@@ -114,6 +119,11 @@ impl Default for State {
             long_list: None,
             hover_off: None,
             highlighted: None,
+            opened: 0,
+            closed: 0,
+            behind: 0,
+            app_opened: 0,
+            app_closed: 0,
         }
     }
 }
@@ -529,6 +539,112 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             ),
     );
 
+    let line = TextStyle::new(13.0, 400.0).lh(13.0 * 1.375);
+    let strong_line = TextStyle::new(13.0, 700.0).lh(13.0 * 1.375);
+    let rich_error_message = row().flex_wrap().items_baseline().children([
+        text("Issue Type").font(strong_line).color(k.text_danger),
+        text(" is required. ").font(line).color(k.text_danger),
+        Link::new("Learn more", "#").font(line).build(k),
+    ]);
+    let with_rich_error = Select::new(&s.ui, "select-rich-error", &page.open[29], |s: &mut crate::State| {
+        &mut state(s).open[29]
+    })
+    .label("Issue Type")
+    .error(rich_error_message)
+    .width(280.0)
+    .options(issues())
+    .build(k, layer);
+
+    let read_only = Select::new(&s.ui, "select-read-only", &page.open[30], |s: &mut crate::State| {
+        &mut state(s).open[30]
+    })
+    .label("Issue Type")
+    .read_only(true)
+    .current(Some("bug"))
+    .width(280.0)
+    .options(issues())
+    .build(k, layer);
+
+    let anchor_box = row().key("select-anchor-box").child(Text::new("Anchor").size(Size::Sm).secondary().build(k));
+    let anchored = Select::new(&s.ui, "select-anchored", &page.open[31], |s: &mut crate::State| {
+        &mut state(s).open[31]
+    })
+    .label("Issue Type")
+    .width(200.0)
+    .side(Side::Bottom)
+    .align(Align::End)
+    .side_offset(8.0)
+    .align_offset(20.0)
+    .anchor("select-anchor-box")
+    .options(issues())
+    .build(k, layer);
+    let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
+
+    let behind = Button::new(format!("Behind: {}", page.behind))
+        .on_press(|s: &mut crate::State| state(s).behind += 1)
+        .build(k);
+    let modal_on = Select::new(&s.ui, "select-modal-on", &page.open[34], |s: &mut crate::State| {
+        &mut state(s).open[34]
+    })
+    .label("Modal")
+    .width(200.0)
+    .options(issues())
+    .build(k, layer);
+    let modal_off = Select::new(&s.ui, "select-modal-off", &page.open[35], |s: &mut crate::State| {
+        &mut state(s).open[35]
+    })
+    .label("Non-Modal")
+    .modal(false)
+    .width(200.0)
+    .options(issues())
+    .build(k, layer);
+    let modal_demo = col().items_start().gap(24.0).child(behind).child(modal_on).child(modal_off);
+
+    let complete = Select::new(&s.ui, "select-complete", &page.open[33], |s: &mut crate::State| {
+        &mut state(s).open[33]
+    })
+    .label("Issue Type")
+    .width(280.0)
+    .options(issues())
+    .on_open_change_complete(|s: &mut crate::State, open: bool| {
+        if open { state(s).opened += 1 } else { state(s).closed += 1 }
+    })
+    .build(k, layer);
+    let complete_demo = col().items_start().gap(8.0).child(complete).child(
+        Text::new(format!("Opened: {} Closed: {}", page.opened, page.closed)).size(Size::Sm).secondary().build(k),
+    );
+
+    let app_list = Select::new(&s.ui, "select-app", &page.open[36], |s: &mut crate::State| &mut state(s).open[36])
+        .label("Issue Type")
+        .width(200.0)
+        .options(issues())
+        .on_open_change_complete(|s: &mut crate::State, open: bool| {
+            if open { state(s).app_opened += 1 } else { state(s).app_closed += 1 }
+        })
+        .build(k, layer);
+    let app_buttons = row()
+        .gap(8.0)
+        .child(
+            Button::new("Open from app")
+                .on_press(|s: &mut crate::State| state(s).open[36].open())
+                .build(k),
+        )
+        .child(
+            Button::new("Close from app")
+                .on_press(|s: &mut crate::State| state(s).open[36].close())
+                .build(k),
+        )
+        .child(
+            Button::new("Open and close in one frame")
+                .on_press(|s: &mut crate::State| {
+                    state(s).open[36].open();
+                    state(s).open[36].close();
+                })
+                .build(k),
+        );
+    let app_count = Text::new(format!("Opened: {} Closed: {}", page.app_opened, page.app_closed)).size(Size::Sm).secondary().build(k);
+    let app_demo = col().items_start().gap(8.0).child(app_count).child(app_buttons).child(app_list);
+
     vec![
         ("Basic", hero),
         ("Basic", basic),
@@ -551,5 +667,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Long List (Scrolling Test)", long_list),
         ("Highlight Item On Hover Off", hover_off),
         ("Item Highlighted", highlighted_demo),
+        ("With Rich Error", with_rich_error),
+        ("Read-Only", read_only),
+        ("Offset and Anchor", anchored_demo),
+        ("Modal and Non-Modal", modal_demo),
+        ("Open Change Complete", complete_demo),
+        ("App Driven", app_demo),
     ]
 }

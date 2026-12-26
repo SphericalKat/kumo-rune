@@ -2,15 +2,15 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use rune::{
-    Align, Anim, AnyPressHandler, BoolHandler, Curve, DragHandler, El, HasPopup, IconSource, IntoPressHandler, Key,
-    KeyEvent, KeyHandler, Phase, PointerButton, PointerHandler, ScrollSpec, Side, StateAccess, TextStyle, Tx,
-    TxHandler, col, el, live::Property, row,
+    Align, Anim, BoolHandler, Curve, DragHandler, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent,
+    KeyHandler, Phase, PointerHandler, ScrollSpec, Side, StateAccess, TextStyle, Tx, TxHandler, col, el,
+    live::Property, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Anchor, Beneath, EASE, FAST, On, POPUP, PopupHolder, close_at_once, fade, glyph, on, popup_motion, recolor,
-    row_fill, say, settle_at_once, settled, watch_window,
+    Anchor, Beneath, EASE, FAST, On, POPUP, PopupHolder, close_at_once, close_on_outside_press, fade, glyph, on,
+    popup_motion, recolor, row_fill, say, settle_at_once, settled, watch_window,
 };
 use crate::popup::{inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
@@ -1134,13 +1134,13 @@ fn shield_holes(trigger: &str, holes: &[[f32; 4]], window: Option<(f32, f32)>) -
 
 /// Closes the menu when a press lands outside it and its trigger.
 fn close_outside(surface: El, lens: &Lens<Ui>, key: &str, close: &Close) -> El {
-    let (lens, key, close) = (Rc::clone(lens), key.to_owned(), Rc::clone(close));
-    surface.on_any_press_handler(AnyPressHandler::from_erased(move |mut s, button, p, tx| {
-        let m = lens(s.reborrow()).menus.entry(key.clone()).or_default();
-        if button == PointerButton::Primary && !m.covers([p.window_x, p.window_y]) {
-            close(s, tx);
-        }
-    }))
+    let (outside_lens, outside_key) = (Rc::clone(lens), key.to_owned());
+    let close = Rc::clone(close);
+    close_on_outside_press(
+        surface,
+        move |mut s, at| !outside_lens(s.reborrow()).menus.entry(outside_key.clone()).or_default().covers(at),
+        move |s, tx| close(s, tx),
+    )
 }
 
 /// Lets one press open the menu, travel to an item and choose it as it ends.

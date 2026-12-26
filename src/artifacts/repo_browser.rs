@@ -1923,8 +1923,8 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     .start_icon(&icons::MAGNIFYING_GLASS, k)
                     .label(labels.find_ref.clone())
                     .placeholder(labels.find_ref.clone())
+                    .edit_lens(edit_lens)
                     .with(move |mut e| {
-                        e = e.on_edit_handler(edit_lens);
                         e = e
                             .role("searchbox")
                             .spellcheck(false)
@@ -2149,7 +2149,8 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
         }
         if !compact {
             let mut left = row().shrink_by(0.0).h(26.0).items_center();
-            let mut toggle_slot = el().key(format!("{}-sidebar", self.key)).absolute(0.0, 0.0).size(26.0, 26.0);
+            let mut toggle_slot =
+                el().key(format!("{}-sidebar", self.key)).absolute(0.0, 0.0).size(26.0, 26.0).instant_entrances();
             if mode != ToolbarMode::Narrow {
                 toggle_slot = returning(toggle_slot, files);
             }
@@ -2293,7 +2294,10 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     .build(k, layer),
             );
             let mut sheet_slot = returning(
-                el().key(format!("{}-sheet-slot", self.key)).absolute(48.0, 0.0).w((inner_width - 48.0).max(0.0)),
+                el().key(format!("{}-sheet-slot", self.key))
+                    .absolute(48.0, 0.0)
+                    .w((inner_width - 48.0).max(0.0))
+                    .instant_entrances(),
                 files,
             );
             if has_sidebar {

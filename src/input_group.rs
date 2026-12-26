@@ -1,8 +1,9 @@
+use rune::EditLens;
 use std::rc::Rc;
 
 use rune::{BoolHandler, Color, Cursor, El, IconSource, TextEdit, TextStyle, Tx, col, el, row, text};
 
-use crate::base::{Size, Wire, field_width, glyph, ringed, say, selection_color, still, wired};
+use crate::base::{Size, Wire, field_width, glyph, ringed, say, selection_color, still, tab_select, wired};
 use crate::field::{FieldError, under_error};
 use crate::input::{bare, field_line, field_setters};
 use crate::type_::{BASE, XS};
@@ -122,6 +123,7 @@ pub struct InputGroup<'a> {
     ui: Option<&'a Ui>,
     ringless: bool,
     error: Option<FieldError>,
+    lens: Option<EditLens>,
     wire: Vec<Wire>,
 }
 
@@ -145,6 +147,7 @@ impl<'a> InputGroup<'a> {
             ui: None,
             ringless: false,
             error: None,
+            lens: None,
             wire: Vec::new(),
         }
     }
@@ -275,8 +278,13 @@ impl<'a> InputGroup<'a> {
             .disabled(self.disabled)
             .color(if self.disabled { k.text_inactive } else { k.text_default })
             .caret_color(if self.disabled { k.text_inactive } else { k.text_default })
-            .selection_color(selection_color(k))
-            .select_all_on_focus(true);
+            .selection_color(selection_color(k));
+        field = match self.lens.clone() {
+            Some(lens) => {
+                field.on_edit_handler(lens.clone()).chain_on_focus_within_change_handler(tab_select(lens, true))
+            }
+            None => field.select_all_on_focus(true),
+        };
         field = wired(field, self.wire);
         let pl = if has_start { t.seam } else { t.outer };
         let pr = if self.suffix.is_some() {

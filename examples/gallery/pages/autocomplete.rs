@@ -1,5 +1,5 @@
-use kumo_rune::{AutoHighlight, Autocomplete, SelectOption, Size, SuggestMode, SuggestState, Theme, Text, say, type_};
-use rune::{El, col, el, row};
+use kumo_rune::{AutoHighlight, Autocomplete, Button, SelectOption, Size, SuggestMode, SuggestState, Theme, Text, say, type_};
+use rune::{Align, El, Side, col, el, row};
 
 use super::Demos;
 
@@ -108,6 +108,17 @@ pub struct State {
     highlighted_text: String,
     inline_mode: SuggestState,
     inline_typed: String,
+    read_only: SuggestState,
+    anchored: SuggestState,
+    modal_on: SuggestState,
+    modal_off: SuggestState,
+    behind: usize,
+    complete: SuggestState,
+    opened: usize,
+    app: SuggestState,
+    app_opened: usize,
+    app_closed: usize,
+    closed: usize,
 }
 
 impl Default for State {
@@ -130,6 +141,17 @@ impl Default for State {
             highlighted_text: "none".into(),
             inline_mode: SuggestState::default(),
             inline_typed: String::new(),
+            read_only: SuggestState::default(),
+            anchored: SuggestState::default(),
+            modal_on: SuggestState::default(),
+            modal_off: SuggestState::default(),
+            behind: 0,
+            complete: SuggestState::default(),
+            opened: 0,
+            app: SuggestState::default(),
+            app_opened: 0,
+            app_closed: 0,
+            closed: 0,
         }
     }
 }
@@ -338,6 +360,77 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k),
     );
 
+    let read_only = Autocomplete::new("ac-read-only", "Fruit", &page.read_only, |s: &mut crate::State| {
+        &mut state(s).read_only
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS[..10].iter().copied())
+    .read_only(true)
+    .build(k, layer);
+
+    let anchor_box = row().key("ac-anchor-box").child(Text::new("Anchor").size(Size::Sm).secondary().build(k));
+    let anchored = Autocomplete::new("ac-anchored", "Fruit", &page.anchored, |s: &mut crate::State| {
+        &mut state(s).anchored
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS[..10].iter().copied())
+    .side(Side::Top)
+    .align(Align::End)
+    .side_offset(8.0)
+    .align_offset(20.0)
+    .anchor("ac-anchor-box")
+    .build(k, layer);
+    let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
+
+    let behind = Button::new(format!("Behind: {}", page.behind))
+        .on_press(|s: &mut crate::State| state(s).behind += 1)
+        .build(k);
+    let modal_off = Autocomplete::new("ac-modal-off", "Non-Modal", &page.modal_off, |s: &mut crate::State| &mut state(s).modal_off)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .modal(false)
+        .build(k, layer);
+    let behind_demo = row().items_start().gap(24.0).child(modal_off).child(behind);
+
+    let modal_on = Autocomplete::new("ac-modal", "Fruit", &page.modal_on, |s: &mut crate::State| &mut state(s).modal_on)
+        .placeholder("Search fruits…")
+        .options(FRUITS[..10].iter().copied())
+        .modal(true)
+        .build(k, layer);
+
+    let complete = Autocomplete::new("ac-complete", "Fruit", &page.complete, |s: &mut crate::State| &mut state(s).complete)
+        .placeholder("Search fruits…")
+        .options(FRUITS[..10].iter().copied())
+        .on_open_change_complete(|s: &mut crate::State, open: bool| {
+            if open { state(s).opened += 1 } else { state(s).closed += 1 }
+        })
+        .build(k, layer);
+    let complete_demo = col().items_start().gap(8.0).child(complete).child(
+        Text::new(format!("Opened: {} Closed: {}", page.opened, page.closed)).size(Size::Sm).secondary().build(k),
+    );
+
+    let app_list = Autocomplete::new("ac-app", "Fruit", &page.app, |s: &mut crate::State| &mut state(s).app)
+        .placeholder("Search fruits…")
+        .options(FRUITS[..10].iter().copied())
+        .on_open_change_complete(|s: &mut crate::State, open: bool| {
+            if open { state(s).app_opened += 1 } else { state(s).app_closed += 1 }
+        })
+        .build(k, layer);
+    let app_buttons = row()
+        .gap(8.0)
+        .child(Button::new("Open from app").on_press(|s: &mut crate::State| state(s).app.open()).build(k))
+        .child(Button::new("Close from app").on_press(|s: &mut crate::State| state(s).app.close()).build(k))
+        .child(
+            Button::new("Open and close in one frame")
+                .on_press(|s: &mut crate::State| {
+                    state(s).app.open();
+                    state(s).app.close();
+                })
+                .build(k),
+        );
+    let app_count = Text::new(format!("Opened: {} Closed: {}", page.app_opened, page.app_closed)).size(Size::Sm).secondary().build(k);
+    let app_demo = col().items_start().gap(8.0).child(app_count).child(app_buttons).child(app_list);
+
     vec![
         ("Autocomplete", hero),
         ("Controlled", controlled),
@@ -353,5 +446,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Keep Highlight, No Hover Highlight", keep_hover),
         ("Highlight Callback", highlight_cb),
         ("Inline Completion", inline_mode),
+        ("Read-Only", read_only),
+        ("Offset and Anchor", anchored_demo),
+        ("Modal", modal_on),
+        ("Behind and Non-Modal", behind_demo),
+        ("Open Change Complete", complete_demo),
+        ("App Driven", app_demo),
     ]
 }

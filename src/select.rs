@@ -1,18 +1,24 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, Anim, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, ScrollSpec,
-    Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, Drag, DragHandler, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler,
+    Mods, ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
-use crate::base::{SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, ringed, row_fill, say, still};
-use crate::field::Label;
+use crate::base::Anchor;
+use crate::base::{
+    On, SHADOW_LG, SHADOW_XS, Size, browser_outline, close_on_outside_press, fade, glyph, on, ringed, row_fill, say,
+    still,
+};
+use crate::field::{FieldError, Label, is_click_release};
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
+use crate::place::{Request, Source, align_shift, frame, place_rect};
 use crate::popup::Tooltip;
+use crate::popup::inside;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::{SelectMem, Ui, lens};
 use crate::{Button, Theme, icons};
@@ -88,6 +94,8 @@ struct Wiring {
     toggle: Option<StrHandler>,
     highlight_on_hover: bool,
     highlight: Option<Highlight>,
+    read_only: bool,
+    open_change_complete: Option<On<bool>>,
 }
 
 impl Wiring {
@@ -122,6 +130,13 @@ impl Wiring {
         }
     }
 
+    /// Whether a point is on the trigger or on the open list.
+    fn covers(&self, mut s: StateAccess<'_>, at: [f32; 2]) -> bool {
+        let Some(ui) = &self.ui else { return false };
+        let mem = (ui)(s.reborrow()).selects.get(&self.key);
+        mem.is_some_and(|m| [m.anchor, m.list].into_iter().flatten().any(|r| inside(at, r)))
+    }
+
     fn report(&self, s: StateAccess<'_>, old: Option<usize>, new: Option<usize>) {
         if old == new {
             return;
@@ -141,6 +156,21 @@ impl Wiring {
             mem.typing.clear();
         });
         self.report(s, old, Some(i));
+    }
+
+    /// Closes the list when it is open, else opens it, as a press on the trigger does.
+    fn press_trigger(&self, mut s: StateAccess<'_>) {
+        if (self.state)(s.reborrow()).is_open() {
+            self.close(s);
+        } else {
+            let hl = self.selected_index();
+            let ring = self
+                .ui
+                .as_ref()
+                .and_then(|ui| (ui)(s.reborrow()).selects.get(&self.key).map(|mem| mem.keyboard_focus))
+                .unwrap_or(false);
+            self.open_state(s, hl, ring);
+        }
     }
 
     fn open_state(&self, mut s: StateAccess<'_>, highlight: Option<usize>, by_key: bool) {
@@ -167,10 +197,25 @@ impl Wiring {
             old = mem.highlight;
             mem.active = false;
             mem.highlight = None;
+            mem.list = None;
             mem.by_key = false;
             mem.typing.clear();
         });
         self.report(s, old, None);
+    }
+
+    /// Closes after an outside press on the scrim and returns focus to the trigger. The ring shows only when the
+    /// keyboard opened or used the list, as in Kumo.
+    fn close_outside(&self, mut s: StateAccess<'_>, tx: &mut Tx) {
+        let ring = self.used_keys(s.reborrow());
+        self.set_mem(s.reborrow(), |mem| mem.force_ring = ring);
+        self.close(s);
+        tx.focus(self.key.clone(), ring);
+    }
+
+    /// Whether the open list was opened with a key or used one. Read this before `close` clears it.
+    fn used_keys(&self, mut s: StateAccess<'_>) -> bool {
+        self.ui.as_ref().and_then(|ui| (ui)(s.reborrow()).selects.get(&self.key)).is_some_and(|mem| mem.by_key)
     }
 
     fn open_with_selection(&self, s: StateAccess<'_>, first: bool, last: bool) {
@@ -191,7 +236,7 @@ impl Wiring {
 
     fn choose_option(&self, mut s: StateAccess<'_>, i: usize, tx: &mut Tx, by_key: bool) {
         let Some(opt) = self.opts.get(i) else { return };
-        if opt.disabled {
+        if opt.disabled || self.read_only {
             return;
         }
         let id = opt.id.clone();
@@ -201,7 +246,9 @@ impl Wiring {
                 toggle(s, &id, tx);
             }
         } else {
-            self.set_mem(s.reborrow(), |mem| mem.force_ring = by_key);
+            // A choice ends the list with the trigger's ring when the keyboard opened or used the list, as in Kumo.
+            let ring = by_key || self.used_keys(s.reborrow());
+            self.set_mem(s.reborrow(), |mem| mem.force_ring = ring);
             self.close(s.reborrow());
             if let Some(choose) = &self.choose {
                 choose(s, &id, tx);
@@ -300,7 +347,7 @@ impl Wiring {
     }
 
     fn closed_typeahead(&self, mut s: StateAccess<'_>, text: &str, now: f64, tx: &mut Tx) -> bool {
-        if self.multiple {
+        if self.multiple || self.read_only {
             return false;
         }
         let prefix = self.typing_prefix(s.reborrow(), text, now);
@@ -317,7 +364,7 @@ impl Wiring {
         true
     }
 
-    fn trigger_key(&self, s: StateAccess<'_>, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    fn trigger_key(&self, mut s: StateAccess<'_>, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let mods = ev.mods;
         match &ev.key {
             Key::Enter => {
@@ -339,6 +386,19 @@ impl Wiring {
             Key::Text(t) if single_char(t) && !mods.ctrl && !mods.alt && !mods.cmd && !mods.logo => {
                 self.closed_typeahead(s, t, tx.clock(), tx)
             }
+            // Shift+Tab closes an open list and keeps focus on the trigger, as in Kumo.
+            Key::Tab if ev.mods.shift && (self.state)(s.reborrow()).is_open() => {
+                self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
+                self.close(s);
+                true
+            }
+            // Tab closes an open list and still moves focus, as in Kumo.
+            Key::Tab => {
+                if (self.state)(s.reborrow()).is_open() {
+                    self.close(s);
+                }
+                false
+            }
             _ => false,
         }
     }
@@ -358,10 +418,18 @@ impl Wiring {
                 self.close(s);
                 true
             }
+            Key::Tab if ev.mods.shift => {
+                // Shift+Tab closes the list and returns focus to the trigger, as in Kumo.
+                self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
+                self.close(s);
+                tx.focus(self.key.clone(), true);
+                true
+            }
             Key::Tab => {
                 self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
                 self.close(s);
-                true
+                // Tab closes the list and still moves focus, as in Kumo.
+                false
             }
             Key::Enter => {
                 self.activate(s, tx, true);
@@ -421,7 +489,10 @@ pub struct Select<'a> {
     width: Option<f32>,
     loading: bool,
     disabled: bool,
-    error: Option<String>,
+    read_only: bool,
+    modal: bool,
+    open_change_complete: Option<On<bool>>,
+    error: Option<FieldError>,
     description: Option<String>,
     options: Vec<SelectOption>,
     selected: Vec<String>,
@@ -434,6 +505,8 @@ pub struct Select<'a> {
     side: Side,
     align: Align,
     side_offset: f32,
+    align_offset: f32,
+    anchor: Option<Anchor>,
     align_item_with_trigger: bool,
     bare: bool,
     flat: bool,
@@ -462,6 +535,9 @@ impl<'a> Select<'a> {
             width: None,
             loading: false,
             disabled: false,
+            read_only: false,
+            modal: true,
+            open_change_complete: None,
             error: None,
             description: None,
             options: Vec::new(),
@@ -475,6 +551,8 @@ impl<'a> Select<'a> {
             side: Side::Bottom,
             align: Align::Start,
             side_offset: 4.0,
+            align_offset: 0.0,
+            anchor: None,
             align_item_with_trigger: false,
             bare: false,
             flat: false,
@@ -503,6 +581,9 @@ impl<'a> Select<'a> {
             width: None,
             loading: false,
             disabled: false,
+            read_only: false,
+            modal: true,
+            open_change_complete: None,
             error: None,
             description: None,
             options: Vec::new(),
@@ -516,6 +597,8 @@ impl<'a> Select<'a> {
             side: Side::Bottom,
             align: Align::Start,
             side_offset: 4.0,
+            align_offset: 0.0,
+            anchor: None,
             align_item_with_trigger: false,
             bare: false,
             flat: false,
@@ -581,9 +664,31 @@ impl<'a> Select<'a> {
         self
     }
 
-    /// A message below the trigger. Also turns its ring red.
-    pub fn error(mut self, text: impl Into<String>) -> Self {
-        self.error = Some(text.into());
+    /// Lets people open the list and look through it, but not change the value. Choosing an option does
+    /// nothing and the list stays open.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    /// Keeps the rest of the page inert and blocks the pointer while the list is open. Pass `false` to
+    /// keep the page usable. The default is `true`, as in Kumo.
+    pub fn modal(mut self, modal: bool) -> Self {
+        self.modal = modal;
+        self
+    }
+
+    /// Runs with `true` after the list has opened and with `false` after it has closed. The list has no
+    /// motion, so this runs once the change has been drawn.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.open_change_complete = Some(on(f));
+        self
+    }
+
+    /// Shows an error below the trigger and turns its ring red. Pass text, an [`El`] for rich content, or an
+    /// `Option` of either. An empty message shows nothing and does not mark the field invalid.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
         self
     }
 
@@ -644,6 +749,19 @@ impl<'a> Select<'a> {
     /// Distance between the trigger and the list.
     pub fn side_offset(mut self, points: f32) -> Self {
         self.side_offset = points;
+        self
+    }
+
+    /// Moves the list along the trigger's edge, in points. Positive values move it toward the end.
+    pub fn align_offset(mut self, points: f32) -> Self {
+        self.align_offset = points;
+        self
+    }
+
+    /// Places the list against another element, given by its key, or against a rectangle in window points
+    /// `[x, y, width, height]`. The trigger still opens and closes the list.
+    pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
+        self.anchor = Some(anchor.into());
         self
     }
 
@@ -728,15 +846,22 @@ impl<'a> Select<'a> {
             None
         };
         let anchor_rect = remembered.as_ref().and_then(|m| m.anchor);
-        let anchor_width = anchor_rect.map(|r| r[2]).or(self.width);
+        // Kumo's list is at least as wide as its anchor. The width of an anchor by key is read from the layout.
+        let anchor_width = match &self.anchor {
+            Some(Anchor::Rect(rect)) => Some(rect[2]),
+            Some(Anchor::Key(_)) => remembered.as_ref().and_then(|m| m.element).map(|r| r[2]).or(self.width),
+            None => anchor_rect.map(|r| r[2]).or(self.width),
+        };
         let name = self.name.clone().or_else(|| self.label.clone()).unwrap_or_else(|| self.placeholder.clone());
         let wiring = Wiring {
+            open_change_complete: self.open_change_complete.clone(),
             key: key.clone(),
             state: self.lens.clone(),
             ui: ui_handle.map(|ui| Rc::clone(&ui.lens)),
             opts: opts.clone(),
             selected: selected.clone(),
             multiple: self.multiple,
+            read_only: self.read_only,
             choose: self.choose.clone(),
             toggle: self.toggle.clone(),
             highlight_on_hover: self.highlight_on_hover,
@@ -842,19 +967,7 @@ impl<'a> Select<'a> {
         } else {
             trigger = trigger.focusable(true).press_on_down();
             let press = wiring.clone();
-            trigger = trigger.on_press(TxHandler::from_erased(move |mut s, _tx| {
-                if (press.state)(s.reborrow()).is_open() {
-                    press.close(s);
-                } else {
-                    let hl = press.selected_index();
-                    let ring = press
-                        .ui
-                        .as_ref()
-                        .and_then(|ui| (ui)(s.reborrow()).selects.get(&press.key).map(|mem| mem.keyboard_focus))
-                        .unwrap_or(false);
-                    press.open_state(s, hl, ring);
-                }
-            }));
+            trigger = trigger.on_press(TxHandler::from_erased(move |s, _tx| press.press_trigger(s)));
             let keys = wiring.clone();
             trigger = trigger.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.trigger_key(s, ev, tx)));
             let focus = wiring.clone();
@@ -889,8 +1002,23 @@ impl<'a> Select<'a> {
             trigger = trigger.w(width);
         }
 
+        let trigger = trigger.read_only(self.read_only);
         let anchor_key = trigger_key(&key);
-        let anchor = row().key(anchor_key.clone()).child(trigger);
+        let mut anchor = row().key(anchor_key.clone()).child(trigger);
+        if let (Some(Anchor::Key(element)), Some(ui)) = (&self.anchor, wiring.ui.clone()) {
+            let (element, key) = (element.clone(), wiring.key.clone());
+            anchor = anchor.on_layout_any(move |_, tx| {
+                let (ui, key) = (Rc::clone(&ui), key.clone());
+                tx.read_layout_erased(element.clone(), move |mut s, rect, _| {
+                    if let Some(r) = rect {
+                        let mem = (ui)(s.reborrow()).selects.entry(key.clone()).or_default();
+                        if mem.element != Some(r) {
+                            mem.element = Some(r);
+                        }
+                    }
+                });
+            });
+        }
 
         let mut body = col().w_fit().gap(8.0);
         if let Some(text) = &self.label {
@@ -910,12 +1038,31 @@ impl<'a> Select<'a> {
                     label = label.trailing(trigger);
                 }
             }
-            body = body.child(label.build(k).unselectable());
+            let label = label.build(k).unselectable();
+            let label = if off {
+                label
+            } else {
+                let press = wiring.clone();
+                let anchor_key = anchor_key.clone();
+                label.role("label").w_fit().touch_drag_axis(true).on_drag_handler(DragHandler::from_erased(
+                    move |s, d: &mut Drag, tx| {
+                        if is_click_release(d) {
+                            tx.focus(anchor_key.clone(), false);
+                            press.press_trigger(s);
+                        }
+                    },
+                ))
+            };
+            body = body.child(label);
         }
         body = body.child(anchor);
         let small = SM.lh(13.0 * 1.375);
-        if let Some(error) = &self.error {
-            body = body.child(say(error.clone(), small, k.text_danger).role("alert").wrap());
+        if let Some(error) = self.error {
+            body = body.child(match error {
+                FieldError::Content(content) => content.role("alert"),
+                FieldError::Text(text) => say(text, small, k.text_danger).role("alert").wrap(),
+                FieldError::Empty => unreachable!("present() drops empty errors"),
+            });
         } else if let Some(description) = &self.description {
             body = body.child(say(description.clone(), small, k.text_subtle).wrap());
         }
@@ -973,7 +1120,7 @@ impl<'a> Select<'a> {
             );
             let content = match opt.content {
                 Some(content) => content.a11y_hidden(),
-                None => say(opt.label.clone(), BASE, k.text_default).a11y_hidden().grow(1.0).shrink(),
+                None => say(opt.label.clone(), BASE, k.text_default).a11y_hidden(),
             };
             line = line.child(content);
             if is_selected {
@@ -1070,6 +1217,7 @@ impl<'a> Select<'a> {
             .focusable(true)
             .no_focus_ring()
             .multiselectable(self.multiple)
+            .read_only(self.read_only)
             .instant_entrances()
             .child_exit(Transition::none())
             .transition(Transition::none())
@@ -1105,13 +1253,74 @@ impl<'a> Select<'a> {
                     })),
             );
         }
+        let list_rect = wiring.clone();
+        surface = surface.on_layout_handler(LayoutHandler::from_erased(move |s, rect, _| {
+            list_rect.set_mem(s, |mem| {
+                if mem.list != Some(rect) {
+                    mem.list = Some(rect);
+                }
+            });
+        }));
+        // Focus that leaves the list, such as by Tab, closes it. Focus that moves between its rows does not.
+        let (left, panel, rows) = (wiring.clone(), content_key(&key), format!("{}-option-", wiring.key));
+        let left_panel = panel.clone();
+        surface = surface.on_focus_lost_handler(TxHandler::from_erased(move |s, tx| {
+            let inside = tx.focused().is_some_and(|f| f == left_panel || f.starts_with(rows.as_str()));
+            if !inside {
+                left.close(s);
+            }
+        }));
         let keys = wiring.clone();
         surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.list_key_pressed(s, ev, tx)));
 
         let close = wiring.clone();
-        let dismiss =
-            Dismiss::modal_handler(scrim_key(&key), TxHandler::from_erased(move |mut s, _| close.close(s.reborrow())));
-        let mut surface = dismiss.mount_anchored(surface, &anchor_key, layer);
+        let on_dismiss = TxHandler::from_erased(move |mut s, _| close.close(s.reborrow()));
+        let outside_press = {
+            let outside = wiring.clone();
+            TxHandler::from_erased(move |s, tx| outside.close_outside(s, tx))
+        };
+        let place = ListPlace {
+            side: self.side,
+            align: self.align,
+            gap: self.side_offset,
+            align_offset: self.align_offset,
+            margin: 5.0,
+            anchor: self.anchor.clone(),
+        };
+        // The surface exists only while the list is open, so its mount and unmount are the open and close changes.
+        // A modal list takes focus on open, so the trigger shows no ring. The highlighted row gets it, with its ring after
+        // a key, and the list itself only when no row is highlighted.
+        let ring = highlight.is_some() && remembered.as_ref().is_some_and(|m| m.by_key);
+        let (modal, focus) = (self.modal, highlight.map_or_else(|| panel.clone(), |i| wiring.option_key(i)));
+        let (open, shut) = (wiring.open_change_complete.clone(), wiring.open_change_complete.clone());
+        surface = surface
+            .on_mount_handler(TxHandler::from_erased(move |s, tx| {
+                if modal {
+                    tx.focus(focus.clone(), ring);
+                }
+                if let Some(done) = &open {
+                    done(true).call(s, tx);
+                }
+            }))
+            .on_unmount_handler(TxHandler::from_erased(move |s, tx| {
+                if let Some(done) = &shut {
+                    done(false).call(s, tx);
+                }
+            }));
+        let mut surface = if self.modal {
+            // Focus starts in the list, so the trigger shows no ring. The scrim takes outside presses.
+            Dismiss::outside_only_handler(scrim_key(&key), outside_press).mount_anchored(
+                surface,
+                place.key(&anchor_key),
+                layer,
+            )
+        } else {
+            // A non-modal list closes on an outside press but does not stop it, so the page under it gets the press.
+            let (covers, close) = (wiring.clone(), wiring.clone());
+            let surface =
+                close_on_outside_press(surface, move |s, at| !covers.covers(s, at), move |s, _| close.close(s));
+            Dismiss::escape_only_handler(on_dismiss).mount_anchored(surface, place.key(&anchor_key), layer)
+        };
         let room = |y: f32, h: f32| {
             let window = rune::memo::window_size().map_or(f32::INFINITY, |(_, h)| h);
             (window - y - h).max(y) - self.side_offset - 5.0
@@ -1138,13 +1347,11 @@ impl<'a> Select<'a> {
             if let Some([_, y, _, h]) = anchor_rect.filter(|_| matches!(self.side, Side::Top | Side::Bottom)) {
                 surface = surface.max_h((room(y, h) - 0.01).max(0.0));
             }
-            let placement = Placement::from_parts(self.side, self.align);
-            let floating = FloatingPlacement::new(placement).gap(self.side_offset).margin(5.0);
-            surface = floating.apply(surface, &anchor_key);
+            surface = place.apply(surface, &anchor_key, &content_key(&key), |p| p);
         }
         layer.push(surface);
         // The open list is modal and takes the pointer from the page. Kumo's backdrop has a hole over the trigger.
-        if let Some([x, y, w, h]) = anchor_rect.filter(|_| !self.align_item_with_trigger) {
+        if let Some([x, y, w, h]) = anchor_rect.filter(|_| self.modal && !self.align_item_with_trigger) {
             let (over, close) = (wiring.clone(), wiring.clone());
             layer.push(
                 el().key(format!("{key}-over"))
@@ -1162,6 +1369,85 @@ impl<'a> Select<'a> {
             );
         }
         body
+    }
+}
+
+/// Places a list beside its anchor with Kumo's side, align, gap and cross-axis offset.
+#[derive(Clone)]
+pub(crate) struct ListPlace {
+    pub(crate) side: Side,
+    pub(crate) align: Align,
+    pub(crate) gap: f32,
+    pub(crate) align_offset: f32,
+    pub(crate) margin: f32,
+    pub(crate) anchor: Option<Anchor>,
+}
+
+impl Default for ListPlace {
+    fn default() -> ListPlace {
+        ListPlace { side: Side::Bottom, align: Align::Start, gap: 4.0, align_offset: 0.0, margin: 5.0, anchor: None }
+    }
+}
+
+impl ListPlace {
+    /// The element the list is attached to: the anchor element if one is set, else `trigger`.
+    pub(crate) fn key<'a>(&'a self, trigger: &'a str) -> &'a str {
+        match &self.anchor {
+            Some(Anchor::Key(key)) => key,
+            _ => trigger,
+        }
+    }
+
+    fn request(&self) -> Request {
+        Request {
+            side: self.side,
+            align: self.align,
+            gap: self.gap,
+            margin: self.margin,
+            align_offset: self.align_offset,
+            contain: true,
+            beside: false,
+        }
+    }
+
+    /// Places the list with the same placement as popups. `content` is the list's key and `tune` adds options such
+    /// as `fit`. Before the first layout, Rune places the list and only the align offset moves it.
+    pub(crate) fn apply(
+        &self,
+        surface: El,
+        trigger: &str,
+        content: &str,
+        tune: impl FnOnce(FloatingPlacement) -> FloatingPlacement,
+    ) -> El {
+        let source = match &self.anchor {
+            Some(Anchor::Rect(rect)) => Source::Rect(*rect),
+            _ => Source::Key(self.key(trigger)),
+        };
+        // Once the layouts exist, this placement chooses the side, align and shift, so Rune must not flip or shift again.
+        let (side, align, shift, placed_here) = match frame(&source, content) {
+            Some(frame) => {
+                let landing = place_rect(self.request(), frame, None);
+                (landing.side, landing.align, landing.shift, true)
+            }
+            None => {
+                let (dx, dy) = align_shift(self.side, self.align, self.align_offset);
+                (self.side, self.align, [dx, dy], false)
+            }
+        };
+        let placed = match &self.anchor {
+            Some(Anchor::Rect(rect)) => surface
+                .anchored_rect(*rect, side, align, self.gap)
+                .anchored_margin(self.margin)
+                .anchored_flip(!placed_here)
+                .anchored_flip_align(!placed_here),
+            _ => {
+                let fp = FloatingPlacement::new(Placement::from_parts(side, align)).gap(self.gap).margin(self.margin);
+                let fp = tune(fp);
+                let fp = if placed_here { fp.flip(false).flip_align(false).shift(false) } else { fp };
+                fp.apply(surface, self.key(trigger))
+            }
+        };
+        if shift[0] != 0.0 || shift[1] != 0.0 { placed.offset(shift[0], shift[1]) } else { placed }
     }
 }
 

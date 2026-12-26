@@ -31,6 +31,7 @@ mod loader;
 mod logo;
 mod nav;
 mod palette;
+mod place;
 mod popup;
 mod radio;
 mod select;

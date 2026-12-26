@@ -1,8 +1,9 @@
+use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
-    PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, live::Property, row,
+    Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, ElementInfo, IconSource, IntoPressHandler, LayoutHandler,
+    Phase, PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, live::Property, row,
 };
 use rune_headless as headless;
 
@@ -10,7 +11,7 @@ use crate::base::{
     DRAWER, EASE, EASE_OUT, FAST, ModalLayer, Modality, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, on,
     page_highlight, recolor, ringed, say, say_pretty, selectable_texts, settled, still, watch_keys,
 };
-use crate::sheet_swipe::Swipe;
+use crate::sheet_swipe::{Swipe, close_unless_moved};
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::ui::Sheet;
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -282,7 +283,14 @@ impl<'a> Dialog<'a> {
             None if modality == Modality::NonModal => Some(focus_on_open(None, false, Some(content_key))),
             None => None,
         };
-        let card = col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view);
+        let card = col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base);
+        // The shield sits under the content, so a press on plain content keeps the focus, and text stays selectable.
+        let card = if modality == Modality::NonModal {
+            card.child(headless::dialog_focus_shield()).preserve_focus_on_press(true)
+        } else {
+            card
+        };
+        let card = card.child(view);
         let card = match helper {
             Some(helper) => card.child(helper),
             None => card,
@@ -303,6 +311,7 @@ impl<'a> Dialog<'a> {
             on_close,
             modality,
             !self.disable_pointer,
+            self.ui.map(|ui| ui.scrim_pan(&self.key)),
             self.key.clone(),
             self.trigger_key,
             k,
@@ -836,6 +845,9 @@ impl<'a> LayerDialog<'a> {
                 Some(key) => focus_on_open(Some(key), true, Some(headless::dialog_key(&self.key))),
                 None => focus_on_open(Some(headless::dialog_key(&self.key)), false, None),
             });
+        if self.modality == Modality::NonModal {
+            card = card.child(headless::dialog_focus_shield());
+        }
         if desktop {
             card = ringed(card.radius(12.0), 1.0, k.line, SHADOW_DIALOG);
         } else {
@@ -930,6 +942,7 @@ impl<'a> LayerDialog<'a> {
             close.filter(|_| !self.dismiss_disabled),
             modality,
             !self.disable_pointer,
+            Some(self.ui.scrim_pan(&self.key)),
             self.key.clone(),
             self.trigger_key.clone(),
             k,
@@ -939,7 +952,7 @@ impl<'a> LayerDialog<'a> {
 }
 
 /// A scrim that closes the dialog on a press. It stays under the panel and lets Tab leave, unlike a modal scrim.
-fn non_modal_scrim(key: &str, close: Option<TxHandler>, k: &Theme) -> El {
+fn non_modal_scrim(key: &str, close: Option<TxHandler>, pan: Option<Rc<Cell<bool>>>, k: &Theme) -> El {
     let scrim = el()
         .key(format!("{key}-scrim"))
         .absolute(0.0, 0.0)
@@ -949,7 +962,7 @@ fn non_modal_scrim(key: &str, close: Option<TxHandler>, k: &Theme) -> El {
         .a11y_hidden()
         .wheel_passes_below();
     match close {
-        Some(close) => scrim.on_press(close),
+        Some(close) => close_unless_moved(scrim, pan, close),
         None => scrim,
     }
 }
@@ -1086,6 +1099,13 @@ fn moving(panel: El, from: Transition, enter: Anim, exit: Anim) -> El {
     panel.animated_changes().transition(from).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
 }
 
+/// Whether the focus is on the page: the focused element comes before the dialog's layer in tree order.
+fn focus_on_page(elements: &[ElementInfo], layer_key: &str) -> bool {
+    let Some(focused) = elements.iter().position(|e| e.focused) else { return false };
+    let Some(layer) = elements.iter().position(|e| e.key.as_deref() == Some(layer_key)) else { return false };
+    focused < layer
+}
+
 /// Puts a panel over the window.
 #[expect(clippy::too_many_arguments, reason = "one call with the panel and its motion")]
 fn mount_with(
@@ -1099,6 +1119,7 @@ fn mount_with(
     close: Option<TxHandler>,
     modality: Modality,
     pointer: bool,
+    pan: Option<Rc<Cell<bool>>>,
     id: String,
     owner: Option<String>,
     k: &Theme,
@@ -1108,7 +1129,8 @@ fn mount_with(
     let non_modal = modality == Modality::NonModal;
     let trap = modality == Modality::TrapFocus;
     if non_modal {
-        dialog = dialog.modal(false);
+        // The scrim takes the press and closes unless the touch was a pan, so the dialog's own outside press stays off.
+        dialog = dialog.modal(false).click_outside(false);
     }
     if trap {
         // Tab stays in the dialog, but the page outside its layer stays live, so the wheel scrolls it.
@@ -1122,7 +1144,7 @@ fn mount_with(
     if trap {
         scrim = scrim.wheel_passes_below();
         if let (true, Some(close)) = (pointer, close.clone()) {
-            scrim = scrim.on_press(close);
+            scrim = close_unless_moved(scrim, pan.clone(), close);
         }
     }
     let scrim = if fade_scrim {
@@ -1139,10 +1161,18 @@ fn mount_with(
     }
     let mut panel = watch_keys(panel);
     if let (true, true, Some(leave)) = (non_modal, pointer, close.clone()) {
-        panel = panel.chain_on_focus_within_change_handler(BoolHandler::from_erased(move |s, inside, tx| {
-            if !inside {
-                leave.call(s, tx);
+        let layer_key = headless::dialog_layer_key(&id);
+        panel = panel.chain_on_focus_within_change_handler(BoolHandler::from_erased(move |_, inside, tx| {
+            if inside {
+                return;
             }
+            let (leave, layer_key) = (leave.clone(), layer_key.clone());
+            // A focus that lands in a popup of the dialog, or goes nowhere, does not close. Focus on the page does.
+            tx.read_elements_erased(move |s, elements, tx| {
+                if focus_on_page(elements, &layer_key) {
+                    leave.call(s, tx);
+                }
+            });
         }));
     }
     if let Some(close) = close.clone() {
@@ -1160,7 +1190,7 @@ fn mount_with(
     }
     let start = layer.len();
     if non_modal {
-        layer.push(non_modal_scrim(&id, close.filter(|_| pointer), k));
+        layer.push(non_modal_scrim(&id, close.filter(|_| pointer), pan, k));
     }
     let place = if non_modal || trap { place.wheel_passes_below() } else { place };
     dialog.content(panel).scrim(scrim).layer_box(place).build(layer);
