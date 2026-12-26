@@ -408,6 +408,11 @@ fn resolve_side(
     best
 }
 
+/// The motion of a tooltip panel and of its settled element. Kumo's copy hint has none.
+fn panel_motion(motionless: bool) -> Anim {
+    if motionless { Anim::INSTANT } else { Curve::tween_proportional(POPUP, EASE) }
+}
+
 fn centered(side: Side, align: rune::Align) -> Placement {
     Placement::from_parts(side, align)
 }
@@ -651,6 +656,7 @@ pub struct Tooltip<'a> {
     on_open: Option<On<bool>>,
     on_complete: Option<On<bool>>,
     closes_on_press: bool,
+    motionless: bool,
 }
 
 impl<'a> Tooltip<'a> {
@@ -676,6 +682,7 @@ impl<'a> Tooltip<'a> {
             on_open: None,
             on_complete: None,
             closes_on_press: true,
+            motionless: false,
         }
     }
 
@@ -764,6 +771,12 @@ impl<'a> Tooltip<'a> {
         self
     }
 
+    /// Opens and closes the panel without motion, as Kumo's copy hint does.
+    pub(crate) fn without_motion(mut self) -> Self {
+        self.motionless = true;
+        self
+    }
+
     /// Keeps the tooltip open when its trigger is pressed. Kumo's copy tooltip does this until the copy lands.
     pub(crate) fn keeps_open_on_press(mut self) -> Self {
         self.closes_on_press = false;
@@ -795,7 +808,7 @@ impl<'a> Tooltip<'a> {
         };
         let tip = wires.attach(headless::Tooltip::new(self.key.clone()), trigger);
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let curve = Curve::tween_proportional(POPUP, EASE);
+        let curve = panel_motion(self.motionless);
         let shown = self.open || self.ui.popups.tip_open(&self.key);
         if let Some(settle) = settled(&self.key, shown, curve, curve, self.on_complete.as_ref()) {
             layer.push(
@@ -843,6 +856,7 @@ impl<'a> Tooltip<'a> {
     }
 
     fn surface(self, tip: headless::Tooltip, k: &Theme) -> headless::Tooltip {
+        let motionless = self.motionless;
         let visible = !self.disabled && self.ui.is_visible(&self.key);
         let open = !self.disabled && (self.open || self.ui.popups.tip_open(&self.key)) && visible;
         let placed_side = self.ui.popups.side(&self.key, self.side);
@@ -895,7 +909,7 @@ impl<'a> Tooltip<'a> {
                 k,
             );
             let origin = self.ui.popups.origin(&self.key, self.side);
-            let curve = Curve::tween_proportional(POPUP, EASE);
+            let curve = panel_motion(motionless);
             let escape = {
                 let (lens, key, done) = (Rc::clone(&self.ui.lens), self.key.clone(), self.on_complete.clone());
                 TxHandler::from_erased(move |s, tx| close_now(&lens, &key, done.as_ref(), s, tx))
