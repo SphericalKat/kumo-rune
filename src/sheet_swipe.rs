@@ -80,6 +80,10 @@ struct Press {
     selecting: bool,
     /// The press is on a slider, whose drag keeps the touch.
     slider: bool,
+    /// A horizontal scroller under the press has content past its start edge (a finger moving right can scroll it).
+    x_start: bool,
+    /// A horizontal scroller under the press can scroll toward its end (a finger moving left).
+    x_end: bool,
 }
 
 /// Reads at a press what the sheet `key` holds under the press. A swipe on a selection or a slider leaves the sheet still.
@@ -94,12 +98,27 @@ fn press_read(key: &str, press: &Rc<Cell<Press>>) -> AnyPressHandler {
 
 fn read_press(elements: &[ElementInfo], key: &str, at: [f32; 2]) -> Press {
     let under = elements.iter().filter(|e| e.path.split('/').any(|seg| seg.starts_with(key)));
-    Press {
+    let mut press = Press {
         selecting: under
             .clone()
             .any(|e| e.selected.as_deref().is_some_and(|t| !t.is_empty()) || e.edit_range.is_some_and(|[a, b]| a != b)),
         slider: elements.iter().any(|e| e.role == "slider" && inside(at, e.rect)),
+        x_start: false,
+        x_end: false,
+    };
+    // A horizontal scroller can scroll on if its content reaches past its viewport on that side. Its children are
+    // the elements whose path starts with its own path and a slash.
+    for scroller in elements.iter().filter(|e| e.scroll_axes[0] && inside(at, e.rect)) {
+        let [left, _, width, _] = scroller.rect;
+        let inner = format!("{}/", scroller.path);
+        let (content_left, content_right) = elements
+            .iter()
+            .filter(|c| c.path.starts_with(&inner))
+            .fold((left, left + width), |(l, r), c| (l.min(c.rect[0]), r.max(c.rect[0] + c.rect[2])));
+        press.x_start |= content_left < left - 0.5;
+        press.x_end |= content_right > left + width + 0.5;
     }
+    press
 }
 
 /// Whether a press at `pos` is on the rim of the sheet at `rect`.
@@ -178,14 +197,16 @@ impl SwipeMember {
         if dx * dx + dy * dy <= self.slop * self.slop {
             return ArenaDecision::Pending;
         }
+        let (along, across) = if is_vertical(self.direction) { (dy, dx) } else { (dx, dy) };
         // A slider or a selection keeps the touch, and the sheet stays. While the sheet is pending, Rune does not pass
         // a slider its drag, so the value would not follow the finger.
         let press = self.press.get();
-        if press.selecting || press.slider {
+        // A horizontal scroller under the press takes a sideways finger that it can still scroll with.
+        let scroller = !is_vertical(self.direction) && if along < 0.0 { press.x_end } else { press.x_start };
+        if press.selecting || press.slider || scroller {
             self.touch = Touch::Done;
             return ArenaDecision::Reject;
         }
-        let (along, across) = if is_vertical(self.direction) { (dy, dx) } else { (dx, dy) };
         if across.abs() > along.abs() || self.can_scroll(along.signum()) {
             self.touch = Touch::Done;
             return ArenaDecision::Reject;
