@@ -15,6 +15,7 @@ use rune_headless::Lens;
 
 use crate::Ui;
 use crate::dialog::SwipeDirection;
+use crate::popup::inside;
 
 /// Points a finger moves before a touch is decided. Chromium holds touch moves back until the finger moves 15 points,
 /// and Base UI takes its origin from the first move after that.
@@ -30,22 +31,22 @@ pub(crate) struct Swipe {
     lens: Lens<Ui>,
     key: String,
     direction: SwipeDirection,
-    /// Whether the text in the sheet had a selection at the last press.
-    selecting: Rc<Cell<bool>>,
+    /// What the last press under the sheet was on.
+    press: Rc<Cell<Press>>,
 }
 
 impl Swipe {
     pub(crate) fn new(ui: &Ui, key: &str, direction: SwipeDirection) -> Self {
-        Self { lens: ui.lens.clone(), key: key.to_owned(), direction, selecting: Rc::default() }
+        Self { lens: ui.lens.clone(), key: key.to_owned(), direction, press: Rc::default() }
     }
 
     /// Puts a finger swipe on `el`. `scroll` is `[offset, max]` of the scroll view that `el` holds, and `[0.0, 0.0]` when it holds none.
     pub(crate) fn claim(&self, el: El, scroll: [f32; 2]) -> El {
-        let (direction, selecting) = (self.direction, Rc::clone(&self.selecting));
-        el.on_any_press_handler(press(&self.key, &self.selecting)).on_gesture_arena_handler_when(
+        let (direction, press) = (self.direction, Rc::clone(&self.press));
+        el.on_any_press_handler(press_read(&self.key, &self.press)).on_gesture_arena_handler_when(
             |_: (f32, f32), touch: bool| touch,
             move |arena: &mut GestureArena| {
-                arena.add(SwipeMember::new(direction, scroll, TOUCH_SLOP, Rc::clone(&selecting)));
+                arena.add(SwipeMember::new(direction, scroll, TOUCH_SLOP, Rc::clone(&press)));
             },
             self.handler(),
         )
@@ -54,11 +55,11 @@ impl Swipe {
     /// Puts a mouse drag on the rim of the sheet on `el`: the handle and the edge outside the content. `rect` is the layout rect `[x, y, w, h]` of the sheet.
     pub(crate) fn claim_rim(&self, el: El, rect: [f32; 4]) -> El {
         let direction = self.direction;
-        let selecting = Rc::clone(&self.selecting);
-        el.on_any_press_handler(press(&self.key, &self.selecting)).on_gesture_arena_handler_when(
+        let press = Rc::clone(&self.press);
+        el.on_any_press_handler(press_read(&self.key, &self.press)).on_gesture_arena_handler_when(
             move |pos: (f32, f32), touch: bool| !touch && on_rim(pos, rect),
             move |arena: &mut GestureArena| {
-                arena.add(SwipeMember::new(direction, [0.0, 0.0], MOUSE_SLOP, Rc::clone(&selecting)));
+                arena.add(SwipeMember::new(direction, [0.0, 0.0], MOUSE_SLOP, Rc::clone(&press)));
             },
             self.handler(),
         )
@@ -72,21 +73,33 @@ impl Swipe {
     }
 }
 
-/// Reads at a press whether the text under the sheet has a selection. A swipe on a selection leaves the sheet still.
-fn press(key: &str, selecting: &Rc<Cell<bool>>) -> AnyPressHandler {
-    let (key, selecting) = (key.to_owned(), Rc::clone(selecting));
-    AnyPressHandler::from_erased(move |_s, _button, _p, tx| {
-        let (key, selecting) = (key.clone(), Rc::clone(&selecting));
-        tx.read_elements_erased(move |_s, elements, _tx| selecting.set(has_selection(elements, &key)));
+/// What a press under a sheet landed on, read at the press.
+#[derive(Clone, Copy, Default)]
+struct Press {
+    /// Text under the sheet has a selection, or a text field has a range that is not a caret.
+    selecting: bool,
+    /// The press is on a slider, whose drag keeps the touch.
+    slider: bool,
+}
+
+/// Reads at a press what the sheet `key` holds under the press. A swipe on a selection or a slider leaves the sheet still.
+fn press_read(key: &str, press: &Rc<Cell<Press>>) -> AnyPressHandler {
+    let (key, press) = (key.to_owned(), Rc::clone(press));
+    AnyPressHandler::from_erased(move |_s, _button, p, tx| {
+        let (key, press) = (key.clone(), Rc::clone(&press));
+        let at = [p.window_x, p.window_y];
+        tx.read_elements_erased(move |_s, elements, _tx| press.set(read_press(elements, &key, at)));
     })
 }
 
-/// Whether an element under the sheet `key` has selected text, or a text field with a range that is not a caret.
-fn has_selection(elements: &[ElementInfo], key: &str) -> bool {
-    elements.iter().any(|e| {
-        e.path.split('/').any(|seg| seg.starts_with(key))
-            && (e.selected.as_deref().is_some_and(|t| !t.is_empty()) || e.edit_range.is_some_and(|[a, b]| a != b))
-    })
+fn read_press(elements: &[ElementInfo], key: &str, at: [f32; 2]) -> Press {
+    let under = elements.iter().filter(|e| e.path.split('/').any(|seg| seg.starts_with(key)));
+    Press {
+        selecting: under
+            .clone()
+            .any(|e| e.selected.as_deref().is_some_and(|t| !t.is_empty()) || e.edit_range.is_some_and(|[a, b]| a != b)),
+        slider: elements.iter().any(|e| e.role == "slider" && inside(at, e.rect)),
+    }
 }
 
 /// Whether a press at `pos` is on the rim of the sheet at `rect`.
@@ -138,12 +151,12 @@ struct SwipeMember {
     slop: f32,
     origin: (f32, f32),
     touch: Touch,
-    selecting: Rc<Cell<bool>>,
+    press: Rc<Cell<Press>>,
 }
 
 impl SwipeMember {
-    fn new(direction: SwipeDirection, scroll: [f32; 2], slop: f32, selecting: Rc<Cell<bool>>) -> Self {
-        Self { direction, scroll, slop, origin: (0.0, 0.0), touch: Touch::Idle, selecting }
+    fn new(direction: SwipeDirection, scroll: [f32; 2], slop: f32, press: Rc<Cell<Press>>) -> Self {
+        Self { direction, scroll, slop, origin: (0.0, 0.0), touch: Touch::Idle, press }
     }
 
     /// Whether the content under the press overflows along the swipe axis.
@@ -165,8 +178,10 @@ impl SwipeMember {
         if dx * dx + dy * dy <= self.slop * self.slop {
             return ArenaDecision::Pending;
         }
-        // Text with a selection keeps the touch, as Base UI does.
-        if self.selecting.get() {
+        // A slider or a selection keeps the touch, and the sheet stays. While the sheet is pending, Rune does not pass
+        // a slider its drag, so the value would not follow the finger.
+        let press = self.press.get();
+        if press.selecting || press.slider {
             self.touch = Touch::Done;
             return ArenaDecision::Reject;
         }
