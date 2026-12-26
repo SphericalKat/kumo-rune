@@ -1054,8 +1054,6 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
                         tx.live_only();
                     } else {
                         ui.artifacts.set_measured_width(&cell, rect[2]);
-                        // An open field follows its cell; only opening and closing animate.
-                        tx.instant();
                     }
                 }))
                 .child(finder.justify_self(JustifySelf::End).grid_place(0, 1, 0, 1));
