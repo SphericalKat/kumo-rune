@@ -1355,7 +1355,11 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             } else {
                 visual.w_full()
             };
-            let visual = visual.focus_within_flat().focus_ring(1.5, 0.0, k.focus_soft()).focus_ring_always();
+            let visual = visual
+                .focus_within_flat()
+                .focus_ring(1.5, 0.0, k.focus_soft())
+                .focus_ring_always()
+                .cursor(Cursor::Pointer);
             let title = if shown_ref.is_empty() { name.clone() } else { labels.ref_button(&shown_ref) };
             headless::Button::new(visual)
                 .label(name.clone())
