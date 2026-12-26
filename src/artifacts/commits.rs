@@ -105,6 +105,7 @@ impl<'a> ArtifactsAuthorLabel<'a> {
                     .variant(LinkVariant::Current)
                     .font(name_style)
                     .color(name_class)
+                    .truncate()
                     .build(k)
                     .help(self.person.email.clone()),
             );
