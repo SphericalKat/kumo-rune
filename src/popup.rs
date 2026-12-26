@@ -61,6 +61,37 @@ fn store_placed(
     rect: [f32; 4],
     panel_size: Option<[f32; 2]>,
 ) {
+    let placed =
+        placement(preferred, align, gap, margin, align_offset, contain, show_arrow, root, anchor, rect, panel_size);
+    let popups = &mut lens(s).popups;
+    popups.place(id.to_owned(), placed.arrow, placed.origin, placed.side, [anchor, placed.visual]);
+    popups.set_shift(id, placed.shift);
+}
+
+/// Where a popup with a rectangle lands: its shift, arrow, scale origin, side and rectangle after the shift.
+struct Placed {
+    shift: [f32; 2],
+    origin: [f32; 2],
+    arrow: Arrow,
+    side: Side,
+    visual: [f32; 4],
+}
+
+/// The placement from the window, the anchor and the popup's rectangle. A pure function, so the first frame can use it.
+#[expect(clippy::too_many_arguments, reason = "anchor, panel, placement and containment")]
+fn placement(
+    preferred: Side,
+    align: rune::Align,
+    gap: f32,
+    margin: f32,
+    align_offset: f32,
+    contain: bool,
+    show_arrow: bool,
+    root: [f32; 4],
+    anchor: [f32; 4],
+    rect: [f32; 4],
+    panel_size: Option<[f32; 2]>,
+) -> Placed {
     let window = [root[0], root[1], root[0] + root[2], root[1] + root[3]];
     let [_, _, w, h] = rect;
     let (w, h) = (w.max(1.0), h.max(1.0));
@@ -116,7 +147,7 @@ fn store_placed(
     } else if align != rune::Align::Center && collide.abs() <= 1.0 {
         if align == rune::Align::End { 1.0 } else { 0.0 }
     } else {
-        0.0
+        0.5
     };
     let side = match arrow.side {
         Side::Top => (h + gap) / h,
@@ -126,9 +157,40 @@ fn store_placed(
     };
     let side = if horizontal && dy.abs() > gap { (anchor[1] + anchor[3] / 2.0 - visual[1]) / h } else { side };
     let origin = if horizontal { [cross, side] } else { [side, cross] };
-    let popups = &mut lens(s).popups;
-    popups.place(id.to_owned(), arrow, origin, resolved, [anchor, visual]);
-    popups.set_shift(id, [dx, dy]);
+    Placed { shift: [dx, dy], origin, arrow, side: resolved, visual }
+}
+
+/// The placement of a popup in this build, from the layouts that settle in the same commit. `None` until the
+/// popup, its anchor, its natural size and the window are all laid out.
+#[expect(clippy::too_many_arguments, reason = "the same inputs as arrowed")]
+fn placed_now(
+    anchor: &PlacementAnchor,
+    trigger: &str,
+    preferred: Side,
+    align: rune::Align,
+    gap: f32,
+    margin: f32,
+    align_offset: f32,
+    contain: bool,
+    show_arrow: bool,
+    content: &str,
+    natural: Option<&(String, f32, f32)>,
+) -> Option<Placed> {
+    let root = rune::memo::layout_with("kit-root", |r| r)?;
+    let anchor = match anchor {
+        PlacementAnchor::Trigger => rune::memo::layout_with(trigger, |r| r)?,
+        PlacementAnchor::Key(k) => rune::memo::layout_with(k, |r| r)?,
+        PlacementAnchor::Rect(r) => *r,
+    };
+    let rect = rune::memo::layout_with(content, |r| r)?;
+    let panel_size = match natural {
+        Some((key, pw, ph)) => {
+            let (pw, ph) = (*pw, *ph);
+            Some(rune::memo::layout_with(key, move |r| [r[2] + pw, r[3] + ph])?)
+        }
+        None => None,
+    };
+    Some(placement(preferred, align, gap, margin, align_offset, contain, show_arrow, root, anchor, rect, panel_size))
 }
 
 /// The panel of a tooltip or a popover, with an arrow that follows the trigger. `inner_edge` draws the edge inside the
@@ -199,6 +261,27 @@ fn arrowed(
     for shadow in SHADOW_MD {
         panel = panel.box_shadow(*shadow);
     }
+    let now = placed_now(
+        &anchor_kind,
+        &trigger,
+        side,
+        align,
+        gap,
+        margin,
+        align_offset,
+        contain,
+        show_arrow,
+        &content_key,
+        natural.as_ref(),
+    );
+    let (offset, origin) = match now {
+        Some(p) => (p.shift, p.origin),
+        None => {
+            let shift = ui.popups.shift(key).unwrap_or((0.0, 0.0));
+            ([shift.0, shift.1], ui.popups.origin(key, side))
+        }
+    };
+    panel = panel.offset(offset[0], offset[1]).origin(origin[0], origin[1]);
     let preferred = side;
     panel.key(content_key).child(edge).child(holder).on_layout_any(move |rect, tx: &mut Tx| {
         let (lens, id) = (Rc::clone(&lens), id.clone());
@@ -895,7 +978,6 @@ impl<'a> Tooltip<'a> {
                 self.arrow,
                 k,
             );
-            let origin = self.ui.popups.origin(&self.key, self.side);
             let curve = Curve::tween_proportional(POPUP, EASE);
             let escape = {
                 let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
@@ -914,7 +996,6 @@ impl<'a> Tooltip<'a> {
                 .on_press(TxHandler::from_erased(|_, _| {}))
                 .chain_on_escape_handler(escape)
                 .escape_band(HOVERED_TIP)
-                .origin(origin[0], origin[1])
                 .transition(Transition::scale(0.9))
                 .transition_motion(if sudden { Anim::INSTANT } else { curve }, if cut { Anim::INSTANT } else { curve })
         });
@@ -1500,19 +1581,11 @@ impl<'a> Popover<'a> {
                 true,
                 k,
             );
-            let shift = self.ui.popups.shift(&self.key).unwrap_or((0.0, 0.0));
-            if shift.0 != 0.0 || shift.1 != 0.0 {
-                panel = panel.offset(shift.0, shift.1);
-            }
             let curve = Curve::tween_proportional(POPUP, EASE);
             if self.legacy {
                 panel = panel.transition(Transition::opacity()).transition_motion(curve, curve);
             } else {
-                let origin = self.ui.popups.origin(&self.key, self.side);
-                panel = panel
-                    .origin(origin[0], origin[1])
-                    .transition(Transition::scale(0.9))
-                    .transition_motion(curve, curve);
+                panel = panel.transition(Transition::scale(0.9)).transition_motion(curve, curve);
             }
             if hover_open {
                 panel = hover_panel(panel, self.ui, &self.key);
