@@ -26,7 +26,7 @@ use super::types::{
 use super::util::{
     base_name, derive_repo_state, find_paths, find_readme, join_path, linked, parent_path, ref_label, resolve_location,
 };
-use crate::base::{EASE, FAST, On, SHADOW_LG, SHADOW_XS, Size, fade, glyph, on, ringed, say, still};
+use crate::base::{EASE, FAST, On, SHADOW_LG, SHADOW_XS, Size, fade, focus_line_ring, glyph, on, ringed, say, still};
 use crate::dialog::LayerDialog;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -1578,6 +1578,7 @@ fn build_artifacts_tree<'a, S: 'static>(
     let select_access = Rc::clone(&block);
     let expanded_access = Rc::clone(&block);
     let selected_label = current.clone();
+    let label_key = format!("{key}-name");
     let mut tree = FileTree::new(key, state, access)
         .paths(paths)
         .compact_folders(!fallback)
@@ -1596,11 +1597,12 @@ fn build_artifacts_tree<'a, S: 'static>(
             (!item.directory).then(|| {
                 let selected = selected_label.as_deref() == Some(item.path.as_str());
                 let style = weight(SM, if selected { 500.0 } else { 400.0 });
-                row()
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .shrink()
-                    .child(ArtifactsFileLabel::new(item.label.clone()).style(style).build(&theme))
+                row().min_w(0.0).grow(1.0).shrink().child(
+                    ArtifactsFileLabel::new(item.label.clone())
+                        .key(format!("{label_key}-{}", item.path))
+                        .style(style)
+                        .build(&theme),
+                )
             })
         });
     if fallback && !matches {
@@ -1754,7 +1756,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             .child(trigger_icon)
             .child(label_el)
             .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle));
-        let trigger_content = ringed(trigger_content, 1.0, k.line, SHADOW_XS);
+        let trigger_content = focus_line_ring(ringed(trigger_content, 1.0, k.line, SHADOW_XS), 8.0, k);
         let (ta_open, place_open, start_open) = (Rc::clone(&self.tree_access), place.clone(), start.clone());
         let open_access = Rc::clone(&self.access);
         let open_press = TxHandler::new(move |s: &mut S, _tx| {
@@ -1832,8 +1834,10 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             tx.focus_when_shown(format!("sheet-{next}-row-0"), ring);
         });
 
+        let name_key = self.key.clone();
         let file_row = {
             let pick = Rc::clone(&pick);
+            let name_key = name_key.clone();
             let current = current.clone();
             let query = query.clone();
             let theme = *k;
@@ -1845,11 +1849,12 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 let pressed = Rc::clone(&pick);
                 let row_path_owned = row_path.to_owned();
                 let icon = options_file_icon(row_path, &icon_options, 20.0, &theme);
-                let mut label_col = col()
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .shrink()
-                    .child(ArtifactsFileLabel::new(base_name(row_path)).query(query.clone()).build(&theme));
+                let mut label_col = col().min_w(0.0).grow(1.0).shrink().child(
+                    ArtifactsFileLabel::new(base_name(row_path))
+                        .key(format!("{name_key}-{row_path}"))
+                        .query(query.clone())
+                        .build(&theme),
+                );
                 if let Some(folder) = folder_path.filter(|folder| !folder.is_empty()) {
                     label_col = label_col.child(
                         MatchedText::new(folder, query.clone())
@@ -2026,6 +2031,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                                 let shown = row_current.as_deref() == Some(entry.name.as_str());
                                 let mut content = sheet_row(&row_theme).child(icon).child(
                                     ArtifactsFileLabel::new(entry.name.clone())
+                                        .key(format!("{name_key}-entry-{}", entry.name))
                                         .style(weight(BASE, if shown { 500.0 } else { 400.0 }))
                                         .build(&row_theme)
                                         .truncate()

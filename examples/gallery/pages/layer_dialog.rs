@@ -4,10 +4,10 @@ use kumo_rune::{
 };
 use rune::{El, Span, TextEdit, col, el, rich, row};
 
-use super::Demos;
+use super::{Demos, GERMAN};
 
 pub struct State {
-    open: [bool; 15],
+    open: [bool; 16],
     hostname: TextEdit,
     display: TextEdit,
     service: TextEdit,
@@ -32,7 +32,7 @@ pub struct State {
 impl Default for State {
     fn default() -> State {
         State {
-            open: [false; 15],
+            open: [false; 16],
             hostname: TextEdit::new("api.example.com"),
             display: TextEdit::new("Production API"),
             service: TextEdit::default(),
@@ -549,6 +549,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k, layer);
     }
 
+    // 15: alert with German words
+    {
+        let de = Theme { words: &GERMAN, ..*k };
+        let body = col().w_full().child(secondary("Der Eintrag wird dauerhaft entfernt.", &de));
+        LayerDialog::new(&s.ui, "layer-german", "Eintrag löschen", body, p.open[15])
+            .alert(true)
+            .action(LayerDialogAction::new("Löschen"))
+            .viewport(width, height)
+            .on_close(|s: &mut crate::State| page(s).open[15] = false)
+            .build(&de, layer);
+    }
+
     vec![
         (
             "Action",
@@ -694,6 +706,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                         })
                         .build(k),
                 ),
+        ),
+        (
+            "German words",
+            Button::new("Open German alert")
+                .on_press(|s: &mut crate::State| page(s).open[15] = true)
+                .build(k),
         ),
     ]
 }

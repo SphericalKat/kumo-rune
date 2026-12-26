@@ -116,6 +116,18 @@ pub(crate) fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El 
     e.box_shadow(Shadow { spread: width, color, ..Shadow::default() })
 }
 
+/// Turns the 1 px line ring of `e` into the focus colour while `e` has any focus, as Kumo's `focus:ring-kumo-focus/50`.
+pub(crate) fn focus_line_ring(e: El, radius: f32, k: &Theme) -> El {
+    let ring = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(radius)
+        .focus_ring(1.0, 0.0, crate::button::instead_of(k.line, k.focus_soft(), k.canvas))
+        .focus_ring_always()
+        .inert()
+        .a11y_hidden();
+    e.child(ring)
+}
+
 thread_local! {
     /// The pixels per point of the screen, as [`crate::Ui::poll`] last saw them.
     static SCREEN_SCALE: Cell<f32> = const { Cell::new(2.0) };
