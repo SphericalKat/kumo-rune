@@ -101,6 +101,43 @@ const SHARED_BASH: &str = r##"cargo run"##;
 const SHARED_TOML: &str = r##"kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }"##;
 
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+    // code: Basic
+    let basic = source::rust(BASIC).build(k);
+    // end
+
+    // code: Result
+    let result = source::rust(RESULT).build(k);
+    // end
+
+    // code: Rust
+    let rust_block = source::rust(RUST).build(k);
+    // end
+
+    // code: Bash
+    let bash = Code::new(BASH).lang(CodeLang::Bash).build(k);
+    // end
+
+    // code: TOML
+    let toml = Code::new(TOML).lang(CodeLang::Toml).build(k);
+    // end
+
+    // code: Diff
+    let diff = Code::new(DIFF).lang(CodeLang::Diff).build(k);
+    // end
+
+    // code: Highlight Lines
+    let highlight_lines = source::rust(HIGHLIGHT).highlight_lines([5, 6]).build(k);
+    // end
+
+    // code: Line Numbers
+    let line_numbers = source::rust(LINES).show_line_numbers(true).build(k);
+    // end
+
+    // code: Copy Button
+    let copy_button = Code::new(COPY).lang(CodeLang::Bash).show_copy_button(true).copies(&s.ui, "code-copy").build(k);
+    // end
+
+    // code: Plain
     let plain_left = {
         let block = source::rust(PLAIN).variant(CodeVariant::Plain).show_line_numbers(true);
         el().padding(8.0).border_sides([0.0, 1.0, 0.0, 0.0], k.line).border_layout().child(block.build(k))
@@ -113,47 +150,33 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .copies(&s.ui, "code-plain-copy");
         el().padding(8.0).child(block.build(k))
     };
-    let plain = col()
-        .w_fit()
-        .radius(4.0)
-        .border(1.0, k.line)
-        .border_layout()
-        .child(plain_left)
-        .child(plain_right);
+    let plain = col().w_fit().radius(4.0).border(1.0, k.line).border_layout().child(plain_left).child(plain_right);
+    // end
+
+    // code: Full Featured
+    let full_featured =
+        source::rust(FULL).show_copy_button(true).highlight_lines([6, 7, 8, 9]).copies(&s.ui, "code-full").build(k);
+    // end
+
+    // code: Shared Provider
+    let shared_provider = col()
+        .child(source::rust(SHARED_RUST).build(k))
+        .child(Code::new(SHARED_BASH).lang(CodeLang::Bash).build(k))
+        .child(Code::new(SHARED_TOML).lang(CodeLang::Toml).build(k));
+    // end
+
     vec![
-        ("Basic", source::rust(BASIC).build(k)),
-        ("Result", source::rust(RESULT).build(k)),
-        ("Rust", source::rust(RUST).build(k)),
-        ("Bash", Code::new(BASH).lang(CodeLang::Bash).build(k)),
-        ("TOML", Code::new(TOML).lang(CodeLang::Toml).build(k)),
-        ("Diff", Code::new(DIFF).lang(CodeLang::Diff).build(k)),
-        (
-            "Highlight Lines",
-            source::rust(HIGHLIGHT).highlight_lines([5, 6]).build(k),
-        ),
-        (
-            "Line Numbers",
-            source::rust(LINES).show_line_numbers(true).build(k),
-        ),
-        (
-            "Copy Button",
-            Code::new(COPY).lang(CodeLang::Bash).show_copy_button(true).copies(&s.ui, "code-copy").build(k),
-        ),
+        ("Basic", basic),
+        ("Result", result),
+        ("Rust", rust_block),
+        ("Bash", bash),
+        ("TOML", toml),
+        ("Diff", diff),
+        ("Highlight Lines", highlight_lines),
+        ("Line Numbers", line_numbers),
+        ("Copy Button", copy_button),
         ("Plain", plain),
-        (
-            "Full Featured",
-            source::rust(FULL)
-                .show_copy_button(true)
-                .highlight_lines([6, 7, 8, 9])
-                .copies(&s.ui, "code-full")
-                .build(k),
-        ),
-        (
-            "Shared Provider",
-            col()
-                .child(source::rust(SHARED_RUST).build(k))
-                .child(Code::new(SHARED_BASH).lang(CodeLang::Bash).build(k))
-                .child(Code::new(SHARED_TOML).lang(CodeLang::Toml).build(k)),
-        ),
+        ("Full Featured", full_featured),
+        ("Shared Provider", shared_provider),
     ]
 }
