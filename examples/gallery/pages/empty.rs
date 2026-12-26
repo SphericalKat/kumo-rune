@@ -30,7 +30,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             Empty::new("No packages found")
                 .description("Get started by installing your first package.")
                 .icon(&icons::PACKAGE)
-                .command("npm install @cloudflare/kumo")
+                .command("cargo add kumo-rune --git https://github.com/SphericalKat/kumo-rune --branch main")
                 .copies(&s.ui, "empty-command")
                 .content(
                     row().gap(8.0).children([
@@ -48,7 +48,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .description("Get started by creating your first project using the command below.")
                 .icon(&icons::FOLDER_OPEN)
                 .icon_color(k.text_inactive)
-                .command("npm create kumo-project")
+                .command("cargo new kumo-project")
                 .copies(&s.ui, "empty-project-command")
                 .build(k),
         ),

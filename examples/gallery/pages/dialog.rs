@@ -329,7 +329,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     {
         let close = close_handler(6);
         let before = "This dialog uses ";
-        let code = "className=\"max-w-lg\"";
+        let code = ".max_width(512.0)";
         let content = format!(
             "{before}{code} and should stay capped around 512px on desktop."
         );

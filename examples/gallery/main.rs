@@ -6,6 +6,7 @@ mod menu_icon;
 mod pages;
 mod search;
 mod shell;
+mod source;
 
 use std::cell::Cell;
 
@@ -153,7 +154,7 @@ fn route(url: &str) -> (Option<String>, Option<usize>) {
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = pages::poll(s, clock, tx) | search::poll(s, tx);
+    let mut changed = pages::poll(s, clock, tx) | search::poll(s, tx) | source::poll(tx);
     if s.address != s.page {
         s.address.clone_from(&s.page);
         let _ = tx.push_url(&format!("#{}", s.page.as_deref().unwrap_or_default()));
@@ -374,6 +375,8 @@ const SCENES: &[Scene] = popup_scenes!(
 );
 
 fn main() {
+    #[cfg(debug_assertions)]
+    source::check(&init());
     use_browser_svg_font();
     App::new(AppSpec::<State> {
         fonts: type_::FONTS,

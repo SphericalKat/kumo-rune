@@ -167,14 +167,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k),
     ));
 
-    // 8 React Node Label
+    // 8 Element Label
     let control = Input::new(&page.node_label)
         .placeholder("billing@company.com")
         .label("Email for billing")
         .on_edit(|s| &mut state(s).node_label)
         .build(k);
     let l = row().items_center().gap(4.0).child(rich_label("Email for ", "billing", "", k));
-    out.push(("React Node Label", Field::with_label(Label::new("").content(l), control).build(k)));
+    out.push(("Element Label", Field::with_label(Label::new("").content(l), control).build(k)));
 
     // 9 Controlled onChange
     let desc = if page.on_change.text.is_empty() {

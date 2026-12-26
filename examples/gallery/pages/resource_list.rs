@@ -81,7 +81,7 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .w_full()
             .child(heading("Usage Example", 3, k).mb(8.0))
             .child(code(
-                "// Read from KV\nconst value = await KV.get('key');\n\n// Write to KV\nawait KV.put('key', 'value');",
+                "// Add the crate to Cargo.toml\nkumo-rune = { git = \"https://github.com/SphericalKat/kumo-rune\", branch = \"main\" }\n\n// Build a primary button\nlet save = Button::new(\"Save\").primary().build(k);",
                 k,
             )),
         k,

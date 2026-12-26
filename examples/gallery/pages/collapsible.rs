@@ -48,7 +48,7 @@ const ACCORDION: [(&str, &str, &str); 3] = [
     (
         "acc-1",
         "How do I install it?",
-        "Run `npm install @cloudflare/kumo` and import the components you need.",
+        "Run `cargo add kumo-rune --git https://github.com/SphericalKat/kumo-rune --branch main` and use the components you need.",
     ),
     (
         "acc-2",

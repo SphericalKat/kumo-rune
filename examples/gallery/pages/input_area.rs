@@ -210,7 +210,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k),
     ));
 
-    // 11 React Node Label
+    // 11 Element Label
     let control = InputArea::new(&page.node_label)
         .placeholder("Add notes for the reviewer...")
         .label("Notes for review")
@@ -219,7 +219,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .on_edit(|s| &mut state(s).node_label)
         .build(k);
     let l = row().items_center().gap(4.0).child(rich_label("Notes for ", "review", "", k));
-    out.push(("React Node Label", Field::with_label(Label::new("").content(l), control).build(k)));
+    out.push(("Element Label", Field::with_label(Label::new("").content(l), control).build(k)));
 
     // 12 Error Content
     let control = InputArea::new(&page.error_content)

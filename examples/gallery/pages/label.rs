@@ -154,7 +154,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Basic", basic),
         ("Optional Field", optional_field),
         ("With Tooltip", tooltip_field),
-        ("ReactNode Label Content", react_node),
+        ("Element Label Content", react_node),
         ("Form with Mixed Fields", form),
         ("Standalone Label", standalone),
         ("German words", german),

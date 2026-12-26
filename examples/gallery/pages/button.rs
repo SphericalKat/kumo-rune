@@ -7,18 +7,64 @@ use super::Demos;
 pub struct State {}
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+    // code: Basic
     let basic = row().items_center().gap(8.0)
         .child(Button::new("Button").build(k))
         .child(Button::icon_only(&icons::PLUS, "Add").build(k));
+    // end
+
+    // code: Primary
+    let primary = Button::new("Primary").primary().build(k);
+    // end
+
+    // code: Secondary
+    let secondary = Button::new("Secondary").build(k);
+    // end
+
+    // code: Ghost
+    let ghost = Button::new("Ghost").ghost().build(k);
+    // end
+
+    // code: Destructive
+    let destructive = Button::new("Destructive").destructive().build(k);
+    // end
+
+    // code: Outline
+    let outline = Button::new("Outline").outline().build(k);
+    // end
+
+    // code: Secondary Destructive
+    let secondary_destructive = Button::new("Secondary Destructive").variant(ButtonVariant::SecondaryDestructive).build(k);
+    // end
+
+    // code: Sizes
     let sizes = row().items_center().gap(12.0).children([
         Button::new("Extra Small").size(Size::Xs).build(k),
         Button::new("Small").size(Size::Sm).build(k),
         Button::new("Base").size(Size::Base).build(k),
         Button::new("Large").size(Size::Lg).build(k),
     ]);
+    // end
+
+    // code: With Icon
+    let with_icon = Button::new("Create Worker").icon(&icons::PLUS).build(k);
+    // end
+
+    // code: Icon Only
     let icon_only = row().items_center().gap(12.0)
         .child(Button::icon_only(&icons::PLUS, "Add item").build(k))
         .child(Button::icon_only(&icons::PLUS, "Add item").circle().build(k));
+    // end
+
+    // code: Loading
+    let loading = Button::new("Loading...").primary().loading(true).build(k);
+    // end
+
+    // code: Disabled
+    let disabled = Button::new("Disabled").disabled(true).build(k);
+    // end
+
+    // code: Title
     let title = row().items_center().gap(12.0)
         .child(Button::new("Create Worker").title("Create a new Worker").build_with(&s.ui, "btn-title-create", k, layer))
         .child(
@@ -32,6 +78,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .title("You need edit access to create a Worker")
                 .build_with(&s.ui, "btn-title-disabled", k, layer),
         );
+    // end
+
+    // code: Link as Button
     let links = row().items_center().gap(12.0)
         .child(Button::new("Read Link docs").variant(ButtonVariant::Secondary).href("/components/link").build(k))
         .child(
@@ -42,11 +91,36 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .external(true)
                 .build(k),
         );
+    // end
+
+    // code: Link Tooltip
     let link_tooltip = Button::new("Read Link docs")
         .variant(ButtonVariant::Secondary)
         .href("/components/link")
         .title("Opens the Link component docs")
         .build_with(&s.ui, "btn-link-tooltip", k, layer);
+    // end
+
+    // code: Disabled Link
+    let disabled_links = row().items_center().gap(12.0)
+        .child(
+            Button::new("Disabled link")
+                .variant(ButtonVariant::Secondary)
+                .href("/components/link")
+                .disabled(true)
+                .build(k),
+        )
+        .child(
+            Button::new("Disabled with tooltip")
+                .variant(ButtonVariant::Secondary)
+                .href("/components/link")
+                .disabled(true)
+                .title("You need edit access to continue")
+                .build_with(&s.ui, "btn-link-disabled-tooltip", k, layer),
+        );
+    // end
+
+    // code: Own Content
     let own_content = col()
         .gap(8.0)
         .child(
@@ -109,35 +183,21 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .child(Button::new("Disabled").disabled(true).content(|_, font, ink| say("Disabled", font, ink)).build(k))
                 .child(Button::new("Disabled").destructive().disabled(true).content(|_, font, ink| say("Disabled", font, ink)).build(k)),
         );
-    let disabled_links = row().items_center().gap(12.0)
-        .child(
-            Button::new("Disabled link")
-                .variant(ButtonVariant::Secondary)
-                .href("/components/link")
-                .disabled(true)
-                .build(k),
-        )
-        .child(
-            Button::new("Disabled with tooltip")
-                .variant(ButtonVariant::Secondary)
-                .href("/components/link")
-                .disabled(true)
-                .title("You need edit access to continue")
-                .build_with(&s.ui, "btn-link-disabled-tooltip", k, layer),
-        );
+    // end
+
     vec![
         ("Basic", basic),
-        ("Primary", Button::new("Primary").primary().build(k)),
-        ("Secondary", Button::new("Secondary").build(k)),
-        ("Ghost", Button::new("Ghost").ghost().build(k)),
-        ("Destructive", Button::new("Destructive").destructive().build(k)),
-        ("Outline", Button::new("Outline").outline().build(k)),
-        ("Secondary Destructive", Button::new("Secondary Destructive").variant(ButtonVariant::SecondaryDestructive).build(k)),
+        ("Primary", primary),
+        ("Secondary", secondary),
+        ("Ghost", ghost),
+        ("Destructive", destructive),
+        ("Outline", outline),
+        ("Secondary Destructive", secondary_destructive),
         ("Sizes", sizes),
-        ("With Icon", Button::new("Create Worker").icon(&icons::PLUS).build(k)),
+        ("With Icon", with_icon),
         ("Icon Only", icon_only),
-        ("Loading", Button::new("Loading...").primary().loading(true).build(k)),
-        ("Disabled", Button::new("Disabled").disabled(true).build(k)),
+        ("Loading", loading),
+        ("Disabled", disabled),
         ("Title", title),
         ("Link as Button", links),
         ("Link Tooltip", link_tooltip),

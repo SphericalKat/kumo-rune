@@ -2,128 +2,111 @@ use kumo_rune::{Code, CodeLang, CodeVariant, Theme};
 use rune::{El, col, el};
 
 use super::Demos;
+use crate::source;
 
 #[derive(Default)]
 pub struct State {}
 
-const BASIC: &str = r##"const greeting = "Hello, World!";
-console.log(greeting);"##;
-const TYPESCRIPT: &str = r##"interface User {
-  id: string;
-  name: string;
-  email: string;
+const BASIC: &str = r##"let greeting = "Hello, World!";
+println!("{greeting}");"##;
+const RESULT: &str = r##"struct User {
+    id: String,
+    name: String,
+    email: String,
 }
 
-async function fetchUser(id: string): Promise<User> {
-  const response = await fetch(`/api/users/${id}`);
-  return response.json();
+fn fetch_user(id: &str) -> Result<User, Error> {
+    let response = client.get(format!("/api/users/{id}")).send()?;
+    response.json()
 }"##;
-const REACT: &str = r##"import { useState } from "react";
+const RUST: &str = r##"use kumo_rune::{Button, Text, Theme};
+use rune::{Cx, El, col};
 
-export function Counter() {
-  const [count, setCount] = useState(0);
-  
-  return (
-    <button onClick={() => setCount(c => c + 1)}>
-      Count: {count}
-    </button>
-  );
-}"##;
-const BASH: &str = r##"# Install Kumo
-npm install @cloudflare/kumo
+struct State {
+    count: u32,
+}
 
-# Or with pnpm
-pnpm add @cloudflare/kumo
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
+    col()
+        .child(Text::new(format!("Count: {}", s.count)).build(k))
+        .child(Button::new("Add one").on_press(|s: &mut State| s.count += 1).build(k))
+}"##;
+const BASH: &str = r##"# Add kumo-rune to your app
+cargo add kumo-rune --git https://github.com/SphericalKat/kumo-rune --branch main
 
-# Start development server
-pnpm dev"##;
-const JSON: &str = r##"{
-  "name": "@cloudflare/kumo",
-  "version": "1.9.0",
-  "dependencies": {
-    "react": "^19.0.0",
-    "shiki": "^4.0.0"
-  }
-}"##;
-const CSS: &str = r##".button {
-  background: var(--color-brand);
-  border-radius: 0.5rem;
-  padding: 0.5rem 1rem;
-  
-  &:hover {
-    background: var(--color-brand-hover);
-  }
-}"##;
-const HIGHLIGHT: &str = r##"function processData(items: string[]) {
-  // Filter out empty items
-  const filtered = items.filter(Boolean);
-  
-  // Transform to uppercase (highlighted)
-  const transformed = filtered.map(item => item.toUpperCase());
-  
-  // Return sorted result
-  return transformed.toSorted();
-}"##;
-const LINES: &str = r##"import { useState, useEffect } from "react";
+# Run the app
+cargo run"##;
+const TOML: &str = r##"[package]
+name = "my-app"
+version = "0.1.0"
+edition = "2024"
 
-export function useWindowSize() {
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  
-  useEffect(() => {
-    function handleResize() {
-      setSize({
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
-    }
+[dependencies]
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }"##;
+const DIFF: &str = r##"--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -6,2 +6,3 @@
+ [dependencies]
++kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }
+ rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }"##;
+const HIGHLIGHT: &str = r##"fn process_names(names: &[String]) -> Vec<String> {
+    // Skip empty names
+    let kept: Vec<&String> = names.iter().filter(|n| !n.is_empty()).collect();
     
-    handleResize();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
-  
-  return size;
+    // Upper-case each name (highlighted)
+    let mut result: Vec<String> = kept.iter().map(|n| n.to_uppercase()).collect();
+    
+    // Sort and return
+    result.sort();
+    result
 }"##;
-const COPY: &str = r##"npm install @cloudflare/kumo"##;
-const PLAIN: &str = r##"type EmbeddedOptions = {
-  enabled: boolean;
-  target: string;
+const LINES: &str = r##"use std::collections::HashMap;
+
+fn count_words(text: &str) -> HashMap<&str, usize> {
+    let mut counts = HashMap::new();
+
+    for word in text.split_whitespace() {
+        *counts.entry(word).or_insert(0) += 1;
+    }
+
+    counts
+}"##;
+const COPY: &str = r##"cargo add kumo-rune --git https://github.com/SphericalKat/kumo-rune --branch main"##;
+const PLAIN: &str = r##"struct EmbeddedOptions {
+    enabled: bool,
+    target: String,
+}
+
+let options = EmbeddedOptions {
+    enabled: true,
+    target: "#preview".to_string(),
 };
 
-const options = {
-  enabled: true,
-  target: "#preview",
-} satisfies EmbeddedOptions;
+println!("{}", options.target);"##;
+const FULL: &str = r##"use kumo_rune::{Code, Theme};
+use rune::{El, col};
 
-console.log(options);"##;
-const FULL: &str = r##"import { ShikiProvider, CodeHighlighted } from "@cloudflare/kumo/code";
-
-export function CodeExample({ code, language }: Props) {
-  return (
-    <ShikiProvider
-      engine="javascript"
-      languages={["tsx", "typescript", "bash", "json"]}
-    >
-      <CodeHighlighted
-        code={code}
-        lang={language}
-        showCopyButton
-      />
-    </ShikiProvider>
-  );
+fn code_example(code: &str, k: &'static Theme) -> El {
+    col().child(
+        Code::new(code)
+            .show_copy_button(true)
+            .show_line_numbers(true)
+            .build(k),
+    )
 }"##;
-const SHARED_TS: &str = r##"const config = { theme: "dark" };"##;
-const SHARED_BASH: &str = r##"npm run build"##;
-const SHARED_JSON: &str = r##"{ "success": true }"##;
+const SHARED_RUST: &str = r##"let k = Theme::of(cx.system_dark());"##;
+const SHARED_BASH: &str = r##"cargo run"##;
+const SHARED_TOML: &str = r##"kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }"##;
 
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let plain_left = {
-        let block = Code::new(PLAIN).lang(CodeLang::TypeScript).variant(CodeVariant::Plain).show_line_numbers(true);
+        let block = source::rust(PLAIN).variant(CodeVariant::Plain).show_line_numbers(true);
         el().padding(8.0).border_sides([0.0, 1.0, 0.0, 0.0], k.line).border_layout().child(block.build(k))
     };
     let plain_right = {
-        let block = Code::new(PLAIN)
-            .lang(CodeLang::TypeScript)
+        let block = source::rust(PLAIN)
             .variant(CodeVariant::Plain)
             .show_copy_button(true)
             .highlight_lines([6, 7, 8, 9])
@@ -138,19 +121,19 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .child(plain_left)
         .child(plain_right);
     vec![
-        ("Basic", Code::new(BASIC).lang(CodeLang::TypeScript).build(k)),
-        ("TypeScript", Code::new(TYPESCRIPT).lang(CodeLang::TypeScript).build(k)),
-        ("React", Code::new(REACT).lang(CodeLang::Tsx).build(k)),
+        ("Basic", source::rust(BASIC).build(k)),
+        ("Result", source::rust(RESULT).build(k)),
+        ("Rust", source::rust(RUST).build(k)),
         ("Bash", Code::new(BASH).lang(CodeLang::Bash).build(k)),
-        ("JSON", Code::new(JSON).lang(CodeLang::Json).build(k)),
-        ("CSS", Code::new(CSS).lang(CodeLang::Css).build(k)),
+        ("TOML", Code::new(TOML).lang(CodeLang::Toml).build(k)),
+        ("Diff", Code::new(DIFF).lang(CodeLang::Diff).build(k)),
         (
             "Highlight Lines",
-            Code::new(HIGHLIGHT).lang(CodeLang::TypeScript).highlight_lines([5, 6]).build(k),
+            source::rust(HIGHLIGHT).highlight_lines([5, 6]).build(k),
         ),
         (
             "Line Numbers",
-            Code::new(LINES).lang(CodeLang::TypeScript).show_line_numbers(true).build(k),
+            source::rust(LINES).show_line_numbers(true).build(k),
         ),
         (
             "Copy Button",
@@ -159,8 +142,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         ("Plain", plain),
         (
             "Full Featured",
-            Code::new(FULL)
-                .lang(CodeLang::Tsx)
+            source::rust(FULL)
                 .show_copy_button(true)
                 .highlight_lines([6, 7, 8, 9])
                 .copies(&s.ui, "code-full")
@@ -169,9 +151,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         (
             "Shared Provider",
             col()
-                .child(Code::new(SHARED_TS).lang(CodeLang::TypeScript).build(k))
+                .child(source::rust(SHARED_RUST).build(k))
                 .child(Code::new(SHARED_BASH).lang(CodeLang::Bash).build(k))
-                .child(Code::new(SHARED_JSON).lang(CodeLang::Json).build(k)),
+                .child(Code::new(SHARED_TOML).lang(CodeLang::Toml).build(k)),
         ),
     ]
 }

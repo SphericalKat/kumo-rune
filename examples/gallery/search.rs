@@ -31,7 +31,7 @@ const ITEMS: &[Item] = &[
     ("Charts", Guide, "Charts", "charts", "Charts built on ECharts."),
     ("Charts", Guide, "Maps", "maps", "Map chart components for visualizing geographic data with GeoJSON."),
     ("Charts", Guide, "Custom Chart", "custom", "Example charts using the Chart component."),
-    ("Components", Component, "CodeHighlighted", "code-highlighted", "Syntax-highlighted code blocks powered by Shiki."),
+    ("Components", Component, "CodeHighlighted", "code-highlighted", "Syntax-highlighted code blocks."),
     ("Components", Component, "Flow", "flow", "A diagram component for visualizing sequential and parallel workflows."),
     ("Data Visualization", Component, "BubbleMap", "maps", "BubbleMap component"),
     ("Data Visualization", Component, "ChoroplethMap", "maps", "ChoroplethMap component"),
