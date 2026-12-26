@@ -1329,6 +1329,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         .gap(8.0)
                         .child(
                             ArtifactsFileLabel::new(name.clone())
+                                .key(format!("{}-face-name", self.key))
                                 .style(weight(XS, 500.0).mono())
                                 .build(k)
                                 .grow(1.0)
