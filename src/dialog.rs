@@ -890,6 +890,10 @@ impl<'a> LayerDialog<'a> {
                 });
                 card = card.child(el().key("leaving").size(0.0, 0.0).a11y_hidden().on_mount_handler(leave));
             }
+            // A drag on the other axis is not a swipe: Kumo leaves it to the browser, which neither selects text nor presses a row.
+            // An outer element claims it here and does nothing, so the row or text under the finger does not act.
+            let cross_axis = DragHandler::from_erased(|_, _: &mut Drag, _: &mut Tx| {});
+            card = col().w_full().shrink().min_h(0.0).claims_drag_axis(!horizontal).on_drag_handler(cross_axis).child(card);
         }
         let mut dialog = headless::Dialog::new(self.key.clone()).label(self.title.clone()).open(true);
         if self.alert {
