@@ -13,6 +13,50 @@ use std::sync::LazyLock;
 
 use crate::Theme;
 
+/// Where a popup or menu points: another element by key, or a rectangle in window points.
+///
+/// ```
+/// # use kumo_rune::Anchor;
+/// let by_key: Anchor = "add-button".into();
+/// let by_rect: Anchor = [20.0, 40.0, 120.0, 36.0].into();
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub enum Anchor {
+    /// The element with this key, such as a button elsewhere in the window.
+    Key(String),
+    /// A rect in window points, as `[x, y, width, height]`.
+    Rect([f32; 4]),
+}
+
+impl From<&str> for Anchor {
+    fn from(key: &str) -> Self {
+        Anchor::Key(key.to_owned())
+    }
+}
+
+impl From<String> for Anchor {
+    fn from(key: String) -> Self {
+        Anchor::Key(key)
+    }
+}
+
+impl From<[f32; 4]> for Anchor {
+    fn from(rect: [f32; 4]) -> Self {
+        Anchor::Rect(rect)
+    }
+}
+
+/// What an open dialog or popup allows outside itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Modality {
+    /// Nothing outside reacts, and Tab stays inside.
+    Modal,
+    /// The page outside keeps working, and Tab leaves the popup.
+    NonModal,
+    /// The page outside reacts to the pointer, but Tab stays inside.
+    TrapFocus,
+}
+
 /// The four control heights: 20, 26, 36 and 40 points.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Size {
@@ -697,6 +741,9 @@ pub(crate) fn settle_at_once(
 /// It stays in the layer while the popup is closed. Its offset depends on `open`, so Rune animates the change with the
 /// popup's own curve and reports the end. `done` gets `true` after the opening motion and `false` after the closing
 /// motion.
+///
+/// Place the element inside the popup's own host, such as the `place` or layer host that the panel is in. Outside that
+/// host Rune does not report its motion end, so the callback never runs.
 pub(crate) fn settled(key: &str, open: bool, enter: Anim, exit: Anim, done: Option<&On<bool>>) -> Option<El> {
     let done = Rc::clone(done?);
     let anim = if open { enter } else { exit };
