@@ -11,17 +11,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rune::{
-    BoolHandler, Drag, DragHandler, El, Icon, Key, KeyEvent, KeyHandler, MediaSource, MediaStream, Phase, Player,
-    PlayerState, PointerHandler, SurfaceFit, Tx, TxHandler, col, el, row, text,
+    Anim, BoolHandler, Curve, Drag, DragHandler, Easing, El, Icon, Key, KeyEvent, KeyHandler, MediaSource, MediaStream,
+    Phase, Player, PlayerState, PointerHandler, StepPosition, SurfaceFit, Tx, TxHandler, col, el, row, text,
 };
 
 use super::labels::Labels;
 use super::previews::{PreviewError, PreviewInput, data_url_bytes, render_file_card};
 use crate::base::{On, focus_ring, glyph};
-use crate::dropdown::{Dropdown, DropdownItem};
+use crate::dropdown::{Dropdown, DropdownItem, Submenu};
 use crate::icons;
 use crate::theme::Theme;
-use crate::type_::XS;
+use crate::type_::BASE;
 
 /// Seconds between two frames of the player while it plays or loads.
 const FRAME: Duration = Duration::from_millis(33);
@@ -47,13 +47,30 @@ const VIDEO_WIDTH: f32 = 768.0;
 /// The tallest the video is drawn, in points. Kumo uses `70vh`, which has no equal in Rune's preview.
 const VIDEO_MAX_HEIGHT: f32 = 480.0;
 
+/// The audio bar's height. Chrome draws it 54 points tall.
 const BAR_HEIGHT: f32 = 54.0;
+/// A button and the rail's box. Chrome uses 32 points.
 const BUTTON: f32 = 32.0;
-const ICON: f32 = 20.0;
-const RAIL_HEIGHT: f32 = 16.0;
+/// A button's icon. Chrome draws its 24-unit icon at 24 points.
+const ICON: f32 = 24.0;
+/// The height of a track. Chrome uses 4 points.
 const TRACK_HEIGHT: f32 = 4.0;
+/// The thumb of a slider. Chrome uses 12 points.
 const KNOB: f32 = 12.0;
-const VOLUME_WIDTH: f32 = 80.0;
+/// The space before the track in a rail or in the open volume slider. Chrome uses 16 points.
+const TRACK_INSET: f32 = 16.0;
+/// The width of the volume group when the slider is open: the slider and the mute button. Chrome uses 100 points.
+const VOLUME_OPEN: f32 = 100.0;
+/// The width of the volume slider when open: the 16 points before its track and the 52-point track.
+const VOLUME_SLIDER_OPEN: f32 = 68.0;
+/// The space between the play button and the current time, in points.
+const AFTER_PLAY: f32 = 5.0;
+/// The space between the current time and the length, in points.
+const AFTER_CURRENT: f32 = 4.0;
+/// The length of the width and opacity changes of the volume group and of the thumb. Chrome uses 0.3 seconds.
+const MOTION: f32 = 0.3;
+/// The length of the step that shows the open volume slider. Chrome uses 0.28 seconds.
+const SLIDER_STEP: f32 = 0.28;
 
 /// Whether a file is an audio file or a video file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +101,8 @@ pub(crate) struct MediaEntry {
     shown: Cell<Shown>,
     menu_open: Cell<bool>,
     volume_open: Cell<bool>,
+    /// Whether the pointer is over the rail. Its thumb shows then.
+    rail_hover: Cell<bool>,
     /// The time under a dragged rail, in seconds.
     scrub: Cell<Option<f64>>,
     /// Set by a pointer move over the picture; the next poll turns it into `moved_at`.
@@ -104,6 +123,7 @@ struct Shown {
     controls: bool,
     menu: bool,
     volume_open: bool,
+    rail_hover: bool,
     scrubbing: bool,
     picture_in_picture: bool,
 }
@@ -199,6 +219,7 @@ impl MediaEntry {
             shown: Cell::new(Shown::default()),
             menu_open: Cell::new(false),
             volume_open: Cell::new(false),
+            rail_hover: Cell::new(false),
             scrub: Cell::new(None),
             moved: Cell::new(false),
             moved_at: Cell::new(0.0),
@@ -220,6 +241,7 @@ impl MediaEntry {
             controls: self.kind == MediaKind::Audio || !playing || clock - self.moved_at.get() <= REST_SECONDS,
             menu: self.menu_open.get(),
             volume_open: self.volume_open.get(),
+            rail_hover: self.rail_hover.get(),
             scrubbing: self.scrub.get().is_some(),
             picture_in_picture: self.player.is_picture_in_picture(),
         }
@@ -290,6 +312,7 @@ pub(super) fn render(input: &PreviewInput, kind: MediaKind) -> Result<El, Previe
     })
 }
 
+/// The audio bar. Chrome draws it on the page with no fill, and its controls keep 10 points from each side.
 fn audio_bar(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     let shown = entry.snapshot(input.ui.now);
     row()
@@ -298,10 +321,7 @@ fn audio_bar(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
         .max_w(AUDIO_WIDTH)
         .h(BAR_HEIGHT)
         .items_center()
-        .gap(8.0)
-        .px(8.0)
-        .radius(BAR_HEIGHT / 2.0)
-        .fill(k.elevated)
+        .px(10.0)
         .children(bar_parts(entry, input, k, shown))
 }
 
@@ -384,22 +404,36 @@ fn bar_parts(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Sho
             hovered.volume_open.set(inside);
             poke(tx);
         });
+        let open = shown.volume_open;
         row()
             .key(format!("{}-volume-group", entry.key))
             .items_center()
-            .gap(4.0)
-            .children([mute, volume_slider(entry, labels, k, shown)])
+            .animated_changes()
+            .animated_width(if open { VOLUME_OPEN } else { BUTTON }, Anim::new(Curve::tween(MOTION, Easing::EASE)))
+            .children([volume_slider(entry, labels, k, shown), mute])
             .on_hover_change_handler(hover)
     };
     let menu = more_menu(entry, input, k, shown);
     vec![
         play,
-        text(clock_text(time)).font(XS).color(k.text_default),
-        rail(entry, &scrubber, k, time, length),
-        text(clock_text(length)).font(XS).color(k.text_default),
+        spacer(AFTER_PLAY),
+        time_text(time, k),
+        spacer(AFTER_CURRENT),
+        time_text(length, k),
+        rail(entry, &scrubber, k, shown),
         volume_group,
         menu,
     ]
+}
+
+/// A time as the bar shows it: 14 points, at 87% of the text colour, as Chrome draws it.
+fn time_text(seconds: f64, k: &Theme) -> El {
+    text(clock_text(seconds)).font(BASE).color(k.text_default.alpha(0.87))
+}
+
+/// A gap of fixed width between two parts of the bar.
+fn spacer(width: f32) -> El {
+    el().w(width).h(BUTTON)
 }
 
 /// Asks the app to build again on the next frame, after a handler changed the controls.
@@ -427,8 +461,20 @@ fn control_button(key: String, label: String, icon: &'static Icon, k: &Theme) ->
     focus_ring(button, k)
 }
 
-/// A slider with its track and knob. The knob sits between the filled and the empty part, which share the
-/// width that is left, so the knob centre is `fraction * (width - KNOB) + KNOB / 2`.
+/// The look of a slider: which part of the track is filled, and whether the thumb shows.
+#[derive(Clone, Copy)]
+struct SliderLook {
+    /// Whether the file has loaded, so the rest of the track counts as buffered.
+    loaded: bool,
+    /// Whether the thumb shows.
+    thumb: bool,
+    /// The space before and after the track, in points.
+    inset: (f32, f32),
+}
+
+/// A slider with its track and thumb, drawn as Chrome draws a media control. The played part is 87% of the text
+/// colour. The rest is 54% when the file has loaded, and 20% before. The thumb fades in over 0.3 seconds.
+/// The thumb sits between the played part and the rest, so its centre is `fraction * (width - KNOB) + KNOB / 2`.
 fn slider(
     key: String,
     label: String,
@@ -436,27 +482,45 @@ fn slider(
     max: f64,
     value_text: String,
     handlers: (DragHandler, KeyHandler),
+    look: SliderLook,
     k: &Theme,
 ) -> El {
     let fraction = if max > 0.0 { (value / max).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let (drag, keys) = handlers;
+    let played = k.text_default.alpha(0.87);
+    let rest = k.text_default.alpha(if look.loaded { 0.54 } else { 0.2 });
+    let (left, right) = look.inset;
     el().key(key)
         .role("slider")
         .label(label)
         .focusable(true)
-        .h(RAIL_HEIGHT)
+        .h(BUTTON)
         .range_value(value, 0.0, max.max(1e-6))
         .a11y_value(value_text)
         .on_drag_handler(drag)
         .on_key_handler(keys)
-        .child(row().w_full().h_full().items_center().children([
-            el().h(TRACK_HEIGHT).grow(fraction).radius(TRACK_HEIGHT / 2.0).fill(k.text_default),
-            el().size(KNOB, KNOB).radius(KNOB / 2.0).fill(k.text_default),
-            el().h(TRACK_HEIGHT).grow(1.0 - fraction).radius(TRACK_HEIGHT / 2.0).fill(k.line),
-        ]))
+        .child(
+            row().w_full().h_full().items_center().pl(left).pr(right).children([
+                el().h(TRACK_HEIGHT).grow(fraction).radius(TRACK_HEIGHT / 2.0).fill(played),
+                el().size(KNOB, KNOB)
+                    .radius(KNOB / 2.0)
+                    .fill(played)
+                    .animated_changes()
+                    .opacity(if look.thumb { 1.0 } else { 0.0 })
+                    .opacity_motion(Anim::new(Curve::tween(MOTION, Easing::EASE))),
+                el().h(TRACK_HEIGHT).grow(1.0 - fraction).radius(TRACK_HEIGHT / 2.0).fill(rest),
+            ]),
+        )
 }
 
-fn rail(entry: &Rc<MediaEntry>, label: &str, k: &Theme, time: f64, length: f64) -> El {
+fn rail(entry: &Rc<MediaEntry>, label: &str, k: &Theme, shown: Shown) -> El {
+    let time = shown.time_ms as f64 / 1000.0;
+    let length = shown.length_ms as f64 / 1000.0;
+    let hovered = Rc::clone(entry);
+    let hover = BoolHandler::from_erased(move |_s, inside, tx| {
+        hovered.rail_hover.set(inside);
+        poke(tx);
+    });
     let drag = {
         let entry = Rc::clone(entry);
         DragHandler::from_erased(move |_s, d: &mut Drag, tx: &mut Tx| {
@@ -497,6 +561,11 @@ fn rail(entry: &Rc<MediaEntry>, label: &str, k: &Theme, time: f64, length: f64) 
             true
         })
     };
+    let look = SliderLook {
+        loaded: shown.state != STATE_LOADING,
+        thumb: shown.rail_hover || shown.scrubbing,
+        inset: (TRACK_INSET, TRACK_INSET),
+    };
     slider(
         format!("{}-rail", entry.key),
         label.to_owned(),
@@ -504,9 +573,11 @@ fn rail(entry: &Rc<MediaEntry>, label: &str, k: &Theme, time: f64, length: f64) 
         length,
         format!("{} / {}", clock_text(time), clock_text(length)),
         (drag, keys),
+        look,
         k,
     )
     .grow(1.0)
+    .on_hover_change_handler(hover)
 }
 
 fn volume_slider(entry: &Rc<MediaEntry>, labels: &Labels, k: &Theme, shown: Shown) -> El {
@@ -536,7 +607,7 @@ fn volume_slider(entry: &Rc<MediaEntry>, labels: &Labels, k: &Theme, shown: Show
         })
     };
     let open = shown.volume_open;
-    let width = if open { VOLUME_WIDTH } else { 0.0 };
+    let look = SliderLook { loaded: true, thumb: open, inset: (TRACK_INSET, 0.0) };
     slider(
         format!("{}-volume", entry.key),
         labels.media_volume.clone(),
@@ -544,11 +615,14 @@ fn volume_slider(entry: &Rc<MediaEntry>, labels: &Labels, k: &Theme, shown: Show
         1.0,
         format!("{}%", shown.volume_pct),
         (drag, keys),
+        look,
         k,
     )
     .focusable(open)
-    .w(width)
+    .animated_changes()
+    .animated_width(if open { VOLUME_SLIDER_OPEN } else { 0.0 }, Anim::new(Curve::tween(MOTION, Easing::EASE)))
     .opacity(if open { 1.0 } else { 0.0 })
+    .opacity_motion(Anim::new(Curve::tween(SLIDER_STEP, Easing::Steps(1, StepPosition::End))))
 }
 
 fn more_menu(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Shown) -> El {
@@ -563,8 +637,7 @@ fn more_menu(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Sho
             })
         })
     };
-    let trigger =
-        control_button(format!("{}-more", entry.key), labels.media_more.clone(), &icons::DOTS_THREE_VERTICAL_BOLD, k);
+    let trigger = control_button(format!("{}-more", entry.key), labels.media_more.clone(), &icons::MEDIA_MORE, k);
     let rate = entry.player.rate();
     let speeds = SPEEDS.into_iter().map(|speed| {
         let entry = Rc::clone(entry);
@@ -574,14 +647,15 @@ fn more_menu(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Sho
             poke(tx);
         }))
     });
+    let speed_submenu = Submenu::new().label(labels.media_playback_speed.clone()).radio_group(speeds);
     let mut menu = Dropdown::new(input.ui, format!("{}-menu", entry.key), labels.media_more.clone(), shown.menu)
-        .on_open_handler(toggle)
-        .label(labels.media_playback_speed.clone())
-        .radio_group(speeds);
+        .on_open_handler(toggle);
     if let Some(download) = input.download {
         menu = menu
-            .item(DropdownItem::new(labels.download.clone()).icon(&icons::DOWNLOAD_SIMPLE).on_press(download.clone()));
+            .item(DropdownItem::new(labels.download.clone()).icon(&icons::MEDIA_DOWNLOAD).on_press(download.clone()));
     }
+    menu =
+        menu.submenu(DropdownItem::new(labels.media_playback_speed.clone()).icon(&icons::MEDIA_SPEED), speed_submenu);
     if entry.kind == MediaKind::Video && entry.player.can_enter_picture_in_picture() {
         let entry = Rc::clone(entry);
         menu = menu.item(
