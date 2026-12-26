@@ -111,7 +111,7 @@ pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
     let finish = |e| base::selectable_texts(base::colors_at_once(e), highlight);
     let page = finish(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     let watches = base::take_watches(&mut layer);
-    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(finish(e))).collect();
+    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still_layer(e, finish)).collect();
     layer.extend(popup::orphans());
     if cfg!(target_arch = "wasm32") {
         layer.push(first_fade());
