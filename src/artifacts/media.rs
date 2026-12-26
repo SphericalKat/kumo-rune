@@ -478,8 +478,7 @@ struct SliderLook {
 fn slider(
     key: String,
     label: String,
-    value: f64,
-    max: f64,
+    (value, max): (f64, f64),
     value_text: String,
     handlers: (DragHandler, KeyHandler),
     look: SliderLook,
@@ -569,8 +568,7 @@ fn rail(entry: &Rc<MediaEntry>, label: &str, k: &Theme, shown: Shown) -> El {
     slider(
         format!("{}-rail", entry.key),
         label.to_owned(),
-        time,
-        length,
+        (time, length),
         format!("{} / {}", clock_text(time), clock_text(length)),
         (drag, keys),
         look,
@@ -611,8 +609,7 @@ fn volume_slider(entry: &Rc<MediaEntry>, labels: &Labels, k: &Theme, shown: Show
     slider(
         format!("{}-volume", entry.key),
         labels.media_volume.clone(),
-        volume,
-        1.0,
+        (volume, 1.0),
         format!("{}%", shown.volume_pct),
         (drag, keys),
         look,
