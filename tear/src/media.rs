@@ -169,6 +169,10 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 }
 
 /// Whether a text is a time as the bar writes it: `m:ss` or `h:mm:ss`.
+pub fn is_time(text: &str) -> bool {
+    parse_time(text).is_some()
+}
+
 fn parse_time(text: &str) -> Option<f64> {
     let parts: Vec<&str> = text.split(':').collect();
     if !(parts.len() == 2 || parts.len() == 3) || parts.iter().skip(1).any(|p| p.len() != 2) {
@@ -280,9 +284,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         })?;
     }
     if now.play == Some(PLAY) {
-        // The player asks for a frame every 33 ms while it plays or loads. Other timers of the page are not its frames.
+        // Paused, nothing may wake the runtime: not the player, and not a timer of the page.
         let wake = app.rt.next_wake();
-        rule("a-paused-player-draws-no-frames", wake.is_none_or(|wait| wait >= Duration::from_millis(40)), || {
+        rule("a-paused-player-draws-no-frames", wake.is_none(), || {
             format!("paused, and the runtime wakes in {wake:?}")
         })?;
     }
