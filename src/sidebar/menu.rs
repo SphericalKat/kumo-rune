@@ -906,24 +906,34 @@ impl<'a> SidebarMenuChevron<'a> {
     }
 
     /// Draws a 12 point caret that points down when `open` is true. It is hidden while the sidebar is collapsed,
-    /// brightens on hover and takes the strong text colour on focus.
+    /// brightens on hover and takes the strong text colour on keyboard focus.
     pub fn build(self, k: &Theme) -> El {
         let curve: Anim = Curve::tween_proportional(0.2, EASE);
-        let mut icon = recolor(
-            glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default)
-                .animated_changes()
-                .instant_entrances()
-                .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
-                .rotate_motion(curve)
-                .group_opacity(0.4, 1.0)
-                .group_motion(curve, curve),
+        let base = recolor(
+            glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_default).frame_motion(Anim::INSTANT),
             Property::TextColor,
             k.text_default,
             self.color_motion,
         );
+        let mut icon = el().shrink_by(0.0).child(base);
         if let Some(key) = self.focus_key {
-            icon = icon.group_color(k.text_strong).group_focus_within(key).group_motion(curve, curve);
+            let strong = recolor(
+                glyph(&icons::CARET_RIGHT_BOLD, 12.0, k.text_strong).absolute(0.0, 0.0).frame_motion(Anim::INSTANT),
+                Property::TextColor,
+                k.text_strong,
+                self.color_motion,
+            )
+            .live_opacity(focus_ink(self.ctx, format!("{key}-focus")).smooth_with(self.color_motion))
+            .a11y_hidden();
+            icon = icon.child(strong);
         }
+        icon = icon
+            .animated_changes()
+            .instant_entrances()
+            .rotate(if self.open { FRAC_PI_2 } else { 0.0 })
+            .rotate_motion(curve)
+            .group_opacity(0.4, 1.0)
+            .group_motion(curve, curve);
         let mut wrap =
             row().grow(1.0).shrink_by(0.0).min_w(12.0).justify_end().items_center().hidden(self.ctx.is_collapsed());
         if let Some(key) = self.hover_key {
