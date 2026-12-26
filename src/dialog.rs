@@ -583,7 +583,7 @@ impl<'a> LayerDialog<'a> {
     }
 
     /// Focuses the control with this key when the dialog opens. A keyboard open also shows its focus ring.
-    /// Without it, the dialog focuses its first control.
+    /// Without it, the panel takes the focus, so that a screen reader reads its name and description.
     pub fn initial_focus(mut self, key: impl Into<String>) -> Self {
         self.initial_focus = Some(key.into());
         self
