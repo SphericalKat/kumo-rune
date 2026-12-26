@@ -218,8 +218,14 @@ fn focus_control_at(elements: &[ElementInfo], at: [f32; 2], tx: &mut Tx) {
     let Some((parent, _)) = label.path.rsplit_once('/') else { return };
     let scope = format!("{parent}/{CONTROL_KEY}");
     let within = |path: &str| path == scope || path.strip_prefix(&scope).is_some_and(|rest| rest.starts_with('/'));
-    if !elements.iter().any(|e| e.focused && within(&e.path)) {
-        tx.focus_in_path(parent, CONTROL_KEY, false);
+    if elements.iter().any(|e| e.focused && within(&e.path)) {
+        return;
+    }
+    // A control with chips, such as TagInput, has a Tab stop before its text field. A label focuses the text field, as
+    // a browser does, when the field has a key. Otherwise the first Tab stop of the control takes the focus.
+    match elements.iter().find(|e| within(&e.path) && e.focusable && !e.disabled && e.role == "textbox") {
+        Some(ElementInfo { key: Some(key), .. }) => tx.focus_in_path(parent, key.as_str(), false),
+        _ => tx.focus_in_path(parent, CONTROL_KEY, false),
     }
 }
 
