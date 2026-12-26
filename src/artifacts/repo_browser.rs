@@ -1026,7 +1026,7 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
             let label = if is_file {
                 ArtifactsFileLabel::new(current.clone())
                     .key(format!("{}-current", self.key))
-                    .style(weight(SM, 500.0))
+                    .style(weight(SM, 500.0).tracking(-0.012 * 13.0))
                     .build(k)
             } else {
                 say(current.clone(), weight(SM, 500.0), k.text_default).truncate()
@@ -1035,7 +1035,7 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
         } else {
             crumbs = crumbs.child(row().items_center().current(Current::Page).child(say(
                 location.repo.clone(),
-                weight(SM, 500.0),
+                weight(SM, 500.0).tracking(-0.012 * 13.0),
                 k.text_default,
             )));
         }
@@ -1126,12 +1126,9 @@ fn crumb_link<S: 'static>(
     location: &RepoLocation,
     k: &Theme,
 ) -> El {
-    let visual = still(row())
-        .min_w(0.0)
-        .cursor(Cursor::Pointer)
-        .hover_group_pointer()
-        .radius(2.0)
-        .child(say(label.clone(), SM, k.text_subtle).truncate().min_w(0.0).group_color(k.text_default));
+    let visual = still(row()).min_w(0.0).cursor(Cursor::Pointer).hover_group_pointer().radius(2.0).child(
+        say(label.clone(), SM.tracking(-0.012 * 13.0), k.text_subtle).truncate().min_w(0.0).group_color(k.text_default),
+    );
     let _ = labels;
     let title = if path.is_empty() { location.repo.clone() } else { path.clone() };
     let target = Location::Repo(RepoLocation {
@@ -1362,7 +1359,13 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                     .items_center()
                     .gap(6.0)
                     .child(glyph(&icons::GIT_BRANCH, 14.0, k.text_subtle).shrink_by(0.0))
-                    .child(say(shown.clone(), XS_MONO, k.text_default).truncate().grow(1.0).shrink().min_w(0.0)),
+                    .child(
+                        say(shown.clone(), XS_MONO.tracking(-0.012 * 12.0), k.text_default)
+                            .truncate()
+                            .grow(1.0)
+                            .shrink()
+                            .min_w(0.0),
+                    ),
             )
             .child(glyph(&icons::CARET_UP_DOWN, 14.0, k.text_subtle).pin(None, Some(6.0), Some(6.0), None));
             let mut visual = still(inner);
