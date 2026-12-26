@@ -110,6 +110,7 @@ pub struct State {
     inline_typed: String,
     read_only: SuggestState,
     anchored: SuggestState,
+    modal_on: SuggestState,
 }
 
 impl Default for State {
@@ -134,6 +135,7 @@ impl Default for State {
             inline_typed: String::new(),
             read_only: SuggestState::default(),
             anchored: SuggestState::default(),
+            modal_on: SuggestState::default(),
         }
     }
 }
@@ -364,6 +366,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .build(k, layer);
     let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
 
+    let modal_on = Autocomplete::new("ac-modal", "Fruit", &page.modal_on, |s: &mut crate::State| &mut state(s).modal_on)
+        .placeholder("Search fruits…")
+        .options(FRUITS[..10].iter().copied())
+        .modal(true)
+        .build(k, layer);
+
     vec![
         ("Autocomplete", hero),
         ("Controlled", controlled),
@@ -381,5 +389,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Inline Completion", inline_mode),
         ("Read-Only", read_only),
         ("Offset and Anchor", anchored_demo),
+        ("Modal", modal_on),
     ]
 }

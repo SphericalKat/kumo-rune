@@ -156,6 +156,7 @@ pub struct State {
     hero_value: Option<String>,
     read_only: SuggestState,
     anchored: SuggestState,
+    modal_on: SuggestState,
     sizes_sm: SuggestState,
     sizes_sm_value: Option<String>,
     sizes_base: SuggestState,
@@ -211,6 +212,7 @@ impl Default for State {
             hero_value: Some("Apple".into()),
             read_only: SuggestState::default(),
             anchored: SuggestState::default(),
+            modal_on: SuggestState::default(),
             sizes_sm: SuggestState::default(),
             sizes_sm_value: None,
             sizes_base: SuggestState::default(),
@@ -680,6 +682,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k, layer);
     let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
 
+    let modal_on = Combobox::new("cb-modal", "Fruit", &page.modal_on, |s: &mut crate::State| &mut state(s).modal_on)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .modal(true)
+        .build(k, layer);
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -709,5 +717,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Highlight Callback", highlight_cb),
         ("Read-Only", read_only),
         ("Offset and Anchor", anchored_demo),
+        ("Modal", modal_on),
     ]
 }

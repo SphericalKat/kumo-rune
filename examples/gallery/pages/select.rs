@@ -58,7 +58,7 @@ const SERVER_REGIONS: [(&str, &str, bool, bool); 5] = [
 
 const LOADING_NAMES: [&str; 5] = ["Visal", "John", "Alice", "Michael", "Sok"];
 
-const OPEN_COUNT: usize = 32;
+const OPEN_COUNT: usize = 33;
 
 pub struct State {
     open: Vec<SelectState>,
@@ -566,6 +566,15 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .build(k, layer);
     let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
 
+    let non_modal = Select::new(&s.ui, "select-non-modal", &page.open[32], |s: &mut crate::State| {
+        &mut state(s).open[32]
+    })
+    .label("Issue Type")
+    .modal(false)
+    .width(280.0)
+    .options(issues())
+    .build(k, layer);
+
     vec![
         ("Basic", hero),
         ("Basic", basic),
@@ -591,5 +600,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("With Rich Error", with_rich_error),
         ("Read-Only", read_only),
         ("Offset and Anchor", anchored_demo),
+        ("Non-Modal", non_modal),
     ]
 }
