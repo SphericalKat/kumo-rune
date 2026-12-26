@@ -496,8 +496,8 @@ impl<'a> LayerDialog<'a> {
             close_label: None,
             action: None,
             viewport: None,
-            trigger_key: None,
             initial_focus: None,
+            trigger_key: None,
             final_focus: None,
             still: false,
             on_open_change_complete: None,
@@ -1143,7 +1143,14 @@ fn mount_with(
         }));
     }
     if let Some(close) = close.clone() {
-        dialog = dialog.on_close_handler(close);
+        let target = final_focus.clone().or_else(|| owner.clone());
+        dialog = dialog.on_close_handler(TxHandler::from_erased(move |s, tx| {
+            // Without this, the focus comes back without its ring after a key.
+            if let Some(target) = target.clone() {
+                tx.return_focus(target, tx.by_keys());
+            }
+            close.call(s, tx);
+        }));
     }
     if let Some(target) = final_focus.or_else(|| owner.clone()) {
         dialog = dialog.focus_return(target);

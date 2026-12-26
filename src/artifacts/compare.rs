@@ -49,12 +49,14 @@ pub struct ArtifactsCompare<'a, S: 'static> {
     key: String,
     width: f32,
     arrived: bool,
-    ui: Option<&'a Ui>,
+    ui: &'a Ui,
 }
 
 impl<'a, S: 'static> ArtifactsCompare<'a, S> {
     /// `access` and `diff_access` reach the block's state and the diff view's state in the app's state.
+    #[expect(clippy::too_many_arguments, reason = "the view reads the block's inputs and two state lenses")]
     pub fn new(
+        ui: &'a Ui,
         state: &'a ArtifactsState,
         data: &'a ArtifactsData,
         options: &'a ArtifactsOptions,
@@ -76,7 +78,7 @@ impl<'a, S: 'static> ArtifactsCompare<'a, S> {
             key: "artifacts".into(),
             width: 1024.0,
             arrived: false,
-            ui: None,
+            ui,
         }
     }
 
@@ -107,13 +109,6 @@ impl<'a, S: 'static> ArtifactsCompare<'a, S> {
     /// The picker for the compare side, labelled with `Labels::compare_head`.
     pub fn head_picker(mut self, picker: El) -> Self {
         self.head_picker = Some(picker);
-        self
-    }
-
-    /// Builds the compare tab; the diff options menu opens into `layer`.
-    /// Lets the buttons of the diff show their tooltips.
-    pub fn ui(mut self, ui: &'a Ui) -> Self {
-        self.ui = Some(ui);
         self
     }
 
@@ -280,7 +275,7 @@ fn comparison<S: 'static>(
     if let Some(stale) = stale_error(Some(resource), &labels.compare_failed, Some(refresh.clone()), Some(labels), k) {
         body.push(stale);
     }
-    let toolbar = ArtifactsDiffToolbar::new(files, mode, labels, view.diff, {
+    let toolbar = ArtifactsDiffToolbar::new(view.ui, files, mode, labels, view.diff, {
         let diff_access = Rc::clone(&view.diff_access);
         move |s: &mut S| diff_access(s)
     })
@@ -288,11 +283,10 @@ fn comparison<S: 'static>(
     .stats(data.stats)
     .truncated(data.truncated)
     .omitted_files(data.omitted_files)
-    .on_mode_change(Some(on_mode.clone()))
+    .on_mode_change_handler(Some(on_mode.clone()))
     .any_expanded(any_expanded)
-    .on_expand_all(Some(on_expand.clone()))
-    .on_collapse_all(Some(on_collapse.clone()))
-    .ui(view.ui)
+    .on_expand_all_handler(Some(on_expand.clone()))
+    .on_collapse_all_handler(Some(on_collapse.clone()))
     .leading(tabs)
     .hide_controls(shown_commits)
     .width(view.width)
@@ -307,10 +301,12 @@ fn comparison<S: 'static>(
         for (index, commit) in commits.iter().enumerate() {
             let access = Rc::clone(&view.access);
             let row_builder =
-                ArtifactsCommitRow::new(commit, view.state, view.data, labels, move |s: &mut S| access(s))
-                    .width(view.width)
-                    .photos(view.options.photos.clone())
-                    .nav(row_keys[index].clone(), Rc::clone(&row_keys), index);
+                ArtifactsCommitRow::new(commit, view.state, view.data, view.options, labels, move |s: &mut S| {
+                    access(s)
+                })
+                .width(view.width)
+                .photos(view.options.photos.clone())
+                .nav(row_keys[index].clone(), Rc::clone(&row_keys), index);
             list = list.child(
                 el().key(commit.hash.clone())
                     .role("listitem")
@@ -338,7 +334,7 @@ fn comparison<S: 'static>(
         return row_keys.first().cloned();
     }
 
-    let browser = ArtifactsDiffBrowser::new(files, mode, labels, view.diff, {
+    let browser = ArtifactsDiffBrowser::new(view.ui, files, mode, labels, view.diff, {
         let diff_access = Rc::clone(&view.diff_access);
         move |s: &mut S| diff_access(s)
     })
@@ -346,13 +342,12 @@ fn comparison<S: 'static>(
     .stats(data.stats)
     .truncated(data.truncated)
     .omitted_files(data.omitted_files)
-    .on_mode_change(Some(on_mode))
+    .on_mode_change_handler(Some(on_mode))
     .expanded(Some(expanded))
-    .on_toggle(Some(on_toggle))
-    .on_expand_all(Some(on_expand))
-    .on_collapse_all(Some(on_collapse))
+    .on_toggle_handler(Some(on_toggle))
+    .on_expand_all_handler(Some(on_expand))
+    .on_collapse_all_handler(Some(on_collapse))
     .hide_toolbar(true)
-    .ui(view.ui)
     .render_diff(view.options.render_diff.clone())
     .render_file_icon(view.options.render_file_icon.clone())
     .previews(view.options.previews.clone())
@@ -494,7 +489,7 @@ fn state_on<S: 'static, T: Clone + 'static>(access: &Access<S>, f: impl Fn(&mut 
     })
 }
 
-fn string_hash(text: &str) -> u64 {
+pub(super) fn string_hash(text: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()

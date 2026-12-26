@@ -14,7 +14,9 @@ mod files;
 mod glyphs;
 mod labels;
 mod markdown;
+mod memory;
 mod previews;
+mod refresh;
 mod refs;
 mod repo_browser;
 mod repo_list;
@@ -25,8 +27,8 @@ mod tokens;
 pub mod types;
 mod util;
 
-pub use crate::base::On;
 pub use actions::{ArtifactsCloneButton, ArtifactsDeleteButton, ArtifactsForkButton};
+pub use code::{ArtifactsPlainCode, artifacts_code};
 pub use commits::AvatarPhotos;
 pub use compare::ArtifactsCompare;
 pub use diff::{compute_file_diff, format_unified_patch};
@@ -39,7 +41,7 @@ pub use file_tree::{
 };
 pub use labels::{FileStatusLabels, Labels, TokenStateLabels};
 pub use markdown::ArtifactsMarkdown;
-pub(crate) use previews::PatchMemory;
+pub(crate) use memory::ArtifactsMemory;
 pub use previews::{
     ArtifactsPreview, ArtifactsPreviewMatch, Builtins, PreviewError, PreviewInput, PreviewNeeds, PreviewRender,
     PreviewState, PreviewTest, builtins, previews,
