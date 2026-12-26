@@ -61,6 +61,8 @@ struct Bar {
 }
 
 fn init() -> State {
+    // Headless runs create no player until the window's loop would; the test turns playback on.
+    rune::media::video::enable_playback();
     let at = RepoLocation::new("docs").namespace("acme").file(FILE);
     let mut artifacts = ArtifactsState::at(Some(at.into()));
     artifacts.sidebar_open = false;

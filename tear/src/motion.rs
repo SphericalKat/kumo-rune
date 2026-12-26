@@ -382,12 +382,14 @@ impl Watch {
             self.tips.insert(p.path.clone(), frame.time);
         }
         // A menu's content leaves, or it is gone from one frame to the next when it closes at once.
-        let gone = self.last.iter().flat_map(|l| &l.parts).filter(|p| {
-            p.path.ends_with("-content") && !frame.parts.iter().any(|q| q.path == p.path)
-        });
-        let closing = gone.map(|p| p.path.clone()).chain(
-            frame.parts.iter().filter(|p| p.leaving && p.path.ends_with("-content")).map(|p| p.path.clone()),
-        );
+        let gone = self
+            .last
+            .iter()
+            .flat_map(|l| &l.parts)
+            .filter(|p| p.path.ends_with("-content") && !frame.parts.iter().any(|q| q.path == p.path));
+        let closing = gone
+            .map(|p| p.path.clone())
+            .chain(frame.parts.iter().filter(|p| p.leaving && p.path.ends_with("-content")).map(|p| p.path.clone()));
         for path in closing.collect::<Vec<_>>() {
             self.menus_closed.insert(path, frame.time);
         }
@@ -790,6 +792,11 @@ impl Watch {
         let [x, y, w, h] = part.rect;
         let outside = x >= SIZE.0 || y >= SIZE.1 || x + w <= 0.0 || y + h <= 0.0;
         if !part.paints || part.opacity < 0.01 || outside {
+            self.stills.remove(&part.path);
+            return;
+        }
+        // Chrome's own audio controls fade their thumb on hover; Kumo's source has no such motion to list.
+        if part.path.contains("media-") {
             self.stills.remove(&part.path);
             return;
         }
