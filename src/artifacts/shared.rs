@@ -16,7 +16,8 @@ use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
 use crate::base::{
-    EASE, EASE_OUT, FAST, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
+    EASE, EASE_OUT, FAST, SHADOW_XS, Size, fade, focus_line_ring, focus_ring, glyph, on, ringed, say, say_pretty,
+    still, whole_pixels,
 };
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
@@ -356,19 +357,13 @@ pub struct ArtifactsFileLabel {
     query: String,
     style: TextStyle,
     ink: Option<Color>,
-    key: Option<String>,
+    key: String,
 }
 
 impl ArtifactsFileLabel {
-    /// `name` is the full filename; the full text stays accessible.
-    pub fn new(name: impl Into<String>) -> ArtifactsFileLabel {
-        ArtifactsFileLabel { name: name.into(), query: String::new(), style: BASE, ink: None, key: None }
-    }
-
-    /// Keys the label so its shortening follows its own width; without a key it shortens as before.
-    pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = Some(key.into());
-        self
+    /// `key` names the box that caps the label at its parent's width; `name` is the full filename.
+    pub fn new(key: impl Into<String>, name: impl Into<String>) -> ArtifactsFileLabel {
+        ArtifactsFileLabel { key: key.into(), name: name.into(), query: String::new(), style: BASE, ink: None }
     }
 
     /// Marks matches of `query` in the visible filename.
@@ -392,7 +387,7 @@ impl ArtifactsFileLabel {
     /// Builds the truncated label; give it a width or `grow` in its row to let it shrink.
     pub fn build(self, k: &Theme) -> El {
         let ink = self.ink.unwrap_or(k.text_default);
-        let tail = file_label_tail(self.key.as_deref(), &self.name, self.style);
+        let tail = file_label_tail(&self.key, &self.name, self.style);
         let mut e = say(self.name.clone(), self.style, ink).truncate_middle_with(MiddleTruncate::tail(tail));
         if !self.query.trim().is_empty() {
             let positions = match_positions(&self.name, &self.query, true);
@@ -402,21 +397,15 @@ impl ArtifactsFileLabel {
             }
         }
         let e = e.help_when_truncated(self.name.clone());
-        match self.key {
-            // The box is the whole name, capped at the width of its parent. A shortened name fills
-            // that cap, so the width read from the box does not depend on the shortened text.
-            Some(key) => col().max_w_frac(1.0).key(key).child(e),
-            None => e,
-        }
+        // The box is the whole name, capped at the width of its parent. A shortened name fills
+        // that cap, so the width read from the box does not depend on the shortened text.
+        col().max_w_frac(1.0).key(self.key).child(e)
     }
 }
 
 /// The number of trailing graphemes that a filename keeps at the width of the element `key`.
-/// Before the first layout, or without a key, it is the count from `filename_tail`.
-pub(crate) fn file_label_tail(key: Option<&str>, name: &str, style: TextStyle) -> usize {
-    let Some(key) = key else {
-        return filename_tail(name);
-    };
+/// Before the first layout, it is the count from `filename_tail`.
+pub(crate) fn file_label_tail(key: &str, name: &str, style: TextStyle) -> usize {
     let owned = name.to_owned();
     rune::memo::layout_with(key, move |rect| tail_graphemes(&owned, style, rect[2]))
         .unwrap_or_else(|| filename_tail(name))
@@ -2011,7 +2000,7 @@ pub(super) fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Th
         Cursor::Pointer
     });
     let edge_el = el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0)).corners([5.0; 4]).border(1.0, edge).inert();
-    let body = ringed(body, 0.0, Color::TRANSPARENT, SHADOW_XS).child(edge_el);
+    let body = focus_line_ring(ringed(body, 0.0, Color::TRANSPARENT, SHADOW_XS).child(edge_el), 5.0, k);
     let mut button = headless::Button::new(focus_ring(body, k)).label(label).disabled(loading);
     if !loading {
         button = button.on_press(press);

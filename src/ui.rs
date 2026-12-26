@@ -34,6 +34,8 @@ pub struct Ui {
     pub(crate) popups: PopupState,
     /// The focused child of each button group or toolbar, and whether the keyboard focused it.
     pub(crate) group_focus: Rc<RefCell<HashMap<String, (usize, bool)>>>,
+    /// The tab that Tab enters on in each tab bar, by key.
+    pub(crate) tab_stops: TabStops,
     pub(crate) toasts: crate::toast::Toasts,
     pub(crate) sensitive: SensitiveState,
     /// Folds that show any of their content: the open ones, and the closing ones until they are shut.
@@ -427,6 +429,77 @@ pub(crate) struct TabScroll {
     pub widths: Vec<f32>,
 }
 
+/// The tab a tab bar's Tab key enters on, and what the bar last saw.
+#[derive(Clone, Debug, Default)]
+struct TabStop {
+    /// The last tab that had focus, or the selected tab after a selection change while focus was outside.
+    index: usize,
+    /// The selected tab at the last build.
+    selected: usize,
+    /// Whether focus is on a tab of this bar.
+    in_bar: bool,
+    /// The labels of the tabs at the last build, so the entry can follow its tab when tabs move.
+    labels: Vec<String>,
+}
+
+/// The tab that Tab enters on in each tab bar, by key. Clones share the same memory.
+#[derive(Clone, Default)]
+pub(crate) struct TabStops(Rc<RefCell<HashMap<String, TabStop>>>);
+
+impl TabStops {
+    /// The tab that Tab enters on in the bar `key`, given its tab `labels` and `selected` tab.
+    ///
+    /// The entry follows its tab when other tabs move. It falls back to the selected tab when its
+    /// tab is gone. A selection change moves the entry to the selected tab only while focus is outside the bar.
+    pub(crate) fn entry(&self, key: &str, selected: usize, labels: &[&str]) -> usize {
+        let mut stops = self.0.borrow_mut();
+        let stop = stops.entry(key.to_owned()).or_insert_with(|| TabStop {
+            index: selected,
+            selected,
+            in_bar: false,
+            labels: Vec::new(),
+        });
+        // The app moved its selection when the tab it selected last time is not the one it selects now.
+        let moved = follow(&stop.labels, labels, stop.selected) != Some(selected);
+        stop.index =
+            if moved && !stop.in_bar { selected } else { follow(&stop.labels, labels, stop.index).unwrap_or(selected) };
+        stop.selected = selected;
+        stop.labels = labels.iter().map(|label| label.to_string()).collect();
+        stop.index
+    }
+
+    /// Remembers that tab `index` of the bar `key` gained or lost focus.
+    pub(crate) fn note_focus(&self, key: &str, index: usize, on: bool) {
+        let mut stops = self.0.borrow_mut();
+        let stop = stops.entry(key.to_owned()).or_default();
+        stop.in_bar = on;
+        if on {
+            stop.index = index;
+        }
+    }
+}
+
+/// Where the tab at `index` of the last build is now, in `labels`.
+///
+/// It keeps `index` when its label is unchanged or when the tab count is unchanged, so a renamed tab stays.
+/// Otherwise it takes the tab with the same label that is nearest to `index`, or none when no tab has that label.
+fn follow(old: &[String], labels: &[&str], index: usize) -> Option<usize> {
+    let before = old.get(index).filter(|name| !name.is_empty());
+    if before.is_some_and(|name| labels.get(index) == Some(&name.as_str())) {
+        return Some(index);
+    }
+    if old.len() == labels.len() && index < labels.len() {
+        return Some(index);
+    }
+    let name = before?;
+    labels
+        .iter()
+        .enumerate()
+        .filter(|(_, label)| **label == name.as_str())
+        .map(|(at, _)| at)
+        .min_by_key(|at| at.abs_diff(index))
+}
+
 /// The highlight, the open submenu and the trigger's box of one menu.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MenuMemory {
@@ -482,16 +555,19 @@ pub(crate) struct SensitiveState {
 /// How long the scrollbar of a dialog stays after the last scroll, in seconds.
 const SCROLLBAR_SECS: f64 = 0.5;
 
+/// How far a finger moves before a phone sheet follows it, in points. Base UI's drawer waits this long too.
+const SWIPE_DEAD_ZONE: f32 = 20.0;
+
 /// A drag on a phone sheet, as Base UI's drawer follows it. Speeds are in points per millisecond.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Sheet {
-    /// How far the sheet is below its place.
+    /// How far the sheet has moved along its swipe direction. A positive value moves it toward the closing edge.
     pub y: f32,
     pub swiping: bool,
     /// The seconds the sheet takes to leave after a swipe that closes it.
     pub leaving: Option<f32>,
-    /// The pointer's travel and the time at the first move. The sheet follows from there.
-    start: Option<(f32, f64)>,
+    /// The time of the first move. The average speed of the swipe counts from there.
+    started: Option<f64>,
     last: Option<(f32, f64)>,
     rested: bool,
     speed: f32,
@@ -502,10 +578,17 @@ impl Sheet {
         *self = Sheet { swiping: true, ..Sheet::default() };
     }
 
+    /// Follows the finger. `travel` is how far it moved along the swipe direction. Movement against the
+    /// direction is damped with a square root, as Base UI does.
     pub(crate) fn pull(&mut self, travel: f32, now: f64) {
-        let (from, _) = *self.start.get_or_insert((travel, now));
-        let travel = travel - from;
-        self.y = if travel < 0.0 { -(-travel).sqrt() } else { travel };
+        self.started.get_or_insert(now);
+        self.y = if travel > SWIPE_DEAD_ZONE {
+            travel - SWIPE_DEAD_ZONE
+        } else if travel < -SWIPE_DEAD_ZONE {
+            -(-travel - SWIPE_DEAD_ZONE).sqrt()
+        } else {
+            0.0
+        };
         if let Some((y, at)) = self.last.filter(|(_, at)| now > *at) {
             // One move that hardly moves can come right before the release and does not count.
             let resting = (self.y - y).abs() < 1.0;
@@ -518,17 +601,18 @@ impl Sheet {
         self.last = Some((self.y, now));
     }
 
-    /// Ends the drag. Returns whether the sheet closes; if not, it goes back to its place.
-    pub(crate) fn release(&mut self, height: f32, now: f64) -> bool {
+    /// Ends the drag. `size` is the sheet's size along the swipe direction. Returns whether the sheet closes;
+    /// if not, it goes back to its place.
+    pub(crate) fn release(&mut self, size: f32, now: f64) -> bool {
         self.swiping = false;
-        let average = self.start.map_or(0.0, |(_, at)| self.y / millis(at, now).max(50.0));
-        if self.y <= 0.0 || (average < 0.5 && self.y <= (height * 0.5).max(10.0)) {
+        let average = self.started.map_or(0.0, |at| self.y / millis(at, now).max(50.0));
+        if self.y <= 0.0 || (average < 0.5 && self.y <= (size * 0.5).max(10.0)) {
             self.y = 0.0;
             return false;
         }
         let recent = self.last.is_some_and(|(_, at)| millis(at, now) <= 80.0);
         let speed = if recent && self.speed != 0.0 { self.speed } else { average };
-        let left = height - self.y;
+        let left = size - self.y;
         let share = if left <= 0.0 || speed <= 0.2 {
             1.0
         } else {
@@ -562,6 +646,8 @@ struct DialogState {
     shown: HashSet<String>,
     /// How each dialog opened last, until its closing period starts.
     opened: HashMap<String, Opening>,
+    /// The control that gets the focus when the closing shield of a dialog goes, and whether the keyboard closed it.
+    returns: HashMap<String, (String, bool)>,
 }
 
 /// When a dialog's panel appeared, and the seconds and easing it opens with.
@@ -591,6 +677,7 @@ impl Ui {
             copied: None,
             popups: PopupState::default(),
             group_focus: Rc::new(RefCell::new(HashMap::new())),
+            tab_stops: TabStops::default(),
             toasts: crate::toast::Toasts::default(),
             sensitive: SensitiveState::default(),
             unfolded: Rc::default(),
@@ -978,6 +1065,7 @@ impl Ui {
             .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
                 let dialogs = &mut lens(s.reborrow()).dialogs;
                 dialogs.shown.insert(id.clone());
+                dialogs.returns.remove(&id);
                 dialogs.opened.insert(id.clone(), Opening { at: tx.clock(), seconds, easing });
             }))
             .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, _| {
@@ -1006,11 +1094,21 @@ impl Ui {
 
     /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it holds the
     /// focus, which goes back to the trigger when the panel is gone. With `blocks` a cover swallows presses too.
-    pub(crate) fn closing_shield(&self, key: &str, seconds: f64, blocks: bool, layer: &mut Vec<rune::El>) {
+    ///
+    /// With `final_focus`, the focus goes to that control when the shield goes, not to the trigger.
+    pub(crate) fn closing_shield(
+        &self,
+        key: &str,
+        seconds: f64,
+        blocks: bool,
+        final_focus: Option<String>,
+        layer: &mut Vec<rune::El>,
+    ) {
         if !self.dialogs.shown.contains(key) && !self.dialogs.closing.contains_key(key) {
             return;
         }
         let (lens, id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
+        let (lens_gone, gone_id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
         let shield = rune::col()
             .key(format!("{key}-shield"))
             .role("none")
@@ -1018,7 +1116,19 @@ impl Ui {
             .focusable(true)
             .no_focus_ring()
             .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).take_closing(&id, seconds, tx);
+                let ui = lens(s.reborrow());
+                ui.take_closing(&id, seconds, tx);
+                if let Some(target) = &final_focus {
+                    ui.dialogs.returns.insert(id.clone(), (target.clone(), tx.by_keys()));
+                }
+            }))
+            .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                // A dialog that opened meanwhile keeps the focus.
+                let dialogs = &mut lens_gone(s.reborrow()).dialogs;
+                let pending = dialogs.returns.remove(&gone_id);
+                if let Some((target, ring)) = pending.filter(|_| dialogs.shown.is_empty()) {
+                    tx.return_focus(target, ring);
+                }
             }))
             .on_press(rune::TxHandler::any(|tx| tx.live_only()));
         // The modal reaches only its own empty box: Escape goes to the dialog below at once, and so do presses.

@@ -8,7 +8,7 @@ use rune_headless::Lens;
 
 use crate::base::{
     EASE, FAST, On, POPUP, SHADOW_XS, browser_outline_for, fade, glyph, on, recolor, ringed, row_fill, row_fill_steady,
-    say, still,
+    say, settled, still,
 };
 use crate::input::bare;
 use crate::loader::Loader;
@@ -895,11 +895,15 @@ fn mount_dialog(
     content: Option<El>,
     close: Option<TxHandler>,
     focus_return: Option<String>,
+    complete: Option<On<bool>>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
     let curve = Curve::tween_proportional(POPUP, EASE);
     let mut host = col().key(format!("{key}-layer")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center();
+    if let Some(done) = settled(&key, content.is_some(), curve, curve, complete.as_ref()) {
+        host = host.child(done);
+    }
     if let Some(content) = content {
         let scrim = recolor(
             el().key(format!("{key}-scrim"))
@@ -952,12 +956,20 @@ pub struct CommandPaletteDialog {
     content: Option<El>,
     close: Option<TxHandler>,
     focus_return: Option<String>,
+    on_open_change_complete: Option<On<bool>>,
 }
 
 impl CommandPaletteDialog {
     /// Starts a dialog for `key` that is open when `open` is true and has no content.
     pub fn new(key: impl Into<String>, open: bool) -> CommandPaletteDialog {
-        CommandPaletteDialog { key: key.into(), open, content: None, close: None, focus_return: None }
+        CommandPaletteDialog {
+            key: key.into(),
+            open,
+            content: None,
+            close: None,
+            focus_return: None,
+            on_open_change_complete: None,
+        }
     }
 
     /// The content inside the dialog's card surface, such as a panel or another view.
@@ -978,6 +990,12 @@ impl CommandPaletteDialog {
         self
     }
 
+    /// Runs with `true` when the opening motion ends, and with `false` when the closing motion ends.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.on_open_change_complete = Some(on(f));
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let popup = self.open.then(|| {
             let content = still(self.content.unwrap_or_else(col));
@@ -986,7 +1004,7 @@ impl CommandPaletteDialog {
             let card = col().w_full().max_w(672.0).max_h_frac(0.6).shrink().radius(8.0).child(clip);
             ringed(card, 1.0, k.line, SHADOW_XS)
         });
-        mount_dialog(self.key, popup, self.close, self.focus_return, k, layer);
+        mount_dialog(self.key, popup, self.close, self.focus_return, self.on_open_change_complete, k, layer);
     }
 }
 
@@ -1010,6 +1028,7 @@ impl CommandPaletteDialog {
 pub struct CommandPalette<'a> {
     panel: CommandPalettePanel<'a>,
     close: Option<TxHandler>,
+    on_open_change_complete: Option<On<bool>>,
 }
 
 impl<'a> CommandPalette<'a> {
@@ -1024,7 +1043,11 @@ impl<'a> CommandPalette<'a> {
             let access = Rc::clone(&access);
             TxHandler::from_erased(move |mut s, _| access(s.reborrow()).close())
         };
-        CommandPalette { panel: CommandPalettePanel::with_access(key.into(), state, access), close: Some(close) }
+        CommandPalette {
+            panel: CommandPalettePanel::with_access(key.into(), state, access),
+            close: Some(close),
+            on_open_change_complete: None,
+        }
     }
 
     /// The placeholder text in the search field. "Type a command or search..." by default.
@@ -1146,6 +1169,12 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// Runs with `true` when the opening motion ends, and with `false` when the closing motion ends.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.on_open_change_complete = Some(on(f));
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let key = self.panel.key.clone();
         let open = self.panel.state.open;
@@ -1154,6 +1183,6 @@ impl<'a> CommandPalette<'a> {
             let card = col().w_full().max_w(672.0).max_h_frac(0.6).shrink().radius(8.0).child(self.panel.build(k));
             ringed(card, 1.0, k.line, SHADOW_XS)
         });
-        mount_dialog(key, panel, self.close, None, k, layer);
+        mount_dialog(key, panel, self.close, None, self.on_open_change_complete, k, layer);
     }
 }
