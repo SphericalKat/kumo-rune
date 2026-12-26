@@ -378,11 +378,11 @@ pub struct Builtins {
     pub diff: ArtifactsPreview,
     /// The built-in PDF card. It reads the file's raw URL and shows an Open button when the app sets `open`.
     pub pdf: ArtifactsPreview,
-    /// The built-in audio card for MP3, WAV, Ogg, M4A, FLAC, AAC and Opus files. It reads the file's raw URL
-    /// and shows an Open button when the app sets `open`.
+    /// The built-in audio player for MP3, WAV, Ogg, M4A, FLAC, AAC and Opus files. It plays the file from its raw
+    /// URL with Rune's player, and it shows the file card with an Open button when the system cannot play the file.
     pub audio: ArtifactsPreview,
-    /// The built-in video card for MP4, WebM, MOV, M4V and OGV files. It reads the file's raw URL and shows
-    /// an Open button when the app sets `open`.
+    /// The built-in video player for MP4, WebM, MOV, M4V and OGV files. It plays the file from its raw URL with Rune's
+    /// player, and it shows the file card with an Open button when the system cannot play the file.
     pub video: ArtifactsPreview,
     /// The built-in HTML card. It is opt-in and stays out of [`previews`].
     pub html: ArtifactsPreview,
@@ -421,13 +421,13 @@ pub fn builtins() -> Builtins {
         audio: ArtifactsPreview::new(
             "audio",
             ArtifactsPreviewMatch::new().extensions(["mp3", "wav", "ogg", "oga", "m4a", "flac", "aac", "opus"]),
-            render_file_card,
+            render_audio,
         )
         .needs(PreviewNeeds::Url),
         video: ArtifactsPreview::new(
             "video",
             ArtifactsPreviewMatch::new().extensions(["mp4", "webm", "mov", "m4v", "ogv"]),
-            render_file_card,
+            render_video,
         )
         .needs(PreviewNeeds::Url),
         html: ArtifactsPreview::new("html", ArtifactsPreviewMatch::new().extensions(["html", "htm"]), render_file_card),
@@ -588,7 +588,15 @@ fn render_pdf(input: &PreviewInput) -> Result<El, PreviewError> {
     Ok(card.build(k))
 }
 
-fn render_file_card(input: &PreviewInput) -> Result<El, PreviewError> {
+fn render_audio(input: &PreviewInput) -> Result<El, PreviewError> {
+    super::media::render(input, super::media::MediaKind::Audio)
+}
+
+fn render_video(input: &PreviewInput) -> Result<El, PreviewError> {
+    super::media::render(input, super::media::MediaKind::Video)
+}
+
+pub(super) fn render_file_card(input: &PreviewInput) -> Result<El, PreviewError> {
     let k = input.theme;
     let mut card = ArtifactsEmpty::new(base_name(input.path))
         .icon(file_icon(input.path, input.render_file_icon, input.previews, 32.0, k))

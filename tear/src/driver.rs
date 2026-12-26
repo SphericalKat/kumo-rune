@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tear_host::{Choice, Failure, GenDesc, Host, HostCtx, Hosts, Test, TestInfo, World, g};
 
+use crate::media;
 use crate::motion::{FRAME, Frame, Watch, same_as_fresh};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -493,7 +494,10 @@ fn says_once<S>(app: &App<S>) -> Result<(), Failure> {
             if node.role() != Role::Label {
                 continue;
             }
-            if let (Some(text), Some(b)) = (node.value().or(node.label()), node.bounds()) {
+            // Two times that read the same, such as the time and the length at the end, are two texts.
+            if let (Some(text), Some(b)) = (node.value().or(node.label()), node.bounds())
+                && !media::is_time(text)
+            {
                 let place = [b.x0, b.y0].map(|v| v.round() as i64);
                 rule("a-text-is-read-once", read.insert((text.to_owned(), place)), || {
                     format!("{text:?} is in the tree twice at {place:?} of {:?} {:?}", parent.role(), parent.label())

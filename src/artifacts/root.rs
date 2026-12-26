@@ -420,6 +420,7 @@ impl<'a, S: 'static> Artifacts<'a, S> {
             let e = std::mem::replace(item, el());
             *item = crate::base::watch_presses(e);
         }
+        self.ui.artifacts.media.finish_build();
         root
     }
 }

@@ -12,6 +12,7 @@ mod fields;
 mod folds;
 mod kumo;
 mod layers;
+mod media;
 mod motion;
 mod pagination;
 mod popups;
@@ -60,5 +61,6 @@ fn main() -> std::io::Result<()> {
         Box::new(states::model()),
         Box::new(toc::model()),
         Box::new(code::model()),
+        Box::new(media::model()),
     ])
 }

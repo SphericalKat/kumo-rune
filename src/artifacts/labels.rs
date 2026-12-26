@@ -251,6 +251,32 @@ pub struct Labels {
     pub show_anyway: String,
     /// The label shown while a preview loads.
     pub loading_preview: String,
+    /// The name of the play button of an audio or video player.
+    pub media_play: String,
+    /// The name of the pause button of an audio or video player.
+    pub media_pause: String,
+    /// The name of the button that mutes an audio or video player.
+    pub media_mute: String,
+    /// The name of the button that unmutes an audio or video player.
+    pub media_unmute: String,
+    /// The name of the position rail of an audio player.
+    pub media_scrubber_audio: String,
+    /// The name of the position rail of a video player.
+    pub media_scrubber_video: String,
+    /// The name of the volume slider of an audio or video player.
+    pub media_volume: String,
+    /// The name of the button that opens the more menu of a player.
+    pub media_more: String,
+    /// The label of the playback speed group in the more menu.
+    pub media_playback_speed: String,
+    /// The speed of 1 in the more menu.
+    pub media_speed_normal: String,
+    /// The more menu item that opens the picture in picture window.
+    pub media_picture_in_picture: String,
+    /// The more menu item that makes a video fill the window.
+    pub media_full_screen: String,
+    /// The more menu item that leaves full screen.
+    pub media_exit_full_screen: String,
     /// The title when a preview cannot be shown.
     pub preview_failed: String,
     /// The button that switches from a preview to the file's code.
@@ -642,6 +668,19 @@ impl Default for Labels {
             pdf_too_large: "PDF too large to preview".into(),
             show_anyway: "Show anyway".into(),
             loading_preview: "Loading preview…".into(),
+            media_play: "play".into(),
+            media_pause: "pause".into(),
+            media_mute: "mute".into(),
+            media_unmute: "unmute".into(),
+            media_scrubber_audio: "audio time scrubber".into(),
+            media_scrubber_video: "video time scrubber".into(),
+            media_volume: "volume".into(),
+            media_more: "show more media controls".into(),
+            media_playback_speed: "Playback speed".into(),
+            media_speed_normal: "Normal".into(),
+            media_picture_in_picture: "Picture-in-Picture".into(),
+            media_full_screen: "Full screen".into(),
+            media_exit_full_screen: "Exit full screen".into(),
             preview_failed: "This file can't be previewed".into(),
             show_code: "Show code".into(),
             show_preview: "Show preview".into(),

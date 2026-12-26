@@ -14,6 +14,7 @@ mod files;
 mod glyphs;
 mod labels;
 mod markdown;
+mod media;
 mod memory;
 mod previews;
 mod refresh;
