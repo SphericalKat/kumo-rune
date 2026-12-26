@@ -85,13 +85,13 @@ impl Submenu {
         self
     }
 
-    /// Starts with the submenu open.
+    /// Opens the submenu with its menu, unless `open` sets it to `false`.
     pub fn default_open(mut self) -> Self {
         self.ctl.default_open = true;
         self
     }
 
-    /// Runs when the submenu opens or closes: `.on_open_change(|s: &mut App, open| s.sub = open)`.
+    /// Runs with `true` when the submenu opens and `false` when it closes.
     pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.ctl.toggle = Some(on(f));
         self
@@ -431,7 +431,7 @@ impl<'a> Dropdown<'a> {
     }
 
     /// Moves focus to the element with this key when the menu closes, instead of to the trigger.
-    /// The ring shows when the menu closes by keys. If no element has the key, focus goes to the trigger.
+    /// If no element has the key, focus goes to the trigger.
     pub fn final_focus(mut self, key: impl Into<String>) -> Self {
         self.focus_return = Some(key.into());
         self

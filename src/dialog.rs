@@ -10,6 +10,7 @@ use crate::base::{
     DRAWER, EASE, EASE_OUT, FAST, ModalLayer, Modality, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, on,
     page_highlight, recolor, ringed, say, say_pretty, selectable_texts, settled, still, watch_keys,
 };
+use crate::sheet_swipe::Swipe;
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::ui::Sheet;
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -110,8 +111,8 @@ impl<'a> Dialog<'a> {
     }
 
     /// Sets how the page outside behaves. `Modality::Modal` (`true`) blocks the page, traps Tab, and locks page scroll.
-    /// `Modality::TrapFocus` (`"trap-focus"`) blocks the page and traps Tab, but the wheel still scrolls the page.
-    /// `Modality::NonModal` (`false`) keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
+    /// `Modality::TrapFocus` blocks the page and traps Tab, but the wheel still scrolls the page.
+    /// `Modality::NonModal` keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
     /// out of it. A press on the scrim closes it too. `disable_pointer_dismissal` stops both closes.
     pub fn modal(mut self, modality: Modality) -> Self {
         self.modality = modality;
@@ -606,17 +607,15 @@ impl<'a> LayerDialog<'a> {
     }
 
     /// Sets the direction in which a finger moves the phone sheet to close it. `SwipeDirection::Down` by default.
-    /// The sheet follows the finger after 20 points, and it moves back when the swipe does not reach half its size.
     pub fn swipe_direction(mut self, direction: SwipeDirection) -> Self {
         self.swipe = direction;
         self
     }
 
     /// Sets how the page outside behaves. `Modality::Modal` (`true`) blocks the page, traps Tab, and locks page scroll.
-    /// `Modality::TrapFocus` (`"trap-focus"`) blocks the page and traps Tab, but the wheel still scrolls the page.
-    /// `Modality::NonModal` (`false`) keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
-    /// out of it. A press on the scrim closes it too. `disable_pointer_dismissal` stops both closes.
-    /// An alert is always `Modality::Modal`.
+    /// `Modality::TrapFocus` blocks the page and traps Tab, but the wheel still scrolls the page.
+    /// `Modality::NonModal` keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
+    /// out of it. A press on the scrim closes it too. An alert is always `Modality::Modal`.
     pub fn modal(mut self, modality: Modality) -> Self {
         self.modality = modality;
         self
@@ -767,6 +766,14 @@ impl<'a> LayerDialog<'a> {
             });
             body_view.on_pointer_move_local_handler(enter).on_hover_change_handler(leave)
         };
+        // On a phone a swipe on the head, the handle or the footer moves the sheet. In the body, only a swipe that the content cannot scroll does.
+        let swipe = (!desktop && !self.alert && !self.dismiss_disabled && close.is_some())
+            .then(|| Swipe::new(self.ui, &self.key, self.swipe));
+        let claim = |el: El, scroll: [f32; 2]| match &swipe {
+            Some(swipe) => swipe.claim(el, scroll),
+            None => el,
+        };
+        let room = self.ui.scroll_pos(&self.key).map_or([0.0, 0.0], |[offset, max, _]| [offset, max]);
         let primary = still(col())
             .selection_group(true)
             .w_full()
@@ -775,8 +782,8 @@ impl<'a> LayerDialog<'a> {
             .radius(8.0)
             .clip_rounded(8.0)
             .fill(k.base)
-            .child(head)
-            .child(body_view);
+            .child(claim(head, [0.0, 0.0]))
+            .child(claim(body_view, room));
         // The phone card takes a swipe, which would keep every text in it out of the selection.
         let mut primary = selectable_texts(primary, page_highlight(k.dark));
         let mut dismiss = Button::new(dismiss_label).disabled(self.dismiss_disabled);
@@ -800,7 +807,7 @@ impl<'a> LayerDialog<'a> {
             } else {
                 let footer =
                     actions.shrink().px(16.0).py(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.hairline).border_layout();
-                primary = primary.child(footer);
+                primary = primary.child(claim(footer, [0.0, 0.0]));
             }
         }
         let cap_h = if desktop {
@@ -844,7 +851,7 @@ impl<'a> LayerDialog<'a> {
                 .pt(6.0)
                 .pb(12.0)
                 .child(el().size(40.0, 4.0).radius(2.0).fill(k.fill).a11y_hidden());
-            card = card.child(handle);
+            card = card.child(claim(handle, [0.0, 0.0]));
         }
         // The clip would cut off the ring, so the ring is on an element around it.
         let ring = col().w_full().grow(1.0).shrink().min_h(0.0).radius(8.0).child(primary);
@@ -859,39 +866,15 @@ impl<'a> LayerDialog<'a> {
             && !self.dismiss_disabled
             && let Some(close_handler) = close.clone()
         {
-            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let back = if sheet.swiping || sheet.leaving.is_some() {
                 Anim::INSTANT
             } else {
                 Curve::tween_proportional(0.45, DRAWER)
             };
-            let direction = self.swipe;
-            // A finger on the content would pan the scroll view in the sheet first. The sheet claims its swipe axis instead.
-            let claim = match direction {
-                SwipeDirection::Down => None,
-                SwipeDirection::Up => Some(false),
-                SwipeDirection::Left | SwipeDirection::Right => Some(true),
-            };
-            card = card.offset_motion(back).on_drag_handler(DragHandler::from_erased(
-                move |s, d: &mut Drag, tx: &mut Tx| {
-                    let sheet = lens(s).sheet_mut(&key);
-                    match d.phase {
-                        Phase::Down if d.touch() || on_rim(d) => sheet.grab(),
-                        Phase::Move if sheet.swiping => {
-                            sheet.pull(swipe_travel(direction, d), tx.clock());
-                            // The release can come in the same frame, and must still animate.
-                            tx.animated();
-                        }
-                        Phase::Up if sheet.swiping => {
-                            sheet.release(swipe_size(direction, d), tx.clock());
-                            tx.animated();
-                        }
-                        _ => {}
-                    }
-                },
-            ));
-            if let Some(horizontal) = claim {
-                card = card.claims_drag_axis(horizontal);
+            card = card.offset_motion(back);
+            // A mouse drags the sheet only on its rim, as Base UI does: the content takes the pointer.
+            if let Some(swipe) = &swipe {
+                card = swipe.claim_rim(card, self.ui.panel_rect(&self.key).unwrap_or_default());
             }
             // The swipe that closes the sheet sets how it leaves, so the sheet closes one build later.
             if sheet.leaving.is_some() {
@@ -1023,29 +1006,6 @@ fn sheet_offset(direction: SwipeDirection, sheet: &Sheet) -> (f32, f32) {
         SwipeDirection::Left => (-sheet.y, 0.0),
         SwipeDirection::Right => (sheet.y, 0.0),
     }
-}
-
-/// How far a finger moved along the swipe direction. Positive moves toward the closing edge.
-fn swipe_travel(direction: SwipeDirection, d: &Drag) -> f32 {
-    match direction {
-        SwipeDirection::Down => d.dy,
-        SwipeDirection::Up => -d.dy,
-        SwipeDirection::Left => -d.dx,
-        SwipeDirection::Right => d.dx,
-    }
-}
-
-/// The size of a phone sheet along the swipe direction.
-fn swipe_size(direction: SwipeDirection, d: &Drag) -> f32 {
-    match direction {
-        SwipeDirection::Down | SwipeDirection::Up => d.h,
-        SwipeDirection::Left | SwipeDirection::Right => d.w,
-    }
-}
-
-/// Whether a mouse press is on the handle or the edge of a sheet. In its content, only a finger moves the sheet.
-fn on_rim(d: &Drag) -> bool {
-    d.start_y < 29.0 || d.start_y > d.h - 6.0 || d.start_x < 6.0 || d.start_x > d.w - 6.0
 }
 
 fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut Vec<El>) -> El {
