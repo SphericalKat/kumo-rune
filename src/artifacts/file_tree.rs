@@ -26,7 +26,7 @@ use super::types::{
 use super::util::{
     base_name, derive_repo_state, find_paths, find_readme, join_path, linked, parent_path, ref_label, resolve_location,
 };
-use crate::base::{EASE, FAST, On, SHADOW_LG, SHADOW_XS, Size, fade, glyph, on, ringed, say, still};
+use crate::base::{EASE, FAST, On, SHADOW_LG, SHADOW_XS, Size, fade, focus_line_ring, glyph, on, ringed, say, still};
 use crate::dialog::LayerDialog;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -1754,7 +1754,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             .child(trigger_icon)
             .child(label_el)
             .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle));
-        let trigger_content = ringed(trigger_content, 1.0, k.line, SHADOW_XS);
+        let trigger_content = focus_line_ring(ringed(trigger_content, 1.0, k.line, SHADOW_XS), 8.0, k);
         let (ta_open, place_open, start_open) = (Rc::clone(&self.tree_access), place.clone(), start.clone());
         let open_access = Rc::clone(&self.access);
         let open_press = TxHandler::new(move |s: &mut S, _tx| {

@@ -35,7 +35,7 @@ use super::tokens::ArtifactsTokens;
 use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, linked, ref_label, resolve_location};
 use crate::base::smooth_scroll_axis;
-use crate::base::{EASE, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
+use crate::base::{EASE, SHADOW_LG, Size, focus_line_ring, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::nav::tab_scroll_target;
@@ -1324,13 +1324,15 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             }
             let face =
                 ringed(face.radius(6.0).fill(k.base).hover_fill(k.tint), 1.0, k.line, &[crate::base::SHADOW_XS[0]]);
-            let trigger = headless::Button::new(focus_ring(still(face), k).cursor(Cursor::Pointer).unselectable())
-                .label(labels.ref_button(&name))
-                .on_press(toggle)
-                .build()
-                .key(trigger_key.clone())
-                .role("combobox")
-                .press_on_return();
+            let trigger = headless::Button::new(
+                focus_ring(still(focus_line_ring(face, 6.0, k)), k).cursor(Cursor::Pointer).unselectable(),
+            )
+            .label(labels.ref_button(&name))
+            .on_press(toggle)
+            .build()
+            .key(trigger_key.clone())
+            .role("combobox")
+            .press_on_return();
             tipped(self.ui, &format!("{key}-tip"), labels.ref_button(&name), trigger, k, layer)
         } else {
             let inner = ringed(
