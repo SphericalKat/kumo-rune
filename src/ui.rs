@@ -33,6 +33,8 @@ pub struct Ui {
     pub(crate) popups: PopupState,
     /// The focused child of each button group or toolbar, and whether the keyboard focused it.
     pub(crate) group_focus: Rc<RefCell<HashMap<String, (usize, bool)>>>,
+    /// The tab that Tab enters on in each tab bar, by key.
+    pub(crate) tab_stops: TabStops,
     pub(crate) toasts: crate::toast::Toasts,
     pub(crate) sensitive: SensitiveState,
     /// Folds that show any of their content: the open ones, and the closing ones until they are shut.
@@ -426,6 +428,49 @@ pub(crate) struct TabScroll {
     pub widths: Vec<f32>,
 }
 
+/// The tab a tab bar's Tab key enters on, and what the bar last saw.
+#[derive(Clone, Copy, Debug, Default)]
+struct TabStop {
+    /// The last tab that had focus, or the selected tab after a selection change while focus was outside.
+    index: usize,
+    /// The selected tab at the last build.
+    selected: usize,
+    /// Whether focus is on a tab of this bar.
+    in_bar: bool,
+}
+
+/// The tab that Tab enters on in each tab bar, by key. Clones share the same memory.
+#[derive(Clone, Default)]
+pub(crate) struct TabStops(Rc<RefCell<HashMap<String, TabStop>>>);
+
+impl TabStops {
+    /// The tab that Tab enters on in the bar `key`, which has `count` tabs and `selected` open.
+    ///
+    /// A selection change moves the entry to the selected tab only while focus is outside the bar.
+    pub(crate) fn entry(&self, key: &str, selected: usize, count: usize) -> usize {
+        let mut stops = self.0.borrow_mut();
+        let stop = stops.entry(key.to_owned()).or_insert(TabStop { index: selected, selected, in_bar: false });
+        if stop.selected != selected && !stop.in_bar {
+            stop.index = selected;
+        }
+        if stop.index >= count {
+            stop.index = selected;
+        }
+        stop.selected = selected;
+        stop.index
+    }
+
+    /// Remembers that tab `index` of the bar `key` gained or lost focus.
+    pub(crate) fn note_focus(&self, key: &str, index: usize, on: bool) {
+        let mut stops = self.0.borrow_mut();
+        let stop = stops.entry(key.to_owned()).or_default();
+        stop.in_bar = on;
+        if on {
+            stop.index = index;
+        }
+    }
+}
+
 /// The highlight, the open submenu and the trigger's box of one menu.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MenuMemory {
@@ -583,6 +628,7 @@ impl Ui {
             copied: None,
             popups: PopupState::default(),
             group_focus: Rc::new(RefCell::new(HashMap::new())),
+            tab_stops: TabStops::default(),
             toasts: crate::toast::Toasts::default(),
             sensitive: SensitiveState::default(),
             unfolded: Rc::default(),

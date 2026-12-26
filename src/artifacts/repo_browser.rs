@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Autocapitalize, Blend, Current, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, Icon, Key,
-    KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle,
-    Transition, Tx, TxHandler, Velocity, col, el, row,
+    Anim, AnimExt, Autocapitalize, Blend, BoolHandler, Current, Cursor, Curve, Easing, EditLens, El, EnterKeyHint,
+    Icon, Key, KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit,
+    TextStyle, Transition, Tx, TxHandler, Velocity, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -40,6 +40,7 @@ use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::nav::tab_scroll_target;
 use crate::type_::{BASE, MD, SM, XS, weight};
+use crate::ui::TabStops;
 use crate::{
     Banner, BannerVariant, Button, ButtonVariant, Dropdown, DropdownItem, InputGroup, Popover, Theme, Tooltip, Ui,
     icons,
@@ -109,10 +110,17 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
 
     /// Files, Compare, Commits and Tokens.
     pub fn tabs(&self, k: &Theme) -> El {
-        ArtifactsRepoTabs::new(self.state, self.data, self.options, self.labels, Rc::clone(&self.access))
-            .key(format!("{}-tabs", self.key))
-            .width(self.width)
-            .build(k)
+        ArtifactsRepoTabs::new(
+            self.state,
+            self.data,
+            self.options,
+            self.labels,
+            Rc::clone(&self.access),
+            self.ui.tab_stops.clone(),
+        )
+        .key(format!("{}-tabs", self.key))
+        .width(self.width)
+        .build(k)
     }
 
     /// The branch picker, the path and the file finder.
@@ -724,6 +732,7 @@ pub(crate) struct ArtifactsRepoTabs<'a, S: 'static> {
     options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
+    stops: TabStops,
     key: String,
     width: f32,
 }
@@ -735,8 +744,9 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         options: &'a ArtifactsOptions,
         labels: &'a Labels,
         access: Access<S>,
+        stops: TabStops,
     ) -> ArtifactsRepoTabs<'a, S> {
-        ArtifactsRepoTabs { state, data, options, labels, access, key: "artifacts-tabs".into(), width: 1024.0 }
+        ArtifactsRepoTabs { state, data, options, labels, access, stops, key: "artifacts-tabs".into(), width: 1024.0 }
     }
 
     pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
@@ -776,6 +786,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         }
         let order: Vec<Tab> = items.iter().map(|(tab, _, _)| *tab).collect();
         let selected = order.iter().position(|tab| *tab == location.tab).unwrap_or(0);
+        let entry = self.stops.entry(&self.key, selected, order.len());
         // Leaving Tokens on a phone is still a move inside the same tab row. The Tokens
         // slot appears by a class change, so the row only starts fresh when it appears.
         let tokens_slot = order.len() == 4;
@@ -791,7 +802,8 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         let widths: Vec<f32> = items.iter().map(|(_, text, _)| advance(text, font) + 36.0).collect();
         let mark_x = widths.iter().take(selected).map(|width| width + 16.0).sum::<f32>();
         let mark_w = widths.get(selected).copied().unwrap_or(0.0);
-        let tabs_el = items.into_iter().map(|(tab, text, icon)| {
+        let (stops, tab_key) = (self.stops.clone(), self.key.clone());
+        let tabs_el = items.into_iter().enumerate().map(|(index, (tab, text, icon))| {
             let visual = still(row())
                 .h(24.0)
                 .items_center()
@@ -803,6 +815,10 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                 .child(glyph(icon, 14.0, k.text_default))
                 .child(say(text.clone(), font, k.text_default).nowrap().a11y_hidden());
             let visual = focus_ring(visual, k).hover_fill(k.tint);
+            let (stops, tab_key) = (stops.clone(), tab_key.clone());
+            let visual = visual.chain_on_focus_change_handler(BoolHandler::from_erased(move |_, on, _| {
+                stops.note_focus(&tab_key, index, on);
+            }));
             headless::TabItem::new(tab.as_str().to_owned(), text).trigger(visual)
         });
         let lens = lens_of(&self.access);
@@ -811,7 +827,16 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .selected(selected)
             .activation(headless::TabActivation::Manual)
             .tabs(tabs_el)
-            .tablist(row().w_fit().h(37.0).px(12.0).pt(8.0).gap(16.0).items_start());
+            .tablist(
+                row()
+                    .w_fit()
+                    .h(37.0)
+                    .px(12.0)
+                    .pt(8.0)
+                    .gap(16.0)
+                    .items_start()
+                    .focus_group_active(format!("{}-tab-{entry}", self.key)),
+            );
         let view_key = format!("{}-strip", self.key);
         let list_key = view_key.clone();
         tabs = tabs.on_select_handler(Rc::new(move |mut s, index: usize, _, tx: &mut Tx| {

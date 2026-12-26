@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Color, Current, Cursor, Curve, El, GridTrack, Icon, IconSource, JustifySelf, Key, KeyEvent,
-    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
+    Anim, AnimExt, BoolHandler, Color, Current, Cursor, Curve, El, GridTrack, Icon, IconSource, JustifySelf, Key,
+    KeyEvent, LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
@@ -42,6 +42,7 @@ use crate::base::{
 };
 use crate::popup::Tips;
 use crate::type_::{BASE, LG, SM, XS, weight};
+use crate::ui::TabStops;
 use crate::{Badge, BadgeVariant, Button, ButtonVariant, Dropdown, DropdownItem, Theme, Tooltip, Ui, icons};
 
 type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
@@ -723,6 +724,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         false,
                         &path,
                         Rc::clone(&ctx.access),
+                        ctx.ui.tab_stops.clone(),
                         k,
                     ));
                 }
@@ -1024,6 +1026,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
                     pending.is_some(),
                     &target,
                     Rc::clone(&ctx.access),
+                    ctx.ui.tab_stops.clone(),
                     k,
                 ));
             }
@@ -1682,6 +1685,7 @@ fn view_tabs<S: 'static>(
     inert: bool,
     path: &str,
     access: Access<S>,
+    stops: TabStops,
     k: &Theme,
 ) -> El {
     let selected = match current {
@@ -1720,6 +1724,9 @@ fn view_tabs<S: 'static>(
     });
     let path = path.to_owned();
     let tabs_key = format!("{prefix}-view-tabs");
+    let entry = stops.entry(&tabs_key, selected, labels_text.len());
+    let tab_entry = format!("{tabs_key}-tab-{entry}");
+    let item_key = tabs_key.clone();
     let items = labels_text.into_iter().enumerate().map(|(index, label)| {
         let trigger = row()
             .h(26.0)
@@ -1729,6 +1736,10 @@ fn view_tabs<S: 'static>(
             .cursor(Cursor::Pointer)
             .focus_ring(2.0, -2.0, k.brand)
             .child(say(label.clone(), font, k.text_default).nowrap());
+        let (stops, item_key) = (stops.clone(), item_key.clone());
+        let trigger = trigger.chain_on_focus_change_handler(BoolHandler::from_erased(move |_, on, _| {
+            stops.note_focus(&item_key, index, on);
+        }));
         headless::TabItem::new(index.to_string(), label).trigger(trigger)
     });
     let tabs = headless::Tabs::new(tabs_key)
@@ -1736,7 +1747,19 @@ fn view_tabs<S: 'static>(
         .selected(selected)
         .activation(headless::TabActivation::Manual)
         .tabs(items)
-        .tablist(row().h(34.0).items_center().gap(0.0).px(2.0).py(4.0).ml(-2.0).mt(-4.0).paint_order(2).w_fit());
+        .tablist(
+            row()
+                .h(34.0)
+                .items_center()
+                .gap(0.0)
+                .px(2.0)
+                .py(4.0)
+                .ml(-2.0)
+                .mt(-4.0)
+                .paint_order(2)
+                .w_fit()
+                .focus_group_active(tab_entry),
+        );
     let mut tabs = tabs;
     tabs = tabs.on_select_handler(Rc::new(move |s, index, _, tx| {
         let next = if index == 1 { FileViewKind::Code } else { FileViewKind::Preview };
