@@ -782,7 +782,11 @@ impl<'a> Select<'a> {
             None
         };
         let anchor_rect = remembered.as_ref().and_then(|m| m.anchor);
-        let anchor_width = anchor_rect.map(|r| r[2]).or(self.width);
+        // Kumo's list is at least as wide as its anchor. A rectangle anchor says its width; an element anchor's width is not known here.
+        let anchor_width = match &self.anchor {
+            Some(Anchor::Rect(rect)) => Some(rect[2]),
+            _ => anchor_rect.map(|r| r[2]).or(self.width),
+        };
         let name = self.name.clone().or_else(|| self.label.clone()).unwrap_or_else(|| self.placeholder.clone());
         let wiring = Wiring {
             key: key.clone(),
@@ -1039,7 +1043,7 @@ impl<'a> Select<'a> {
             );
             let content = match opt.content {
                 Some(content) => content.a11y_hidden(),
-                None => say(opt.label.clone(), BASE, k.text_default).a11y_hidden().grow(1.0).shrink(),
+                None => say(opt.label.clone(), BASE, k.text_default).a11y_hidden(),
             };
             line = line.child(content);
             if is_selected {

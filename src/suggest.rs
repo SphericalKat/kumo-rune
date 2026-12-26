@@ -654,7 +654,7 @@ impl PopupWire {
             say(item.label.clone(), style, ink).a11y_hidden().h(style.line_px())
         };
         let mut e = row_fill(
-            el().grid_columns(&[GridTrack::fr(1.0), GridTrack::fixed(16.0)])
+            el().grid_columns(&[GridTrack::max_content(), GridTrack::fixed(16.0)])
                 .gap(8.0)
                 .mx(6.0)
                 .px(8.0)
@@ -1390,7 +1390,11 @@ impl<'a> Autocomplete<'a> {
             Some(w) => box_el.w(w),
             None => box_el.w_full(),
         };
-        let width = self.body.width.unwrap_or(state.width);
+        // Kumo's list is at least as wide as its anchor. A rectangle anchor says its width.
+        let width = match self.body.place.anchor {
+            Some(Anchor::Rect(rect)) => rect[2],
+            _ => self.body.width.unwrap_or(state.width),
+        };
         wire.build_popup(state, k, layer, &anchor, width, None, None, &anchor);
         let control = box_el;
         wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, control, k)
@@ -1960,7 +1964,11 @@ impl<'a> Combobox<'a> {
             }
         };
         let trigger = wire.watch_visibility(trigger);
-        let width = self.body.width.unwrap_or(state.width);
+        // Kumo's list is at least as wide as its anchor. A rectangle anchor says its width.
+        let width = match self.body.place.anchor {
+            Some(Anchor::Rect(rect)) => rect[2],
+            _ => self.body.width.unwrap_or(state.width),
+        };
         wire.build_popup(state, k, layer, &anchor, width, self.search_placeholder.as_deref(), self.max_height, &anchor);
         wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, trigger, k)
     }
