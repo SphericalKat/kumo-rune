@@ -350,7 +350,13 @@ fn start_of_week(date: DateValue, week_start: Weekday) -> DateValue {
     date.add_days(-i32::from(offset)).unwrap_or(date)
 }
 
-fn week_number(date: DateValue, week_start: Weekday) -> u32 {
+/// ISO 8601 when the calendar uses ISO weeks, otherwise week 1 holds 1 January.
+fn week_number(date: DateValue, iso: bool, week_start: Weekday) -> u32 {
+    if iso {
+        let thursday = date.add_days(3 - i32::from(date.weekday().num_days_from_monday())).unwrap_or(date);
+        let jan1 = DateValue::new(thursday.year(), 1, 1).unwrap_or(thursday);
+        return (jan1.days_until(thursday).div_euclid(7) + 1) as u32;
+    }
     let year = date.year();
     let jan1 = DateValue::new(year, 1, 1).unwrap_or(date);
     let this_start = start_of_week(jan1, week_start);
@@ -395,6 +401,7 @@ struct Ctx {
     end_month: Option<CalendarMonth>,
     today: Option<DateValue>,
     week_start: Weekday,
+    iso_weeks: bool,
     labels: DateLabels,
     week_labels: WeekNumberLabels,
     day_text: Option<Rc<dyn Fn(DateValue) -> String>>,
@@ -410,6 +417,11 @@ impl Ctx {
 
     fn is_hidden(&self, date: DateValue) -> bool {
         self.hidden.as_ref().is_some_and(|f| f(date))
+    }
+
+    /// The weekday that starts each row: Monday with ISO weeks, otherwise `week_start`.
+    fn first_weekday(&self) -> Weekday {
+        if self.iso_weeks { Weekday::Monday } else { self.week_start }
     }
 
     fn select(&self, mut s: StateAccess<'_>, date: DateValue) {
@@ -550,8 +562,8 @@ impl Ctx {
                 Move::Day => date.add_days(delta)?,
                 Move::Month => date.add_months(delta)?,
                 Move::Year => date.add_months(delta * 12)?,
-                Move::WeekStart => start_of_week(date, self.week_start),
-                Move::WeekEnd => start_of_week(date, self.week_start).add_days(6)?,
+                Move::WeekStart => start_of_week(date, self.first_weekday()),
+                Move::WeekEnd => start_of_week(date, self.first_weekday()).add_days(6)?,
             };
             if after {
                 if let Some(limit) = end {
@@ -685,6 +697,7 @@ impl DatePicker {
                 end_month: None,
                 today: None,
                 week_start: Weekday::Sunday,
+                iso_weeks: false,
                 labels: default_labels(),
                 week_labels: WeekNumberLabels::default(),
                 day_text: None,
@@ -739,6 +752,13 @@ impl DatePicker {
     /// The weekday shown first in each week. Sunday by default.
     pub fn week_starts_on(mut self, day: Weekday) -> Self {
         self.ctx.week_start = day;
+        self
+    }
+
+    /// Uses ISO 8601 weeks: each week starts on Monday, and week numbers follow ISO 8601 (week 1 holds
+    /// the first Thursday). `week_starts_on` has no effect then. Off by default.
+    pub fn iso_weeks(mut self, on: bool) -> Self {
+        self.ctx.iso_weeks = on;
         self
     }
 
@@ -943,7 +963,7 @@ impl DatePicker {
         let exit_dx = -enter_dx;
 
         for (i, month) in visible.iter().copied().enumerate() {
-            let rows = rows_for(month, self.fixed_weeks, ctx.week_start);
+            let rows = rows_for(month, self.fixed_weeks, ctx.first_weekday());
             let mut pane =
                 col().key(format!("{}-pane-{}", ctx.key, i)).w(pane_w).h(pane_height(rows, !self.hide_weekdays));
 
@@ -1036,7 +1056,7 @@ impl DatePicker {
             if let Some(slide) = &slide
                 && let Some(old) = old_months.get(i).copied()
             {
-                let old_rows = rows_for(old, self.fixed_weeks, ctx.week_start);
+                let old_rows = rows_for(old, self.fixed_weeks, ctx.first_weekday());
                 let old_h = old_rows as f32 * 40.0;
                 clip = clip.child(
                     el().key(format!("{}-tab-{}-{}", ctx.key, slide.stamp, i))
@@ -1097,7 +1117,7 @@ impl DatePicker {
         let days: Vec<DateValue> = visible
             .iter()
             .flat_map(|month| {
-                MonthGrid::build(*month, ctx.week_start)
+                MonthGrid::build(*month, ctx.first_weekday())
                     .weeks
                     .into_iter()
                     .flatten()
@@ -1149,7 +1169,7 @@ impl DatePicker {
     }
 
     fn weekdays(&self, week_numbers: bool, k: &Theme) -> El {
-        let grid = MonthGrid::build(CalendarMonth { year: 2026, month: 1 }, self.ctx.week_start);
+        let grid = MonthGrid::build(CalendarMonth { year: 2026, month: 1 }, self.ctx.first_weekday());
         let mut weekdays = row().w_full().h(20.0).role("row").row_index(1);
         if week_numbers {
             weekdays = weekdays.child(
@@ -1187,7 +1207,7 @@ impl DatePicker {
         k: &Theme,
     ) -> El {
         let week_numbers = self.week_numbers;
-        let grid = MonthGrid::build(month, self.ctx.week_start);
+        let grid = MonthGrid::build(month, self.ctx.first_weekday());
         let mut table = col()
             .w_full()
             .role("grid")
@@ -1199,7 +1219,7 @@ impl DatePicker {
             let mut line = row().mt(8.0).h(CELL).w_full().role("row").row_index(w + 2);
             if week_numbers {
                 let first = week.iter().flatten().next().map_or(month.first_day(), |d| d.date);
-                let number = week_number(first, self.ctx.week_start);
+                let number = week_number(first, self.ctx.iso_weeks, self.ctx.week_start);
                 line = line.child(
                     el().w(CELL_W)
                         .h(CELL)
