@@ -1,5 +1,5 @@
 use kumo_rune::type_::{BASE, SM};
-use kumo_rune::{Button, Input, Label, Size, Theme, Tooltip, Ui, focus_from_label, icons};
+use kumo_rune::{Field, Input, Label, Size, Theme};
 use rune::{El, Span, TextEdit, col, rich, row};
 
 use super::Demos;
@@ -54,43 +54,6 @@ fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.input
 }
 
-fn label(
-    ui: &Ui,
-    key: &str,
-    text: &str,
-    optional: bool,
-    tooltip: Option<&str>,
-    k: &Theme,
-    layer: &mut Vec<El>,
-) -> El {
-    let mut l = Label::new(text);
-    if optional {
-        l = l.optional();
-    }
-    if let Some(tip) = tooltip {
-        let button = Button::icon_only(&icons::INFO, "More information")
-            .ghost()
-            .size(Size::Xs)
-            .icon_size(14.0)
-            .build(k);
-        l = l.trailing(Tooltip::new(ui, key, tip).build(button, k, layer));
-    }
-    l.build(k).unselectable()
-}
-
-fn field(label: Option<El>, control: El, under: Option<El>) -> El {
-    let label = label.map(|l| focus_from_label(l, &control));
-    col().gap(8.0).children(label).child(control).children(under)
-}
-
-fn note(text: &str, k: &Theme) -> El {
-    rune::text(text).font(SM.lh(13.0 * 1.375)).color(k.text_subtle).wrap()
-}
-
-fn error(text: &str, k: &Theme) -> El {
-    rune::text(text).font(SM.lh(13.0 * 1.375)).color(k.text_danger).wrap()
-}
-
 /// An error message with one word in bold, as the Kumo page writes it.
 fn message(before: &str, strong: &str, after: &str, k: &Theme) -> El {
     let full = format!("{before}{strong}{after}");
@@ -121,14 +84,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .label("Email")
         .on_edit(|s| &mut state(s).basic)
         .build(k);
-    out.push((
-        "Basic",
-        field(
-            Some(label(&s.ui, "input-label", "Email", false, None, k, layer)),
-            control,
-            Some(note("We'll never share your email", k)),
-        ),
-    ));
+    out.push(("Basic", Field::new("Email", control).description("We'll never share your email").build(k)));
 
     // 1 With Label
     let control = Input::new(&page.with_label)
@@ -138,11 +94,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k);
     out.push((
         "With Label",
-        field(
-            Some(label(&s.ui, "input-label", "Username", false, None, k, layer)),
-            control,
-            Some(note("3-20 characters, alphanumeric only", k)),
-        ),
+        Field::new("Username", control).description("3-20 characters, alphanumeric only").build(k),
     ));
 
     // 2 Error String
@@ -153,14 +105,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .read_only(true)
         .on_edit(|s| &mut state(s).error_string)
         .build(k);
-    out.push((
-        "Error String",
-        field(
-            Some(label(&s.ui, "input-label", "Email", false, None, k, layer)),
-            control,
-            Some(error("Please enter a valid email address", k)),
-        ),
-    ));
+    out.push(("Error String", Field::new("Email", control).error("Please enter a valid email address").build(k)));
 
     // 3 Error Object
     let control = Input::new(&page.error_object)
@@ -169,10 +114,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .read_only(true)
         .on_edit(|s| &mut state(s).error_object)
         .build(k);
-    out.push((
-        "Error Object",
-        field(Some(label(&s.ui, "input-label", "Password", false, None, k, layer)), control, None),
-    ));
+    out.push(("Error Object", Field::new("Password", control).build(k)));
 
     // 4 Sizes
     let labels = ["Extra Small", "Small", "Base", "Large"];
@@ -192,11 +134,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             input.placeholder(placeholders[i]).label(labels[i]).size(size).build(k)
         })
         .collect();
-    let fields: Vec<El> = controls
-        .into_iter()
-        .enumerate()
-        .map(|(i, c)| field(Some(label(&s.ui, "input-label", labels[i], false, None, k, layer)), c, None))
-        .collect();
+    let fields: Vec<El> = controls.into_iter().enumerate().map(|(i, c)| Field::new(labels[i], c).build(k)).collect();
     out.push(("Sizes", col().w_fit().gap(16.0).children(fields)));
 
     // 5 Disabled
@@ -206,10 +144,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .disabled(true)
         .on_edit(|s| &mut state(s).disabled)
         .build(k);
-    out.push((
-        "Disabled",
-        field(Some(label(&s.ui, "input-label", "Disabled field", false, None, k, layer)), control, None),
-    ));
+    out.push(("Disabled", Field::new("Disabled field", control).build(k)));
 
     // 6 Optional Field
     let control = Input::new(&page.optional)
@@ -217,10 +152,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .label("Phone Number")
         .on_edit(|s| &mut state(s).optional)
         .build(k);
-    out.push((
-        "Optional Field",
-        field(Some(label(&s.ui, "input-label", "Phone Number", true, None, k, layer)), control, None),
-    ));
+    out.push(("Optional Field", Field::new("Phone Number", control).required(false).build(k)));
 
     // 7 Label Tooltip
     let control = Input::new(&page.tooltip)
@@ -230,19 +162,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k);
     out.push((
         "Label Tooltip",
-        field(
-            Some(label(
-                &s.ui,
-                "input-label-tooltip",
-                "API Key",
-                false,
-                Some("Find this in your dashboard under Settings > API Keys"),
-                k,
-                layer,
-            )),
-            control,
-            None,
-        ),
+        Field::new("API Key", control)
+            .label_tooltip(&s.ui, layer, "input-label-tooltip", "Find this in your dashboard under Settings > API Keys")
+            .build(k),
     ));
 
     // 8 React Node Label
@@ -252,7 +174,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .on_edit(|s| &mut state(s).node_label)
         .build(k);
     let l = row().items_center().gap(4.0).child(rich_label("Email for ", "billing", "", k));
-    out.push(("React Node Label", field(Some(l), control, None)));
+    out.push(("React Node Label", Field::with_label(Label::new("").content(l), control).build(k)));
 
     // 9 Controlled onChange
     let desc = if page.on_change.text.is_empty() {
@@ -266,10 +188,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .on_edit(|s| &mut state(s).on_change)
         .on_change(|_: &mut crate::State, _| {})
         .build(k);
-    out.push((
-        "Controlled (onChange)",
-        field(Some(label(&s.ui, "input-label", "With onChange", false, None, k, layer)), control, Some(note(&desc, k))),
-    ));
+    out.push(("Controlled (onChange)", Field::new("With onChange", control).description(desc).build(k)));
 
     // 10 Controlled onValueChange
     let desc = if page.on_value_change.text.is_empty() {
@@ -283,14 +202,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .on_edit(|s| &mut state(s).on_value_change)
         .on_change(|_: &mut crate::State, _| {})
         .build(k);
-    out.push((
-        "Controlled (onValueChange)",
-        field(
-            Some(label(&s.ui, "input-label", "With onValueChange", false, None, k, layer)),
-            control,
-            Some(note(&desc, k)),
-        ),
-    ));
+    out.push(("Controlled (onValueChange)", Field::new("With onValueChange", control).description(desc).build(k)));
 
     // 11 Bare
     let control = Input::new(&page.bare)
@@ -320,8 +232,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         col()
             .w_fit()
             .gap(16.0)
-            .child(field(None, first, Some(error("Please enter a valid hostname", k))))
-            .child(field(None, second, Some(error("Path must start with /", k)))),
+            .child(Field::new("", first).error("Please enter a valid hostname").build(k))
+            .child(Field::new("", second).error("Path must start with /").build(k)),
     ));
 
     // 13 Types
@@ -343,7 +255,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 _ => Input::new(edit).on_edit(|s| &mut state(s).types[3]),
             };
             let c = input.placeholder(*ph).label(*name).build(k);
-            field(Some(label(&s.ui, "input-label", name, false, None, k, layer)), c, None)
+            Field::new(*name, c).build(k)
         })
         .collect();
     out.push(("Types", col().w_fit().gap(16.0).children(type_fields)));
@@ -364,12 +276,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         col()
             .w_fit()
             .gap(16.0)
-            .child(field(Some(label(&s.ui, "input-label", "API Key (default)", false, None, k, layer)), p1, None))
-            .child(field(
-                Some(label(&s.ui, "input-label", "API Key (passwordManagerIgnore)", false, None, k, layer)),
-                p2,
-                None,
-            )),
+            .child(Field::new("API Key (default)", p1).build(k))
+            .child(Field::new("API Key (passwordManagerIgnore)", p2).build(k)),
     ));
 
     // 15 Error Content
@@ -379,8 +287,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .error(message("Please enter a valid ", "email", " address.", k))
         .on_edit(|s| &mut state(s).error_content)
         .build(k);
-    let content = field(Some(label(&s.ui, "input-label", "Email", false, None, k, layer)), content, None);
+    let content = Field::new("Email", content).build(k);
     out.push(("Error Content", col().w(320.0).child(content)));
 
-    out
+    // A field fills its parent, so each demo hugs its content, as the stage did before.
+    out.into_iter().map(|(name, demo)| (name, col().w_fit().child(demo))).collect()
 }
