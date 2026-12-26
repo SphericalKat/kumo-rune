@@ -99,6 +99,7 @@ pub struct App<S: 'static> {
     pointer: (f32, f32),
     /// The path of the control with the focus, unless the pointer put it there.
     given: Option<String>,
+    down: bool,
     /// The path of the focus before the last press.
     pressed_with: Option<String>,
     /// Whether the last action was cut short by this one.
@@ -168,6 +169,9 @@ impl<S> App<S> {
             moving = true;
         }
         self.unseen += seconds;
+        if self.down {
+            self.watch.held = Some((self.pointer, self.rt.clock()));
+        }
         // The clipboard takes every text, and the app hears of it in the next frame.
         if let Some(write) = self.rt.take_copy_request() {
             self.copied = Some(write.to_string());
@@ -202,6 +206,7 @@ impl<S> App<S> {
     fn press(&mut self, x: f32, y: f32) {
         self.pressed_with = self.focus().map(|e| e.path);
         self.rt.pointer_down(x, y);
+        self.down = true;
         self.watch.pressed_at = Some(self.rt.clock());
     }
 
@@ -272,6 +277,7 @@ impl<S> App<S> {
                 // A click needs the part under the pointer at the press and at the release, as in a browser.
                 self.hit &= self.under(spot);
                 self.rt.pointer_up(x, y);
+                self.down = false;
                 self.touch(false);
             }
             Act::Drag(spot, off, by) => {
@@ -289,6 +295,7 @@ impl<S> App<S> {
                     self.frame(1.0 / 240.0);
                 }
                 self.rt.pointer_up(x, y);
+                self.down = false;
                 self.touch(false);
                 self.pointer = (x, y);
             }
@@ -393,6 +400,7 @@ impl<S: 'static> Host for Model<S> {
             earlier: Vec::new(),
             pointer: (590.0, 490.0),
             given: None,
+            down: false,
             pressed_with: None,
             hurried: false,
             turnable: None,

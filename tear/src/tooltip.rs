@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use kumo_rune::{Button, Dialog, Popover, Theme, Tooltip, Ui};
 use rune::{BoolHandler, Cx, El, Key, KeyEvent, KeyHandler, ScrollSpec, Tx, col, el, row};
@@ -11,6 +11,9 @@ pub struct State {
     dialog: bool,
     last_spot: RefCell<Option<String>>,
     prev_spot: RefCell<Option<String>>,
+    /// Whether the hover panel was pressed open or has had the focus. Kumo then keeps it when its button scrolls out of
+    /// sight.
+    entered: Cell<bool>,
 }
 
 fn init() -> State {
@@ -19,6 +22,7 @@ fn init() -> State {
         dialog: false,
         last_spot: RefCell::new(None),
         prev_spot: RefCell::new(None),
+        entered: Cell::new(false),
     }
 }
 
@@ -76,9 +80,35 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     );
     let hover = Popover::new(&s.ui, "hover", false)
         .title("Hover panel")
-        .content(Button::new("Inside hover").with(|e| e.on_hover_change_handler(watching("Inside hover"))).build(k))
+        .content(
+            Button::new("Inside hover")
+                .with(|e| {
+                    let entered = |s: rune::StateAccess<'_>, on: bool, _: &mut Tx| {
+                        if on {
+                            s.downcast::<State>().entered.set(true);
+                        }
+                    };
+                    e.on_hover_change_handler(watching("Inside hover"))
+                        .chain_on_focus_change_handler(BoolHandler::from_erased(entered))
+                })
+                .build(k),
+        )
         .open_on_hover(0.05)
-        .build(Button::new("Hover").with(|e| e.on_hover_change_handler(watching("Hover"))).build(k), k, &mut layer);
+        .build(
+            Button::new("Hover")
+                .with(|e| {
+                    let pressed = |s: rune::StateAccess<'_>, on: bool, tx: &mut Tx| {
+                        if on && !tx.focus_visible() {
+                            s.downcast::<State>().entered.set(true);
+                        }
+                    };
+                    e.on_hover_change_handler(watching("Hover"))
+                        .chain_on_focus_change_handler(BoolHandler::from_erased(pressed))
+                })
+                .build(k),
+            k,
+            &mut layer,
+        );
     let scroll = col()
         .key("scroll")
         .w(380.0)
@@ -155,7 +185,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     if app.at("Help page").is_some() {
         rule("help-page-needs-its-trigger", visible("Page tip"), || "Page tip is hidden".into())?;
     }
-    if app.at("Inside hover").is_some() {
+    if app.at("Inside hover").is_none() {
+        s.entered.set(false);
+    } else if !s.entered.get() {
         rule("hover-panel-needs-a-visible-trigger", visible("Hover"), || "Hover is scrolled or hidden".into())?;
     }
     if s.dialog {
@@ -180,6 +212,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         && app.hit
         && reachable("Hover")
         && !s.dialog
+        && !app.lately_modal()
         && came_from_outside("Hover")
     {
         rule("hovering-opens-the-panel", app.at("Inside hover").is_some(), || "the hover panel stayed closed".into())?;
@@ -193,7 +226,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     if matches!(act, Act::Move(spot) if spot == "Tip one")
         && app.hit
         && reachable("Tip one")
+        // Kumo opens no tooltip under a backdrop that is leaving until the pointer moves again.
         && !s.dialog
+        && !app.lately_modal()
         && came_from_outside("Tip one")
     {
         rule("hovering-opens-the-tooltip", app.at("Help one").is_some(), || "Help one stayed closed".into())?;
@@ -201,7 +236,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     if matches!(act, Act::Move(spot) if spot == "Tip two")
         && app.hit
         && reachable("Tip two")
+        // Kumo opens no tooltip under a backdrop that is leaving until the pointer moves again.
         && !s.dialog
+        && !app.lately_modal()
         && came_from_outside("Tip two")
     {
         rule(

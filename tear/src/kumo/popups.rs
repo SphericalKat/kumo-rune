@@ -47,6 +47,7 @@ pub const MOVES: &[Move] = &[
         what: What::Opacity,
         ms: 450.0,
         out: 400.0,
+        wait: 0.0,
         ease: DRAWER,
         keys: Keys::Same,
         goal: Goal::At(shown),
@@ -57,6 +58,7 @@ pub const MOVES: &[Move] = &[
         what: What::Y,
         ms: 450.0,
         out: 400.0,
+        wait: 0.0,
         ease: DRAWER,
         keys: Keys::Same,
         goal: Goal::At(|f, i, there| {

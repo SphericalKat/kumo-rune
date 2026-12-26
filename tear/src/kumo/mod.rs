@@ -32,15 +32,15 @@ const TOAST: Ease = Ease(0.22, 1.0, 0.36, 1.0);
 type Value = fn(&Frame, usize, bool) -> f32;
 
 const fn popup(at: &'static str, what: What, keys: Keys, goal: Value) -> Move {
-    Move { at, what, ms: 150.0, out: 150.0, ease: DEFAULT, keys, goal: Goal::At(goal), enters: true }
+    Move { at, what, ms: 150.0, out: 150.0, wait: 0.0, ease: DEFAULT, keys, goal: Goal::At(goal), enters: true }
 }
 
 const fn control(at: &'static str, what: What, ms: f64, goal: Value) -> Move {
-    Move { at, what, ms, out: ms, ease: OUT, keys: Keys::Same, goal: Goal::At(goal), enters: false }
+    Move { at, what, ms, out: ms, wait: 0.0, ease: OUT, keys: Keys::Same, goal: Goal::At(goal), enters: false }
 }
 
 const fn timed(at: &'static str, what: What, ms: f64, ease: Ease) -> Move {
-    Move { at, what, ms, out: ms, ease, keys: Keys::Same, goal: Goal::Timed, enters: false }
+    Move { at, what, ms, out: ms, wait: 0.0, ease, keys: Keys::Same, goal: Goal::Timed, enters: false }
 }
 
 fn shown(_: &Frame, _: usize, there: bool) -> f32 {

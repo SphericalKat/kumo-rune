@@ -33,13 +33,12 @@ pub const MOVES: &[Move] = &[
     // artifacts-repo-browser.tsx:1312, `transition-transform duration-200 ease-in-out`;
     // Tailwind's ease-in-out is cubic-bezier(0.4, 0, 0.2, 1).
     timed("artifacts-path-bar-sidebar-divider", What::X, 200.0, DEFAULT),
-    // artifacts-repo-browser.tsx:1312 is the divider's lean; the sidebar's own wrapper is
-    // `fileControl` at artifacts-repo-browser.tsx:1290 and the content in artifacts-files.tsx:674.
-    // Kumo's returning state is `transition-[opacity,visibility] duration-75` with `delay-150`, and
-    // the hidden state has no transition, so a hide is at once. `timed` starts its clock when the
-    // value starts to change, so the delay does not show here.
-    returning("artifacts-path-bar-sidebar"),
-    returning("artifacts-path-bar-controls-content"),
+    // artifacts-repo-browser.tsx:1270 and :1289, `transition-[opacity,visibility] delay-150 duration-75` on the way back
+    // to Files, and no transition on the way to Commits. The slot is empty on Commits. In the narrow bar, which no
+    // model shows, it has no transition.
+    returning("artifacts-path-bar-sidebar", |f, i, _| f32::from(f.child_stays(i))),
+    // artifacts-files.tsx:672, the same around the finder.
+    returning("artifacts-path-bar-controls-content", open),
     // artifacts-tabs-mark: components/tabs/tabs.tsx:313, `transition-all duration-200` on the
     // indicator, which moves in X, changes Width, and takes its colour (`bg-kumo-brand`) in Fill.
     timed("artifacts-tabs-mark-*", What::X, 200.0, DEFAULT),
@@ -60,21 +59,32 @@ pub const MOVES: &[Move] = &[
     }),
 ];
 
-/// The returning state of a path-bar part: opacity over 75 ms on the way in, at once on the way out.
-const fn returning(at: &'static str) -> Move {
+/// A part of the path bar that hides at once, waits 150 ms on the way back and fades in 75 ms.
+const fn returning(at: &'static str, goal: Value) -> Move {
     Move {
         at,
         what: What::Opacity,
         ms: 75.0,
         out: 0.0,
+        wait: 150.0,
         ease: DEFAULT,
         keys: Keys::Same,
-        goal: Goal::Timed,
+        goal: Goal::At(goal),
         enters: false,
     }
 }
 
 /// A part of a LayerDialog in a window of at least 640 points.
 const fn desktop(at: &'static str, what: What, goal: Value) -> Move {
-    Move { at, what, ms: 200.0, out: 200.0, ease: DRAWER, keys: Keys::Same, goal: Goal::At(goal), enters: true }
+    Move {
+        at,
+        what,
+        ms: 200.0,
+        out: 200.0,
+        wait: 0.0,
+        ease: DRAWER,
+        keys: Keys::Same,
+        goal: Goal::At(goal),
+        enters: true,
+    }
 }

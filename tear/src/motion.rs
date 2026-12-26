@@ -138,6 +138,11 @@ impl Frame {
         (place(still(p), base, outer.max(0.01), p.scale.max(0.01)), place(p.goal, goal, 1.0, 1.0))
     }
 
+    /// Whether the part holds anything that is not on its way out.
+    pub fn child_stays(&self, i: usize) -> bool {
+        self.parts.iter().any(|p| p.parent == Some(i) && !p.leaving)
+    }
+
     /// The first child, by order in the tree.
     pub fn child(&self, i: usize) -> Option<&Part> {
         self.parts.iter().find(|p| p.parent == Some(i))
@@ -197,6 +202,8 @@ pub struct Move {
     pub ms: f64,
     /// The time on the way out, where it differs.
     pub out: f64,
+    /// The time before a part comes back, `transition-delay`. The way out does not wait.
+    pub wait: f64,
     pub ease: Ease,
     pub keys: Keys,
     pub goal: Goal,
@@ -252,6 +259,7 @@ impl Css {
     }
 
     fn turn(&self, m: &Move, to: f32, ms: f64, time: f64) -> Css {
+        let begin = if to > self.to { time + m.wait / 1000.0 } else { time };
         let from = self.at(m.ease, time);
         let running = time < self.begin + self.length;
         let factor = if running && (to - self.back).abs() < 0.01 {
@@ -260,7 +268,7 @@ impl Css {
             1.0
         };
         let back = if factor < 1.0 { self.to } else { from };
-        Css { from, to, begin: time, length: ms / 1000.0 * f64::from(factor), back, factor }
+        Css { from, to, begin, length: ms / 1000.0 * f64::from(factor), back, factor }
     }
 }
 
@@ -323,11 +331,15 @@ pub struct Watch {
     key_until: f64,
     /// When the pointer last went down.
     pub pressed_at: Option<f64>,
+    /// The pointer while it is down and shortly after.
+    pub held: Option<((f32, f32), f64)>,
     /// When a press last put the focus on another control. Base UI then closes a popup at once, `data-instant="focus"`.
     pub refocused_at: Option<f64>,
     /// When the focus last came to a control other than by a press on it, as after a closed menu. A tooltip it opens is
     /// there at once, `data-instant="focus"`.
     pub given_at: Option<f64>,
+    /// What a scroll has carried along, unfollowed. It is judged again once it has come to rest.
+    rode: HashSet<(String, usize)>,
     /// When each tooltip was last open.
     tips: HashMap<String, f64>,
     pub fault: Option<Failure>,
@@ -356,6 +368,9 @@ impl Watch {
         }
         for i in 0..frame.parts.len() {
             if frame.parts[i].free || frame.parts[i].layer {
+                let path = &frame.parts[i].path;
+                let moves = self.moves(path);
+                self.rode.extend(moves.into_iter().map(|n| (path.clone(), n)));
                 continue;
             }
             // A part without a size is `display: none`. It has no motion of its own, but a panel can open from there.
@@ -468,7 +483,8 @@ impl Watch {
         let part = &frame.parts[i];
         let Goal::At(goal_of) = m.goal else { return self.take_time(frame, i, n, m) };
         let goal = goal_of(frame, i, !part.leaving);
-        let ms = if part.leaving { m.out } else { m.ms };
+        // What waits is there all the time, so only its goal tells the way.
+        let ms = if part.leaving || m.wait > 0.0 && goal < 0.5 { m.out } else { m.ms };
         let first = self.last.is_none();
         let before = self.before(frame);
         // It came and went between two seen frames. Nothing tells how far it had come.
@@ -538,6 +554,14 @@ impl Watch {
             }
             What::TextColor | What::Border | What::Turn => unreachable!("this is timed"),
         };
+        if self.rode.contains(&(part.path.clone(), n)) {
+            track.now = Css::rest(goal);
+            (track.before, track.missed) = (track.now, false);
+            if (seen - shape(goal)).abs() <= slack {
+                self.rode.remove(&(part.path.clone(), n));
+            }
+            return;
+        }
         let by_key = m.keys != Keys::Same && frame.time <= self.key_until;
         let by_focus = by_key || self.given_at.is_some_and(|at| frame.time - at < 3.0 * FRAME);
         track.focused |= tip && turned && by_focus && !part.leaving && !cut;
@@ -664,7 +688,9 @@ impl Watch {
         if moves {
             run.last = way;
         }
-        if moves && (!run.on || turned) {
+        // Frames in which nothing moves at all are not seen, so a run may have ended among them.
+        let anew = before - run.moved > 1.5 * FRAME;
+        if moves && (!run.on || turned || anew) {
             // A turn holds still for a frame or two. What follows is the rest of a motion, not a new one.
             let rested = frame.time - run.moved > 5.0 * FRAME;
             (run.whole, run.from, run.begin) = (!run.on && rested, old, before);
@@ -673,6 +699,12 @@ impl Watch {
         if moves {
             run.moved = frame.time;
             used(n);
+        }
+        // Kumo's toast stands still for as long as a press rests on it.
+        let held =
+            self.held.is_some_and(|(p, at)| frame.time - at < 3.0 * FRAME && crate::toast::contains(part.rect, p));
+        if run.on && !moves && held && fits("toast-*", &part.path) {
+            return;
         }
         // One still frame is a new target that takes over, as when a toast makes room again. Two are the end.
         if run.on && !moves && frame.time - run.moved < 1.5 * FRAME {
