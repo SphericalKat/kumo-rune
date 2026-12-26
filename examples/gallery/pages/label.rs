@@ -1,7 +1,7 @@
 use kumo_rune::{Checkbox, Field, Input, Label, Select, SelectState, Theme, type_};
 use rune::{El, Span, TextEdit, col, el, rich};
 
-use super::Demos;
+use super::{Demos, GERMAN};
 
 pub struct State {
     phone: TextEdit,
@@ -136,6 +136,20 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .build(k),
         );
 
+    let de = Theme { words: &GERMAN, ..*k };
+    let german = col()
+        .gap(12.0)
+        .child(Label::new("Vorname").optional().build(&de))
+        .child(Label::new("Mit Hinweis").tooltip(&s.ui, layer, "label-de-tip", "Wichtiges Feld").build(&de))
+        .child(
+            Label::new("Eigener Text")
+                .optional()
+                .optional_label("(freiwillig)")
+                .tooltip(&s.ui, layer, "label-de-own-tip", "Eigener Hinweis")
+                .tooltip_label("Eigene Info")
+                .build(&de),
+        );
+
     vec![
         ("Basic", basic),
         ("Optional Field", optional_field),
@@ -143,5 +157,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("ReactNode Label Content", react_node),
         ("Form with Mixed Fields", form),
         ("Standalone Label", standalone),
+        ("German words", german),
     ]
 }
