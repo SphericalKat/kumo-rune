@@ -4,6 +4,7 @@
 //! around halfway. Everything else lands at once.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::f32::consts::FRAC_PI_2;
 use std::io::Write;
 use std::sync::Mutex;
 
@@ -117,6 +118,12 @@ impl Frame {
 
     fn scale(&self, i: usize) -> f32 {
         self.parts[i].scale / self.up(i).map_or(1.0, |p| p.scale)
+    }
+
+    /// Whether something around this part is in the middle of a turn, so that its box on the screen is a slanted one.
+    fn is_turning(&self, i: usize) -> bool {
+        let slanted = |p: &Part| (p.turn % FRAC_PI_2).abs() > 0.01 && FRAC_PI_2 - (p.turn % FRAC_PI_2).abs() > 0.01;
+        std::iter::successors(self.up(i), |p| p.parent.map(|p| &self.parts[p])).any(slanted)
     }
 
     /// Place in the parent and size, drawn and wanted.
@@ -330,9 +337,16 @@ impl Watch {
 
     pub fn see(&mut self, frame: Frame) {
         if self.touched {
+            let after_key = self.key_until == f64::INFINITY && frame.time - self.touched_at < 0.1;
             self.touched_at = frame.time;
             // Focus can come back later than the key, as when a dialog has closed. Base UI shows what focus opens at once.
-            self.key_until = if self.by_key { f64::INFINITY } else { f64::NEG_INFINITY };
+            // A pointer that moves right after the key does not change that.
+            self.key_until = match (self.by_key, after_key) {
+                (true, _) => f64::INFINITY,
+                (_, true) => frame.time + 0.3,
+                _ if self.key_until.is_finite() && self.key_until > frame.time => self.key_until,
+                _ => f64::NEG_INFINITY,
+            };
         }
         for p in frame.parts.iter().filter(|p| fits("*-tooltip", &p.path) && !p.leaving && !p.inert) {
             self.tips.insert(p.path.clone(), frame.time);
@@ -664,7 +678,9 @@ impl Watch {
             // One eased motion speeds up once and then slows down. If it speeds up again, it has a new target, as a toast
             // that leaves while it still makes room, and CSS starts its time anew.
             // The same holds if it goes back.
-            let again = matches!(run.steps[..], [.., (a, _), (b, _)] if b < a && step > b * 1.5 && step > slack);
+            let top = run.steps.iter().map(|s| s.0).fold(0.0, f32::max);
+            let again = matches!(run.steps[..], [.., (a, _), (b, _)]
+                if (b < a || b < top * 0.5) && step > b * 1.5 && step > slack);
             if again || back {
                 run.begin = before;
             }
@@ -717,7 +733,7 @@ impl Watch {
         let away: [f32; 4] = std::array::from_fn(|n| own[n] - goal[n]);
         let has = |what: &[What]| what.iter().any(|w| listed.contains(w));
         // A turned or growing part moves around its origin.
-        let turned = has(&[What::HalfTurn, What::Turn, What::Scale]);
+        let turned = has(&[What::HalfTurn, What::Turn, What::Scale]) || frame.is_turning(i);
         let still = self.stills.entry(part.path.clone()).or_default();
         let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink, part.border);
         let old = still.look.replace(look).unwrap_or(look);
@@ -800,6 +816,7 @@ fn mix_layers(
     // The lit copy of a text can be bolder and so wider.
     let starts = |a: [f32; 4], b: [f32; 4]| near([a[0], a[1], 0.0, a[3]], [b[0], b[1], 0.0, b[3]]);
     let named = |path: &str| KUMO.iter().any(|m| matches!(m.what, What::Fill | What::Opacity) && fits(m.at, path));
+    let fades = |path: &str| KUMO.iter().any(|m| m.what == What::TextColor && fits(m.at, path));
     for up in 0..parts.len() {
         let share = |parts: &[Part], i: usize| parts[i].opacity / parts[up].opacity.max(0.001);
         if let [a, b] = below[up][..]
@@ -809,7 +826,8 @@ fn mix_layers(
             && below[a].is_empty()
             && below[b].is_empty()
             // Nothing says which icon it is. Two that are both there in full are two halves of one picture.
-            && (text(a) || share(parts, a) + share(parts, b) < 1.02)
+            // Where Kumo fades the colour of the icon itself, they are its two colours.
+            && (text(a) || fades(&parts[up].path) || share(parts, a) + share(parts, b) < 1.02)
         {
             // Two copies that fade against each other add up, `dissolve` in Rune. Otherwise the second covers the first.
             let (low, high) = (share(parts, a), share(parts, b));

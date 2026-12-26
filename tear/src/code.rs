@@ -141,7 +141,15 @@ pub fn model() -> Model<State> {
         view,
         poll: Some(poll),
         key_capture: None,
-        keep: None,
+        keep: Some(|s| {
+            let (y, max, before, inside) = (s.scroll_y.get(), s.scroll_max.get(), s.before.get(), s.in_code.get());
+            Box::new(move |s| {
+                s.scroll_y.set(y);
+                s.scroll_max.set(max);
+                s.before.set(before);
+                s.in_code.set(inside);
+            })
+        }),
         note,
         drags: &[],
         spots: &["Away", "code-view"],

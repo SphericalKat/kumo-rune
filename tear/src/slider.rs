@@ -244,6 +244,11 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             }
         }
     }
+    if app.is_focused("Minimum") {
+        s.last.set(0);
+    } else if app.is_focused("Maximum") {
+        s.last.set(1);
+    }
     Ok(())
 }
 

@@ -39,6 +39,8 @@ struct Log {
     /// The last offset the viewport reported.
     last_y: f32,
     pending: Option<Pending>,
+    /// Whether the last action turned the sidebar.
+    turned: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -390,6 +392,12 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             format!("aside is {:.1} wide, want {want}", aside.rect[2])
         })?;
     }
+    // The entries change their height while the sidebar turns, so the target of a running scroll moves away.
+    // A part that folds does the same.
+    let turned = s.side.open() != open_before || (s.group, s.lower, s.turning) != (was.group, was.lower, was.turning);
+    if std::mem::replace(&mut s.log.borrow_mut().turned, turned) && app.cut_in() || turned {
+        s.log.borrow_mut().pending = None;
+    }
     check_scroll(app, s)?;
     Ok(())
 }
@@ -488,8 +496,13 @@ fn smooth(traj: &[Sample], start: f32) -> Result<(), Failure> {
         format!("one frame moved {step:.1} of {extent:.1} points ({:.0}%)", step / extent * 100.0)
     })?;
     // A browser scrolls by whole points, so it also stands still for a frame before a last step of less than one.
-    let stalls = |p: &&[Sample]| p[1].t - p[0].t > FRAME * 1.6 && (p[1].y - p[0].y).abs() >= 1.0;
-    if let Some(pair) = traj.windows(2).find(stalls) {
+    // Where the last step was that small, one scroll had come to rest and the pause lies before the next.
+    let stalls = |n: &usize| {
+        let (old, new) = (traj[*n - 1], traj[*n]);
+        let from = if *n > 1 { traj[*n - 2].y } else { start };
+        new.t - old.t > FRAME * 1.6 && (new.y - old.y).abs() >= 1.0 && (old.y - from).abs() >= 1.0
+    };
+    if let Some(pair) = (1..traj.len()).find(stalls).map(|n| &traj[n - 1..=n]) {
         rule("a-smooth-scroll-moves-in-every-frame", false, || {
             format!("no change for {:.1} ms", (pair[1].t - pair[0].t) * 1000.0)
         })?;

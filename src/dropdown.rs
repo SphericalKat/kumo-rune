@@ -9,7 +9,7 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Beneath, EASE, FAST, On, POPUP, close_at_once, fade, glyph, on, popup_motion, recolor, row_fill, say,
+    Anchor, Beneath, EASE, FAST, On, POPUP, close_at_once, fade, glyph, on, popup_motion, recolor, row_fill, say,
     settle_at_once, settled, watch_window,
 };
 use crate::popup::{inside, menu_surface, pass_focus_on};
@@ -189,33 +189,6 @@ fn default_sub_id(entries: &[Entry]) -> Option<String> {
         }
     }
     None
-}
-
-/// Where a menu or submenu is placed: next to another element, or next to a rect.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Anchor {
-    /// The element with this key, such as a button elsewhere in the window.
-    Key(String),
-    /// A rect in window points, as `[x, y, width, height]`.
-    Rect([f32; 4]),
-}
-
-impl From<&str> for Anchor {
-    fn from(key: &str) -> Self {
-        Anchor::Key(key.to_owned())
-    }
-}
-
-impl From<String> for Anchor {
-    fn from(key: String) -> Self {
-        Anchor::Key(key)
-    }
-}
-
-impl From<[f32; 4]> for Anchor {
-    fn from(rect: [f32; 4]) -> Self {
-        Anchor::Rect(rect)
-    }
 }
 
 /// Settings of one submenu shared by its trigger, rows and keyboard.
