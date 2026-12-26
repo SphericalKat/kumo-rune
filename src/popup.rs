@@ -777,7 +777,10 @@ impl<'a> Tooltip<'a> {
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
         let curve = panel_motion(self.motionless);
         let shown = self.open || self.ui.popups.tip_open(&self.key);
-        if let Some(settle) = settled(&self.key, shown, curve, curve, self.on_complete.as_ref()) {
+        // A tooltip that is cut off has reported its end already.
+        let cut = !shown && self.ui.popups.tips.cut.as_ref().is_some_and(|(key, _)| *key == self.key);
+        let exit = if cut { Anim::INSTANT } else { curve };
+        if let Some(settle) = settled(&self.key, shown, curve, exit, self.on_complete.as_ref()) {
             layer.push(
                 el().key(format!("{}-host", self.key))
                     .absolute(0.0, 0.0)
