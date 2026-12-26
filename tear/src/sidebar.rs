@@ -9,7 +9,7 @@ use rune::{Cx, El, Tx, el, row};
 use tear_host::Failure;
 
 use crate::driver::{Act, App, Model, rule};
-use crate::motion::FRAME;
+use crate::motion::{Ease, FRAME};
 
 /// One scroll offset seen at a time.
 #[derive(Clone, Copy)]
@@ -496,7 +496,11 @@ fn smooth(traj: &[Sample], start: f32) -> Result<(), Failure> {
     for pair in traj.windows(2) {
         step = step.max((pair[1].y - pair[0].y).abs());
     }
-    rule("a-smooth-scroll-never-jumps", step <= extent * 0.55, || {
+    // A short scroll takes few frames, and the curve itself makes more of its way in one of them.
+    let frames = (extent * 2.0).sqrt();
+    let curve = |t: f32| Ease(0.4, 0.0, 0.0, 1.0).at((t / frames).min(1.0));
+    let most = (0..200).map(|n| n as f32 / 200.0 * frames).map(|t| curve(t + 1.0) - curve(t)).fold(0.0, f32::max);
+    rule("a-smooth-scroll-never-jumps", step <= extent * (most + 0.03).max(0.55), || {
         format!("one frame moved {step:.1} of {extent:.1} points ({:.0}%)", step / extent * 100.0)
     })?;
     // A browser scrolls by whole points, so it also stands still for a frame before a last step of less than one.

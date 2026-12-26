@@ -168,7 +168,7 @@ pub enum What {
 pub struct Ease(pub f32, pub f32, pub f32, pub f32);
 
 impl Ease {
-    fn at(self, t: f32) -> f32 {
+    pub fn at(self, t: f32) -> f32 {
         let bezier = |a: f32, b: f32, s: f32| 3.0 * a * s * (1.0 - s).powi(2) + 3.0 * b * s * s * (1.0 - s) + s.powi(3);
         let (mut lo, mut hi) = (0.0, 1.0);
         for _ in 0..24 {
