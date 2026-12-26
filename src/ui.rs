@@ -437,6 +437,8 @@ pub(crate) struct MenuMemory {
     pub from_up: bool,
     /// The trigger's laid-out rect.
     pub trigger_rect: Option<[f32; 4]>,
+    /// The rect the popup is placed against, when `anchor` names another element or a rect.
+    pub anchor_rect: Option<[f32; 4]>,
     /// The open popup's laid-out rect.
     pub popup_rect: Option<[f32; 4]>,
     /// The window's size, for working out where a popup lands before it is drawn.

@@ -948,15 +948,22 @@ thread_local! {
 
 /// Closes the tooltip `key` without motion, because its trigger left the page.
 ///
-/// Rune has started the closing motion of the panel by then, so [`orphans`] draws the panel unseen in the same frame.
+/// Rune has started the closing motion of the panel by then, so [`orphans`] draws the panel unseen in the next frame.
+/// Not in this one: a second pass over the page in one frame stops every `animated_width` that has just begun.
 fn trigger_gone(lens: Lens<Ui>, key: String) -> TxHandler {
     TxHandler::from_erased(move |s, tx| {
+        tx.live_only();
         let popups = &mut lens(s).popups;
         let cut = popups.tips.cut.as_ref().is_some_and(|(cut, _)| *cut == key);
-        if cut || popups.tip_open(&key) {
-            ORPHANS.with_borrow_mut(|all| all.push(headless::tooltip_key(&key)));
+        if !cut && !popups.tip_open(&key) {
+            popups.tip_hide(&key, tx);
+            return;
         }
-        popups.tip_hide(&key, tx);
+        let (lens, key) = (Rc::clone(&lens), key.clone());
+        tx.after_presented_erased(move |s, _, tx| {
+            ORPHANS.with_borrow_mut(|all| all.push(headless::tooltip_key(&key)));
+            lens(s).popups.tip_hide(&key, tx);
+        });
     })
 }
 

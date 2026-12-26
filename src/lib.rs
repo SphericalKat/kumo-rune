@@ -68,7 +68,7 @@ pub use display::{
     GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, TableOfContentsActive, Text,
     TocGroup, kbd, surface,
 };
-pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
+pub use dropdown::{Anchor, Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, FieldError, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{Input, pressable};
