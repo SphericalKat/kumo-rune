@@ -257,8 +257,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let pressed = Text::new(format!("Page button presses: {}", page.modal_clicks)).size(Size::Sm).build(k);
     let modal_demo = col()
         .gap(12.0)
-        .child(modal_row)
         .child(row().items_center().gap(12.0).child(counter).child(pressed))
+        .child(modal_row)
         .child(scroll_text);
     out.push(("Modal", modal_demo));
     let mut arrows = row().flex_wrap().gap(12.0).items_center();
