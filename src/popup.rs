@@ -9,7 +9,9 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
-use crate::base::{EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, on, ringed, say, watch_window, whole_place};
+use crate::base::{
+    EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, on, ringed, say, settled, watch_window, whole_place,
+};
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 use crate::{Button, Theme};
@@ -815,11 +817,23 @@ impl<'a> Tooltip<'a> {
             hoverable: !self.disable_hoverable,
             track: self.track,
             on_open: self.on_open.clone(),
-            on_complete: self.on_complete.clone(),
         };
         let tip = wires.attach(headless::Tooltip::new(self.key.clone()), trigger);
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let has_callbacks = self.on_open.is_some() || self.on_complete.is_some();
+        let curve = Curve::tween_proportional(POPUP, EASE);
+        let shown = self.open || self.ui.popups.tip_open(&self.key);
+        if let Some(settle) = settled(&self.key, shown, curve, curve, self.on_complete.as_ref()) {
+            layer.push(
+                el().key(format!("{}-host", self.key))
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .inert()
+                    .a11y_hidden()
+                    .child(settle),
+            );
+        }
+        let has_callbacks = self.on_open.is_some();
         let drain = Rc::clone(&self.ui.lens);
         let mut trigger = self.surface(tip, k).build(layer);
         if has_callbacks {
@@ -968,7 +982,6 @@ struct TipWires<'a> {
     hoverable: bool,
     track: TrackCursorAxis,
     on_open: Option<On<bool>>,
-    on_complete: Option<On<bool>>,
 }
 
 impl TipWires<'_> {
@@ -977,12 +990,12 @@ impl TipWires<'_> {
         let use_bridge = hoverable && track != TrackCursorAxis::Both;
         let own = || (Rc::clone(self.lens), self.key.to_owned(), self.group.map(str::to_owned));
         let (lens, key, group) = own();
-        let (on_open, on_complete) = (self.on_open.clone(), self.on_complete.clone());
+        let on_open = self.on_open.clone();
         let hover = BoolHandler::from_erased(move |mut s, on, tx: &mut Tx| {
             if disabled {
                 return;
             }
-            lens(s.reborrow()).popups.tips.set_callbacks(&key, on_open.clone(), on_complete.clone());
+            lens(s.reborrow()).popups.tips.set_callbacks(&key, on_open.clone());
             let ui = lens(s);
             if on {
                 foresee(&lens, &key, place, tx);
@@ -995,12 +1008,12 @@ impl TipWires<'_> {
             }
         });
         let (lens, key, group) = own();
-        let (on_open, on_complete) = (self.on_open.clone(), self.on_complete.clone());
+        let on_open = self.on_open.clone();
         let focus = BoolHandler::from_erased(move |mut s, on, tx: &mut Tx| {
             if disabled {
                 return;
             }
-            lens(s.reborrow()).popups.tips.set_callbacks(&key, on_open.clone(), on_complete.clone());
+            lens(s.reborrow()).popups.tips.set_callbacks(&key, on_open.clone());
             if on {
                 if tx.focus_visible() {
                     let ui = lens(s);
@@ -1103,7 +1116,6 @@ impl Tips {
             hoverable: true,
             track: TrackCursorAxis::None,
             on_open: None,
-            on_complete: None,
         };
         let trigger = wires.attach(headless::Tooltip::new(key.clone()), trigger).build(&mut Vec::new());
         trigger.on_unmount_handler(trigger_gone(Rc::clone(&self.lens), key))
@@ -1514,6 +1526,23 @@ impl<'a> Popover<'a> {
                 layer.push(b.absolute(0.0, 0.0).w_full().h_full().role("presentation").unselectable().hit());
             }
         }
+        if let Some(settle) = settled(
+            &self.key,
+            open,
+            Curve::tween_proportional(POPUP, EASE),
+            Curve::tween_proportional(POPUP, EASE),
+            self.complete.as_ref(),
+        ) {
+            layer.push(
+                el().key(format!("{}-host", self.key))
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .inert()
+                    .a11y_hidden()
+                    .child(settle),
+            );
+        }
         pop.build(layer)
     }
 }
@@ -1660,8 +1689,7 @@ impl PopupState {
         let tips = self.tips.pending.iter().map(|t| t.1).chain(self.tips.closing.iter().map(|t| t.1));
         let pops = self.pop_hover.values().flat_map(|p| [p.due_open, p.due_close]).flatten();
         let tips = tips.chain(self.tips.cut.iter().map(|t| t.1));
-        let done = self.tips.done.values().map(|(_, due, _)| *due);
-        tips.chain(done).chain(pops).chain(self.bridge.iter().filter_map(|b| b.close_at))
+        tips.chain(pops).chain(self.bridge.iter().filter_map(|b| b.close_at))
     }
 
     /// Advances timers for tooltips and hover popovers.
@@ -1717,14 +1745,6 @@ impl PopupState {
             if opened || closed {
                 changed = true;
                 tx.animated();
-            }
-        }
-        let due_done: Vec<String> =
-            self.tips.done.iter().filter(|(_, (_, due, _))| *due <= clock + 1e-4).map(|(key, _)| key.clone()).collect();
-        for key in due_done {
-            if let Some((open, _, cb)) = self.tips.done.remove(&key) {
-                self.tips.ready.push((cb, open));
-                changed = true;
             }
         }
         changed
@@ -1810,8 +1830,6 @@ impl PopupState {
         let old = self.tips.open.as_ref().map(|(k, _)| k.clone()).filter(|k| k != key);
         if let Some(old) = old {
             self.tips.notify(&old, false);
-            let due = now + if sudden { UNSEEN } else { f64::from(POPUP) };
-            self.tips.schedule(&old, false, due);
         }
         if !self.tip_open(key) {
             if sudden {
@@ -1822,8 +1840,6 @@ impl PopupState {
             }
             self.tips.sudden = sudden;
             self.tips.notify(key, true);
-            let due = now + if sudden { 0.0 } else { f64::from(POPUP) };
-            self.tips.schedule(key, true, due);
         }
         self.tips.open = Some((key.to_owned(), focused));
     }
@@ -1884,9 +1900,6 @@ impl PopupState {
     fn close_tip(&mut self, now: f64) {
         if let Some((key, _)) = self.tips.open.take() {
             self.tips.notify(&key, false);
-            let cut = self.tips.cut.as_ref().is_some_and(|(k, _)| k == &key);
-            let due = now + if cut { UNSEEN } else { f64::from(POPUP) };
-            self.tips.schedule(&key, false, due);
             self.tips.cool(&key, now);
         }
         self.tips.closing = None;
@@ -2123,9 +2136,6 @@ struct TipState {
     /// The tooltip of each group that closed last, and until when the group opens without a delay after it.
     closed: HashMap<String, (String, f64)>,
     on_open: HashMap<String, On<bool>>,
-    on_complete: HashMap<String, On<bool>>,
-    /// When each tooltip's open or close completion is due, with the callback and the state it heard.
-    done: HashMap<String, (bool, f64, On<bool>)>,
     /// Open-change callbacks waiting for the next layout with the app's state.
     ready: Vec<(On<bool>, bool)>,
     /// The pointer's last place over each tooltip trigger while it tracks the pointer.
@@ -2140,7 +2150,7 @@ enum Warmth {
 }
 
 impl TipState {
-    fn set_callbacks(&mut self, key: &str, on_open: Option<On<bool>>, on_complete: Option<On<bool>>) {
+    fn set_callbacks(&mut self, key: &str, on_open: Option<On<bool>>) {
         match on_open {
             Some(cb) => {
                 self.on_open.insert(key.to_owned(), cb);
@@ -2149,27 +2159,11 @@ impl TipState {
                 self.on_open.remove(key);
             }
         }
-        match on_complete {
-            Some(cb) => {
-                self.on_complete.insert(key.to_owned(), cb);
-            }
-            None => {
-                self.on_complete.remove(key);
-            }
-        }
     }
 
     fn notify(&mut self, key: &str, open: bool) {
         if let Some(cb) = self.on_open.get(key) {
             self.ready.push((cb.clone(), open));
-        }
-    }
-
-    fn schedule(&mut self, key: &str, open: bool, due: f64) {
-        if let Some(cb) = self.on_complete.get(key) {
-            self.done.insert(key.to_owned(), (open, due, cb.clone()));
-        } else {
-            self.done.remove(key);
         }
     }
 
