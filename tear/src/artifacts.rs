@@ -25,6 +25,7 @@ pub struct State {
     artifacts: ArtifactsState,
     before_tab: Cell<Option<Tab>>,
     before_dropdown: Cell<bool>,
+    before_file: Cell<Option<String>>,
 }
 
 fn init_tree() -> State {
@@ -34,6 +35,7 @@ fn init_tree() -> State {
         artifacts: ArtifactsState::at(Some(at.into())),
         before_tab: Cell::new(None),
         before_dropdown: Cell::new(false),
+        before_file: Cell::new(None),
     }
 }
 
@@ -46,6 +48,7 @@ fn init_tabs() -> State {
         artifacts,
         before_tab: Cell::new(None),
         before_dropdown: Cell::new(false),
+        before_file: Cell::new(None),
     }
 }
 
@@ -57,6 +60,7 @@ fn note(s: &State) {
     s.before_tab.set(s.artifacts.repo_location().map(|l| l.tab));
     s.before_dropdown
         .set(s.artifacts.repo_dialog == Some(kumo_rune::artifacts::RepoDialog::Actions) || s.artifacts.file_menu_open);
+    s.before_file.set(s.artifacts.repo_location().and_then(|l| l.file.clone()));
 }
 
 fn entries(path: &str) -> Vec<TreeEntry> {
@@ -207,9 +211,18 @@ fn check_tree(app: &App<State>, act: &Act) -> Result<(), Failure> {
                     _ => "config.json",
                 };
                 let open = s.artifacts.repo_location().and_then(|l| l.file.as_deref());
-                rule("clicking-a-file-opens-it", open == Some(want), || {
-                    format!("clicked {spot}, open file is {open:?}")
-                })?;
+                if s.before_dropdown.get() {
+                    // Base UI DropdownMenu is modal: the press closes the menu and does not reach the row
+                    // (live Kumo, blocks/artifacts, 26 Dec: the menu closes and README.md stays closed).
+                    let before = s.before_file.take();
+                    rule("clicking-a-file-under-an-open-menu-does-not-open-it", open == before.as_deref(), || {
+                        format!("clicked {spot} under an open menu, the file went {before:?} to {open:?}")
+                    })?;
+                } else {
+                    rule("clicking-a-file-opens-it", open == Some(want), || {
+                        format!("clicked {spot}, open file is {open:?}")
+                    })?;
+                }
             }
             _ => {}
         }
