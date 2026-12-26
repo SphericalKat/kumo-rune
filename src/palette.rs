@@ -1,8 +1,11 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{
-    Anim, Color, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
-    PointerHandler, ScrollSpec, TextHighlight, TextStyle, Transition, TxHandler, col, el, live::Property, row,
+    Anim, AnimExt, Color, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent,
+    KeyHandler, PointerHandler, ScrollSpec, TextHighlight, TextStyle, Transition, TxHandler, col, el, live::Property,
+    row,
 };
 use rune_headless::Lens;
 
@@ -890,15 +893,41 @@ impl<'a> CommandPalettePanel<'a> {
     }
 }
 
+/// Where each palette dialog was on its last build, so a close can start only after an open and ends once its motion does.
+fn palette_phase(key: &str, next: Option<u8>) -> u8 {
+    thread_local! {
+        static PHASE: RefCell<HashMap<String, u8>> = RefCell::new(HashMap::new());
+    }
+    PHASE.with(|m| {
+        let mut m = m.borrow_mut();
+        if let Some(next) = next {
+            m.insert(key.to_owned(), next);
+            next
+        } else {
+            m.get(key).copied().unwrap_or(0)
+        }
+    })
+}
+
 fn mount_dialog(
     key: String,
     content: Option<El>,
     close: Option<TxHandler>,
     focus_return: Option<String>,
+    complete: Option<On<bool>>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
     let curve = Curve::tween_proportional(POPUP, EASE);
+    let prev = palette_phase(&key, None);
+    let phase = if content.is_some() {
+        1
+    } else if prev == 1 {
+        2
+    } else {
+        prev
+    };
+    palette_phase(&key, Some(phase));
     let mut host = col().key(format!("{key}-layer")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center();
     if let Some(content) = content {
         let scrim = recolor(
@@ -920,8 +949,19 @@ fn mount_dialog(
             .key(format!("{key}-dialog"))
             .role("dialog")
             .label("Command palette")
-            .transition(Transition::scale(0.9))
-            .transition_motion(curve, curve);
+            .transition(Transition::scale(0.9));
+        panel = match &complete {
+            Some(cb) => {
+                let enter = curve.completion(2);
+                let cb = cb.clone();
+                panel.transition_motion(enter, curve).on_anim_complete_handler(move |mut s, token, finished, tx| {
+                    if token == 2 && finished {
+                        cb(true).call(s.reborrow(), tx);
+                    }
+                })
+            }
+            None => panel.transition_motion(curve, curve),
+        };
         panel = match close {
             Some(close) => panel.modal_handler(true, close),
             None => panel.modal_trap(),
@@ -934,6 +974,30 @@ fn mount_dialog(
         host = host.child(panel);
     } else {
         host = host.child(el().w_full().h_frac(0.1));
+        if phase == 2
+            && let Some(cb) = complete
+        {
+            let anim = curve.completion(1);
+            let done = anim;
+            let tick = el()
+                .key(format!("{key}-closing"))
+                .absolute(0.0, 0.0)
+                .size(0.0, 0.0)
+                .inert()
+                .a11y_hidden()
+                .animated_changes()
+                .opacity(1.0)
+                .transition(Transition::opacity())
+                .transition_motion(anim, done)
+                .transition_opacity_motion(anim, done)
+                .on_anim_complete_handler(move |mut s, token, finished, tx| {
+                    if token == 1 && finished {
+                        let _ = palette_phase(&key, Some(0));
+                        cb(false).call(s.reborrow(), tx);
+                    }
+                });
+            host = host.child(tick);
+        }
     }
     layer.push(host);
 }
@@ -952,12 +1016,20 @@ pub struct CommandPaletteDialog {
     content: Option<El>,
     close: Option<TxHandler>,
     focus_return: Option<String>,
+    on_open_change_complete: Option<On<bool>>,
 }
 
 impl CommandPaletteDialog {
     /// Starts a dialog for `key` that is open when `open` is true and has no content.
     pub fn new(key: impl Into<String>, open: bool) -> CommandPaletteDialog {
-        CommandPaletteDialog { key: key.into(), open, content: None, close: None, focus_return: None }
+        CommandPaletteDialog {
+            key: key.into(),
+            open,
+            content: None,
+            close: None,
+            focus_return: None,
+            on_open_change_complete: None,
+        }
     }
 
     /// The content inside the dialog's card surface, such as a panel or another view.
@@ -978,6 +1050,14 @@ impl CommandPaletteDialog {
         self
     }
 
+    /// Runs with the new open state once the opening or closing motion ends.
+    ///
+    /// A close that turns back into an open does not run it until the open settles.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.on_open_change_complete = Some(on(f));
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let popup = self.open.then(|| {
             let content = still(self.content.unwrap_or_else(col));
@@ -986,7 +1066,7 @@ impl CommandPaletteDialog {
             let card = col().w_full().max_w(672.0).max_h_frac(0.6).shrink().radius(8.0).child(clip);
             ringed(card, 1.0, k.line, SHADOW_XS)
         });
-        mount_dialog(self.key, popup, self.close, self.focus_return, k, layer);
+        mount_dialog(self.key, popup, self.close, self.focus_return, self.on_open_change_complete, k, layer);
     }
 }
 
@@ -1010,6 +1090,7 @@ impl CommandPaletteDialog {
 pub struct CommandPalette<'a> {
     panel: CommandPalettePanel<'a>,
     close: Option<TxHandler>,
+    on_open_change_complete: Option<On<bool>>,
 }
 
 impl<'a> CommandPalette<'a> {
@@ -1024,7 +1105,11 @@ impl<'a> CommandPalette<'a> {
             let access = Rc::clone(&access);
             TxHandler::from_erased(move |mut s, _| access(s.reborrow()).close())
         };
-        CommandPalette { panel: CommandPalettePanel::with_access(key.into(), state, access), close: Some(close) }
+        CommandPalette {
+            panel: CommandPalettePanel::with_access(key.into(), state, access),
+            close: Some(close),
+            on_open_change_complete: None,
+        }
     }
 
     /// The placeholder text in the search field. "Type a command or search..." by default.
@@ -1146,6 +1231,14 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
+    /// Runs with the new open state once the opening or closing motion ends.
+    ///
+    /// A close that turns back into an open does not run it until the open settles.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.on_open_change_complete = Some(on(f));
+        self
+    }
+
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) {
         let key = self.panel.key.clone();
         let open = self.panel.state.open;
@@ -1154,6 +1247,6 @@ impl<'a> CommandPalette<'a> {
             let card = col().w_full().max_w(672.0).max_h_frac(0.6).shrink().radius(8.0).child(self.panel.build(k));
             ringed(card, 1.0, k.line, SHADOW_XS)
         });
-        mount_dialog(key, panel, self.close, None, k, layer);
+        mount_dialog(key, panel, self.close, None, self.on_open_change_complete, k, layer);
     }
 }

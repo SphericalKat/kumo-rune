@@ -1,14 +1,14 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
+    Anim, AnimExt, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
     PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, live::Property, row,
 };
 use rune_headless as headless;
 
 use crate::base::{
-    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, page_highlight, recolor,
-    ringed, say, say_pretty, selectable_texts, still, watch_keys,
+    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, on, page_highlight,
+    recolor, ringed, say, say_pretty, selectable_texts, still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -62,6 +62,7 @@ pub struct Dialog<'a> {
     viewport: Option<(f32, f32)>,
     trigger_key: Option<String>,
     ui: Option<&'a Ui>,
+    on_open_change_complete: Option<On<bool>>,
 }
 
 impl<'a> Dialog<'a> {
@@ -83,12 +84,21 @@ impl<'a> Dialog<'a> {
             viewport: None,
             trigger_key: None,
             ui: None,
+            on_open_change_complete: None,
         }
     }
 
     /// The window's [`Ui`], so that nothing below reacts to presses while the dialog closes.
     pub fn ui(mut self, ui: &'a Ui) -> Self {
         self.ui = Some(ui);
+        self
+    }
+
+    /// Runs with the new open state once the opening or closing motion ends.
+    ///
+    /// A close that turns back into an open does not run it until the open settles.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.on_open_change_complete = Some(on(f));
         self
     }
 
@@ -166,7 +176,7 @@ impl<'a> Dialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             if let Some(ui) = self.ui {
-                ui.closing_shield(&self.key, 0.15, true, layer);
+                ui.closing_shield(&self.key, 0.15, true, self.on_open_change_complete.take(), layer);
             }
             return;
         }
@@ -244,6 +254,7 @@ impl<'a> Dialog<'a> {
             self.key.clone(),
             self.trigger_key,
             k,
+            self.on_open_change_complete.take(),
             layer,
         );
     }
@@ -395,6 +406,7 @@ pub struct LayerDialog<'a> {
     viewport: Option<(f32, f32)>,
     trigger_key: Option<String>,
     still: bool,
+    on_open_change_complete: Option<On<bool>>,
 }
 
 impl<'a> LayerDialog<'a> {
@@ -419,6 +431,7 @@ impl<'a> LayerDialog<'a> {
             viewport: None,
             trigger_key: None,
             still: false,
+            on_open_change_complete: None,
         }
     }
 
@@ -497,6 +510,14 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
+    /// Runs with the new open state once the opening or closing motion ends.
+    ///
+    /// A close that turns back into an open does not run it until the open settles.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.on_open_change_complete = Some(on(f));
+        self
+    }
+
     /// Opens and closes without motion.
     pub(crate) fn still(mut self) -> Self {
         self.still = true;
@@ -520,7 +541,7 @@ impl<'a> LayerDialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             let seconds = if desktop { 0.2 } else { self.ui.sheet(&self.key).leaving.unwrap_or(0.4) as f64 };
-            self.ui.closing_shield(&self.key, seconds, false, layer);
+            self.ui.closing_shield(&self.key, seconds, false, self.on_open_change_complete.take(), layer);
             return;
         }
         let condensed = self.ui.condensed(&self.key);
@@ -789,6 +810,7 @@ impl<'a> LayerDialog<'a> {
             self.key.clone(),
             self.trigger_key.clone(),
             k,
+            self.on_open_change_complete.take(),
             layer,
         );
     }
@@ -908,6 +930,7 @@ fn mount_with(
     id: String,
     owner: Option<String>,
     k: &Theme,
+    complete: Option<On<bool>>,
     layer: &mut Vec<El>,
 ) {
     let fill = k.recessed.alpha(0.8);
@@ -927,6 +950,14 @@ fn mount_with(
     let mut panel = moving(panel, from, enter, exit);
     if solid {
         panel = panel.transition_opacity_motion(Anim::INSTANT, exit);
+    }
+    if let Some(cb) = complete {
+        let enter = enter.completion(2);
+        panel = panel.transition_motion(enter, exit).on_anim_complete_handler(move |mut s, token, finished, tx| {
+            if token == 2 && finished {
+                cb(true).call(s.reborrow(), tx);
+            }
+        });
     }
     let panel = watch_keys(panel);
     if let Some(close) = close {

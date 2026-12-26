@@ -4,8 +4,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use rune::{
-    Anim, BoolHandler, Curve, Easing, El, Image, ImageCache, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition,
-    Tx, el,
+    Anim, AnimExt, BoolHandler, Curve, Easing, El, Image, ImageCache, KeyEvent, KeyHandler, Live, Side, StateAccess,
+    Transition, Tx, el,
 };
 use rune_headless::Lens;
 
@@ -1037,12 +1037,19 @@ impl Ui {
 
     /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it holds the
     /// focus, which goes back to the trigger when the panel is gone. With `blocks` a cover swallows presses too.
-    pub(crate) fn closing_shield(&self, key: &str, seconds: f64, blocks: bool, layer: &mut Vec<rune::El>) {
+    pub(crate) fn closing_shield(
+        &self,
+        key: &str,
+        seconds: f64,
+        blocks: bool,
+        complete: Option<crate::base::On<bool>>,
+        layer: &mut Vec<rune::El>,
+    ) {
         if !self.dialogs.shown.contains(key) && !self.dialogs.closing.contains_key(key) {
             return;
         }
         let (lens, id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
-        let shield = rune::col()
+        let mut shield = rune::col()
             .key(format!("{key}-shield"))
             .role("none")
             .modal_trap()
@@ -1052,6 +1059,30 @@ impl Ui {
                 lens(s.reborrow()).take_closing(&id, seconds, tx);
             }))
             .on_press(rune::TxHandler::any(|tx| tx.live_only()));
+        if let Some(cb) = complete {
+            // A close that ends before this tick settles here; a close that turns back into an open unloads it first.
+            let share = self.dialogs.opened.get(key).map_or(1.0, |o| {
+                let passed = (self.now - o.at) as f32 / o.seconds;
+                o.easing.eval(passed.clamp(0.0, 1.0))
+            });
+            let secs = (seconds as f32 * share).max(0.001);
+            let anim = rune::Curve::tween_proportional(secs, crate::base::DRAWER).completion(1);
+            let tick = rune::el()
+                .size(0.0, 0.0)
+                .inert()
+                .a11y_hidden()
+                .animated_changes()
+                .opacity(1.0)
+                .transition(rune::Transition::opacity())
+                .transition_motion(anim, anim)
+                .transition_opacity_motion(anim, anim)
+                .on_anim_complete_handler(move |mut s, token, finished, tx| {
+                    if token == 1 && finished {
+                        cb(false).call(s.reborrow(), tx);
+                    }
+                });
+            shield = shield.child(tick);
+        }
         // The modal reaches only its own empty box: Escape goes to the dialog below at once, and so do presses.
         let host = format!("{key}-shield-host");
         layer.push(

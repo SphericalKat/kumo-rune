@@ -27,6 +27,8 @@ pub struct State {
     environment: TextEdit,
     size_host: TextEdit,
     size_date: TextEdit,
+    complete_open: bool,
+    complete_text: String,
 }
 
 impl Default for State {
@@ -52,6 +54,8 @@ impl Default for State {
             environment: TextEdit::new("Production"),
             size_host: TextEdit::new("api.example.com"),
             size_date: TextEdit::new("2026-09-09"),
+            complete_open: false,
+            complete_text: String::new(),
         }
     }
 }
@@ -549,6 +553,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k, layer);
     }
 
+    {
+        let body = secondary("The title and body stay in the raised card.", k);
+        LayerDialog::new(&s.ui, "layer-complete", "Edit settings", body, p.complete_open)
+            .description("Save or close the dialog to hear when its motion ends.")
+            .viewport(width, height)
+            .on_close(|s: &mut crate::State| page(s).complete_open = false)
+            .on_open_change_complete(|s: &mut crate::State, open| {
+                let word = if open { "opened" } else { "closed" }; let st = page(s); let old = st.complete_text.clone(); st.complete_text = if old.is_empty() { word.into() } else { format!("{old}, {word}") };
+            })
+            .build(k, layer);
+    }
+
     vec![
         (
             "Action",
@@ -694,6 +710,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                         })
                         .build(k),
                 ),
+        ),
+        (
+            "Transition Completion",
+            col().items_start().gap(8.0)
+                .child(Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).complete_open = true).build(k))
+                .child(kumo_rune::say(
+                    if p.complete_text.is_empty() { "No completion yet.".into() } else { p.complete_text.clone() },
+                    type_::MD,
+                    k.text_subtle,
+                )),
         ),
     ]
 }

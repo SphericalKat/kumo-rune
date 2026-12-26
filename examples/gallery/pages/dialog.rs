@@ -13,6 +13,8 @@ pub struct State {
     combo: SuggestState,
     combo_region: Option<String>,
     menu_open: bool,
+    complete_open: bool,
+    complete_text: String,
 }
 
 impl Default for State {
@@ -25,6 +27,8 @@ impl Default for State {
             combo: SuggestState::default(),
             combo_region: None,
             menu_open: false,
+            complete_open: false,
+            complete_text: String::new(),
         }
     }
 }
@@ -436,6 +440,20 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
+    {
+        let close = close_handler(10);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        let save = Button::new("Save").primary().on_press(close.clone()).build(k);
+        Dialog::new("dialog-complete", "Save changes", p.complete_open)
+            .text(lorem())
+            .content(simple_dialog("Save changes", lorem(), Some(actions(vec![cancel, save], k)), close, k))
+            .on_close(|s: &mut crate::State| page(s).complete_open = false)
+            .on_open_change_complete(|s: &mut crate::State, open| {
+                let word = if open { "opened" } else { "closed" }; let st = page(s); let old = st.complete_text.clone(); st.complete_text = if old.is_empty() { word.into() } else { format!("{old}, {word}") };
+            })
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
     let size_buttons = row().gap(8.0).children(size_meta.iter().enumerate().map(|(idx, &(_, label, _, px))| {
         Button::new(format!("{label} ({px})"))
             .on_press(move |s: &mut crate::State| page(s).sizes_open = Some(idx))
@@ -467,5 +485,15 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("With Select", Button::new("Open Form").on_press(set_open(7)).build(k)),
         ("With Combobox", Button::new("Open Form").on_press(set_open(8)).build(k)),
         ("With Dropdown", Button::new("Open Form").on_press(set_open(9)).build(k)),
+        (
+            "Transition Completion",
+            col().items_start().gap(8.0)
+                .child(Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).complete_open = true).build(k))
+                .child(kumo_rune::say(
+                    if p.complete_text.is_empty() { "No completion yet.".into() } else { p.complete_text.clone() },
+                    type_::MD,
+                    k.text_subtle,
+                )),
+        ),
     ]
 }
