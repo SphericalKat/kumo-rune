@@ -81,44 +81,75 @@ const COUNTRIES: [(&str, &str); 20] = [
     ("za", "South Africa"),
 ];
 
-const SERVERS: [(&str, &[&str]); 3] = [
-    (
-        "North America",
-        &["US East (Virginia)", "US West (Oregon)", "Canada (Central)"],
-    ),
-    ("Europe", &["EU West (Ireland)", "EU Central (Frankfurt)", "EU North (Stockholm)"]),
-    ("Asia Pacific", &["AP Southeast (Singapore)", "AP Northeast (Tokyo)", "AP South (Mumbai)"]),
-];
-
 pub struct State {
+    // code: Autocomplete
     hero: SuggestState,
+    // end
+    // code: Controlled
     controlled: SuggestState,
     controlled_value: String,
+    // end
+    // code: With Field
     field: SuggestState,
+    // end
+    // code: Error State
     error: SuggestState,
+    // end
+    // code: Grouped
     grouped: SuggestState,
+    // end
+    // code: Sizes
     sizes: [SuggestState; 4],
+    // end
+    // code: Own Row Content and Disabled
     rows: SuggestState,
+    // end
+    // code: Own Match Function
     own_filter: SuggestState,
+    // end
+    // code: Ready-Filtered List
     ready: SuggestState,
+    // end
+    // code: Limit and No Loop
     limit_loop: SuggestState,
+    // end
+    // code: Open on Click, Highlight Always
     open_auto: SuggestState,
+    // end
+    // code: Keep Highlight, No Hover Highlight
     keep_hover: SuggestState,
+    // end
+    // code: Highlight Callback
     highlight_cb: SuggestState,
     highlighted_text: String,
+    // end
+    // code: Inline Completion
     inline_mode: SuggestState,
     inline_typed: String,
+    // end
+    // code: Read-Only
     read_only: SuggestState,
+    // end
+    // code: Offset and Anchor
     anchored: SuggestState,
+    // end
+    // code: Modal
     modal_on: SuggestState,
+    // end
+    // code: Behind and Non-Modal
     modal_off: SuggestState,
     behind: usize,
+    // end
+    // code: Open Change Complete
     complete: SuggestState,
     opened: usize,
+    closed: usize,
+    // end
+    // code: App Driven
     app: SuggestState,
     app_opened: usize,
     app_closed: usize,
-    closed: usize,
+    // end
 }
 
 impl Default for State {
@@ -156,15 +187,7 @@ impl Default for State {
     }
 }
 
-fn state(s: &mut crate::State) -> &mut State {
-    &mut s.pages.autocomplete
-}
-
-fn language_label(index: usize) -> String {
-    let (_, label, emoji) = LANGUAGES[index];
-    format!("{emoji} {label}")
-}
-
+// code: Own Row Content and Disabled
 /// A row with a tint square before its label, and the plain disabled row for Banana.
 fn fruit_rows(k: &Theme) -> Vec<SelectOption> {
     let rich = |id: &str, label: &str| {
@@ -184,138 +207,169 @@ fn fruit_rows(k: &Theme) -> Vec<SelectOption> {
         rich("blackberry", "Blackberry"),
     ]
 }
+// end
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let page = &s.pages.autocomplete;
+    // code: Autocomplete
+    let hero = Autocomplete::new("ac-hero", "Fruits", &s.pages.autocomplete.hero, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.hero
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS)
+    .build(k, layer);
+    // end
 
-    let hero = Autocomplete::new("ac-hero", "Fruits", &page.hero, |s: &mut crate::State| &mut state(s).hero)
-        .placeholder("Search fruits…")
-        .options(FRUITS)
-        .build(k, layer);
-
+    // code: Controlled
     let controlled = col().w(320.0).gap(12.0).child(
-        Autocomplete::new("ac-controlled", "Fruit", &page.controlled, |s: &mut crate::State| {
-            &mut state(s).controlled
+        Autocomplete::new("ac-controlled", "Fruit", &s.pages.autocomplete.controlled, |s: &mut crate::State| {
+            &mut s.pages.autocomplete.controlled
         })
         .placeholder("Type a fruit…")
         .options(FRUITS)
-        .on_change(|s: &mut crate::State, text| state(s).controlled_value = text.to_owned())
-        .on_choose(|s: &mut crate::State, text| state(s).controlled_value = text.to_owned())
+        .on_change(|s: &mut crate::State, text| s.pages.autocomplete.controlled_value = text.to_owned())
+        .on_choose(|s: &mut crate::State, text| s.pages.autocomplete.controlled_value = text.to_owned())
         .build(k, layer),
     );
-    let controlled = if page.controlled_value.is_empty() {
+    let controlled = if s.pages.autocomplete.controlled_value.is_empty() {
         controlled
     } else {
         controlled.child(
-            row().items_baseline().child(
-                kumo_rune::Text::new("Value: ").size(Size::Sm).secondary().build(k),
-            ).child(
-                kumo_rune::Text::new(page.controlled_value.clone())
-                    .size(Size::Sm)
-                    .bold()
-                    .build(k),
-            ),
+            row()
+                .items_baseline()
+                .child(Text::new("Value: ").size(Size::Sm).secondary().build(k))
+                .child(Text::new(s.pages.autocomplete.controlled_value.clone()).size(Size::Sm).bold().build(k)),
         )
     };
+    // end
 
+    // code: With Field
     let field = el().w(320.0).child(
-        LANGUAGES
-            .iter()
-            .enumerate()
-            .fold(
-                Autocomplete::new("ac-field", "Language", &page.field, |s: &mut crate::State| &mut state(s).field)
-                    .field_label("Language")
-                    .description("Start typing to filter languages")
-                    .placeholder("Search a language…"),
-                |c, (i, _)| c.options([language_label(i)]),
-            )
-            .build(k, layer),
+        Autocomplete::new("ac-field", "Language", &s.pages.autocomplete.field, |s: &mut crate::State| {
+            &mut s.pages.autocomplete.field
+        })
+        .field_label("Language")
+        .description("Start typing to filter languages")
+        .placeholder("Search a language…")
+        .options(LANGUAGES.map(|(_, label, emoji)| format!("{emoji} {label}")))
+        .build(k, layer),
     );
+    // end
 
+    // code: Error State
     let error = el().w(320.0).child(
-        COUNTRIES
-            .iter()
-            .fold(
-                Autocomplete::new("ac-error", "Country", &page.error, |s: &mut crate::State| &mut state(s).error)
-                    .field_label("Country")
-                    .error("Please enter a valid country")
-                    .placeholder("Search countries…"),
-                |c, (_, label)| c.options([*label]),
-            )
-            .build(k, layer),
+        Autocomplete::new("ac-error", "Country", &s.pages.autocomplete.error, |s: &mut crate::State| {
+            &mut s.pages.autocomplete.error
+        })
+        .field_label("Country")
+        .error("Please enter a valid country")
+        .placeholder("Search countries…")
+        .options(COUNTRIES.map(|(_, label)| label))
+        .build(k, layer),
     );
+    // end
 
-    let mut grouped =
-        Autocomplete::new("ac-grouped", "Region", &page.grouped, |s: &mut crate::State| &mut state(s).grouped)
-            .placeholder("Select region…");
-    for (name, items) in SERVERS {
-        grouped = grouped.group(name).options(items.iter().copied());
-    }
-    let grouped = grouped.build(k, layer);
-
-    let sizes: Vec<El> = [
-        (Size::Xs, "xs"),
-        (Size::Sm, "sm"),
-        (Size::Base, "base (default)"),
-        (Size::Lg, "lg"),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, (size, placeholder))| {
-        Autocomplete::new(
-            format!("ac-size-{i}"),
-            "Fruit",
-            &page.sizes[i],
-            move |s: &mut crate::State| &mut state(s).sizes[i],
-        )
-        .size(size)
-        .placeholder(placeholder)
-        .options(FRUITS[..10].iter().copied())
-        .build(k, layer)
+    // code: Grouped
+    let grouped = Autocomplete::new("ac-grouped", "Region", &s.pages.autocomplete.grouped, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.grouped
     })
-    .collect();
+    .placeholder("Select region…")
+    .group("North America")
+    .options(["US East (Virginia)", "US West (Oregon)", "Canada (Central)"])
+    .group("Europe")
+    .options(["EU West (Ireland)", "EU Central (Frankfurt)", "EU North (Stockholm)"])
+    .group("Asia Pacific")
+    .options(["AP Southeast (Singapore)", "AP Northeast (Tokyo)", "AP South (Mumbai)"])
+    .build(k, layer);
+    // end
+
     // The page makes the demo as wide as its four fields side by side.
-    let sizes = row().w_full().max_w(754.0).flex_wrap().items_center().gap(16.0).children(sizes);
+    // code: Sizes
+    let sizes = row().w_full().max_w(754.0).flex_wrap().items_center().gap(16.0).children([
+        Autocomplete::new("ac-size-0", "Fruit", &s.pages.autocomplete.sizes[0], |s: &mut crate::State| {
+            &mut s.pages.autocomplete.sizes[0]
+        })
+        .size(Size::Xs)
+        .placeholder("xs")
+        .options(FRUITS[..10].iter().copied())
+        .build(k, layer),
+        Autocomplete::new("ac-size-1", "Fruit", &s.pages.autocomplete.sizes[1], |s: &mut crate::State| {
+            &mut s.pages.autocomplete.sizes[1]
+        })
+        .size(Size::Sm)
+        .placeholder("sm")
+        .options(FRUITS[..10].iter().copied())
+        .build(k, layer),
+        Autocomplete::new("ac-size-2", "Fruit", &s.pages.autocomplete.sizes[2], |s: &mut crate::State| {
+            &mut s.pages.autocomplete.sizes[2]
+        })
+        .size(Size::Base)
+        .placeholder("base (default)")
+        .options(FRUITS[..10].iter().copied())
+        .build(k, layer),
+        Autocomplete::new("ac-size-3", "Fruit", &s.pages.autocomplete.sizes[3], |s: &mut crate::State| {
+            &mut s.pages.autocomplete.sizes[3]
+        })
+        .size(Size::Lg)
+        .placeholder("lg")
+        .options(FRUITS[..10].iter().copied())
+        .build(k, layer),
+    ]);
+    // end
 
-    let rows = Autocomplete::new("ac-rows", "Fruit", &page.rows, |s: &mut crate::State| &mut state(s).rows)
-        .placeholder("Search fruits…")
-        .options(fruit_rows(k))
-        .build(k, layer);
+    // code: Own Row Content and Disabled
+    let rows = Autocomplete::new("ac-rows", "Fruit", &s.pages.autocomplete.rows, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.rows
+    })
+    .placeholder("Search fruits…")
+    .options(fruit_rows(k))
+    .build(k, layer);
+    // end
 
-    let own_filter = Autocomplete::new("ac-own-filter", "Fruit", &page.own_filter, |s: &mut crate::State| {
-        &mut state(s).own_filter
+    // code: Own Match Function
+    let own_filter = Autocomplete::new("ac-own-filter", "Fruit", &s.pages.autocomplete.own_filter, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.own_filter
     })
     .placeholder("Search fruits…")
     .options(FRUITS)
     .filter(|label, query| label.to_lowercase().starts_with(&query.to_lowercase()))
     .build(k, layer);
+    // end
 
-    let ready = Autocomplete::new("ac-ready-filter", "Fruit", &page.ready, |s: &mut crate::State| &mut state(s).ready)
-        .placeholder("Search fruits…")
-        .options(["Banana", "Mango"])
-        .prefiltered(true)
-        .build(k, layer);
+    // code: Ready-Filtered List
+    let ready = Autocomplete::new("ac-ready-filter", "Fruit", &s.pages.autocomplete.ready, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.ready
+    })
+    .placeholder("Search fruits…")
+    .options(["Banana", "Mango"])
+    .prefiltered(true)
+    .build(k, layer);
+    // end
 
-    let limit_loop = Autocomplete::new("ac-limit-loop", "Fruit", &page.limit_loop, |s: &mut crate::State| {
-        &mut state(s).limit_loop
+    // code: Limit and No Loop
+    let limit_loop = Autocomplete::new("ac-limit-loop", "Fruit", &s.pages.autocomplete.limit_loop, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.limit_loop
     })
     .placeholder("Search fruits…")
     .options(FRUITS)
     .limit(3)
     .loop_focus(false)
     .build(k, layer);
+    // end
 
-    let open_auto = Autocomplete::new("ac-open-auto", "Fruit", &page.open_auto, |s: &mut crate::State| {
-        &mut state(s).open_auto
+    // code: Open on Click, Highlight Always
+    let open_auto = Autocomplete::new("ac-open-auto", "Fruit", &s.pages.autocomplete.open_auto, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.open_auto
     })
     .placeholder("Search fruits…")
     .options(FRUITS)
     .open_on_input_click(true)
     .auto_highlight(AutoHighlight::Always)
     .build(k, layer);
+    // end
 
-    let keep_hover = Autocomplete::new("ac-keep-hover", "Fruit", &page.keep_hover, |s: &mut crate::State| {
-        &mut state(s).keep_hover
+    // code: Keep Highlight, No Hover Highlight
+    let keep_hover = Autocomplete::new("ac-keep-hover", "Fruit", &s.pages.autocomplete.keep_hover, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.keep_hover
     })
     .placeholder("Search fruits…")
     .options(FRUITS)
@@ -323,54 +377,62 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .keep_highlight(true)
     .highlight_item_on_hover(false)
     .build(k, layer);
+    // end
 
+    // code: Highlight Callback
     let highlight_cb = col().w_fit().gap(12.0).child(el().w(320.0).child(
-        Autocomplete::new("ac-highlight-cb", "Fruit", &page.highlight_cb, |s: &mut crate::State| {
-            &mut state(s).highlight_cb
+        Autocomplete::new("ac-highlight-cb", "Fruit", &s.pages.autocomplete.highlight_cb, |s: &mut crate::State| {
+            &mut s.pages.autocomplete.highlight_cb
         })
         .placeholder("Search fruits…")
         .options(FRUITS)
         .on_item_highlighted(|s: &mut crate::State, id| {
-            state(s).highlighted_text = id.unwrap_or("none").to_owned();
+            s.pages.autocomplete.highlighted_text = id.unwrap_or("none").to_owned();
         })
         .build(k, layer),
-    ));
-    let highlight_cb = highlight_cb.child(
-        Text::new(format!("Highlighted: {}", page.highlighted_text))
+    ))
+    .child(
+        Text::new(format!("Highlighted: {}", s.pages.autocomplete.highlighted_text))
             .size(Size::Sm)
             .secondary()
             .build(k),
     );
+    // end
 
+    // code: Inline Completion
     let inline_mode = col().w_fit().gap(12.0).child(el().w(320.0).child(
-        Autocomplete::new("ac-inline-mode", "Fruit", &page.inline_mode, |s: &mut crate::State| {
-            &mut state(s).inline_mode
+        Autocomplete::new("ac-inline-mode", "Fruit", &s.pages.autocomplete.inline_mode, |s: &mut crate::State| {
+            &mut s.pages.autocomplete.inline_mode
         })
         .placeholder("Search fruits…")
         .options(FRUITS)
         .mode(SuggestMode::Both)
         .auto_highlight(true)
-        .on_change(|s: &mut crate::State, text| state(s).inline_typed = text.to_owned())
+        .on_change(|s: &mut crate::State, text| s.pages.autocomplete.inline_typed = text.to_owned())
         .build(k, layer),
-    ));
-    let inline_mode = inline_mode.child(
-        Text::new(format!("Typed: {}", page.inline_typed))
+    ))
+    .child(
+        Text::new(format!("Typed: {}", s.pages.autocomplete.inline_typed))
             .size(Size::Sm)
             .secondary()
             .build(k),
     );
+    // end
 
-    let read_only = Autocomplete::new("ac-read-only", "Fruit", &page.read_only, |s: &mut crate::State| {
-        &mut state(s).read_only
+    // code: Read-Only
+    let read_only = Autocomplete::new("ac-read-only", "Fruit", &s.pages.autocomplete.read_only, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.read_only
     })
     .placeholder("Search fruits…")
     .options(FRUITS[..10].iter().copied())
     .read_only(true)
     .build(k, layer);
+    // end
 
+    // code: Offset and Anchor
     let anchor_box = row().key("ac-anchor-box").child(Text::new("Anchor").size(Size::Sm).secondary().build(k));
-    let anchored = Autocomplete::new("ac-anchored", "Fruit", &page.anchored, |s: &mut crate::State| {
-        &mut state(s).anchored
+    let anchored = Autocomplete::new("ac-anchored", "Fruit", &s.pages.autocomplete.anchored, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.anchored
     })
     .placeholder("Search fruits…")
     .options(FRUITS[..10].iter().copied())
@@ -381,55 +443,81 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .anchor("ac-anchor-box")
     .build(k, layer);
     let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
+    // end
 
-    let behind = Button::new(format!("Behind: {}", page.behind))
-        .on_press(|s: &mut crate::State| state(s).behind += 1)
+    // code: Modal
+    let modal_on = Autocomplete::new("ac-modal", "Fruit", &s.pages.autocomplete.modal_on, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.modal_on
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS[..10].iter().copied())
+    .modal(true)
+    .build(k, layer);
+    // end
+
+    // code: Behind and Non-Modal
+    let behind = Button::new(format!("Behind: {}", s.pages.autocomplete.behind))
+        .on_press(|s: &mut crate::State| s.pages.autocomplete.behind += 1)
         .build(k);
-    let modal_off = Autocomplete::new("ac-modal-off", "Non-Modal", &page.modal_off, |s: &mut crate::State| &mut state(s).modal_off)
-        .placeholder("Search fruits")
-        .options(FRUITS[..10].iter().copied())
-        .modal(false)
-        .build(k, layer);
+    let modal_off = Autocomplete::new("ac-modal-off", "Non-Modal", &s.pages.autocomplete.modal_off, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.modal_off
+    })
+    .placeholder("Search fruits")
+    .options(FRUITS[..10].iter().copied())
+    .modal(false)
+    .build(k, layer);
     let behind_demo = row().items_start().gap(24.0).child(modal_off).child(behind);
+    // end
 
-    let modal_on = Autocomplete::new("ac-modal", "Fruit", &page.modal_on, |s: &mut crate::State| &mut state(s).modal_on)
-        .placeholder("Search fruits…")
-        .options(FRUITS[..10].iter().copied())
-        .modal(true)
-        .build(k, layer);
-
-    let complete = Autocomplete::new("ac-complete", "Fruit", &page.complete, |s: &mut crate::State| &mut state(s).complete)
-        .placeholder("Search fruits…")
-        .options(FRUITS[..10].iter().copied())
-        .on_open_change_complete(|s: &mut crate::State, open: bool| {
-            if open { state(s).opened += 1 } else { state(s).closed += 1 }
-        })
-        .build(k, layer);
+    // code: Open Change Complete
+    let complete = Autocomplete::new("ac-complete", "Fruit", &s.pages.autocomplete.complete, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.complete
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS[..10].iter().copied())
+    .on_open_change_complete(|s: &mut crate::State, open: bool| {
+        if open { s.pages.autocomplete.opened += 1 } else { s.pages.autocomplete.closed += 1 }
+    })
+    .build(k, layer);
     let complete_demo = col().items_start().gap(8.0).child(complete).child(
-        Text::new(format!("Opened: {} Closed: {}", page.opened, page.closed)).size(Size::Sm).secondary().build(k),
+        Text::new(format!("Opened: {} Closed: {}", s.pages.autocomplete.opened, s.pages.autocomplete.closed))
+            .size(Size::Sm)
+            .secondary()
+            .build(k),
     );
+    // end
 
-    let app_list = Autocomplete::new("ac-app", "Fruit", &page.app, |s: &mut crate::State| &mut state(s).app)
-        .placeholder("Search fruits…")
-        .options(FRUITS[..10].iter().copied())
-        .on_open_change_complete(|s: &mut crate::State, open: bool| {
-            if open { state(s).app_opened += 1 } else { state(s).app_closed += 1 }
-        })
-        .build(k, layer);
+    // code: App Driven
+    let app_list = Autocomplete::new("ac-app", "Fruit", &s.pages.autocomplete.app, |s: &mut crate::State| {
+        &mut s.pages.autocomplete.app
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS[..10].iter().copied())
+    .on_open_change_complete(|s: &mut crate::State, open: bool| {
+        if open { s.pages.autocomplete.app_opened += 1 } else { s.pages.autocomplete.app_closed += 1 }
+    })
+    .build(k, layer);
     let app_buttons = row()
         .gap(8.0)
-        .child(Button::new("Open from app").on_press(|s: &mut crate::State| state(s).app.open()).build(k))
-        .child(Button::new("Close from app").on_press(|s: &mut crate::State| state(s).app.close()).build(k))
+        .child(Button::new("Open from app").on_press(|s: &mut crate::State| s.pages.autocomplete.app.open()).build(k))
+        .child(Button::new("Close from app").on_press(|s: &mut crate::State| s.pages.autocomplete.app.close()).build(k))
         .child(
             Button::new("Open and close in one frame")
                 .on_press(|s: &mut crate::State| {
-                    state(s).app.open();
-                    state(s).app.close();
+                    s.pages.autocomplete.app.open();
+                    s.pages.autocomplete.app.close();
                 })
                 .build(k),
         );
-    let app_count = Text::new(format!("Opened: {} Closed: {}", page.app_opened, page.app_closed)).size(Size::Sm).secondary().build(k);
+    let app_count = Text::new(format!(
+        "Opened: {} Closed: {}",
+        s.pages.autocomplete.app_opened, s.pages.autocomplete.app_closed
+    ))
+    .size(Size::Sm)
+    .secondary()
+    .build(k);
     let app_demo = col().items_start().gap(8.0).child(app_count).child(app_buttons).child(app_list);
+    // end
 
     vec![
         ("Autocomplete", hero),
