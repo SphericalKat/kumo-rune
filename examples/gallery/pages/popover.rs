@@ -301,6 +301,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .title("Default hover delay")
         .description("This popover opens 300 milliseconds after the pointer rests on its trigger.")
         .on_open_change(|s: &mut crate::State, open| state(s).hover_default = open);
+    let inner = Button::new("Inner action").size(Size::Sm).build(k);
+    let hover_default = hover_default.content(row().mt(12.0).child(inner));
     out.push((
         "Open on hover, default delay",
         hover_default.build(Button::new("Hover for default").build(k), k, layer),
