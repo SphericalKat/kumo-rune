@@ -9,7 +9,7 @@ use rune_highlights::{Highlighter, Lang};
 
 use crate::base::{EASE, FAST, Size};
 use crate::display::browser_focus;
-use crate::type_::MONO;
+use crate::type_::MONO_LG;
 use crate::{Button, Theme, Ui};
 
 /// The coloured byte ranges of a highlighted block, shared with the cache.
@@ -206,7 +206,7 @@ impl<'a> Code<'a> {
         let line_count = self.code.split('\n').count();
         let single = line_count == 1;
         let done = self.ui.is_some_and(|ui| ui.is_copied(&self.key));
-        let style = MONO.lh(21.125);
+        let style = MONO_LG.lh(22.75);
         let runs = self.lang.and_then(|lang| highlight_colors(&self.code, lang, k));
         let mut spans: Vec<Span> = match (self.lang, &runs) {
             (Some(_), Some(runs)) => {
