@@ -1,5 +1,5 @@
 use kumo_rune::type_::{BASE, SM};
-use kumo_rune::{Button, InputArea, Label, Size, Theme, Tooltip, Ui, icons};
+use kumo_rune::{Field, InputArea, Label, Size, Theme};
 use rune::{El, Span, TextEdit, col, rich, row};
 
 use super::Demos;
@@ -48,44 +48,6 @@ fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.input_area
 }
 
-fn label(
-    ui: &Ui,
-    key: &str,
-    text: &str,
-    optional: bool,
-    tooltip: Option<&str>,
-    k: &Theme,
-    layer: &mut Vec<El>,
-) -> El {
-    let mut l = Label::new(text);
-    if optional {
-        l = l.optional();
-    }
-    if let Some(tip) = tooltip {
-        let button = Button::icon_only(&icons::INFO, "More information")
-            .ghost()
-            .size(Size::Xs)
-            .icon_size(14.0)
-            .build(k);
-        l = l.trailing(Tooltip::new(ui, key, tip).build(button, k, layer));
-    }
-    l.build(k)
-}
-
-fn field(label: Option<El>, control: El, under: Option<El>) -> El {
-    col().gap(8.0).children(label).child(control).children(under)
-}
-
-fn note(text: &str, k: &Theme) -> El {
-    let style = SM.lh(13.0 * 1.375);
-    rune::text(text).font(style).color(k.text_subtle).wrap()
-}
-
-fn error(text: &str, k: &Theme) -> El {
-    let style = SM.lh(13.0 * 1.375);
-    rune::text(text).font(style).color(k.text_danger).wrap()
-}
-
 /// An error message with one word in bold, as the Kumo page writes it.
 fn message(before: &str, strong: &str, after: &str, k: &Theme) -> El {
     let full = format!("{before}{strong}{after}");
@@ -117,14 +79,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).basic)
         .build(k);
-    out.push((
-        "Basic",
-        field(
-            Some(label(&s.ui, "area-label", "Description", false, None, k, layer)),
-            control,
-            Some(note("Provide details about your project", k)),
-        ),
-    ));
+    out.push(("Basic", Field::new("Description", control).description("Provide details about your project").build(k)));
 
     // 1 With Label
     let control = InputArea::new(&page.with_label)
@@ -133,14 +88,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).with_label)
         .build(k);
-    out.push((
-        "With Label",
-        field(
-            Some(label(&s.ui, "area-label", "Bio", false, None, k, layer)),
-            control,
-            Some(note("Max 500 characters", k)),
-        ),
-    ));
+    out.push(("With Label", Field::new("Bio", control).description("Max 500 characters").build(k)));
 
     // 2 Rows
     let specs = [("2 rows", "Small area", 2usize), ("4 rows (default)", "Medium area", 4), ("8 rows", "Large area", 8)];
@@ -155,7 +103,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 _ => InputArea::new(edit).on_edit(|s| &mut state(s).rows[2]),
             };
             let c = area.placeholder(*ph).label(*name).rows(*n).ui(&s.ui).build(k);
-            field(Some(label(&s.ui, "area-label", name, false, None, k, layer)), c, None)
+            Field::new(*name, c).build(k)
         })
         .collect();
     out.push(("Rows", col().w_fit().gap(16.0).children(rows)));
@@ -169,14 +117,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).error_string)
         .build(k);
-    out.push((
-        "Error String",
-        field(
-            Some(label(&s.ui, "area-label", "Message", false, None, k, layer)),
-            control,
-            Some(error("Message must be at least 10 characters", k)),
-        ),
-    ));
+    out.push(("Error String", Field::new("Message", control).error("Message must be at least 10 characters").build(k)));
 
     // 4 Error Object
     let control = InputArea::new(&page.error_object)
@@ -186,10 +127,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).error_object)
         .build(k);
-    out.push((
-        "Error Object",
-        field(Some(label(&s.ui, "area-label", "Feedback", false, None, k, layer)), control, None),
-    ));
+    out.push(("Error Object", Field::new("Feedback", control).build(k)));
 
     // 5 Sizes
     let names = ["Extra Small", "Small", "Base", "Large"];
@@ -207,7 +145,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 _ => InputArea::new(edit).on_edit(|s| &mut state(s).sizes[3]),
             };
             let c = area.placeholder(placeholders[i]).label(names[i]).size(size).ui(&s.ui).build(k);
-            field(Some(label(&s.ui, "area-label", names[i], false, None, k, layer)), c, None)
+            Field::new(names[i], c).build(k)
         })
         .collect();
     out.push(("Sizes", col().w_fit().gap(16.0).children(size_fields)));
@@ -220,10 +158,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).disabled)
         .build(k);
-    out.push((
-        "Disabled",
-        field(Some(label(&s.ui, "area-label", "Disabled field", false, None, k, layer)), control, None),
-    ));
+    out.push(("Disabled", Field::new("Disabled field", control).build(k)));
 
     // 7 Auto Resize
     let control = InputArea::new(&page.auto)
@@ -236,11 +171,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k);
     out.push((
         "Auto Resize",
-        field(
-            Some(label(&s.ui, "area-label", "Configuration value", false, None, k, layer)),
-            control,
-            Some(note("Resizes vertically with content size, up to 8 rows", k)),
-        ),
+        Field::new("Configuration value", control)
+            .description("Resizes vertically with content size, up to 8 rows")
+            .build(k),
     ));
 
     // 8 Bare
@@ -260,10 +193,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).optional)
         .build(k);
-    out.push((
-        "Optional Field",
-        field(Some(label(&s.ui, "area-label", "Additional Notes", true, None, k, layer)), control, None),
-    ));
+    out.push(("Optional Field", Field::new("Additional Notes", control).required(false).build(k)));
 
     // 10 Label Tooltip
     let control = InputArea::new(&page.tooltip)
@@ -275,19 +205,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k);
     out.push((
         "Label Tooltip",
-        field(
-            Some(label(
-                &s.ui,
-                "area-label-tooltip",
-                "Worker Script",
-                false,
-                Some("Enter your Cloudflare Worker script code here"),
-                k,
-                layer,
-            )),
-            control,
-            None,
-        ),
+        Field::new("Worker Script", control)
+            .label_tooltip(&s.ui, layer, "area-label-tooltip", "Enter your Cloudflare Worker script code here")
+            .build(k),
     ));
 
     // 11 React Node Label
@@ -299,7 +219,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .on_edit(|s| &mut state(s).node_label)
         .build(k);
     let l = row().items_center().gap(4.0).child(rich_label("Notes for ", "review", "", k));
-    out.push(("React Node Label", field(Some(l), control, None)));
+    out.push(("React Node Label", Field::with_label(Label::new("").content(l), control).build(k)));
 
     // 12 Error Content
     let control = InputArea::new(&page.error_content)
@@ -309,8 +229,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).error_content)
         .build(k);
-    let control = field(Some(label(&s.ui, "area-label", "Notes", false, None, k, layer)), control, None);
+    let control = Field::new("Notes", control).build(k);
     out.push(("Error Content", col().w(320.0).child(control)));
 
-    out
+    // A field fills its parent, so each field demo hugs its content, as the stage did before. The bare area keeps its width.
+    out.into_iter().map(|(name, demo)| (name, if name == "Bare" { demo } else { col().w_fit().child(demo) })).collect()
 }

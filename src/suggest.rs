@@ -634,12 +634,14 @@ impl PopupWire {
 
     fn bind_input(&self, e: El, state: &SuggestState) -> El {
         let edit = Rc::clone(&self.state);
+        let lens = EditLens::from_erased(move |s| &mut edit(s).edit);
         let mut e = e
             .role("combobox")
             .label(self.name.clone())
             .has_popup(HasPopup::Listbox)
             .expanded(state.open)
-            .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit));
+            .on_edit_handler(lens.clone())
+            .chain_on_focus_within_change_handler(crate::base::tab_select(lens, !state.open));
         if self.disabled {
             e = e.aria_disabled(true);
         }
@@ -764,6 +766,7 @@ impl PopupWire {
     fn build_search(&self, state: &SuggestState, placeholder: &str, k: &Theme, trigger_key: &str) -> El {
         let (typed, keys, blur, edit) = (self.clone(), self.clone(), self.clone(), Rc::clone(&self.state));
         let trigger = trigger_key.to_owned();
+        let lens = EditLens::from_erased(move |s| &mut edit(s).search);
         let field = bare(&state.search, BASE, k, placeholder)
             .key(self.search_key())
             .role("combobox")
@@ -775,7 +778,8 @@ impl PopupWire {
             .pl(12.0)
             .pr(12.0)
             .selection_color(selection_color(k))
-            .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).search))
+            .on_edit_handler(lens.clone())
+            .chain_on_focus_within_change_handler(crate::base::tab_select(lens, true))
             .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
                 {
                     let state = (typed.state)(s.reborrow());
@@ -1377,7 +1381,6 @@ impl<'a> Autocomplete<'a> {
             .w_full()
             .h(h)
             .selection_color(selection_color(k))
-            .select_all_on_focus(true)
             .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pad)
@@ -2114,8 +2117,6 @@ impl<'a> Combobox<'a> {
             .w_full()
             .h(h)
             .selection_color(selection_color(k))
-            // Only Tab selects the text. The arrow opens the list as it moves the focus here.
-            .select_all_on_focus(!state.open)
             .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pr)
@@ -2504,7 +2505,6 @@ impl<'a> Combobox<'a> {
             .read_only(self.body.read_only)
             .h(font.line_px() + 8.0)
             .selection_color(selection_color(k))
-            .select_all_on_focus(!state.open)
             .pt(4.0)
             .pl(8.0)
             .pr(8.0)

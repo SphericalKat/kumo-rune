@@ -15,15 +15,16 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.ui.poll(clock, tx)
 }
 
-fn view(s: &State, _: &mut Cx<State>) -> El {
-    let k = Theme::of(false);
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(cx.system_dark());
     let secret = SensitiveInput::new(&s.ui, "secret", &s.secret, s.revealed)
         .label("Secret")
         .on_reveal(|s: &mut State, on| s.revealed = on)
         .on_edit(|s: &mut State| &mut s.secret)
         .build(k);
     let other = Input::new(&s.other).label("Other").on_edit(|s: &mut State| &mut s.other).build(k);
-    col().w_full().h_full().padding(60.0).gap(60.0).child(el().w(240.0).child(secret)).child(el().w(240.0).child(other))
+    let page = col().w_full().h_full().padding(60.0).gap(60.0);
+    kumo_rune::root(page.child(el().w(240.0).child(secret)).child(el().w(240.0).child(other)), Vec::new())
 }
 
 fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
@@ -68,11 +69,16 @@ pub fn model() -> Model<State> {
         },
         view,
         poll: Some(poll),
+        key_capture: None,
+        keep: None,
+        note: |_| {},
+        drags: &[],
         spots: &["copy", "mask", "value", "toggle", "Other"],
         keys: &["Tab", "BackTab", "Enter", "Escape", "Backspace"],
         texts: &["x"],
         pastes: &[],
         waits: &[2000],
+        wheels: &[],
         check,
     }
 }

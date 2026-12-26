@@ -1,7 +1,7 @@
-use rune::{CaretStyle, Color, Cursor, El, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
+use rune::{CaretStyle, Color, Cursor, EditLens, El, IntoPressHandler, TextEdit, TextStyle, Tx, row, text_input};
 
 use crate::Theme;
-use crate::base::{Size, Wire, field_width, focus_ring, ringed, selection_color, still, wired};
+use crate::base::{Size, Wire, field_width, focus_ring, ringed, selection_color, still, tab_select, wired};
 use crate::field::{FieldError, under_error};
 use crate::type_::{BASE, XS};
 
@@ -78,7 +78,13 @@ macro_rules! field_setters {
 
         /// Where your app keeps the text: `.on_edit(|s: &mut App| &mut s.field)`. Without it the field is read-only.
         pub fn on_edit<S: 'static>(self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
-            self.with(move |e| e.on_edit(f))
+            self.edit_lens(rune::EditLens::new(f))
+        }
+
+        /// The text as an erased lens, for our own callers that build their own `EditLens`.
+        pub(crate) fn edit_lens(mut self, lens: rune::EditLens) -> Self {
+            self.lens = Some(lens);
+            self
         }
 
         /// Runs after each edit.
@@ -138,6 +144,7 @@ pub struct Input<'a> {
     mono: bool,
     focusable_when_disabled: bool,
     error: Option<FieldError>,
+    lens: Option<EditLens>,
     wire: Vec<Wire>,
 }
 
@@ -155,6 +162,7 @@ impl<'a> Input<'a> {
             mono: false,
             focusable_when_disabled: true,
             error: None,
+            lens: None,
             wire: Vec::new(),
         }
     }
@@ -227,8 +235,11 @@ impl<'a> Input<'a> {
             .h(h)
             .pt((h - line) / 2.0)
             .px(pad)
-            .selection_color(selection_color(k))
-            .select_all_on_focus(true);
+            .selection_color(selection_color(k));
+        let e = match self.lens.clone() {
+            Some(lens) => e.on_edit_handler(lens.clone()).chain_on_focus_within_change_handler(tab_select(lens, true)),
+            None => e.select_all_on_focus(true),
+        };
         let e = match self.width {
             Some(w) => e.w(w),
             None => e.w_full().min_w(intrinsic(self.size)),

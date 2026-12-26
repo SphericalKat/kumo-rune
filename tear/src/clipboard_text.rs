@@ -1,0 +1,68 @@
+//! ClipboardText: its copy icon turns to a check, its theme colours fade, and its ring stays
+//! after a click that follows typing.
+
+use kumo_rune::{Button, ClipboardText, Theme, Ui};
+use rune::{Cx, El, Tx, col};
+use tear_host::Failure;
+
+use crate::driver::{Act, App, Model, rule};
+
+pub struct State {
+    ui: Ui,
+    dark: bool,
+}
+
+fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    s.ui.poll(clock, tx)
+}
+
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let k = Theme::of(s.dark != cx.system_dark());
+    let mut layer = Vec::new();
+    let theme = Button::new("Theme").on_press(|s: &mut State, _tx: &mut Tx| s.dark = !s.dark).build(k);
+    let clip = ClipboardText::new(&s.ui, "clip", "hello").build(k, &mut layer);
+    kumo_rune::root(col().w_full().h_full().padding(40.0).gap(30.0).items_start().child(theme).child(clip), layer)
+}
+
+fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
+    if app.hit && act.clicked() == Some("Copy to clipboard") {
+        rule("copy-copies", app.copied.as_deref() == Some("hello"), || format!("clipboard got {:?}", app.copied))?;
+        rule("copy-shows-the-check", app.at("Copied").is_some(), || "the label stays Copy to clipboard".into())?;
+    }
+    if let Act::Wait(ms) = act
+        && *ms >= 2000
+    {
+        rule("copied-goes-away", app.at("Copied").is_none(), || "the check stays after 2 seconds".into())?;
+    }
+    if app.hit && act.clicked() == Some("Theme") {
+        rule("click-other-ends-the-ring", app.focus().is_some_and(|e| same(&e, "Theme")), || {
+            format!("focus stayed at {:?}", app.focus().map(|e| e.path))
+        })?;
+    }
+    Ok(())
+}
+
+fn same(e: &rune::ElementInfo, spot: &str) -> bool {
+    e.accessible_name.as_deref().or(e.label.as_deref()).or(e.text.as_deref()) == Some(spot)
+}
+
+pub fn model() -> Model<State> {
+    Model {
+        id: "clipboard-text",
+        steps: 10,
+        init: || State { ui: Ui::new(|s: &mut State| &mut s.ui), dark: false },
+        view,
+        poll: Some(poll),
+        key_capture: None,
+        keep: None,
+        note: |_| {},
+        drags: &[],
+        spots: &["Theme", "Copy to clipboard", "Copied"],
+        keys: &["Tab", "BackTab", "Enter", "Space"],
+        texts: &["a"],
+        pastes: &[],
+        waits: &[2000],
+        wheels: &[],
+        check,
+    }
+}
