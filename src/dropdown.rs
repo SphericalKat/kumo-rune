@@ -9,7 +9,7 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Anchor, Beneath, EASE, FAST, On, POPUP, PopupHolder, close_at_once, fade, glyph, on, popup_motion, recolor,
+    Anchor, Beneath, EASE, FAST, On, POPUP, close_at_once, fade, glyph, on, popup_holder, popup_motion, recolor,
     row_fill, say, settle_at_once, settled, watch_window,
 };
 use crate::popup::{inside, menu_surface, pass_focus_on};
@@ -1755,16 +1755,6 @@ fn report_closed_sub(sub_reports: &SubReports, id: Option<String>, mut s: StateA
             done(false).call(s, tx);
         }
     }
-}
-
-/// Closes the menu. A close by keys, or the Escape close, has no motion, so it reports at once.
-#[allow(clippy::too_many_arguments)]
-/// The element that holds a menu's popup and its submenus. It is in every build, so the build that removes the popup can
-/// set its exit motion. A key that closes the menu then removes it at once, and other motion of that step stays.
-fn popup_holder(key: &str, exit_at_once: bool, items: Vec<El>) -> El {
-    let holder =
-        el().key(format!("{key}-holder")).absolute(0.0, 0.0).w_full().h_full().data(PopupHolder).children(items);
-    if exit_at_once { holder.child_exit_motion(Anim::INSTANT).child_exit_opacity_motion(Anim::INSTANT) } else { holder }
 }
 
 /// Closes the menu. A close by keys, or the Escape close, has no motion, so it reports at once.

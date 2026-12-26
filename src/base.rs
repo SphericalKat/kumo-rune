@@ -240,6 +240,14 @@ pub(crate) fn still_layer(e: El, finish: impl Fn(El) -> El) -> El {
     e
 }
 
+/// The element that holds a popup and its submenus. It is in every build, so the build that removes the popup can
+/// set its exit motion. A key that closes the popup then removes it at once, and other motion of that step stays.
+pub(crate) fn popup_holder(key: &str, exit_at_once: bool, items: Vec<El>) -> El {
+    let holder =
+        el().key(format!("{key}-holder")).absolute(0.0, 0.0).w_full().h_full().data(PopupHolder).children(items);
+    if exit_at_once { holder.child_exit_motion(Anim::INSTANT).child_exit_opacity_motion(Anim::INSTANT) } else { holder }
+}
+
 /// Text that breaks its lines as a browser does. Rune and a browser on the same screen agree on the baseline.
 pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     say_pretty(words, style, color).wrap_greedy()

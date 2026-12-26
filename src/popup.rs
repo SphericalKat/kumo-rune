@@ -10,8 +10,8 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Anchor, EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, ringed, say, settle_at_once, settled,
-    watch_window, whole_place,
+    Anchor, EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, popup_holder, ringed, say,
+    settle_at_once, settled, watch_window, whole_place,
 };
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
@@ -660,12 +660,13 @@ fn tab_loop(mut panel: El, ui: &Ui, key: &str, close: &TxHandler, initial: Optio
         })
     };
     let end = {
+        let popup = key.to_owned();
         let (lens, close, trigger, content) = (Rc::clone(&ui.lens), close.clone(), trigger.clone(), content.clone());
         focus_guard(format!("{key}-guard-end"), move |mut s, tx| {
             let popups = &mut lens(s.reborrow()).popups;
             if popups.tabbing(tx.clock()).is_some() {
                 popups.leaving = true;
-                tx.instant();
+                popups.mark_closed_at_once(&popup);
                 close.call(s, tx);
                 tx.focus(trigger.clone(), true);
             } else {
@@ -711,14 +712,14 @@ pub(crate) fn pass_focus_on(trigger: El, ui: &Ui) -> El {
 fn tab_owner(trigger: El, ui: &Ui, key: &str, close: Option<TxHandler>) -> El {
     let trigger = pass_focus_on(trigger, ui);
     let Some(close) = close else { return trigger };
-    let (lens, guard) = (Rc::clone(&ui.lens), guard_key(key));
-    trigger.chain_on_key_handler(KeyHandler::from_erased(move |s, ev, tx| {
+    let (lens, guard, popup) = (Rc::clone(&ui.lens), guard_key(key), key.to_owned());
+    trigger.chain_on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| {
         let enter = ev.key == Key::Tab && !ev.mods.shift;
         if enter {
             lens(s).popups.entered_by_keys = true;
             tx.focus(guard.clone(), false);
         } else if ev.key == Key::Tab {
-            tx.instant();
+            lens(s.reborrow()).popups.mark_closed_at_once(&popup);
             close.call(s, tx);
         }
         enter
@@ -1552,6 +1553,10 @@ impl<'a> Popover<'a> {
         let on_close = self.close.clone();
         let hover_open = self.ui.popups.pop_hover_open(&self.key);
         let open = self.open || hover_open;
+        if open {
+            self.ui.popups.unmark_closed_at_once(&self.key);
+        }
+        let exit_at_once = !open && self.ui.popups.closed_at_once(&self.key);
         let close = self.toggle.as_ref().map(|toggle| {
             let handler = toggle(false);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
@@ -1566,8 +1571,7 @@ impl<'a> Popover<'a> {
             let done = settle_done.clone();
             TxHandler::from_erased(move |mut s, tx| {
                 lens(s.reborrow()).popups.pop_hover_clear(&key);
-                // A popover closed at once keeps its instant step; the dropdown's key steps do not use one.
-                tx.instant();
+                lens(s.reborrow()).popups.mark_closed_at_once(&key);
                 close_at_once(&toggle, done.as_ref(), s, tx);
             })
         });
@@ -1589,11 +1593,9 @@ impl<'a> Popover<'a> {
                 if !open {
                     tx.focus(guard_key(&key), false);
                 }
-                if tx.by_keys() {
-                    tx.instant();
-                }
                 if pressed_open || (hovered && !stick) {
                     if tx.by_keys() {
+                        lens(s.reborrow()).popups.mark_closed_at_once(&key);
                         close_at_once(&toggle_on, complete.as_ref(), s, tx);
                     } else {
                         hide.call(s, tx);
@@ -1681,10 +1683,12 @@ impl<'a> Popover<'a> {
                 k,
             );
             let curve = Curve::tween_proportional(POPUP, EASE);
+            let enter: Anim = if self.ui.popups.entered_by_keys { Anim::INSTANT } else { curve };
+            let exit: Anim = if exit_at_once { Anim::INSTANT } else { curve };
             if self.legacy {
-                panel = panel.transition(Transition::opacity()).transition_motion(curve, curve);
+                panel = panel.transition(Transition::opacity()).transition_motion(enter, exit);
             } else {
-                panel = panel.transition(Transition::scale(0.9)).transition_motion(curve, curve);
+                panel = panel.transition(Transition::scale(0.9)).transition_motion(enter, exit);
             }
             if hover_open {
                 panel = hover_panel(panel, self.ui, &self.key);
@@ -1761,7 +1765,10 @@ impl<'a> Popover<'a> {
                     .child(settle),
             );
         }
-        pop.build(layer)
+        let mut own = Vec::new();
+        let trigger = pop.build(&mut own);
+        layer.push(popup_holder(&self.key, exit_at_once, own));
+        trigger
     }
 }
 
@@ -1773,6 +1780,9 @@ pub(crate) fn menu_surface(fill: Color, k: &Theme) -> El {
 /// Where each popup landed beside its trigger.
 #[derive(Default)]
 pub(crate) struct PopupState {
+    /// The popovers that closed at once, by a key or a press that takes the focus. Their panel leaves without motion,
+    /// until the next build that sees them open.
+    closed_at_once: RefCell<HashSet<String>>,
     arrows: HashMap<String, Arrow>,
     origins: HashMap<String, [f32; 2]>,
     sides: HashMap<String, rune::Side>,
@@ -1803,6 +1813,21 @@ pub(crate) struct PopupState {
 }
 
 impl PopupState {
+    /// Marks the popover with `key` as one that leaves without motion.
+    pub(crate) fn mark_closed_at_once(&self, key: &str) {
+        self.closed_at_once.borrow_mut().insert(key.to_owned());
+    }
+
+    /// Whether the popover with `key` was closed at once, and has not opened since.
+    pub(crate) fn closed_at_once(&self, key: &str) -> bool {
+        self.closed_at_once.borrow().contains(key)
+    }
+
+    /// Removes the mark of the popover with `key`, once it is open.
+    pub(crate) fn unmark_closed_at_once(&self, key: &str) {
+        self.closed_at_once.borrow_mut().remove(key);
+    }
+
     /// The arrow position of the popup with `key`.
     pub(crate) fn arrow(&self, key: &str) -> Option<Arrow> {
         self.arrows.get(key).copied()
