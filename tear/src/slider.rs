@@ -123,7 +123,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                         (_, true) => false,
                         _ => s.last.get() == 0,
                     };
-                    let moves_low = if (pl - ph).abs() < 0.01 { last_low } else { named_low };
+                    let moves_low = if (pl - ph).abs() / 100.0 * TRACK < 8.0 { last_low } else { named_low };
                     let (want_low, want_high) = if moves_low {
                         let low = want_value(pl, by);
                         (low, ph.max(low))

@@ -39,8 +39,10 @@ struct Log {
     /// The last offset the viewport reported.
     last_y: f32,
     pending: Option<Pending>,
-    /// Whether the last action turned the sidebar.
+    /// Whether the last action turned the sidebar or folded a part.
     turned: bool,
+    /// What was open at the last check. An action that is cut short has none of its own.
+    shape: [bool; 4],
 }
 
 #[derive(Clone, Copy)]
@@ -393,8 +395,10 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         })?;
     }
     // The entries change their height while the sidebar turns, so the target of a running scroll moves away.
-    // A part that folds does the same.
-    let turned = s.side.open() != open_before || (s.group, s.lower, s.turning) != (was.group, was.lower, was.turning);
+    // A part that folds does the same, and the focus brings its control into view at once.
+    let shape = [s.side.open(), s.group, s.lower, s.turning];
+    let turned = std::mem::replace(&mut s.log.borrow_mut().shape, shape) != shape
+        || matches!(act, Act::Key(k) if k == "Tab" || k == "BackTab");
     if std::mem::replace(&mut s.log.borrow_mut().turned, turned) && app.cut_in() || turned {
         s.log.borrow_mut().pending = None;
     }

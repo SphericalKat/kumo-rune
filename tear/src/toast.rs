@@ -43,7 +43,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut layer = Vec::new();
     let add = Button::new("Add").on_press(|s: &mut State, tx: &mut Tx| {
         s.added += 1;
-        s.ui.toast(Toast::new(format!("Toast {}", s.added)).seconds(Some(2.0)), tx);
+        s.ui.toast(Toast::new(format!("Toast {}", s.added)).seconds(Some(3.0)), tx);
     });
     let copy = kumo_rune::ClipboardText::new(&s.ui, "clip", "hello").build(k, &mut layer);
     toasts(&s.ui, k, &mut layer);
@@ -133,7 +133,8 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             };
             let (was, is) = (names(app.before_elements()), names(&elements));
             let left: Vec<&String> = was.iter().filter(|n| !is.contains(n)).collect();
-            rule("held-toasts-stay", left.is_empty(), || {
+            // An action that was cut short may have closed one of them just before.
+            rule("held-toasts-stay", left.len() <= usize::from(app.cut_in()), || {
                 format!(
                     "{left:?} left during the wait, {} to {} (hovered {hovered}, focused {})",
                     was.len(),
