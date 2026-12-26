@@ -110,9 +110,8 @@ pub(crate) struct MediaEntry {
     menu_open: Cell<bool>,
     /// Whether the video fills the window, as set by `set_full_screen`.
     full_screen: Cell<bool>,
-    /// The window size at the last build before full screen. A smaller window while full screen means the system
-    /// left full screen.
-    window_before: Cell<Option<(f32, f32)>>,
+    /// The tallest window seen while full screen. A window that ends well below it means the system left full screen.
+    full_peak: Cell<Option<(f32, f32)>>,
     volume_open: Cell<bool>,
     /// Whether the pointer is over the rail. Its thumb shows then.
     rail_hover: Cell<bool>,
@@ -232,7 +231,7 @@ impl MediaEntry {
             shown: Cell::new(Shown::default()),
             menu_open: Cell::new(false),
             full_screen: Cell::new(false),
-            window_before: Cell::new(None),
+            full_peak: Cell::new(None),
             volume_open: Cell::new(false),
             rail_hover: Cell::new(false),
             scrub: Cell::new(None),
@@ -414,11 +413,14 @@ fn video_frame(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     let ratio = w as f32 / h as f32;
     let max_height = window_height() * VIDEO_WINDOW_SHARE;
     let window = rune::memo::window_size();
-    if entry.full_screen.get() && window_shrank(window, entry.window_before.get()) {
-        entry.full_screen.set(false);
-    }
-    if !entry.full_screen.get() {
-        entry.window_before.set(window);
+    if entry.full_screen.get() {
+        let peak = entry.full_peak.get();
+        if window_left_full_screen(window, peak) {
+            entry.full_screen.set(false);
+            entry.full_peak.set(None);
+        } else {
+            entry.full_peak.set(tallest(window, peak));
+        }
     }
     if entry.full_screen.get() {
         let overlay = full_screen_layer(entry, input, k);
@@ -583,9 +585,21 @@ fn set_full_screen(entry: &MediaEntry, full: bool, tx: &mut Tx) {
     poke(tx);
 }
 
-/// Whether the window is now shorter than it was before full screen, which means the system left full screen.
-fn window_shrank(now: Option<(f32, f32)>, before: Option<(f32, f32)>) -> bool {
-    matches!((now, before), (Some((_, h)), Some((_, before_h))) if h < before_h)
+/// Points the window may lose from its tallest full-screen height before the video takes it as the system leaving full
+/// screen. A few points of change do not count.
+const FULL_SCREEN_SHRINK: f32 = 16.0;
+
+/// Whether the window ends more than `FULL_SCREEN_SHRINK` points below the tallest height it had in full screen.
+fn window_left_full_screen(now: Option<(f32, f32)>, peak: Option<(f32, f32)>) -> bool {
+    matches!((now, peak), (Some((_, h)), Some((_, peak_h))) if h < peak_h - FULL_SCREEN_SHRINK)
+}
+
+/// The larger of the two windows by height. A missing size takes the other.
+fn tallest(now: Option<(f32, f32)>, peak: Option<(f32, f32)>) -> Option<(f32, f32)> {
+    match (now, peak) {
+        (Some(a), Some(b)) => Some(if a.1 >= b.1 { a } else { b }),
+        (a, b) => a.or(b),
+    }
 }
 
 /// The height of the window in points, or the default when Rune has not measured the window.
