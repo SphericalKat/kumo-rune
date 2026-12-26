@@ -899,8 +899,11 @@ impl<'a> Select<'a> {
                 label = label.optional();
             }
             if let Some(tip) = &self.label_tooltip {
-                let info =
-                    Button::icon_only(&icons::INFO, "More information").size(Size::Xs).ghost().icon_size(14.0).build(k);
+                let info = Button::icon_only(&icons::INFO, k.words.label_tooltip)
+                    .size(Size::Xs)
+                    .ghost()
+                    .icon_size(14.0)
+                    .build(k);
                 if let Some(ui) = ui_handle {
                     let tip_key = format!("{key}-label-tooltip");
                     let trigger = Tooltip::new(ui, tip_key, tip.clone()).build(info, k, layer);

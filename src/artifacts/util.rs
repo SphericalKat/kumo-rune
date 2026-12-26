@@ -53,20 +53,21 @@ pub(crate) fn linked(el: El, options: &ArtifactsOptions, target: Option<&Locatio
     put_address(el, address)
 }
 
-/// Puts the address on `el` for a link, or for a place with its own role on the web.
+/// Puts the address on `el` for a link, or for a tab or a tree row on the web.
 ///
 /// [`El::href`] replaces the role of a place, so a tab or a tree row keeps its role and gets
-/// the address through its presses instead: a middle press, Cmd or Ctrl press opens the
-/// address in a new tab, and a plain press does what it did before. Native windows keep the
-/// link as before.
+/// the address through its presses instead: a middle press, Cmd, Ctrl or Shift press opens the
+/// address in a new tab, and a plain press does what it did before. Every other place takes
+/// the link. Native windows keep the link as before.
 pub(crate) fn put_address(mut el: El, address: String) -> El {
     let role = el.role_name();
-    if cfg!(target_arch = "wasm32") && !matches!(role, "" | "link") {
+    if cfg!(target_arch = "wasm32") && matches!(role, "tab" | "treeitem") {
         let address: Rc<str> = address.into();
         return el
             .on_middle_press(open_in_new_tab(address.clone()))
             .on_press_with(Mods { cmd: true, ..Mods::default() }, open_in_new_tab(address.clone()))
-            .on_press_with(Mods { ctrl: true, ..Mods::default() }, open_in_new_tab(address));
+            .on_press_with(Mods { ctrl: true, ..Mods::default() }, open_in_new_tab(address.clone()))
+            .on_press_with(Mods { shift: true, ..Mods::default() }, open_in_new_tab(address));
     }
     let press = el.handlers.on_press.clone();
     el = el.href(address);
