@@ -97,6 +97,8 @@ pub struct App<S: 'static> {
     before: Vec<ElementInfo>,
     earlier: Vec<ElementInfo>,
     pointer: (f32, f32),
+    /// The path of the control with the focus, unless the pointer put it there.
+    given: Option<String>,
     /// The path of the focus before the last press.
     pressed_with: Option<String>,
     /// Whether the last action was cut short by this one.
@@ -166,12 +168,26 @@ impl<S> App<S> {
             moving = true;
         }
         self.unseen += seconds;
+        // The clipboard takes every text, and the app hears of it in the next frame.
+        if let Some(write) = self.rt.take_copy_request() {
+            self.copied = Some(write.to_string());
+            if let Some(id) = write.id() {
+                self.rt.complete_copy(id, Ok(()));
+                moving = true;
+            }
+        }
         // The focus follows a press a frame later.
         if self.watch.pressed_at.is_some_and(|at| self.rt.clock() - at < 3.0 * FRAME)
             && self.focus().is_some_and(|e| Some(&e.path) != self.pressed_with.as_ref())
         {
             self.watch.refocused_at = self.watch.pressed_at;
         }
+        let at = self.rt.pointer().unwrap_or((-1.0, -1.0));
+        let given = self.focus().filter(|e| e.focus_visible || !crate::toast::contains(e.rect, at)).map(|e| e.path);
+        if given.is_some() && given != self.given {
+            self.watch.given_at = Some(self.rt.clock());
+        }
+        self.given = given;
         // A frame like the one before says nothing new. A pointer on its way is seen 60 times a second.
         let new = moving || self.moving || self.watch.touched || self.unseen > 6.0 * FRAME;
         if new && self.unseen > FRAME - 0.001 {
@@ -192,6 +208,11 @@ impl<S> App<S> {
     /// Whether this key was on the screen before the last action or shortly before that.
     pub fn lately_had(&self, key: &str) -> bool {
         self.before.iter().chain(&self.earlier).any(|e| e.key.as_deref() == Some(key))
+    }
+
+    /// Whether a menu or a dialog was open before the last action or shortly before that. Its backdrop takes a press.
+    pub fn lately_modal(&self) -> bool {
+        self.before.iter().chain(&self.earlier).any(|e| ["menu", "dialog", "alertdialog"].contains(&e.role))
     }
 
     /// Whether this action came before the one ahead of it had come to rest.
@@ -320,7 +341,6 @@ impl<S> App<S> {
                 self.watch.rest();
             }
         }
-        self.copied = self.rt.take_copy_request().as_deref().map(str::to_owned);
     }
 }
 
@@ -372,6 +392,7 @@ impl<S: 'static> Host for Model<S> {
             before: Vec::new(),
             earlier: Vec::new(),
             pointer: (590.0, 490.0),
+            given: None,
             pressed_with: None,
             hurried: false,
             turnable: None,

@@ -21,19 +21,10 @@ pub const MOVES: &[Move] = &[
     // artifacts-shared.tsx:1091, `transition-[opacity,transform,width] duration-150 ease-out`.
     timed("artifacts-path-bar-finder-cancel", What::Opacity, 150.0, OUT),
     timed("artifacts-path-bar-finder-cancel", What::Width, 150.0, OUT),
-    // `scale-75` while the finder is closed.
-    timed("artifacts-path-bar-finder-cancel", What::Scale, 150.0, OUT),
+    // `scale-75` while the finder is closed. Tailwind sets `scale`, which the transition does not name, so it jumps, as
+    // live Kumo does.
+    timed("artifacts-path-bar-finder-cancel", What::Scale, 0.0, OUT),
     // layer-dialog.tsx, as `outer-scrim`.
-    Move {
-        at: "*-fork-dialog-scrim",
-        what: What::Opacity,
-        ms: 450.0,
-        out: 400.0,
-        ease: DRAWER,
-        keys: Keys::Same,
-        goal: Goal::At(shown),
-        enters: true,
-    },
     // artifacts-files.tsx:674 and artifacts-repo-browser.tsx:1271: opacity, 150 ms delay then
     // 75 ms on the default curve. Tear's Move has no delay and the watcher samples sparsely while
     // Rune reports nothing moving, so no rule can hold these two yet; see sweep.md.
@@ -58,23 +49,15 @@ pub const MOVES: &[Move] = &[
     // 150 ms, `scale-95` and opacity, as the other menus.
     popup("artifacts-header-switcher-content", What::Opacity, Keys::Either, shown),
     popup("artifacts-header-switcher-content", What::Scale, Keys::Either, scale_95),
-    // artifacts-actions.tsx:491 ForkDialog is a LayerDialog. The Tear window is 600 points wide,
-    // under the 640 point `sm` breakpoint, so the phone sheet applies: layer-dialog.tsx:310 for
-    // the backdrop and :332 for the sheet (translate only, 450 ms in, 400 ms out, DRAWER). The
-    // sheet has no opacity change below `sm`. The goal is the same as `outer-dialog` in popups.rs.
-    Move {
-        at: "*-fork-dialog-dialog",
-        what: What::Y,
-        ms: 450.0,
-        out: 400.0,
-        ease: DRAWER,
-        keys: Keys::Same,
-        goal: Goal::At(|f, i, there| {
-            let (part, up) = (&f.parts[i], f.parts[i].parent.map_or(0.0, |p| f.parts[p].goal[1]));
-            part.goal[1] - up + if there { 0.0 } else { part.goal[3] }
-        }),
-        enters: true,
-    },
+    // artifacts-actions.tsx:491 ForkDialog is a LayerDialog. The model tells the block that the window is 768 points wide,
+    // so the `sm:` values apply: layer-dialog.tsx:310 for the backdrop, :332 for the panel, 200 ms both ways and 8 points
+    // up from below.
+    desktop("*-fork-dialog-scrim", What::Opacity, shown),
+    desktop("*-fork-dialog-dialog", What::Opacity, shown),
+    desktop("*-fork-dialog-dialog", What::Y, |f, i, there| {
+        let (part, up) = (&f.parts[i], f.parts[i].parent.map_or(0.0, |p| f.parts[p].goal[1]));
+        part.goal[1] - up + if there { 0.0 } else { 8.0 }
+    }),
 ];
 
 /// The returning state of a path-bar part: opacity over 75 ms on the way in, at once on the way out.
@@ -89,4 +72,9 @@ const fn returning(at: &'static str) -> Move {
         goal: Goal::Timed,
         enters: false,
     }
+}
+
+/// A part of a LayerDialog in a window of at least 640 points.
+const fn desktop(at: &'static str, what: What, goal: Value) -> Move {
+    Move { at, what, ms: 200.0, out: 200.0, ease: DRAWER, keys: Keys::Same, goal: Goal::At(goal), enters: true }
 }

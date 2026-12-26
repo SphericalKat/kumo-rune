@@ -71,7 +71,7 @@ fn visible(elements: &[ElementInfo]) -> usize {
     elements.iter().filter(|e| is_toast(e)).count()
 }
 
-fn contains(r: [f32; 4], p: (f32, f32)) -> bool {
+pub fn contains(r: [f32; 4], p: (f32, f32)) -> bool {
     p.0 >= r[0] && p.0 <= r[0] + r[2] && p.1 >= r[1] && p.1 <= r[1] + r[3]
 }
 

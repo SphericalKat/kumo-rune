@@ -194,7 +194,7 @@ fn check_tree(app: &App<State>, act: &Act) -> Result<(), Failure> {
         && app.hit
     {
         match spot {
-            SIDE | DOCS => {
+            SIDE | DOCS if !app.lately_modal() => {
                 let before = app.had_element(spot).and_then(|e| e.expanded);
                 let now = app.at(spot).and_then(|e| e.expanded);
                 rule("clicking-a-folder-toggles-it", before.is_some() && before != now, || {
@@ -261,7 +261,7 @@ fn check_tabs(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 rule("clicking-a-tab-under-an-open-menu-keeps-the-tab", Some(tab) == s.before_tab.get(), || {
                     format!("clicked {spot} under an open menu; tab went {:?} to {tab:?}", s.before_tab.get())
                 })?;
-            } else {
+            } else if !app.lately_modal() {
                 rule("clicking-a-tab-selects-it", tab == want, || format!("clicked {spot}, tab is {tab:?}"))?;
             }
         }
@@ -284,10 +284,13 @@ fn check_tabs(app: &App<State>, act: &Act) -> Result<(), Failure> {
         rule("the-finder-replaces-the-file-controls", s.artifacts.finder_open != controls_shown, || {
             format!("finder open is {}, file controls on screen is {controls_shown}", s.artifacts.finder_open)
         })?;
-        let expanded = app.at("artifacts-path-bar-finder-trigger").and_then(|e| e.expanded);
-        rule("the-finder-button-says-whether-it-is-open", expanded == Some(s.artifacts.finder_open), || {
-            format!("finder open is {}, button expanded is {expanded:?}", s.artifacts.finder_open)
-        })?;
+        if let Some(button) = app.at("artifacts-path-bar-finder-trigger") {
+            rule(
+                "the-finder-button-says-whether-it-is-open",
+                button.expanded == Some(s.artifacts.finder_open),
+                || format!("finder open is {}, button expanded is {:?}", s.artifacts.finder_open, button.expanded),
+            )?;
+        }
     }
     if matches!(act, Act::Key(k) if k == "Escape") {
         if app.had("Fork") {

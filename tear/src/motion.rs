@@ -325,6 +325,9 @@ pub struct Watch {
     pub pressed_at: Option<f64>,
     /// When a press last put the focus on another control. Base UI then closes a popup at once, `data-instant="focus"`.
     pub refocused_at: Option<f64>,
+    /// When the focus last came to a control other than by a press on it, as after a closed menu. A tooltip it opens is
+    /// there at once, `data-instant="focus"`.
+    pub given_at: Option<f64>,
     /// When each tooltip was last open.
     tips: HashMap<String, f64>,
     pub fault: Option<Failure>,
@@ -398,6 +401,8 @@ impl Watch {
             m.enters
                 && m.what == What::Opacity
                 && t.seen != time
+                // A part that rides a scroll is not followed, but it is still there.
+                && !frame.parts.iter().any(|q| q.path == *path)
                 && !at_once
                 && time - before < 2.5 * FRAME
                 && shown.is_some_and(|p| p.opacity > 0.3)
@@ -534,7 +539,8 @@ impl Watch {
             What::TextColor | What::Border | What::Turn => unreachable!("this is timed"),
         };
         let by_key = m.keys != Keys::Same && frame.time <= self.key_until;
-        track.focused |= tip && turned && by_key && !part.leaving && !cut;
+        let by_focus = by_key || self.given_at.is_some_and(|at| frame.time - at < 3.0 * FRAME);
+        track.focused |= tip && turned && by_focus && !part.leaving && !cut;
         if (by_key || tip_at_once || track.focused) && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);
             track.before = track.now;
