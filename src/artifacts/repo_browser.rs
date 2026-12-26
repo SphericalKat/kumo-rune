@@ -477,13 +477,12 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             }
             let ui_lens = Rc::clone(&self.ui.lens);
             let width_for_handler = width_key.clone();
-            text = text.on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+            text = text.on_layout_handler(LayoutHandler::from_erased(move |s, rect, _tx| {
                 let seen = rect[2];
                 if seen > 0.01 {
                     let ui = ui_lens(s);
                     if ui.artifacts.measured_width(&width_for_handler).is_none_or(|known| (known - seen).abs() > 0.01) {
                         ui.artifacts.set_measured_width(&width_for_handler, seen);
-                        tx.instant();
                     }
                 }
             }));
@@ -1990,11 +1989,16 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     }
                     let nav_keys = Rc::clone(&row_keys);
                     let row_index = flat_index;
+                    // A sideways touch on a row is a drag, not a choice. Rune fires a press on release even after the
+                    // finger moved, unless the element has a drag handler (rune-runtime press.rs). This handler takes
+                    // only the sideways drags, so a vertical drag still pans the list.
                     let row_el = headless::Button::new(visual)
                         .label(item.label.clone())
                         .on_press(make_row_pick(item.git_ref.clone()))
                         .build()
                         .key(format!("{}-row-{flat_index}", self.key))
+                        .touch_drag_axis(true)
+                        .on_drag_handler(rune::DragHandler::from_erased(|_, _: &mut rune::Drag, _: &mut Tx| {}))
                         .on_key_any(move |event, tx| on_row_key(event, nav_keys.as_slice(), row_index, tx));
                     sheet_rows.push(el().role("listitem").child(row_el));
                     flat_index += 1;
@@ -2239,11 +2243,13 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                 let key_handler =
                     finder_input_key_handler(self.key.clone(), move |s: &mut S| key_acc(s), paths, recent);
                 let finder_key = format!("{}-finder", self.key);
+                let cell = finder_cell_key(&controls_key);
                 let morph = ArtifactsSearchMorph::new(finder_key, self.state.finder_open, &self.state.finder_query)
                     .label(labels.find_file_by_name.clone())
                     .placeholder(labels.find_file_by_name.clone())
                     .cancel_label(labels.cancel_search.clone())
-                    .open_width(self.ui.artifacts.measured_width(&finder_cell_key(&controls_key)).unwrap_or(256.0))
+                    .open_width(self.ui.artifacts.measured_width(&cell).unwrap_or(256.0))
+                    .follows_cell(self.ui.artifacts.finder_follows(&cell))
                     .on_edit(move |s: &mut S| &mut edit_acc(s).finder_query)
                     .on_open_change(move |s: &mut S, open| {
                         let state = open_acc(s);
