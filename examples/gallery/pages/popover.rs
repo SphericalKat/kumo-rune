@@ -287,8 +287,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             state(s).complete_last = Some(open);
         });
     let last = page.complete_last.map_or("none".to_owned(), |open| open.to_string());
-    let reported =
-        Text::new(format!("Reported {} times, last value {last}", page.complete_count)).size(Size::Sm).build(k);
+    let reported = Text::new(format!("Reported {} times, last value {last}", page.complete_count))
+        .size(Size::Sm)
+        .build(k)
+        .key("pop-complete-count");
     let complete_demo = row()
         .flex_wrap()
         .gap(12.0)

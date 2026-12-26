@@ -10,8 +10,8 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Anchor, EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, ringed, say, settled, watch_window,
-    whole_place,
+    Anchor, EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, ringed, say, settle_at_once, settled,
+    watch_window, whole_place,
 };
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
@@ -1370,6 +1370,8 @@ impl<'a> Popover<'a> {
                     } else {
                         hide.call(s, tx);
                     }
+                } else if tx.by_keys() {
+                    settle_at_once(true, Some(&toggle_on), complete.as_ref(), s, tx);
                 } else {
                     show.call(s, tx);
                 }
