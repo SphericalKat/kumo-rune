@@ -55,6 +55,8 @@ struct DemoScene {
     pages: usize,
     loads: BTreeMap<&'static str, Load>,
     replies: Vec<Reply>,
+    /// How many times the repository was asked again after a refresh.
+    reloads: u32,
 }
 
 /// One request of the made-up API: the last thing it was asked for, and when the answer comes.
@@ -95,6 +97,7 @@ impl DemoScene {
             pages: 1,
             loads: BTreeMap::new(),
             replies: Vec::new(),
+            reloads: 0,
         }
     }
 
@@ -172,6 +175,9 @@ impl DemoScene {
                             load.generation = generation;
                             load.due = Some(clock + seconds);
                             changed = true;
+                            if name == "repo" {
+                                self.reloads += 1;
+                            }
                         }
                     }
                     _ => {
@@ -271,6 +277,7 @@ pub struct State {
     router: ArtifactsState,
     composed: DemoScene,
     renderers: DemoScene,
+    refresh: DemoScene,
 }
 
 impl Default for State {
@@ -292,14 +299,15 @@ impl Default for State {
             router: ArtifactsState::new(),
             composed: DemoScene::new(DemoApi::new("acme-agents", DemoMode::Normal), RepoLocation::new("agent-checkout-app").tab(Tab::Commits)),
             renderers: DemoScene::new(DemoApi::new("acme-agents", DemoMode::Normal), RepoLocation::new("agent-checkout-app").file("data/orders.csv")),
+            refresh: DemoScene::new(DemoApi::new("acme-agents", DemoMode::Normal), RepoLocation::new("agent-checkout-app")),
         }
     }
 }
 
 /// Runs the made-up API's waits.
 pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
-    let State { hero, composed, renderers, .. } = &mut s.pages.artifacts;
-    hero.poll(clock, tx) | composed.poll(clock, tx) | renderers.poll(clock, tx)
+    let State { hero, composed, renderers, refresh, .. } = &mut s.pages.artifacts;
+    hero.poll(clock, tx) | composed.poll(clock, tx) | renderers.poll(clock, tx) | refresh.poll(clock, tx)
 }
 
 fn state(s: &mut crate::State) -> &mut State {
@@ -316,6 +324,10 @@ fn composed_scene(s: &mut crate::State) -> &mut DemoScene {
 
 fn renderers_scene(s: &mut crate::State) -> &mut DemoScene {
     &mut state(s).renderers
+}
+
+fn refresh_scene(s: &mut crate::State) -> &mut DemoScene {
+    &mut state(s).refresh
 }
 
 fn measure() -> LayoutHandler {
@@ -464,6 +476,26 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .min_h(560.0);
     let renderers = col().w_full().on_layout_handler(measure()).child(renderers);
 
+    // 8. Refresh: the repository reloads every two seconds while the window is visible.
+    let refresh_options = demo_options(Vec::new());
+    let refresh_data = scene_data(&page.refresh, &refresh_options);
+    let refresh_block = demo_artifacts(
+        &s.ui,
+        &page.refresh,
+        &refresh_options,
+        &refresh_data,
+        refresh_scene,
+        "artifacts-refresh",
+        None,
+        width,
+        window,
+    )
+    .refresh_interval(2.0)
+    .build(k, layer)
+    .min_h(520.0);
+    let reloads = Text::new(format!("Reloads: {}", page.refresh.reloads)).build(k);
+    let refresh = col().w_full().gap(12.0).on_layout_handler(measure()).child(reloads).child(refresh_block);
+
     vec![
         ("Hero", hero),
         ("Repository", repository),
@@ -473,6 +505,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Router Link", router),
         ("Composed", composed),
         ("Renderers", renderers),
+        ("Refresh", refresh),
     ]
 }
 
