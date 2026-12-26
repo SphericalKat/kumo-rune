@@ -9,13 +9,14 @@ use rune_headless::{
 };
 
 use crate::base::{
-    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, on, ringed, row_fill, say, settled,
-    still,
+    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_outline, close_on_outside_press, fade, glyph, on, ringed,
+    row_fill, say, settled, still,
 };
 use crate::field::{FieldError, Label};
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
 use crate::popup::Tooltip;
+use crate::popup::inside;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::{SelectMem, Ui, lens};
 use crate::{Button, Theme, icons};
@@ -126,6 +127,13 @@ impl Wiring {
         }
     }
 
+    /// Whether a point is on the trigger or on the open list.
+    fn covers(&self, mut s: StateAccess<'_>, at: [f32; 2]) -> bool {
+        let Some(ui) = &self.ui else { return false };
+        let mem = (ui)(s.reborrow()).selects.get(&self.key);
+        mem.is_some_and(|m| [m.anchor, m.list].into_iter().flatten().any(|r| inside(at, r)))
+    }
+
     fn report(&self, s: StateAccess<'_>, old: Option<usize>, new: Option<usize>) {
         if old == new {
             return;
@@ -171,6 +179,7 @@ impl Wiring {
             old = mem.highlight;
             mem.active = false;
             mem.highlight = None;
+            mem.list = None;
             mem.by_key = false;
             mem.typing.clear();
         });
@@ -365,7 +374,8 @@ impl Wiring {
             Key::Tab => {
                 self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
                 self.close(s);
-                true
+                // Tab closes the list and still moves focus, as in Kumo.
+                false
             }
             Key::Enter => {
                 self.activate(s, tx, true);
@@ -782,10 +792,11 @@ impl<'a> Select<'a> {
             None
         };
         let anchor_rect = remembered.as_ref().and_then(|m| m.anchor);
-        // Kumo's list is at least as wide as its anchor. A rectangle anchor says its width; an element anchor's width is not known here.
+        // Kumo's list is at least as wide as its anchor. The width of an anchor by key is read from the layout.
         let anchor_width = match &self.anchor {
             Some(Anchor::Rect(rect)) => Some(rect[2]),
-            _ => anchor_rect.map(|r| r[2]).or(self.width),
+            Some(Anchor::Element(_)) => remembered.as_ref().and_then(|m| m.element).map(|r| r[2]).or(self.width),
+            None => anchor_rect.map(|r| r[2]).or(self.width),
         };
         let name = self.name.clone().or_else(|| self.label.clone()).unwrap_or_else(|| self.placeholder.clone());
         let wiring = Wiring {
@@ -950,7 +961,21 @@ impl<'a> Select<'a> {
 
         let trigger = trigger.read_only(self.read_only);
         let anchor_key = trigger_key(&key);
-        let anchor = row().key(anchor_key.clone()).child(trigger);
+        let mut anchor = row().key(anchor_key.clone()).child(trigger);
+        if let (Some(Anchor::Element(element)), Some(ui)) = (&self.anchor, wiring.ui.clone()) {
+            let (element, key) = (element.clone(), wiring.key.clone());
+            anchor = anchor.on_layout_any(move |_, tx| {
+                let (ui, key) = (Rc::clone(&ui), key.clone());
+                tx.read_layout_erased(element.clone(), move |mut s, rect, _| {
+                    if let Some(r) = rect {
+                        let mem = (ui)(s.reborrow()).selects.entry(key.clone()).or_default();
+                        if mem.element != Some(r) {
+                            mem.element = Some(r);
+                        }
+                    }
+                });
+            });
+        }
 
         let mut body = col().w_fit().gap(8.0);
         if let Some(text) = &self.label {
@@ -1176,16 +1201,19 @@ impl<'a> Select<'a> {
                     })),
             );
         }
+        let list_rect = wiring.clone();
+        surface = surface.on_layout_handler(LayoutHandler::from_erased(move |s, rect, _| {
+            list_rect.set_mem(s, |mem| {
+                if mem.list != Some(rect) {
+                    mem.list = Some(rect);
+                }
+            });
+        }));
         let keys = wiring.clone();
         surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.list_key_pressed(s, ev, tx)));
 
         let close = wiring.clone();
         let on_dismiss = TxHandler::from_erased(move |mut s, _| close.close(s.reborrow()));
-        let dismiss = if self.modal {
-            Dismiss::modal_handler(scrim_key(&key), on_dismiss)
-        } else {
-            Dismiss::non_modal_handler(scrim_key(&key), on_dismiss)
-        };
         let place = ListPlace {
             side: self.side,
             align: self.align,
@@ -1194,7 +1222,15 @@ impl<'a> Select<'a> {
             margin: 5.0,
             anchor: self.anchor.clone(),
         };
-        let mut surface = dismiss.mount_anchored(surface, place.key(&anchor_key), layer);
+        let mut surface = if self.modal {
+            Dismiss::modal_handler(scrim_key(&key), on_dismiss).mount_anchored(surface, place.key(&anchor_key), layer)
+        } else {
+            // A non-modal list closes on an outside press but does not stop it, so the page under it gets the press.
+            let (covers, close) = (wiring.clone(), wiring.clone());
+            let surface =
+                close_on_outside_press(surface, move |s, at| !covers.covers(s, at), move |s, _| close.close(s));
+            Dismiss::escape_only_handler(on_dismiss).mount_anchored(surface, place.key(&anchor_key), layer)
+        };
         let room = |y: f32, h: f32| {
             let window = rune::memo::window_size().map_or(f32::INFINITY, |(_, h)| h);
             (window - y - h).max(y) - self.side_offset - 5.0
