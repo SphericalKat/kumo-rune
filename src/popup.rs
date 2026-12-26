@@ -1269,16 +1269,10 @@ impl<'a> Popover<'a> {
         self
     }
 
-    /// Opens the panel when the pointer rests on the trigger for `seconds`, and closes it when the
-    /// pointer leaves. Pass `None` for Kumo's default of 0.3 seconds.
+    /// Opens the panel when the pointer rests on the trigger, and closes it when the pointer leaves.
+    /// Pass the delay in seconds, or `None` for Kumo's default of 0.3 seconds.
     pub fn open_on_hover(mut self, seconds: impl Into<Option<f64>>) -> Self {
         self.hover_delay = Some(seconds.into().unwrap_or(0.3).max(0.0));
-        self
-    }
-
-    /// Opens the panel when the pointer rests on the trigger for Kumo's default of 0.3 seconds.
-    pub fn open_on_hover_default(mut self) -> Self {
-        self.hover_delay = Some(0.3);
         self
     }
 
