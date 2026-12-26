@@ -2416,8 +2416,7 @@ fn browser_tree<S: 'static>(
             let style = weight(SM, ink);
             Some(
                 row().min_w(0.0).grow(1.0).shrink().child(
-                    ArtifactsFileLabel::new(&item.label)
-                        .key(format!("{label_key}-diff-name-{}", item.path))
+                    ArtifactsFileLabel::new(format!("{label_key}-diff-name-{}", item.path), &item.label)
                         .style(style)
                         .build(&theme),
                 ),

@@ -3,6 +3,7 @@ use std::rc::Rc;
 use rune::{BoolHandler, Color, Cursor, El, IconSource, TextEdit, TextStyle, Tx, col, el, row, text};
 
 use crate::base::{Size, Wire, field_width, glyph, ringed, say, selection_color, still, wired};
+use crate::field::{FieldError, under_error};
 use crate::input::{bare, field_line, field_setters};
 use crate::type_::{BASE, XS};
 use crate::{Button, Theme, Ui, icons};
@@ -92,6 +93,7 @@ fn compact(size: Size) -> Size {
 }
 
 /// A text field with parts inside its surface: an icon, a suffix, a button.
+/// A visible label comes from wrapping the group in a `Field`, as for `Input`.
 ///
 /// ```
 /// # use kumo_rune::{InputGroup, Theme};
@@ -119,6 +121,7 @@ pub struct InputGroup<'a> {
     suffix: Option<String>,
     ui: Option<&'a Ui>,
     ringless: bool,
+    error: Option<FieldError>,
     wire: Vec<Wire>,
 }
 
@@ -141,6 +144,7 @@ impl<'a> InputGroup<'a> {
             suffix: None,
             ui: None,
             ringless: false,
+            error: None,
             wire: Vec::new(),
         }
     }
@@ -231,15 +235,26 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// Draws the group. Call `invalid(true)` for a red ring, and put the group in a `Field` with an error to show
-    /// a message under it, as Kumo does.
-    pub fn build(self, k: &Theme) -> El {
-        self.build_control(k)
+    /// Shows `error` under the group and draws its ring red. Pass text, an `El` for rich content, or an
+    /// `Option` of either. An empty message shows nothing.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
+        self.invalid |= self.error.is_some();
+        self
+    }
+
+    /// Draws the group.
+    pub fn build(mut self, k: &Theme) -> El {
+        let error = self.error.take();
+        let control = self.build_control(k);
+        framed(control, error, k)
     }
 
     /// The group as a toolbar item: it has no border of its own.
-    pub(crate) fn in_toolbar(self, corners: [f32; 4], k: &Theme) -> El {
-        self.ringless().build_control(k).corners(corners).grow(1.0).min_w(0.0)
+    pub(crate) fn in_toolbar(mut self, corners: [f32; 4], k: &Theme) -> El {
+        let error = self.error.take();
+        let control = self.ringless().build_control(k).corners(corners);
+        framed(control, error, k).grow(1.0).min_w(0.0)
     }
 
     fn build_control(self, k: &Theme) -> El {
@@ -347,13 +362,8 @@ impl<'a> InputGroup<'a> {
 
         let root_row =
             || row().w_full().h(t.h).radius(t.radius).fill(k.control).items_center().gap(0.0).cursor(Cursor::Text);
-        let edge = if self.invalid {
-            k.danger
-        } else if focused {
-            k.focus_soft()
-        } else {
-            k.line
-        };
+        // Kumo draws no red edge on a group with buttons: its error ring has no width there.
+        let edge = if focused { k.focus_soft() } else { k.line };
         let root = if hybrid {
             let mut zone = row()
                 .grow(1.0)
@@ -392,7 +402,7 @@ impl<'a> InputGroup<'a> {
             let mut root = root_row().child(zone);
             let last = self.buttons.len() - 1;
             for (i, b) in self.buttons.into_iter().enumerate() {
-                root = root.child(direct_button(b, self.size, self.disabled, self.invalid, i == last, k));
+                root = root.child(direct_button(b, self.size, self.disabled, i == last, k));
             }
             root
         } else if individual {
@@ -419,7 +429,7 @@ impl<'a> InputGroup<'a> {
             }
             let last = self.buttons.len() - 1;
             for (i, b) in self.buttons.into_iter().enumerate() {
-                root = root.child(direct_button(b, self.size, self.disabled, self.invalid, i == last, k));
+                root = root.child(direct_button(b, self.size, self.disabled, i == last, k));
             }
             root
         } else {
@@ -446,12 +456,20 @@ impl<'a> InputGroup<'a> {
     }
 }
 
-fn direct_button(mut b: Button, size: Size, disabled: bool, invalid: bool, last: bool, k: &Theme) -> El {
+/// The group with its message under it, when there is one.
+fn framed(control: El, error: Option<FieldError>, k: &Theme) -> El {
+    match error {
+        Some(error) => under_error(control, error, k),
+        None => control,
+    }
+}
+
+fn direct_button(mut b: Button, size: Size, disabled: bool, last: bool, k: &Theme) -> El {
     b = b.size(size).icon_size(tokens(size).icon);
     if disabled {
         b = b.disabled(true);
     }
-    let line = if invalid { k.danger } else { k.line };
+    let line = k.line;
     let focus = k.focus_soft();
     b.joined(true, !last)
         .ringless()

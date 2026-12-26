@@ -6,7 +6,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-use rune::{Cursor, El, OverscrollBehavior, ScrollSpec, StateAccess, Tx, TxHandler, col, el, row};
+use rune::{BoolHandler, Cursor, El, OverscrollBehavior, ScrollSpec, StateAccess, Tx, TxHandler, col, el, row};
 use rune_headless as headless;
 
 use super::commits::ArtifactsCommitRow;
@@ -24,6 +24,7 @@ use super::util::{ResolvedLocation, derive_repo_state, find_readme, resolve_loca
 use crate::base::{On, Size, glyph, say, still};
 use crate::display::{Badge, BadgeVariant};
 use crate::type_::{XS, weight};
+use crate::ui::TabStops;
 use crate::{Theme, Ui, icons};
 
 /// Reaches the block's state in the app's state.
@@ -268,6 +269,7 @@ fn comparison<S: 'static>(
             files_more,
             &count_text(commits.len()),
             &view.access,
+            view.ui.tab_stops.clone(),
             k,
         )
     });
@@ -381,9 +383,18 @@ fn compare_tabs<S: 'static>(
     files_more: bool,
     commits_count: &str,
     access: &Access<S>,
+    stops: TabStops,
     k: &Theme,
 ) -> El {
     let selected_index = if selected == CompareView::Commits { 1 } else { 0 };
+    let tabs_key = format!("{key}-compare-views");
+    let entry =
+        stops.entry(&tabs_key, selected_index, &[labels.compare_files.as_str(), labels.compare_commits.as_str()]);
+    let tab_entry = format!("{tabs_key}-tab-{entry}");
+    let focus = |index: usize| {
+        let (stops, key) = (stops.clone(), tabs_key.clone());
+        BoolHandler::from_erased(move |_, on, _| stops.note_focus(&key, index, on))
+    };
     let tab = |mark: bool, text: &str, count: &str, more: bool| {
         let badge = Badge::new(format!("{count}{}", if more { "+" } else { "" }), BadgeVariant::Secondary).build(k);
         let mut button = still(row())
@@ -409,21 +420,17 @@ fn compare_tabs<S: 'static>(
         button
     };
     let items = vec![
-        headless::TabItem::new("files", labels.compare_files.clone()).trigger(tab(
-            selected_index == 0,
-            &labels.compare_files,
-            files_count,
-            files_more,
-        )),
-        headless::TabItem::new("commits", labels.compare_commits.clone()).trigger(tab(
-            selected_index == 1,
-            &labels.compare_commits,
-            commits_count,
-            false,
-        )),
+        headless::TabItem::new("files", labels.compare_files.clone()).trigger(
+            tab(selected_index == 0, &labels.compare_files, files_count, files_more)
+                .chain_on_focus_change_handler(focus(0)),
+        ),
+        headless::TabItem::new("commits", labels.compare_commits.clone()).trigger(
+            tab(selected_index == 1, &labels.compare_commits, commits_count, false)
+                .chain_on_focus_change_handler(focus(1)),
+        ),
     ];
     let access = Rc::clone(access);
-    let tabs = headless::Tabs::new(format!("{key}-compare-views"))
+    let tabs = headless::Tabs::new(tabs_key)
         .label(labels.compare_views.clone())
         .selected(selected_index)
         .activation(headless::TabActivation::Manual)
@@ -432,7 +439,7 @@ fn compare_tabs<S: 'static>(
             let state = access(state.downcast::<S>());
             state.compare_view = if index == 1 { CompareView::Commits } else { CompareView::Files };
         }))
-        .tablist(row().h(40.0).pt(8.0).pb(8.0).items_center().gap(16.0));
+        .tablist(row().h(40.0).pt(8.0).pb(8.0).items_center().gap(16.0).focus_group_active(tab_entry));
     el().w_fit().h(40.0).child(tabs.build_tablist())
 }
 

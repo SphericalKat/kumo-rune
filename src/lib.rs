@@ -62,7 +62,9 @@ pub use checkbox::{Checkbox, CheckboxAppearance, CheckboxGroup};
 pub use clipboard::{ClipboardText, ClipboardTooltip, InlineCopyText};
 pub use code::{Code, CodeLang, CodeVariant, Token};
 pub use date::{CaptionLayout, DateMode, DatePicker, DatePickerState, NavLayout, WeekNumberLabels};
-pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
+pub use dialog::{
+    Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize, SwipeDirection,
+};
 pub use display::{
     Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, Empty, Grid,
     GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, TableOfContentsActive, Text,
@@ -91,8 +93,7 @@ pub use suggest::{AutoHighlight, Autocomplete, Combobox, SuggestMode, SuggestSta
 pub use switch::{Switch, SwitchGroup};
 pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
 pub use tags::{TagInput, TagInputState};
-pub use theme::Theme;
-pub use theme::Words;
+pub use theme::{Theme, Words};
 pub use toast::{Toast, ToastAction, ToastPriority, ToastVariant, toasts};
 pub use toolbar::{Toolbar, ToolbarOrientation};
 pub use ui::Ui;

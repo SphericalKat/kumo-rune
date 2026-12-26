@@ -270,12 +270,13 @@ impl Slider {
                         let on_high = match d.phase {
                             Phase::Down => {
                                 let centers = [b.low, b.high].map(|v| centre_x(b.frac(v), w, centred));
-                                let last_low = LOW_LAST.with_borrow(|l| l.contains(&name));
+                                let last_low = LOW_LAST.with_borrow(|l| l.contains(&in_window(tx, &name)));
                                 let (on_high, grab) = grabbed(x, centers, last_low, b.low >= b.max);
                                 // A drag keeps one number and one pair, so the number carries both the thumb and
                                 // how far from its middle the pointer holds it.
                                 d.data = grab.unwrap_or(0.0) + if on_high { HIGH } else { 0.0 };
                                 d.data_xy = [b.low, b.high];
+                                use_thumb(tx, &name, !on_high);
                                 tx.focus(handle_keys[usize::from(on_high)].as_str(), false);
                                 tx.set_cursor(Some(Cursor::Grabbing));
                                 if grab.is_some() {
@@ -370,17 +371,19 @@ impl Slider {
                 if let Some(drag) = drag {
                     (low, high) = (low.on_drag_handler(drag.clone()), high.on_drag_handler(drag));
                 }
+                // A press focuses the thumb that lies on top before the drag has chosen one, so only the keyboard counts here.
                 let used = |low: bool| {
                     let name = name.clone();
-                    BoolHandler::from_erased(move |_, focused, _| {
-                        if focused {
-                            LOW_LAST.with_borrow_mut(|l| if low { l.insert(name.clone()) } else { l.remove(&name) });
+                    BoolHandler::from_erased(move |_, focused, tx| {
+                        if focused && tx.focus_visible() {
+                            use_thumb(tx, &name, low);
                         }
                     })
                 };
                 low = low.on_focus_change_handler(used(true));
                 high = high.on_focus_change_handler(used(false));
-                if LOW_LAST.with_borrow(|l| l.contains(&name)) {
+                // The view does not know its window. The order only shows in how two rings overlap; the drag asks again.
+                if LOW_LAST.with_borrow(|l| l.iter().any(|(_, slider)| *slider == name)) {
                     low = low.paint_order(1);
                 }
                 let group = group.drawn_rect_and_layout_width_into(&place, &points);
@@ -447,8 +450,20 @@ impl Slider {
 }
 
 thread_local! {
-    /// The sliders whose low thumb was used last. It then paints above the high one and takes the presses they share.
-    static LOW_LAST: RefCell<HashSet<String>> = RefCell::default();
+    /// The sliders whose low thumb was used last, each with its window. It then paints above the high one and takes the
+    /// presses they share.
+    static LOW_LAST: RefCell<HashSet<(Option<String>, String)>> = RefCell::default();
+}
+
+/// A slider's name together with the window of `tx`.
+fn in_window(tx: &Tx, slider: &str) -> (Option<String>, String) {
+    (tx.window_key().map(str::to_owned), slider.to_owned())
+}
+
+/// Notes the thumb that was used last in the window of `tx`.
+fn use_thumb(tx: &Tx, slider: &str, low: bool) {
+    let at = in_window(tx, slider);
+    LOW_LAST.with_borrow_mut(|l| if low { l.insert(at) } else { l.remove(&at) });
 }
 
 /// The default distance that Page Up, Page Down, and Shift with an arrow key move a value.
