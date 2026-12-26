@@ -224,6 +224,7 @@ impl<'a> ClipboardText<'a> {
             crate::popup::Tooltip::new(self.ui, &tooltip_key, &tip.text)
                 .side(tip.side)
                 .disabled(done)
+                .keeps_open_on_press()
                 .arrow(false)
                 .gap(8.0)
                 .padding(12.0, 6.0)
