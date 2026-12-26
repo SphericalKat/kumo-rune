@@ -708,8 +708,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .gap(6.0)
                             .child(options_file_icon(&path, ctx.options, 14.0, k))
                             .child(
-                                ArtifactsFileLabel::new(&name)
-                                    .key(format!("{}-name", ctx.key))
+                                ArtifactsFileLabel::new(format!("{}-name", ctx.key), &name)
                                     .style(weight(XS, 600.0))
                                     .build(k),
                             ),
@@ -1413,9 +1412,9 @@ fn file_view_skeleton(k: &Theme, toolbar: bool, readme: bool, width: f32) -> El 
 }
 
 fn readme_title(name: &str, path: &str, key: &str, options: &ArtifactsOptions, k: &Theme) -> El {
-    section_title(k, true).child(options_file_icon(path, options, 14.0, k)).child(
-        ArtifactsFileLabel::new(name).key(format!("{key}-readme-title-{path}")).style(weight(XS, 600.0)).build(k),
-    )
+    section_title(k, true)
+        .child(options_file_icon(path, options, 14.0, k))
+        .child(ArtifactsFileLabel::new(format!("{key}-readme-title-{path}"), name).style(weight(XS, 600.0)).build(k))
 }
 
 fn readme_section<S: 'static>(
@@ -1518,8 +1517,7 @@ fn entry_row<S: 'static>(
             .child(say(entry.name.clone(), SM, k.text_default).truncate().min_w(0.0).grow(1.0).shrink());
     } else {
         inner = inner.child(options_file_icon(&path, options, 16.0, k)).child(
-            ArtifactsFileLabel::new(&entry.name)
-                .key(format!("{key}-files-entry-{}", entry.name))
+            ArtifactsFileLabel::new(format!("{key}-files-entry-{}", entry.name), &entry.name)
                 .style(SM)
                 .build(k)
                 .min_w(0.0)
@@ -1896,7 +1894,15 @@ fn finder_row<S: 'static>(
                 .child(say("/", SM, k.text_subtle).shrink_by(0.0)),
         );
     }
-    text = text.child(ArtifactsFileLabel::new(name).query(query).style(SM).build(k).min_w(0.0).grow(1.0).shrink());
+    text = text.child(
+        ArtifactsFileLabel::new(format!("{prefix}-finder-name-{path}"), name)
+            .query(query)
+            .style(SM)
+            .build(k)
+            .min_w(0.0)
+            .grow(1.0)
+            .shrink(),
+    );
     visual = visual.child(text);
     let acc = Rc::clone(access);
     let stop_acc = Rc::clone(access);

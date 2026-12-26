@@ -1598,8 +1598,7 @@ fn build_artifacts_tree<'a, S: 'static>(
                 let selected = selected_label.as_deref() == Some(item.path.as_str());
                 let style = weight(SM, if selected { 500.0 } else { 400.0 });
                 row().min_w(0.0).grow(1.0).shrink().child(
-                    ArtifactsFileLabel::new(item.label.clone())
-                        .key(format!("{label_key}-{}", item.path))
+                    ArtifactsFileLabel::new(format!("{label_key}-{}", item.path), item.label.clone())
                         .style(style)
                         .build(&theme),
                 )
@@ -1739,7 +1738,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             Some(file) => options_file_icon(file, self.options, 20.0, k),
             None => glyph(&icons::FOLDER, 20.0, k.text_default),
         };
-        let label_el = artifacts_label_build(&name, k);
+        let label_el = artifacts_label_build(format!("{}-file-sheet-trigger-name", self.key), &name, k);
         let trigger_content = still(row())
             .h(40.0)
             .min_w(0.0)
@@ -1850,8 +1849,7 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 let row_path_owned = row_path.to_owned();
                 let icon = options_file_icon(row_path, &icon_options, 20.0, &theme);
                 let mut label_col = col().min_w(0.0).grow(1.0).shrink().child(
-                    ArtifactsFileLabel::new(base_name(row_path))
-                        .key(format!("{name_key}-{row_path}"))
+                    ArtifactsFileLabel::new(format!("{name_key}-{row_path}"), base_name(row_path))
                         .query(query.clone())
                         .build(&theme),
                 );
@@ -2030,13 +2028,15 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                                 let icon = options_file_icon(&path, &row_options, 20.0, &row_theme);
                                 let shown = row_current.as_deref() == Some(entry.name.as_str());
                                 let mut content = sheet_row(&row_theme).child(icon).child(
-                                    ArtifactsFileLabel::new(entry.name.clone())
-                                        .key(format!("{name_key}-entry-{}", entry.name))
-                                        .style(weight(BASE, if shown { 500.0 } else { 400.0 }))
-                                        .build(&row_theme)
-                                        .truncate()
-                                        .grow(1.0)
-                                        .shrink(),
+                                    ArtifactsFileLabel::new(
+                                        format!("{name_key}-entry-{}", entry.name),
+                                        entry.name.clone(),
+                                    )
+                                    .style(weight(BASE, if shown { 500.0 } else { 400.0 }))
+                                    .build(&row_theme)
+                                    .truncate()
+                                    .grow(1.0)
+                                    .shrink(),
                                 );
                                 if shown {
                                     content = content.fill(row_theme.tint);
@@ -2100,8 +2100,8 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
     }
 }
 
-fn artifacts_label_build(name: &str, k: &Theme) -> El {
-    ArtifactsFileLabel::new(name).style(weight(BASE, 500.0)).build(k).grow(1.0).min_w(0.0).shrink()
+fn artifacts_label_build(key: String, name: &str, k: &Theme) -> El {
+    ArtifactsFileLabel::new(key, name).style(weight(BASE, 500.0)).build(k).grow(1.0).min_w(0.0).shrink()
 }
 
 fn folder_lookup(
