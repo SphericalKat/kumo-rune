@@ -8,8 +8,8 @@ use rune::{
 use rune_headless::{Dismiss, Lens, StrHandler, scrim_key};
 
 use crate::base::{
-    EASE, On, POPUP, SHADOW_LG, Size, browser_outline, glyph, on, ringed, row_fill, say, selection_color, settled,
-    still,
+    EASE, On, POPUP, SHADOW_LG, Size, browser_outline, glyph, on, ringed, row_fill, say, selection_color,
+    settle_at_once, settled, still,
 };
 use crate::dropdown::Anchor;
 use crate::field::FieldError;
@@ -793,6 +793,12 @@ impl PopupWire {
         .map(|done| done.pin(Some(0.0), None, None, Some(0.0)))
     }
 
+    /// Reports that a pointer press opened or closed the list. The press commits at once, so the motion reporter
+    /// never sees its end.
+    fn report_at_once(&self, open: bool, s: StateAccess<'_>, tx: &mut Tx) {
+        settle_at_once(open, None, self.open_change_complete.as_ref(), s, tx);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn build_popup(
         &self,
@@ -1369,7 +1375,7 @@ impl<'a> Autocomplete<'a> {
         let mut input = wire.bind_input(input, state);
         if self.open_on_input_click {
             let open = wire.clone();
-            input = input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, _| {
+            input = input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, tx| {
                 if !(open.state)(s.reborrow()).open {
                     let pos = {
                         let state = (open.state)(s.reborrow());
@@ -1380,7 +1386,8 @@ impl<'a> Autocomplete<'a> {
                             .then_some(0)
                             .filter(|_| !open.shown(state).is_empty())
                     };
-                    open.open_at(s, pos);
+                    open.open_at(s.reborrow(), pos);
+                    open.report_at_once(true, s, tx);
                 }
                 false
             }));
@@ -2067,7 +2074,7 @@ impl<'a> Combobox<'a> {
         let input = wire.bind_input(input, state);
         let input = if self.open_on_input_click {
             let open = wire.clone();
-            input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, _| {
+            input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, tx| {
                 let pos = {
                     let state = (open.state)(s.reborrow());
                     if state.open {
@@ -2079,7 +2086,8 @@ impl<'a> Combobox<'a> {
                     }
                 };
                 if let Some(pos) = pos {
-                    open.open_at(s, pos);
+                    open.open_at(s.reborrow(), pos);
+                    open.report_at_once(true, s, tx);
                 }
                 false
             }))
@@ -2127,7 +2135,8 @@ impl<'a> Combobox<'a> {
         } else {
             let toggle = wire.clone();
             caret.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
-                toggle.toggle_trigger(s.reborrow());
+                let opened = toggle.toggle_trigger(s.reborrow());
+                toggle.report_at_once(opened, s.reborrow(), tx);
                 tx.focus(focus.clone(), false);
             }))
         };
@@ -2217,6 +2226,7 @@ impl<'a> Combobox<'a> {
         let search_focus_press = search_focus.clone();
         btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
             let opened = toggle.toggle_trigger(s.reborrow());
+            toggle.report_at_once(opened, s.reborrow(), tx);
             if opened && let Some(key) = &search_focus_press {
                 tx.focus(key.clone(), false);
             }
@@ -2305,6 +2315,7 @@ impl<'a> Combobox<'a> {
         let search_focus_press = search_focus.clone();
         btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
             let opened = toggle.toggle_trigger(s.reborrow());
+            toggle.report_at_once(opened, s.reborrow(), tx);
             if opened && let Some(key) = &search_focus_press {
                 tx.focus(key.clone(), false);
             }
@@ -2461,7 +2472,7 @@ impl<'a> Combobox<'a> {
         input = wire.bind_input(input, state);
         let mut input = if self.open_on_input_click {
             let open = wire.clone();
-            input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, _| {
+            input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, tx| {
                 let pos = {
                     let state = (open.state)(s.reborrow());
                     if state.open {
@@ -2473,7 +2484,8 @@ impl<'a> Combobox<'a> {
                     }
                 };
                 if let Some(pos) = pos {
-                    open.open_at(s, pos);
+                    open.open_at(s.reborrow(), pos);
+                    open.report_at_once(true, s, tx);
                 }
                 false
             }))

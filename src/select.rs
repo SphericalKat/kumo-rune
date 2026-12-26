@@ -9,8 +9,8 @@ use rune_headless::{
 };
 
 use crate::base::{
-    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, on, ringed, row_fill, say, settled,
-    still,
+    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, on, ringed, row_fill, say,
+    settle_at_once, settled, still,
 };
 use crate::dropdown::Anchor;
 use crate::field::{FieldError, Label};
@@ -898,9 +898,12 @@ impl<'a> Select<'a> {
         } else {
             trigger = trigger.focusable(true).press_on_down();
             let press = wiring.clone();
-            trigger = trigger.on_press(TxHandler::from_erased(move |mut s, _tx| {
+            let open_done = self.open_change_complete.clone();
+            trigger = trigger.on_press(TxHandler::from_erased(move |mut s, tx| {
+                // A pointer press commits at once, so the motion reporter sees no end. Report the change here.
                 if (press.state)(s.reborrow()).is_open() {
-                    press.close(s);
+                    press.close(s.reborrow());
+                    settle_at_once(false, None, open_done.as_ref(), s, tx);
                 } else {
                     let hl = press.selected_index();
                     let ring = press
@@ -908,7 +911,8 @@ impl<'a> Select<'a> {
                         .as_ref()
                         .and_then(|ui| (ui)(s.reborrow()).selects.get(&press.key).map(|mem| mem.keyboard_focus))
                         .unwrap_or(false);
-                    press.open_state(s, hl, ring);
+                    press.open_state(s.reborrow(), hl, ring);
+                    settle_at_once(true, None, open_done.as_ref(), s, tx);
                 }
             }));
             let keys = wiring.clone();
