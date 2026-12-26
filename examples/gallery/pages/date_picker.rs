@@ -15,6 +15,8 @@ const TODAY: DateValue = match DateValue::new(2026, 12, 23) {
 pub struct State {
     // code: Single Date Selection
     single_a: DatePickerState,
+    // end
+    // code: Single Date Selection #2
     single_b: DatePickerState,
     // end
     // code: Multiple Date Selection
@@ -118,7 +120,7 @@ impl Default for State {
     }
 }
 
-// code: Single Date Selection | Date Range Selection | With Popover | Date Range with Popover | Date Range with Presets
+// code: Single Date Selection | Single Date Selection #2 | Date Range Selection | With Popover | Date Range with Popover | Date Range with Presets
 fn fmt_date(d: DateValue) -> String {
     format!("{}/{}/{}", d.month(), d.day(), d.year())
 }
@@ -232,7 +234,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k),
         )
         .child(Text::new(single_a_words).size(Size::Sm).secondary().build(k).self_stretch());
+    // end
 
+    // code: Single Date Selection #2
     let single_b_words = match s.pages.date_picker.single_b.selected() {
         Some(d) => format!("Selected: {}", fmt_date(d)),
         None => "Selected: None".into(),
