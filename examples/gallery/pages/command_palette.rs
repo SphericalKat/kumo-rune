@@ -3,29 +3,50 @@ use rune::{El, TextStyle, Tx, col, el, row};
 
 use super::Demos;
 
+// code: Basic | With Grouped Items
 #[derive(Default)]
 pub struct Basic {
     pub palette: SuggestState,
     selected: Option<String>,
 }
+// end
 
 #[derive(Default)]
 pub struct State {
+    // code: Basic
     hero: Basic,
+    // end
+    // code: With Grouped Items
     basic: Basic,
+    // end
+    // code: Simple Flat List
     simple: SuggestState,
+    // end
+    // code: Loading State
     loading_palette: SuggestState,
     loading: bool,
     loading_until: Option<f64>,
+    // end
+    // code: Disabling Browser Autocomplete
     no_autocomplete: SuggestState,
+    // end
+    // code: ResultItem with Breadcrumbs
     result_item: SuggestState,
+    // end
+    // code: Custom Heading and Item Content
     custom_parts: SuggestState,
+    // end
+    // code: Custom List Content
     custom_list: SuggestState,
+    // end
+    // code: Transition Completion
     complete_open: bool,
     complete_text: String,
+    // end
 }
 
 impl State {
+    // code: Loading State
     /// Turns the loading demo's spinner off when its timer runs out.
     pub fn poll(&mut self, clock: f64) -> bool {
         if self.loading && self.loading_until.is_some_and(|until| clock >= until) {
@@ -36,6 +57,7 @@ impl State {
             false
         }
     }
+    // end
 }
 
 type SampleItem = (&'static str, &'static rune::Icon);
@@ -69,12 +91,15 @@ fn sample_groups(query: &str) -> Vec<(&'static str, Vec<SampleItem>)> {
         .collect()
 }
 
+// code: Basic | With Grouped Items
 fn pick(page: &mut Basic, title: &str) {
     page.selected = Some(title.to_owned());
     page.palette.close();
     page.palette.edit.clear();
 }
+// end
 
+// code: Basic | With Grouped Items | ResultItem with Breadcrumbs
 fn hint(k: &Theme, keys: &str, label: &str) -> El {
     let style = TextStyle { size: 10.0, ..type_::XS.lh(40.0 / 3.0) }.mono();
     let cap = row()
@@ -96,8 +121,10 @@ fn footer(k: &Theme, left: (&str, &str), right: (&str, &str)) -> El {
         .child(hint(k, left.0, left.1))
         .child(hint(k, right.0, right.1))
 }
+// end
 
 /// The first demo of the page. The home page shows it too.
+// code: Basic | With Grouped Items
 pub fn basic_demo(
     key: &str,
     page: &Basic,
@@ -147,7 +174,9 @@ pub fn basic_demo(
     }
     root
 }
+// end
 
+// code: Simple Flat List
 fn simple_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
     let mut palette = CommandPalette::new("palette-simple", page, |s: &mut crate::State| {
         &mut s.pages.command_palette.simple
@@ -165,7 +194,9 @@ fn simple_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
             .build(k),
     )
 }
+// end
 
+// code: Loading State
 fn loading_demo(page: &State, k: &Theme, layer: &mut Vec<El>) -> El {
     let groups = sample_groups(&page.loading_palette.edit.text);
     let mut palette = CommandPalette::new("palette-loading", &page.loading_palette, |s: &mut crate::State| {
@@ -196,7 +227,9 @@ fn loading_demo(page: &State, k: &Theme, layer: &mut Vec<El>) -> El {
             .build(k),
     )
 }
+// end
 
+// code: Disabling Browser Autocomplete
 fn no_autocomplete_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
     let groups = sample_groups(&page.edit.text);
     let mut palette = CommandPalette::new("palette-no-autocomplete", page, |s: &mut crate::State| {
@@ -226,7 +259,9 @@ fn no_autocomplete_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> 
             .build(k),
     )
 }
+// end
 
+// code: ResultItem with Breadcrumbs
 fn result_item_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
     let items = [("Button", "Components"), ("Dialog", "Components"), ("Page Header", "Blocks")];
     let mut palette = CommandPalette::new("palette-result", page, |s: &mut crate::State| {
@@ -250,8 +285,9 @@ fn result_item_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
             .build(k),
     )
 }
+// end
 
-
+// code: Custom Heading and Item Content
 fn custom_parts_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
     let items = [
         ("Create New Project", "Start from a blank project"),
@@ -288,7 +324,9 @@ fn custom_parts_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El 
             .build(k),
     )
 }
+// end
 
+// code: Custom List Content
 fn custom_list_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
     let content = col()
         .w_full()
@@ -308,7 +346,9 @@ fn custom_list_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
             .build(k),
     )
 }
+// end
 
+// code: Transition Completion
 fn complete_demo(page: &State, k: &Theme, layer: &mut Vec<El>) -> El {
     let card = col()
         .w_full()
@@ -320,7 +360,10 @@ fn complete_demo(page: &State, k: &Theme, layer: &mut Vec<El>) -> El {
         .content(card)
         .on_close(|s: &mut crate::State| s.pages.command_palette.complete_open = false)
         .on_open_change_complete(|s: &mut crate::State, open| {
-            let word = if open { "opened" } else { "closed" }; let st = &mut s.pages.command_palette; let old = st.complete_text.clone(); st.complete_text = if old.is_empty() { word.into() } else { format!("{old}, {word}") };
+            let word = if open { "opened" } else { "closed" };
+            let st = &mut s.pages.command_palette;
+            let old = st.complete_text.clone();
+            st.complete_text = if old.is_empty() { word.into() } else { format!("{old}, {word}") };
         })
         .build(k, layer);
     el().child(
@@ -333,6 +376,7 @@ fn complete_demo(page: &State, k: &Theme, layer: &mut Vec<El>) -> El {
             )),
     )
 }
+// end
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let page = &s.pages.command_palette;
