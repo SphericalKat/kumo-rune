@@ -10,7 +10,7 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, on, ringed, say, settled, watch_window, whole_place,
+    EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, ringed, say, settled, watch_window, whole_place,
 };
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
@@ -1371,6 +1371,16 @@ impl<'a> Popover<'a> {
                 handler.call(s, tx);
             })
         });
+        let settle_done = self.complete.clone();
+        let close_now = self.toggle.clone().map(|toggle| {
+            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            let done = settle_done.clone();
+            TxHandler::from_erased(move |mut s, tx| {
+                lens(s.reborrow()).popups.pop_hover_clear(&key);
+                close_at_once(&toggle, done.as_ref(), s, tx);
+            })
+        });
+        let instant_close = close_now.clone().or_else(|| close.clone());
         let mut trigger = trigger;
         if let Some(toggle) = &self.toggle
             && !self.virtual_anchor
@@ -1378,6 +1388,7 @@ impl<'a> Popover<'a> {
             let (show, hide) = (toggle(true), toggle(false));
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let pressed_open = self.open;
+            let (toggle_on, complete) = (toggle.clone(), settle_done.clone());
             trigger = trigger.on_press(TxHandler::from_erased(move |mut s, tx| {
                 let popups = &mut lens(s.reborrow()).popups;
                 let stick = popups.pop_just_hovered(&key, tx.clock());
@@ -1390,12 +1401,20 @@ impl<'a> Popover<'a> {
                 if tx.by_keys() {
                     tx.instant();
                 }
-                if pressed_open || (hovered && !stick) { hide.call(s, tx) } else { show.call(s, tx) }
+                if pressed_open || (hovered && !stick) {
+                    if tx.by_keys() {
+                        close_at_once(&toggle_on, complete.as_ref(), s, tx);
+                    } else {
+                        hide.call(s, tx);
+                    }
+                } else {
+                    show.call(s, tx);
+                }
             }));
         }
         let dismiss = on_close.or_else(|| close.clone());
         trigger = trigger.on_visible_handler(scrolled_away(&self.ui.lens, &self.key, false));
-        trigger = tab_owner(trigger, self.ui, &self.key, dismiss.clone().filter(|_| open && !hover_open));
+        trigger = tab_owner(trigger, self.ui, &self.key, instant_close.clone().filter(|_| open && !hover_open));
         if let Some(delay) = self.hover_delay {
             let (lens, key, close_delay) = (Rc::clone(&self.ui.lens), self.key.clone(), self.close_delay);
             let hover = BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
@@ -1486,6 +1505,8 @@ impl<'a> Popover<'a> {
             }
             if let Some(close) = dismiss {
                 let (lens, key, outside) = (Rc::clone(&self.ui.lens), self.key.clone(), close.clone());
+                let instant = instant_close.clone().unwrap_or_else(|| close.clone());
+                let (escape, tab_close) = (instant.clone(), instant.clone());
                 let content = headless::content_key(&self.key);
                 panel = panel.on_any_press_handler(AnyPressHandler::from_erased(move |mut s, button, p, tx| {
                     if button == PointerButton::Primary
@@ -1494,25 +1515,25 @@ impl<'a> Popover<'a> {
                         lens(s.reborrow()).popups.pop_hover_clear(&key);
                         // A press that takes the focus out of the popover closes it at once, any other press with motion.
                         // Another popup's trigger counts as a place that takes no focus, as in Base UI.
-                        let (outside, held) = (outside.clone(), tx.focus_within(&content));
+                        let (outside, held, instant) = (outside.clone(), tx.focus_within(&content), instant.clone());
                         tx.read_elements_erased(move |s, elements, tx| {
                             if held && press_takes_focus(elements, [p.window_x, p.window_y]) {
-                                tx.instant();
+                                instant.call(s, tx);
+                            } else {
+                                outside.call(s, tx);
                             }
-                            outside.call(s, tx);
                         });
                     }
                 }));
                 if !hover_open {
-                    panel = tab_loop(panel, self.ui, &self.key, &close);
+                    panel = tab_loop(panel, self.ui, &self.key, &tab_close);
                 }
                 let owner = headless::trigger_key(&self.key);
                 panel = panel.chain_on_escape_handler(TxHandler::from_erased(move |s, tx| {
-                    tx.instant();
                     if !hover_open {
                         tx.return_focus(owner.clone(), true);
                     }
-                    close.call(s, tx);
+                    escape.call(s, tx);
                 }));
             }
             pop = pop.content(panel);
