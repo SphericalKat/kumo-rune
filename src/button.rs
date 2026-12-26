@@ -1,4 +1,8 @@
-use rune::{Anim, Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TxHandler, el, row};
+use std::rc::Rc;
+
+use rune::{
+    Anim, Color, Cursor, Curve, El, IconSource, IntoPressHandler, LoopSpec, Shadow, TextStyle, TxHandler, el, row,
+};
 use rune_headless as headless;
 
 use crate::base::{
@@ -22,6 +26,8 @@ pub enum ButtonVariant {
     Outline,
 }
 
+type OwnContent = Rc<dyn Fn(&Theme, TextStyle, Color) -> El>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
     Base,
@@ -39,6 +45,7 @@ enum Shape {
 /// ```
 pub struct Button {
     label: String,
+    content: Option<OwnContent>,
     icon: Option<IconSource>,
     icon_size: Option<f32>,
     variant: ButtonVariant,
@@ -71,6 +78,7 @@ impl Button {
     pub fn new(label: impl Into<String>) -> Button {
         Button {
             label: label.into(),
+            content: None,
             icon: None,
             icon_size: None,
             variant: ButtonVariant::default(),
@@ -112,6 +120,31 @@ impl Button {
             refresh: true,
             ..Button::icon_only(&icons::ARROWS_CLOCKWISE, label)
         }
+    }
+
+    /// Replaces the visible label with content of your own, such as text, an icon and a badge in a row.
+    /// Your closure receives the theme, the button's font and the text colour for its state and variant, so
+    /// the content follows sizes, disabled, loading and outline hover. The label stays the accessible name,
+    /// so the content can have no text.
+    ///
+    /// ```
+    /// # use kumo_rune::{Button, Theme, icons, say};
+    /// # use rune::row;
+    /// let k = Theme::light();
+    /// let _ = Button::new("Save draft")
+    ///     .content(|_k, font, ink| {
+    ///         row()
+    ///             .items_center()
+    ///             .gap(6.0)
+    ///             .child(say("Save", font, ink))
+    ///             .child(rune::icon(&icons::CHECK, 16.0).color(ink).a11y_hidden())
+    ///             .child(say("draft", font, ink))
+    ///     })
+    ///     .build(k);
+    /// ```
+    pub fn content(mut self, content: impl Fn(&Theme, TextStyle, Color) -> El + 'static) -> Self {
+        self.content = Some(Rc::new(content));
+        self
     }
 
     /// The icon shown before the label.
@@ -318,7 +351,7 @@ impl Button {
         self.variant = ButtonVariant::Ghost;
         self.variant_set = true;
         self.size = size;
-        if self.shape == Shape::Base && self.label.is_empty() && self.icon.is_some() {
+        if self.shape == Shape::Base && self.content.is_none() && self.label.is_empty() && self.icon.is_some() {
             self.shape = Shape::Square;
         }
         self
@@ -433,7 +466,9 @@ impl Button {
                     let line = fade(accent, 0.5);
                     let edge = hover_edge(line, line, corners);
                     hover_ring_edge = Some(edge);
-                    shade(e).hover_fill(fade(accent, 0.1))
+                    // A `transition-colors` runs on the button itself, so that also this fill fades.
+                    let colors = Curve::tween_proportional(FAST, EASE);
+                    shade(e).hover_fill(fade(accent, 0.1)).hover_motion(colors, colors)
                 } else {
                     let edge = hover_edge(k.line, fade(k.focus, 0.25), corners);
                     hover_ring_edge = Some(edge);
@@ -486,7 +521,19 @@ impl Button {
             }
             content.push(g);
         }
-        if self.shape == Shape::Base {
+        if let Some(own) = &self.content {
+            let rest = own(k, font, ink);
+            let words = if outline {
+                let over = own(k, font, lit)
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .unselectable()
+                    .group_opacity(0.0, 1.0);
+                row().dissolve().child(rest.group_opacity(1.0, 0.0)).child(over).key("label")
+            } else {
+                rest
+            };
+            content.push(words.a11y_hidden());
+        } else if self.shape == Shape::Base {
             let words = say(self.label.clone(), font, ink).a11y_hidden();
             let words = if outline { hover_ink(words, ink, lit, colors).key("label") } else { words };
             content.push(words);
@@ -559,7 +606,9 @@ impl Button {
             self.label.clone()
         };
         let mut button = headless::Button::new(still(e)).label(name);
-        if unavailable {
+        // As in a browser, a button that starts to load keeps the focus it has, and Tab passes it by.
+        let waits = loading && off && !self.disabled && !unavailable;
+        if unavailable || waits {
             button = button.aria_disabled(true);
         } else {
             button = button.disabled(off);
@@ -576,6 +625,9 @@ impl Button {
             button = button.on_press(press);
         }
         let mut e = button.build().busy(loading);
+        if waits {
+            e = e.tab_index(-1);
+        }
         if let Some(url) = self.href.clone().filter(|_| link_like) {
             e = e.href(url);
             e = e.role("link");
@@ -611,14 +663,6 @@ impl Button {
     pub fn build_with(self, ui: &Ui, key: impl Into<String>, k: &Theme, layer: &mut Vec<El>) -> El {
         self.build_inner(k, Some((ui, key.into())), layer)
     }
-}
-
-/// The colour of `top` on the opaque `below`, mixed in sRGB as a browser does it. [`Color`] holds linear light.
-pub(crate) fn over(top: Color, below: Color) -> Color {
-    let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-    let decode = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
-    let mix = |t: f32, b: f32| decode(encode(t) * top.a + encode(b) * (1.0 - top.a));
-    Color { r: mix(top.r, below.r), g: mix(top.g, below.g), b: mix(top.b, below.b), a: 1.0 }
 }
 
 /// A focus ring that overlays the button instead of taking room in its layout.

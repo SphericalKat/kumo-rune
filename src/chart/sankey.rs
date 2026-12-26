@@ -473,10 +473,16 @@ impl<'a> SankeyChart<'a> {
         if self.show_tooltip
             && let Some(memory) = mem
             && let Some(hover) = tip_hover
-            && let Some(tip) =
-                chart.tooltip(hover, k, self.tooltip_formatter.as_deref(), &self.format_value, &self.nodes)
+            && matches!(hover.target, ChartTarget::Node(_) | ChartTarget::Link(_))
         {
-            canvas = canvas.child(memory.float(tooltip_shell(tip.border, tip.content, k), tip.x, tip.y));
+            if let Some(tip) =
+                chart.tooltip(hover, k, self.tooltip_formatter.as_deref(), &self.format_value, &self.nodes)
+            {
+                canvas = canvas.child(memory.float(tooltip_shell(tip.border, tip.content, k), tip.x, tip.y));
+            } else {
+                let (x, y) = tooltip_position(hover.x, hover.y, 0.0, 0.0, width, self.height);
+                canvas = canvas.child(memory.float_empty(x, y));
+            }
         }
         root = root.child(canvas);
 

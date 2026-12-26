@@ -5,24 +5,13 @@ use std::rc::Rc;
 use rune::live::{Bound, Property};
 use rune::{
     Anim, AnimExt, AnyPressHandler, BoolHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler,
-    Live, Pick, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el,
-    icon, row, text,
+    Live, Pick, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, StateAccess, TextStyle, Transition, Tx,
+    TxHandler, el, icon, row, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use crate::Theme;
-
-/// What an open dialog or popup allows outside itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Modality {
-    /// Nothing outside reacts, and Tab stays inside.
-    Modal,
-    /// The page outside keeps working, and Tab leaves the popup.
-    NonModal,
-    /// The page outside reacts to the pointer, but Tab stays inside.
-    TrapFocus,
-}
 
 /// The four control heights: 20, 26, 36 and 40 points.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -123,9 +112,22 @@ pub(crate) fn browser_outline_for(key: &str, corners: [f32; 4], always: bool, k:
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
+/// The colour of `top` on the opaque `below`, mixed in sRGB as a browser does it. [`Color`] holds linear light.
+pub(crate) fn over(top: Color, below: Color) -> Color {
+    let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    let decode = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    let mix = |t: f32, b: f32| decode(encode(t) * top.a + encode(b) * (1.0 - top.a));
+    Color { r: mix(top.r, below.r), g: mix(top.g, below.g), b: mix(top.b, below.b), a: 1.0 }
+}
+
 /// Remembers the screen's scale, and says whether it changed.
 pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
+}
+
+/// The screen's scale in device pixels per point.
+pub(crate) fn screen_scale() -> f32 {
+    SCREEN_SCALE.get()
 }
 
 /// The way from this place to the nearest pixel edge of the screen.
@@ -654,7 +656,7 @@ pub(crate) fn keeps_focus(e: El, disabled: bool) -> El {
 }
 
 /// A callback that takes one value, with the app's state type erased.
-pub type On<T> = Rc<dyn Fn(T) -> TxHandler>;
+pub(crate) type On<T> = Rc<dyn Fn(T) -> TxHandler>;
 
 pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static) -> On<T> {
     let f = Rc::new(f);
@@ -662,6 +664,32 @@ pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static
         let f = Rc::clone(&f);
         TxHandler::new(move |s: &mut S, _| f(s, value.clone()))
     })
+}
+
+/// Closes a popup without motion and reports the end, which [`settled`] cannot see then.
+///
+/// It calls `toggle` with `false` first, then `done` with `false`, as Base UI does for `onOpenChange` and
+/// `onOpenChangeComplete`.
+pub(crate) fn close_at_once(toggle: &On<bool>, done: Option<&On<bool>>, s: StateAccess<'_>, tx: &mut Tx) {
+    settle_at_once(false, Some(toggle), done, s, tx);
+}
+
+/// Sets a popup open or closed without motion, then reports the end. `toggle` is optional, for a popup that has no
+/// `onOpenChange`.
+pub(crate) fn settle_at_once(
+    open: bool,
+    toggle: Option<&On<bool>>,
+    done: Option<&On<bool>>,
+    mut s: StateAccess<'_>,
+    tx: &mut Tx,
+) {
+    tx.instant();
+    if let Some(toggle) = toggle {
+        toggle(open).call(s.reborrow(), tx);
+    }
+    if let Some(done) = done {
+        done(open).call(s, tx);
+    }
 }
 
 /// An unseen element that calls `done` when the opening or closing motion of a popup has ended.
@@ -718,8 +746,15 @@ pub(crate) fn take_watches(layer: &mut [El]) -> Vec<PointerHandler> {
     popups.filter_map(|e| e.handlers.on_pointer_move.take()).map(PointerHandler).collect()
 }
 
+/// Keeps a layer that has no place of its own directly below the popup of the trigger with this key.
+pub(crate) struct Beneath(pub String);
+
 /// The anchor key an out-of-flow overlay follows, if it is anchored.
 fn anchor_key(e: &El) -> Option<String> {
+    let data = e.cold.rare_get().map(|r| &r.data);
+    if let Some(beneath) = data.and_then(|data| data.iter().find_map(|d| d.downcast_ref::<Beneath>())) {
+        return Some(beneath.0.clone());
+    }
     e.cold.rare_get().and_then(|r| r.above.as_ref()).and_then(|a| a.scope_key()).map(str::to_owned)
 }
 

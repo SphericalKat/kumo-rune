@@ -6,6 +6,7 @@ use rune::{
 };
 
 use crate::base::{EASE, FAST, On, Size, Wire, field_width, glyph, keyboard_rings, on, ringed, say, wired};
+use crate::field::FieldError;
 use crate::input::{bare, metrics};
 use crate::type_::XS;
 use crate::{Field, Theme, Ui, icons};
@@ -39,7 +40,7 @@ pub struct SensitiveInput<'a> {
     disabled: bool,
     read_only: bool,
     description: Option<String>,
-    error: Option<String>,
+    error: Option<FieldError>,
     reveal: Option<On<bool>>,
     on_copy: Option<TxHandler>,
     edit_lens: Option<EditLens>,
@@ -111,9 +112,10 @@ impl<'a> SensitiveInput<'a> {
         self
     }
 
-    /// A message below the field that also turns its ring red.
-    pub fn error(mut self, text: impl Into<String>) -> Self {
-        self.error = Some(text.into());
+    /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
+    /// `Option` of either. An empty message shows nothing.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
         self
     }
 

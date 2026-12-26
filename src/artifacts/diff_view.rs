@@ -8,9 +8,10 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use rune::{
-    Align, Color, Cursor, El, GrowthSpec, HasPopup, ImageFilter, Pixels, ScrollSpec, TextStyle, TxHandler, col, el, row,
+    Align, Color, Cursor, El, GrowthSpec, ImageFilter, LayoutHandler, Pixels, ScrollSpec, TextStyle, TxHandler, col,
+    el, row,
 };
-use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
+use rune_headless::Lens;
 
 use super::diff::{
     DiffHunk, DiffLine, DiffLineType, ParsedFileDiff, align_change_block, compute_file_diff, compute_word_diff_ranges,
@@ -19,19 +20,19 @@ use super::diff::{
 use super::file_tree::{FileTree, FileTreeState};
 use super::labels::Labels;
 use super::previews::{ArtifactsPreview, file_icon};
-use super::shared::{ArtifactsFileLabel, FocusStop, closes_popup, popup_below, tipped};
+use super::shared::{ArtifactsFileLabel, FocusStop};
 use super::types::{
     ChangeStatus, DiffFile, DiffFileKind, DiffMode, DiffRenderer, DiffStats, FileIconRenderer, RenderDiffInput,
 };
 use super::util::base_name;
 use crate::CodeLang;
-use crate::base::{On, SHADOW_LG, Size, fade, glyph, ringed, say, say_pretty, still};
+use crate::base::{On, Size, fade, glyph, say, say_pretty};
 use crate::code::highlight_colors;
 use crate::display::{Badge, BadgeVariant};
 use crate::popup::Tips;
-use crate::type_::{BASE, SM, XS, weight};
+use crate::type_::{SM, XS, weight};
 use crate::ui::lens;
-use crate::{Button, Theme, Tooltip, Ui};
+use crate::{Button, Dropdown, DropdownItem, Theme, Tooltip, Ui};
 
 /// Coloured byte ranges, as the highlighter hands them out.
 type TokenRuns = Rc<[(Range<usize>, Color)]>;
@@ -94,6 +95,8 @@ pub struct DiffViewState {
     menu: Option<String>,
     browser: BrowserMemory,
     pending_scroll: Option<String>,
+    /// The last `jump_to_path` value a list scrolled for.
+    jump_seen: Option<String>,
     expansions: Expansions,
     /// The invisible stop that holds a gone gap control's place in the Tab order.
     pub(super) focus_stop: Option<String>,
@@ -542,7 +545,7 @@ impl<'a> ArtifactsDiffLines<'a> {
         self
     }
 
-    pub fn on_expand(mut self, on_expand: Option<On<(usize, ExpandDirection)>>) -> Self {
+    pub(crate) fn on_expand_handler(mut self, on_expand: Option<On<(usize, ExpandDirection)>>) -> Self {
         self.on_expand = on_expand;
         self
     }
@@ -991,6 +994,21 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
             text = text.spans(spans).span_radius(2.0);
         }
     }
+    let cue = match line.kind {
+        DiffLineType::Add => Some(ctx.labels.line_added.as_str()),
+        DiffLineType::Del => Some(ctx.labels.line_removed.as_str()),
+        DiffLineType::Context => None,
+    };
+    if let Some(cue) = cue {
+        match line.text.chars().next() {
+            Some(first) => {
+                text = text.a11y_replace(0..first.len_utf8(), format!("{cue} {first}"));
+            }
+            None => {
+                text = text.label(format!("{cue} "));
+            }
+        }
+    }
     row().pr(16.0).h_full().items_center().child(text)
 }
 
@@ -1087,6 +1105,19 @@ fn hatch_pixels(color: Color) -> Pixels {
 }
 
 /// One file's diff in a card with its header and options menu.
+///
+/// ```
+/// # use kumo_rune::artifacts::{ArtifactsDiff, DiffMode, DiffViewState, ExpandDirection, Labels, RenderDiffInput};
+/// # use kumo_rune::{Theme, Ui};
+/// # struct App { diff: DiffViewState, mode: DiffMode, open: usize, ui: Ui }
+/// let ui = Ui::new(|s: &mut App| &mut s.ui);
+/// let state = DiffViewState::new();
+/// let labels = Labels::default();
+/// let _ = ArtifactsDiff::new(&ui, RenderDiffInput::default(), &labels, &state, |s: &mut App| &mut s.diff)
+///     .on_mode_change(|s: &mut App, mode: DiffMode| s.mode = mode)
+///     .on_expand(|s: &mut App, (_gap, _direction): (usize, ExpandDirection)| s.open += 1)
+///     .build(&Theme::light(), &mut Vec::new());
+/// ```
 pub struct ArtifactsDiff<'a> {
     input: RenderDiffInput,
     mode: DiffMode,
@@ -1100,12 +1131,13 @@ pub struct ArtifactsDiff<'a> {
     expansions: Option<&'a HashMap<usize, Expansion>>,
     on_expand: Option<On<(usize, ExpandDirection)>>,
     width: f32,
-    ui: Option<&'a Ui>,
+    ui: &'a Ui,
 }
 
 impl<'a> ArtifactsDiff<'a> {
     /// `access` reaches the [`DiffViewState`] in your state.
     pub fn new<S: 'static>(
+        ui: &'a Ui,
         input: RenderDiffInput,
         labels: &'a Labels,
         state: &'a DiffViewState,
@@ -1125,7 +1157,7 @@ impl<'a> ArtifactsDiff<'a> {
             expansions: None,
             on_expand: None,
             width: 0.0,
-            ui: None,
+            ui,
         }
     }
 
@@ -1136,7 +1168,13 @@ impl<'a> ArtifactsDiff<'a> {
     }
 
     /// Runs with the chosen layout when the reader picks one in the header menu. Without it, the menu is hidden.
-    pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
+    ///
+    /// Example: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
+    pub fn on_mode_change<S: 'static>(self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
+        self.on_mode_change_handler(Some(crate::base::on(f)))
+    }
+
+    pub(crate) fn on_mode_change_handler(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
         self.on_mode_change = on_mode_change;
         self
     }
@@ -1166,7 +1204,13 @@ impl<'a> ArtifactsDiff<'a> {
     }
 
     /// Runs with the gap index and direction when a gap button is pressed.
-    pub fn on_expand(mut self, on_expand: Option<On<(usize, ExpandDirection)>>) -> Self {
+    ///
+    /// Example: `.on_expand(|s: &mut App, (gap, direction)| s.open += 1)`.
+    pub fn on_expand<S: 'static>(self, f: impl Fn(&mut S, (usize, ExpandDirection)) + 'static) -> Self {
+        self.on_expand_handler(Some(crate::base::on(f)))
+    }
+
+    pub(crate) fn on_expand_handler(mut self, on_expand: Option<On<(usize, ExpandDirection)>>) -> Self {
         self.on_expand = on_expand;
         self
     }
@@ -1177,19 +1221,14 @@ impl<'a> ArtifactsDiff<'a> {
         self
     }
 
-    /// Lets the buttons show their tooltips.
-    pub fn ui(mut self, ui: Option<&'a Ui>) -> Self {
-        self.ui = ui;
-        self
-    }
-
     /// Builds the file card with its header and lines.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.labels;
         let input = self.input;
+        let ui = self.ui;
         let mut lines_input = input.clone();
         lines_input.mode = self.mode;
-        let tips = self.ui.map(|ui| {
+        let tips = Some({
             let tips = Tips::new(ui, "artifacts-diff-gap-".to_owned());
             open_gap_tip(ui, &tips, labels, k, layer);
             tips
@@ -1199,7 +1238,7 @@ impl<'a> ArtifactsDiff<'a> {
         } else {
             ArtifactsDiffLines::new(lines_input, labels)
                 .expansions(self.expansions)
-                .on_expand(self.on_expand.clone())
+                .on_expand_handler(self.on_expand.clone())
                 .width(self.width)
                 .stop((self.access.clone(), self.state.focus_stop.clone()))
                 .tips(tips)
@@ -1297,17 +1336,21 @@ fn diff_badges(approximate: bool, labels: &Labels, k: &Theme) -> El {
 
 fn diff_file_name(path: &str, old_path: Option<&str>, labels: &Labels, k: &Theme) -> El {
     let mut name = row().min_w(0.0).shrink().items_center();
+    let mut tail = say(path, NAME_MONO, k.text_default).nowrap().truncate().shrink();
     if let Some(old) = old_path.filter(|old| *old != path) {
+        let rename = labels.renamed_from(old);
         name = name
+            .help(rename.clone())
             .child(say(old, NAME_MONO, k.text_subtle).nowrap())
             .child(say(" → ", NAME_MONO, k.text_subtle).nowrap().a11y_hidden());
-        let _ = labels.renamed_from(old);
+        if let Some(first) = path.chars().next() {
+            tail = tail.a11y_replace(0..first.len_utf8(), format!(", {rename}, {first}"));
+        }
     }
-    name = name.child(say(path, NAME_MONO, k.text_default).nowrap().truncate().shrink());
-    name
+    name.child(tail)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "the menu reads the diff's mode, files, labels, state and handlers")]
 fn diff_options_menu(
     key: &str,
     mode: DiffMode,
@@ -1317,116 +1360,52 @@ fn diff_options_menu(
     labels: &Labels,
     state: &DiffViewState,
     access: &Lens<DiffViewState>,
-    ui: Option<&Ui>,
+    ui: &Ui,
     k: &Theme,
     layer: &mut Vec<El>,
 ) -> El {
     let open = state.menu.as_deref() == Some(key);
     let key_owned = key.to_owned();
-    let trigger_key = key_owned.clone();
-    let trigger_access = Rc::clone(access);
-    let mut trigger = Button::icon_only(&DOTS_THREE_BOLD, &labels.diff_options)
-        .ghost()
-        .size(Size::Sm)
-        .on_press(TxHandler::from_erased(move |s, _tx| {
-            trigger_access(s).menu = Some(trigger_key.clone());
-        }))
-        .build(k)
-        .press_on_return();
-    if open {
-        trigger = trigger.fill(k.tint);
-    }
-    if let Some(ui) = ui {
-        trigger = tipped(ui, key, labels.diff_options.clone(), trigger, k, layer);
-    }
-    let close_key = key_owned.clone();
-    let close_access = Rc::clone(access);
-    let close = TxHandler::from_erased(move |s, _tx| {
-        let state = close_access(s);
-        if state.menu.as_deref() == Some(close_key.as_str()) {
-            state.menu = None;
-        }
+    let trigger = Button::icon_only(&DOTS_THREE_BOLD, &labels.diff_options).ghost().size(Size::Sm).build(k);
+    let open_key = key_owned.clone();
+    let open_access = Rc::clone(access);
+    let toggle: On<bool> = Rc::new(move |open| {
+        let (access, key) = (Rc::clone(&open_access), open_key.clone());
+        TxHandler::from_erased(move |s, _tx| {
+            let state = access(s);
+            if open {
+                state.menu = Some(key.clone());
+            } else if state.menu.as_deref() == Some(key.as_str()) {
+                state.menu = None;
+            }
+        })
     });
-    let mut pop = headless::Popover::new(key_owned.clone())
-        .open(open)
-        .role("menu")
-        .label(labels.diff_options.clone())
-        .has_popup(Some(HasPopup::Menu))
-        .trigger(trigger)
-        .floating(FloatingPlacement::new(Placement::BottomEnd).gap(8.0))
-        .on_close_handler(closes_popup(close.clone()));
-    if open {
-        let mut rows = col().w_full().padding(6.0);
-        let mut at = 0usize;
-        let mut count_items = 2 + usize::from(file_actions.is_some());
-        let mut items = vec![
-            (labels.diff_unified.clone(), mode == DiffMode::Unified, Some(DiffMode::Unified)),
-            (labels.diff_split.clone(), mode == DiffMode::Split, Some(DiffMode::Split)),
-        ];
-        let _ = &mut items;
-        for (label, checked, target) in items {
-            let target = target.unwrap_or(DiffMode::Unified);
-            let change = on_mode_change.clone();
-            let press = TxHandler::from_erased(move |s, tx| {
-                change(target).call(s, tx);
-            });
-            rows = rows.child(menu_item_el(&label, &key_owned, at, count_items, Some(checked), Some(press), k));
-            at += 1;
-        }
-        if let Some((expand_all, collapse_all)) = file_actions {
-            rows = rows.child(el().h(1.0).my(4.0).mx(-4.0).fill(k.hairline).role("separator"));
-            let expanded = any_expanded.unwrap_or(false);
-            let label = if expanded { &labels.collapse_all_files } else { &labels.expand_all_files };
-            let action = if expanded { collapse_all } else { expand_all };
-            let close = close.clone();
-            let press = TxHandler::from_erased(move |mut s, tx| {
-                close.call(s.reborrow(), tx);
-                action(()).call(s, tx);
-            });
-            rows = rows.child(menu_item_el(label, &key_owned, at, count_items, None, Some(press), k));
-            let _ = &mut count_items;
-        }
-        let view = col().w_full().shrink().radius(8.0).scroll(ScrollSpec::default()).child(rows);
-        let surface =
-            ringed(col().min_w(144.0).radius(8.0).fill(k.control), 1.0, k.line, SHADOW_LG).focus_group().child(view);
-        pop = pop.content(popup_below(surface, true, 8.0, 33.0 * count_items as f32 + 12.0, 0.95));
+    let mut menu = Dropdown::new(ui, key_owned.clone(), labels.diff_options.clone(), open).on_open_handler(toggle);
+    let unified = mode == DiffMode::Unified;
+    let split = mode == DiffMode::Split;
+    let mut radio = Vec::new();
+    for (label, selected, target) in
+        [(labels.diff_unified.clone(), unified, DiffMode::Unified), (labels.diff_split.clone(), split, DiffMode::Split)]
+    {
+        let change = on_mode_change.clone();
+        let press = TxHandler::from_erased(move |s, tx| {
+            change(target).call(s, tx);
+        });
+        radio.push(DropdownItem::new(label).radio(selected).on_press(press));
     }
-    pop.build(layer)
-}
-
-fn menu_item_el(
-    label: &str,
-    key: &str,
-    at: usize,
-    count_items: usize,
-    checked: Option<bool>,
-    press: Option<TxHandler>,
-    k: &Theme,
-) -> El {
-    let ink = k.text_default;
-    let mut visual = still(row())
-        .items_center()
-        .gap(8.0)
-        .px(8.0)
-        .py(6.0)
-        .unselectable()
-        .w_full()
-        .radius(6.0)
-        .focus_highlight(k.tint)
-        .no_focus_ring()
-        .child(say(label, BASE, ink).a11y_hidden().grow(1.0).shrink());
-    if checked == Some(true) {
-        visual = visual.fill(k.tint).child(glyph(&crate::icons::CHECK, 16.0, ink));
+    menu = menu.radio_group(radio);
+    if let Some((expand_all, collapse_all)) = file_actions {
+        menu = menu.separator();
+        let expanded = any_expanded.unwrap_or(false);
+        let label = if expanded { &labels.collapse_all_files } else { &labels.expand_all_files };
+        let action = if expanded { collapse_all } else { expand_all };
+        let press = TxHandler::from_erased(move |s, tx| {
+            action(()).call(s, tx);
+        });
+        menu = menu.item(DropdownItem::new(label.clone()).on_press(press));
     }
-    let mut item = headless::MenuItem::new(at.to_string(), label.to_owned()).visual(visual);
-    if let Some(checked) = checked {
-        item = item.radio(checked);
-    }
-    let e = item
-        .build_menu_item(format!("{key}-item-{at}"), at == 0)
-        .position_in_set(at + 1, count_items)
-        .press_on_return();
-    if let Some(press) = press { e.on_press(press) } else { e }
+    let trigger = menu.build(trigger, k, layer);
+    Tooltip::new(ui, format!("{key_owned}-tip"), labels.diff_options.clone()).disabled(open).build(trigger, k, layer)
 }
 
 /// The diff toolbar: file count, totals and the options menu.
@@ -1447,22 +1426,24 @@ pub struct ArtifactsDiffToolbar<'a> {
     menu_key: String,
     state: &'a DiffViewState,
     access: Lens<DiffViewState>,
-    ui: Option<&'a Ui>,
+    ui: &'a Ui,
 }
 
 impl<'a> ArtifactsDiffToolbar<'a> {
     /// `access` reaches the [`DiffViewState`] in your state.
     pub fn new<S: 'static>(
+        ui: &'a Ui,
         files: &'a [DiffFile],
         mode: DiffMode,
         labels: &'a Labels,
         state: &'a DiffViewState,
         access: impl for<'b> Fn(&'b mut S) -> &'b mut DiffViewState + 'static,
     ) -> ArtifactsDiffToolbar<'a> {
-        ArtifactsDiffToolbar::from_lens(files, mode, labels, state, lens(access))
+        ArtifactsDiffToolbar::from_lens(ui, files, mode, labels, state, lens(access))
     }
 
     fn from_lens(
+        ui: &'a Ui,
         files: &'a [DiffFile],
         mode: DiffMode,
         labels: &'a Labels,
@@ -1486,7 +1467,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
             menu_key: "artifacts-diff-list-options".into(),
             state,
             access,
-            ui: None,
+            ui,
         }
     }
 
@@ -1505,7 +1486,7 @@ impl<'a> ArtifactsDiffToolbar<'a> {
         self
     }
 
-    pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
+    pub(crate) fn on_mode_change_handler(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
         self.on_mode_change = on_mode_change;
         self
     }
@@ -1515,12 +1496,12 @@ impl<'a> ArtifactsDiffToolbar<'a> {
         self
     }
 
-    pub fn on_expand_all(mut self, on_expand_all: Option<On<()>>) -> Self {
+    pub(crate) fn on_expand_all_handler(mut self, on_expand_all: Option<On<()>>) -> Self {
         self.on_expand_all = on_expand_all;
         self
     }
 
-    pub fn on_collapse_all(mut self, on_collapse_all: Option<On<()>>) -> Self {
+    pub(crate) fn on_collapse_all_handler(mut self, on_collapse_all: Option<On<()>>) -> Self {
         self.on_collapse_all = on_collapse_all;
         self
     }
@@ -1543,12 +1524,6 @@ impl<'a> ArtifactsDiffToolbar<'a> {
 
     pub fn menu_key(mut self, menu_key: impl Into<String>) -> Self {
         self.menu_key = menu_key.into();
-        self
-    }
-
-    /// Lets the buttons show their tooltips.
-    pub fn ui(mut self, ui: Option<&'a Ui>) -> Self {
-        self.ui = ui;
         self
     }
 
@@ -1734,7 +1709,7 @@ fn file_card(
         } else {
             ArtifactsDiffLines::new(input, labels)
                 .expansions(Some(&map))
-                .on_expand(handler)
+                .on_expand_handler(handler)
                 .width(width)
                 .tips(tips.clone())
                 .stop(stop.clone())
@@ -1750,6 +1725,22 @@ fn file_card(
 }
 
 /// Every changed file of a commit or compare, with totals, expansion and the layout switch.
+///
+/// ```
+/// # use kumo_rune::artifacts::{ArtifactsDiffList, DiffFile, DiffMode, DiffViewState, Labels};
+/// # use kumo_rune::{Theme, Ui};
+/// # struct App { diff: DiffViewState, mode: DiffMode, open: bool, open_path: Option<String>, ui: Ui }
+/// let files = [DiffFile::default()];
+/// let state = DiffViewState::new();
+/// let labels = Labels::default();
+/// let ui = Ui::new(|s: &mut App| &mut s.ui);
+/// let _ = ArtifactsDiffList::new(&ui, &files, DiffMode::Split, &labels, &state, |s: &mut App| &mut s.diff)
+///     .on_mode_change(|s: &mut App, mode: DiffMode| s.mode = mode)
+///     .on_toggle(|s: &mut App, path: String| s.open_path = Some(path))
+///     .on_expand_all(|s: &mut App| s.open = true)
+///     .on_collapse_all(|s: &mut App| s.open = false)
+///     .build(&Theme::light(), &mut Vec::new());
+/// ```
 pub struct ArtifactsDiffList<'a> {
     files: &'a [DiffFile],
     mode: DiffMode,
@@ -1772,22 +1763,24 @@ pub struct ArtifactsDiffList<'a> {
     forced_open: Option<String>,
     state: &'a DiffViewState,
     access: Lens<DiffViewState>,
-    ui: Option<&'a Ui>,
+    ui: &'a Ui,
 }
 
 impl<'a> ArtifactsDiffList<'a> {
     /// `access` reaches the [`DiffViewState`] in your state.
     pub fn new<S: 'static>(
+        ui: &'a Ui,
         files: &'a [DiffFile],
         mode: DiffMode,
         labels: &'a Labels,
         state: &'a DiffViewState,
         access: impl for<'b> Fn(&'b mut S) -> &'b mut DiffViewState + 'static,
     ) -> ArtifactsDiffList<'a> {
-        ArtifactsDiffList::from_lens(files, mode, labels, state, lens(access))
+        ArtifactsDiffList::from_lens(ui, files, mode, labels, state, lens(access))
     }
 
     pub(super) fn from_lens(
+        ui: &'a Ui,
         files: &'a [DiffFile],
         mode: DiffMode,
         labels: &'a Labels,
@@ -1816,7 +1809,7 @@ impl<'a> ArtifactsDiffList<'a> {
             forced_open: None,
             state,
             access,
-            ui: None,
+            ui,
         }
     }
 
@@ -1827,7 +1820,13 @@ impl<'a> ArtifactsDiffList<'a> {
     }
 
     /// Runs with the chosen layout when the reader picks one in the toolbar. Without it, the options menu is hidden.
-    pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
+    ///
+    /// Example: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
+    pub fn on_mode_change<S: 'static>(self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
+        self.on_mode_change_handler(Some(crate::base::on(f)))
+    }
+
+    pub(crate) fn on_mode_change_handler(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
         self.on_mode_change = on_mode_change;
         self
     }
@@ -1857,24 +1856,42 @@ impl<'a> ArtifactsDiffList<'a> {
     }
 
     /// Runs with the file's path when its header is pressed. Without it, headers do not open or close.
-    pub fn on_toggle(mut self, on_toggle: Option<On<String>>) -> Self {
+    ///
+    /// Example: `.on_toggle(|s: &mut App, path| s.open.insert(path))`.
+    pub fn on_toggle<S: 'static>(self, f: impl Fn(&mut S, String) + 'static) -> Self {
+        self.on_toggle_handler(Some(crate::base::on(f)))
+    }
+
+    pub(crate) fn on_toggle_handler(mut self, on_toggle: Option<On<String>>) -> Self {
         self.on_toggle = on_toggle;
         self
     }
 
     /// Runs when the reader chooses Expand all. Shows only when `on_collapse_all` is also set.
-    pub fn on_expand_all(mut self, on_expand_all: Option<On<()>>) -> Self {
+    ///
+    /// Example: `.on_expand_all(|s: &mut App| s.open_all = true)`.
+    pub fn on_expand_all<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_expand_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))))
+    }
+
+    pub(crate) fn on_expand_all_handler(mut self, on_expand_all: Option<On<()>>) -> Self {
         self.on_expand_all = on_expand_all;
         self
     }
 
     /// Runs when the reader chooses Collapse all. Shows only when `on_expand_all` is also set.
-    pub fn on_collapse_all(mut self, on_collapse_all: Option<On<()>>) -> Self {
+    ///
+    /// Example: `.on_collapse_all(|s: &mut App| s.open_all = false)`.
+    pub fn on_collapse_all<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.on_collapse_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))))
+    }
+
+    pub(crate) fn on_collapse_all_handler(mut self, on_collapse_all: Option<On<()>>) -> Self {
         self.on_collapse_all = on_collapse_all;
         self
     }
 
-    /// A file path to show open, such as the result of a search.
+    /// Opens the file at this path and scrolls to it, each time the value changes.
     pub fn jump_to_path(mut self, jump_to_path: Option<String>) -> Self {
         self.jump_to_path = jump_to_path;
         self
@@ -1926,12 +1943,6 @@ impl<'a> ArtifactsDiffList<'a> {
     /// A file the browser selected, shown open until someone collapses it.
     pub fn forced_open(mut self, forced_open: Option<String>) -> Self {
         self.forced_open = forced_open;
-        self
-    }
-
-    /// Lets the buttons show their tooltips.
-    pub fn ui(mut self, ui: Option<&'a Ui>) -> Self {
-        self.ui = ui;
         self
     }
 
@@ -1996,15 +2007,14 @@ impl<'a> ArtifactsDiffList<'a> {
         }
         if !self.hide_toolbar {
             list = list.child(
-                ArtifactsDiffToolbar::from_lens(files, self.mode, labels, self.state, Rc::clone(&self.access))
+                ArtifactsDiffToolbar::from_lens(self.ui, files, self.mode, labels, self.state, Rc::clone(&self.access))
                     .stats(self.stats)
                     .truncated(self.truncated)
                     .omitted_files(self.omitted_files)
-                    .on_mode_change(self.on_mode_change.clone())
+                    .on_mode_change_handler(self.on_mode_change.clone())
                     .any_expanded(any_expanded)
-                    .on_expand_all(self.on_expand_all.clone())
-                    .on_collapse_all(on_collapse_all.clone())
-                    .ui(self.ui)
+                    .on_expand_all_handler(self.on_expand_all.clone())
+                    .on_collapse_all_handler(on_collapse_all.clone())
                     .width(self.width)
                     .build(k, layer),
             );
@@ -2016,9 +2026,9 @@ impl<'a> ArtifactsDiffList<'a> {
                 ),
             );
         }
-        let tips = self.ui.map(|ui| {
-            let tips = Tips::new(ui, format!("{}-gap-", self.list_key));
-            open_gap_tip(ui, &tips, labels, k, layer);
+        let tips = Some({
+            let tips = Tips::new(self.ui, format!("{}-gap-", self.list_key));
+            open_gap_tip(self.ui, &tips, labels, k, layer);
             tips
         });
         let stop = (self.access.clone(), self.state.focus_stop.clone());
@@ -2091,11 +2101,66 @@ impl<'a> ArtifactsDiffList<'a> {
                 list = list.child(card.key(format!("diff-file-{index}")));
             }
         }
-        list
+        let moves = self.state.pending_scroll.is_some() || self.jump_to_path != self.state.jump_seen;
+        let probe = diff_scroll_probe(
+            &self.access,
+            &self.list_key,
+            Rc::new(files.iter().map(|file| file.path.clone()).collect()),
+            self.jump_to_path.clone(),
+            moves,
+        );
+        list.child(probe)
     }
 }
 
+/// The invisible probe a diff list lays out: when `jump_to_path` changes, or the changed-files
+/// tree picks a path, it scrolls the card's top to the list's top.
+fn diff_scroll_probe(
+    access: &Lens<DiffViewState>,
+    list_key: &str,
+    paths: Rc<Vec<String>>,
+    jump: Option<String>,
+    moves: bool,
+) -> El {
+    let probe_access = Rc::clone(access);
+    el().key(format!("{list_key}-scroll-probe"))
+        .absolute(0.0, 0.0)
+        .size(if moves { 2.0 } else { 1.0 }, 1.0)
+        .inert()
+        .a11y_hidden()
+        .on_layout_handler(LayoutHandler::from_erased(move |mut s, _rect, tx| {
+            let state = probe_access(s.reborrow());
+            let mut target: Option<String> = None;
+            if jump != state.jump_seen {
+                state.jump_seen = jump.clone();
+                target = jump.clone();
+            }
+            if let Some(path) = state.pending_scroll.take() {
+                target = Some(path);
+            }
+            let Some(path) = target else { return };
+            let Some(index) = paths.iter().position(|candidate| candidate == &path) else { return };
+            tx.scroll_key_to(format!("diff-file-{index}"), 0.0);
+        }))
+}
+
 /// The changed-files tree beside the diff list on wide screens.
+///
+/// ```
+/// # use kumo_rune::artifacts::{ArtifactsDiffBrowser, DiffFile, DiffMode, DiffViewState, Labels};
+/// # use kumo_rune::{Theme, Ui};
+/// # struct App { diff: DiffViewState, mode: DiffMode, open: bool, open_path: Option<String>, ui: Ui }
+/// let files = [DiffFile::default()];
+/// let state = DiffViewState::new();
+/// let labels = Labels::default();
+/// let ui = Ui::new(|s: &mut App| &mut s.ui);
+/// let _ = ArtifactsDiffBrowser::new(&ui, &files, DiffMode::Split, &labels, &state, |s: &mut App| &mut s.diff)
+///     .on_mode_change(|s: &mut App, mode: DiffMode| s.mode = mode)
+///     .on_toggle(|s: &mut App, path: String| s.open_path = Some(path))
+///     .on_expand_all(|s: &mut App| s.open = true)
+///     .on_collapse_all(|s: &mut App| s.open = false)
+///     .build(&Theme::light(), &mut Vec::new());
+/// ```
 pub struct ArtifactsDiffBrowser<'a, S: 'static> {
     list: ArtifactsDiffList<'a>,
     width: f32,
@@ -2107,6 +2172,7 @@ pub struct ArtifactsDiffBrowser<'a, S: 'static> {
 impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
     /// `access` reaches the [`DiffViewState`] in your state.
     pub fn new(
+        ui: &'a Ui,
         files: &'a [DiffFile],
         mode: DiffMode,
         labels: &'a Labels,
@@ -2116,7 +2182,7 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         let access: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut DiffViewState> = Rc::new(access);
         let list_access = Rc::clone(&access);
         ArtifactsDiffBrowser {
-            list: ArtifactsDiffList::from_lens(files, mode, labels, state, lens(move |s: &mut S| list_access(s))),
+            list: ArtifactsDiffList::from_lens(ui, files, mode, labels, state, lens(move |s: &mut S| list_access(s))),
             width: 0.0,
             browser_key: "artifacts-diff-browser".into(),
             state,
@@ -2131,8 +2197,15 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
     }
 
     /// Runs with the chosen layout when the reader picks one in the toolbar. Without it, the options menu is hidden.
-    pub fn on_mode_change(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
-        self.list = self.list.on_mode_change(on_mode_change);
+    ///
+    /// Example: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
+    pub fn on_mode_change(mut self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
+        self.list = self.list.on_mode_change_handler(Some(crate::base::on(f)));
+        self
+    }
+
+    pub(crate) fn on_mode_change_handler(mut self, on_mode_change: Option<On<DiffMode>>) -> Self {
+        self.list = self.list.on_mode_change_handler(on_mode_change);
         self
     }
 
@@ -2161,20 +2234,41 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
     }
 
     /// Runs with the file's path when its header is pressed. Without it, headers do not open or close.
-    pub fn on_toggle(mut self, on_toggle: Option<On<String>>) -> Self {
-        self.list = self.list.on_toggle(on_toggle);
+    ///
+    /// Example: `.on_toggle(|s: &mut App, path| s.open.insert(path))`.
+    pub fn on_toggle(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
+        self.list = self.list.on_toggle_handler(Some(crate::base::on(f)));
+        self
+    }
+
+    pub(crate) fn on_toggle_handler(mut self, on_toggle: Option<On<String>>) -> Self {
+        self.list = self.list.on_toggle_handler(on_toggle);
         self
     }
 
     /// Runs when the reader chooses Expand all. Shows only when `on_collapse_all` is also set.
-    pub fn on_expand_all(mut self, on_expand_all: Option<On<()>>) -> Self {
-        self.list = self.list.on_expand_all(on_expand_all);
+    ///
+    /// Example: `.on_expand_all(|s: &mut App| s.open_all = true)`.
+    pub fn on_expand_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.list = self.list.on_expand_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))));
+        self
+    }
+
+    pub(crate) fn on_expand_all_handler(mut self, on_expand_all: Option<On<()>>) -> Self {
+        self.list = self.list.on_expand_all_handler(on_expand_all);
         self
     }
 
     /// Runs when the reader chooses Collapse all. Shows only when `on_expand_all` is also set.
-    pub fn on_collapse_all(mut self, on_collapse_all: Option<On<()>>) -> Self {
-        self.list = self.list.on_collapse_all(on_collapse_all);
+    ///
+    /// Example: `.on_collapse_all(|s: &mut App| s.open_all = false)`.
+    pub fn on_collapse_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+        self.list = self.list.on_collapse_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))));
+        self
+    }
+
+    pub(crate) fn on_collapse_all_handler(mut self, on_collapse_all: Option<On<()>>) -> Self {
+        self.list = self.list.on_collapse_all_handler(on_collapse_all);
         self
     }
 
@@ -2221,12 +2315,6 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         self
     }
 
-    /// Lets the buttons show their tooltips.
-    pub fn ui(mut self, ui: Option<&'a Ui>) -> Self {
-        self.list = self.list.ui(ui);
-        self
-    }
-
     /// Builds the changed-files tree and the diff list.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let labels = self.list.labels;
@@ -2237,7 +2325,6 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         let list_key = format!("{}-list", self.browser_key);
         let memory = self.state.browser.for_key(&files_key);
         let selected = memory.selected.clone();
-        let pending = self.state.pending_scroll.clone();
         let list_access = Rc::clone(&self.list.access);
         let render_file_icon = self.list.render_file_icon.clone();
         let previews = self.list.previews.clone();
@@ -2256,27 +2343,10 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
                 &previews,
                 k,
             );
-            let probe_access = Rc::clone(&self.access);
-            let probe_key = list_key.clone();
-            let probe_paths: Rc<Vec<String>> = Rc::new(paths.clone());
-            let probe = el()
-                .key(format!("{}-scroll-probe", self.browser_key))
-                .absolute(0.0, 0.0)
-                .size(if pending.is_some() { 2.0 } else { 1.0 }, 1.0)
-                .inert()
-                .a11y_hidden()
-                .on_layout_tx(move |s: &mut S, _rect, tx| {
-                    let state = probe_access(s);
-                    if let Some(path) = state.pending_scroll.take()
-                        && let Some(index) = probe_paths.iter().position(|candidate| candidate == &path)
-                    {
-                        tx.scroll_into_view_in(probe_key.clone(), format!("diff-file-{index}"));
-                    }
-                });
             outer = outer
                 .grid_columns(&[rune::GridTrack::fixed(288.0), rune::GridTrack::new(0.0, 1.0)])
                 .child(tree)
-                .child(col().w_full().min_w(0.0).min_h(0.0).grow(1.0).child(probe).child(list));
+                .child(col().w_full().min_w(0.0).min_h(0.0).grow(1.0).child(list));
         } else {
             outer = outer.child(list);
         }

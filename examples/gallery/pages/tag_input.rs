@@ -1,5 +1,6 @@
+use kumo_rune::type_::SM;
 use kumo_rune::{Button, TagInput, TagInputState, Theme, say};
-use rune::{El, col, row};
+use rune::{El, Span, col, rich, row};
 
 use super::Demos;
 
@@ -11,6 +12,7 @@ pub struct State {
     submitted: Option<Vec<String>>,
     teams: TagInputState,
     spanish: TagInputState,
+    error_content: TagInputState,
 }
 
 impl Default for State {
@@ -23,6 +25,7 @@ impl Default for State {
             submitted: None,
             teams: TagInputState::new(["billing", "dns", "workers"]),
             spanish: TagInputState::new(["uno"]),
+            error_content: TagInputState::default(),
         }
     }
 }
@@ -48,6 +51,16 @@ fn is_email(value: &str) -> bool {
 fn json(values: &[String]) -> String {
     let items: Vec<String> = values.iter().map(|v| format!("\"{v}\"")).collect();
     format!("[{}]", items.join(","))
+}
+
+/// An error message with one word in bold, as the Kumo page writes it.
+fn message(before: &str, strong: &str, after: &str, k: &Theme) -> El {
+    let full = format!("{before}{strong}{after}");
+    let start = before.len();
+    rich(full, vec![Span::new(start, start + strong.len()).weight(700.0)])
+        .font(SM.lh(13.0 * 1.375))
+        .color(k.text_danger)
+        .wrap()
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
@@ -119,6 +132,13 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .invalid_label(|value| format!("{value} no es valido."))
         .max_label(|max| format!("Maximo de {max} etiquetas."))
         .build(k);
+    let error_content = col().w(320.0).child(
+        TagInput::new("error-content", &page.error_content, |s: &mut crate::State| &mut state(s).error_content)
+            .label("Recipients")
+            .placeholder("name@example.com")
+            .error(message("Each address must end in ", "example.com", ".", k))
+            .build(k),
+    );
     vec![
         ("Default", recipients),
         ("Unrestricted", labels),
@@ -126,5 +146,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         ("Form", form),
         ("Read Only", read_only),
         ("Localization", spanish),
+        ("Error Content", error_content),
     ]
 }
