@@ -803,6 +803,12 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                 .child(glyph(icon, 14.0, k.text_default))
                 .child(say(text.clone(), font, k.text_default).nowrap().a11y_hidden());
             let visual = focus_ring(visual, k).hover_fill(k.tint);
+            // Only the web gives a tab its address; a native window keeps the tab as it was.
+            let visual = if cfg!(target_arch = "wasm32") {
+                linked(visual.role("tab"), options, Some(&Location::Repo(tab_place(&location, tab))))
+            } else {
+                visual
+            };
             headless::TabItem::new(tab.as_str().to_owned(), text).trigger(visual)
         });
         let lens = lens_of(&self.access);
@@ -828,19 +834,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                 return;
             }
             state.tab_returns = state.tab_before.replace(current.tab) == Some(tab);
-            let mut next = RepoLocation::new(current.repo.clone());
-            next.namespace = current.namespace.clone();
-            next.git_ref = current.git_ref.clone();
-            next.tab = tab;
-            if tab == Tab::Compare {
-                if current.tab == Tab::Compare {
-                    next.base = current.base.clone();
-                    next.head = current.head.clone();
-                    next.compare_mode = current.compare_mode;
-                } else {
-                    next.head = current.git_ref.clone();
-                }
-            }
+            let next = tab_place(&current, tab);
             let was_open = current.tab == Tab::Commits;
             let now = tx.clock();
             moved_lens(s, tx, &lens, |state| {
@@ -922,6 +916,24 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .h(38.0)
             .child(clip.child(view.child(el().w_fit().h(37.0).child(tablist).child(mark))))
     }
+}
+
+/// The place that opens `tab` from `current`, as the tab row links it.
+fn tab_place(current: &RepoLocation, tab: Tab) -> RepoLocation {
+    let mut next = RepoLocation::new(current.repo.clone());
+    next.namespace = current.namespace.clone();
+    next.git_ref = current.git_ref.clone();
+    next.tab = tab;
+    if tab == Tab::Compare {
+        if current.tab == Tab::Compare {
+            next.base = current.base.clone();
+            next.head = current.head.clone();
+            next.compare_mode = current.compare_mode;
+        } else {
+            next.head = current.git_ref.clone();
+        }
+    }
+    next
 }
 
 // =============================================================================

@@ -1,9 +1,10 @@
 //! Location formatting, paths, time, bytes, fuzzy search and clone commands.
 
 use rune::time::{UNIX_EPOCH, system_now};
-use rune::{El, TxHandler};
+use rune::{El, Mods, TxHandler};
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv6Addr;
+use std::rc::Rc;
 
 use super::types::{
     ArtifactsError, ArtifactsOptions, CloneCommands, CloneInput, CompareMode, CreateLocation, CreateMode, ErrorCode,
@@ -52,10 +53,21 @@ pub(crate) fn linked(el: El, options: &ArtifactsOptions, target: Option<&Locatio
     put_address(el, address)
 }
 
-/// Sets the address, then puts the element's own press handler and role back:
-/// [`El::href`] replaces both.
+/// Puts the address on `el` for a link, or for a place with its own role on the web.
+///
+/// [`El::href`] replaces the role of a place, so a tab or a tree row keeps its role and gets
+/// the address through its presses instead: a middle press, Cmd or Ctrl press opens the
+/// address in a new tab, and a plain press does what it did before. Native windows keep the
+/// link as before.
 pub(crate) fn put_address(mut el: El, address: String) -> El {
     let role = el.role_name();
+    if cfg!(target_arch = "wasm32") && !matches!(role, "" | "link") {
+        let address: Rc<str> = address.into();
+        return el
+            .on_middle_press(open_in_new_tab(address.clone()))
+            .on_press_with(Mods { cmd: true, ..Mods::default() }, open_in_new_tab(address.clone()))
+            .on_press_with(Mods { ctrl: true, ..Mods::default() }, open_in_new_tab(address));
+    }
     let press = el.handlers.on_press.clone();
     el = el.href(address);
     if let Some(press) = press {
@@ -63,6 +75,37 @@ pub(crate) fn put_address(mut el: El, address: String) -> El {
     }
     el.set_role_name(role);
     el
+}
+
+/// Opens `address` in a new tab. The web needs an absolute address, so a path takes the page's origin.
+fn open_in_new_tab(address: Rc<str>) -> TxHandler {
+    TxHandler(Rc::new(move |_, tx| {
+        let _ = tx.open_url(&absolute_address(&address));
+    }))
+}
+
+fn absolute_address(address: &str) -> String {
+    if address.contains("://") {
+        return address.to_owned();
+    }
+    format!("{}{address}", page_origin())
+}
+
+/// The scheme and host of the page, such as `http://localhost:8791`.
+#[cfg(target_arch = "wasm32")]
+fn page_origin() -> String {
+    rune::web::current_url()
+        .and_then(|url| {
+            let scheme = url.find("://")? + 3;
+            let end = url[scheme..].find('/').map_or(url.len(), |slash| scheme + slash);
+            Some(url[..end].to_owned())
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn page_origin() -> String {
+    String::new()
 }
 
 /// A location with every field filled in, as the parts read it.
