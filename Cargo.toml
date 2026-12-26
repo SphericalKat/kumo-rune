@@ -16,7 +16,7 @@ rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd54
 
 # The player of the Artifacts audio and video previews. Each platform adds the decoder backend it uses.
 [target.'cfg(target_os = "macos")'.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["macos-media"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["macos-media", "ogg-audio"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["windows-media"] }
