@@ -138,6 +138,23 @@ People can select the text of a page and of its popups, as on a web page.
 Text in buttons, links, and other things to press is left out.
 Call `.unselectable()` on an element to leave out its text too.
 
+## Options for common needs
+
+Each builder has more options than the list below.
+Run `cargo doc --open` in your project to see them all.
+
+- **Translation:** set `Theme::words` to a `Words` value. `Words::ENGLISH` holds the built-in English text.
+- **Focus:** `initial_focus` and `final_focus` on `Dialog`, `LayerDialog`, and `Popover` choose the control that takes focus when the popup opens and closes. `Dropdown` has `final_focus` too.
+- **Hover menus:** `open_on_hover` on `Dropdown` and `Popover`. On `Dropdown`, `delay` and `close_delay` set the seconds. On `Popover`, `open_on_hover` takes the delay. A `Submenu` opens on hover by default.
+- **Submenus:** `open` and `on_open_change` keep a submenu's state in your app. `close_parent_on_esc` closes the whole menu on Escape.
+- **Popover placement:** `gap`, `align_offset`, `arrow`, and `anchor` on `Popover`. `track_cursor_axis` makes a `Tooltip` follow the pointer.
+- **Dialog dismissal:** `disable_pointer_dismissal` keeps a dialog open after a press outside it. `modal` sets what the page behind does. `swipe_direction` sets how a phone sheet closes.
+- **Lists:** `highlight_item_on_hover` and `on_item_highlighted` on `Select` and `Dropdown`.
+- **Fields:** `.with(|e| e.on_submit(...))` and `.with(|e| e.on_focus_change(...))` on `Input`, `InputArea`, and `InputGroup`.
+- **Dates:** `iso_weeks` on `DatePicker` numbers weeks by ISO 8601, the international standard, with Monday as the first day. `day_state_labels` sets the words for today and the selected day.
+- **Toasts:** `priority` sets how a screen reader announces a toast. `on_close` runs when the toast starts to close.
+- **Artifacts:** `refresh_interval` on `Artifacts`. `render_code` and `get_href` on `ArtifactsOptions` draw a file's code and give places their addresses.
+
 ## Use the design skill
 
 `skills/kumo-rune/SKILL.md` holds design rules for coding agents, with an example in Rust for each rule.
@@ -283,7 +300,7 @@ Our working comparison table has the full list and measurements.
 
 - `Menubar` and `DateRangePicker`: Kumo deprecates them. Use `Tabs` and `DatePicker` with `DatePickerState::new_range`.
 - Kumo's general `Chart`, which takes arbitrary ECharts options. Use the charts listed above.
-- `KumoLocaleProvider`, which translates the built-in words of all components at once. Pass your words to each component, for example with `.labels(...)`.
+- `KumoLocaleProvider`. Set `Theme::words` instead to translate the built-in words of all components at once.
 
 ### Choices that protect data or keyboard users
 
