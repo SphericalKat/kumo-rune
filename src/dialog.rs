@@ -2,8 +2,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
-    PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, live::Property, row,
+    Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, ElementInfo, IconSource, IntoPressHandler, LayoutHandler,
+    Phase, PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, live::Property, row,
 };
 use rune_headless as headless;
 
@@ -1105,6 +1105,13 @@ fn moving(panel: El, from: Transition, enter: Anim, exit: Anim) -> El {
     panel.animated_changes().transition(from).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
 }
 
+/// Whether the focus is on the page: the focused element comes before the dialog's layer in tree order.
+fn focus_on_page(elements: &[ElementInfo], layer_key: &str) -> bool {
+    let Some(focused) = elements.iter().position(|e| e.focused) else { return false };
+    let Some(layer) = elements.iter().position(|e| e.key.as_deref() == Some(layer_key)) else { return false };
+    focused < layer
+}
+
 /// Skips a close from a press that lands on the panel. The scrim sits under the panel, but a press on
 /// plain panel content reaches it, so the close must check the press point.
 fn not_on_panel(close: TxHandler, key: &str, lens: &headless::Lens<Ui>) -> TxHandler {
@@ -1176,11 +1183,18 @@ fn mount_with(
     }
     let mut panel = watch_keys(panel);
     if let (true, true, Some(leave)) = (non_modal, pointer, close.clone()) {
-        panel = panel.chain_on_focus_within_change_handler(BoolHandler::from_erased(move |s, inside, tx| {
-            // Focus that goes nowhere, as on a press on plain content, does not close, as in Base UI.
-            if !inside && tx.focused().is_some() {
-                leave.call(s, tx);
+        let layer_key = headless::dialog_layer_key(&id);
+        panel = panel.chain_on_focus_within_change_handler(BoolHandler::from_erased(move |_, inside, tx| {
+            if inside {
+                return;
             }
+            let (leave, layer_key) = (leave.clone(), layer_key.clone());
+            // A focus that lands in a popup of the dialog, or goes nowhere, does not close. Focus on the page does.
+            tx.read_elements_erased(move |s, elements, tx| {
+                if focus_on_page(elements, &layer_key) {
+                    leave.call(s, tx);
+                }
+            });
         }));
     }
     if let Some(close) = close.clone() {
