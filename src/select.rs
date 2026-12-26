@@ -9,7 +9,7 @@ use rune_headless::{
 };
 
 use crate::base::{SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, ringed, row_fill, say, still};
-use crate::field::Label;
+use crate::field::{FieldError, Label};
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
 use crate::popup::Tooltip;
@@ -421,7 +421,7 @@ pub struct Select<'a> {
     width: Option<f32>,
     loading: bool,
     disabled: bool,
-    error: Option<String>,
+    error: Option<FieldError>,
     description: Option<String>,
     options: Vec<SelectOption>,
     selected: Vec<String>,
@@ -581,9 +581,10 @@ impl<'a> Select<'a> {
         self
     }
 
-    /// A message below the trigger. Also turns its ring red.
-    pub fn error(mut self, text: impl Into<String>) -> Self {
-        self.error = Some(text.into());
+    /// Shows an error below the trigger and turns its ring red. Pass text, an [`El`] for rich content, or an
+    /// `Option` of either. An empty message shows nothing and does not mark the field invalid.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
         self
     }
 
@@ -911,8 +912,12 @@ impl<'a> Select<'a> {
         }
         body = body.child(anchor);
         let small = SM.lh(13.0 * 1.375);
-        if let Some(error) = &self.error {
-            body = body.child(say(error.clone(), small, k.text_danger).role("alert").wrap());
+        if let Some(error) = self.error {
+            body = body.child(match error {
+                FieldError::Content(content) => content.role("alert"),
+                FieldError::Text(text) => say(text, small, k.text_danger).role("alert").wrap(),
+                FieldError::Empty => unreachable!("present() drops empty errors"),
+            });
         } else if let Some(description) = &self.description {
             body = body.child(say(description.clone(), small, k.text_subtle).wrap());
         }

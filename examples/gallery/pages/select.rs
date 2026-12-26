@@ -58,7 +58,7 @@ const SERVER_REGIONS: [(&str, &str, bool, bool); 5] = [
 
 const LOADING_NAMES: [&str; 5] = ["Visal", "John", "Alice", "Michael", "Sok"];
 
-const OPEN_COUNT: usize = 29;
+const OPEN_COUNT: usize = 30;
 
 pub struct State {
     open: Vec<SelectState>,
@@ -529,6 +529,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             ),
     );
 
+    let rich_error_message = col().items_start().gap(4.0).child(
+        Text::new("Issue Type is required.").size(Size::Sm).build(k),
+    );
+    let with_rich_error = Select::new(&s.ui, "select-rich-error", &page.open[29], |s: &mut crate::State| {
+        &mut state(s).open[29]
+    })
+    .label("Issue Type")
+    .error(rich_error_message)
+    .width(280.0)
+    .options(issues())
+    .build(k, layer);
+
     vec![
         ("Basic", hero),
         ("Basic", basic),
@@ -551,5 +563,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Long List (Scrolling Test)", long_list),
         ("Highlight Item On Hover Off", hover_off),
         ("Item Highlighted", highlighted_demo),
+        ("With Rich Error", with_rich_error),
     ]
 }
