@@ -1200,7 +1200,8 @@ fn commit_path_files<S: 'static>(
                 rows: Rc::clone(&row_keys),
                 index: position,
             });
-            let row = changed_file_row(file, hash, parent.as_deref(), &location, labels, options, access, nav, k);
+            let row =
+                changed_file_row(file, prefix, hash, parent.as_deref(), &location, labels, options, access, nav, k);
             let row = drop_last_divider(row, index, files.len());
             list = list
                 .child(el().key(file.path.clone()).role("listitem").position_in_set(index + 1, files.len()).child(row));
@@ -1217,6 +1218,7 @@ fn at_commit(file: &ChangedFile, hash: &str, parent: Option<&str>) -> Option<Str
 #[expect(clippy::too_many_arguments, reason = "one changed file row with its link target")]
 fn changed_file_row<S: 'static>(
     file: &ChangedFile,
+    prefix: &str,
     hash: &str,
     parent: Option<&str>,
     location: &ResolvedLocation,
@@ -1251,13 +1253,13 @@ fn changed_file_row<S: 'static>(
                 ..RepoLocation::default()
             };
             let press = navigate_handler(access, target.clone());
-            let link = file_link(name, format!("changed-file-{hash}-{}", file.path), press, nav, k);
+            let link = file_link(name, format!("{prefix}-changed-file-{hash}-{}", file.path), press, nav, k);
             row_el = row_el.child(linked(link, options, Some(&Location::Repo(target))));
         }
         None => {
             row_el = row_el.child(
                 ArtifactsFileLabel::new(name)
-                    .key(format!("changed-file-{hash}-{}", file.path))
+                    .key(format!("{prefix}-changed-file-{hash}-{}", file.path))
                     .style(XS.mono())
                     .build(k)
                     .min_w(0.0)

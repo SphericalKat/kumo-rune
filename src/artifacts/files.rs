@@ -522,9 +522,10 @@ impl<'a, S: 'static> ArtifactsFiles<'a, S> {
                     let options = ctx.options.clone();
                     let theme = *k;
                     let row_location = location.clone();
+                    let entry_prefix = prefix.to_owned();
                     let rows = DirectoryRows::new(entries)
                         .render(move |entry| {
-                            entry_row(entry, &folder, &row_location, &labels, &access, &options, &theme)
+                            entry_row(entry, &entry_prefix, &folder, &row_location, &labels, &access, &options, &theme)
                         })
                         .key(list_key)
                         .build(k);
@@ -1411,10 +1412,10 @@ fn file_view_skeleton(k: &Theme, toolbar: bool, readme: bool, width: f32) -> El 
     out.child(rows)
 }
 
-fn readme_title(name: &str, path: &str, options: &ArtifactsOptions, k: &Theme) -> El {
-    section_title(k, true)
-        .child(options_file_icon(path, options, 14.0, k))
-        .child(ArtifactsFileLabel::new(name).key(format!("readme-title-{path}")).style(weight(XS, 600.0)).build(k))
+fn readme_title(name: &str, path: &str, key: &str, options: &ArtifactsOptions, k: &Theme) -> El {
+    section_title(k, true).child(options_file_icon(path, options, 14.0, k)).child(
+        ArtifactsFileLabel::new(name).key(format!("{key}-readme-title-{path}")).style(weight(XS, 600.0)).build(k),
+    )
 }
 
 fn readme_section<S: 'static>(
@@ -1453,7 +1454,7 @@ fn readme_section<S: 'static>(
         return Some(
             ArtifactsSkeleton::new()
                 .labels(ctx.labels)
-                .child(readme_title(&entry.name, readme_path, ctx.options, k))
+                .child(readme_title(&entry.name, readme_path, &ctx.key, ctx.options, k))
                 .child(body)
                 .build(k),
         );
@@ -1492,13 +1493,14 @@ fn readme_section<S: 'static>(
             .label(entry.name.clone())
             .w_full()
             .min_w(0.0)
-            .child(readme_title(&entry.name, readme_path, ctx.options, k))
+            .child(readme_title(&entry.name, readme_path, &ctx.key, ctx.options, k))
             .child(body),
     )
 }
 
 fn entry_row<S: 'static>(
     entry: &TreeEntry,
+    key: &str,
     folder: &str,
     location: &ResolvedLocation,
     labels: &Labels,
@@ -1516,7 +1518,7 @@ fn entry_row<S: 'static>(
     } else {
         inner = inner.child(options_file_icon(&path, options, 16.0, k)).child(
             ArtifactsFileLabel::new(&entry.name)
-                .key(format!("files-entry-{}", entry.name))
+                .key(format!("{key}-files-entry-{}", entry.name))
                 .style(SM)
                 .build(k)
                 .min_w(0.0)
