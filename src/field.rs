@@ -19,13 +19,25 @@ pub struct Label<'a> {
     text: String,
     content: Option<El>,
     note: Option<String>,
+    optional: bool,
+    optional_label: Option<String>,
     trailing: Option<El>,
     tooltip: Option<(&'a Ui, &'a mut Vec<El>, String, String)>,
+    tooltip_label: Option<String>,
 }
 
 impl<'a> Label<'a> {
     pub fn new(text: impl Into<String>) -> Label<'a> {
-        Label { text: text.into(), content: None, note: None, trailing: None, tooltip: None }
+        Label {
+            text: text.into(),
+            content: None,
+            note: None,
+            optional: false,
+            optional_label: None,
+            trailing: None,
+            tooltip: None,
+            tooltip_label: None,
+        }
     }
 
     /// Replaces the label text with an element of your own, such as bold text or a badge.
@@ -34,14 +46,29 @@ impl<'a> Label<'a> {
         self
     }
 
-    /// Adds "(optional)".
-    pub fn optional(self) -> Self {
-        self.note("(optional)")
+    /// Adds the optional text, "(optional)" in English. The last call of `optional` or `note` wins.
+    pub fn optional(mut self) -> Self {
+        self.optional = true;
+        self.note = None;
+        self
+    }
+
+    /// Replaces the text that `optional` adds, instead of `Words::label_optional`.
+    pub fn optional_label(mut self, text: impl Into<String>) -> Self {
+        self.optional_label = Some(text.into());
+        self
     }
 
     /// Quiet text after the name.
     pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.optional = false;
         self.note = Some(note.into());
+        self
+    }
+
+    /// The accessible name of the information button, instead of `Words::label_tooltip`.
+    pub fn tooltip_label(mut self, label: impl Into<String>) -> Self {
+        self.tooltip_label = Some(label.into());
         self
     }
 
@@ -68,6 +95,7 @@ impl<'a> Label<'a> {
         self.text.is_empty()
             && self.content.is_none()
             && self.note.is_none()
+            && !self.optional
             && self.trailing.is_none()
             && self.tooltip.is_none()
     }
@@ -79,12 +107,17 @@ impl<'a> Label<'a> {
     pub(crate) fn build_weight(self, k: &Theme, weight_value: f32) -> El {
         let text = self.content.unwrap_or_else(|| say(self.text, weight(BASE, weight_value), k.text_default));
         let mut e = row().items_center().gap(4.0).child(text);
-        if let Some(note) = self.note {
+        let note = if self.optional {
+            Some(self.optional_label.unwrap_or_else(|| k.words.label_optional.to_owned()))
+        } else {
+            self.note
+        };
+        if let Some(note) = note {
             e = e.child(say(note, BASE, k.text_subtle));
         }
         if let Some((ui, layer, key, tip)) = self.tooltip {
-            let button =
-                Button::icon_only(&icons::INFO, "More information").ghost().size(Size::Xs).icon_size(14.0).build(k);
+            let label = self.tooltip_label.unwrap_or_else(|| k.words.label_tooltip.to_owned());
+            let button = Button::icon_only(&icons::INFO, label).ghost().size(Size::Xs).icon_size(14.0).build(k);
             e = e.child(Tooltip::new(ui, key, tip).build(button, k, layer));
         }
         if let Some(trailing) = self.trailing {
