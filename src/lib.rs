@@ -58,7 +58,7 @@ pub use code::{Code, CodeLang, CodeVariant, Token};
 pub use date::{CaptionLayout, DateMode, DatePicker, DatePickerState, NavLayout, WeekNumberLabels};
 pub use dialog::{Dialog, DialogSize, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize};
 pub use display::{Badge, BadgeVariant, Banner, BannerAction, BannerActionVariant, BannerVariant, Breadcrumbs, Empty, Grid, GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, TableOfContentsActive, Text, TocGroup, kbd, surface};
-pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
+pub use dropdown::{Anchor, Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, FieldError, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{Input, pressable};
