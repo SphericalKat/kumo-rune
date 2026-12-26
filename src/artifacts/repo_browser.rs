@@ -2158,15 +2158,8 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     k.line,
                     &[crate::base::SHADOW_XS[0]],
                 )
-                .child(icon)
-                .child(
-                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                        .radius(6.0)
-                        .focus_ring(1.0, 0.0, pointer_focus_ring(k))
-                        .focus_ring_always()
-                        .inert()
-                        .a11y_hidden(),
-                );
+                .child(icon);
+                let visual = focus_line_ring(visual, 6.0, k);
                 let toggle = headless::Button::new(focus_ring(still(visual), k))
                     .label(label.clone())
                     .expanded(sidebar_open)
@@ -2673,9 +2666,4 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
 fn refresh_handler<S: 'static>(access: &Access<S>) -> TxHandler {
     let access = Rc::clone(access);
     TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).refresh())
-}
-
-/// Kumo's `focus:ring-kumo-focus/50` on a button border, mixed in sRGB over the toolbar surface.
-fn pointer_focus_ring(k: &Theme) -> rune::Color {
-    crate::base::over(k.focus_soft(), if k.dark { k.base } else { k.canvas })
 }
