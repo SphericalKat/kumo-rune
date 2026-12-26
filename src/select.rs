@@ -12,6 +12,7 @@ use crate::base::{
     EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, on, ringed, row_fill, say, settled,
     still,
 };
+use crate::dropdown::Anchor;
 use crate::field::{FieldError, Label};
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
@@ -1242,33 +1243,6 @@ impl<'a> Select<'a> {
     }
 }
 
-/// Where a list sits: beside the trigger, another element, or a rectangle in window points.
-#[derive(Clone)]
-pub enum Anchor {
-    /// The key of an element in the window.
-    Element(String),
-    /// `[x, y, width, height]` in window points.
-    Rect([f32; 4]),
-}
-
-impl From<&str> for Anchor {
-    fn from(key: &str) -> Anchor {
-        Anchor::Element(key.to_owned())
-    }
-}
-
-impl From<String> for Anchor {
-    fn from(key: String) -> Anchor {
-        Anchor::Element(key)
-    }
-}
-
-impl From<[f32; 4]> for Anchor {
-    fn from(rect: [f32; 4]) -> Anchor {
-        Anchor::Rect(rect)
-    }
-}
-
 /// Places a list beside its anchor with Kumo's side, align, gap and cross-axis offset.
 #[derive(Clone)]
 pub(crate) struct ListPlace {
@@ -1290,7 +1264,7 @@ impl ListPlace {
     /// The element the list is attached to: the anchor element if one is set, else `trigger`.
     pub(crate) fn key<'a>(&'a self, trigger: &'a str) -> &'a str {
         match &self.anchor {
-            Some(Anchor::Element(key)) => key,
+            Some(Anchor::Key(key)) => key,
             _ => trigger,
         }
     }

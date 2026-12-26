@@ -11,10 +11,11 @@ use crate::base::{
     EASE, On, POPUP, SHADOW_LG, Size, browser_outline, glyph, on, ringed, row_fill, say, selection_color, settled,
     still,
 };
+use crate::dropdown::Anchor;
 use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
+use crate::select::ListPlace;
 use crate::select::SelectOption;
-use crate::select::{Anchor, ListPlace};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Field, Theme, icons};

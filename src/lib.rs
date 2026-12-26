@@ -83,7 +83,7 @@ pub use palette::{
 pub use popup::{Popover, Tooltip};
 pub use radio::{RadioAppearance, RadioControlPosition, RadioGroup};
 pub use rune_headless::{DateLabels, DateRange, DateValue, Placement, SelectState, Weekday};
-pub use select::{Anchor as SelectAnchor, Select, SelectOption};
+pub use select::{Select, SelectOption};
 pub use sensitive::SensitiveInput;
 pub use sidebar::*;
 pub use slider::{Slider, ThumbAlignment, ThumbCollision};
