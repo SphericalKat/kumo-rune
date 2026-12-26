@@ -45,8 +45,11 @@ const AUDIO_WIDTH: f32 = 576.0;
 /// The width of the video, `max-w-3xl` in Kumo.
 const VIDEO_WIDTH: f32 = 768.0;
 
-/// The tallest the video is drawn, in points. Kumo uses `70vh`, which has no equal in Rune's preview.
-const VIDEO_MAX_HEIGHT: f32 = 480.0;
+/// The window height the video assumes when Rune has not measured the window yet, in points.
+const DEFAULT_WINDOW_HEIGHT: f32 = 768.0;
+
+/// The share of the window height that the video may take. Kumo uses `70vh`.
+const VIDEO_WINDOW_SHARE: f32 = 0.7;
 
 /// The audio bar's height. Chrome draws it 54 points tall.
 const BAR_HEIGHT: f32 = 54.0;
@@ -406,6 +409,7 @@ fn video_frame(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     let (w, h) = entry.player.natural_size().unwrap_or((16, 9));
     let shown = entry.snapshot(input.ui.now);
     let look = video_look(k);
+    let max_height = rune::memo::window_size().map_or(DEFAULT_WINDOW_HEIGHT, |(_, h)| h) * VIDEO_WINDOW_SHARE;
     let toggle = {
         let entry = Rc::clone(entry);
         TxHandler::from_erased(move |_s, tx| {
@@ -445,7 +449,7 @@ fn video_frame(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
         .label(input.path.to_owned())
         .w_full()
         .max_w(VIDEO_WIDTH)
-        .max_h(VIDEO_MAX_HEIGHT)
+        .max_h(max_height)
         .aspect_ratio(w as f32 / h as f32)
         .video(&entry.player, SurfaceFit::Fit)
         .on_press(toggle)
