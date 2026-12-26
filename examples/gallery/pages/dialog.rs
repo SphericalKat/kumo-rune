@@ -1,5 +1,6 @@
 use kumo_rune::{
-    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Select, SelectState, SuggestState, Theme, icons, type_,
+    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Modality, Select, SelectState, SuggestState, Theme, icons,
+    type_,
 };
 use rune::{El, Span, TextStyle, TxHandler, col, el, rich, row};
 
@@ -16,6 +17,8 @@ pub struct State {
     complete_open: bool,
     complete_text: String,
     pointer_open: bool,
+    nonmodal_open: bool,
+    trap_open: bool,
 }
 
 impl Default for State {
@@ -31,6 +34,8 @@ impl Default for State {
             complete_open: false,
             complete_text: String::new(),
             pointer_open: false,
+            nonmodal_open: false,
+            trap_open: false,
         }
     }
 }
@@ -467,6 +472,29 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
+    {
+        let close = TxHandler::new(|s: &mut crate::State, _| page(s).nonmodal_open = false);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        Dialog::new("dialog-nonmodal", "Non-modal", p.nonmodal_open)
+            .text("Tab leaves this dialog and closes it. The wheel scrolls the page. A press on the scrim closes it.")
+            .content(simple_dialog("Non-modal", lorem(), Some(actions(vec![cancel], k)), close, k))
+            .on_close(|s: &mut crate::State| page(s).nonmodal_open = false)
+            .modal(Modality::NonModal)
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = TxHandler::new(|s: &mut crate::State, _| page(s).trap_open = false);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        Dialog::new("dialog-trap", "Trap focus", p.trap_open)
+            .text("Tab stays inside this dialog. The wheel scrolls the page behind it.")
+            .content(simple_dialog("Trap focus", lorem(), Some(actions(vec![cancel], k)), close, k))
+            .on_close(|s: &mut crate::State| page(s).trap_open = false)
+            .modal(Modality::TrapFocus)
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+
     let size_buttons = row().gap(8.0).children(size_meta.iter().enumerate().map(|(idx, &(_, label, _, px))| {
         Button::new(format!("{label} ({px})"))
             .on_press(move |s: &mut crate::State| page(s).sizes_open = Some(idx))
@@ -511,6 +539,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         (
             "Pointer Dismissal Disabled",
             Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).pointer_open = true).build(k),
+        ),
+        (
+            "Non-Modal",
+            Button::new("Open non-modal").on_press(|s: &mut crate::State| page(s).nonmodal_open = true).build(k),
+        ),
+        (
+            "Trap Focus",
+            Button::new("Open trap focus").on_press(|s: &mut crate::State| page(s).trap_open = true).build(k),
         ),
     ]
 }

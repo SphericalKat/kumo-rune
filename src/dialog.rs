@@ -7,8 +7,8 @@ use rune::{
 use rune_headless as headless;
 
 use crate::base::{
-    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, on, page_highlight,
-    recolor, ringed, say, say_pretty, selectable_texts, settled, still, watch_keys,
+    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, Modality, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, on,
+    page_highlight, recolor, ringed, say, say_pretty, selectable_texts, settled, still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -64,6 +64,7 @@ pub struct Dialog<'a> {
     ui: Option<&'a Ui>,
     on_open_change_complete: Option<On<bool>>,
     disable_pointer: bool,
+    modality: Modality,
 }
 
 impl<'a> Dialog<'a> {
@@ -87,6 +88,7 @@ impl<'a> Dialog<'a> {
             ui: None,
             on_open_change_complete: None,
             disable_pointer: false,
+            modality: Modality::Modal,
         }
     }
 
@@ -99,6 +101,15 @@ impl<'a> Dialog<'a> {
     /// Keeps the dialog open on a press outside it. Escape and the close button still close it.
     pub fn disable_pointer_dismissal(mut self, disabled: bool) -> Self {
         self.disable_pointer = disabled;
+        self
+    }
+
+    /// Sets how the page outside behaves. `Modality::Modal` (`true`) blocks the page, traps Tab, and locks page scroll.
+    /// `Modality::TrapFocus` (`"trap-focus"`) blocks the page and traps Tab, but the wheel still scrolls the page.
+    /// `Modality::NonModal` (`false`) keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
+    /// out of it. A press on the scrim closes it too. `disable_pointer_dismissal` stops both closes.
+    pub fn modal(mut self, modality: Modality) -> Self {
+        self.modality = modality;
         self
     }
 
@@ -233,6 +244,7 @@ impl<'a> Dialog<'a> {
         if self.alert || self.disable_pointer {
             dialog = dialog.click_outside(false);
         }
+        let modality = if self.alert { Modality::Modal } else { self.modality };
         if let Some(text) = self.text {
             dialog = dialog.description(text);
         }
@@ -262,6 +274,8 @@ impl<'a> Dialog<'a> {
             true,
             place,
             on_close,
+            modality,
+            !self.disable_pointer,
             self.key.clone(),
             self.trigger_key,
             k,
@@ -418,6 +432,7 @@ pub struct LayerDialog<'a> {
     still: bool,
     on_open_change_complete: Option<On<bool>>,
     disable_pointer: bool,
+    modality: Modality,
 }
 
 impl<'a> LayerDialog<'a> {
@@ -444,6 +459,7 @@ impl<'a> LayerDialog<'a> {
             still: false,
             on_open_change_complete: None,
             disable_pointer: false,
+            modality: Modality::Modal,
         }
     }
 
@@ -525,6 +541,16 @@ impl<'a> LayerDialog<'a> {
     /// Keeps the dialog open on a press outside it. Escape and the close button still close it.
     pub fn disable_pointer_dismissal(mut self, disabled: bool) -> Self {
         self.disable_pointer = disabled;
+        self
+    }
+
+    /// Sets how the page outside behaves. `Modality::Modal` (`true`) blocks the page, traps Tab, and locks page scroll.
+    /// `Modality::TrapFocus` (`"trap-focus"`) blocks the page and traps Tab, but the wheel still scrolls the page.
+    /// `Modality::NonModal` (`false`) keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
+    /// out of it. A press on the scrim closes it too. `disable_pointer_dismissal` stops both closes.
+    /// An alert is always `Modality::Modal`.
+    pub fn modal(mut self, modality: Modality) -> Self {
+        self.modality = modality;
         self
     }
 
@@ -796,6 +822,7 @@ impl<'a> LayerDialog<'a> {
         if self.alert || self.disable_pointer {
             dialog = dialog.click_outside(false);
         }
+        let modality = if self.alert { Modality::Modal } else { self.modality };
         if self.dismiss_disabled {
             dialog = dialog.close_disabled(true);
         }
@@ -828,11 +855,23 @@ impl<'a> LayerDialog<'a> {
             false,
             place,
             close.filter(|_| !self.dismiss_disabled),
+            modality,
+            !self.disable_pointer,
             self.key.clone(),
             self.trigger_key.clone(),
             k,
             layer,
         );
+    }
+}
+
+/// A scrim that closes the dialog on a press. It stays under the panel and lets Tab leave, unlike a modal scrim.
+fn non_modal_scrim(key: &str, close: Option<TxHandler>, k: &Theme) -> El {
+    let scrim =
+        el().key(format!("{key}-scrim")).absolute(0.0, 0.0).w_full().h_full().fill(k.recessed.alpha(0.8)).a11y_hidden();
+    match close {
+        Some(close) => scrim.on_press(close),
+        None => scrim,
     }
 }
 
@@ -947,12 +986,18 @@ fn mount_with(
     fade_scrim: bool,
     place: El,
     close: Option<TxHandler>,
+    modality: Modality,
+    pointer: bool,
     id: String,
     owner: Option<String>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
     let fill = k.recessed.alpha(0.8);
+    let non_modal = modality == Modality::NonModal;
+    if non_modal {
+        dialog = dialog.modal(false);
+    }
     let scrim = el()
         .fill(fill)
         .transition(Transition::opacity())
@@ -970,14 +1015,24 @@ fn mount_with(
     if solid {
         panel = panel.transition_opacity_motion(Anim::INSTANT, exit);
     }
-    let panel = watch_keys(panel);
-    if let Some(close) = close {
+    let mut panel = watch_keys(panel);
+    if let (true, true, Some(leave)) = (non_modal, pointer, close.clone()) {
+        panel = panel.chain_on_focus_within_change_handler(BoolHandler::from_erased(move |s, inside, tx| {
+            if !inside {
+                leave.call(s, tx);
+            }
+        }));
+    }
+    if let Some(close) = close.clone() {
         dialog = dialog.on_close_handler(close);
     }
     if let Some(owner) = &owner {
         dialog = dialog.focus_return(owner.clone());
     }
     let start = layer.len();
+    if non_modal {
+        layer.push(non_modal_scrim(&id, close.filter(|_| pointer), k));
+    }
     dialog.content(panel).scrim(scrim).layer_box(place).build(layer);
     let pushed: Vec<El> = layer.drain(start..).collect();
     let last = pushed.len();

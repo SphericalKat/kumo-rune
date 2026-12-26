@@ -1,5 +1,5 @@
 use kumo_rune::{
-    Button, ButtonVariant, DropdownItem, Field, Input, LayerDialog, LayerDialogAction, LayerDialogAlign,
+    Button, ButtonVariant, DropdownItem, Modality, Field, Input, LayerDialog, LayerDialogAction, LayerDialogAlign,
     LayerDialogSize, Text, Theme, type_,
 };
 use rune::{El, Span, TextEdit, col, el, rich, row};
@@ -30,6 +30,8 @@ pub struct State {
     complete_open: bool,
     complete_text: String,
     pointer_open: bool,
+    nonmodal_open: bool,
+    trap_open: bool,
 }
 
 impl Default for State {
@@ -58,6 +60,8 @@ impl Default for State {
             complete_open: false,
             complete_text: String::new(),
             pointer_open: false,
+            nonmodal_open: false,
+            trap_open: false,
         }
     }
 }
@@ -576,6 +580,23 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k, layer);
     }
 
+    {
+        let body = secondary("Tab leaves this dialog. A press on the scrim closes it.", k);
+        LayerDialog::new(&s.ui, "layer-nonmodal", "Non-modal", body, p.nonmodal_open)
+            .viewport(width, height)
+            .modal(Modality::NonModal)
+            .on_close(|s: &mut crate::State| page(s).nonmodal_open = false)
+            .build(k, layer);
+    }
+    {
+        let body = secondary("Tab stays inside this dialog. A press outside closes it.", k);
+        LayerDialog::new(&s.ui, "layer-trap", "Trap focus", body, p.trap_open)
+            .viewport(width, height)
+            .modal(Modality::TrapFocus)
+            .on_close(|s: &mut crate::State| page(s).trap_open = false)
+            .build(k, layer);
+    }
+
     vec![
         (
             "Action",
@@ -737,5 +758,13 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).pointer_open = true).build(k),
         ),
 
+        (
+            "Non-Modal",
+            Button::new("Open non-modal").on_press(|s: &mut crate::State| page(s).nonmodal_open = true).build(k),
+        ),
+        (
+            "Trap Focus",
+            Button::new("Open trap focus").on_press(|s: &mut crate::State| page(s).trap_open = true).build(k),
+        ),
     ]
 }
