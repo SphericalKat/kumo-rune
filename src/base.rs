@@ -13,6 +13,39 @@ use std::sync::LazyLock;
 
 use crate::Theme;
 
+/// Where a popup or menu points: another element by key, or a rectangle in window points.
+///
+/// ```
+/// # use kumo_rune::Anchor;
+/// let by_key: Anchor = "add-button".into();
+/// let by_rect: Anchor = [20.0, 40.0, 120.0, 36.0].into();
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub enum Anchor {
+    /// The element with this key, such as a button elsewhere in the window.
+    Key(String),
+    /// A rect in window points, as `[x, y, width, height]`.
+    Rect([f32; 4]),
+}
+
+impl From<&str> for Anchor {
+    fn from(key: &str) -> Self {
+        Anchor::Key(key.to_owned())
+    }
+}
+
+impl From<String> for Anchor {
+    fn from(key: String) -> Self {
+        Anchor::Key(key)
+    }
+}
+
+impl From<[f32; 4]> for Anchor {
+    fn from(rect: [f32; 4]) -> Self {
+        Anchor::Rect(rect)
+    }
+}
+
 /// What an open dialog or popup allows outside itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Modality {
