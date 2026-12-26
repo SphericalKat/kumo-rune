@@ -377,18 +377,9 @@ fn scroll_duration(delta: f32, scale: f32) -> f32 {
     device_pixels.min(90.0) / 60.0
 }
 
-/// Scrolls the view keyed `key` vertically to `to`, as Chrome's `scrollTo({ top: to, behavior: "smooth" })` does.
-///
-/// Asking again for the target the view already glides to does nothing. A different target starts a new glide from
-/// the offset on the next frame. Call it with the key of the element that has [`rune::El::scroll`].
-///
-/// ```
-/// # use kumo_rune::smooth_scroll;
-/// # use rune::Tx;
-/// fn jump_to_usage(tx: &mut Tx) {
-///     smooth_scroll("table-of-contents", 320.0, tx);
-/// }
-/// ```
+/// Scrolls the view keyed `key` vertically to `to`, in a smooth glide.
+/// Asking again for the target that the view already glides to does nothing. A new target starts a new glide.
+/// Use the key of an element that has [`rune::El::scroll`].
 pub fn smooth_scroll(key: impl Into<String>, to: f32, tx: &mut Tx) {
     smooth_scroll_axis(key, 1, to, tx);
 }

@@ -869,7 +869,7 @@ impl<'a> Tooltip<'a> {
         self
     }
 
-    /// Runs when the tooltip opens or closes: `.on_open_change(|s: &mut App, open| s.open = open)`.
+    /// Runs with `true` when the tooltip opens and `false` when it closes.
     pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open = Some(on(f));
         self
@@ -1458,21 +1458,21 @@ impl<'a> Popover<'a> {
         self
     }
 
-    /// Shifts the panel along the trigger's edge when aligned start or end (Kumo's `alignOffset`).
+    /// Shifts the panel along the trigger's edge by this many points. A positive value moves a panel aligned to the
+    /// start toward the end, and a panel aligned to the end toward the start. Zero by default.
     pub fn align_offset(mut self, points: f32) -> Self {
         self.align_offset = points;
         self
     }
 
-    /// Points the panel at another element by key, or at a rectangle in window points, instead of
-    /// the trigger (Kumo's `anchor`).
+    /// Places the panel next to another element by key, or next to a rectangle in window points, instead of
+    /// the trigger.
     pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
         self.anchor = Some(anchor.into());
         self
     }
 
-    /// What the page outside the open panel may do (Kumo's `modal`). The default is
-    /// [`Modality::NonModal`], as in Kumo.
+    /// What the page outside the open panel may do. The default is [`Modality::NonModal`].
     pub fn modal(mut self, modality: Modality) -> Self {
         self.modality = modality;
         self
@@ -1499,7 +1499,7 @@ impl<'a> Popover<'a> {
     }
 
     /// Opens the panel when the pointer rests on the trigger, and closes it when the pointer leaves.
-    /// Pass the delay in seconds, or `None` for Kumo's default of 0.3 seconds.
+    /// Pass the delay in seconds, or `None` for 0.3 seconds.
     pub fn open_on_hover(mut self, seconds: impl Into<Option<f64>>) -> Self {
         self.hover_delay = Some(seconds.into().unwrap_or(0.3).max(0.0));
         self

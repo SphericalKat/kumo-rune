@@ -243,7 +243,6 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// Draws the group.
     pub fn build(mut self, k: &Theme) -> El {
         let error = self.error.take();
         let control = self.build_control(k);

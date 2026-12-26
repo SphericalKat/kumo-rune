@@ -110,8 +110,8 @@ impl<'a> Dialog<'a> {
     }
 
     /// Sets how the page outside behaves. `Modality::Modal` (`true`) blocks the page, traps Tab, and locks page scroll.
-    /// `Modality::TrapFocus` (`"trap-focus"`) blocks the page and traps Tab, but the wheel still scrolls the page.
-    /// `Modality::NonModal` (`false`) keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
+    /// `Modality::TrapFocus` blocks the page and traps Tab, but the wheel still scrolls the page.
+    /// `Modality::NonModal` keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
     /// out of it. A press on the scrim closes it too. `disable_pointer_dismissal` stops both closes.
     pub fn modal(mut self, modality: Modality) -> Self {
         self.modality = modality;
@@ -606,17 +606,15 @@ impl<'a> LayerDialog<'a> {
     }
 
     /// Sets the direction in which a finger moves the phone sheet to close it. `SwipeDirection::Down` by default.
-    /// The sheet follows the finger after 20 points, and it moves back when the swipe does not reach half its size.
     pub fn swipe_direction(mut self, direction: SwipeDirection) -> Self {
         self.swipe = direction;
         self
     }
 
     /// Sets how the page outside behaves. `Modality::Modal` (`true`) blocks the page, traps Tab, and locks page scroll.
-    /// `Modality::TrapFocus` (`"trap-focus"`) blocks the page and traps Tab, but the wheel still scrolls the page.
-    /// `Modality::NonModal` (`false`) keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
-    /// out of it. A press on the scrim closes it too. `disable_pointer_dismissal` stops both closes.
-    /// An alert is always `Modality::Modal`.
+    /// `Modality::TrapFocus` blocks the page and traps Tab, but the wheel still scrolls the page.
+    /// `Modality::NonModal` keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
+    /// out of it. A press on the scrim closes it too. An alert is always `Modality::Modal`.
     pub fn modal(mut self, modality: Modality) -> Self {
         self.modality = modality;
         self
