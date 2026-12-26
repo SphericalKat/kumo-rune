@@ -683,8 +683,15 @@ pub(crate) fn take_watches(layer: &mut [El]) -> Vec<PointerHandler> {
     popups.filter_map(|e| e.handlers.on_pointer_move.take()).map(PointerHandler).collect()
 }
 
+/// Keeps a layer that has no place of its own directly below the popup of the trigger with this key.
+pub(crate) struct Beneath(pub String);
+
 /// The anchor key an out-of-flow overlay follows, if it is anchored.
 fn anchor_key(e: &El) -> Option<String> {
+    let data = e.cold.rare_get().map(|r| &r.data);
+    if let Some(beneath) = data.and_then(|data| data.iter().find_map(|d| d.downcast_ref::<Beneath>())) {
+        return Some(beneath.0.clone());
+    }
     e.cold.rare_get().and_then(|r| r.above.as_ref()).and_then(|a| a.scope_key()).map(str::to_owned)
 }
 
