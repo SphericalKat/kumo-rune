@@ -211,7 +211,7 @@ impl<'a> InputArea<'a> {
         body = body.shrink();
 
         let body = row().w_full().clip_rounded(radius).child(body);
-        let mut e = field_box(row(), k, radius, self.invalid).child(body);
+        let mut e = field_box(row(), k, radius, self.invalid).key(key).child(body);
         if let Some(w) = self.width {
             e = e.w(w);
         } else if self.auto_resize {

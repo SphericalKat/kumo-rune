@@ -1,4 +1,4 @@
-use rune::{El, GridTrack, col, el, row, row_reverse};
+use rune::{El, GridTrack, TxHandler, col, el, row, row_reverse};
 
 use crate::Theme;
 use crate::base::{Size, say};
@@ -178,6 +178,23 @@ pub(crate) fn under_error(control: El, error: FieldError, k: &Theme) -> El {
     Field::with_label(Label::new(""), control).error(error).build(k)
 }
 
+/// Makes a press on `label` focus `control`, as a web `label` does. Returns `label` unchanged when `control`
+/// has no keyed element, so a press on it does nothing.
+pub fn focus_from_label(label: El, control: &El) -> El {
+    match control_key(control) {
+        Some(key) => {
+            let key = key.to_owned();
+            label.on_press(TxHandler::from_erased(move |_, tx| tx.focus(key.clone(), false)))
+        }
+        None => label,
+    }
+}
+
+/// The key of the first keyed element in `control`, the scope that holds its Tab stops.
+fn control_key(control: &El) -> Option<&str> {
+    control.key_ref().or_else(|| control.children.iter().find_map(control_key))
+}
+
 /// A label, a control, and a description or an error under it.
 ///
 /// ```
@@ -285,7 +302,8 @@ impl<'a> Field<'a> {
             (Some(FieldError::Empty) | None, Some(text)) => Some(say(text, small, k.text_subtle).wrap()),
             (Some(FieldError::Empty) | None, None) => None,
         };
-        let label = (!self.hide_label && !self.label.is_blank()).then(|| self.label.build(k).unselectable());
+        let label = (!self.hide_label && !self.label.is_blank())
+            .then(|| focus_from_label(self.label.build(k).unselectable(), &self.control));
         if !self.horizontal {
             let e = col().gap(8.0);
             let e = if self.fit { e } else { e.w_full() };

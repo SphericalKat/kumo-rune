@@ -396,7 +396,7 @@ impl<'a> InputGroup<'a> {
             }
             root
         } else if individual {
-            let mut root = root_row();
+            let mut root = root_row().key(group_key.clone());
             let field_box = row()
                 .grow(1.0)
                 .shrink()
@@ -423,7 +423,7 @@ impl<'a> InputGroup<'a> {
             }
             root
         } else {
-            let mut e = root_row();
+            let mut e = root_row().key(group_key.clone());
             let rest = if self.invalid { k.danger } else { k.line };
             let focus = if self.invalid { k.danger } else { k.focus_soft() };
             e = still(if self.ringless { e } else { ringed(e, 1.0, rest, &[]) })

@@ -1,5 +1,5 @@
 use kumo_rune::type_::SM;
-use kumo_rune::{Button, ButtonVariant, Field, InputGroup, Label, Loader, Size, Theme, Tooltip, Ui, icons};
+use kumo_rune::{Button, ButtonVariant, Field, InputGroup, Label, Loader, Size, Theme, Tooltip, Ui, focus_from_label, icons};
 use rune::{El, Side, Span, TextEdit, col, el, rich};
 
 use super::Demos;
@@ -79,6 +79,7 @@ fn label(
 }
 
 fn field(label: Option<El>, control: El, under: Option<El>) -> El {
+    let label = label.map(|l| focus_from_label(l, &control));
     col().gap(8.0).children(label).child(control).children(under)
 }
 

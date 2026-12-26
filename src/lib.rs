@@ -69,7 +69,7 @@ pub use display::{
     TocGroup, kbd, surface,
 };
 pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
-pub use field::{Field, FieldError, Label};
+pub use field::{Field, FieldError, Label, focus_from_label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{Input, pressable};
 pub use input_area::InputArea;
