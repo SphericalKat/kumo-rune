@@ -1,4 +1,4 @@
-use kumo_rune::{Button, CommandPalette, ResultItem, SuggestState, Theme, icons, say, type_};
+use kumo_rune::{Button, CommandPalette, CommandPaletteDialog, ResultItem, SuggestState, Theme, icons, say, type_};
 use rune::{El, TextStyle, Tx, col, el, row};
 
 use super::Demos;
@@ -21,6 +21,8 @@ pub struct State {
     result_item: SuggestState,
     custom_parts: SuggestState,
     custom_list: SuggestState,
+    complete_open: bool,
+    complete_text: String,
 }
 
 impl State {
@@ -307,6 +309,31 @@ fn custom_list_demo(page: &SuggestState, k: &Theme, layer: &mut Vec<El>) -> El {
     )
 }
 
+fn complete_demo(page: &State, k: &Theme, layer: &mut Vec<El>) -> El {
+    let card = col()
+        .w_full()
+        .padding(16.0)
+        .gap(8.0)
+        .child(say("Open dialog", type_::SM, k.text_default))
+        .child(say("This view lives in CommandPaletteDialog.", type_::XS, k.text_subtle));
+    CommandPaletteDialog::new("palette-complete", page.complete_open)
+        .content(card)
+        .on_close(|s: &mut crate::State| s.pages.command_palette.complete_open = false)
+        .on_open_change_complete(|s: &mut crate::State, open| {
+            let word = if open { "opened" } else { "closed" }; let st = &mut s.pages.command_palette; let old = st.complete_text.clone(); st.complete_text = if old.is_empty() { word.into() } else { format!("{old}, {word}") };
+        })
+        .build(k, layer);
+    el().child(
+        col().items_start().gap(8.0)
+            .child(Button::new("Open dialog").on_press(|s: &mut crate::State| s.pages.command_palette.complete_open = true).build(k))
+            .child(say(
+                if page.complete_text.is_empty() { "No completion yet.".into() } else { page.complete_text.clone() },
+                type_::MD,
+                k.text_subtle,
+            )),
+    )
+}
+
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
     let page = &s.pages.command_palette;
     vec![
@@ -338,5 +365,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("ResultItem with Breadcrumbs", result_item_demo(&page.result_item, k, layer)),
         ("Custom Heading and Item Content", custom_parts_demo(&page.custom_parts, k, layer)),
         ("Custom List Content", custom_list_demo(&page.custom_list, k, layer)),
+        ("Transition Completion", complete_demo(page, k, layer)),
     ]
 }
