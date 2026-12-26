@@ -1,5 +1,5 @@
-use kumo_rune::{Button, Select, SelectOption, SelectState, Size, Text, Theme};
-use rune::{Align, El, Side, Tx, col, el, row};
+use kumo_rune::{Button, Link, Select, SelectOption, SelectState, Size, Text, Theme};
+use rune::{Align, El, Side, TextStyle, Tx, col, el, row};
 
 use super::Demos;
 
@@ -533,9 +533,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             ),
     );
 
-    let rich_error_message = col().items_start().gap(4.0).child(
-        Text::new("Issue Type is required.").size(Size::Sm).build(k),
-    );
+    let small_line = TextStyle::new(13.0, 400.0).lh(13.0 * 1.375);
+    let rich_error_message = row().flex_wrap().items_baseline().children([
+        Text::new("Issue Type").size(Size::Sm).leading(13.0 * 1.375).strong().error().build(k),
+        Text::new(" is required. ").size(Size::Sm).leading(13.0 * 1.375).error().build(k),
+        Link::new("Learn more", "#").font(small_line).build(k),
+    ]);
     let with_rich_error = Select::new(&s.ui, "select-rich-error", &page.open[29], |s: &mut crate::State| {
         &mut state(s).open[29]
     })
