@@ -1,21 +1,22 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, Anim, BoolHandler, Color, Cursor, Curve, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler,
-    Key, KeyEvent, KeyHandler, LayoutHandler, PointerHandler, ScrollSpec, Side, StateAccess, TextEdit, TextStyle,
+    Align, Anim, BoolHandler, Color, Cursor, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler, Key,
+    KeyEvent, KeyHandler, LayoutHandler, PointerHandler, ScrollSpec, Side, StateAccess, TextEdit, TextStyle,
     Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{Dismiss, Lens, StrHandler, scrim_key};
 
+use crate::base::Anchor;
 use crate::base::{
-    EASE, On, POPUP, SHADOW_LG, Size, browser_outline, close_on_outside_press, glyph, on, ringed, row_fill, say,
-    selection_color, settled, still,
+    On, SHADOW_LG, Size, browser_outline, close_on_outside_press, glyph, on, ringed, row_fill, say, selection_color,
+    still,
 };
 use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
 use crate::popup::inside;
+use crate::select::ListPlace;
 use crate::select::SelectOption;
-use crate::select::{Anchor, ListPlace};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Field, Theme, icons};
@@ -30,6 +31,8 @@ pub struct SuggestState {
     pub(crate) active: Option<usize>,
     /// The item index the palette last reported to `on_highlight`.
     pub(crate) reported: Option<usize>,
+    /// The open state `on_open_change_complete` last received.
+    pub(crate) announced: bool,
     /// The list shows every option until someone types.
     all: bool,
     width: f32,
@@ -55,6 +58,7 @@ impl Default for SuggestState {
             open: false,
             active: None,
             reported: None,
+            announced: false,
             all: false,
             width: 0.0,
             anchor_width: 0.0,
@@ -425,7 +429,7 @@ impl PopupWire {
     }
 
     /// Opens at `next` and asks for its row to be scrolled into view.
-    fn open_at(&self, mut s: StateAccess<'_>, next: Option<usize>) {
+    fn open_at(&self, mut s: StateAccess<'_>, tx: &mut Tx, next: Option<usize>) {
         let reveal = next.and_then(|at| {
             let state = (self.state)(s.reborrow());
             self.shown(state).get(at).map(|&idx| self.row_key(idx))
@@ -435,12 +439,13 @@ impl PopupWire {
             let state = (self.state)(s.reborrow());
             state.reveal = Some(row);
         }
+        self.sync_open(s, tx);
     }
 
     /// A trigger button press: closes when open, otherwise opens at the chosen option and returns `true`.
-    fn toggle_trigger(&self, mut s: StateAccess<'_>) -> bool {
+    fn toggle_trigger(&self, mut s: StateAccess<'_>, tx: &mut Tx) -> bool {
         if (self.state)(s.reborrow()).open {
-            self.close(s);
+            self.close(s, tx);
             return false;
         }
         let pos = {
@@ -449,7 +454,7 @@ impl PopupWire {
             state.open = true;
             self.selected_pos(state)
         };
-        self.open_at(s.reborrow(), pos);
+        self.open_at(s.reborrow(), tx, pos);
         true
     }
 
@@ -501,7 +506,7 @@ impl PopupWire {
         shown.iter().position(|&idx| self.selected.get(idx).copied().unwrap_or(false) && !self.items[idx].disabled)
     }
 
-    fn close(&self, mut s: StateAccess<'_>) {
+    fn close(&self, mut s: StateAccess<'_>, tx: &mut Tx) {
         let (reported, typed) = {
             let state = (self.state)(s.reborrow());
             let typed = (self.kind == Kind::Autocomplete && self.mode.completes()).then(|| state.typed.clone());
@@ -526,6 +531,7 @@ impl PopupWire {
         if reported && let Some(cb) = &self.on_highlight {
             cb(s.reborrow(), None);
         }
+        self.sync_open(s, tx);
     }
 
     /// The row a combobox highlights when its list opens from the keyboard.
@@ -751,37 +757,38 @@ impl PopupWire {
             .selection_color(selection_color(k))
             .autofocus()
             .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).search))
-            .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
+            .on_input_change_handler(TxHandler::from_erased(move |mut s, tx| {
                 {
                     let state = (typed.state)(s.reborrow());
                     state.all = false;
                     state.open = true;
                 }
                 typed.after_input(s.reborrow());
+                typed.sync_open(s.reborrow(), tx);
             }))
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 match &ev.key {
                     Key::Escape => {
-                        keys.close(s);
+                        keys.close(s, tx);
                         tx.focus(trigger.clone(), true);
                     }
                     Key::Enter => {
                         if (keys.state)(s.reborrow()).active.is_some() {
                             keys.pick_active(s, tx);
                         } else {
-                            keys.close(s);
+                            keys.close(s, tx);
                             tx.focus(trigger.clone(), true);
                         }
                     }
                     Key::Tab => {
-                        keys.close(s);
+                        keys.close(s, tx);
                         tx.focus(trigger.clone(), true);
                     }
                     key => return keys.step(s, key, tx),
                 }
                 true
             }))
-            .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)));
+            .on_focus_lost_handler(TxHandler::from_erased(move |s, tx| blur.close(s, tx)));
         still(ringed(row().w_full().h(36.0).corners([8.0, 8.0, 0.0, 0.0]).fill(k.control), 1.0, k.line, &[]))
             .focus_within_flat()
             .focus_within_ring(1.5, 0.0, k.focus_soft())
@@ -797,6 +804,12 @@ impl PopupWire {
         [mem.anchor_rect, mem.list_rect].into_iter().flatten().any(|r| inside(at, r))
     }
 
+    /// Reports an open or a close to `on_open_change_complete` once, at once.
+    fn sync_open(&self, mut s: StateAccess<'_>, tx: &mut Tx) {
+        let change = take_open_change((self.state)(s.reborrow()));
+        report_open_change(self.open_change_complete.as_ref(), change, s, tx);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn build_popup(
         &self,
@@ -809,15 +822,6 @@ impl PopupWire {
         max_height: Option<f32>,
         trigger_key: &str,
     ) {
-        if let Some(done) = settled(
-            &self.key,
-            state.open,
-            Curve::tween_proportional(POPUP, EASE),
-            Curve::tween_proportional(POPUP, EASE),
-            self.open_change_complete.as_ref(),
-        ) {
-            layer.push(done);
-        }
         if !state.open {
             return;
         }
@@ -893,14 +897,15 @@ impl PopupWire {
         // The list leaves the window together with its field.
         let popup = if self.modal {
             let wire = self.clone();
-            let on_dismiss = TxHandler::from_erased(move |s, _| wire.close(s));
+            let on_dismiss = TxHandler::from_erased(move |s, tx| wire.close(s, tx));
             Dismiss::modal_handler(scrim_key(anchor), on_dismiss).mount_anchored(popup, anchor, layer)
         } else {
             // A non-modal list closes on an outside press but does not stop it, so the page under it gets the press.
             let (covers, close) = (self.clone(), self.clone());
-            let popup = close_on_outside_press(popup, move |s, at| !covers.covers(s, at), move |s, _| close.close(s));
+            let popup =
+                close_on_outside_press(popup, move |s, at| !covers.covers(s, at), move |s, tx| close.close(s, tx));
             let wire = self.clone();
-            let on_dismiss = TxHandler::from_erased(move |s, _| wire.close(s));
+            let on_dismiss = TxHandler::from_erased(move |s, tx| wire.close(s, tx));
             Dismiss::escape_only_handler(on_dismiss).mount_anchored(popup, anchor, layer)
         };
         let place = ListPlace { margin: 4.5, ..self.place.clone() };
@@ -927,6 +932,21 @@ fn group_box(name: String, kids: Vec<El>, first: bool, kind: Kind, k: &Theme) ->
 }
 
 /// Stops a choice from changing the value while the field is read-only. The list still opens and stays open.
+/// The new open state if it differs from the last one reported, and records it as reported.
+fn take_open_change(state: &mut SuggestState) -> Option<bool> {
+    (state.open != state.announced).then(|| {
+        state.announced = state.open;
+        state.open
+    })
+}
+
+/// Calls `on_open_change_complete` with a change from [`take_open_change`], if there is one.
+fn report_open_change(done: Option<&On<bool>>, change: Option<bool>, s: StateAccess<'_>, tx: &mut Tx) {
+    if let (Some(open), Some(done)) = (change, done) {
+        done(open).call(s, tx);
+    }
+}
+
 fn guard_read_only(choose: Choose, read_only: bool) -> Choose {
     if read_only { Rc::new(|_, _, _| {}) } else { choose }
 }
@@ -1269,14 +1289,17 @@ impl<'a> Autocomplete<'a> {
         let (access, words, chosen, changed) = (Rc::clone(&self.access), Rc::clone(&items), self.choose, self.change);
         let change_c = changed.clone();
         let highlight_cb = self.on_highlight.clone();
+        let open_done = self.body.open_change_complete.clone();
         let choose: Choose = Rc::new(move |mut s, idx, tx| {
             let label = words[idx].label.clone();
-            {
+            let change = {
                 let field = access(s.reborrow());
                 field.edit.replace_text(&label);
                 field.typed = label.clone();
                 field.close();
-            }
+                take_open_change(field)
+            };
+            report_open_change(open_done.as_ref(), change, s.reborrow(), tx);
             if let Some(cb) = &highlight_cb {
                 cb(s.reborrow(), None);
             }
@@ -1334,7 +1357,7 @@ impl<'a> Autocomplete<'a> {
             .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pad)
-            .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
+            .on_input_change_handler(TxHandler::from_erased(move |mut s, tx| {
                 {
                     let state = (typed.state)(s.reborrow());
                     state.all = false;
@@ -1342,15 +1365,16 @@ impl<'a> Autocomplete<'a> {
                     state.open = !state.edit.text.is_empty();
                 }
                 typed.after_input(s.reborrow());
+                typed.sync_open(s.reborrow(), tx);
                 if let Some(f) = &change {
                     let now = (typed.state)(s.reborrow()).typed.clone();
                     f(s, &now);
                 }
             }))
-            .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)))
+            .on_focus_lost_handler(TxHandler::from_erased(move |s, tx| blur.close(s, tx)))
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 match &ev.key {
-                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s, tx),
                     // Kumo clears the text and lets Escape close the dialog around the field too.
                     Key::Escape => {
                         let cleared = {
@@ -1376,17 +1400,17 @@ impl<'a> Autocomplete<'a> {
                             state.open = true;
                             keys.open_highlight(state, &ev.key)
                         };
-                        keys.open_at(s, pos);
+                        keys.open_at(s, tx, pos);
                     }
                     Key::Enter if (keys.state)(s.reborrow()).open => {
                         if (keys.state)(s.reborrow()).active.is_some() {
                             keys.pick_active(s, tx);
                         } else {
-                            keys.close(s);
+                            keys.close(s, tx);
                         }
                     }
                     Key::Tab if (keys.state)(s.reborrow()).open => {
-                        keys.close(s);
+                        keys.close(s, tx);
                         // Tab closes the list and still moves focus, as in Kumo.
                         return false;
                     }
@@ -1398,7 +1422,7 @@ impl<'a> Autocomplete<'a> {
         let mut input = wire.bind_input(input, state);
         if self.open_on_input_click {
             let open = wire.clone();
-            input = input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, _| {
+            input = input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, tx| {
                 if !(open.state)(s.reborrow()).open {
                     let pos = {
                         let state = (open.state)(s.reborrow());
@@ -1409,7 +1433,7 @@ impl<'a> Autocomplete<'a> {
                             .then_some(0)
                             .filter(|_| !open.shown(state).is_empty())
                     };
-                    open.open_at(s, pos);
+                    open.open_at(s.reborrow(), tx, pos);
                 }
                 false
             }));
@@ -1900,10 +1924,12 @@ impl<'a> Combobox<'a> {
         let (access, words, change, change_many) =
             (Rc::clone(&self.access), Rc::clone(&items), self.choose.clone(), self.choose_many.clone());
         let cb_choose = self.on_highlight.clone();
+        let open_done = self.body.open_change_complete.clone();
         let choose: Choose = if self.multiple {
             let chosen_now = self.selected_many.clone();
             let cb_many = cb_choose.clone();
-            Rc::new(move |mut s, idx, _| {
+            let open_done = open_done.clone();
+            Rc::new(move |mut s, idx, tx| {
                 let id = words[idx].id.clone();
                 let mut next = chosen_now.clone();
                 match next.iter().position(|x| *x == id) {
@@ -1912,15 +1938,16 @@ impl<'a> Combobox<'a> {
                     }
                     None => next.push(id),
                 }
-                let closed = {
+                let (closed, change_open) = {
                     let field = access(s.reborrow());
                     let typed = !field.edit.text.is_empty();
                     field.edit.clear();
                     if typed {
                         field.close();
                     }
-                    typed
+                    (typed, take_open_change(field))
                 };
+                report_open_change(open_done.as_ref(), change_open, s.reborrow(), tx);
                 if closed && let Some(cb) = &cb_many {
                     cb(s.reborrow(), None);
                 }
@@ -1932,11 +1959,13 @@ impl<'a> Combobox<'a> {
             let cb_single = cb_choose;
             Rc::new(move |mut s, idx, tx| {
                 let (label, id) = (words[idx].label.clone(), words[idx].id.clone());
-                {
+                let change_open = {
                     let field = access(s.reborrow());
                     field.edit.replace_text(&label);
                     field.close();
-                }
+                    take_open_change(field)
+                };
+                report_open_change(open_done.as_ref(), change_open, s.reborrow(), tx);
                 if let Some(cb) = &cb_single {
                     cb(s.reborrow(), None);
                 }
@@ -2014,7 +2043,8 @@ impl<'a> Combobox<'a> {
         let (pr, icon, clear_right, caret_right) = input_icons(self.body.size);
         let escape_focus = field_key.to_owned();
         let (typed, keys, blur) = (wire.clone(), wire.clone(), wire.clone());
-        let clear_change = self.choose.clone().filter(|_| has_value);
+        let read_only = self.body.read_only;
+        let clear_change = self.choose.clone().filter(|_| has_value && !read_only);
         let clear_change_input = clear_change.clone();
         let clear_change_escape = clear_change.clone();
         let input = bare(&state.edit, font, k, &self.body.placeholder)
@@ -2031,22 +2061,25 @@ impl<'a> Combobox<'a> {
             .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pr)
-            .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
+            .on_input_change_handler(TxHandler::from_erased(move |mut s, tx| {
                 {
                     let state = (typed.state)(s.reborrow());
                     state.all = false;
                     state.open = true;
                 }
                 typed.after_input(s.reborrow());
+                typed.sync_open(s.reborrow(), tx);
                 let empty = (typed.state)(s.reborrow()).edit.text.is_empty();
                 if empty && let Some(f) = &clear_change_input {
                     f(s, None);
                 }
             }))
-            .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)))
+            .on_focus_lost_handler(TxHandler::from_erased(move |s, tx| blur.close(s, tx)))
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 match &ev.key {
-                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s, tx),
+                    // A read-only field keeps its text, so Escape only goes on to the dialog around the field.
+                    Key::Escape if read_only => return pass_escape(tx, &escape_focus),
                     Key::Escape => {
                         {
                             let state = (keys.state)(s.reborrow());
@@ -2065,17 +2098,17 @@ impl<'a> Combobox<'a> {
                             state.open = true;
                             keys.open_highlight(state, &ev.key)
                         };
-                        keys.open_at(s, pos);
+                        keys.open_at(s, tx, pos);
                     }
                     Key::Enter if (keys.state)(s.reborrow()).open => {
                         if (keys.state)(s.reborrow()).active.is_some() {
                             keys.pick_active(s, tx);
                         } else {
-                            keys.close(s);
+                            keys.close(s, tx);
                         }
                     }
                     Key::Tab if (keys.state)(s.reborrow()).open => {
-                        keys.close(s);
+                        keys.close(s, tx);
                         // Tab closes the list and still moves focus, as in Kumo.
                         return false;
                     }
@@ -2087,7 +2120,7 @@ impl<'a> Combobox<'a> {
         let input = wire.bind_input(input, state);
         let input = if self.open_on_input_click {
             let open = wire.clone();
-            input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, _| {
+            input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, tx| {
                 let pos = {
                     let state = (open.state)(s.reborrow());
                     if state.open {
@@ -2099,7 +2132,7 @@ impl<'a> Combobox<'a> {
                     }
                 };
                 if let Some(pos) = pos {
-                    open.open_at(s, pos);
+                    open.open_at(s.reborrow(), tx, pos);
                 }
                 false
             }))
@@ -2122,8 +2155,11 @@ impl<'a> Combobox<'a> {
             let clear_state = Rc::clone(&self.access);
             let clear_wire = wire.clone();
             let clear = part("Clear selection", (&icons::X).into(), icon, clear_right, k.text_default);
+            // Read-only keeps the button in view, as Kumo does, but a press does nothing.
             let clear = if disabled {
                 clear.layer_opacity(0.0).aria_disabled(true)
+            } else if read_only {
+                clear
             } else {
                 clear.on_press(TxHandler::from_erased(move |mut s, tx| {
                     let state = (clear_state)(s.reborrow());
@@ -2144,7 +2180,7 @@ impl<'a> Combobox<'a> {
         } else {
             let toggle = wire.clone();
             caret.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
-                toggle.toggle_trigger(s.reborrow());
+                toggle.toggle_trigger(s.reborrow(), tx);
                 tx.focus(focus.clone(), false);
             }))
         };
@@ -2233,7 +2269,7 @@ impl<'a> Combobox<'a> {
         let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
         btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
-            let opened = toggle.toggle_trigger(s.reborrow());
+            let opened = toggle.toggle_trigger(s.reborrow(), tx);
             if opened && let Some(key) = &search_focus_press {
                 tx.focus(key.clone(), false);
             }
@@ -2242,7 +2278,7 @@ impl<'a> Combobox<'a> {
         let search_focus = search_focus.clone();
         btn.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
             match &ev.key {
-                Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s, tx),
                 Key::Down | Key::Up if !(keys.state)(s.reborrow()).open => {
                     let pos = {
                         let state = (keys.state)(s.reborrow());
@@ -2250,7 +2286,7 @@ impl<'a> Combobox<'a> {
                         state.open = true;
                         keys.open_highlight(state, &ev.key)
                     };
-                    keys.open_at(s.reborrow(), pos);
+                    keys.open_at(s.reborrow(), tx, pos);
                     if let Some(key) = &search_focus {
                         tx.focus(key.clone(), true);
                     }
@@ -2321,7 +2357,7 @@ impl<'a> Combobox<'a> {
         let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
         btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
-            let opened = toggle.toggle_trigger(s.reborrow());
+            let opened = toggle.toggle_trigger(s.reborrow(), tx);
             if opened && let Some(key) = &search_focus_press {
                 tx.focus(key.clone(), false);
             }
@@ -2330,7 +2366,7 @@ impl<'a> Combobox<'a> {
         let search_focus = search_focus.clone();
         btn.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
             match &ev.key {
-                Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s, tx),
                 Key::Down | Key::Up if !(keys.state)(s.reborrow()).open => {
                     let pos = {
                         let state = (keys.state)(s.reborrow());
@@ -2338,7 +2374,7 @@ impl<'a> Combobox<'a> {
                         state.open = true;
                         keys.open_highlight(state, &ev.key)
                     };
-                    keys.open_at(s.reborrow(), pos);
+                    keys.open_at(s.reborrow(), tx, pos);
                     if let Some(key) = &search_focus {
                         tx.focus(key.clone(), true);
                     }
@@ -2364,6 +2400,7 @@ impl<'a> Combobox<'a> {
         measure: &dyn Fn(El) -> El,
     ) -> El {
         let disabled = self.body.disabled;
+        let read_only = self.body.read_only;
         let (h_min, _, _, radius, font) = metrics(self.body.size);
         let (rest, focused) = field_ring(k, invalid);
         let mut outer = col()
@@ -2404,18 +2441,19 @@ impl<'a> Combobox<'a> {
             .pt(4.0)
             .pl(8.0)
             .pr(8.0)
-            .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
+            .on_input_change_handler(TxHandler::from_erased(move |mut s, tx| {
                 {
                     let state = (typed.state)(s.reborrow());
                     state.all = false;
                     state.open = true;
                 }
                 typed.after_input(s.reborrow());
+                typed.sync_open(s.reborrow(), tx);
             }))
-            .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)))
+            .on_focus_lost_handler(TxHandler::from_erased(move |s, tx| blur.close(s, tx)))
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 match &ev.key {
-                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s, tx),
                     Key::Escape => {
                         {
                             let state = (keys.state)(s.reborrow());
@@ -2446,22 +2484,22 @@ impl<'a> Combobox<'a> {
                             state.open = true;
                             keys.open_highlight(state, &ev.key)
                         };
-                        keys.open_at(s, pos);
+                        keys.open_at(s, tx, pos);
                     }
                     Key::Enter if (keys.state)(s.reborrow()).open => {
                         if (keys.state)(s.reborrow()).active.is_some() {
                             keys.pick_active(s, tx);
                         } else {
-                            keys.close(s);
+                            keys.close(s, tx);
                         }
                     }
                     Key::Tab if (keys.state)(s.reborrow()).open => {
-                        keys.close(s);
+                        keys.close(s, tx);
                         // Tab closes the list and still moves focus, as in Kumo.
                         return false;
                     }
                     Key::Backspace
-                        if {
+                        if !read_only && {
                             let state = (keys.state)(s.reborrow());
                             state.edit.text.is_empty() && !chosen_now.is_empty()
                         } =>
@@ -2481,7 +2519,7 @@ impl<'a> Combobox<'a> {
         input = wire.bind_input(input, state);
         let mut input = if self.open_on_input_click {
             let open = wire.clone();
-            input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, _| {
+            input.on_input_press_handler(InputPressHandler::from_erased(move |mut s, _, tx| {
                 let pos = {
                     let state = (open.state)(s.reborrow());
                     if state.open {
@@ -2493,7 +2531,7 @@ impl<'a> Combobox<'a> {
                     }
                 };
                 if let Some(pos) = pos {
-                    open.open_at(s, pos);
+                    open.open_at(s.reborrow(), tx, pos);
                 }
                 false
             }))
@@ -2517,7 +2555,7 @@ impl<'a> Combobox<'a> {
                 .px(4.0)
                 .py(4.0)
                 .child(glyph(&icons::X, 10.0, k.text_default));
-            if !disabled {
+            if !disabled && !read_only {
                 let remove_id = id.clone();
                 remove = remove.on_press(TxHandler::from_erased(move |s, tx| {
                     let next: Vec<String> = current.iter().filter(|x| **x != remove_id).cloned().collect();
@@ -2553,7 +2591,7 @@ impl<'a> Combobox<'a> {
             .focusable(!disabled)
             .tab_index(-1)
             .no_focus_ring();
-            if !disabled {
+            if !disabled && !read_only {
                 let nav_keys = chip_keys.clone();
                 let remove_change = self.choose_many.clone();
                 let current = self.selected_many.clone();
@@ -2588,7 +2626,7 @@ impl<'a> Combobox<'a> {
                                 state.open = true;
                                 chip_wire.open_highlight(state, &ev.key)
                             };
-                            chip_wire.open_at(s, pos);
+                            chip_wire.open_at(s, tx, pos);
                             tx.focus(field.clone(), true);
                         }
                         Key::Text(text) if !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt) => {
@@ -2601,6 +2639,7 @@ impl<'a> Combobox<'a> {
                                     state.open = true;
                                 }
                                 chip_wire.after_input(s.reborrow());
+                                chip_wire.sync_open(s.reborrow(), tx);
                             }
                         }
                         _ => return false,
@@ -2623,7 +2662,7 @@ impl<'a> Combobox<'a> {
 fn list_width(anchor: Option<&Anchor>, width: Option<f32>, state: &SuggestState) -> f32 {
     match anchor {
         Some(Anchor::Rect(rect)) => rect[2],
-        Some(Anchor::Element(_)) if width.is_none() => state.anchor_width,
+        Some(Anchor::Key(_)) if width.is_none() => state.anchor_width,
         _ => width.unwrap_or(state.width),
     }
 }
@@ -2631,7 +2670,7 @@ fn list_width(anchor: Option<&Anchor>, width: Option<f32>, state: &SuggestState)
 /// The layout handler of a field. It records the field's box and width. For an element anchor, it also reads that element's width.
 fn measure_field(measure: Lens<SuggestState>, anchor: Option<Anchor>) -> LayoutHandler {
     let element = match anchor {
-        Some(Anchor::Element(key)) => Some(key),
+        Some(Anchor::Key(key)) => Some(key),
         _ => None,
     };
     LayoutHandler::from_erased(move |mut s, rect, tx| {

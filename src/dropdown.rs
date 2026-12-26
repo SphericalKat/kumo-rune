@@ -9,8 +9,8 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Anchor, Beneath, EASE, FAST, On, POPUP, close_at_once, close_on_outside_press, fade, glyph, on, popup_motion, recolor,
-    row_fill, say, settle_at_once, settled, watch_window,
+    Anchor, Beneath, EASE, FAST, On, POPUP, close_at_once, close_on_outside_press, fade, glyph, on, popup_motion,
+    recolor, row_fill, say, settle_at_once, settled, watch_window,
 };
 use crate::popup::{inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};

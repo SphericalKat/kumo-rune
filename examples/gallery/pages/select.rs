@@ -85,7 +85,8 @@ pub struct State {
     long_list: Option<String>,
     hover_off: Option<String>,
     highlighted: Option<String>,
-    last_complete: String,
+    opened: usize,
+    closed: usize,
     behind: usize,
 }
 
@@ -116,7 +117,8 @@ impl Default for State {
             long_list: None,
             hover_off: None,
             highlighted: None,
-            last_complete: String::new(),
+            opened: 0,
+            closed: 0,
             behind: 0,
         }
     }
@@ -601,11 +603,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .width(280.0)
     .options(issues())
     .on_open_change_complete(|s: &mut crate::State, open: bool| {
-        state(s).last_complete = if open { "opened".into() } else { "closed".into() };
+        if open { state(s).opened += 1 } else { state(s).closed += 1 }
     })
     .build(k, layer);
     let complete_demo = col().items_start().gap(8.0).child(complete).child(
-        Text::new(format!("Last change complete: {}", page.last_complete)).size(Size::Sm).secondary().build(k),
+        Text::new(format!("Opened: {} Closed: {}", page.opened, page.closed)).size(Size::Sm).secondary().build(k),
     );
 
     vec![

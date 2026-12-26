@@ -114,7 +114,8 @@ pub struct State {
     modal_off: SuggestState,
     behind: usize,
     complete: SuggestState,
-    last_complete: String,
+    opened: usize,
+    closed: usize,
 }
 
 impl Default for State {
@@ -143,7 +144,8 @@ impl Default for State {
             modal_off: SuggestState::default(),
             behind: 0,
             complete: SuggestState::default(),
-            last_complete: String::new(),
+            opened: 0,
+            closed: 0,
         }
     }
 }
@@ -394,11 +396,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .placeholder("Search fruits…")
         .options(FRUITS[..10].iter().copied())
         .on_open_change_complete(|s: &mut crate::State, open: bool| {
-            state(s).last_complete = if open { "opened".into() } else { "closed".into() };
+            if open { state(s).opened += 1 } else { state(s).closed += 1 }
         })
         .build(k, layer);
     let complete_demo = col().items_start().gap(8.0).child(complete).child(
-        Text::new(format!("Last change complete: {}", page.last_complete)).size(Size::Sm).secondary().build(k),
+        Text::new(format!("Opened: {} Closed: {}", page.opened, page.closed)).size(Size::Sm).secondary().build(k),
     );
 
     vec![

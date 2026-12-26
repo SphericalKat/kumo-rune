@@ -1,16 +1,17 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, Anim, BoolHandler, Color, Cursor, Curve, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods,
-    ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, ScrollSpec,
+    Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
+use crate::base::Anchor;
 use crate::base::{
-    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_outline, close_on_outside_press, fade, glyph, on, ringed,
-    row_fill, say, settled, still,
+    On, SHADOW_LG, SHADOW_XS, Size, browser_outline, close_on_outside_press, fade, glyph, on, ringed, row_fill, say,
+    still,
 };
 use crate::field::{FieldError, Label};
 use crate::input::metrics;
@@ -93,6 +94,7 @@ struct Wiring {
     highlight_on_hover: bool,
     highlight: Option<Highlight>,
     read_only: bool,
+    open_change_complete: Option<On<bool>>,
 }
 
 impl Wiring {
@@ -155,8 +157,16 @@ impl Wiring {
         self.report(s, old, Some(i));
     }
 
-    fn open_state(&self, mut s: StateAccess<'_>, highlight: Option<usize>, by_key: bool) {
+    /// Reports a change of the open state to `on_open_change_complete`, once, at once.
+    fn report_change(&self, s: StateAccess<'_>, tx: &mut Tx, open: bool) {
+        if let Some(done) = &self.open_change_complete {
+            done(open).call(s, tx);
+        }
+    }
+
+    fn open_state(&self, mut s: StateAccess<'_>, tx: &mut Tx, highlight: Option<usize>, by_key: bool) {
         let mut old = None;
+        let was_open = self.is_open(s.reborrow());
         (self.state)(s.reborrow()).open();
         self.set_mem(s.reborrow(), |mem| {
             old = mem.highlight;
@@ -169,11 +179,15 @@ impl Wiring {
                 mem.over_trigger = true;
             }
         });
+        if !was_open {
+            self.report_change(s.reborrow(), tx, true);
+        }
         self.report(s, old, highlight);
     }
 
-    fn close(&self, mut s: StateAccess<'_>) {
+    fn close(&self, mut s: StateAccess<'_>, tx: &mut Tx) {
         let mut old = None;
+        let was_open = self.is_open(s.reborrow());
         (self.state)(s.reborrow()).close();
         self.set_mem(s.reborrow(), |mem| {
             old = mem.highlight;
@@ -183,10 +197,13 @@ impl Wiring {
             mem.by_key = false;
             mem.typing.clear();
         });
+        if was_open {
+            self.report_change(s.reborrow(), tx, false);
+        }
         self.report(s, old, None);
     }
 
-    fn open_with_selection(&self, s: StateAccess<'_>, first: bool, last: bool) {
+    fn open_with_selection(&self, s: StateAccess<'_>, tx: &mut Tx, first: bool, last: bool) {
         let count = self.opts.len();
         let highlight = self.selected_index().or_else(|| {
             if count == 0 {
@@ -199,7 +216,7 @@ impl Wiring {
                 None
             }
         });
-        self.open_state(s, highlight, true);
+        self.open_state(s, tx, highlight, true);
     }
 
     fn choose_option(&self, mut s: StateAccess<'_>, i: usize, tx: &mut Tx, by_key: bool) {
@@ -215,7 +232,7 @@ impl Wiring {
             }
         } else {
             self.set_mem(s.reborrow(), |mem| mem.force_ring = by_key);
-            self.close(s.reborrow());
+            self.close(s.reborrow(), tx);
             if let Some(choose) = &self.choose {
                 choose(s, &id, tx);
             }
@@ -334,19 +351,19 @@ impl Wiring {
         let mods = ev.mods;
         match &ev.key {
             Key::Enter => {
-                self.open_with_selection(s, true, false);
+                self.open_with_selection(s, tx, true, false);
                 true
             }
             Key::Text(t) if t == " " => {
-                self.open_with_selection(s, true, false);
+                self.open_with_selection(s, tx, true, false);
                 true
             }
             Key::Down => {
-                self.open_with_selection(s, true, false);
+                self.open_with_selection(s, tx, true, false);
                 true
             }
             Key::Up => {
-                self.open_with_selection(s, true, true);
+                self.open_with_selection(s, tx, true, true);
                 true
             }
             Key::Text(t) if single_char(t) && !mods.ctrl && !mods.alt && !mods.cmd && !mods.logo => {
@@ -355,7 +372,7 @@ impl Wiring {
             // Tab closes an open list and still moves focus, as in Kumo.
             Key::Tab => {
                 if (self.state)(s.reborrow()).is_open() {
-                    self.close(s);
+                    self.close(s, tx);
                 }
                 false
             }
@@ -375,12 +392,12 @@ impl Wiring {
         match &ev.key {
             Key::Escape if mods == Mods::default() => {
                 self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
-                self.close(s);
+                self.close(s, tx);
                 true
             }
             Key::Tab => {
                 self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
-                self.close(s);
+                self.close(s, tx);
                 // Tab closes the list and still moves focus, as in Kumo.
                 false
             }
@@ -802,11 +819,12 @@ impl<'a> Select<'a> {
         // Kumo's list is at least as wide as its anchor. The width of an anchor by key is read from the layout.
         let anchor_width = match &self.anchor {
             Some(Anchor::Rect(rect)) => Some(rect[2]),
-            Some(Anchor::Element(_)) => remembered.as_ref().and_then(|m| m.element).map(|r| r[2]).or(self.width),
+            Some(Anchor::Key(_)) => remembered.as_ref().and_then(|m| m.element).map(|r| r[2]).or(self.width),
             None => anchor_rect.map(|r| r[2]).or(self.width),
         };
         let name = self.name.clone().or_else(|| self.label.clone()).unwrap_or_else(|| self.placeholder.clone());
         let wiring = Wiring {
+            open_change_complete: self.open_change_complete.clone(),
             key: key.clone(),
             state: self.lens.clone(),
             ui: ui_handle.map(|ui| Rc::clone(&ui.lens)),
@@ -919,9 +937,9 @@ impl<'a> Select<'a> {
         } else {
             trigger = trigger.focusable(true).press_on_down();
             let press = wiring.clone();
-            trigger = trigger.on_press(TxHandler::from_erased(move |mut s, _tx| {
+            trigger = trigger.on_press(TxHandler::from_erased(move |mut s, tx| {
                 if (press.state)(s.reborrow()).is_open() {
-                    press.close(s);
+                    press.close(s, tx);
                 } else {
                     let hl = press.selected_index();
                     let ring = press
@@ -929,7 +947,7 @@ impl<'a> Select<'a> {
                         .as_ref()
                         .and_then(|ui| (ui)(s.reborrow()).selects.get(&press.key).map(|mem| mem.keyboard_focus))
                         .unwrap_or(false);
-                    press.open_state(s, hl, ring);
+                    press.open_state(s, tx, hl, ring);
                 }
             }));
             let keys = wiring.clone();
@@ -969,7 +987,7 @@ impl<'a> Select<'a> {
         let trigger = trigger.read_only(self.read_only);
         let anchor_key = trigger_key(&key);
         let mut anchor = row().key(anchor_key.clone()).child(trigger);
-        if let (Some(Anchor::Element(element)), Some(ui)) = (&self.anchor, wiring.ui.clone()) {
+        if let (Some(Anchor::Key(element)), Some(ui)) = (&self.anchor, wiring.ui.clone()) {
             let (element, key) = (element.clone(), wiring.key.clone());
             anchor = anchor.on_layout_any(move |_, tx| {
                 let (ui, key) = (Rc::clone(&ui), key.clone());
@@ -1013,15 +1031,6 @@ impl<'a> Select<'a> {
             body = body.child(say(description.clone(), small, k.text_subtle).wrap());
         }
 
-        if let Some(done) = settled(
-            &key,
-            open,
-            Curve::tween_proportional(POPUP, EASE),
-            Curve::tween_proportional(POPUP, EASE),
-            self.open_change_complete.as_ref(),
-        ) {
-            layer.push(done);
-        }
         if !open {
             return body;
         }
@@ -1218,12 +1227,12 @@ impl<'a> Select<'a> {
         }));
         // Focus that leaves the list, such as by Tab, closes it.
         let left = wiring.clone();
-        surface = surface.on_focus_lost_handler(TxHandler::from_erased(move |s, _| left.close(s)));
+        surface = surface.on_focus_lost_handler(TxHandler::from_erased(move |s, tx| left.close(s, tx)));
         let keys = wiring.clone();
         surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.list_key_pressed(s, ev, tx)));
 
         let close = wiring.clone();
-        let on_dismiss = TxHandler::from_erased(move |mut s, _| close.close(s.reborrow()));
+        let on_dismiss = TxHandler::from_erased(move |mut s, tx| close.close(s.reborrow(), tx));
         let place = ListPlace {
             side: self.side,
             align: self.align,
@@ -1234,12 +1243,16 @@ impl<'a> Select<'a> {
         };
         let mut surface = if self.modal {
             // The scrim takes outside presses and Tab leaves the list, as in Kumo's modal Select.
-            Dismiss::outside_only_handler(scrim_key(&key), on_dismiss).mount_anchored(surface, place.key(&anchor_key), layer)
+            Dismiss::outside_only_handler(scrim_key(&key), on_dismiss).mount_anchored(
+                surface,
+                place.key(&anchor_key),
+                layer,
+            )
         } else {
             // A non-modal list closes on an outside press but does not stop it, so the page under it gets the press.
             let (covers, close) = (wiring.clone(), wiring.clone());
             let surface =
-                close_on_outside_press(surface, move |s, at| !covers.covers(s, at), move |s, _| close.close(s));
+                close_on_outside_press(surface, move |s, at| !covers.covers(s, at), move |s, tx| close.close(s, tx));
             Dismiss::escape_only_handler(on_dismiss).mount_anchored(surface, place.key(&anchor_key), layer)
         };
         let room = |y: f32, h: f32| {
@@ -1286,37 +1299,10 @@ impl<'a> Select<'a> {
                         over.set_mem(s, |mem| mem.over_trigger = on);
                     }))
                     .press_on_down()
-                    .on_press(TxHandler::from_erased(move |s, _| close.close(s))),
+                    .on_press(TxHandler::from_erased(move |s, tx| close.close(s, tx))),
             );
         }
         body
-    }
-}
-
-/// Where a list sits: beside the trigger, another element, or a rectangle in window points.
-#[derive(Clone)]
-pub enum Anchor {
-    /// The key of an element in the window.
-    Element(String),
-    /// `[x, y, width, height]` in window points.
-    Rect([f32; 4]),
-}
-
-impl From<&str> for Anchor {
-    fn from(key: &str) -> Anchor {
-        Anchor::Element(key.to_owned())
-    }
-}
-
-impl From<String> for Anchor {
-    fn from(key: String) -> Anchor {
-        Anchor::Element(key)
-    }
-}
-
-impl From<[f32; 4]> for Anchor {
-    fn from(rect: [f32; 4]) -> Anchor {
-        Anchor::Rect(rect)
     }
 }
 
@@ -1341,7 +1327,7 @@ impl ListPlace {
     /// The element the list is attached to: the anchor element if one is set, else `trigger`.
     pub(crate) fn key<'a>(&'a self, trigger: &'a str) -> &'a str {
         match &self.anchor {
-            Some(Anchor::Element(key)) => key,
+            Some(Anchor::Key(key)) => key,
             _ => trigger,
         }
     }
