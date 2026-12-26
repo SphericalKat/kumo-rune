@@ -63,6 +63,7 @@ pub struct Dialog<'a> {
     trigger_key: Option<String>,
     ui: Option<&'a Ui>,
     on_open_change_complete: Option<On<bool>>,
+    disable_pointer: bool,
 }
 
 impl<'a> Dialog<'a> {
@@ -85,12 +86,19 @@ impl<'a> Dialog<'a> {
             trigger_key: None,
             ui: None,
             on_open_change_complete: None,
+            disable_pointer: false,
         }
     }
 
     /// The window's [`Ui`], so that nothing below reacts to presses while the dialog closes.
     pub fn ui(mut self, ui: &'a Ui) -> Self {
         self.ui = Some(ui);
+        self
+    }
+
+    /// Keeps the dialog open on a press outside it. Escape and the close button still close it.
+    pub fn disable_pointer_dismissal(mut self, disabled: bool) -> Self {
+        self.disable_pointer = disabled;
         self
     }
 
@@ -220,7 +228,10 @@ impl<'a> Dialog<'a> {
         });
         let mut dialog = headless::Dialog::new(self.key.clone()).label(self.title.clone()).open(true);
         if self.alert {
-            dialog = dialog.role("alertdialog").click_outside(false);
+            dialog = dialog.role("alertdialog");
+        }
+        if self.alert || self.disable_pointer {
+            dialog = dialog.click_outside(false);
         }
         if let Some(text) = self.text {
             dialog = dialog.description(text);
@@ -406,6 +417,7 @@ pub struct LayerDialog<'a> {
     trigger_key: Option<String>,
     still: bool,
     on_open_change_complete: Option<On<bool>>,
+    disable_pointer: bool,
 }
 
 impl<'a> LayerDialog<'a> {
@@ -431,6 +443,7 @@ impl<'a> LayerDialog<'a> {
             trigger_key: None,
             still: false,
             on_open_change_complete: None,
+            disable_pointer: false,
         }
     }
 
@@ -506,6 +519,12 @@ impl<'a> LayerDialog<'a> {
     /// The key of the control that opened this dialog.
     pub fn trigger_key(mut self, key: impl Into<String>) -> Self {
         self.trigger_key = Some(key.into());
+        self
+    }
+
+    /// Keeps the dialog open on a press outside it. Escape and the close button still close it.
+    pub fn disable_pointer_dismissal(mut self, disabled: bool) -> Self {
+        self.disable_pointer = disabled;
         self
     }
 
@@ -772,7 +791,10 @@ impl<'a> LayerDialog<'a> {
         }
         let mut dialog = headless::Dialog::new(self.key.clone()).label(self.title.clone()).open(true);
         if self.alert {
-            dialog = dialog.role("alertdialog").click_outside(false);
+            dialog = dialog.role("alertdialog");
+        }
+        if self.alert || self.disable_pointer {
+            dialog = dialog.click_outside(false);
         }
         if self.dismiss_disabled {
             dialog = dialog.close_disabled(true);

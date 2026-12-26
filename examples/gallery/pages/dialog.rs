@@ -15,6 +15,7 @@ pub struct State {
     menu_open: bool,
     complete_open: bool,
     complete_text: String,
+    pointer_open: bool,
 }
 
 impl Default for State {
@@ -29,6 +30,7 @@ impl Default for State {
             menu_open: false,
             complete_open: false,
             complete_text: String::new(),
+            pointer_open: false,
         }
     }
 }
@@ -454,6 +456,17 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
+    {
+        let close = close_handler(11);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        Dialog::new("dialog-pointer", "Keep open", p.pointer_open)
+            .text("A press outside does not close this dialog. Escape and Cancel do.")
+            .content(simple_dialog("Keep open", lorem(), Some(actions(vec![cancel], k)), close, k))
+            .on_close(|s: &mut crate::State| page(s).pointer_open = false)
+            .disable_pointer_dismissal(true)
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
     let size_buttons = row().gap(8.0).children(size_meta.iter().enumerate().map(|(idx, &(_, label, _, px))| {
         Button::new(format!("{label} ({px})"))
             .on_press(move |s: &mut crate::State| page(s).sizes_open = Some(idx))
@@ -494,6 +507,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     type_::MD,
                     k.text_subtle,
                 )),
+        ),
+        (
+            "Pointer Dismissal Disabled",
+            Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).pointer_open = true).build(k),
         ),
     ]
 }

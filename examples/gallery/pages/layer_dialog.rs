@@ -29,6 +29,7 @@ pub struct State {
     size_date: TextEdit,
     complete_open: bool,
     complete_text: String,
+    pointer_open: bool,
 }
 
 impl Default for State {
@@ -56,6 +57,7 @@ impl Default for State {
             size_date: TextEdit::new("2026-09-09"),
             complete_open: false,
             complete_text: String::new(),
+            pointer_open: false,
         }
     }
 }
@@ -565,6 +567,15 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k, layer);
     }
 
+    {
+        let body = secondary("A press outside does not close this dialog. Escape and the close button do.", k);
+        LayerDialog::new(&s.ui, "layer-pointer", "Keep open", body, p.pointer_open)
+            .viewport(width, height)
+            .disable_pointer_dismissal(true)
+            .on_close(|s: &mut crate::State| page(s).pointer_open = false)
+            .build(k, layer);
+    }
+
     vec![
         (
             "Action",
@@ -721,5 +732,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     k.text_subtle,
                 )),
         ),
+        (
+            "Pointer Dismissal Disabled",
+            Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).pointer_open = true).build(k),
+        ),
+
     ]
 }
