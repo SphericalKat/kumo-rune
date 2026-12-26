@@ -291,8 +291,11 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
 
         if partial && !visible.is_empty() && repos.error.is_none() {
             let retry = banner_action(&labels.try_again, repos.fetching, refresh.clone(), k, k.warning, k.text_warning);
-            let banner =
-                Banner::new(labels.partial_repositories.clone()).variant(BannerVariant::Alert).action(retry).build(k);
+            let banner = Banner::new(labels.partial_repositories.clone())
+                .variant(BannerVariant::Alert)
+                .size(Size::Sm)
+                .action(retry)
+                .build(k);
             card = card.child(col().w_full().padding(16.0).child(banner));
         }
         if let Some(banner) =
