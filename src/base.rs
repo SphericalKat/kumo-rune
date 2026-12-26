@@ -5,8 +5,8 @@ use std::rc::Rc;
 use rune::live::{Bound, Property};
 use rune::{
     Anim, AnimExt, AnyPressHandler, BoolHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler,
-    Live, Pick, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el,
-    icon, row, text,
+    Live, Pick, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, StateAccess, TextStyle, Transition, Tx,
+    TxHandler, el, icon, row, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -651,6 +651,18 @@ pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static
         let f = Rc::clone(&f);
         TxHandler::new(move |s: &mut S, _| f(s, value.clone()))
     })
+}
+
+/// Closes a popup without motion and reports the end, which [`settled`] cannot see then.
+///
+/// It calls `toggle` with `false` first, then `done` with `false`, as Base UI does for `onOpenChange` and
+/// `onOpenChangeComplete`.
+pub(crate) fn close_at_once(toggle: &On<bool>, done: Option<&On<bool>>, mut s: StateAccess<'_>, tx: &mut Tx) {
+    tx.instant();
+    toggle(false).call(s.reborrow(), tx);
+    if let Some(done) = done {
+        done(false).call(s, tx);
+    }
 }
 
 /// An unseen element that calls `done` when the opening or closing motion of a popup has ended.
