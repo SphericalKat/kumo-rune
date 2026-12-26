@@ -107,7 +107,7 @@ impl Link {
     }
 
     /// Shortens the name with an ellipsis when the place is narrower than the name.
-    pub fn truncate(mut self) -> Self {
+    pub(crate) fn truncate(mut self) -> Self {
         self.truncate = true;
         self
     }
