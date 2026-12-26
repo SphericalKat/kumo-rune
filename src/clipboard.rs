@@ -169,8 +169,17 @@ impl<'a> ClipboardText<'a> {
         let anchor = format!("{}-copy", self.key);
         let (lens, id, anchor_id) = (Rc::clone(&self.ui.lens), self.key.clone(), anchor.clone());
         let value = self.copy.unwrap_or_else(|| self.text.clone());
-        let then = self.on_copy;
         let tooltip_key = format!("{}-tip", self.key);
+        // The copy closes the hint at once, in the frame the copied state and its toast show.
+        let then = {
+            let (lens, hint, user) = (Rc::clone(&self.ui.lens), tooltip_key.clone(), self.on_copy);
+            TxHandler::from_erased(move |mut s, tx| {
+                lens(s.reborrow()).popups.tip_press(&hint, tx);
+                if let Some(user) = &user {
+                    user.call(s, tx);
+                }
+            })
+        };
         let tip_cfg = self.tooltip.clone();
         let tip_for_press = tip_cfg.clone();
         let copied_label = tip_cfg.as_ref().map_or_else(|| "Copied".to_owned(), |t| t.copied_text.clone());
@@ -199,7 +208,7 @@ impl<'a> ClipboardText<'a> {
                     text: tip.copied_text.clone(),
                     side: tip.side,
                 });
-                lens(s.reborrow()).copy_shown(id.clone(), value.clone(), COPIED_SECS, toast, then.clone(), tx);
+                lens(s.reborrow()).copy_shown(id.clone(), value.clone(), COPIED_SECS, toast, Some(then.clone()), tx);
             }))
             .child(hover_wash([0.0, radius, radius, 0.0], k.tint, slide))
             .child(recolor(
@@ -223,6 +232,8 @@ impl<'a> ClipboardText<'a> {
             crate::popup::Tooltip::new(self.ui, &tooltip_key, &tip.text)
                 .side(tip.side)
                 .disabled(done)
+                .keeps_open_on_press()
+                .without_motion()
                 .arrow(false)
                 .gap(8.0)
                 .padding(12.0, 6.0)

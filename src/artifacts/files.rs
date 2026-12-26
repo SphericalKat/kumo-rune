@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Color, Current, Cursor, Curve, El, GridTrack, Icon, IconSource, JustifySelf, Key, KeyEvent,
-    LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
+    Anim, AnimExt, BoolHandler, Color, Current, Cursor, Curve, El, GridTrack, Icon, IconSource, JustifySelf, Key,
+    KeyEvent, LayoutHandler, LinkHandler, ScrollSpec, Shadow, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless as headless;
 
@@ -42,6 +42,7 @@ use crate::base::{
 };
 use crate::popup::Tips;
 use crate::type_::{BASE, LG, SM, XS, weight};
+use crate::ui::TabStops;
 use crate::{Badge, BadgeVariant, Button, ButtonVariant, Dropdown, DropdownItem, Theme, Tooltip, Ui, icons};
 
 type Access<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut ArtifactsState>;
@@ -708,8 +709,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .gap(6.0)
                             .child(options_file_icon(&path, ctx.options, 14.0, k))
                             .child(
-                                ArtifactsFileLabel::new(&name)
-                                    .key(format!("{}-name", ctx.key))
+                                ArtifactsFileLabel::new(format!("{}-name", ctx.key), &name)
                                     .style(weight(XS, 600.0))
                                     .build(k),
                             ),
@@ -729,6 +729,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         false,
                         &path,
                         Rc::clone(&ctx.access),
+                        ctx.ui.tab_stops.clone(),
                         k,
                     ));
                 }
@@ -1030,6 +1031,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
                     pending.is_some(),
                     &target,
                     Rc::clone(&ctx.access),
+                    ctx.ui.tab_stops.clone(),
                     k,
                 ));
             }
@@ -1413,9 +1415,9 @@ fn file_view_skeleton(k: &Theme, toolbar: bool, readme: bool, width: f32) -> El 
 }
 
 fn readme_title(name: &str, path: &str, key: &str, options: &ArtifactsOptions, k: &Theme) -> El {
-    section_title(k, true).child(options_file_icon(path, options, 14.0, k)).child(
-        ArtifactsFileLabel::new(name).key(format!("{key}-readme-title-{path}")).style(weight(XS, 600.0)).build(k),
-    )
+    section_title(k, true)
+        .child(options_file_icon(path, options, 14.0, k))
+        .child(ArtifactsFileLabel::new(format!("{key}-readme-title-{path}"), name).style(weight(XS, 600.0)).build(k))
 }
 
 fn readme_section<S: 'static>(
@@ -1511,15 +1513,14 @@ fn entry_row<S: 'static>(
 ) -> El {
     let is_folder = entry.kind == TreeEntryType::Tree;
     let path = join_path(folder, &entry.name);
-    let mut inner = row().min_w(0.0).items_center().gap(10.0);
+    let mut inner = row().grow(1.0).shrink().min_w(0.0).items_center().gap(10.0);
     if is_folder {
         inner = inner
             .child(glyph(&FOLDER_FILL, 16.0, k.brand).shrink_by(0.0))
             .child(say(entry.name.clone(), SM, k.text_default).truncate().min_w(0.0).grow(1.0).shrink());
     } else {
         inner = inner.child(options_file_icon(&path, options, 16.0, k)).child(
-            ArtifactsFileLabel::new(&entry.name)
-                .key(format!("{key}-files-entry-{}", entry.name))
+            ArtifactsFileLabel::new(format!("{key}-files-entry-{}", entry.name), &entry.name)
                 .style(SM)
                 .build(k)
                 .min_w(0.0)
@@ -1696,6 +1697,7 @@ fn view_tabs<S: 'static>(
     inert: bool,
     path: &str,
     access: Access<S>,
+    stops: TabStops,
     k: &Theme,
 ) -> El {
     let selected = match current {
@@ -1734,6 +1736,10 @@ fn view_tabs<S: 'static>(
     });
     let path = path.to_owned();
     let tabs_key = format!("{prefix}-view-tabs");
+    let tab_labels: Vec<&str> = labels_text.iter().map(String::as_str).collect();
+    let entry = stops.entry(&tabs_key, selected, &tab_labels);
+    let tab_entry = format!("{tabs_key}-tab-{entry}");
+    let item_key = tabs_key.clone();
     let items = labels_text.into_iter().enumerate().map(|(index, label)| {
         let trigger = row()
             .h(26.0)
@@ -1743,6 +1749,10 @@ fn view_tabs<S: 'static>(
             .cursor(Cursor::Pointer)
             .focus_ring(2.0, -2.0, k.brand)
             .child(say(label.clone(), font, k.text_default).nowrap());
+        let (stops, item_key) = (stops.clone(), item_key.clone());
+        let trigger = trigger.chain_on_focus_change_handler(BoolHandler::from_erased(move |_, on, _| {
+            stops.note_focus(&item_key, index, on);
+        }));
         headless::TabItem::new(index.to_string(), label).trigger(trigger)
     });
     let tabs = headless::Tabs::new(tabs_key)
@@ -1750,7 +1760,19 @@ fn view_tabs<S: 'static>(
         .selected(selected)
         .activation(headless::TabActivation::Manual)
         .tabs(items)
-        .tablist(row().h(34.0).items_center().gap(0.0).px(2.0).py(4.0).ml(-2.0).mt(-4.0).paint_order(2).w_fit());
+        .tablist(
+            row()
+                .h(34.0)
+                .items_center()
+                .gap(0.0)
+                .px(2.0)
+                .py(4.0)
+                .ml(-2.0)
+                .mt(-4.0)
+                .paint_order(2)
+                .w_fit()
+                .focus_group_active(tab_entry),
+        );
     let mut tabs = tabs;
     tabs = tabs.on_select_handler(Rc::new(move |s, index, _, tx| {
         let next = if index == 1 { FileViewKind::Code } else { FileViewKind::Preview };
@@ -1896,7 +1918,15 @@ fn finder_row<S: 'static>(
                 .child(say("/", SM, k.text_subtle).shrink_by(0.0)),
         );
     }
-    text = text.child(ArtifactsFileLabel::new(name).query(query).style(SM).build(k).min_w(0.0).grow(1.0).shrink());
+    text = text.child(
+        ArtifactsFileLabel::new(format!("{prefix}-finder-name-{path}"), name)
+            .query(query)
+            .style(SM)
+            .build(k)
+            .min_w(0.0)
+            .grow(1.0)
+            .shrink(),
+    );
     visual = visual.child(text);
     let acc = Rc::clone(access);
     let stop_acc = Rc::clone(access);
