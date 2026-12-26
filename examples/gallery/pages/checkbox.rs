@@ -4,19 +4,43 @@ use rune::{El, el, icon, row};
 use super::Demos;
 
 pub struct State {
+    // code: Basic
     basic: bool,
+    // end
+    // code: Default
     default: bool,
+    // end
+    // code: Checked
     checked: bool,
+    // end
+    // code: Indeterminate
     indeterminate: bool,
     select_all: bool,
-    error: bool,
+    // end
+    // code: Label First Layout
     label_first: bool,
+    // end
+    // code: Error
+    error: bool,
+    // end
+    // code: Checkbox Group
     group: [bool; 3],
-    sr_only: [bool; 3],
-    custom: [bool; 3],
+    // end
+    // code: Checkbox Card
     card: [bool; 4],
+    // end
+    // code: Checkbox Card (Horizontal)
     card_horizontal: [bool; 4],
+    // end
+    // code: Visually Hidden Legend
+    sr_only: [bool; 3],
+    // end
+    // code: Custom Legend Styling
+    custom: [bool; 3],
+    // end
+    // code: Legend Content
     own_legend: [bool; 3],
+    // end
 }
 
 impl Default for State {
@@ -39,61 +63,69 @@ impl Default for State {
     }
 }
 
-fn state(s: &mut crate::State) -> &mut State {
-    &mut s.pages.checkbox
-}
-
-const TRIO: [&str; 3] = ["email", "sms", "push"];
-const CARD: [&str; 4] = ["gateway", "ai", "casb", "email"];
-
-fn toggle(flags: &mut [bool], values: &[&str], value: &str, checked: bool) {
-    if let Some(i) = values.iter().position(|v| *v == value) {
-        flags[i] = checked;
-    }
-}
-
-fn group3(legend: &str, flags: [bool; 3], pick: fn(&mut crate::State) -> &mut [bool; 3]) -> CheckboxGroup {
-    CheckboxGroup::new(legend)
-        .item("email", "Email notifications", flags[0])
-        .item("sms", "SMS notifications", flags[1])
-        .item("push", "Push notifications", flags[2])
-        .on_change(move |s: &mut crate::State, value: String, checked: bool| {
-            toggle(&mut pick(s)[..], &TRIO, &value, checked);
-        })
-}
-
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
-    let page = &s.pages.checkbox;
-    let basic = Checkbox::new("Accept terms and conditions", page.basic)
-        .on_change(|s: &mut crate::State, on| state(s).basic = on)
+    // code: Basic
+    let basic = Checkbox::new("Accept terms and conditions", s.pages.checkbox.basic)
+        .on_change(|s: &mut crate::State, on| s.pages.checkbox.basic = on)
         .build(k);
-    let default = Checkbox::new("Enable notifications", page.default)
-        .on_change(|s: &mut crate::State, on| state(s).default = on)
+    // end
+
+    // code: Default
+    let default = Checkbox::new("Enable notifications", s.pages.checkbox.default)
+        .on_change(|s: &mut crate::State, on| s.pages.checkbox.default = on)
         .build(k);
-    let checked = Checkbox::new("I agree", page.checked)
-        .on_change(|s: &mut crate::State, on| state(s).checked = on)
+    // end
+
+    // code: Checked
+    let checked = Checkbox::new("I agree", s.pages.checkbox.checked)
+        .on_change(|s: &mut crate::State, on| s.pages.checkbox.checked = on)
         .build(k);
-    let indeterminate = Checkbox::new("Select all", page.select_all)
-        .indeterminate(page.indeterminate)
+    // end
+
+    // code: Indeterminate
+    let indeterminate = Checkbox::new("Select all", s.pages.checkbox.select_all)
+        .indeterminate(s.pages.checkbox.indeterminate)
         .on_change(|s: &mut crate::State, on| {
-            let page = state(s);
-            page.select_all = on;
-            page.indeterminate = on;
+            s.pages.checkbox.select_all = on;
+            s.pages.checkbox.indeterminate = on;
         })
         .build(k);
-    let label_first = Checkbox::new("Remember me", page.label_first)
-        .control_first(false)
-        .on_change(|s: &mut crate::State, on| state(s).label_first = on)
-        .build(k);
-    let disabled = Checkbox::new("Disabled option", false).disabled(true).build(k);
-    let error = Checkbox::new("Invalid option", page.error)
-        .invalid(true)
-        .on_change(|s: &mut crate::State, on| state(s).error = on)
-        .build(k);
+    // end
 
-    let group = group3("Email preferences", page.group, |s| &mut state(s).group)
+    // code: Label First Layout
+    let label_first = Checkbox::new("Remember me", s.pages.checkbox.label_first)
+        .control_first(false)
+        .on_change(|s: &mut crate::State, on| s.pages.checkbox.label_first = on)
+        .build(k);
+    // end
+
+    // code: Disabled
+    let disabled = Checkbox::new("Disabled option", false).disabled(true).build(k);
+    // end
+
+    // code: Error
+    let error = Checkbox::new("Invalid option", s.pages.checkbox.error)
+        .invalid(true)
+        .on_change(|s: &mut crate::State, on| s.pages.checkbox.error = on)
+        .build(k);
+    // end
+
+    // code: Checkbox Group
+    let group = CheckboxGroup::new("Email preferences")
+        .item("email", "Email notifications", s.pages.checkbox.group[0])
+        .item("sms", "SMS notifications", s.pages.checkbox.group[1])
+        .item("push", "Push notifications", s.pages.checkbox.group[2])
+        .on_change(|s: &mut crate::State, value: String, checked: bool| match value.as_str() {
+            "email" => s.pages.checkbox.group[0] = checked,
+            "sms" => s.pages.checkbox.group[1] = checked,
+            "push" => s.pages.checkbox.group[2] = checked,
+            _ => {}
+        })
         .description("Choose how you'd like to receive updates")
         .build(k);
+    // end
+
+    // code: Checkbox Group with Error
     let group_error = CheckboxGroup::new("Required preferences")
         .error(Some("Please select at least one notification method"))
         .item("email", "Email", false)
@@ -101,37 +133,113 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .item("sms", "SMS", false)
         .item_invalid()
         .build(k);
+    // end
 
-    let cards = [
-        ("gateway", "Web traffic", "Uploads and downloads through Gateway HTTP policies."),
-        ("ai", "AI prompts", "Prompts sent to AI apps, and the responses they return."),
-        ("casb", "SaaS and cloud storage", "Files stored in connected apps and cloud accounts."),
-        ("email", "Outbound email", "Email leaving your organization."),
-    ];
-    let card_group = |flags: [bool; 4], horizontal: bool, pick: fn(&mut crate::State) -> &mut [bool; 4]| {
-        let mut group = CheckboxGroup::new("Where should this profile scan?")
+    // code: Checkbox Card
+    let card = CheckboxGroup::new("Where should this profile scan?")
+        .appearance(CheckboxAppearance::Card)
+        .horizontal(false)
+        .described_item(
+            "gateway",
+            "Web traffic",
+            "Uploads and downloads through Gateway HTTP policies.",
+            s.pages.checkbox.card[0],
+        )
+        .described_item(
+            "ai",
+            "AI prompts",
+            "Prompts sent to AI apps, and the responses they return.",
+            s.pages.checkbox.card[1],
+        )
+        .described_item(
+            "casb",
+            "SaaS and cloud storage",
+            "Files stored in connected apps and cloud accounts.",
+            s.pages.checkbox.card[2],
+        )
+        .described_item("email", "Outbound email", "Email leaving your organization.", s.pages.checkbox.card[3])
+        .on_change(|s: &mut crate::State, value: String, checked: bool| match value.as_str() {
+            "gateway" => s.pages.checkbox.card[0] = checked,
+            "ai" => s.pages.checkbox.card[1] = checked,
+            "casb" => s.pages.checkbox.card[2] = checked,
+            "email" => s.pages.checkbox.card[3] = checked,
+            _ => {}
+        })
+        .build(k);
+    // end
+
+    // code: Checkbox Card (Horizontal)
+    let card_horizontal = el().w_full().child(
+        CheckboxGroup::new("Where should this profile scan?")
             .appearance(CheckboxAppearance::Card)
-            .horizontal(horizontal);
-        for (i, (value, label, description)) in cards.iter().enumerate() {
-            group = group.described_item(*value, *label, *description, flags[i]);
-        }
-        group
-            .on_change(move |s: &mut crate::State, value: String, checked: bool| {
-                toggle(&mut pick(s)[..], &CARD, &value, checked);
+            .horizontal(true)
+            .described_item(
+                "gateway",
+                "Web traffic",
+                "Uploads and downloads through Gateway HTTP policies.",
+                s.pages.checkbox.card_horizontal[0],
+            )
+            .described_item(
+                "ai",
+                "AI prompts",
+                "Prompts sent to AI apps, and the responses they return.",
+                s.pages.checkbox.card_horizontal[1],
+            )
+            .described_item(
+                "casb",
+                "SaaS and cloud storage",
+                "Files stored in connected apps and cloud accounts.",
+                s.pages.checkbox.card_horizontal[2],
+            )
+            .described_item(
+                "email",
+                "Outbound email",
+                "Email leaving your organization.",
+                s.pages.checkbox.card_horizontal[3],
+            )
+            .on_change(|s: &mut crate::State, value: String, checked: bool| match value.as_str() {
+                "gateway" => s.pages.checkbox.card_horizontal[0] = checked,
+                "ai" => s.pages.checkbox.card_horizontal[1] = checked,
+                "casb" => s.pages.checkbox.card_horizontal[2] = checked,
+                "email" => s.pages.checkbox.card_horizontal[3] = checked,
+                _ => {}
             })
-            .build(k)
-    };
-    let card = card_group(page.card, false, |s| &mut state(s).card);
-    let card_horizontal = el().w_full().child(card_group(page.card_horizontal, true, |s| &mut state(s).card_horizontal));
+            .build(k),
+    );
+    // end
 
-    let sr_only = group3("Notification preferences", page.sr_only, |s| &mut state(s).sr_only)
+    // code: Visually Hidden Legend
+    let sr_only = CheckboxGroup::new("Notification preferences")
         .hide_legend()
+        .item("email", "Email notifications", s.pages.checkbox.sr_only[0])
+        .item("sms", "SMS notifications", s.pages.checkbox.sr_only[1])
+        .item("push", "Push notifications", s.pages.checkbox.sr_only[2])
+        .on_change(|s: &mut crate::State, value: String, checked: bool| match value.as_str() {
+            "email" => s.pages.checkbox.sr_only[0] = checked,
+            "sms" => s.pages.checkbox.sr_only[1] = checked,
+            "push" => s.pages.checkbox.sr_only[2] = checked,
+            _ => {}
+        })
         .build(k);
-    let custom = group3("Notification preferences", page.custom, |s| &mut state(s).custom)
-        .legend_style(type_::SM, k.text_subtle)
-        .build(k);
+    // end
 
-    let own_legend = group3("Notification preferences", page.own_legend, |s| &mut state(s).own_legend)
+    // code: Custom Legend Styling
+    let custom = CheckboxGroup::new("Notification preferences")
+        .legend_style(type_::SM, k.text_subtle)
+        .item("email", "Email notifications", s.pages.checkbox.custom[0])
+        .item("sms", "SMS notifications", s.pages.checkbox.custom[1])
+        .item("push", "Push notifications", s.pages.checkbox.custom[2])
+        .on_change(|s: &mut crate::State, value: String, checked: bool| match value.as_str() {
+            "email" => s.pages.checkbox.custom[0] = checked,
+            "sms" => s.pages.checkbox.custom[1] = checked,
+            "push" => s.pages.checkbox.custom[2] = checked,
+            _ => {}
+        })
+        .build(k);
+    // end
+
+    // code: Legend Content
+    let own_legend = CheckboxGroup::new("Notification preferences")
         .legend_content(
             row()
                 .gap(6.0)
@@ -139,7 +247,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .child(icon(&icons::ENVELOPE, 16.0).color(k.text_subtle).a11y_hidden())
                 .child(say("Notification preferences", type_::SM, k.text_subtle)),
         )
+        .item("email", "Email notifications", s.pages.checkbox.own_legend[0])
+        .item("sms", "SMS notifications", s.pages.checkbox.own_legend[1])
+        .item("push", "Push notifications", s.pages.checkbox.own_legend[2])
+        .on_change(|s: &mut crate::State, value: String, checked: bool| match value.as_str() {
+            "email" => s.pages.checkbox.own_legend[0] = checked,
+            "sms" => s.pages.checkbox.own_legend[1] = checked,
+            "push" => s.pages.checkbox.own_legend[2] = checked,
+            _ => {}
+        })
         .build(k);
+    // end
+
     vec![
         ("Basic", basic),
         ("Default", default),
