@@ -209,8 +209,7 @@ impl<'a> Breadcrumbs<'a> {
             first = false;
             e = e.child(match crumb {
                 Crumb::Link(label, icon, press, url) => {
-                    let halo =
-                        if k.dark { rune::Color::srgb_u8(16, 16, 16) } else { rune::Color::srgb_u8(255, 255, 255) };
+                    let halo = k.focus_outline_halo;
                     let mut link = row()
                         .items_center()
                         .gap(4.0)

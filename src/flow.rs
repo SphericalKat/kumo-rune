@@ -6,7 +6,7 @@ use rune::{
     col, el,
 };
 
-use crate::base::{On, SHADOW_SM, fade, on, page_highlight, ringed, say, selectable_texts};
+use crate::base::{On, SHADOW_SM, fade, on, ringed, say, selectable_texts};
 use crate::{Theme, Ui};
 
 const DEFAULT_PAD_X: f32 = 16.0;
@@ -793,7 +793,7 @@ fn build_node(node: FlowNode, id: &str, ui: &Ui, key: &str, k: &Theme) -> El {
     };
     let e = attach_node_measure(e, ui, key, id);
     // The canvas takes drags, but not on a node: there a drag selects text, as in Kumo.
-    selectable_texts(e.cursor(Cursor::Default).role("listitem"), page_highlight(k.dark))
+    selectable_texts(e.cursor(Cursor::Default).role("listitem"), k.selection_page)
 }
 
 fn attach_node_measure(el: El, ui: &Ui, key: &str, node_id: &str) -> El {

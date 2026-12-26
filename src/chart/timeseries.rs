@@ -542,7 +542,7 @@ impl<'a> TimeseriesChart<'a> {
 
         if let Some(mem) = loaded {
             let pointed = mem.hover.get();
-            let switched = mem.scheme(k.dark, now);
+            let switched = mem.scheme(crate::ui::ThemeStamp::of(k), now);
             // Kumo draws this tooltip itself, so it stays as it was until the pointer moves.
             if switched && pointed.is_some() {
                 mem.stale.set(pointed);
@@ -560,9 +560,9 @@ impl<'a> TimeseriesChart<'a> {
 
         let visible = self.visible();
         let axis_text = ChartPalette::text(TextColor::Primary, k);
-        let axis_line = if k.dark { Color::srgb(0xCBCBCE) } else { Color::srgb(0x54555A) };
-        let grid_line = axis_text.alpha(0.2);
-        let marker_label_bg = if k.dark { Color::srgb(0x000000).alpha(0.5) } else { Color::srgb(0xFFFFFF).alpha(0.5) };
+        let axis_line = k.chart.axis_line;
+        let grid_line = k.chart.grid_line;
+        let marker_label_bg = k.chart.marker_label_bg;
         let viewport = self.viewport.unwrap_or([width.max(1.0), height.max(1.0)]);
 
         let layout =
@@ -662,6 +662,7 @@ impl<'a> TimeseriesChart<'a> {
         let vis = visible.clone();
         let drawn = Rc::clone(&strands);
         let lshape = Rc::clone(&layout);
+        let dot_halo = k.chart.pie_halo;
         let shape = move |_: [f32; 2], _: f32| -> rune::Shape {
             let mut s = rune::Shape::new();
             draw_chart(
@@ -676,6 +677,7 @@ impl<'a> TimeseriesChart<'a> {
                     axis_text: l.axis_text,
                     axis_line: l.axis_line,
                     dark: l.dark,
+                    dot_halo,
                     scene: &scene,
                     strands: &drawn,
                     looks: &looks,
@@ -1468,6 +1470,7 @@ struct DrawOpts<'a> {
     axis_text: Color,
     axis_line: Color,
     dark: bool,
+    dot_halo: Color,
     scene: &'a SceneView,
     strands: &'a [Strand],
     looks: &'a [SeriesLook],
@@ -1647,6 +1650,7 @@ fn draw_chart(
                         dot_radius(look.dot),
                         strand.color.alpha(alpha),
                         o.dark,
+                        o.dot_halo,
                     );
                 }
             }
@@ -1783,7 +1787,7 @@ fn draw_bar(s: &mut rune::Shape, [x, base, w, h]: [f32; 4], color: Color) {
     }
 }
 
-fn circle(s: &mut rune::Shape, cx: f32, cy: f32, r: f32, color: Color, dark: bool) {
+fn circle(s: &mut rune::Shape, cx: f32, cy: f32, r: f32, color: Color, dark: bool, halo: Color) {
     let n = 24;
     let pts: Vec<[f32; 2]> = (0..n)
         .map(|i| {
@@ -1794,7 +1798,7 @@ fn circle(s: &mut rune::Shape, cx: f32, cy: f32, r: f32, color: Color, dark: boo
     if dark {
         s.ops.push(rune::shape::Op::Fill { points: pts, color, anti_alias: true });
     } else {
-        s.ops.push(rune::shape::Op::Fill { points: pts.clone(), color: Color::WHITE.alpha(color.a), anti_alias: true });
+        s.ops.push(rune::shape::Op::Fill { points: pts.clone(), color: halo.alpha(color.a), anti_alias: true });
         s.ops.push(rune::shape::Op::Stroke { points: pts, closed: true, width: 2.0, cap: LineCap::Butt, color });
     }
 }

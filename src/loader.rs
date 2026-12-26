@@ -214,7 +214,7 @@ impl SkeletonLine {
         };
         let line = match self.variant {
             SkeletonVariant::Default => {
-                let ink = if k.dark { Color::WHITE } else { Color::BLACK };
+                let ink = k.skeleton_shimmer;
                 let peak = if k.dark { 0.05 } else { 0.08 };
                 with_width(el())
                     .h(self.height)
@@ -287,7 +287,7 @@ fn mix(mut z: u64) -> u64 {
 
 /// A skeleton bar of a fixed size and corner radius. Its sweep starts and lasts as `seed` says.
 pub(crate) fn shimmer_line(width: f32, height: f32, radius: f32, seed: u64, k: &Theme) -> El {
-    let (ink, peak) = if k.dark { (Color::WHITE, 0.05) } else { (Color::BLACK, 0.08) };
+    let (ink, peak) = (k.skeleton_shimmer, if k.dark { 0.05 } else { 0.08 });
     el().w(width).h(height).radius(radius).clip_rounded(radius).fill(k.skeleton).a11y_hidden().children(shimmer(
         ink,
         peak,

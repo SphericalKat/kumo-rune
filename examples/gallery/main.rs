@@ -11,8 +11,8 @@ mod source;
 use std::cell::Cell;
 
 use kumo_rune::{
-    DatePickerState, DateValue, Link, PageState, SelectState, SuggestState, TagInputState, Text, Theme, Toast,
-    ToastVariant, Ui, toasts, type_,
+    DatePickerState, DateValue, Link, PageState, SelectState, SuggestState, TagInputState, Text, Theme, ThemeFamily,
+    ThemePreset, Toast, ToastVariant, Ui, toasts, type_,
 };
 use rune::time::{UNIX_EPOCH, system_now};
 use rune::{App, AppSpec, Cursor, Cx, El, GridTrack, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text};
@@ -44,6 +44,8 @@ pub struct State {
     theme_open: bool,
     pages: pages::States,
     dark: Option<bool>,
+    family: ThemeFamily,
+    preset_override: Option<ThemePreset>,
     text: TextEdit,
     invalid: TextEdit,
     record: TextEdit,
@@ -80,10 +82,37 @@ pub struct State {
     scale: f32,
 }
 
+fn family_for_preset(preset: ThemePreset) -> ThemeFamily {
+    match preset {
+        ThemePreset::KumoLight | ThemePreset::KumoDark => ThemeFamily::Kumo,
+        ThemePreset::CatppuccinLatte | ThemePreset::CatppuccinMocha => ThemeFamily::Catppuccin,
+        ThemePreset::CatppuccinFrappe => ThemeFamily::CatppuccinFrappe,
+        ThemePreset::CatppuccinMacchiato => ThemeFamily::CatppuccinMacchiato,
+        ThemePreset::NordLight | ThemePreset::Nord => ThemeFamily::Nord,
+        ThemePreset::TokyoNightDay | ThemePreset::TokyoNight => ThemeFamily::TokyoNight,
+        ThemePreset::GruvboxLight | ThemePreset::GruvboxDark => ThemeFamily::Gruvbox,
+        ThemePreset::RosePineDawn | ThemePreset::RosePine => ThemeFamily::RosePine,
+        ThemePreset::SolarizedLight | ThemePreset::SolarizedDark => ThemeFamily::Solarized,
+        ThemePreset::Dracula => ThemeFamily::Dracula,
+    }
+}
+
 fn init() -> State {
     let page = std::env::var("GALLERY_PAGE").ok();
     let bare = page.is_some() || std::env::var("GALLERY_BARE").ok().as_deref() == Some("1");
     let demo = std::env::var("GALLERY_DEMO").ok().and_then(|d| d.parse().ok());
+    let (family, preset_override, dark) = match std::env::var("GALLERY_THEME").ok() {
+        Some(slug) => {
+            if let Some(preset) = ThemePreset::from_slug(&slug) {
+                (family_for_preset(preset), Some(preset), Some(preset.polarity().is_dark()))
+            } else if let Some(fam) = ThemeFamily::from_slug(&slug) {
+                (fam, None, None)
+            } else {
+                (ThemeFamily::Kumo, None, None)
+            }
+        }
+        None => (ThemeFamily::Kumo, None, None),
+    };
     #[cfg(target_arch = "wasm32")]
     let (page, demo) = rune::web::current_url().map_or((page, demo), |url| route(&url));
     let today = today();
@@ -102,7 +131,9 @@ fn init() -> State {
         search_tab: None,
         theme_open: false,
         pages: pages::States::default(),
-        dark: None,
+        dark,
+        family,
+        preset_override,
         text: TextEdit::default(),
         invalid: TextEdit::new("Invalid!"),
         record: TextEdit::default(),
@@ -175,7 +206,8 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.window.set(cx.window_size());
     s.reduced_motion.set(cx.is_reduced_motion());
-    let k = Theme::of(s.dark.unwrap_or(cx.system_dark()));
+    let dark = s.dark.unwrap_or(cx.system_dark());
+    let k = s.preset_override.map_or_else(|| s.family.theme(dark), ThemePreset::theme);
     let mut layer = Vec::new();
     if let Some(slug) = &s.page {
         let demos = pages::demos(slug, s, k, &mut layer);
@@ -189,13 +221,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         toasts(&s.ui, k, &mut layer);
         let layer = if s.bare { layer } else { layer.into_iter().map(shell::site_spacing).collect() };
-        return kumo_rune::root(page.fill(k.canvas), layer);
+        return kumo_rune::root_themed(page.fill(k.canvas), layer, k);
     }
     if !s.bare {
         let home = shell::home(s, k, &mut layer);
         search::dialog(s, k, &mut layer);
         toasts(&s.ui, k, &mut layer);
-        return kumo_rune::root(home.fill(k.canvas), layer.into_iter().map(shell::site_spacing).collect());
+        return kumo_rune::root_themed(home.fill(k.canvas), layer.into_iter().map(shell::site_spacing).collect(), k);
     }
     let columns = match cx.window_width() {
         w if w >= 1400.0 => 4,
@@ -226,7 +258,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     );
     let page = col().w_full().h_full().fill(k.canvas).scroll(ScrollSpec::default()).child(grid);
     toasts(&s.ui, k, &mut layer);
-    kumo_rune::root(page, layer)
+    kumo_rune::root_themed(page, layer, k)
 }
 
 fn capture_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -250,6 +282,7 @@ fn theme_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if !plain || tx.text_focused() || !matches!(&event.key, Key::Text(t) if t.eq_ignore_ascii_case("d")) {
         return false;
     }
+    s.preset_override = None;
     s.dark = match s.dark {
         Some(false) => Some(true),
         Some(true) => None,

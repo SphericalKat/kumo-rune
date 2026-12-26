@@ -95,7 +95,10 @@ pub use suggest::{AutoHighlight, Autocomplete, Combobox, SuggestMode, SuggestSta
 pub use switch::{Switch, SwitchGroup};
 pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
 pub use tags::{TagInput, TagInputState};
-pub use theme::{Theme, Words};
+pub use theme::{
+    ChartTheme, ColorScheme, ColorSchemePair, ContrastLevel, Polarity, SyntaxTheme, Theme, ThemeEngine, ThemeFamily,
+    ThemePreset, Words,
+};
 pub use toast::{Toast, ToastAction, ToastPriority, ToastVariant, toasts};
 pub use toolbar::{Toolbar, ToolbarOrientation};
 pub use ui::Ui;
@@ -107,8 +110,17 @@ pub use ui::Ui;
 ///
 /// People can select text by dragging, as on a web page, except inside buttons, links and other things to press.
 /// The highlight fits a dark page when `page` has a dark fill. Call [`rune::El::unselectable`] to keep text out.
-pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
+pub fn root(page: rune::El, layer: Vec<rune::El>) -> rune::El {
     let highlight = base::page_highlight(page.vis.fill.a > 0.0 && page.vis.fill.luminance() < 0.2);
+    root_with_highlight(page, layer, highlight)
+}
+
+/// Like [`root`], using `k`'s [`Theme::selection_page`] colour for page text selection.
+pub fn root_themed(page: rune::El, layer: Vec<rune::El>, k: &Theme) -> rune::El {
+    root_with_highlight(page, layer, k.selection_page)
+}
+
+fn root_with_highlight(page: rune::El, mut layer: Vec<rune::El>, highlight: rune::Color) -> rune::El {
     let finish = |e| base::selectable_texts(base::colors_at_once(e), highlight);
     let page = finish(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     let watches = base::take_watches(&mut layer);

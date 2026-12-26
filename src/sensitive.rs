@@ -384,7 +384,7 @@ impl<'a> SensitiveInput<'a> {
                 .on_press(TxHandler::from_erased(move |mut s, tx| {
                     lens(s.reborrow()).copy_shown(id.clone(), value.clone(), COPIED_SECS, None, then.clone(), tx);
                 }))
-                .child(say(if done { "Copied" } else { "Copy" }, XS, Color::WHITE));
+                .child(say(if done { "Copied" } else { "Copy" }, XS, k.text_on_brand));
             container = container.child(copy);
         }
 
