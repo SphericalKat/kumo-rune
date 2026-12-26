@@ -8,6 +8,7 @@ use rune::El;
 use super::commits::AvatarPhotos;
 use super::file_tree::FileTreeIndex;
 use super::previews::ArtifactsPreview;
+use crate::Theme;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
@@ -186,14 +187,10 @@ pub struct Commit {
     pub hash: String,
     pub message: String,
     pub author: Person,
-    /// The committer, when known.
-    pub committer: Option<Person>,
     /// The parent hashes, in order. Empty for a root commit.
     pub parents: Vec<String>,
     /// When the commit was committed.
     pub committed_at: Timestamp,
-    /// When the commit was authored, when known.
-    pub authored_at: Option<Timestamp>,
 }
 
 /// A branch or tag.
@@ -242,10 +239,6 @@ pub struct TreeEntry {
     pub name: String,
     /// What kind of entry this is. The tree shows a folder icon for `Tree` and a submodule badge for `Gitlink`.
     pub kind: TreeEntryType,
-    /// The git object hash, when known.
-    pub hash: Option<String>,
-    /// The git file mode, when known.
-    pub mode: Option<String>,
 }
 
 /// The wrapper a loader puts around a file's text.
@@ -334,9 +327,6 @@ pub enum DiffFileKind {
 pub struct DiffFileContents {
     /// The complete text of the side.
     pub contents: String,
-    pub name: Option<String>,
-    pub cache_key: Option<String>,
-    pub lang: Option<String>,
 }
 
 /// One file in a commit diff or compare result.
@@ -407,10 +397,6 @@ pub struct CompareDiff {
     pub base: Commit,
     pub head: Commit,
     pub files: Vec<DiffFile>,
-    /// Present in branch mode: the `git merge-base` commit.
-    pub merge_base: Option<Commit>,
-    /// Present in branch mode: tip commit of `base`.
-    pub base_tip: Option<Commit>,
     /// Present in branch mode: commits only on `head`, oldest first.
     pub commits: Option<Vec<Commit>>,
     /// Whether some changed files were left out.
@@ -468,19 +454,6 @@ pub struct RenderDiffInput {
     pub mode: DiffMode,
 }
 
-/// What `compare` asks for.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CompareArgs {
-    pub namespace: String,
-    pub repo: String,
-    /// Base branch, tag or commit hash. Empty for the default branch.
-    pub base: String,
-    /// Head branch, tag or commit hash. Empty for the default branch.
-    pub head: String,
-    /// Whether the comparison uses three dots (branch) or two dots (commit).
-    pub mode: CompareMode,
-}
-
 /// What the local code view gets.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RenderCodeInput {
@@ -499,6 +472,19 @@ pub type FileIconRenderer = Rc<dyn Fn(&str) -> Option<El>>;
 
 /// Draws a file's diff lines instead of the built-in viewer. The block keeps drawing the file header.
 pub type DiffRenderer = Rc<dyn Fn(&RenderDiffInput) -> El>;
+
+/// Draws a file's code instead of the built-in viewer. Return [`artifacts_code`](super::artifacts_code) to keep the
+/// built-in one for some files.
+pub type CodeRenderer = Rc<dyn Fn(&RenderCodeInput, &Theme) -> El>;
+
+/// Gives a place in the block an address: `None` is the repository list.
+///
+/// The block puts the address on its places as a link. On the web the places become real links,
+/// so Cmd-click, middle click and copying the address work; in a native window they stay presses.
+pub type HrefFn = Rc<dyn Fn(Option<&Location>) -> String>;
+
+/// Gives a repository path inside Markdown its address, when the block links places.
+pub type MarkdownHref = Rc<dyn Fn(&str) -> Option<String>>;
 
 /// What a token may do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -878,7 +864,7 @@ pub struct CloneCommands {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page<T> {
     pub items: Vec<T>,
-    /// The cursor for the next page, when there is one. Pass it back to load the next page.
+    /// The next page's cursor. The block never reads it; the app keeps it for its next request.
     pub cursor: Option<String>,
     pub has_more: bool,
     /// Some items could not be read. Retry without a cursor.
@@ -1159,6 +1145,12 @@ pub struct ArtifactsOptions {
     pub render_file_icon: Option<FileIconRenderer>,
     /// Draws a file's diff lines instead of the built-in viewer. The block keeps the file header.
     pub render_diff: Option<DiffRenderer>,
+    /// Draws a file's code instead of the built-in viewer. Previews and diffs do not use it.
+    /// A file over 5,000 lines arrives with its start only and `truncated` set, until "Show all" is pressed.
+    pub render_code: Option<CodeRenderer>,
+    /// Gives a place in the block an address, for real links. `None` is the repository list.
+    /// On the web the places become real links (Cmd-click, middle click, copy address); in a native window they stay presses.
+    pub get_href: Option<HrefFn>,
 }
 
 impl Default for ArtifactsOptions {
@@ -1180,6 +1172,8 @@ impl Default for ArtifactsOptions {
             photos: None,
             render_file_icon: None,
             render_diff: None,
+            render_code: None,
+            get_href: None,
         }
     }
 }

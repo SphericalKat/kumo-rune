@@ -94,9 +94,6 @@ pub struct Labels {
     pub no_pushes: String,
 
     // Create form
-    pub how_to_start: String,
-    pub start_empty: String,
-    pub start_import: String,
     /// The label of the import source URL field.
     pub source_url: String,
     /// The error under the source URL field when it is not an HTTPS git URL.
@@ -148,7 +145,6 @@ pub struct Labels {
     pub delete_description: String,
     /// The label of the field where the reader types the repository name to confirm deletion.
     pub delete_confirm_label: String,
-    pub keep_repository: String,
     /// The submit button label in the delete repository dialog.
     pub delete_repository: String,
     /// The banner title when deleting the repository fails.
@@ -277,7 +273,6 @@ pub struct Labels {
     pub cancel_search: String,
     /// The error title when the full file list is unavailable.
     pub read_file_list_failed: String,
-    pub read_mobile_tree_failed: String,
     /// The inline error text inside the file list retry row.
     pub file_list_inline_error: String,
     /// The accessible label of the toast region inside the file tree.
@@ -330,7 +325,6 @@ pub struct Labels {
     // Diffs
     /// The accessible label of the diff options button and menu.
     pub diff_options: String,
-    pub diff_layout: String,
     /// The menu item that selects the unified diff layout.
     pub diff_unified: String,
     /// The menu item that selects the split diff layout.
@@ -364,7 +358,6 @@ pub struct Labels {
 
     // Compare
     pub compare: String,
-    pub compare_title: String,
     /// The accessible label of the base revision picker.
     pub compare_base: String,
     /// The accessible label of the head revision picker.
@@ -559,9 +552,6 @@ impl Default for Labels {
             no_pushes: "No pushes yet".into(),
 
             // Create form
-            how_to_start: "How to start".into(),
-            start_empty: "Empty".into(),
-            start_import: "Import".into(),
             source_url: "Source URL".into(),
             source_url_rule: "Use an HTTPS git URL.".into(),
             branch: "Branch".into(),
@@ -590,7 +580,6 @@ impl Default for Labels {
             delete_description:
                 "This permanently deletes the repository and all its tokens. You can’t undo this action.".into(),
             delete_confirm_label: "Type the full name to confirm".into(),
-            keep_repository: "Keep repository".into(),
             delete_repository: "Delete repository".into(),
             delete_failed: "Couldn’t delete".into(),
             show_more: "Show more".into(),
@@ -665,7 +654,6 @@ impl Default for Labels {
             find_file_by_name: "Find a file by name".into(),
             cancel_search: "Cancel search".into(),
             read_file_list_failed: "Full file tree unavailable".into(),
-            read_mobile_tree_failed: "Full tree unavailable".into(),
             file_list_inline_error: "Couldn’t read the file list.".into(),
             file_notifications: "File notifications".into(),
             dismiss: "Dismiss".into(),
@@ -701,7 +689,6 @@ impl Default for Labels {
 
             // Diffs
             diff_options: "Diff options".into(),
-            diff_layout: "Diff layout".into(),
             diff_unified: "Unified".into(),
             diff_split: "Split".into(),
             line_added: "Added".into(),
@@ -722,7 +709,6 @@ impl Default for Labels {
 
             // Compare
             compare: "Compare".into(),
-            compare_title: "Compare changes".into(),
             compare_base: "Base".into(),
             compare_head: "Compare".into(),
             compare_failed: "Couldn’t compare these revisions".into(),
