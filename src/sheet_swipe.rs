@@ -4,9 +4,12 @@
 //! moves along the swipe axis and the content under it cannot scroll that way. Otherwise it rejects,
 //! so the scroll view or the text under the finger keeps the touch.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use rune::{
-    ArenaDecision, ArenaEvent, ArenaMember, ArenaOutput, ArenaPointerKind, ContactTracker, El, GestureArena,
-    GestureArenaHandler, GesturePhase, RecognizerOutput, StateAccess, Tx,
+    AnyPressHandler, ArenaDecision, ArenaEvent, ArenaMember, ArenaOutput, ArenaPointerKind, ContactTracker, El,
+    ElementInfo, GestureArena, GestureArenaHandler, GesturePhase, RecognizerOutput, StateAccess, Tx,
 };
 use rune_headless::Lens;
 
@@ -27,20 +30,22 @@ pub(crate) struct Swipe {
     lens: Lens<Ui>,
     key: String,
     direction: SwipeDirection,
+    /// Whether the text in the sheet had a selection at the last press.
+    selecting: Rc<Cell<bool>>,
 }
 
 impl Swipe {
     pub(crate) fn new(ui: &Ui, key: &str, direction: SwipeDirection) -> Self {
-        Self { lens: ui.lens.clone(), key: key.to_owned(), direction }
+        Self { lens: ui.lens.clone(), key: key.to_owned(), direction, selecting: Rc::default() }
     }
 
     /// Puts a finger swipe on `el`. `scroll` is `[offset, max]` of the scroll view that `el` holds, and `[0.0, 0.0]` when it holds none.
     pub(crate) fn claim(&self, el: El, scroll: [f32; 2]) -> El {
-        let direction = self.direction;
-        el.on_gesture_arena_handler_when(
+        let (direction, selecting) = (self.direction, Rc::clone(&self.selecting));
+        el.on_any_press_handler(press(&self.key, &self.selecting)).on_gesture_arena_handler_when(
             |_: (f32, f32), touch: bool| touch,
             move |arena: &mut GestureArena| {
-                arena.add(SwipeMember::new(direction, scroll, TOUCH_SLOP));
+                arena.add(SwipeMember::new(direction, scroll, TOUCH_SLOP, Rc::clone(&selecting)));
             },
             self.handler(),
         )
@@ -49,10 +54,11 @@ impl Swipe {
     /// Puts a mouse drag on the rim of the sheet on `el`: the handle and the edge outside the content. `rect` is the layout rect `[x, y, w, h]` of the sheet.
     pub(crate) fn claim_rim(&self, el: El, rect: [f32; 4]) -> El {
         let direction = self.direction;
-        el.on_gesture_arena_handler_when(
+        let selecting = Rc::clone(&self.selecting);
+        el.on_any_press_handler(press(&self.key, &self.selecting)).on_gesture_arena_handler_when(
             move |pos: (f32, f32), touch: bool| !touch && on_rim(pos, rect),
             move |arena: &mut GestureArena| {
-                arena.add(SwipeMember::new(direction, [0.0, 0.0], MOUSE_SLOP));
+                arena.add(SwipeMember::new(direction, [0.0, 0.0], MOUSE_SLOP, Rc::clone(&selecting)));
             },
             self.handler(),
         )
@@ -64,6 +70,23 @@ impl Swipe {
             step(&lens, &key, direction, state, out, tx);
         })
     }
+}
+
+/// Reads at a press whether the text under the sheet has a selection. A swipe on a selection leaves the sheet still.
+fn press(key: &str, selecting: &Rc<Cell<bool>>) -> AnyPressHandler {
+    let (key, selecting) = (key.to_owned(), Rc::clone(selecting));
+    AnyPressHandler::from_erased(move |_s, _button, _p, tx| {
+        let (key, selecting) = (key.clone(), Rc::clone(&selecting));
+        tx.read_elements_erased(move |_s, elements, _tx| selecting.set(has_selection(elements, &key)));
+    })
+}
+
+/// Whether an element under the sheet `key` has selected text, or a text field with a range that is not a caret.
+fn has_selection(elements: &[ElementInfo], key: &str) -> bool {
+    elements.iter().any(|e| {
+        e.path.split('/').any(|seg| seg.starts_with(key))
+            && (e.selected.as_deref().is_some_and(|t| !t.is_empty()) || e.edit_range.is_some_and(|[a, b]| a != b))
+    })
 }
 
 /// Whether a press at `pos` is on the rim of the sheet at `rect`.
@@ -115,11 +138,12 @@ struct SwipeMember {
     slop: f32,
     origin: (f32, f32),
     touch: Touch,
+    selecting: Rc<Cell<bool>>,
 }
 
 impl SwipeMember {
-    fn new(direction: SwipeDirection, scroll: [f32; 2], slop: f32) -> Self {
-        Self { direction, scroll, slop, origin: (0.0, 0.0), touch: Touch::Idle }
+    fn new(direction: SwipeDirection, scroll: [f32; 2], slop: f32, selecting: Rc<Cell<bool>>) -> Self {
+        Self { direction, scroll, slop, origin: (0.0, 0.0), touch: Touch::Idle, selecting }
     }
 
     /// Whether the content under the press overflows along the swipe axis.
@@ -140,6 +164,11 @@ impl SwipeMember {
         let (dx, dy) = (ev.pos.0 - self.origin.0, ev.pos.1 - self.origin.1);
         if dx * dx + dy * dy <= self.slop * self.slop {
             return ArenaDecision::Pending;
+        }
+        // Text with a selection keeps the touch, as Base UI does.
+        if self.selecting.get() {
+            self.touch = Touch::Done;
+            return ArenaDecision::Reject;
         }
         let (along, across) = if is_vertical(self.direction) { (dy, dx) } else { (dx, dy) };
         if across.abs() > along.abs() || self.can_scroll(along.signum()) {
