@@ -1,15 +1,16 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, Anim, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, ScrollSpec,
-    Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, Curve, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods,
+    ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
 use crate::base::{
-    On, SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, on, ringed, row_fill, say, settled, still,
+    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, on, ringed, row_fill, say, settled,
+    still,
 };
 use crate::field::{FieldError, Label};
 use crate::input::metrics;
@@ -976,7 +977,13 @@ impl<'a> Select<'a> {
             body = body.child(say(description.clone(), small, k.text_subtle).wrap());
         }
 
-        if let Some(done) = settled(&key, open, Anim::INSTANT, Anim::INSTANT, self.open_change_complete.as_ref()) {
+        if let Some(done) = settled(
+            &key,
+            open,
+            Curve::tween_proportional(POPUP, EASE),
+            Curve::tween_proportional(POPUP, EASE),
+            self.open_change_complete.as_ref(),
+        ) {
             layer.push(done);
         }
         if !open {

@@ -1,14 +1,15 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, Anim, BoolHandler, Color, Cursor, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler, Key,
-    KeyEvent, KeyHandler, LayoutHandler, PointerHandler, ScrollSpec, Side, StateAccess, TextEdit, TextStyle,
+    Align, Anim, BoolHandler, Color, Cursor, Curve, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler,
+    Key, KeyEvent, KeyHandler, LayoutHandler, PointerHandler, ScrollSpec, Side, StateAccess, TextEdit, TextStyle,
     Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{Dismiss, Lens, StrHandler, scrim_key};
 
 use crate::base::{
-    On, SHADOW_LG, Size, browser_outline, glyph, on, ringed, row_fill, say, selection_color, settled, still,
+    EASE, On, POPUP, SHADOW_LG, Size, browser_outline, glyph, on, ringed, row_fill, say, selection_color, settled,
+    still,
 };
 use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
@@ -790,9 +791,13 @@ impl PopupWire {
         max_height: Option<f32>,
         trigger_key: &str,
     ) {
-        if let Some(done) =
-            settled(&self.key, state.open, Anim::INSTANT, Anim::INSTANT, self.open_change_complete.as_ref())
-        {
+        if let Some(done) = settled(
+            &self.key,
+            state.open,
+            Curve::tween_proportional(POPUP, EASE),
+            Curve::tween_proportional(POPUP, EASE),
+            self.open_change_complete.as_ref(),
+        ) {
             layer.push(done);
         }
         if !state.open {
