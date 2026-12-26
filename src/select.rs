@@ -919,12 +919,14 @@ impl<'a> Select<'a> {
             } else {
                 let press = wiring.clone();
                 let anchor_key = anchor_key.clone();
-                label.role("label").w_fit().on_drag_handler(DragHandler::from_erased(move |s, d: &mut Drag, tx| {
-                    if is_click_release(d) {
-                        tx.focus(anchor_key.clone(), false);
-                        press.press_trigger(s);
-                    }
-                }))
+                label.role("label").w_fit().touch_drag_axis(true).on_drag_handler(DragHandler::from_erased(
+                    move |s, d: &mut Drag, tx| {
+                        if is_click_release(d) {
+                            tx.focus(anchor_key.clone(), false);
+                            press.press_trigger(s);
+                        }
+                    },
+                ))
             };
             body = body.child(label);
         }

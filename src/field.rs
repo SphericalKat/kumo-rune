@@ -192,13 +192,17 @@ pub(crate) fn is_click_release(d: &Drag) -> bool {
 }
 
 /// Makes a click on a label focus the control of its field, as a web `label` focuses its control.
+/// The label drags only along the horizontal axis, so a finger that pans the page scrolls it and the label gets a
+/// cancelled release, which is no click.
 fn focus_from_label(label: El) -> El {
-    label.key(LABEL_KEY).role("label").w_fit().on_drag_handler(DragHandler::from_erased(move |_, d: &mut Drag, tx| {
-        if is_click_release(d) {
-            let at = d.window;
-            tx.read_elements_erased(move |_s, elements, tx| focus_control_at(elements, at, tx));
-        }
-    }))
+    label.key(LABEL_KEY).role("label").w_fit().touch_drag_axis(true).on_drag_handler(DragHandler::from_erased(
+        move |_, d: &mut Drag, tx| {
+            if is_click_release(d) {
+                let at = d.window;
+                tx.read_elements_erased(move |_s, elements, tx| focus_control_at(elements, at, tx));
+            }
+        },
+    ))
 }
 
 /// Focuses the control of the last label under `at`. The label and the control share a parent, so the scope is the
