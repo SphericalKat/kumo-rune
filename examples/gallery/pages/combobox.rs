@@ -163,6 +163,10 @@ pub struct State {
     app: SuggestState,
     app_opened: usize,
     app_closed: usize,
+    ids: SuggestState,
+    ids_value: Option<String>,
+    ids_many: SuggestState,
+    ids_selected: Vec<String>,
     opened: usize,
     closed: usize,
     sizes_sm: SuggestState,
@@ -227,6 +231,10 @@ impl Default for State {
             app: SuggestState::default(),
             app_opened: 0,
             app_closed: 0,
+            ids: SuggestState::default(),
+            ids_value: None,
+            ids_many: SuggestState::default(),
+            ids_selected: Vec::new(),
             opened: 0,
             closed: 0,
             sizes_sm: SuggestState::default(),
@@ -761,6 +769,35 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let app_count = Text::new(format!("Opened: {} Closed: {}", page.app_opened, page.app_closed)).size(Size::Sm).secondary().build(k);
     let app_demo = col().items_start().gap(8.0).child(app_count).child(app_buttons).child(app_list);
 
+    // Options carry an id and a label. The label is the text in the field, the chips and the filter.
+    const COUNTRIES: [(&str, &str); 4] = [("us", "United States"), ("ca", "Canada"), ("de", "Germany"), ("jp", "Japan")];
+    let ids = COUNTRIES.iter().fold(
+        Combobox::new("cb-ids", "Country", &page.ids, |s: &mut crate::State| &mut state(s).ids)
+            .placeholder("Search countries")
+            .width(240.0)
+            .current(page.ids_value.as_deref())
+            .on_change(|s: &mut crate::State, id| state(s).ids_value = id.map(str::to_owned)),
+        |c, (id, label)| c.option(*id, *label),
+    );
+    let ids = ids.build(k, layer);
+    let ids_many = COUNTRIES.iter().fold(
+        Combobox::new("cb-ids-many", "Countries", &page.ids_many, |s: &mut crate::State| &mut state(s).ids_many)
+            .multiple(true)
+            .width(320.0)
+            .placeholder("Search countries")
+            .selected(page.ids_selected.clone())
+            .on_change_many(|s: &mut crate::State, ids| state(s).ids_selected = ids.to_vec()),
+        |c, (id, label)| c.option(*id, *label),
+    );
+    let ids_many = ids_many.build(k, layer);
+    let item_demo = col()
+        .items_start()
+        .gap(8.0)
+        .child(ids)
+        .child(Text::new(format!("App gets: {}", page.ids_value.as_deref().unwrap_or("none"))).size(Size::Sm).secondary().build(k))
+        .child(ids_many)
+        .child(Text::new(format!("App gets: {}", page.ids_selected.join(", "))).size(Size::Sm).secondary().build(k));
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -795,5 +832,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Read-Only Multiple", read_only_many),
         ("Initial and Final Focus", focus_demo),
         ("App Driven", app_demo),
+        ("Item Text", item_demo),
     ]
 }
