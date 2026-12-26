@@ -170,6 +170,9 @@ impl<'a> Tabs<'a> {
         let ui_lens = Rc::clone(&self.ui.lens);
         let st_key = self.key.clone();
         let count = self.tabs.len();
+        let stops = self.ui.tab_stops.clone();
+        let labels: Vec<&str> = self.tabs.iter().map(|tab| tab.label.as_str()).collect();
+        let entry = stops.entry(&self.key, selected, &labels);
         let inset = if self.underline { 0.0 } else { 2.0 };
         let items = self.tabs.into_iter().enumerate().map(|(i, tab)| {
             let ink = if i == selected { k.text_default } else { k.text_subtle };
@@ -212,7 +215,9 @@ impl<'a> Tabs<'a> {
             }));
             // A browser scrolls a tab that the keyboard focuses into view at once.
             let (ui_lens, st_key, view_key) = (Rc::clone(&ui_lens), self.key.clone(), list_key.clone());
+            let stops = stops.clone();
             e = e.chain_on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx| {
+                stops.note_focus(&st_key, i, on);
                 let target = ui_lens(s).tabs.get(&st_key).and_then(|state| {
                     let target = tab_scroll_target(state.viewport, &state.widths, state.offset, i, inset, gap)?;
                     Some(target.round().clamp(0.0, state.max))
@@ -232,7 +237,7 @@ impl<'a> Tabs<'a> {
                 headless::TabActivation::Manual
             })
             .tabs(items)
-            .tablist(row().gap(gap).h(h).w_fit());
+            .tablist(row().gap(gap).h(h).w_fit().focus_group_active(format!("{}-tab-{entry}", self.key)));
         let (change, ui_lens, st_key, view_key) =
             (self.change, Rc::clone(&self.ui.lens), self.key.clone(), list_key.clone());
         tabs = tabs.on_select_handler(Rc::new(move |mut s, i, _, tx| {
