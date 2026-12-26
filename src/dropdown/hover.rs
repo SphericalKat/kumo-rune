@@ -308,6 +308,8 @@ impl MenuMemory {
         self.sub = Default::default();
         if let Some(id) = default_sub {
             self.open_sub(id, false, false, 0.0);
+            // A submenu that opens with its menu takes the menu's motion, or none after a key.
+            self.sub_opened_by_keys = by_keys;
             self.sub.reported = Some(id.to_owned());
         }
     }
