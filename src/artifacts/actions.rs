@@ -1184,7 +1184,8 @@ fn fork_dialog(
         .label(labels.fork_name.clone())
         .disabled(pending)
         .invalid(name_error.is_some())
-        .with(move |e| e.on_edit_handler(edit_for_input).on_submit_handler(submit_for_input))
+        .edit_lens(edit_for_input)
+        .with(move |e| e.on_submit_handler(submit_for_input))
         .build(k);
     let field = Field::new(labels.fork_name.clone(), input).error(name_error).build(k);
     let mut body = col().w_full().gap(16.0).child(field);
@@ -1345,7 +1346,8 @@ fn delete_dialog(
     let input = Input::new(&state.create_form.name)
         .label(labels.delete_confirm_label.clone())
         .disabled(pending)
-        .with(move |e| e.on_edit_handler(edit_for_input).on_submit_handler(submit_for_input))
+        .edit_lens(edit_for_input)
+        .with(move |e| e.on_submit_handler(submit_for_input))
         .build(k);
     let field = Field::new(labels.delete_confirm_label.clone(), input).build(k);
     let mut body = col().w_full().min_w(0.0).gap(12.0);

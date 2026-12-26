@@ -1,5 +1,5 @@
 use kumo_rune::{Button, Combobox, SelectOption, Size, SuggestState, Text, Theme, icons, say, type_};
-use rune::{El, TextStyle, col, el, icon, row};
+use rune::{Align, El, Side, TextStyle, col, el, icon, row};
 
 use super::Demos;
 
@@ -154,6 +154,23 @@ const BOTS: [(&str, &str, &str); 20] = [
 pub struct State {
     hero: SuggestState,
     hero_value: Option<String>,
+    read_only: SuggestState,
+    anchored: SuggestState,
+    modal_on: SuggestState,
+    modal_off: SuggestState,
+    behind: usize,
+    complete: SuggestState,
+    read_only_many: SuggestState,
+    focus: SuggestState,
+    app: SuggestState,
+    app_opened: usize,
+    app_closed: usize,
+    ids: SuggestState,
+    ids_value: Option<String>,
+    ids_many: SuggestState,
+    ids_selected: Vec<String>,
+    opened: usize,
+    closed: usize,
     sizes_sm: SuggestState,
     sizes_sm_value: Option<String>,
     sizes_base: SuggestState,
@@ -207,6 +224,23 @@ impl Default for State {
         State {
             hero: SuggestState::new("Apple"),
             hero_value: Some("Apple".into()),
+            read_only: SuggestState::default(),
+            anchored: SuggestState::default(),
+            modal_on: SuggestState::default(),
+            modal_off: SuggestState::default(),
+            behind: 0,
+            complete: SuggestState::default(),
+            read_only_many: SuggestState::default(),
+            focus: SuggestState::default(),
+            app: SuggestState::default(),
+            app_opened: 0,
+            app_closed: 0,
+            ids: SuggestState::default(),
+            ids_value: None,
+            ids_many: SuggestState::default(),
+            ids_selected: Vec::new(),
+            opened: 0,
+            closed: 0,
             sizes_sm: SuggestState::default(),
             sizes_sm_value: None,
             sizes_base: SuggestState::default(),
@@ -657,6 +691,127 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k),
     );
 
+    let read_only = Combobox::new("cb-read-only", "Fruit", &page.read_only, |s: &mut crate::State| &mut state(s).read_only)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .current(Some("Apple"))
+        .read_only(true)
+        .build(k, layer);
+
+    let anchor_box = row().key("cb-anchor-box").child(Text::new("Anchor").size(Size::Sm).secondary().build(k));
+    let anchored = Combobox::new("cb-anchored", "Fruit", &page.anchored, |s: &mut crate::State| &mut state(s).anchored)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .side(Side::Top)
+        .align(Align::End)
+        .side_offset(8.0)
+        .align_offset(20.0)
+        .anchor("cb-anchor-box")
+        .build(k, layer);
+    let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
+
+    let behind = Button::new(format!("Behind: {}", page.behind))
+        .on_press(|s: &mut crate::State| state(s).behind += 1)
+        .build(k);
+    let modal_off = Combobox::new("cb-modal-off", "Non-Modal", &page.modal_off, |s: &mut crate::State| &mut state(s).modal_off)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .modal(false)
+        .build(k, layer);
+    let behind_demo = row().items_start().gap(24.0).child(modal_off).child(behind);
+
+    let modal_on = Combobox::new("cb-modal", "Fruit", &page.modal_on, |s: &mut crate::State| &mut state(s).modal_on)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .modal(true)
+        .build(k, layer);
+
+    let complete = Combobox::new("cb-complete", "Fruit", &page.complete, |s: &mut crate::State| &mut state(s).complete)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .on_open_change_complete(|s: &mut crate::State, open: bool| {
+            if open { state(s).opened += 1 } else { state(s).closed += 1 }
+        })
+        .build(k, layer);
+    let complete_demo = col().items_start().gap(8.0).child(complete).child(
+        Text::new(format!("Opened: {} Closed: {}", page.opened, page.closed)).size(Size::Sm).secondary().build(k),
+    );
+
+    let focus_demo = {
+        let start = Button::new("Start").key("cb-focus-start").build(k);
+        let end = Button::new("End").key("cb-focus-end").build(k);
+        let combobox = Combobox::new("cb-focus", "Fruits", &page.focus, |s: &mut crate::State| &mut state(s).focus)
+            .trigger_value()
+            .width(200.0)
+            .search("Search fruits")
+            .options(FRUITS[..10].iter().copied())
+            .initial_focus("cb-focus-start")
+            .final_focus("cb-focus-end")
+            .build(k, layer);
+        col().items_start().gap(8.0).child(row().gap(8.0).child(start).child(end)).child(combobox)
+    };
+
+    let read_only_many = Combobox::new("cb-read-only-many", "Fruits", &page.read_only_many, |s: &mut crate::State| {
+        &mut state(s).read_only_many
+    })
+    .placeholder("Search fruits")
+    .options(FRUITS[..10].iter().copied())
+    .multiple(true)
+    .selected(["Apple", "Banana"])
+    .read_only(true)
+    .build(k, layer);
+
+    let app_list = Combobox::new("cb-app", "Fruit", &page.app, |s: &mut crate::State| &mut state(s).app)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .on_open_change_complete(|s: &mut crate::State, open: bool| {
+            if open { state(s).app_opened += 1 } else { state(s).app_closed += 1 }
+        })
+        .build(k, layer);
+    let app_buttons = row()
+        .gap(8.0)
+        .child(Button::new("Open from app").on_press(|s: &mut crate::State| state(s).app.open()).build(k))
+        .child(Button::new("Close from app").on_press(|s: &mut crate::State| state(s).app.close()).build(k))
+        .child(
+            Button::new("Open and close in one frame")
+                .on_press(|s: &mut crate::State| {
+                    state(s).app.open();
+                    state(s).app.close();
+                })
+                .build(k),
+        );
+    let app_count = Text::new(format!("Opened: {} Closed: {}", page.app_opened, page.app_closed)).size(Size::Sm).secondary().build(k);
+    let app_demo = col().items_start().gap(8.0).child(app_count).child(app_buttons).child(app_list);
+
+    // Options carry an id and a label. The label is the text in the field, the chips and the filter.
+    const COUNTRIES: [(&str, &str); 4] = [("us", "United States"), ("ca", "Canada"), ("de", "Germany"), ("jp", "Japan")];
+    let ids = COUNTRIES.iter().fold(
+        Combobox::new("cb-ids", "Country", &page.ids, |s: &mut crate::State| &mut state(s).ids)
+            .placeholder("Search countries")
+            .width(240.0)
+            .current(page.ids_value.as_deref())
+            .on_change(|s: &mut crate::State, id| state(s).ids_value = id.map(str::to_owned)),
+        |c, (id, label)| c.option(*id, *label),
+    );
+    let ids = ids.build(k, layer);
+    let ids_many = COUNTRIES.iter().fold(
+        Combobox::new("cb-ids-many", "Countries", &page.ids_many, |s: &mut crate::State| &mut state(s).ids_many)
+            .multiple(true)
+            .width(320.0)
+            .placeholder("Search countries")
+            .selected(page.ids_selected.clone())
+            .on_change_many(|s: &mut crate::State, ids| state(s).ids_selected = ids.to_vec()),
+        |c, (id, label)| c.option(*id, *label),
+    );
+    let ids_many = ids_many.build(k, layer);
+    let item_demo = col()
+        .items_start()
+        .gap(8.0)
+        .child(ids)
+        .child(Text::new(format!("App gets: {}", page.ids_value.as_deref().unwrap_or("none"))).size(Size::Sm).secondary().build(k))
+        .child(ids_many)
+        .child(Text::new(format!("App gets: {}", page.ids_selected.join(", "))).size(Size::Sm).secondary().build(k));
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -684,5 +839,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Auto Highlight While Typing", auto_hl),
         ("No Hover Highlight", hover_off),
         ("Highlight Callback", highlight_cb),
+        ("Read-Only", read_only),
+        ("Offset and Anchor", anchored_demo),
+        ("Modal", modal_on),
+        ("Behind and Non-Modal", behind_demo),
+        ("Open Change Complete", complete_demo),
+        ("Read-Only Multiple", read_only_many),
+        ("Initial and Final Focus", focus_demo),
+        ("App Driven", app_demo),
+        ("Item Text", item_demo),
     ]
 }

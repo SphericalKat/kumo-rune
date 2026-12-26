@@ -5,8 +5,8 @@ use std::rc::Rc;
 use rune::live::{Bound, Property};
 use rune::{
     Anim, AnimExt, AnyPressHandler, BoolHandler, Color, Cursor, Easing, El, IconSource, KeyEvent, KeyHandler, Live,
-    Pick, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, StateAccess, TextStyle, Transition, Tx, TxHandler,
-    el, icon, row, text,
+    Pick, PointerButton, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, StateAccess, TextStyle, Transition,
+    Tx, TxHandler, el, icon, row, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -574,6 +574,34 @@ pub(crate) fn watch_focus(e: El) -> El {
     }))
 }
 
+thread_local! {
+    /// Whether a key other than Tab or Shift+Tab came after the last press. A key with no focus does not reach a key
+    /// handler, so a Tab that brings in the first focus leaves this flag as it was. Only the keys that reach a handler
+    /// set it, so the flag is false by default and after a press.
+    static OTHER_KEY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the focus came from Tab or Shift+Tab, so a field selects its text, as in a browser. The focus has a ring
+/// and no other key came since the last press. A click, a label press or a script's focus puts the caret where it was.
+pub(crate) fn focus_from_tab(tx: &Tx) -> bool {
+    !OTHER_KEY.get() && tx.focus_visible()
+}
+
+/// The focus handler that selects a field's text when Tab moved the focus into it. Other ways of focusing keep the
+/// caret. `when` is false where a field keeps its caret even after Tab, such as a combobox while its list is open.
+pub(crate) fn tab_select(lens: rune::EditLens, when: bool) -> rune::BoolHandler {
+    rune::BoolHandler::from_erased(move |states, on, tx| {
+        if on
+            && when
+            && focus_from_tab(tx)
+            && let Some(edit) = (lens.0)(states.into_inner())
+        {
+            let end = edit.text.len();
+            edit.set_selection(0, end);
+        }
+    })
+}
+
 /// Watches keys and presses for [`keyboard_rings`]. The page and each layer need it, because a modal keeps its keys.
 pub(crate) fn watch_keys(e: El) -> El {
     let e = watch_focus(e);
@@ -583,6 +611,7 @@ pub(crate) fn watch_keys(e: El) -> El {
         } else if !is_chord(ev) {
             KEYED.set(1.0);
         }
+        OTHER_KEY.set(!(ev.key == rune::Key::Tab && !is_chord(ev)));
         if !is_chord(ev) {
             set_keyed_at(tx);
             // Tab and the arrows move the focus after this. The read asks for nothing; it is the call that Rune answers
@@ -603,6 +632,7 @@ pub(crate) fn is_chord(ev: &KeyEvent) -> bool {
 pub(crate) fn watch_presses(e: El) -> El {
     e.on_any_press_handler(AnyPressHandler::any(|_, press, tx| {
         KEYED.set(0.0);
+        OTHER_KEY.set(false);
         let window = tx.window_key().map(str::to_owned);
         let Some(ringed) = KEYED_AT.with_borrow_mut(|at| at.remove(&window)).filter(|at| tx.focused_path() == Some(at))
         else {
@@ -773,6 +803,21 @@ pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static
         let f = Rc::clone(&f);
         TxHandler::new(move |s: &mut S, _| f(s, value.clone()))
     })
+}
+
+/// Runs `close` when a primary press lands at a point `outside` accepts.
+///
+/// The press is not stopped, so the page under it still gets it. Use this for a popup that must not cover the page.
+pub(crate) fn close_on_outside_press(
+    surface: El,
+    outside: impl Fn(StateAccess<'_>, [f32; 2]) -> bool + 'static,
+    close: impl Fn(StateAccess<'_>, &mut Tx) + 'static,
+) -> El {
+    surface.on_any_press_handler(AnyPressHandler::from_erased(move |mut s, button, p, tx| {
+        if button == PointerButton::Primary && outside(s.reborrow(), [p.window_x, p.window_y]) {
+            close(s, tx);
+        }
+    }))
 }
 
 /// Closes a popup without motion and reports the end, which [`settled`] cannot see then.

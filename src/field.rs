@@ -1,14 +1,17 @@
-use rune::{El, GridTrack, col, el, row, row_reverse};
+use rune::{Drag, DragHandler, El, ElementInfo, GridTrack, Phase, Tx, col, el, row, row_reverse};
 
 use crate::Theme;
 use crate::base::{Size, say};
 use crate::button::Button;
 use crate::icons;
 use crate::popup::Tooltip;
+use crate::popup::inside;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 
 /// The name of a control.
+///
+/// A press on the label focuses the control of its field. On `Select`, the press also opens or closes the list.
 ///
 /// ```
 /// # use kumo_rune::{Label, Theme};
@@ -178,6 +181,56 @@ pub(crate) fn under_error(control: El, error: FieldError, k: &Theme) -> El {
     Field::with_label(Label::new(""), control).error(error).build(k)
 }
 
+/// The key of the wrapper around a control. Unique inside its own field, which is all a key must be.
+const CONTROL_KEY: &str = "field-control";
+
+/// The key of the label of a field.
+const LABEL_KEY: &str = "field-label";
+
+/// Whether this gesture is a click on the element: the release is on it, and no drag or scroll took the press.
+/// A web `label` acts the same way, on `click`.
+pub(crate) fn is_click_release(d: &Drag) -> bool {
+    d.phase == Phase::Up && !d.cancelled && !d.escaped && (0.0..=d.w).contains(&d.x) && (0.0..=d.h).contains(&d.y)
+}
+
+/// Makes a click on a label focus the control of its field, as a web `label` focuses its control.
+/// The label drags only along the horizontal axis, so a finger that pans the page scrolls it and the label gets a
+/// cancelled release, which is no click.
+fn focus_from_label(label: El) -> El {
+    label.key(LABEL_KEY).role("label").w_fit().touch_drag_axis(true).on_drag_handler(DragHandler::from_erased(
+        move |_, d: &mut Drag, tx| {
+            if is_click_release(d) {
+                let at = d.window;
+                tx.read_elements_erased(move |_s, elements, tx| focus_control_at(elements, at, tx));
+            }
+        },
+    ))
+}
+
+/// Focuses the control of the last label under `at`. The label and the control share a parent, so the scope is the
+/// parent's path plus the control key. Does nothing when the focus is already inside that control.
+fn focus_control_at(elements: &[ElementInfo], at: [f32; 2], tx: &mut Tx) {
+    let Some(label) = elements
+        .iter()
+        .rev()
+        .find(|e| e.key.as_deref() == Some(LABEL_KEY) && !e.inert && !e.exiting && inside(at, e.rect))
+    else {
+        return;
+    };
+    let Some((parent, _)) = label.path.rsplit_once('/') else { return };
+    let scope = format!("{parent}/{CONTROL_KEY}");
+    let within = |path: &str| path == scope || path.strip_prefix(&scope).is_some_and(|rest| rest.starts_with('/'));
+    if elements.iter().any(|e| e.focused && within(&e.path)) {
+        return;
+    }
+    // A control with chips, such as TagInput, has a Tab stop before its text field. A label focuses the text field, as
+    // a browser does, when the field has a key. Otherwise the first Tab stop of the control takes the focus.
+    match elements.iter().find(|e| within(&e.path) && e.focusable && !e.disabled && e.role == "textbox") {
+        Some(ElementInfo { key: Some(key), .. }) => tx.focus_in_path(parent, key.as_str(), false),
+        _ => tx.focus_in_path(parent, CONTROL_KEY, false),
+    }
+}
+
 /// A label, a control, and a description or an error under it.
 ///
 /// ```
@@ -285,11 +338,13 @@ impl<'a> Field<'a> {
             (Some(FieldError::Empty) | None, Some(text)) => Some(say(text, small, k.text_subtle).wrap()),
             (Some(FieldError::Empty) | None, None) => None,
         };
-        let label = (!self.hide_label && !self.label.is_blank()).then(|| self.label.build(k).unselectable());
+        let control = col().key(CONTROL_KEY).child(self.control);
+        let label =
+            (!self.hide_label && !self.label.is_blank()).then(|| focus_from_label(self.label.build(k).unselectable()));
         if !self.horizontal {
             let e = col().gap(8.0);
             let e = if self.fit { e } else { e.w_full() };
-            return e.children(label).child(self.control).children(under);
+            return e.children(label).child(control).children(under);
         }
         if self.control_first {
             let label = label.map(|l| l.grow(1.0));
@@ -299,7 +354,7 @@ impl<'a> Field<'a> {
                 .justify_end()
                 .gaps(8.0, 8.0)
                 .children(label)
-                .child(self.control)
+                .child(control)
                 .children(under.map(|u| u.flex_basis_frac(1.0)));
         }
         let under = under.map(|u| u.grid_place(0, 2, 1, 1));
@@ -307,7 +362,7 @@ impl<'a> Field<'a> {
             .items_center()
             .gaps(8.0, 8.0)
             .children(label)
-            .child(self.control)
+            .child(control)
             .children(under)
     }
 }

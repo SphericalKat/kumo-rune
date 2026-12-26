@@ -13,6 +13,7 @@ use crate::base::{
     Anchor, EASE, HolderLeave, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, popup_holder, ringed, say,
     settle_at_once, settled, watch_window, whole_place,
 };
+use crate::place::{Frame, Landing, Request, Source, frame, place_rect, resolve_side};
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 use crate::{Button, Theme};
@@ -27,19 +28,6 @@ enum PlacementAnchor {
     Trigger,
     Key(String),
     Rect([f32; 4]),
-}
-
-/// The shift that applies an alignment offset on the side a popup landed. Kumo shifts a centred popup
-/// too, and an end-aligned popup the other way.
-fn align_shift(side: Side, align: rune::Align, align_offset: f32) -> (f32, f32) {
-    if align_offset == 0.0 {
-        return (0.0, 0.0);
-    }
-    let amount = if align == rune::Align::End { -align_offset } else { align_offset };
-    match side {
-        Side::Top | Side::Bottom => (amount, 0.0),
-        Side::Left | Side::Right => (0.0, amount),
-    }
 }
 
 /// Stores where a popup landed, the offset that keeps it inside the window, its arrow and its scale
@@ -92,50 +80,11 @@ fn placement(
     rect: [f32; 4],
     panel_size: Option<[f32; 2]>,
 ) -> Placed {
-    let window = [root[0], root[1], root[0] + root[2], root[1] + root[3]];
     let [_, _, w, h] = rect;
     let (w, h) = (w.max(1.0), h.max(1.0));
-    let [panel_w, panel_h] = panel_size.unwrap_or([w, h]);
-    let resolved = resolve_side(preferred, align, anchor, [panel_w, panel_h], window, gap, margin);
-    let (mut dx, mut dy) = align_shift(resolved, align, align_offset);
-    let mut collide = 0.0_f32;
-    if contain {
-        // Kumo shifts a popup along its trigger's edge to keep it in the window. It does not move the popup
-        // across the side, so a popup whose trigger left the window stays beside it.
-        let horizontal = matches!(resolved, Side::Top | Side::Bottom);
-        let (lo, hi, start) = if horizontal {
-            (window[0] + margin, window[2] - margin - w, rect[0] + dx)
-        } else {
-            (window[1] + margin, window[3] - margin - h, rect[1] + dy)
-        };
-        let moved = if start < lo - 0.01 {
-            lo - start
-        } else if hi >= lo && start > hi + 0.01 {
-            hi - start
-        } else {
-            0.0
-        };
-        collide = moved;
-        if horizontal {
-            dx += moved;
-        } else {
-            dy += moved;
-        }
-        // Only when no side fits does the popup move across the side, to keep its top edge or all of it visible.
-        if horizontal && !side_fits(resolved, align, anchor, [panel_w, panel_h], window, gap, margin) {
-            let top_min = window[1] + margin;
-            let bottom_max = window[3] - margin;
-            let top = rect[1] + dy;
-            let bottom = top + h;
-            if bottom > bottom_max + 0.01 {
-                let wanted = if h <= bottom_max - top_min { bottom_max - h } else { top_min };
-                dy += wanted - top;
-            } else if top < top_min - 0.01 {
-                dy += top_min - top;
-            }
-        }
-    }
-    let visual = [rect[0] + dx, rect[1] + dy, w, h];
+    let req = Request { side: preferred, align, gap, margin, align_offset, contain, beside: true };
+    let Landing { side: resolved, align, shift: [dx, dy], collide, visual } =
+        place_rect(req, Frame { root, anchor, rect }, panel_size);
     let arrow = land(anchor, visual);
     // Base UI: an aligned popup without an arrow grows from its aligned edge while the collision shift is at most
     // 1 point; otherwise from the arrow position, which is the centre without one. A panel moved over its trigger
@@ -180,13 +129,12 @@ fn placed_now(
     content: &str,
     natural: Option<&(String, f32, f32)>,
 ) -> Option<Placed> {
-    let root = rune::memo::layout_with("kit-root", |r| r)?;
-    let anchor = match anchor {
-        PlacementAnchor::Trigger => rune::memo::layout_with(trigger, |r| r)?,
-        PlacementAnchor::Key(k) => rune::memo::layout_with(k, |r| r)?,
-        PlacementAnchor::Rect(r) => *r,
+    let source = match anchor {
+        PlacementAnchor::Trigger => Source::Key(trigger),
+        PlacementAnchor::Key(k) => Source::Key(k),
+        PlacementAnchor::Rect(r) => Source::Rect(*r),
     };
-    let rect = rune::memo::layout_with(content, |r| r)?;
+    let Frame { root, anchor, rect } = frame(&source, content)?;
     let panel_size = match natural {
         Some((key, pw, ph)) => {
             let (pw, ph) = (*pw, *ph);
@@ -395,104 +343,6 @@ fn land(anchor: [f32; 4], popup: [f32; 4]) -> Arrow {
     } else {
         horizontal(Side::Right)
     }
-}
-
-fn align_offset(lo: f32, hi: f32, len: f32, align: rune::Align) -> f32 {
-    match align {
-        rune::Align::Start => lo,
-        rune::Align::Center => lo + (hi - lo - len) * 0.5,
-        rune::Align::End => hi - len,
-    }
-}
-
-fn side_rect(side: Side, align: rune::Align, a: [f32; 4], w: f32, h: f32, gap: f32) -> [f32; 4] {
-    let [ax, ay, aw, ah] = a;
-    let x = align_offset(ax, ax + aw, w, align);
-    let y = align_offset(ay, ay + ah, h, align);
-    match side {
-        Side::Top => [x, ay - gap - h, w, h],
-        Side::Bottom => [x, ay + ah + gap, w, h],
-        Side::Left => [ax - gap - w, y, w, h],
-        Side::Right => [ax + aw + gap, y, w, h],
-    }
-}
-
-fn side_overflow(side: Side, r: [f32; 4], win: [f32; 4], pad: f32) -> [f32; 3] {
-    let [x, y, w, h] = r;
-    let [l, t, rt, b] = win;
-    match side {
-        Side::Top => [t + pad - y, l + pad - x, x + w - (rt - pad)],
-        Side::Bottom => [y + h - (b - pad), l + pad - x, x + w - (rt - pad)],
-        Side::Left => [l + pad - x, t + pad - y, y + h - (b - pad)],
-        Side::Right => [x + w - (rt - pad), t + pad - y, y + h - (b - pad)],
-    }
-}
-
-/// Whether a popup of `size` fits on `side` of its anchor, along that side's axis.
-fn side_fits(
-    side: Side,
-    align: rune::Align,
-    anchor: [f32; 4],
-    size: [f32; 2],
-    win: [f32; 4],
-    gap: f32,
-    margin: f32,
-) -> bool {
-    let pad = margin + 1.0;
-    side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad)[0] <= 0.0
-}
-
-fn resolve_side(
-    preferred: Side,
-    align: rune::Align,
-    anchor: [f32; 4],
-    size: [f32; 2],
-    win: [f32; 4],
-    gap: f32,
-    margin: f32,
-) -> Side {
-    let pad = margin + 1.0;
-    let opposite = match preferred {
-        Side::Top => Side::Bottom,
-        Side::Bottom => Side::Top,
-        Side::Left => Side::Right,
-        Side::Right => Side::Left,
-    };
-    let fallback = match preferred {
-        Side::Top | Side::Bottom => [Side::Right, Side::Left],
-        Side::Left | Side::Right => [Side::Bottom, Side::Top],
-    };
-    let same_axis = |side: Side| side_fits(side, align, anchor, size, win, gap, margin);
-    if same_axis(preferred) {
-        return preferred;
-    }
-    if same_axis(opposite) {
-        return opposite;
-    }
-    for side in fallback {
-        if same_axis(side) {
-            return side;
-        }
-    }
-    // No side has room. The one that runs out least wins, and a popup above or below never moves beside its trigger.
-    let sides = [preferred, opposite, fallback[0], fallback[1]];
-    let sides = &sides[..if matches!(preferred, Side::Top | Side::Bottom) { 2 } else { 4 }];
-    let mut best = preferred;
-    let mut best_cost = f32::INFINITY;
-    for &side in sides {
-        let mut rect = side_rect(side, align, anchor, size[0], size[1], gap);
-        // Kumo moves a centred popup along the edge of the window before it compares.
-        if align == rune::Align::Center {
-            let n = usize::from(matches!(side, Side::Left | Side::Right));
-            rect[n] = rect[n].min(win[n + 2] - pad - rect[n + 2]).max(win[n] + pad);
-        }
-        let cost: f32 = side_overflow(side, rect, win, pad).iter().map(|over| over.max(0.0)).sum();
-        if cost < best_cost {
-            best_cost = cost;
-            best = side;
-        }
-    }
-    best
 }
 
 /// The motion of a tooltip panel and of its settled element. Kumo's copy hint has none.
@@ -1239,7 +1089,7 @@ fn foresee(lens: &Lens<Ui>, key: &str, (side, align, gap): (Side, rune::Align, f
         let Some(anchor) = anchor else { return };
         tx.read_layout_erased("kit-root", move |s, root, _| {
             let Some([x, y, w, h]) = root else { return };
-            let landed = resolve_side(side, align, anchor, SIZE, [x, y, x + w, y + h], gap, 5.0);
+            let landed = resolve_side(side, align, anchor, SIZE, [x, y, x + w, y + h], gap, 5.0, true);
             let origin = match landed {
                 Side::Top => [0.5, 1.0 + gap / SIZE[1]],
                 Side::Bottom => [0.5, -gap / SIZE[1]],
@@ -1591,7 +1441,7 @@ impl<'a> Popover<'a> {
                 popups.pop_hover_clear(&key);
                 popups.unmark_closed_at_once(&key);
                 popups.entered_by_keys = tx.by_keys();
-                if !open {
+                if !open || (hovered && stick) {
                     tx.focus(guard_key(&key), false);
                 }
                 if pressed_open || (hovered && !stick) {
@@ -2089,7 +1939,10 @@ impl PopupState {
 
     fn open_tip(&mut self, key: &str, focused: bool, sudden: bool, now: f64) {
         self.tips.closing = None;
-        self.bridge = None;
+        // A tooltip opened by focus leaves a popover's pointer bridge alone, as each popup keeps its own hover intent.
+        if self.bridge.as_ref().is_some_and(|b| b.tip) {
+            self.bridge = None;
+        }
         let old = self.tips.open.as_ref().map(|(k, _)| k.clone()).filter(|k| k != key);
         if let Some(old) = old {
             self.tips.notify(&old, false);
@@ -2166,7 +2019,9 @@ impl PopupState {
             self.tips.cool(&key, now);
         }
         self.tips.closing = None;
-        self.bridge = None;
+        if self.bridge.as_ref().is_some_and(|b| b.tip) {
+            self.bridge = None;
+        }
     }
 
     fn gate_enter(&mut self, key: &str, without_move: bool) -> bool {

@@ -1898,8 +1898,8 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             .start(glyph(&icons::MAGNIFYING_GLASS, 20.0, k.text_subtle))
             .label(labels.find_file_by_name.clone())
             .placeholder(labels.find_file.clone())
+            .edit_lens(edit_lens)
             .with(move |mut e| {
-                e = e.on_edit_handler(edit_lens);
                 e = e
                     .role("searchbox")
                     .spellcheck(false)

@@ -1049,6 +1049,7 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
                 let (edit, submit, blur) = (Rc::clone(&ctx.access), Rc::clone(go), Rc::clone(go));
                 let typed = |s: &mut PageState| s.edit.text.trim().parse::<usize>().ok();
                 let (submitted, left) = (Rc::clone(&edit), Rc::clone(&edit));
+                let lens = EditLens::from_erased(move |s| &mut edit(s).edit);
                 let field = bare(&ctx.state.edit, BASE, k, "")
                     .key(format!("{}-page", ctx.key))
                     .label(&ctx.labels.page_number)
@@ -1057,11 +1058,11 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
                     .h(36.0)
                     .pt(7.5)
                     .px(13.0)
-                    .select_all_on_focus(true)
                     .selection_color(selection_color(k))
                     .border(1.0, if ctx.state.edit.focused { Color::TRANSPARENT } else { k.line })
                     .ml(-1.0)
-                    .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit))
+                    .on_edit_handler(lens.clone())
+                    .chain_on_focus_within_change_handler(crate::base::tab_select(lens, true))
                     .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                         if ev.key != Key::Enter {
                             return false;

@@ -147,9 +147,10 @@ Run `cargo doc --open` in your project to see them all.
 - **Focus:** `initial_focus` and `final_focus` on `Dialog`, `LayerDialog`, and `Popover` choose the control that takes focus when the popup opens and closes. `Dropdown` has `final_focus` too.
 - **Hover menus:** `open_on_hover` on `Dropdown` and `Popover`. On `Dropdown`, `delay` and `close_delay` set the seconds. On `Popover`, `open_on_hover` takes the delay. A `Submenu` opens on hover by default.
 - **Submenus:** `open` and `on_open_change` keep a submenu's state in your app. `close_parent_on_esc` closes the whole menu on Escape.
-- **Popover placement:** `gap`, `align_offset`, `arrow`, and `anchor` on `Popover`. `track_cursor_axis` makes a `Tooltip` follow the pointer.
+- **Popover placement:** `side`, `align`, `gap`, `align_offset`, `arrow`, and `anchor` on `Popover`. `side` and `align` also work on `Tooltip`, and `track_cursor_axis` makes it follow the pointer.
 - **Dialog dismissal:** `disable_pointer_dismissal` keeps a dialog open after a press outside it. `modal` sets what the page behind does. `swipe_direction` sets how a phone sheet closes.
-- **Lists:** `highlight_item_on_hover` and `on_item_highlighted` on `Select` and `Dropdown`.
+- **Lists:** `side`, `align`, and `align_offset` on `Select`, `Autocomplete`, and `Combobox` place the list. The list opens above its field when there is no room below, and never beside it.
+- **Highlights:** `highlight_item_on_hover` and `on_item_highlighted` on `Select` and `Dropdown`.
 - **Fields:** `.with(|e| e.on_submit(...))` and `.with(|e| e.on_focus_change(...))` on `Input`, `InputArea`, and `InputGroup`.
 - **Dates:** `iso_weeks` on `DatePicker` numbers weeks by ISO 8601, the international standard, with Monday as the first day. `day_state_labels` sets the words for today and the selected day.
 - **Toasts:** `priority` sets how a screen reader announces a toast. `on_close` runs when the toast starts to close.
@@ -366,6 +367,15 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958
     "uber-shaders", "virtual-list", "web-browser", "web-video", "webp",
     "wgsl-compiler",
 ] }
+```
+
+Link the web build with a 2 MiB stack.
+Rune's layout and commit recurse through deep element trees, and the WebAssembly default is 1 MiB.
+Add these lines to `.cargo/config.toml` in your project:
+
+```toml
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=-zstack-size=2097152"]
 ```
 
 Serve `highlights.wasm` beside `app.js`.

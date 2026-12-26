@@ -1,15 +1,21 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Color, Cursor, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler, Key, KeyEvent,
-    KeyHandler, LayoutHandler, PointerHandler, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx, TxHandler,
-    col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler, Key,
+    KeyEvent, KeyHandler, LayoutHandler, PointerHandler, ScrollSpec, Side, StateAccess, TextEdit, TextStyle,
+    Transition, Tx, TxHandler, col, el, row,
 };
-use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
+use rune_headless::{Dismiss, Lens, StrHandler, scrim_key};
 
-use crate::base::{SHADOW_LG, Size, browser_outline, glyph, ringed, row_fill, say, selection_color, still};
+use crate::base::Anchor;
+use crate::base::{
+    On, SHADOW_LG, Size, browser_outline, close_on_outside_press, glyph, on, ringed, row_fill, say, selection_color,
+    still,
+};
 use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
+use crate::popup::inside;
+use crate::select::ListPlace;
 use crate::select::SelectOption;
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
@@ -25,9 +31,17 @@ pub struct SuggestState {
     pub(crate) active: Option<usize>,
     /// The item index the palette last reported to `on_highlight`.
     pub(crate) reported: Option<usize>,
+    /// Whether the last close came from a key. The unmount handler reads it to ring the focus it returns.
+    pub(crate) returned_by_keys: bool,
     /// The list shows every option until someone types.
     all: bool,
     width: f32,
+    /// The width of the anchor element by key, read from the layout.
+    anchor_width: f32,
+    /// The box of the anchor, so a press on it does not close a non-modal list.
+    anchor_rect: Option<[f32; 4]>,
+    /// The box of the open list, so a press in it does not close a non-modal list.
+    list_rect: Option<[f32; 4]>,
     search: TextEdit,
     visible: bool,
     reveal: Option<String>,
@@ -35,6 +49,8 @@ pub struct SuggestState {
     typed: String,
     /// Whether the highlight came from the pointer, so leaving the list can clear it.
     pointer_active: bool,
+    /// Whether the value trigger has focus, from any input. Kumo draws its focus ring for pointer focus too.
+    trigger_focused: bool,
 }
 
 impl Default for SuggestState {
@@ -44,13 +60,18 @@ impl Default for SuggestState {
             open: false,
             active: None,
             reported: None,
+            returned_by_keys: false,
             all: false,
             width: 0.0,
+            anchor_width: 0.0,
+            anchor_rect: None,
+            list_rect: None,
             search: TextEdit::default(),
             visible: true,
             reveal: None,
             typed: String::new(),
             pointer_active: false,
+            trigger_focused: false,
         }
     }
 }
@@ -71,6 +92,8 @@ impl SuggestState {
             open: true,
             active: Some(0),
             width: self.width,
+            anchor_width: self.anchor_width,
+            anchor_rect: self.anchor_rect,
             visible: self.visible,
             ..SuggestState::default()
         };
@@ -288,10 +311,19 @@ struct Common<'a> {
     size: Size,
     invalid: bool,
     disabled: bool,
+    read_only: bool,
     width: Option<f32>,
     field_label: Option<String>,
     description: Option<String>,
     error: Option<FieldError>,
+    place: ListPlace,
+    modal: bool,
+    open_change_complete: Option<On<bool>>,
+    initial_focus: Option<String>,
+    final_focus: Option<String>,
+    clear_label: String,
+    show_options_label: String,
+    remove_label: String,
     /// No surface around the field: the toolbar draws it.
     bare: bool,
 }
@@ -306,6 +338,12 @@ struct PopupWire {
     kind: Kind,
     name: String,
     disabled: bool,
+    read_only: bool,
+    modal: bool,
+    open_change_complete: Option<On<bool>>,
+    initial_focus: Option<String>,
+    final_focus: Option<String>,
+    place: ListPlace,
     filter: Option<MatchFn>,
     prefiltered: bool,
     limit: Option<usize>,
@@ -324,6 +362,11 @@ struct PopupWire {
 impl PopupWire {
     fn list_key(&self) -> String {
         format!("{}-list", self.key)
+    }
+
+    /// The key of the whole list surface, with its search field, which the placement measures.
+    fn content_key(&self) -> String {
+        format!("{}-surface", self.key)
     }
 
     fn row_key(&self, option: usize) -> String {
@@ -477,6 +520,12 @@ impl PopupWire {
         shown.iter().position(|&idx| self.selected.get(idx).copied().unwrap_or(false) && !self.items[idx].disabled)
     }
 
+    /// Closes from a handler that has `tx`, and records whether a key caused the close.
+    fn close_from(&self, mut s: StateAccess<'_>, tx: &Tx) {
+        (self.state)(s.reborrow()).returned_by_keys = tx.by_keys();
+        self.close(s);
+    }
+
     fn close(&self, mut s: StateAccess<'_>) {
         let (reported, typed) = {
             let state = (self.state)(s.reborrow());
@@ -556,6 +605,7 @@ impl PopupWire {
         let shown = self.shown(state);
         let picked = state.active.and_then(|at| shown.get(at).copied());
         if let Some(idx) = picked.filter(|&i| !self.items[i].disabled) {
+            (self.state)(s.reborrow()).returned_by_keys = tx.by_keys();
             (self.choose)(s, idx, tx);
         }
     }
@@ -584,12 +634,14 @@ impl PopupWire {
 
     fn bind_input(&self, e: El, state: &SuggestState) -> El {
         let edit = Rc::clone(&self.state);
+        let lens = EditLens::from_erased(move |s| &mut edit(s).edit);
         let mut e = e
             .role("combobox")
             .label(self.name.clone())
             .has_popup(HasPopup::Listbox)
             .expanded(state.open)
-            .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).edit));
+            .on_edit_handler(lens.clone())
+            .chain_on_focus_within_change_handler(crate::base::tab_select(lens, !state.open));
         if self.disabled {
             e = e.aria_disabled(true);
         }
@@ -714,6 +766,7 @@ impl PopupWire {
     fn build_search(&self, state: &SuggestState, placeholder: &str, k: &Theme, trigger_key: &str) -> El {
         let (typed, keys, blur, edit) = (self.clone(), self.clone(), self.clone(), Rc::clone(&self.state));
         let trigger = trigger_key.to_owned();
+        let lens = EditLens::from_erased(move |s| &mut edit(s).search);
         let field = bare(&state.search, BASE, k, placeholder)
             .key(self.search_key())
             .role("combobox")
@@ -725,8 +778,8 @@ impl PopupWire {
             .pl(12.0)
             .pr(12.0)
             .selection_color(selection_color(k))
-            .autofocus()
-            .on_edit_handler(EditLens::from_erased(move |s| &mut edit(s).search))
+            .on_edit_handler(lens.clone())
+            .chain_on_focus_within_change_handler(crate::base::tab_select(lens, true))
             .on_input_change_handler(TxHandler::from_erased(move |mut s, _| {
                 {
                     let state = (typed.state)(s.reborrow());
@@ -738,19 +791,19 @@ impl PopupWire {
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 match &ev.key {
                     Key::Escape => {
-                        keys.close(s);
+                        keys.close_from(s, tx);
                         tx.focus(trigger.clone(), true);
                     }
                     Key::Enter => {
                         if (keys.state)(s.reborrow()).active.is_some() {
                             keys.pick_active(s, tx);
                         } else {
-                            keys.close(s);
+                            keys.close_from(s, tx);
                             tx.focus(trigger.clone(), true);
                         }
                     }
                     Key::Tab => {
-                        keys.close(s);
+                        keys.close_from(s, tx);
                         tx.focus(trigger.clone(), true);
                     }
                     key => return keys.step(s, key, tx),
@@ -758,6 +811,7 @@ impl PopupWire {
                 true
             }))
             .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)));
+        let field = if self.initial_focus.is_none() { field.autofocus() } else { field };
         still(ringed(row().w_full().h(36.0).corners([8.0, 8.0, 0.0, 0.0]).fill(k.control), 1.0, k.line, &[]))
             .focus_within_flat()
             .focus_within_ring(1.5, 0.0, k.focus_soft())
@@ -765,6 +819,12 @@ impl PopupWire {
             .mt(-6.0)
             .mb(8.0)
             .child(field.shrink())
+    }
+
+    /// Whether a point is on the anchor or on the open list.
+    fn covers(&self, mut s: StateAccess<'_>, at: [f32; 2]) -> bool {
+        let mem = (self.state)(s.reborrow());
+        [mem.anchor_rect, mem.list_rect].into_iter().flatten().any(|r| inside(at, r))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -826,6 +886,7 @@ impl PopupWire {
         let list = col()
             .key(list_key.clone())
             .role("listbox")
+            .read_only(self.read_only)
             .label(self.name.clone())
             .w_full()
             .min_h(0.0)
@@ -843,10 +904,51 @@ impl PopupWire {
             .instant_changes()
             .instant_entrances()
             .transition(Transition::none());
+        // The popup exists only while the list is open, so its mount and unmount are the open and close changes.
+        let (mount_done, unmount_done) = (self.open_change_complete.clone(), self.open_change_complete.clone());
+        let (first, last) = (self.initial_focus.clone(), self.final_focus.clone());
+        let reset = self.state.clone();
+        let popup = popup
+            .on_mount_handler(TxHandler::from_erased(move |s, tx| {
+                if let Some(key) = &first {
+                    tx.focus(key.clone(), false);
+                }
+                if let Some(done) = &mount_done {
+                    done(true).call(s, tx);
+                }
+            }))
+            .on_unmount_handler(TxHandler::from_erased(move |mut s, tx| {
+                let by_keys = std::mem::take(&mut (reset)(s.reborrow()).returned_by_keys);
+                if let Some(key) = &last {
+                    tx.return_focus(key.clone(), by_keys);
+                }
+                if let Some(done) = &unmount_done {
+                    done(false).call(s, tx);
+                }
+            }));
+        let list_rect = self.clone();
+        let popup = popup.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, _| {
+            let mem = (list_rect.state)(s.reborrow());
+            if mem.list_rect != Some(rect) {
+                mem.list_rect = Some(rect);
+            }
+        }));
         // The list leaves the window together with its field.
-        let place = FloatingPlacement::new(Placement::BottomStart).gap(4.0).margin(4.5);
-        let place = place.shift(state.visible).fit(state.visible);
-        layer.push(place.apply(popup, anchor));
+        let popup = if self.modal {
+            let wire = self.clone();
+            let on_dismiss = TxHandler::from_erased(move |s, _| wire.close(s));
+            Dismiss::modal_handler(scrim_key(anchor), on_dismiss).mount_anchored(popup, anchor, layer)
+        } else {
+            // A non-modal list closes on an outside press but does not stop it, so the page under it gets the press.
+            let (covers, close) = (self.clone(), self.clone());
+            let popup = close_on_outside_press(popup, move |s, at| !covers.covers(s, at), move |s, _| close.close(s));
+            let wire = self.clone();
+            let on_dismiss = TxHandler::from_erased(move |s, _| wire.close(s));
+            Dismiss::escape_only_handler(on_dismiss).mount_anchored(popup, anchor, layer)
+        };
+        let place = ListPlace { margin: 4.5, ..self.place.clone() };
+        let content = self.content_key();
+        layer.push(place.apply(popup.key(content.clone()), anchor, &content, |p| p.fit(state.visible)));
     }
 }
 
@@ -866,6 +968,11 @@ fn group_box(name: String, kids: Vec<El>, first: bool, kind: Kind, k: &Theme) ->
     let ink = if kind == Kind::Combobox { k.text_subtle } else { k.text_strong };
     let label = row().mx(6.0).px(8.0).py(6.0).child(say(name, SM, ink).a11y_hidden());
     g.child(label).children(kids)
+}
+
+/// Stops a choice from changing the value while the field is read-only. The list still opens and stays open.
+fn guard_read_only(choose: Choose, read_only: bool) -> Choose {
+    if read_only { Rc::new(|_, _, _| {}) } else { choose }
 }
 
 fn wrap_field(label: Option<&str>, description: Option<&str>, error: Option<FieldError>, control: El, k: &Theme) -> El {
@@ -959,6 +1066,15 @@ impl<'a> Autocomplete<'a> {
             size: Size::Base,
             invalid: false,
             disabled: false,
+            read_only: false,
+            modal: false,
+            place: ListPlace::default(),
+            open_change_complete: None,
+            initial_focus: None,
+            final_focus: None,
+            clear_label: "Clear selection".into(),
+            show_options_label: "Show options".into(),
+            remove_label: "Remove".into(),
             width: None,
             field_label: None,
             description: None,
@@ -1042,6 +1158,58 @@ impl<'a> Autocomplete<'a> {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.body.disabled = disabled;
+        self
+    }
+
+    /// Lets people open the list and look through it, but not change the value. Choosing an option does
+    /// nothing and the list stays open.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.body.read_only = read_only;
+        self
+    }
+
+    /// Preferred side of the field for the list.
+    pub fn side(mut self, side: Side) -> Self {
+        self.body.place.side = side;
+        self
+    }
+
+    /// Preferred alignment of the list along the field's edge.
+    pub fn align(mut self, align: Align) -> Self {
+        self.body.place.align = align;
+        self
+    }
+
+    /// Gap between the field and the list, in points.
+    pub fn side_offset(mut self, points: f32) -> Self {
+        self.body.place.gap = points;
+        self
+    }
+
+    /// Moves the list along the field's edge, in points. Positive values move it toward the end.
+    pub fn align_offset(mut self, points: f32) -> Self {
+        self.body.place.align_offset = points;
+        self
+    }
+
+    /// Places the list against another element, given by its key, or against a rectangle in window points
+    /// `[x, y, width, height]`. The field still opens and closes the list.
+    pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
+        self.body.place.anchor = Some(anchor.into());
+        self
+    }
+
+    /// Keeps the rest of the page inert and blocks the pointer while the list is open. The default is `false`,
+    /// as in Kumo.
+    pub fn modal(mut self, modal: bool) -> Self {
+        self.body.modal = modal;
+        self
+    }
+
+    /// Runs with `true` after the list has opened and with `false` after it has closed. The list has no
+    /// motion, so this runs once the change has been drawn.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.body.open_change_complete = Some(on(f));
         self
     }
 
@@ -1173,10 +1341,16 @@ impl<'a> Autocomplete<'a> {
             state: Rc::clone(&self.access),
             items: Rc::clone(&items),
             selected,
-            choose,
+            choose: guard_read_only(choose, self.body.read_only),
             kind: Kind::Autocomplete,
             name: self.body.name.clone(),
             disabled,
+            read_only: self.body.read_only,
+            modal: self.body.modal,
+            open_change_complete: self.body.open_change_complete.clone(),
+            initial_focus: self.body.initial_focus.clone(),
+            final_focus: self.body.final_focus.clone(),
+            place: self.body.place.clone(),
             filter: self.filter.clone(),
             prefiltered: self.prefiltered,
             limit: self.limit,
@@ -1203,10 +1377,10 @@ impl<'a> Autocomplete<'a> {
             .color(if disabled { k.text_inactive } else { k.text_default })
             .invalid(invalid)
             .disabled(disabled)
+            .read_only(self.body.read_only)
             .w_full()
             .h(h)
             .selection_color(selection_color(k))
-            .select_all_on_focus(true)
             .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pad)
@@ -1226,7 +1400,7 @@ impl<'a> Autocomplete<'a> {
             .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)))
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 match &ev.key {
-                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close_from(s, tx),
                     // Kumo clears the text and lets Escape close the dialog around the field too.
                     Key::Escape => {
                         let cleared = {
@@ -1258,10 +1432,14 @@ impl<'a> Autocomplete<'a> {
                         if (keys.state)(s.reborrow()).active.is_some() {
                             keys.pick_active(s, tx);
                         } else {
-                            keys.close(s);
+                            keys.close_from(s, tx);
                         }
                     }
-                    Key::Tab if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Tab if (keys.state)(s.reborrow()).open => {
+                        keys.close_from(s, tx);
+                        // Tab closes the list and still moves focus, as in Kumo.
+                        return false;
+                    }
                     Key::Down | Key::Up => return keys.step(s, &ev.key, tx),
                     _ => return false,
                 }
@@ -1281,7 +1459,7 @@ impl<'a> Autocomplete<'a> {
                             .then_some(0)
                             .filter(|_| !open.shown(state).is_empty())
                     };
-                    open.open_at(s, pos);
+                    open.open_at(s.reborrow(), pos);
                 }
                 false
             }));
@@ -1289,14 +1467,14 @@ impl<'a> Autocomplete<'a> {
         let mut box_el = wire.watch_visibility(
             field_box(row(), k, radius, invalid)
                 .key(anchor.clone())
-                .on_layout_handler(LayoutHandler::from_erased(move |s, [_, _, w, _], _| (measure)(s).width = w))
+                .on_layout_handler(measure_field(Rc::clone(&measure), self.body.place.anchor.clone()))
                 .child(input.shrink()),
         );
         box_el = match self.body.width {
             Some(w) => box_el.w(w),
             None => box_el.w_full(),
         };
-        let width = self.body.width.unwrap_or(state.width);
+        let width = list_width(self.body.place.anchor.as_ref(), self.body.width, state);
         wire.build_popup(state, k, layer, &anchor, width, None, None, &anchor);
         let control = box_el;
         wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, control, k)
@@ -1369,6 +1547,15 @@ impl<'a> Combobox<'a> {
             size: Size::Base,
             invalid: false,
             disabled: false,
+            read_only: false,
+            modal: false,
+            place: ListPlace::default(),
+            open_change_complete: None,
+            initial_focus: None,
+            final_focus: None,
+            clear_label: "Clear selection".into(),
+            show_options_label: "Show options".into(),
+            remove_label: "Remove".into(),
             width: None,
             field_label: None,
             description: None,
@@ -1518,6 +1705,90 @@ impl<'a> Combobox<'a> {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.body.disabled = disabled;
+        self
+    }
+
+    /// Lets people open the list and look through it, but not change the value. Choosing an option does
+    /// nothing and the list stays open.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.body.read_only = read_only;
+        self
+    }
+
+    /// Preferred side of the field for the list.
+    pub fn side(mut self, side: Side) -> Self {
+        self.body.place.side = side;
+        self
+    }
+
+    /// Preferred alignment of the list along the field's edge.
+    pub fn align(mut self, align: Align) -> Self {
+        self.body.place.align = align;
+        self
+    }
+
+    /// Gap between the field and the list, in points.
+    pub fn side_offset(mut self, points: f32) -> Self {
+        self.body.place.gap = points;
+        self
+    }
+
+    /// Moves the list along the field's edge, in points. Positive values move it toward the end.
+    pub fn align_offset(mut self, points: f32) -> Self {
+        self.body.place.align_offset = points;
+        self
+    }
+
+    /// Places the list against another element, given by its key, or against a rectangle in window points
+    /// `[x, y, width, height]`. The field still opens and closes the list.
+    pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
+        self.body.place.anchor = Some(anchor.into());
+        self
+    }
+
+    /// Keeps the rest of the page inert and blocks the pointer while the list is open. The default is `false`,
+    /// as in Kumo.
+    pub fn modal(mut self, modal: bool) -> Self {
+        self.body.modal = modal;
+        self
+    }
+
+    /// Runs with `true` after the list has opened and with `false` after it has closed. The list has no
+    /// motion, so this runs once the change has been drawn.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.body.open_change_complete = Some(on(f));
+        self
+    }
+
+    /// The element that takes focus when the list opens, by its key. Without it, the search field takes focus.
+    /// Tab from this element does not close the list. Escape and an outside press still do.
+    pub fn initial_focus(mut self, key: impl Into<String>) -> Self {
+        self.body.initial_focus = Some(key.into());
+        self
+    }
+
+    /// The element that takes focus when the list closes, by its key. A button trigger takes focus by default.
+    /// Without a button trigger, focus stays in the field.
+    pub fn final_focus(mut self, key: impl Into<String>) -> Self {
+        self.body.final_focus = Some(key.into());
+        self
+    }
+
+    /// The accessible name of the clear button. Pass a translated string for another language.
+    pub fn clear_label(mut self, label: impl Into<String>) -> Self {
+        self.body.clear_label = label.into();
+        self
+    }
+
+    /// The accessible name of the button that opens the list. Pass a translated string for another language.
+    pub fn show_options_label(mut self, label: impl Into<String>) -> Self {
+        self.body.show_options_label = label.into();
+        self
+    }
+
+    /// The accessible name of each chip's remove button. Pass a translated string for another language.
+    pub fn remove_label(mut self, label: impl Into<String>) -> Self {
+        self.body.remove_label = label.into();
         self
     }
 
@@ -1710,6 +1981,7 @@ impl<'a> Combobox<'a> {
         };
         let restore: Option<Rc<str>> = current_idx.map(|i| Rc::from(items[i].label.as_str()));
         let anchor = format!("{}-anchor", self.key);
+        let button_trigger = matches!(self.trigger, TriggerKind::Value | TriggerKind::Custom);
         let restore_focus = (self.search_placeholder.is_some()
             && matches!(self.trigger, TriggerKind::Value | TriggerKind::Custom))
         .then(|| anchor.clone());
@@ -1769,10 +2041,16 @@ impl<'a> Combobox<'a> {
             state: Rc::clone(&self.access),
             items: Rc::clone(&items),
             selected,
-            choose,
+            choose: guard_read_only(choose, self.body.read_only),
             kind: Kind::Combobox,
             name: self.body.name.clone(),
             disabled: self.body.disabled,
+            read_only: self.body.read_only,
+            modal: self.body.modal,
+            open_change_complete: self.body.open_change_complete.clone(),
+            initial_focus: self.body.initial_focus.clone(),
+            final_focus: self.body.final_focus.clone().or_else(|| button_trigger.then(|| anchor.clone())),
+            place: self.body.place.clone(),
             filter: self.filter.clone(),
             prefiltered: self.prefiltered,
             limit: self.limit,
@@ -1788,11 +2066,9 @@ impl<'a> Combobox<'a> {
             restore,
         };
         let field_key = format!("{}-field", self.key);
-        let measure = Rc::clone(&self.access);
-        let measure = move |e: El| {
-            let measure = Rc::clone(&measure);
-            e.on_layout_handler(LayoutHandler::from_erased(move |s, [_, _, w, _], _| (measure)(s).width = w))
-        };
+        let access = Rc::clone(&self.access);
+        let anchor_place = self.body.place.anchor.clone();
+        let measure = move |e: El| e.on_layout_handler(measure_field(Rc::clone(&access), anchor_place.clone()));
         let trigger = match self.trigger {
             TriggerKind::Input => {
                 self.build_input_trigger(&wire, state, k, &anchor, &field_key, current_idx.is_some(), invalid, &measure)
@@ -1806,7 +2082,7 @@ impl<'a> Combobox<'a> {
             }
         };
         let trigger = wire.watch_visibility(trigger);
-        let width = self.body.width.unwrap_or(state.width);
+        let width = list_width(self.body.place.anchor.as_ref(), self.body.width, state);
         wire.build_popup(state, k, layer, &anchor, width, self.search_placeholder.as_deref(), self.max_height, &anchor);
         wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, trigger, k)
     }
@@ -1828,7 +2104,8 @@ impl<'a> Combobox<'a> {
         let (pr, icon, clear_right, caret_right) = input_icons(self.body.size);
         let escape_focus = field_key.to_owned();
         let (typed, keys, blur) = (wire.clone(), wire.clone(), wire.clone());
-        let clear_change = self.choose.clone().filter(|_| has_value);
+        let read_only = self.body.read_only;
+        let clear_change = self.choose.clone().filter(|_| has_value && !read_only);
         let clear_change_input = clear_change.clone();
         let clear_change_escape = clear_change.clone();
         let input = bare(&state.edit, font, k, &self.body.placeholder)
@@ -1836,11 +2113,10 @@ impl<'a> Combobox<'a> {
             .color(if disabled { k.text_inactive } else { k.text_default })
             .invalid(invalid)
             .disabled(disabled)
+            .read_only(self.body.read_only)
             .w_full()
             .h(h)
             .selection_color(selection_color(k))
-            // Only Tab selects the text. The arrow opens the list as it moves the focus here.
-            .select_all_on_focus(!state.open)
             .pt((h - font.line_px()) / 2.0)
             .pl(pad)
             .pr(pr)
@@ -1859,7 +2135,9 @@ impl<'a> Combobox<'a> {
             .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)))
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 match &ev.key {
-                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close_from(s, tx),
+                    // A read-only field keeps its text, so Escape only goes on to the dialog around the field.
+                    Key::Escape if read_only => return pass_escape(tx, &escape_focus),
                     Key::Escape => {
                         {
                             let state = (keys.state)(s.reborrow());
@@ -1884,10 +2162,14 @@ impl<'a> Combobox<'a> {
                         if (keys.state)(s.reborrow()).active.is_some() {
                             keys.pick_active(s, tx);
                         } else {
-                            keys.close(s);
+                            keys.close_from(s, tx);
                         }
                     }
-                    Key::Tab if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Tab if (keys.state)(s.reborrow()).open => {
+                        keys.close_from(s, tx);
+                        // Tab closes the list and still moves focus, as in Kumo.
+                        return false;
+                    }
                     Key::Down | Key::Up => return keys.step(s, &ev.key, tx),
                     _ => return false,
                 }
@@ -1908,7 +2190,7 @@ impl<'a> Combobox<'a> {
                     }
                 };
                 if let Some(pos) = pos {
-                    open.open_at(s, pos);
+                    open.open_at(s.reborrow(), pos);
                 }
                 false
             }))
@@ -1930,9 +2212,12 @@ impl<'a> Combobox<'a> {
         if has_value {
             let clear_state = Rc::clone(&self.access);
             let clear_wire = wire.clone();
-            let clear = part("Clear selection", (&icons::X).into(), icon, clear_right, k.text_default);
+            let clear = part(&self.body.clear_label, (&icons::X).into(), icon, clear_right, k.text_default);
+            // Read-only keeps the button in view, as Kumo does, but a press does nothing.
             let clear = if disabled {
                 clear.layer_opacity(0.0).aria_disabled(true)
+            } else if read_only {
+                clear
             } else {
                 clear.on_press(TxHandler::from_erased(move |mut s, tx| {
                     let state = (clear_state)(s.reborrow());
@@ -1947,7 +2232,8 @@ impl<'a> Combobox<'a> {
             };
             trailing.push(clear);
         }
-        let caret = part("Show options", (&icons::CARET_UP_DOWN).into(), icon, caret_right, k.text_subtle);
+        let caret =
+            part(&self.body.show_options_label, (&icons::CARET_UP_DOWN).into(), icon, caret_right, k.text_subtle);
         let caret = if disabled {
             caret.aria_disabled(true)
         } else {
@@ -2027,7 +2313,14 @@ impl<'a> Combobox<'a> {
             ));
         }
         let (rest, focused) = field_ring(k, invalid);
+        let focus_lens = wire.state.clone();
+        btn = btn.on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+            (focus_lens)(s.reborrow()).trigger_focused = on;
+        }));
         btn = ringed(btn, 1.0, rest, &[]).focus_ring(1.5, 0.0, focused);
+        if state.trigger_focused {
+            btn = btn.focus_ring_always();
+        }
         btn = measure(btn);
         btn = match self.body.width {
             Some(w) => btn.w(w),
@@ -2039,7 +2332,8 @@ impl<'a> Combobox<'a> {
         }
         btn = btn.focusable(true).press_on_return();
         let toggle = wire.clone();
-        let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
+        let search_focus =
+            self.search_placeholder.as_ref().filter(|_| self.body.initial_focus.is_none()).map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
         btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
             let opened = toggle.toggle_trigger(s.reborrow());
@@ -2051,7 +2345,7 @@ impl<'a> Combobox<'a> {
         let search_focus = search_focus.clone();
         btn.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
             match &ev.key {
-                Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                Key::Escape if (keys.state)(s.reborrow()).open => keys.close_from(s, tx),
                 Key::Down | Key::Up if !(keys.state)(s.reborrow()).open => {
                     let pos = {
                         let state = (keys.state)(s.reborrow());
@@ -2127,7 +2421,8 @@ impl<'a> Combobox<'a> {
         }
         btn = btn.focusable(true).press_on_return();
         let toggle = wire.clone();
-        let search_focus = self.search_placeholder.as_ref().map(|_| wire.search_key());
+        let search_focus =
+            self.search_placeholder.as_ref().filter(|_| self.body.initial_focus.is_none()).map(|_| wire.search_key());
         let search_focus_press = search_focus.clone();
         btn = btn.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
             let opened = toggle.toggle_trigger(s.reborrow());
@@ -2139,7 +2434,7 @@ impl<'a> Combobox<'a> {
         let search_focus = search_focus.clone();
         btn.on_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
             match &ev.key {
-                Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                Key::Escape if (keys.state)(s.reborrow()).open => keys.close_from(s, tx),
                 Key::Down | Key::Up if !(keys.state)(s.reborrow()).open => {
                     let pos = {
                         let state = (keys.state)(s.reborrow());
@@ -2173,6 +2468,7 @@ impl<'a> Combobox<'a> {
         measure: &dyn Fn(El) -> El,
     ) -> El {
         let disabled = self.body.disabled;
+        let read_only = self.body.read_only;
         let (h_min, _, _, radius, font) = metrics(self.body.size);
         let (rest, focused) = field_ring(k, invalid);
         let mut outer = col()
@@ -2206,9 +2502,9 @@ impl<'a> Combobox<'a> {
             .color(if disabled { k.text_inactive } else { k.text_default })
             .invalid(invalid)
             .disabled(disabled)
+            .read_only(self.body.read_only)
             .h(font.line_px() + 8.0)
             .selection_color(selection_color(k))
-            .select_all_on_focus(!state.open)
             .pt(4.0)
             .pl(8.0)
             .pr(8.0)
@@ -2223,7 +2519,7 @@ impl<'a> Combobox<'a> {
             .on_focus_lost_handler(TxHandler::from_erased(move |s, _| blur.close(s)))
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 match &ev.key {
-                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Escape if (keys.state)(s.reborrow()).open => keys.close_from(s, tx),
                     Key::Escape => {
                         {
                             let state = (keys.state)(s.reborrow());
@@ -2260,12 +2556,16 @@ impl<'a> Combobox<'a> {
                         if (keys.state)(s.reborrow()).active.is_some() {
                             keys.pick_active(s, tx);
                         } else {
-                            keys.close(s);
+                            keys.close_from(s, tx);
                         }
                     }
-                    Key::Tab if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Tab if (keys.state)(s.reborrow()).open => {
+                        keys.close_from(s, tx);
+                        // Tab closes the list and still moves focus, as in Kumo.
+                        return false;
+                    }
                     Key::Backspace
-                        if {
+                        if !read_only && {
                             let state = (keys.state)(s.reborrow());
                             state.edit.text.is_empty() && !chosen_now.is_empty()
                         } =>
@@ -2297,7 +2597,7 @@ impl<'a> Combobox<'a> {
                     }
                 };
                 if let Some(pos) = pos {
-                    open.open_at(s, pos);
+                    open.open_at(s.reborrow(), pos);
                 }
                 false
             }))
@@ -2312,7 +2612,7 @@ impl<'a> Combobox<'a> {
             let focus = field_key.to_owned();
             let mut remove = still(row())
                 .role("button")
-                .label("Remove")
+                .label(self.body.remove_label.clone())
                 .cursor(Cursor::Pointer)
                 .preserve_focus_on_press(true)
                 .fill(Color::TRANSPARENT)
@@ -2321,7 +2621,7 @@ impl<'a> Combobox<'a> {
                 .px(4.0)
                 .py(4.0)
                 .child(glyph(&icons::X, 10.0, k.text_default));
-            if !disabled {
+            if !disabled && !read_only {
                 let remove_id = id.clone();
                 remove = remove.on_press(TxHandler::from_erased(move |s, tx| {
                     let next: Vec<String> = current.iter().filter(|x| **x != remove_id).cloned().collect();
@@ -2357,7 +2657,7 @@ impl<'a> Combobox<'a> {
             .focusable(!disabled)
             .tab_index(-1)
             .no_focus_ring();
-            if !disabled {
+            if !disabled && !read_only {
                 let nav_keys = chip_keys.clone();
                 let remove_change = self.choose_many.clone();
                 let current = self.selected_many.clone();
@@ -2421,4 +2721,36 @@ impl<'a> Combobox<'a> {
         }
         if disabled { outer.layer_opacity(0.5) } else { outer }
     }
+}
+
+/// The width of a list: at least its anchor, else the width set on the field, else the width of the field.
+fn list_width(anchor: Option<&Anchor>, width: Option<f32>, state: &SuggestState) -> f32 {
+    match anchor {
+        Some(Anchor::Rect(rect)) => rect[2],
+        Some(Anchor::Key(_)) if width.is_none() => state.anchor_width,
+        _ => width.unwrap_or(state.width),
+    }
+}
+
+/// The layout handler of a field. It records the field's box and width. For an element anchor, it also reads that element's width.
+fn measure_field(measure: Lens<SuggestState>, anchor: Option<Anchor>) -> LayoutHandler {
+    let element = match anchor {
+        Some(Anchor::Key(key)) => Some(key),
+        _ => None,
+    };
+    LayoutHandler::from_erased(move |mut s, rect, tx| {
+        {
+            let mem = (measure)(s.reborrow());
+            mem.width = rect[2];
+            mem.anchor_rect = Some(rect);
+        }
+        if let Some(element) = &element {
+            let measure = Rc::clone(&measure);
+            tx.read_layout_erased(element.clone(), move |mut s, rect, _| {
+                if let Some([_, _, w, _]) = rect {
+                    (measure)(s.reborrow()).anchor_width = w;
+                }
+            });
+        }
+    })
 }
