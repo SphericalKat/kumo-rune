@@ -1045,7 +1045,13 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             .child(fading.child(content).grid_place(0, 1, 0, 1));
         if let Some(finder) = self.finder {
             let cell = finder_cell_key(&prefix);
-            let lens = Rc::clone(&ctx.ui.lens);
+            let (lens, finder_lens) = (Rc::clone(&ctx.ui.lens), Rc::clone(&ctx.ui.lens));
+            let (access, finder_cell) = (Rc::clone(&ctx.access), cell.clone());
+            let finder = finder.on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
+                let open = access(s.reborrow().downcast()).finder_open;
+                finder_lens(s).artifacts.note_finder(&finder_cell, open, tx.clock());
+                tx.live_only();
+            }));
             grid = grid
                 .key(cell.clone())
                 .on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
@@ -1053,9 +1059,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
                     if ui.artifacts.measured_width(&cell).is_some_and(|known| (known - rect[2]).abs() < 0.01) {
                         tx.live_only();
                     } else {
-                        ui.artifacts.set_measured_width(&cell, rect[2]);
-                        // An open field follows its cell; only opening and closing animate.
-                        tx.instant();
+                        ui.artifacts.resize_finder_cell(&cell, rect[2], tx.clock());
                     }
                 }))
                 .child(finder.justify_self(JustifySelf::End).grid_place(0, 1, 0, 1));

@@ -18,10 +18,22 @@ pub(crate) struct ArtifactsMemory {
     json: HashMap<String, bool>,
     /// The width a table or a bar of the Artifacts block was given, by key.
     measured_widths: HashMap<String, f32>,
+    /// The open finders, by the key of their cell.
+    open_finders: HashMap<String, OpenFinder>,
     /// Layout and open files of patch previews, keyed by file path.
     patches: HashMap<String, PatchMemory>,
     /// The refresh timers of the blocks, by block key.
     pub(super) refresh: ArtifactsRefresh,
+}
+
+/// Seconds that the finder takes to open.
+const FINDER_OPENS: f64 = 0.2;
+
+/// A finder that is open.
+struct OpenFinder {
+    /// When it began to open.
+    since: f64,
+    follows: bool,
 }
 
 impl Default for ArtifactsMemory {
@@ -31,6 +43,7 @@ impl Default for ArtifactsMemory {
             shown: HashSet::new(),
             json: HashMap::new(),
             measured_widths: HashMap::new(),
+            open_finders: HashMap::new(),
             patches: HashMap::new(),
             refresh: ArtifactsRefresh::default(),
         }
@@ -72,6 +85,29 @@ impl ArtifactsMemory {
 
     pub(crate) fn set_measured_width(&mut self, key: &str, width: f32) {
         self.measured_widths.insert(key.to_owned(), width);
+    }
+
+    /// Whether the finder in `cell` takes a new width at once. Kumo's open field is `w-full`, and CSS does not animate a
+    /// percentage, so it follows its cell. Opening and closing animate.
+    pub(crate) fn finder_follows(&self, cell: &str) -> bool {
+        self.open_finders.get(cell).is_some_and(|finder| finder.follows)
+    }
+
+    /// Records that the finder in `cell` has begun to open or to close.
+    pub(crate) fn note_finder(&mut self, cell: &str, open: bool, clock: f64) {
+        if open {
+            self.open_finders.entry(cell.to_owned()).or_insert(OpenFinder { since: clock, follows: false });
+        } else {
+            self.open_finders.remove(cell);
+        }
+    }
+
+    /// Records a new width of a finder's cell. A finder that is fully open follows from now on.
+    pub(crate) fn resize_finder_cell(&mut self, cell: &str, width: f32, clock: f64) {
+        self.set_measured_width(cell, width);
+        if let Some(finder) = self.open_finders.get_mut(cell) {
+            finder.follows |= clock - finder.since > FINDER_OPENS;
+        }
     }
 
     /// Runs the refresh timers and waits for pictures. Returns whether the view must be built again.
