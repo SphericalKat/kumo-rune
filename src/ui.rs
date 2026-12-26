@@ -1,15 +1,13 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use rune::{
-    Anim, BoolHandler, Curve, Easing, El, Image, ImageCache, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition,
-    Tx, el,
+    Anim, BoolHandler, CopyError, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx, el,
 };
 use rune_headless::Lens;
 
-use crate::artifacts::PatchMemory;
+use crate::artifacts::ArtifactsMemory;
 use crate::chart::motion::Motion;
 use crate::dropdown;
 use crate::dropdown::hover::{Hover, Sub};
@@ -61,69 +59,8 @@ pub struct Ui {
     pub(crate) now: f64,
     /// Per-chart layout size, hover target and running animation.
     pub(crate) charts: HashMap<String, ChartMemory>,
-    /// Decoded pictures for the Artifacts previews.
-    preview_images: PreviewImages,
-    /// Files whose size consent gate has been accepted.
-    preview_shown: HashSet<String>,
-    /// Open or closed JSON preview nodes, keyed by file path and node path.
-    preview_json: HashMap<String, bool>,
-    /// The width a table or a bar of the Artifacts block was given, by key.
-    measured_widths: HashMap<String, f32>,
-    /// Layout and open files of patch previews, keyed by file path.
-    preview_patches: HashMap<String, PatchMemory>,
-}
-
-/// Pictures decoded for previews, owned by the window's [`Ui`].
-pub(crate) struct PreviewImages {
-    cache: ImageCache,
-    pictures: RefCell<HashMap<String, Picture>>,
-}
-
-struct Picture {
-    image: Image,
-    drawn: bool,
-}
-
-impl PreviewImages {
-    fn new() -> PreviewImages {
-        PreviewImages { cache: ImageCache::new(Arc::new(|| {})), pictures: RefCell::new(HashMap::new()) }
-    }
-
-    /// Decodes raster bytes, or reuses the last decode for `key`.
-    pub(crate) fn raster(&self, key: &str, bytes: Arc<[u8]>) -> Image {
-        if let Some(picture) = self.pictures.borrow().get(key) {
-            return picture.image.clone();
-        }
-        let image = self.cache.load(bytes);
-        self.pictures.borrow_mut().insert(key.to_owned(), Picture { image: image.clone(), drawn: false });
-        image
-    }
-
-    /// Rasterizes SVG text at `size` points and `scale` device pixels per point.
-    pub(crate) fn svg(&self, key: &str, bytes: Arc<[u8]>, size: f32, scale: f32) -> Image {
-        if let Some(picture) = self.pictures.borrow().get(key) {
-            return picture.image.clone();
-        }
-        let image = self.cache.svg(bytes, size, scale);
-        self.pictures.borrow_mut().insert(key.to_owned(), Picture { image: image.clone(), drawn: false });
-        image
-    }
-
-    /// Marks the picture shown ready or failed, so the next poll stops asking for a repaint.
-    pub(crate) fn drawn(&self, key: &str) {
-        if let Some(picture) = self.pictures.borrow_mut().get_mut(key) {
-            picture.drawn = true;
-        }
-    }
-
-    /// True while a requested picture is still decoding. Keeps the frame loop awake until it lands.
-    fn pending(&self, tx: &mut Tx) -> bool {
-        let pending = self.pictures.borrow().values().any(|picture| !picture.drawn);
-        if pending {
-            tx.wake_after(std::time::Duration::ZERO);
-        }
-        pending
-    }
+    /// Pictures, consent gates and layouts of the Artifacts block.
+    pub(crate) artifacts: ArtifactsMemory,
 }
 
 /// What a chart points at under the pointer.
@@ -659,11 +596,7 @@ impl Ui {
             charts: HashMap::new(),
             menus: HashMap::new(),
             selects: HashMap::new(),
-            preview_images: PreviewImages::new(),
-            preview_shown: HashSet::new(),
-            preview_json: HashMap::new(),
-            measured_widths: HashMap::new(),
-            preview_patches: HashMap::new(),
+            artifacts: ArtifactsMemory::default(),
         }
     }
 
@@ -751,8 +684,7 @@ impl Ui {
         }
         changed |= active;
         self.wake(tx);
-        let pending = self.preview_images.pending(tx);
-        changed |= pending;
+        changed |= self.artifacts.poll(clock, tx);
         changed
     }
 
@@ -781,6 +713,20 @@ impl Ui {
     /// Returns whether it used the key. While no toast shows, it returns `false` and leaves F6 to the app.
     pub fn key_capture(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         toast::key_capture(self, ev, tx)
+    }
+
+    /// Copies `text`, then calls `done` on a later frame with whether the clipboard took it.
+    ///
+    /// `done` does not run when a newer copy replaced this one: the newer one reports its own result.
+    pub(crate) fn copy_then(
+        text: impl Into<String>,
+        tx: &mut Tx,
+        done: impl FnOnce(StateAccess<'_>, &mut Tx, bool) + 'static,
+    ) {
+        tx.copy_then_erased(text, move |s, result, tx| match result {
+            Err(CopyError::Superseded) => {}
+            result => done(s, tx, result.is_ok()),
+        });
     }
 
     /// Copies `text` and shows the copied state for `seconds`.
@@ -1120,42 +1066,6 @@ impl Ui {
         } else {
             self.focused.remove(key);
         }
-    }
-
-    pub(crate) fn preview_images(&self) -> &PreviewImages {
-        &self.preview_images
-    }
-
-    pub(crate) fn preview_shown(&self, key: &str) -> bool {
-        self.preview_shown.contains(key)
-    }
-
-    pub(crate) fn show_preview(&mut self, key: &str) {
-        self.preview_shown.insert(key.to_owned());
-    }
-
-    pub(crate) fn json_open(&self, key: &str, default: bool) -> bool {
-        self.preview_json.get(key).copied().unwrap_or(default)
-    }
-
-    pub(crate) fn set_json_open(&mut self, key: &str, open: bool) {
-        self.preview_json.insert(key.to_owned(), open);
-    }
-
-    pub(crate) fn preview_patch(&self, key: &str) -> Option<&PatchMemory> {
-        self.preview_patches.get(key)
-    }
-
-    pub(crate) fn preview_patch_mut(&mut self, key: &str) -> &mut PatchMemory {
-        self.preview_patches.entry(key.to_owned()).or_default()
-    }
-
-    pub(crate) fn measured_width(&self, key: &str) -> Option<f32> {
-        self.measured_widths.get(key).copied()
-    }
-
-    pub(crate) fn set_measured_width(&mut self, key: &str, width: f32) {
-        self.measured_widths.insert(key.to_owned(), width);
     }
 
     fn wake(&self, tx: &mut Tx) {

@@ -91,6 +91,7 @@ fn store_placed(
     margin: f32,
     align_offset: f32,
     contain: bool,
+    show_arrow: bool,
     root: [f32; 4],
     anchor: [f32; 4],
     rect: [f32; 4],
@@ -102,6 +103,7 @@ fn store_placed(
     let [panel_w, panel_h] = panel_size.unwrap_or([w, h]);
     let resolved = resolve_side(preferred, align, anchor, [panel_w, panel_h], window, gap, margin);
     let (mut dx, mut dy) = align_shift(resolved, align, align_offset);
+    let mut collide = 0.0_f32;
     if contain {
         // Kumo shifts a popup along its trigger's edge to keep it in the window. It does not move the popup
         // across the side, so a popup whose trigger left the window stays beside it.
@@ -118,6 +120,7 @@ fn store_placed(
         } else {
             0.0
         };
+        collide = moved;
         if horizontal {
             dx += moved;
         } else {
@@ -139,19 +142,33 @@ fn store_placed(
     }
     let visual = [rect[0] + dx, rect[1] + dy, w, h];
     let arrow = land(anchor, visual);
-    let origin = match arrow.side {
-        Side::Top => [arrow.along / w, (h + gap) / h],
-        Side::Bottom => [arrow.along / w, -gap / h],
-        Side::Left => [(w + gap) / w, arrow.along / h],
-        Side::Right => [-gap / w, arrow.along / h],
+    // Base UI: an aligned popup without an arrow grows from its aligned edge while the collision shift is at most
+    // 1 point; otherwise from the arrow position, which is the centre without one. A panel moved over its trigger
+    // by more than the gap grows from the trigger's centre on the side axis.
+    let horizontal = matches!(resolved, Side::Top | Side::Bottom);
+    let cross_len = if horizontal { w } else { h };
+    let cross = if show_arrow {
+        arrow.along / cross_len
+    } else if align != rune::Align::Center && collide.abs() <= 1.0 {
+        if align == rune::Align::End { 1.0 } else { 0.0 }
+    } else {
+        0.0
     };
+    let side = match arrow.side {
+        Side::Top => (h + gap) / h,
+        Side::Bottom => -gap / h,
+        Side::Left => (w + gap) / w,
+        Side::Right => -gap / w,
+    };
+    let side = if horizontal && dy.abs() > gap { (anchor[1] + anchor[3] / 2.0 - visual[1]) / h } else { side };
+    let origin = if horizontal { [cross, side] } else { [side, cross] };
     let popups = &mut lens(s).popups;
     popups.place(id.to_owned(), arrow, origin, resolved, [anchor, visual]);
     popups.set_shift(id, [dx, dy]);
 }
 
-/// The panel of a tooltip or a popover, with an arrow that follows the trigger. `inner_edge` draws
-/// the edge inside the panel in dark mode, as Kumo does for all but the clipboard's tooltip.
+/// The panel of a tooltip or a popover, with an arrow that follows the trigger. `inner_edge` draws the edge inside the
+/// panel in dark mode, as Kumo does for all but the clipboard's tooltip.
 #[expect(clippy::too_many_arguments, reason = "panel, anchor, placement and motion settings")]
 fn arrowed(
     panel: El,
@@ -238,6 +255,7 @@ fn arrowed(
                         margin,
                         align_offset,
                         contain,
+                        show_arrow,
                         root,
                         r,
                         rect,
@@ -262,6 +280,7 @@ fn arrowed(
                             margin,
                             align_offset,
                             contain,
+                            show_arrow,
                             root,
                             anchor,
                             rect,
@@ -288,6 +307,7 @@ fn arrowed(
                             margin,
                             align_offset,
                             contain,
+                            show_arrow,
                             root,
                             anchor,
                             rect,
@@ -991,13 +1011,14 @@ impl TipWires<'_> {
             }
         });
         let (lens, key, _) = own();
-        let mut trigger = trigger.cursor(Cursor::Default).chain_on_pressing_change_handler(BoolHandler::from_erased(
-            move |s, down, tx| {
+        // A button keeps its hand: in Kumo its `cursor-pointer` wins over the tooltip's `cursor-default`.
+        let cursor = trigger.handlers.cursor.unwrap_or(Cursor::Default);
+        let mut trigger =
+            trigger.cursor(cursor).chain_on_pressing_change_handler(BoolHandler::from_erased(move |s, down, tx| {
                 if down {
                     lens(s).popups.tip_press(&key, tx);
                 }
-            },
-        ));
+            }));
         if let Some(focused) = self.focused {
             let (lens, key, _) = own();
             trigger = trigger
@@ -1234,7 +1255,7 @@ impl<'a> Popover<'a> {
         self
     }
 
-    /// Distance from the trigger (Kumo's `sideOffset`). The default is 8 points.
+    /// Distance from the trigger. The default is 8 points.
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = gap;
         self
@@ -1309,6 +1330,11 @@ impl<'a> Popover<'a> {
         self
     }
 
+    pub(crate) fn on_open_handler(mut self, toggle: crate::base::On<bool>) -> Self {
+        self.toggle = Some(toggle);
+        self
+    }
+
     /// A button that closes the popover when pressed.
     pub fn close_button(&self, button: Button) -> Button {
         let Some(toggle) = &self.toggle else { return button };
@@ -1354,8 +1380,9 @@ impl<'a> Popover<'a> {
                 if pressed_open || (hovered && !stick) { hide.call(s, tx) } else { show.call(s, tx) }
             }));
         }
+        let dismiss = on_close.or_else(|| close.clone());
         trigger = trigger.on_visible_handler(scrolled_away(&self.ui.lens, &self.key, false));
-        trigger = tab_owner(trigger, self.ui, &self.key, close.clone().filter(|_| open && !hover_open));
+        trigger = tab_owner(trigger, self.ui, &self.key, dismiss.clone().filter(|_| open && !hover_open));
         if let Some(delay) = self.hover_delay {
             let (lens, key, close_delay) = (Rc::clone(&self.ui.lens), self.key.clone(), self.close_delay);
             let hover = BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
@@ -1383,7 +1410,6 @@ impl<'a> Popover<'a> {
                 .shift(false)
                 .fit(self.fit),
         );
-        let dismiss = on_close.or_else(|| close.clone());
         if open {
             let line = BASE.lh(24.0);
             let name = self.label.or_else(|| self.title.clone());
