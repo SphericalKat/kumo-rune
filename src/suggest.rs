@@ -7,8 +7,8 @@ use rune::{
 };
 use rune_headless::{Dismiss, Lens, StrHandler, scrim_key};
 
+use crate::base::Anchor;
 use crate::base::{On, SHADOW_LG, Size, browser_outline, glyph, on, ringed, row_fill, say, selection_color, still};
-use crate::dropdown::Anchor;
 use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
 use crate::select::ListPlace;

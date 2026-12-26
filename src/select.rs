@@ -8,8 +8,8 @@ use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
+use crate::base::Anchor;
 use crate::base::{On, SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, on, ringed, row_fill, say, still};
-use crate::dropdown::Anchor;
 use crate::field::{FieldError, Label};
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
