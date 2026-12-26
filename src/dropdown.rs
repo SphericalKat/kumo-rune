@@ -430,7 +430,6 @@ impl<'a> Dropdown<'a> {
         self
     }
 
-    /// Blocks pointer input outside the open menu when `true`, the default. A menu opened by hover is never modal.
     /// Moves focus to the element with this key when the menu closes, instead of to the trigger.
     /// The ring shows when the menu closes by keys. If no element has the key, focus goes to the trigger.
     pub fn final_focus(mut self, key: impl Into<String>) -> Self {
@@ -438,6 +437,7 @@ impl<'a> Dropdown<'a> {
         self
     }
 
+    /// Blocks pointer input outside the open menu when `true`, the default. A menu opened by hover is never modal.
     pub fn modal(mut self, modal: bool) -> Self {
         self.modal = modal;
         self
