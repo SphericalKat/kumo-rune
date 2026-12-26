@@ -4,8 +4,8 @@ use std::rc::Rc;
 use rune::{El, PointerHandler, Side, StateAccess, Tx, TxHandler, el};
 use rune_headless::{self as headless, Lens};
 
-use super::{Close, row_key};
-use crate::base::On;
+use super::{Close, SubCtl, row_key};
+use crate::base::{On, settle_at_once};
 use crate::popup::{BRIDGE_WAIT, Bridge, Step, inside};
 use crate::ui::{MenuMemory, Ui};
 
@@ -517,16 +517,32 @@ pub(crate) fn report_sub(
     mut s: StateAccess<'_>,
     tx: &mut Tx,
 ) {
-    {
-        let m = (lens)(s.reborrow()).menus.entry(key.to_owned()).or_default();
-        if open {
-            m.sub.reported = Some(id.to_owned());
-        } else if m.sub.reported.as_deref() == Some(id) {
-            m.sub.reported = None;
-        }
-    }
+    mark_sub_reported(lens, key, id, open, s.reborrow());
     if let Some(toggle) = toggle {
         toggle(open).call(s, tx);
+    }
+}
+
+/// Like [`report_sub`], for a change without motion. The submenu's `onOpenChangeComplete` reports the end at once.
+pub(crate) fn report_sub_at_once(
+    lens: &Lens<Ui>,
+    key: &str,
+    id: &str,
+    open: bool,
+    ctl: &SubCtl,
+    mut s: StateAccess<'_>,
+    tx: &mut Tx,
+) {
+    mark_sub_reported(lens, key, id, open, s.reborrow());
+    settle_at_once(open, ctl.toggle.as_ref(), ctl.complete.as_ref(), s, tx);
+}
+
+fn mark_sub_reported(lens: &Lens<Ui>, key: &str, id: &str, open: bool, mut s: StateAccess<'_>) {
+    let m = (lens)(s.reborrow()).menus.entry(key.to_owned()).or_default();
+    if open {
+        m.sub.reported = Some(id.to_owned());
+    } else if m.sub.reported.as_deref() == Some(id) {
+        m.sub.reported = None;
     }
 }
 

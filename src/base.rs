@@ -657,11 +657,25 @@ pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static
 ///
 /// It calls `toggle` with `false` first, then `done` with `false`, as Base UI does for `onOpenChange` and
 /// `onOpenChangeComplete`.
-pub(crate) fn close_at_once(toggle: &On<bool>, done: Option<&On<bool>>, mut s: StateAccess<'_>, tx: &mut Tx) {
+pub(crate) fn close_at_once(toggle: &On<bool>, done: Option<&On<bool>>, s: StateAccess<'_>, tx: &mut Tx) {
+    settle_at_once(false, Some(toggle), done, s, tx);
+}
+
+/// Sets a popup open or closed without motion, then reports the end. `toggle` is optional, for a popup that has no
+/// `onOpenChange`.
+pub(crate) fn settle_at_once(
+    open: bool,
+    toggle: Option<&On<bool>>,
+    done: Option<&On<bool>>,
+    mut s: StateAccess<'_>,
+    tx: &mut Tx,
+) {
     tx.instant();
-    toggle(false).call(s.reborrow(), tx);
+    if let Some(toggle) = toggle {
+        toggle(open).call(s.reborrow(), tx);
+    }
     if let Some(done) = done {
-        done(false).call(s, tx);
+        done(open).call(s, tx);
     }
 }
 

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use rune::{
@@ -8,7 +9,8 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Beneath, EASE, FAST, On, POPUP, fade, glyph, on, popup_motion, recolor, row_fill, say, settled, watch_window,
+    Beneath, EASE, FAST, On, POPUP, close_at_once, fade, glyph, on, popup_motion, recolor, row_fill, say,
+    settle_at_once, settled, watch_window,
 };
 use crate::popup::{inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
@@ -24,7 +26,10 @@ pub(crate) use hover::poll;
 
 use crate::ui::{MenuMemory, Ui};
 use crate::{Button, Theme, icons};
-use hover::{Row, close_root, highlight_under, hover_mounts, perform_leave, pointer_watcher, report_sub, sub_sync_el};
+use hover::{
+    Row, close_root, highlight_under, hover_mounts, perform_leave, pointer_watcher, report_sub, report_sub_at_once,
+    sub_sync_el,
+};
 
 /// A trigger for a [`Dropdown`]: a built button, or any element.
 pub trait IntoTrigger {
@@ -587,9 +592,19 @@ impl<'a> Dropdown<'a> {
         let (side, align) = resolved.map_or((self.side, self.align), |r| (r.side, r.align));
         let toggle = self.toggle.clone();
         let complete = self.complete.clone();
-        let close = closer(toggle.as_ref(), complete.as_ref(), &lens, &key, &anchor_key, false, highlight.clone());
+        let sub_reports: SubReports = Rc::new(RefCell::new(Vec::new()));
+        let close = closer(
+            toggle.as_ref(),
+            complete.as_ref(),
+            &sub_reports,
+            &lens,
+            &key,
+            &anchor_key,
+            false,
+            highlight.clone(),
+        );
         let escape_close =
-            closer(toggle.as_ref(), complete.as_ref(), &lens, &key, &anchor_key, true, highlight.clone());
+            closer(toggle.as_ref(), complete.as_ref(), &sub_reports, &lens, &key, &anchor_key, true, highlight.clone());
 
         // Measures the window so the popup's landing point and origin are known before it opens.
         let bounds_key = format!("{key}-bounds");
@@ -637,6 +652,7 @@ impl<'a> Dropdown<'a> {
             content: &content_key,
             lens: &lens,
             toggle: toggle.as_ref(),
+            complete: complete.as_ref(),
             close: close.as_ref(),
             escape_close: escape_close.as_ref(),
             app_open,
@@ -710,6 +726,8 @@ impl<'a> Dropdown<'a> {
                 }
             }
             let Wires { sub_triggers, presses: items } = wires;
+            *sub_reports.borrow_mut() =
+                sub_triggers.iter().map(|(_, id, _, c)| (id.clone(), c.toggle.clone(), c.complete.clone())).collect();
             let keys = Keys {
                 lens: Rc::clone(&lens),
                 key: key.clone(),
@@ -775,6 +793,7 @@ struct MenuBuild<'a> {
     content: &'a str,
     lens: &'a Lens<Ui>,
     toggle: Option<&'a On<bool>>,
+    complete: Option<&'a On<bool>>,
     close: Option<&'a Close>,
     escape_close: Option<&'a Close>,
     app_open: bool,
@@ -790,6 +809,7 @@ struct MenuBuild<'a> {
 
 fn wire_press(trig: El, w: &MenuBuild<'_>) -> El {
     let Some(toggle) = w.toggle.cloned() else { return trig };
+    let complete = w.complete.cloned();
     let (lens, key, content) = (Rc::clone(w.lens), w.key.to_owned(), w.content.to_owned());
     let (first, def, pressed) =
         (w.first_id.map(|id| format!("{content}-item-{id}")), w.default_sub.map(str::to_owned), w.app_open);
@@ -811,21 +831,23 @@ fn wire_press(trig: El, w: &MenuBuild<'_>) -> El {
                 m.hover.suppressed = true;
             }
         }
-        if tx.by_keys() {
-            tx.instant();
-        }
         if !was_open {
             let target = def.as_ref().map(|id| format!("{content}-item-{id}")).unwrap_or_else(|| {
                 if by_keys { first.clone().unwrap_or_else(|| content.clone()) } else { content.clone() }
             });
             tx.focus_when_shown(target, by_keys);
         }
-        toggle(!was_open).call(s, tx);
+        if tx.by_keys() {
+            settle_at_once(!was_open, Some(&toggle), complete.as_ref(), s, tx);
+        } else {
+            toggle(!was_open).call(s, tx);
+        }
     }))
 }
 
 fn wire_keys(trig: El, w: &MenuBuild<'_>) -> El {
     let Some(toggle) = w.toggle.cloned() else { return trig };
+    let complete = w.complete.cloned();
     let (lens, key, prefix, open, esc) =
         (Rc::clone(w.lens), w.key.to_owned(), w.content.to_owned(), w.open, w.escape_close.cloned());
     let (first, last, def) =
@@ -846,8 +868,7 @@ fn wire_keys(trig: El, w: &MenuBuild<'_>) -> El {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
             m.reset_open(true, up, tx.clock(), def.as_deref());
         }
-        tx.instant();
-        toggle(true).call(s.reborrow(), tx);
+        settle_at_once(true, Some(&toggle), complete.as_ref(), s.reborrow(), tx);
         if let Some(id) = target {
             tx.focus_when_shown(format!("{prefix}-item-{id}"), true);
         }
@@ -931,7 +952,7 @@ impl Keys {
                     m.right_sub(id, ctl.open, ctl.close_delay)
                 };
                 if !was_open {
-                    report_sub(&self.lens, &self.key, id, true, ctl.toggle.as_ref(), s.reborrow(), tx);
+                    report_sub_at_once(&self.lens, &self.key, id, true, ctl, s.reborrow(), tx);
                 }
                 tx.instant();
                 if let Some(first) = first {
@@ -967,7 +988,7 @@ impl Keys {
                 (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default().close_sub_key(&sub);
                 if let Some((trigger_key, ctl)) = found {
                     if was_open {
-                        report_sub(&self.lens, &self.key, &sub, false, ctl.toggle.as_ref(), s.reborrow(), tx);
+                        report_sub_at_once(&self.lens, &self.key, &sub, false, &ctl, s.reborrow(), tx);
                     }
                     tx.instant();
                     tx.focus(trigger_key, true);
@@ -1163,9 +1184,6 @@ fn build_rows(
                 let press = TxHandler::from_erased(move |mut s, tx| {
                     mark(s.reborrow(), tx);
                     if let Some(close) = &close {
-                        if tx.by_keys() {
-                            tx.instant();
-                        }
                         close(s.reborrow(), tx);
                     }
                     if let Some(t) = &toggle {
@@ -1277,7 +1295,9 @@ fn build_rows(
                         .entry(top_key.clone())
                         .or_default()
                         .toggle_sub(&sub_id, p_ctl.open, by_keys, !p_ctl.hover_on(), p_ctl.close_delay);
-                    if now_open != was_open {
+                    if now_open != was_open && by_keys {
+                        report_sub_at_once(&lens, &top_key, &sub_id, now_open, &p_ctl, s.reborrow(), tx);
+                    } else if now_open != was_open {
                         report_sub(&lens, &top_key, &sub_id, now_open, p_ctl.toggle.as_ref(), s.reborrow(), tx);
                     }
                     if by_keys {
@@ -1370,7 +1390,7 @@ fn submenu_popup(
                     (open, natural)
                 };
                 if was_open {
-                    report_sub(&lens, &top_key, &key_sub_id, false, s_ctl.toggle.as_ref(), s.reborrow(), tx);
+                    report_sub_at_once(&lens, &top_key, &key_sub_id, false, &s_ctl, s.reborrow(), tx);
                 }
                 tx.instant();
                 tx.focus(if natural { trig.clone() } else { root_trig.clone() }, true);
@@ -1626,9 +1646,16 @@ fn subtrigger_visual(item: &DropdownItem, iconed: bool, lit: bool, open: bool, k
     if item.disabled { visual.layer_opacity(0.5) } else { visual }
 }
 
+/// The `onOpenChange` and `onOpenChangeComplete` of a submenu, by its id, for a root close while it is open.
+type SubCallbacks = (String, Option<On<bool>>, Option<On<bool>>);
+type SubReports = Rc<RefCell<Vec<SubCallbacks>>>;
+
+/// Closes the menu. A close by keys, or the Escape close, has no motion, so it reports at once.
+#[allow(clippy::too_many_arguments)]
 fn closer(
     toggle: Option<&On<bool>>,
     complete: Option<&On<bool>>,
+    sub_reports: &SubReports,
     lens: &Lens<Ui>,
     key: &str,
     trigger: &str,
@@ -1637,28 +1664,38 @@ fn closer(
 ) -> Option<Close> {
     let toggle = toggle?.clone();
     let complete = complete.cloned();
+    let sub_reports = Rc::clone(sub_reports);
     let (lens, key, trigger) = (Rc::clone(lens), key.to_owned(), trigger.to_owned());
     Some(Rc::new(move |mut s, tx| {
-        let was_lit = {
+        let (was_lit, open_sub) = {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
             let lit = m.lit.take();
+            let open_sub = m.sub.reported.clone();
             m.reset();
-            lit
+            (lit, open_sub)
         };
         if was_lit.is_some()
             && let Some(h) = &highlight
         {
             h(s.reborrow(), None);
         }
-        if instant {
-            tx.instant();
-            tx.return_focus(trigger.clone(), true);
-            // An instant close has no motion to end, so the settled element never reports. Report here.
-            if let Some(done) = &complete {
-                done(false).call(s.reborrow(), tx);
+        // The submenu's surface goes with the menu, so its settled element cannot report. Report it here, without
+        // motion, so the menu's own close motion still plays.
+        let sub = open_sub.and_then(|id| sub_reports.borrow().iter().find(|(k, _, _)| *k == id).cloned());
+        if let Some((_, sub_toggle, sub_done)) = sub {
+            if let Some(sub_toggle) = sub_toggle {
+                sub_toggle(false).call(s.reborrow(), tx);
+            }
+            if let Some(sub_done) = sub_done {
+                sub_done(false).call(s.reborrow(), tx);
             }
         }
-        toggle(false).call(s, tx);
+        if instant || tx.by_keys() {
+            tx.return_focus(trigger.clone(), true);
+            close_at_once(&toggle, complete.as_ref(), s, tx);
+        } else {
+            toggle(false).call(s, tx);
+        }
     }))
 }
 

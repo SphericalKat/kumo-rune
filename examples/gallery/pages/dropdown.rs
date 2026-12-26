@@ -52,6 +52,8 @@ pub struct State {
     complete_menu: String,
     complete_sub_open: bool,
     complete_sub: String,
+    complete_menu_n: u32,
+    complete_sub_n: u32,
 }
 
 impl Default for State {
@@ -105,6 +107,8 @@ impl Default for State {
             complete_menu: String::from("none"),
             complete_sub_open: false,
             complete_sub: String::from("none"),
+            complete_menu_n: 0,
+            complete_sub_n: 0,
         }
     }
 }
@@ -504,13 +508,19 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 Submenu::new()
                     .item(DropdownItem::new("Delta"))
                     .on_open_change(|s: &mut crate::State, open| state(s).complete_sub_open = open)
-                    .on_open_change_complete(|s: &mut crate::State, open| state(s).complete_sub = open.to_string()),
+                    .on_open_change_complete(|s: &mut crate::State, open| {
+                        state(s).complete_sub = open.to_string();
+                        state(s).complete_sub_n += 1;
+                    }),
             )
             .on_open_change(|s: &mut crate::State, open| state(s).complete_open = open)
-            .on_open_change_complete(|s: &mut crate::State, open| state(s).complete_menu = open.to_string())
+            .on_open_change_complete(|s: &mut crate::State, open| {
+                state(s).complete_menu = open.to_string();
+                state(s).complete_menu_n += 1;
+            })
             .build(Button::new("Motion ends"), k, layer),
-    ).child(Text::new(format!("Menu motion ended with open = {}", page.complete_menu)).size(Size::Sm).secondary().build(k))
-    .child(Text::new(format!("Submenu motion ended with open = {}", page.complete_sub)).size(Size::Sm).secondary().build(k));
+    ).child(Text::new(format!("Menu motion ended with open = {} (reports: {})", page.complete_menu, page.complete_menu_n)).size(Size::Sm).secondary().build(k))
+    .child(Text::new(format!("Submenu motion ended with open = {} (reports: {})", page.complete_sub, page.complete_sub_n)).size(Size::Sm).secondary().build(k));
     let modal_demo = row().gap(12.0).items_center().child(
         Dropdown::new(&s.ui, "dd-modal", "Non-modal menu", page.modal_open)
             .item(DropdownItem::new("Alpha"))
