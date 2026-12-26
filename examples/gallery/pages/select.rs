@@ -1,4 +1,4 @@
-use kumo_rune::{Select, SelectOption, SelectState, Size, Text, Theme};
+use kumo_rune::{Button, Select, SelectOption, SelectState, Size, Text, Theme};
 use rune::{Align, El, Side, Tx, col, el, row};
 
 use super::Demos;
@@ -58,7 +58,7 @@ const SERVER_REGIONS: [(&str, &str, bool, bool); 5] = [
 
 const LOADING_NAMES: [&str; 5] = ["Visal", "John", "Alice", "Michael", "Sok"];
 
-const OPEN_COUNT: usize = 34;
+const OPEN_COUNT: usize = 36;
 
 pub struct State {
     open: Vec<SelectState>,
@@ -86,6 +86,7 @@ pub struct State {
     hover_off: Option<String>,
     highlighted: Option<String>,
     last_complete: String,
+    behind: usize,
 }
 
 impl Default for State {
@@ -116,6 +117,7 @@ impl Default for State {
             hover_off: None,
             highlighted: None,
             last_complete: String::new(),
+            behind: 0,
         }
     }
 }
@@ -568,14 +570,25 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .build(k, layer);
     let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
 
-    let non_modal = Select::new(&s.ui, "select-non-modal", &page.open[32], |s: &mut crate::State| {
-        &mut state(s).open[32]
+    let behind = Button::new(format!("Behind: {}", page.behind))
+        .on_press(|s: &mut crate::State| state(s).behind += 1)
+        .build(k);
+    let modal_on = Select::new(&s.ui, "select-modal-on", &page.open[34], |s: &mut crate::State| {
+        &mut state(s).open[34]
     })
-    .label("Issue Type")
-    .modal(false)
-    .width(280.0)
+    .label("Modal")
+    .width(200.0)
     .options(issues())
     .build(k, layer);
+    let modal_off = Select::new(&s.ui, "select-modal-off", &page.open[35], |s: &mut crate::State| {
+        &mut state(s).open[35]
+    })
+    .label("Non-Modal")
+    .modal(false)
+    .width(200.0)
+    .options(issues())
+    .build(k, layer);
+    let modal_demo = col().items_start().gap(24.0).child(behind).child(modal_on).child(modal_off);
 
     let complete = Select::new(&s.ui, "select-complete", &page.open[33], |s: &mut crate::State| {
         &mut state(s).open[33]
@@ -616,7 +629,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("With Rich Error", with_rich_error),
         ("Read-Only", read_only),
         ("Offset and Anchor", anchored_demo),
-        ("Non-Modal", non_modal),
+        ("Modal and Non-Modal", modal_demo),
         ("Open Change Complete", complete_demo),
     ]
 }
