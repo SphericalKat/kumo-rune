@@ -17,8 +17,8 @@ use super::root::moved;
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsFileLabel, ArtifactsListFooter, ArtifactsSkeleton,
     ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, FocusStop,
-    ResourceStateOptions, SKELETON_WIDTHS, drop_last_divider, list_classes, on_row_key, resource_state, row_classes,
-    stale_error, stale_list_error, status_of, status_of_list,
+    ResourceStateOptions, SKELETON_WIDTHS, drop_last_divider, file_label_tail, list_classes, on_row_key,
+    resource_state, row_classes, stale_error, stale_list_error, status_of, status_of_list,
 };
 use super::state::ArtifactsState;
 use super::types::{
@@ -105,6 +105,7 @@ impl<'a> ArtifactsAuthorLabel<'a> {
                     .variant(LinkVariant::Current)
                     .font(name_style)
                     .color(name_class)
+                    .truncate()
                     .build(k)
                     .help(self.person.email.clone()),
             );
@@ -1078,7 +1079,7 @@ fn commit_meta<S: 'static>(
         when = when.child(say(labels.first_commit.clone(), XS, k.text_subtle).nowrap());
     }
     let meta_line = if narrow {
-        col().w_full().gap(6.0).items_start().child(author_label).child(when)
+        col().w_full().gap(6.0).items_start().child(author_label.max_w_frac(1.0)).child(when)
     } else {
         row().flex_wrap().items_center().gaps(6.0, 4.0).child(author_label).child(when)
     };
@@ -1200,7 +1201,8 @@ fn commit_path_files<S: 'static>(
                 rows: Rc::clone(&row_keys),
                 index: position,
             });
-            let row = changed_file_row(file, hash, parent.as_deref(), &location, labels, options, access, nav, k);
+            let row =
+                changed_file_row(file, prefix, hash, parent.as_deref(), &location, labels, options, access, nav, k);
             let row = drop_last_divider(row, index, files.len());
             list = list
                 .child(el().key(file.path.clone()).role("listitem").position_in_set(index + 1, files.len()).child(row));
@@ -1217,6 +1219,7 @@ fn at_commit(file: &ChangedFile, hash: &str, parent: Option<&str>) -> Option<Str
 #[expect(clippy::too_many_arguments, reason = "one changed file row with its link target")]
 fn changed_file_row<S: 'static>(
     file: &ChangedFile,
+    prefix: &str,
     hash: &str,
     parent: Option<&str>,
     location: &ResolvedLocation,
@@ -1251,25 +1254,31 @@ fn changed_file_row<S: 'static>(
                 ..RepoLocation::default()
             };
             let press = navigate_handler(access, target.clone());
-            let link = file_link(name, press, nav, k);
+            let link = file_link(name, format!("{prefix}-changed-file-{hash}-{}", file.path), press, nav, k);
             row_el = row_el.child(linked(link, options, Some(&Location::Repo(target))));
         }
         None => {
-            row_el = row_el
-                .child(ArtifactsFileLabel::new(name).style(XS.mono()).build(k).min_w(0.0).shrink().max_w_frac(1.0));
+            row_el = row_el.child(
+                ArtifactsFileLabel::new(format!("{prefix}-changed-file-{hash}-{}", file.path), name)
+                    .style(XS.mono())
+                    .build(k)
+                    .min_w(0.0)
+                    .shrink()
+                    .max_w_frac(1.0),
+            );
         }
     }
     row_el
 }
 
 /// A changed file's path as a link that underlines its name while hovered or focused.
-fn file_link(name: String, press: TxHandler, nav: Option<RowNav>, k: &Theme) -> El {
+fn file_link(name: String, key: String, press: TxHandler, nav: Option<RowNav>, k: &Theme) -> El {
     let style = XS.mono();
     let ink = k.text_default;
     let len = name.len();
     let line = hover_line(len, style.size, ink);
-    let tail = file_tail(&name);
-    let base = ArtifactsFileLabel::new(name.clone()).style(style).build(k).a11y_hidden();
+    let tail = file_label_tail(&key, &name, style);
+    let base = ArtifactsFileLabel::new(key, name.clone()).style(style).build(k).a11y_hidden();
     let overlay = say(name.clone(), style, Color::TRANSPARENT)
         .text_decoration(line)
         .truncate_middle_with(MiddleTruncate::tail(tail))
@@ -1292,33 +1301,6 @@ fn file_link(name: String, press: TxHandler, nav: Option<RowNav>, k: &Theme) -> 
         content = content.key(key).on_key_any(move |event, tx| on_row_key(event, rows.as_slice(), index, tx));
     }
     headless::Button::new(content).label(name).on_press(press).build()
-}
-
-/// How many trailing characters a filename keeps, the same share `ArtifactsFileLabel` reserves.
-fn file_tail(name: &str) -> usize {
-    let chars: Vec<char> = name.chars().collect();
-    let end = chars.len();
-    if end <= 1 {
-        return 0;
-    }
-    let dot = chars.iter().rposition(|&ch| ch == '.').filter(|&dot| dot > 0);
-    let compound =
-        dot.and_then(|dot| dot.checked_sub(1).and_then(|before| chars[..before].iter().rposition(|&ch| ch == '.')));
-    let Some(dot) = dot else {
-        let tail = ((end as f32) * 0.6).round().max(1.0).min((end - 1) as f32) as usize;
-        return tail.clamp(1, end - 1);
-    };
-    let mut suffix = dot;
-    if let Some(compound) = compound
-        && compound > 0
-        && dot - compound <= 8
-    {
-        suffix = compound;
-    }
-    if suffix > 1 {
-        suffix -= 1;
-    }
-    (end - suffix).clamp(1, end - 1)
 }
 
 fn first_changed_row(prefix: &str, files: Option<&[ChangedFile]>, parent: Option<&str>, hash: &str) -> Option<String> {

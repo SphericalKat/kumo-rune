@@ -143,6 +143,49 @@ pub struct Theme {
     pub code_constant: Color,
     /// How much of the text colour a link underline keeps.
     pub link_line: f32,
+    /// The fixed words that the library shows, in the language of the app.
+    pub words: &'static Words,
+}
+
+/// The fixed words that the library shows, such as "(optional)" and "Close".
+///
+/// Copy [`Words::ENGLISH`] with struct update syntax and change the words you need:
+///
+/// ```
+/// # use kumo_rune::{Theme, Words};
+/// static GERMAN: Words = Words { label_optional: "(optional)", ..Words::ENGLISH };
+/// let k = Theme { words: &GERMAN, ..*Theme::light() };
+/// assert_eq!(k.words.label_optional, "(optional)");
+/// ```
+#[derive(Debug, PartialEq)]
+pub struct Words {
+    /// The accessible name of a breadcrumb trail.
+    pub breadcrumbs_label: &'static str,
+    /// The accessible name of the copy button in a breadcrumb trail.
+    pub breadcrumbs_copy: &'static str,
+    /// The tooltip of the copy button in a breadcrumb trail.
+    pub breadcrumbs_copy_tooltip: &'static str,
+    /// The text after a label that is not required.
+    pub label_optional: &'static str,
+    /// The accessible name of the information button after a label.
+    pub label_tooltip: &'static str,
+    /// The accessible name of the close button of a dialog or layer dialog.
+    pub layer_dialog_close: &'static str,
+    /// The text of the cancel button of a layer dialog alert.
+    pub layer_dialog_cancel: &'static str,
+}
+
+impl Words {
+    /// The English words that the built-in themes use.
+    pub const ENGLISH: Words = Words {
+        breadcrumbs_label: "breadcrumb",
+        breadcrumbs_copy: "Copy",
+        breadcrumbs_copy_tooltip: "Click to copy",
+        label_optional: "(optional)",
+        label_tooltip: "More information",
+        layer_dialog_close: "Close",
+        layer_dialog_cancel: "Cancel",
+    };
 }
 
 impl Theme {
@@ -235,6 +278,7 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     code_parameter: Color::srgb(0xe36209),
     code_constant: Color::srgb(0x005cc5),
     link_line: 0.35,
+    words: &Words::ENGLISH,
 });
 
 static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
@@ -305,4 +349,5 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     code_parameter: Color::srgb(0xffffff),
     code_constant: Color::srgb(0xffc799),
     link_line: 0.65,
+    words: &Words::ENGLISH,
 });

@@ -1,7 +1,7 @@
 use kumo_rune::{Breadcrumbs, Theme, icons};
 use rune::El;
 
-use super::Demos;
+use super::{Demos, GERMAN};
 
 #[derive(Default)]
 pub struct State {}
@@ -30,6 +30,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .page("Breadcrumbs")
         .copies(&s.ui, "breadcrumbs-copy", "#")
         .build(k, layer);
+    let de = Theme { words: &GERMAN, ..*k };
+    let translated = Breadcrumbs::new()
+        .compact(compact)
+        .link("Start", idle)
+        .page("Projekt")
+        .copies(&s.ui, "breadcrumbs-de-copy", "#")
+        .build(&de, layer);
+    let own_name = Breadcrumbs::new().compact(compact).link("Start", idle).page("Projekt").aria_label("Pfad").build(&de, layer);
     vec![
         ("With Icons", with_icons),
         ("Breadcrumbs", basic().build(k, layer)),
@@ -37,5 +45,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Loading", loading),
         ("Root", root),
         ("With Clipboard", clipboard),
+        ("German words", translated),
+        ("Own name", own_name),
     ]
 }

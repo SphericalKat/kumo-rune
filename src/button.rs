@@ -123,25 +123,8 @@ impl Button {
     }
 
     /// Replaces the visible label with content of your own, such as text, an icon and a badge in a row.
-    /// Your closure receives the theme, the button's font and the text colour for its state and variant, so
-    /// the content follows sizes, disabled, loading and outline hover. The label stays the accessible name,
-    /// so the content can have no text.
-    ///
-    /// ```
-    /// # use kumo_rune::{Button, Theme, icons, say};
-    /// # use rune::row;
-    /// let k = Theme::light();
-    /// let _ = Button::new("Save draft")
-    ///     .content(|_k, font, ink| {
-    ///         row()
-    ///             .items_center()
-    ///             .gap(6.0)
-    ///             .child(say("Save", font, ink))
-    ///             .child(rune::icon(&icons::CHECK, 16.0).color(ink).a11y_hidden())
-    ///             .child(say("draft", font, ink))
-    ///     })
-    ///     .build(k);
-    /// ```
+    /// The closure gets the theme, the font and the text colour for the button's state, so the content follows sizes and states.
+    /// The label stays the accessible name, so the content can have no text.
     pub fn content(mut self, content: impl Fn(&Theme, TextStyle, Color) -> El + 'static) -> Self {
         self.content = Some(Rc::new(content));
         self
@@ -711,7 +694,7 @@ fn hover_swap(e: El, corners: [f32; 4], rest: f32, lit: f32) -> El {
 
 enum GroupItem<'a> {
     Button(Button),
-    Dropdown(crate::Dropdown<'a>, Button),
+    Dropdown(Box<crate::Dropdown<'a>>, Button),
 }
 
 /// Buttons joined into one control.
@@ -741,7 +724,7 @@ impl<'a> ButtonGroup<'a> {
 
     /// A dropdown menu with its trigger button joined into the group.
     pub fn dropdown(mut self, menu: crate::Dropdown<'a>, trigger: Button) -> Self {
-        self.items.push(GroupItem::Dropdown(menu, trigger));
+        self.items.push(GroupItem::Dropdown(Box::new(menu), trigger));
         self
     }
 
@@ -777,7 +760,7 @@ impl<'a> ButtonGroup<'a> {
                 GroupItem::Button(b) => b.joined(i > 0, i < last).build(k),
                 GroupItem::Dropdown(menu, trigger) => {
                     let trigger = trigger.joined(i > 0, i < last);
-                    menu.build(trigger, k, layer)
+                    (*menu).build(trigger, k, layer)
                 }
             };
             let next_disabled = hard.get(i + 1).copied().unwrap_or(false);

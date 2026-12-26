@@ -23,6 +23,7 @@ pub struct State {
     states_optional: TextEdit,
     states_desc: TextEdit,
     error_content: TextEdit,
+    error_extra: [TextEdit; 7],
 }
 
 impl Default for State {
@@ -45,6 +46,7 @@ impl Default for State {
             states_disabled: TextEdit::default(),
             states_optional: TextEdit::default(),
             states_desc: TextEdit::default(),
+            error_extra: Default::default(),
             error_content: TextEdit::default(),
         }
     }
@@ -322,16 +324,12 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     // 9 States
     let err = InputGroup::new(&page.states_error)
         .label("Error State")
-        .invalid(true)
         .end_text("@example.com", k)
+        .error("Please enter a valid email address")
         .ui(&s.ui)
         .on_edit(|s| &mut state(s).states_error)
         .build(k);
-    let err_field = field(
-        Some(label(&s.ui, "group-label", "Error State", false, None, k, layer)),
-        err,
-        Some(error("Please enter a valid email address", k)),
-    );
+    let err_field = field(Some(label(&s.ui, "group-label", "Error State", false, None, k, layer)), err, None);
     let disabled = InputGroup::new(&page.states_disabled)
         .label("Disabled")
         .placeholder("Search...")
@@ -394,17 +392,58 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(desc_field),
     ));
 
-    // Error Content: the group draws the red ring, and the Field shows its own message under it.
+    // Error Content: the group draws the red ring and shows the message with a bold word under it.
     let content = InputGroup::new(&page.error_content)
         .placeholder("my-worker")
         .suffix(".workers.dev")
-        .invalid(true)
+        .error(message("This ", "subdomain", " is unavailable.", k))
         .on_edit(|s| &mut state(s).error_content)
         .build(k);
-    let content = Field::new("Worker subdomain", content)
-        .error(message("This ", "subdomain", " is unavailable.", k))
-        .build(k);
+    let content = Field::new("Worker subdomain", content).build(k);
     out.push(("Error Content", col().w(320.0).child(content)));
+
+    // Error With Buttons: a group with its own buttons keeps grey edges and shows only the message, as Kumo does.
+    let hybrid = InputGroup::new(&page.error_extra[0])
+        .placeholder("name")
+        .start_icon(&icons::MAGNIFYING_GLASS, k)
+        .button(Button::new("Go"))
+        .error("Enter a name")
+        .on_edit(|s| &mut state(s).error_extra[0])
+        .build(k);
+    let individual = InputGroup::new(&page.error_extra[1])
+        .placeholder("name")
+        .button(Button::new("Go"))
+        .error("Enter a name")
+        .on_edit(|s| &mut state(s).error_extra[1])
+        .build(k);
+    out.push((
+        "Error With Buttons",
+        col()
+            .w(320.0)
+            .gap(16.0)
+            .child(Field::new("Hybrid", hybrid).build(k))
+            .child(Field::new("Individual", individual).build(k)),
+    ));
+
+    // Error Sizes: the message keeps the same size and gap at every size of the group.
+    let sizes_error = [Size::Xs, Size::Sm, Size::Base, Size::Lg].into_iter().enumerate().map(|(i, size)| {
+        let group = InputGroup::new(&page.error_extra[2 + i])
+            .size(size)
+            .placeholder("Bad value")
+            .error("Bad value")
+            .on_edit(move |s: &mut crate::State| &mut state(s).error_extra[2 + i])
+            .build(k);
+        Field::new(["Xs", "Sm", "Base", "Lg"][i], group).build(k)
+    });
+    out.push(("Error Sizes", col().w(320.0).gap(16.0).children(sizes_error)));
+
+    // Error Without Label: the group keeps the message even without a label, as Input does.
+    let no_label = InputGroup::new(&page.error_extra[6])
+        .placeholder("my-worker")
+        .error("This subdomain is unavailable")
+        .on_edit(|s| &mut state(s).error_extra[6])
+        .build(k);
+    out.push(("Error Without Label", col().w(320.0).child(no_label)));
 
     out
 }

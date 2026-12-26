@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use rune::text::advance;
 use rune::{
-    Anim, AnimExt, Autocapitalize, Blend, Current, Cursor, Curve, Easing, EditLens, El, EnterKeyHint, Icon, Key,
-    KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit, TextStyle,
-    Transition, Tx, TxHandler, Velocity, col, el, row,
+    Anim, AnimExt, Autocapitalize, Blend, BoolHandler, Current, Cursor, Curve, Easing, EditLens, El, EnterKeyHint,
+    Icon, Key, KeyEvent, KeyHandler, LayoutHandler, OverscrollBehavior, ScrollPos, ScrollSpec, StateAccess, TextEdit,
+    TextStyle, Transition, Tx, TxHandler, Velocity, col, el, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Placement};
 
@@ -35,11 +35,12 @@ use super::tokens::ArtifactsTokens;
 use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, linked, ref_label, resolve_location};
 use crate::base::smooth_scroll_axis;
-use crate::base::{EASE, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
+use crate::base::{EASE, SHADOW_LG, Size, focus_line_ring, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
 use crate::nav::tab_scroll_target;
 use crate::type_::{BASE, MD, SM, XS, weight};
+use crate::ui::TabStops;
 use crate::{
     Banner, BannerVariant, Button, ButtonVariant, Dropdown, DropdownItem, InputGroup, Popover, Theme, Tooltip, Ui,
     icons,
@@ -109,10 +110,17 @@ impl<'a, S: 'static> ArtifactsRepoParts<'a, S> {
 
     /// Files, Compare, Commits and Tokens.
     pub fn tabs(&self, k: &Theme) -> El {
-        ArtifactsRepoTabs::new(self.state, self.data, self.options, self.labels, Rc::clone(&self.access))
-            .key(format!("{}-tabs", self.key))
-            .width(self.width)
-            .build(k)
+        ArtifactsRepoTabs::new(
+            self.state,
+            self.data,
+            self.options,
+            self.labels,
+            Rc::clone(&self.access),
+            self.ui.tab_stops.clone(),
+        )
+        .key(format!("{}-tabs", self.key))
+        .width(self.width)
+        .build(k)
     }
 
     /// The branch picker, the path and the file finder.
@@ -724,6 +732,7 @@ pub(crate) struct ArtifactsRepoTabs<'a, S: 'static> {
     options: &'a ArtifactsOptions,
     labels: &'a Labels,
     access: Access<S>,
+    stops: TabStops,
     key: String,
     width: f32,
 }
@@ -735,8 +744,9 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         options: &'a ArtifactsOptions,
         labels: &'a Labels,
         access: Access<S>,
+        stops: TabStops,
     ) -> ArtifactsRepoTabs<'a, S> {
-        ArtifactsRepoTabs { state, data, options, labels, access, key: "artifacts-tabs".into(), width: 1024.0 }
+        ArtifactsRepoTabs { state, data, options, labels, access, stops, key: "artifacts-tabs".into(), width: 1024.0 }
     }
 
     pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
@@ -776,6 +786,8 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         }
         let order: Vec<Tab> = items.iter().map(|(tab, _, _)| *tab).collect();
         let selected = order.iter().position(|tab| *tab == location.tab).unwrap_or(0);
+        let tab_labels: Vec<&str> = items.iter().map(|(_, text, _)| text.as_str()).collect();
+        let entry = self.stops.entry(&self.key, selected, &tab_labels);
         // Leaving Tokens on a phone is still a move inside the same tab row. The Tokens
         // slot appears by a class change, so the row only starts fresh when it appears.
         let tokens_slot = order.len() == 4;
@@ -791,7 +803,8 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         let widths: Vec<f32> = items.iter().map(|(_, text, _)| advance(text, font) + 36.0).collect();
         let mark_x = widths.iter().take(selected).map(|width| width + 16.0).sum::<f32>();
         let mark_w = widths.get(selected).copied().unwrap_or(0.0);
-        let tabs_el = items.into_iter().map(|(tab, text, icon)| {
+        let (stops, tab_key) = (self.stops.clone(), self.key.clone());
+        let tabs_el = items.into_iter().enumerate().map(|(index, (tab, text, icon))| {
             let visual = still(row())
                 .h(24.0)
                 .items_center()
@@ -803,6 +816,16 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                 .child(glyph(icon, 14.0, k.text_default))
                 .child(say(text.clone(), font, k.text_default).nowrap().a11y_hidden());
             let visual = focus_ring(visual, k).hover_fill(k.tint);
+            let (stops, tab_key) = (stops.clone(), tab_key.clone());
+            let visual = visual.chain_on_focus_change_handler(BoolHandler::from_erased(move |_, on, _| {
+                stops.note_focus(&tab_key, index, on);
+            }));
+            // Only the web gives a tab its address; a native window keeps the tab as it was.
+            let visual = if cfg!(target_arch = "wasm32") {
+                linked(visual.role("tab"), options, Some(&Location::Repo(tab_place(&location, tab))))
+            } else {
+                visual
+            };
             headless::TabItem::new(tab.as_str().to_owned(), text).trigger(visual)
         });
         let lens = lens_of(&self.access);
@@ -811,7 +834,16 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .selected(selected)
             .activation(headless::TabActivation::Manual)
             .tabs(tabs_el)
-            .tablist(row().w_fit().h(37.0).px(12.0).pt(8.0).gap(16.0).items_start());
+            .tablist(
+                row()
+                    .w_fit()
+                    .h(37.0)
+                    .px(12.0)
+                    .pt(8.0)
+                    .gap(16.0)
+                    .items_start()
+                    .focus_group_active(format!("{}-tab-{entry}", self.key)),
+            );
         let view_key = format!("{}-strip", self.key);
         let list_key = view_key.clone();
         tabs = tabs.on_select_handler(Rc::new(move |mut s, index: usize, _, tx: &mut Tx| {
@@ -828,19 +860,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                 return;
             }
             state.tab_returns = state.tab_before.replace(current.tab) == Some(tab);
-            let mut next = RepoLocation::new(current.repo.clone());
-            next.namespace = current.namespace.clone();
-            next.git_ref = current.git_ref.clone();
-            next.tab = tab;
-            if tab == Tab::Compare {
-                if current.tab == Tab::Compare {
-                    next.base = current.base.clone();
-                    next.head = current.head.clone();
-                    next.compare_mode = current.compare_mode;
-                } else {
-                    next.head = current.git_ref.clone();
-                }
-            }
+            let next = tab_place(&current, tab);
             let was_open = current.tab == Tab::Commits;
             let now = tx.clock();
             moved_lens(s, tx, &lens, |state| {
@@ -922,6 +942,24 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .h(38.0)
             .child(clip.child(view.child(el().w_fit().h(37.0).child(tablist).child(mark))))
     }
+}
+
+/// The place that opens `tab` from `current`, as the tab row links it.
+fn tab_place(current: &RepoLocation, tab: Tab) -> RepoLocation {
+    let mut next = RepoLocation::new(current.repo.clone());
+    next.namespace = current.namespace.clone();
+    next.git_ref = current.git_ref.clone();
+    next.tab = tab;
+    if tab == Tab::Compare {
+        if current.tab == Tab::Compare {
+            next.base = current.base.clone();
+            next.head = current.head.clone();
+            next.compare_mode = current.compare_mode;
+        } else {
+            next.head = current.git_ref.clone();
+        }
+    }
+    next
 }
 
 // =============================================================================
@@ -1012,7 +1050,9 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 }
             }
             let label = if is_file {
-                ArtifactsFileLabel::new(current.clone()).style(weight(SM, 500.0)).build(k)
+                ArtifactsFileLabel::new(format!("{}-current", self.key), current.clone())
+                    .style(weight(SM, 500.0))
+                    .build(k)
             } else {
                 say(current.clone(), weight(SM, 500.0), k.text_default).truncate()
             };
@@ -1313,7 +1353,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         .items_center()
                         .gap(8.0)
                         .child(
-                            ArtifactsFileLabel::new(name.clone())
+                            ArtifactsFileLabel::new(format!("{}-face-name", self.key), name.clone())
                                 .style(weight(XS, 500.0).mono())
                                 .build(k)
                                 .grow(1.0)
@@ -1324,13 +1364,15 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             }
             let face =
                 ringed(face.radius(6.0).fill(k.base).hover_fill(k.tint), 1.0, k.line, &[crate::base::SHADOW_XS[0]]);
-            let trigger = headless::Button::new(focus_ring(still(face), k).cursor(Cursor::Pointer).unselectable())
-                .label(labels.ref_button(&name))
-                .on_press(toggle)
-                .build()
-                .key(trigger_key.clone())
-                .role("combobox")
-                .press_on_return();
+            let trigger = headless::Button::new(
+                focus_ring(still(focus_line_ring(face, 6.0, k)), k).cursor(Cursor::Pointer).unselectable(),
+            )
+            .label(labels.ref_button(&name))
+            .on_press(toggle)
+            .build()
+            .key(trigger_key.clone())
+            .role("combobox")
+            .press_on_return();
             tipped(self.ui, &format!("{key}-tip"), labels.ref_button(&name), trigger, k, layer)
         } else {
             let inner = ringed(
@@ -1550,11 +1592,11 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         visual = visual.fill(k.tint);
                     }
                     let mut words = row().min_w(0.0).grow(1.0).items_baseline().gap(8.0).child(
-                        row()
-                            .min_w(0.0)
-                            .grow(1.0)
-                            .items_baseline()
-                            .child(ArtifactsFileLabel::new(item.label.clone()).style(XS_MONO).build(k)),
+                        row().min_w(0.0).grow(1.0).items_baseline().child(
+                            ArtifactsFileLabel::new(format!("{}-item-{}", self.key, item.label), item.label.clone())
+                                .style(XS_MONO)
+                                .build(k),
+                        ),
                     );
                     if let Some(hint) = &item.hint {
                         words = words.child(say(hint.clone(), XS, k.text_subtle).shrink_by(0.0));
@@ -1765,7 +1807,11 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             .opacity_motion(if held { Anim::INSTANT } else { fade });
         let label_row = label_row
             .child(
-                ArtifactsFileLabel::new(name.clone()).style(weight(BASE.lh(20.0), 500.0)).build(k).grow(1.0).min_w(0.0),
+                ArtifactsFileLabel::new(format!("{}-title", self.key), name.clone())
+                    .style(weight(BASE.lh(20.0), 500.0))
+                    .build(k)
+                    .grow(1.0)
+                    .min_w(0.0),
             )
             .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle).shrink_by(0.0));
         let face =
@@ -1785,7 +1831,10 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             k.line,
             &[crate::base::SHADOW_XS[0]],
         );
-        let visual = focus_ring(still(visual), k).cursor(Cursor::Pointer).unselectable().child(face.instant_changes());
+        let visual = focus_ring(still(focus_line_ring(visual, 8.0, k)), k)
+            .cursor(Cursor::Pointer)
+            .unselectable()
+            .child(face.instant_changes());
         let trigger = headless::Button::new(visual)
             .label(labels.ref_button(&name))
             .on_press(trigger_open)
@@ -1927,11 +1976,11 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                         visual = visual.fill(k.tint);
                     }
                     let label_style = if item.current { weight(SHEET_MONO, 500.0) } else { SHEET_MONO };
-                    let mut words = col()
-                        .min_w(0.0)
-                        .grow(1.0)
-                        .shrink()
-                        .child(ArtifactsFileLabel::new(item.label.clone()).style(label_style).build(k));
+                    let mut words = col().min_w(0.0).grow(1.0).shrink().child(
+                        ArtifactsFileLabel::new(format!("{}-sheet-{}", self.key, item.label), item.label.clone())
+                            .style(label_style)
+                            .build(k),
+                    );
                     if let Some(hint) = &item.hint {
                         words = words.child(say(hint.clone(), SM, k.text_subtle).truncate());
                     }
@@ -2130,15 +2179,8 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                     k.line,
                     &[crate::base::SHADOW_XS[0]],
                 )
-                .child(icon)
-                .child(
-                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                        .radius(6.0)
-                        .focus_ring(1.0, 0.0, pointer_focus_ring(k))
-                        .focus_ring_always()
-                        .inert()
-                        .a11y_hidden(),
-                );
+                .child(icon);
+                let visual = focus_line_ring(visual, 6.0, k);
                 let toggle = headless::Button::new(focus_ring(still(visual), k))
                     .label(label.clone())
                     .expanded(sidebar_open)
@@ -2230,7 +2272,11 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                         .items_center()
                         .gap(6.0)
                         .child(options_file_icon(&path, self.options, 14.0, k))
-                        .child(ArtifactsFileLabel::new(base_name(&path)).style(weight(SM, 500.0)).build(k)),
+                        .child(
+                            ArtifactsFileLabel::new(format!("{}-crumb-{}", self.key, path), base_name(&path))
+                                .style(weight(SM, 500.0))
+                                .build(k),
+                        ),
                 );
             }
             bar = bar.child(controls.build(k, layer));
@@ -2640,9 +2686,4 @@ impl<S: 'static> ArtifactsRepoContent<'_, '_, S> {
 fn refresh_handler<S: 'static>(access: &Access<S>) -> TxHandler {
     let access = Rc::clone(access);
     TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).refresh())
-}
-
-/// Kumo's `focus:ring-kumo-focus/50` on a button border, mixed in sRGB over the toolbar surface.
-fn pointer_focus_ring(k: &Theme) -> rune::Color {
-    crate::base::over(k.focus_soft(), if k.dark { k.base } else { k.canvas })
 }

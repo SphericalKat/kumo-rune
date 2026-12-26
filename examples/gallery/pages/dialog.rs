@@ -1,5 +1,6 @@
 use kumo_rune::{
-    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Select, SelectState, SuggestState, Theme, icons, type_,
+    Button, Combobox, Dialog, DialogSize, Dropdown, DropdownItem, Modality, Select, SelectState, SuggestState, Theme, icons,
+    type_,
 };
 use rune::{El, Span, TextStyle, TxHandler, col, el, rich, row};
 
@@ -13,6 +14,14 @@ pub struct State {
     combo: SuggestState,
     combo_region: Option<String>,
     menu_open: bool,
+    complete_open: bool,
+    complete_text: String,
+    pointer_open: bool,
+    nonmodal_open: bool,
+    trap_open: bool,
+    focus_open: bool,
+    confirm_count: u32,
+    return_count: u32,
 }
 
 impl Default for State {
@@ -25,6 +34,14 @@ impl Default for State {
             combo: SuggestState::default(),
             combo_region: None,
             menu_open: false,
+            complete_open: false,
+            complete_text: String::new(),
+            pointer_open: false,
+            nonmodal_open: false,
+            trap_open: false,
+            focus_open: false,
+            confirm_count: 0,
+            return_count: 0,
         }
     }
 }
@@ -436,6 +453,70 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .ui(&s.ui).viewport(width, height)
             .build(k, layer);
     }
+    {
+        let close = close_handler(10);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        let save = Button::new("Save").primary().on_press(close.clone()).build(k);
+        Dialog::new("dialog-complete", "Save changes", p.complete_open)
+            .text(lorem())
+            .content(simple_dialog("Save changes", lorem(), Some(actions(vec![cancel, save], k)), close, k))
+            .on_close(|s: &mut crate::State| page(s).complete_open = false)
+            .on_open_change_complete(|s: &mut crate::State, open| {
+                let word = if open { "opened" } else { "closed" }; let st = page(s); let old = st.complete_text.clone(); st.complete_text = if old.is_empty() { word.into() } else { format!("{old}, {word}") };
+            })
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = close_handler(11);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        Dialog::new("dialog-pointer", "Keep open", p.pointer_open)
+            .text("A press outside does not close this dialog. Escape and Cancel do.")
+            .content(simple_dialog("Keep open", lorem(), Some(actions(vec![cancel], k)), close, k))
+            .on_close(|s: &mut crate::State| page(s).pointer_open = false)
+            .disable_pointer_dismissal(true)
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = TxHandler::new(|s: &mut crate::State, _| page(s).nonmodal_open = false);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        Dialog::new("dialog-nonmodal", "Non-modal", p.nonmodal_open)
+            .text("Tab leaves this dialog and closes it. The wheel scrolls the page. A press on the scrim closes it.")
+            .content(simple_dialog("Non-modal", lorem(), Some(actions(vec![cancel], k)), close, k))
+            .on_close(|s: &mut crate::State| page(s).nonmodal_open = false)
+            .modal(Modality::NonModal)
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+    {
+        let close = TxHandler::new(|s: &mut crate::State, _| page(s).trap_open = false);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        Dialog::new("dialog-trap", "Trap focus", p.trap_open)
+            .text("Tab stays inside this dialog. The wheel scrolls the page behind it.")
+            .content(simple_dialog("Trap focus", lorem(), Some(actions(vec![cancel], k)), close, k))
+            .on_close(|s: &mut crate::State| page(s).trap_open = false)
+            .modal(Modality::TrapFocus)
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
+
+    {
+        let close = TxHandler::new(|s: &mut crate::State, _| page(s).focus_open = false);
+        let cancel = Button::new("Cancel").on_press(close.clone()).build(k);
+        let confirm = Button::new(format!("Confirm ({})", p.confirm_count))
+            .key("dialog-confirm")
+            .on_press(|s: &mut crate::State| page(s).confirm_count += 1)
+            .build(k);
+        Dialog::new("dialog-focus", "Focus", p.focus_open)
+            .text("Focus starts on Confirm. Escape and Cancel close it, and focus returns to Return here.")
+            .content(simple_dialog("Focus", lorem(), Some(actions(vec![cancel, confirm], k)), close, k))
+            .on_close(|s: &mut crate::State| page(s).focus_open = false)
+            .initial_focus("dialog-confirm")
+            .final_focus("dialog-return")
+            .ui(&s.ui).viewport(width, height)
+            .build(k, layer);
+    }
     let size_buttons = row().gap(8.0).children(size_meta.iter().enumerate().map(|(idx, &(_, label, _, px))| {
         Button::new(format!("{label} ({px})"))
             .on_press(move |s: &mut crate::State| page(s).sizes_open = Some(idx))
@@ -467,5 +548,38 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("With Select", Button::new("Open Form").on_press(set_open(7)).build(k)),
         ("With Combobox", Button::new("Open Form").on_press(set_open(8)).build(k)),
         ("With Dropdown", Button::new("Open Form").on_press(set_open(9)).build(k)),
+        (
+            "Transition Completion",
+            col().items_start().gap(8.0)
+                .child(Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).complete_open = true).build(k))
+                .child(kumo_rune::say(
+                    if p.complete_text.is_empty() { "No completion yet.".into() } else { p.complete_text.clone() },
+                    type_::MD,
+                    k.text_subtle,
+                )),
+        ),
+        (
+            "Pointer Dismissal Disabled",
+            Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).pointer_open = true).build(k),
+        ),
+        (
+            "Non-Modal",
+            Button::new("Open non-modal").on_press(|s: &mut crate::State| page(s).nonmodal_open = true).build(k),
+        ),
+        (
+            "Trap Focus",
+            Button::new("Open trap focus").on_press(|s: &mut crate::State| page(s).trap_open = true).build(k),
+        ),
+        (
+            "Initial and Final Focus",
+            row().gap(8.0)
+                .child(Button::new("Open focus dialog").on_press(|s: &mut crate::State| page(s).focus_open = true).build(k))
+                .child(
+                    Button::new(format!("Return here ({})", p.return_count))
+                        .key("dialog-return")
+                        .on_press(|s: &mut crate::State| page(s).return_count += 1)
+                        .build(k),
+                ),
+        ),
     ]
 }

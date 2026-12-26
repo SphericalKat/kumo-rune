@@ -7,10 +7,12 @@ use rune::{
 use rune_headless as headless;
 
 use crate::base::{
-    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, page_highlight, recolor,
-    ringed, say, say_pretty, selectable_texts, still, watch_keys,
+    DRAWER, EASE, EASE_OUT, FAST, ModalLayer, Modality, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, on,
+    page_highlight, recolor, ringed, say, say_pretty, selectable_texts, settled, still, watch_keys,
 };
+use crate::sheet_swipe::Swipe;
 use crate::type_::{BASE, LG, MD, XL, weight};
+use crate::ui::Sheet;
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
 
 /// How wide a [`Dialog`] is.
@@ -61,7 +63,12 @@ pub struct Dialog<'a> {
     content: Option<El>,
     viewport: Option<(f32, f32)>,
     trigger_key: Option<String>,
+    initial_focus: Option<String>,
+    final_focus: Option<String>,
     ui: Option<&'a Ui>,
+    on_open_change_complete: Option<On<bool>>,
+    disable_pointer: bool,
+    modality: Modality,
 }
 
 impl<'a> Dialog<'a> {
@@ -82,13 +89,39 @@ impl<'a> Dialog<'a> {
             content: None,
             viewport: None,
             trigger_key: None,
+            initial_focus: None,
+            final_focus: None,
             ui: None,
+            on_open_change_complete: None,
+            disable_pointer: false,
+            modality: Modality::Modal,
         }
     }
 
     /// The window's [`Ui`], so that nothing below reacts to presses while the dialog closes.
     pub fn ui(mut self, ui: &'a Ui) -> Self {
         self.ui = Some(ui);
+        self
+    }
+
+    /// Keeps the dialog open on a press outside it. Escape and the close button still close it.
+    pub fn disable_pointer_dismissal(mut self, disabled: bool) -> Self {
+        self.disable_pointer = disabled;
+        self
+    }
+
+    /// Sets how the page outside behaves. `Modality::Modal` (`true`) blocks the page, traps Tab, and locks page scroll.
+    /// `Modality::TrapFocus` blocks the page and traps Tab, but the wheel still scrolls the page.
+    /// `Modality::NonModal` keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
+    /// out of it. A press on the scrim closes it too. `disable_pointer_dismissal` stops both closes.
+    pub fn modal(mut self, modality: Modality) -> Self {
+        self.modality = modality;
+        self
+    }
+
+    /// Runs with `true` when the opening motion ends, and with `false` when the closing motion ends.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.on_open_change_complete = Some(on(f));
         self
     }
 
@@ -158,15 +191,32 @@ impl<'a> Dialog<'a> {
         self
     }
 
+    /// Focuses the control with this key when the dialog opens. A keyboard open also shows its focus ring.
+    /// Without it, the dialog focuses its first control.
+    pub fn initial_focus(mut self, key: impl Into<String>) -> Self {
+        self.initial_focus = Some(key.into());
+        self
+    }
+
+    /// Returns focus to the control with this key when the closing motion ends, instead of the trigger.
+    /// Without the control, the focus goes back to the trigger.
+    pub fn final_focus(mut self, key: impl Into<String>) -> Self {
+        self.final_focus = Some(key.into());
+        self
+    }
+
     pub fn build(mut self, k: &Theme, layer: &mut Vec<El>) {
         let (w, h) = self.viewport.or_else(rune::memo::window_size).unwrap_or((1024.0, 768.0));
         let desktop = w >= 640.0;
         let top = if desktop { 64.0 } else { 32.0 };
         let place = col().w_full().h_full().items_center().px(16.0).pt(top);
+        let curve = Curve::tween_proportional(0.15, EASE);
+        let done = self.on_open_change_complete.take();
+        let place = place.children(settled(&self.key, self.open, curve, curve, done.as_ref()));
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             if let Some(ui) = self.ui {
-                ui.closing_shield(&self.key, 0.15, true, layer);
+                ui.closing_shield(&self.key, 0.15, true, self.final_focus.clone(), layer);
             }
             return;
         }
@@ -178,7 +228,7 @@ impl<'a> Dialog<'a> {
         let content = self.content.unwrap_or_else(|| {
             let title_style = if has_icon { weight(LG, 600.0) } else { weight(XL, 600.0) };
             let title = say_pretty(self.title.clone(), title_style, k.text_default).wrap().role("heading").level(2);
-            let mut close = Button::icon_only(&icons::X, "Close");
+            let mut close = Button::icon_only(&icons::X, k.words.layer_dialog_close);
             if let Some(f) = &on_close {
                 close = close.on_press(f.clone());
             }
@@ -209,29 +259,39 @@ impl<'a> Dialog<'a> {
         });
         let mut dialog = headless::Dialog::new(self.key.clone()).label(self.title.clone()).open(true);
         if self.alert {
-            dialog = dialog.role("alertdialog").click_outside(false);
+            dialog = dialog.role("alertdialog");
         }
+        if self.alert || self.disable_pointer {
+            dialog = dialog.click_outside(false);
+        }
+        let modality = if self.alert { Modality::Modal } else { self.modality };
         if let Some(text) = self.text {
             dialog = dialog.description(text);
         }
+        let content_key = format!("{}-content", headless::dialog_key(&self.key));
         let view = still(col())
+            .key(content_key.clone())
             .selection_group(true)
             .w_full()
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .child(content);
-        let panel = ringed(
-            col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view),
-            1.0,
-            k.line,
-            SHADOW_DIALOG,
-        );
+        let helper = match self.initial_focus.take() {
+            Some(key) => Some(focus_on_open(Some(key), true, Some(content_key))),
+            None if modality == Modality::NonModal => Some(focus_on_open(None, false, Some(content_key))),
+            None => None,
+        };
+        let card = col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view);
+        let card = match helper {
+            Some(helper) => card.child(helper),
+            None => card,
+        };
+        let panel = ringed(card, 1.0, k.line, SHADOW_DIALOG);
         let panel = match self.ui {
             Some(ui) => ui.watch_dialog(&self.key, panel, 0.15, EASE),
             None => panel,
         };
-        let curve = Curve::tween_proportional(0.15, EASE);
         mount_with(
             dialog,
             panel,
@@ -241,12 +301,28 @@ impl<'a> Dialog<'a> {
             true,
             place,
             on_close,
+            modality,
+            !self.disable_pointer,
             self.key.clone(),
             self.trigger_key,
             k,
             layer,
         );
     }
+}
+
+/// The way a phone sheet of a [`LayerDialog`] follows a finger and closes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SwipeDirection {
+    /// The sheet follows the finger down, and a swipe down past half its height closes it.
+    #[default]
+    Down,
+    /// The sheet follows the finger up, and a swipe up past half its height closes it.
+    Up,
+    /// The sheet follows the finger left, and a swipe left past half its width closes it.
+    Left,
+    /// The sheet follows the finger right, and a swipe right past half its width closes it.
+    Right,
 }
 
 /// How wide a [`LayerDialog`] is on desktop.
@@ -395,7 +471,12 @@ pub struct LayerDialog<'a> {
     viewport: Option<(f32, f32)>,
     trigger_key: Option<String>,
     initial_focus: Option<String>,
+    final_focus: Option<String>,
     still: bool,
+    on_open_change_complete: Option<On<bool>>,
+    disable_pointer: bool,
+    modality: Modality,
+    swipe: SwipeDirection,
 }
 
 impl<'a> LayerDialog<'a> {
@@ -420,7 +501,12 @@ impl<'a> LayerDialog<'a> {
             viewport: None,
             initial_focus: None,
             trigger_key: None,
+            final_focus: None,
             still: false,
+            on_open_change_complete: None,
+            disable_pointer: false,
+            modality: Modality::Modal,
+            swipe: SwipeDirection::Down,
         }
     }
 
@@ -468,20 +554,15 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
-    /// Text of the automatic dismiss button. "Close", or "Cancel" in an alert.
+    /// Text of the automatic dismiss button. Defaults to `Words::layer_dialog_close`, or
+    /// `Words::layer_dialog_cancel` in an alert.
     pub fn dismiss_label(mut self, label: impl Into<String>) -> Self {
         self.dismiss_label = Some(label.into());
         self
     }
 
-    /// The key of the control that takes the focus when the dialog opens, instead of the dialog itself.
-    pub(crate) fn initial_focus(mut self, key: impl Into<String>) -> Self {
-        self.initial_focus = Some(key.into());
-        self
-    }
-
-    /// The accessible label of the header close button. "Close" by default; the button only shows
-    /// when there is no action.
+    /// The accessible label of the header close button. Defaults to `Words::layer_dialog_close`. The button
+    /// only shows when there is no action.
     pub fn close_label(mut self, label: impl Into<String>) -> Self {
         self.close_label = Some(label.into());
         self
@@ -505,6 +586,47 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
+    /// Focuses the control with this key when the dialog opens. A keyboard open also shows its focus ring.
+    /// Without it, the panel takes the focus, so that a screen reader reads its name and description.
+    pub fn initial_focus(mut self, key: impl Into<String>) -> Self {
+        self.initial_focus = Some(key.into());
+        self
+    }
+
+    /// Returns focus to the control with this key when the closing motion ends, instead of the trigger.
+    /// Without the control, the focus goes back to the trigger.
+    pub fn final_focus(mut self, key: impl Into<String>) -> Self {
+        self.final_focus = Some(key.into());
+        self
+    }
+
+    /// Keeps the dialog open on a press outside it. Escape and the close button still close it.
+    pub fn disable_pointer_dismissal(mut self, disabled: bool) -> Self {
+        self.disable_pointer = disabled;
+        self
+    }
+
+    /// Sets the direction in which a finger moves the phone sheet to close it. `SwipeDirection::Down` by default.
+    pub fn swipe_direction(mut self, direction: SwipeDirection) -> Self {
+        self.swipe = direction;
+        self
+    }
+
+    /// Sets how the page outside behaves. `Modality::Modal` (`true`) blocks the page, traps Tab, and locks page scroll.
+    /// `Modality::TrapFocus` blocks the page and traps Tab, but the wheel still scrolls the page.
+    /// `Modality::NonModal` keeps a scrim, lets the wheel scroll the page, and closes the dialog when focus moves
+    /// out of it. A press on the scrim closes it too. An alert is always `Modality::Modal`.
+    pub fn modal(mut self, modality: Modality) -> Self {
+        self.modality = modality;
+        self
+    }
+
+    /// Runs with `true` when the opening motion ends, and with `false` when the closing motion ends.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.on_open_change_complete = Some(on(f));
+        self
+    }
+
     /// Opens and closes without motion.
     pub(crate) fn still(mut self) -> Self {
         self.still = true;
@@ -525,16 +647,24 @@ impl<'a> LayerDialog<'a> {
             LayerDialogAlign::Center => place.px(16.0).justify_center().py(24.0),
             LayerDialogAlign::Top => place.px(16.0).justify_start().pt(64.0).pb(24.0),
         };
+        let leaving = self.ui.sheet(&self.key).leaving;
+        let enter =
+            if desktop { Curve::tween_proportional(0.2, DRAWER) } else { Curve::tween_proportional(0.45, DRAWER) };
+        let exit = Curve::tween_proportional(if desktop { 0.2 } else { leaving.unwrap_or(0.4) }, DRAWER);
+        let (enter, exit) = if self.still { (Anim::INSTANT, Anim::INSTANT) } else { (enter, exit) };
+        let done = self.on_open_change_complete.take();
+        let place = place.children(settled(&self.key, self.open, enter, exit, done.as_ref()));
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             let seconds = if desktop { 0.2 } else { self.ui.sheet(&self.key).leaving.unwrap_or(0.4) as f64 };
-            self.ui.closing_shield(&self.key, seconds, false, layer);
+            self.ui.closing_shield(&self.key, seconds, false, self.final_focus.clone(), layer);
             return;
         }
         let condensed = self.ui.condensed(&self.key);
-        let close_label = self.close_label.take().unwrap_or_else(|| "Close".into());
-        let dismiss_label =
-            self.dismiss_label.take().unwrap_or_else(|| if self.alert { "Cancel".into() } else { "Close".into() });
+        let close_label = self.close_label.take().unwrap_or_else(|| k.words.layer_dialog_close.into());
+        let dismiss_label = self.dismiss_label.take().unwrap_or_else(|| {
+            if self.alert { k.words.layer_dialog_cancel.into() } else { k.words.layer_dialog_close.into() }
+        });
         let close = self.close.take();
         let sheet = self.ui.sheet(&self.key);
 
@@ -636,6 +766,14 @@ impl<'a> LayerDialog<'a> {
             });
             body_view.on_pointer_move_local_handler(enter).on_hover_change_handler(leave)
         };
+        // On a phone a swipe on the head, the handle or the footer moves the sheet. In the body, only a swipe that the content cannot scroll does.
+        let swipe = (!desktop && !self.alert && !self.dismiss_disabled && close.is_some())
+            .then(|| Swipe::new(self.ui, &self.key, self.swipe));
+        let claim = |el: El, scroll: [f32; 2]| match &swipe {
+            Some(swipe) => swipe.claim(el, scroll),
+            None => el,
+        };
+        let room = self.ui.scroll_pos(&self.key).map_or([0.0, 0.0], |[offset, max, _]| [offset, max]);
         let primary = still(col())
             .selection_group(true)
             .w_full()
@@ -644,8 +782,8 @@ impl<'a> LayerDialog<'a> {
             .radius(8.0)
             .clip_rounded(8.0)
             .fill(k.base)
-            .child(head)
-            .child(body_view);
+            .child(claim(head, [0.0, 0.0]))
+            .child(claim(body_view, room));
         // The phone card takes a swipe, which would keep every text in it out of the selection.
         let mut primary = selectable_texts(primary, page_highlight(k.dark));
         let mut dismiss = Button::new(dismiss_label).disabled(self.dismiss_disabled);
@@ -669,7 +807,7 @@ impl<'a> LayerDialog<'a> {
             } else {
                 let footer =
                     actions.shrink().px(16.0).py(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.hairline).border_layout();
-                primary = primary.child(footer);
+                primary = primary.child(claim(footer, [0.0, 0.0]));
             }
         }
         let cap_h = if desktop {
@@ -692,7 +830,10 @@ impl<'a> LayerDialog<'a> {
             .focusable(true)
             .tab_index(-1)
             .no_focus_ring()
-            .child(focus_first(self.initial_focus.clone().unwrap_or_else(|| headless::dialog_key(&self.key))));
+            .child(match self.initial_focus.clone() {
+                Some(key) => focus_on_open(Some(key), true, Some(headless::dialog_key(&self.key))),
+                None => focus_on_open(Some(headless::dialog_key(&self.key)), false, None),
+            });
         if desktop {
             card = ringed(card.radius(12.0), 1.0, k.line, SHADOW_DIALOG);
         } else {
@@ -710,7 +851,7 @@ impl<'a> LayerDialog<'a> {
                 .pt(6.0)
                 .pb(12.0)
                 .child(el().size(40.0, 4.0).radius(2.0).fill(k.fill).a11y_hidden());
-            card = card.child(handle);
+            card = card.child(claim(handle, [0.0, 0.0]));
         }
         // The clip would cut off the ring, so the ring is on an element around it.
         let ring = col().w_full().grow(1.0).shrink().min_h(0.0).radius(8.0).child(primary);
@@ -718,32 +859,23 @@ impl<'a> LayerDialog<'a> {
         if let Some(actions) = card_actions {
             card = card.child(actions);
         }
-        card = card.offset(0.0, sheet.y);
+        let (dx, dy) = sheet_offset(self.swipe, &sheet);
+        card = card.offset(dx, dy);
         if !desktop
             && !self.alert
             && !self.dismiss_disabled
             && let Some(close_handler) = close.clone()
         {
-            let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let back = if sheet.swiping { Anim::INSTANT } else { Curve::tween_proportional(0.45, DRAWER) };
-            card = card.offset_motion(back).on_drag_handler(DragHandler::from_erased(
-                move |s, d: &mut Drag, tx: &mut Tx| {
-                    let sheet = lens(s).sheet_mut(&key);
-                    match d.phase {
-                        Phase::Down if d.touch() || on_rim(d) => sheet.grab(),
-                        Phase::Move if sheet.swiping => {
-                            sheet.pull(d.dy, tx.clock());
-                            // The release can come in the same frame, and must still animate.
-                            tx.animated();
-                        }
-                        Phase::Up if sheet.swiping => {
-                            sheet.release(d.h, tx.clock());
-                            tx.animated();
-                        }
-                        _ => {}
-                    }
-                },
-            ));
+            let back = if sheet.swiping || sheet.leaving.is_some() {
+                Anim::INSTANT
+            } else {
+                Curve::tween_proportional(0.45, DRAWER)
+            };
+            card = card.offset_motion(back);
+            // A mouse drags the sheet only on its rim, as Base UI does: the content takes the pointer.
+            if let Some(swipe) = &swipe {
+                card = swipe.claim_rim(card, self.ui.panel_rect(&self.key).unwrap_or_default());
+            }
             // The swipe that closes the sheet sets how it leaves, so the sheet closes one build later.
             if sheet.leaving.is_some() {
                 let leave = TxHandler::from_erased(move |s, tx| {
@@ -755,19 +887,18 @@ impl<'a> LayerDialog<'a> {
         }
         let mut dialog = headless::Dialog::new(self.key.clone()).label(self.title.clone()).open(true);
         if self.alert {
-            dialog = dialog.role("alertdialog").click_outside(false);
+            dialog = dialog.role("alertdialog");
         }
+        if self.alert || self.disable_pointer {
+            dialog = dialog.click_outside(false);
+        }
+        let modality = if self.alert { Modality::Modal } else { self.modality };
         if self.dismiss_disabled {
             dialog = dialog.close_disabled(true);
         }
         if let Some(desc) = self.description.clone() {
             dialog = dialog.description(desc);
         }
-        let enter =
-            if desktop { Curve::tween_proportional(0.2, DRAWER) } else { Curve::tween_proportional(0.45, DRAWER) };
-        let exit = Curve::tween_proportional(if desktop { 0.2 } else { sheet.leaving.unwrap_or(0.4) }, DRAWER);
-        let instant = Anim::INSTANT;
-        let (enter, exit) = if self.still { (instant, instant) } else { (enter, exit) };
         let from = if desktop {
             Transition::offset(0.0, 8.0).combined(Transition::opacity())
         } else {
@@ -775,7 +906,8 @@ impl<'a> LayerDialog<'a> {
             let height = self.ui.panel_rect(&self.key).map(|r| r[3]);
             match height.filter(|_| sheet.leaving.is_some()) {
                 Some(height) => {
-                    Transition::asymmetric(from, Transition::offset(0.0, (height - sheet.y).max(0.0)).fade_last(0.001))
+                    let (_, dy) = sheet_offset(self.swipe, &sheet);
+                    Transition::asymmetric(from, Transition::offset(0.0, (height - dy).max(0.0)).fade_last(0.001))
                 }
                 None => from,
             }
@@ -794,11 +926,29 @@ impl<'a> LayerDialog<'a> {
             false,
             place,
             close.filter(|_| !self.dismiss_disabled),
+            modality,
+            !self.disable_pointer,
             self.key.clone(),
             self.trigger_key.clone(),
             k,
             layer,
         );
+    }
+}
+
+/// A scrim that closes the dialog on a press. It stays under the panel and lets Tab leave, unlike a modal scrim.
+fn non_modal_scrim(key: &str, close: Option<TxHandler>, k: &Theme) -> El {
+    let scrim = el()
+        .key(format!("{key}-scrim"))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(k.recessed.alpha(0.8))
+        .a11y_hidden()
+        .wheel_passes_below();
+    match close {
+        Some(close) => scrim.on_press(close),
+        None => scrim,
     }
 }
 
@@ -847,9 +997,15 @@ fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
     Some(bar)
 }
 
-/// Whether a mouse press is on the handle or the edge of a sheet. In its content, only a finger moves the sheet.
-fn on_rim(d: &Drag) -> bool {
-    d.start_y < 29.0 || d.start_y > d.h - 6.0 || d.start_x < 6.0 || d.start_x > d.w - 6.0
+/// Where a phone sheet sits from its place. A sheet that closes sideways snaps back on that axis, so it leaves downward.
+fn sheet_offset(direction: SwipeDirection, sheet: &Sheet) -> (f32, f32) {
+    match direction {
+        SwipeDirection::Down => (0.0, sheet.y),
+        SwipeDirection::Up => (0.0, -sheet.y),
+        SwipeDirection::Left | SwipeDirection::Right if sheet.leaving.is_some() => (0.0, 0.0),
+        SwipeDirection::Left => (-sheet.y, 0.0),
+        SwipeDirection::Right => (sheet.y, 0.0),
+    }
 }
 
 fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut Vec<El>) -> El {
@@ -877,19 +1033,45 @@ fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut
     row().w_fit().child(ButtonGroup::new(a.menu_label).child(button).build(k)).child(trigger)
 }
 
-/// Gives the focus to `panel`, by default the dialog itself, when it opens, so that a screen reader reads its name and description.
+/// Gives the focus to the control `target` when the dialog opens. The panel is the default target, so that a screen
+/// reader reads its name and description.
 ///
 /// Rune focuses a control inside the dialog, and never the panel while it holds a text field. This element takes that
-/// focus and hands it on, so that no field gains and loses the focus.
-fn focus_first(panel: String) -> El {
-    el().pin(Some(0.0), Some(0.0), None, None)
+/// focus and hands it on, so that no field gains and loses the focus. `keyboard_ring` shows the ring when the dialog
+/// opened from the keyboard.
+///
+/// With `first_control`, a missing `target` leaves the focus on this element. It then gives the focus to the first
+/// control of the dialog `scope`, as a browser does.
+fn focus_on_open(target: Option<String>, keyboard_ring: bool, first_control: Option<String>) -> El {
+    let has_target = target.is_some();
+    let scope = first_control.clone();
+    let mut helper = el()
+        .pin(Some(0.0), Some(0.0), None, None)
         .size(1.0, 1.0)
         .focusable(true)
         .tab_index(-1)
         .autofocus()
         .no_focus_ring()
         .a11y_hidden()
-        .on_mount_handler(TxHandler::any(move |tx| tx.focus(panel.clone(), false)))
+        .on_mount_handler(TxHandler::any(move |tx| match &target {
+            Some(target) => {
+                let ring = keyboard_ring && tx.focus_visible();
+                tx.focus(target.clone(), ring);
+            }
+            None => {
+                if let Some(scope) = &first_control {
+                    tx.focus_next_in(scope.clone(), false);
+                }
+            }
+        }));
+    if let (true, Some(scope)) = (has_target, scope) {
+        helper = helper.on_focus_change_handler(BoolHandler::from_erased(move |_, on, tx| {
+            if on {
+                tx.focus_next_in(scope.clone(), false);
+            }
+        }));
+    }
+    helper
 }
 
 /// The place of a closed dialog. It stays, so that the panel can leave it and turn back halfway.
@@ -913,17 +1095,34 @@ fn mount_with(
     fade_scrim: bool,
     place: El,
     close: Option<TxHandler>,
+    modality: Modality,
+    pointer: bool,
     id: String,
     owner: Option<String>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
     let fill = k.recessed.alpha(0.8);
-    let scrim = el()
+    let non_modal = modality == Modality::NonModal;
+    let trap = modality == Modality::TrapFocus;
+    if non_modal {
+        dialog = dialog.modal(false);
+    }
+    if trap {
+        // Tab stays in the dialog, but the page outside its layer stays live, so the wheel scrolls it.
+        dialog = dialog.click_outside(false).modal_scope(headless::dialog_layer_key(&id));
+    }
+    let mut scrim = el()
         .fill(fill)
         .transition(Transition::opacity())
         .transition_motion(enter, exit)
         .transition_opacity_motion(enter, exit);
+    if trap {
+        scrim = scrim.wheel_passes_below();
+        if let (true, Some(close)) = (pointer, close.clone()) {
+            scrim = scrim.on_press(close);
+        }
+    }
     let scrim = if fade_scrim {
         let curve = Curve::tween_proportional(0.15, EASE);
         recolor(scrim.animated_changes(), Property::Fill, fill, curve)
@@ -936,8 +1135,15 @@ fn mount_with(
     if solid {
         panel = panel.transition_opacity_motion(Anim::INSTANT, exit);
     }
-    let panel = watch_keys(panel);
-    if let Some(close) = close {
+    let mut panel = watch_keys(panel);
+    if let (true, true, Some(leave)) = (non_modal, pointer, close.clone()) {
+        panel = panel.chain_on_focus_within_change_handler(BoolHandler::from_erased(move |s, inside, tx| {
+            if !inside {
+                leave.call(s, tx);
+            }
+        }));
+    }
+    if let Some(close) = close.clone() {
         let owner = owner.clone();
         dialog = dialog.on_close_handler(TxHandler::from_erased(move |s, tx| {
             // Without this, the focus comes back without its ring after a key.
@@ -951,6 +1157,10 @@ fn mount_with(
         dialog = dialog.focus_return(owner.clone());
     }
     let start = layer.len();
+    if non_modal {
+        layer.push(non_modal_scrim(&id, close.filter(|_| pointer), k));
+    }
+    let place = if non_modal || trap { place.wheel_passes_below() } else { place };
     dialog.content(panel).scrim(scrim).layer_box(place).build(layer);
     let pushed: Vec<El> = layer.drain(start..).collect();
     let last = pushed.len();

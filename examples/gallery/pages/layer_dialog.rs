@@ -1,13 +1,13 @@
 use kumo_rune::{
-    Button, ButtonVariant, DropdownItem, Field, Input, LayerDialog, LayerDialogAction, LayerDialogAlign,
-    LayerDialogSize, Text, Theme, type_,
+    Button, ButtonVariant, DropdownItem, Field, Input, LayerDialog, LayerDialogAction, LayerDialogAlign, LayerDialogSize,
+    Modality, SwipeDirection, Text, Theme, type_,
 };
 use rune::{El, Span, TextEdit, col, el, rich, row};
 
-use super::Demos;
+use super::{Demos, GERMAN};
 
 pub struct State {
-    open: [bool; 15],
+    open: [bool; 16],
     hostname: TextEdit,
     display: TextEdit,
     service: TextEdit,
@@ -27,12 +27,21 @@ pub struct State {
     environment: TextEdit,
     size_host: TextEdit,
     size_date: TextEdit,
+    complete_open: bool,
+    complete_text: String,
+    pointer_open: bool,
+    nonmodal_open: bool,
+    trap_open: bool,
+    swipe_open: [bool; 3],
+    focus_open: bool,
+    confirm_count: u32,
+    return_count: u32,
 }
 
 impl Default for State {
     fn default() -> State {
         State {
-            open: [false; 15],
+            open: [false; 16],
             hostname: TextEdit::new("api.example.com"),
             display: TextEdit::new("Production API"),
             service: TextEdit::default(),
@@ -52,6 +61,15 @@ impl Default for State {
             environment: TextEdit::new("Production"),
             size_host: TextEdit::new("api.example.com"),
             size_date: TextEdit::new("2026-09-09"),
+            complete_open: false,
+            complete_text: String::new(),
+            pointer_open: false,
+            nonmodal_open: false,
+            trap_open: false,
+            swipe_open: [false; 3],
+            focus_open: false,
+            confirm_count: 0,
+            return_count: 0,
         }
     }
 }
@@ -549,6 +567,98 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k, layer);
     }
 
+    // 15: alert with German words
+    {
+        let de = Theme { words: &GERMAN, ..*k };
+        let body = col().w_full().child(secondary("Der Eintrag wird dauerhaft entfernt.", &de));
+        LayerDialog::new(&s.ui, "layer-german", "Eintrag löschen", body, p.open[15])
+            .alert(true)
+            .action(LayerDialogAction::new("Löschen"))
+            .viewport(width, height)
+            .on_close(|s: &mut crate::State| page(s).open[15] = false)
+            .build(&de, layer);
+    }
+
+    {
+        let body = secondary("The title and body stay in the raised card.", k);
+        LayerDialog::new(&s.ui, "layer-complete", "Edit settings", body, p.complete_open)
+            .description("Open or close the dialog to see when each motion ends.")
+            .viewport(width, height)
+            .on_close(|s: &mut crate::State| page(s).complete_open = false)
+            .on_open_change_complete(|s: &mut crate::State, open| {
+                let word = if open { "opened" } else { "closed" }; let st = page(s); let old = st.complete_text.clone(); st.complete_text = if old.is_empty() { word.into() } else { format!("{old}, {word}") };
+            })
+            .build(k, layer);
+    }
+
+    {
+        let body = secondary("A press outside does not close this dialog. Escape and the close button do.", k);
+        LayerDialog::new(&s.ui, "layer-pointer", "Keep open", body, p.pointer_open)
+            .viewport(width, height)
+            .disable_pointer_dismissal(true)
+            .on_close(|s: &mut crate::State| page(s).pointer_open = false)
+            .build(k, layer);
+    }
+
+    {
+        let body = secondary("Tab leaves this dialog. A press on the scrim closes it.", k);
+        LayerDialog::new(&s.ui, "layer-nonmodal", "Non-modal", body, p.nonmodal_open)
+            .viewport(width, height)
+            .modal(Modality::NonModal)
+            .on_close(|s: &mut crate::State| page(s).nonmodal_open = false)
+            .build(k, layer);
+    }
+    {
+        let body = secondary("Tab stays inside this dialog. A press outside closes it.", k);
+        LayerDialog::new(&s.ui, "layer-trap", "Trap focus", body, p.trap_open)
+            .viewport(width, height)
+            .modal(Modality::TrapFocus)
+            .on_close(|s: &mut crate::State| page(s).trap_open = false)
+            .build(k, layer);
+    }
+
+    {
+        let body = secondary("Swipe the sheet left to close it. Phone width shows the sheet.", k);
+        LayerDialog::new(&s.ui, "layer-swipe-left", "Swipe Left", body, p.swipe_open[0])
+            .viewport(width, height)
+            .swipe_direction(SwipeDirection::Left)
+            .on_close(|s: &mut crate::State| page(s).swipe_open[0] = false)
+            .build(k, layer);
+    }
+    {
+        let body = secondary("Swipe the sheet right to close it. Phone width shows the sheet.", k);
+        LayerDialog::new(&s.ui, "layer-swipe-right", "Swipe Right", body, p.swipe_open[1])
+            .viewport(width, height)
+            .swipe_direction(SwipeDirection::Right)
+            .on_close(|s: &mut crate::State| page(s).swipe_open[1] = false)
+            .build(k, layer);
+    }
+    {
+        let body = secondary("Swipe the sheet up to close it. Phone width shows the sheet.", k);
+        LayerDialog::new(&s.ui, "layer-swipe-up", "Swipe Up", body, p.swipe_open[2])
+            .viewport(width, height)
+            .swipe_direction(SwipeDirection::Up)
+            .on_close(|s: &mut crate::State| page(s).swipe_open[2] = false)
+            .build(k, layer);
+    }
+    {
+        let body = col()
+            .gap(8.0)
+            .child(secondary(&format!("Focus starts on Confirm. Confirm pressed {} times.", p.confirm_count), k))
+            .child(
+                Button::new(format!("Confirm ({})", p.confirm_count))
+                    .key("layer-confirm")
+                    .on_press(|s: &mut crate::State| page(s).confirm_count += 1)
+                    .build(k),
+            );
+        LayerDialog::new(&s.ui, "layer-focus", "Focus", body, p.focus_open)
+            .viewport(width, height)
+            .initial_focus("layer-confirm")
+            .final_focus("layer-return")
+            .on_close(|s: &mut crate::State| page(s).focus_open = false)
+            .build(k, layer);
+    }
+
     vec![
         (
             "Action",
@@ -692,6 +802,58 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                             p.align = LayerDialogAlign::Top;
                             p.open[14] = true;
                         })
+                        .build(k),
+                ),
+        ),
+        (
+            "German words",
+            Button::new("Open German alert")
+                .on_press(|s: &mut crate::State| page(s).open[15] = true)
+                .build(k),
+        ),
+        (
+            "Transition Completion",
+            col().items_start().gap(8.0)
+                .child(Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).complete_open = true).build(k))
+                .child(kumo_rune::say(
+                    if p.complete_text.is_empty() { "No completion yet.".into() } else { p.complete_text.clone() },
+                    type_::MD,
+                    k.text_subtle,
+                )),
+        ),
+        (
+            "Pointer Dismissal Disabled",
+            Button::new("Open dialog").on_press(|s: &mut crate::State| page(s).pointer_open = true).build(k),
+        ),
+
+        (
+            "Non-Modal",
+            Button::new("Open non-modal").on_press(|s: &mut crate::State| page(s).nonmodal_open = true).build(k),
+        ),
+        (
+            "Trap Focus",
+            Button::new("Open trap focus").on_press(|s: &mut crate::State| page(s).trap_open = true).build(k),
+        ),
+        (
+            "Swipe Left",
+            Button::new("Open swipe left").on_press(|s: &mut crate::State| page(s).swipe_open[0] = true).build(k),
+        ),
+        (
+            "Swipe Right",
+            Button::new("Open swipe right").on_press(|s: &mut crate::State| page(s).swipe_open[1] = true).build(k),
+        ),
+        (
+            "Swipe Up",
+            Button::new("Open swipe up").on_press(|s: &mut crate::State| page(s).swipe_open[2] = true).build(k),
+        ),
+        (
+            "Initial and Final Focus",
+            row().gap(8.0)
+                .child(Button::new("Open focus layer").on_press(|s: &mut crate::State| page(s).focus_open = true).build(k))
+                .child(
+                    Button::new(format!("Return here ({})", p.return_count))
+                        .key("layer-return")
+                        .on_press(|s: &mut crate::State| page(s).return_count += 1)
                         .build(k),
                 ),
         ),
