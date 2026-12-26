@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, Anim, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, ScrollSpec,
-    Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, Drag, DragHandler, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler,
+    Mods, Phase, ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
@@ -919,9 +919,11 @@ impl<'a> Select<'a> {
             } else {
                 let press = wiring.clone();
                 let anchor_key = anchor_key.clone();
-                label.on_press(TxHandler::from_erased(move |s, tx| {
-                    tx.focus(anchor_key.clone(), false);
-                    press.press_trigger(s);
+                label.role("label").on_drag_handler(DragHandler::from_erased(move |s, d: &mut Drag, tx| {
+                    if d.phase == Phase::Down {
+                        tx.focus(anchor_key.clone(), false);
+                        press.press_trigger(s);
+                    }
                 }))
             };
             body = body.child(label);

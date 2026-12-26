@@ -1,4 +1,4 @@
-use rune::{El, GridTrack, TxHandler, col, el, row, row_reverse};
+use rune::{Drag, DragHandler, El, GridTrack, Phase, col, el, row, row_reverse};
 
 use crate::Theme;
 use crate::base::{Size, say};
@@ -184,7 +184,11 @@ pub fn focus_from_label(label: El, control: &El) -> El {
     match control_key(control) {
         Some(key) => {
             let key = key.to_owned();
-            label.on_press(TxHandler::from_erased(move |_, tx| tx.focus(key.clone(), false)))
+            label.role("label").on_drag_handler(DragHandler::from_erased(move |_, d: &mut Drag, tx| {
+                if d.phase == Phase::Down {
+                    tx.focus(key.clone(), false);
+                }
+            }))
         }
         None => label,
     }
