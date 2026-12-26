@@ -179,7 +179,8 @@ fn arrowed(
     let placed = ui.popups.arrow(key);
     let side = placed.map_or_else(|| ui.popups.side(key, side), |a| a.side);
     let along = placed.map(|a| a.along);
-    let holder = if !show_arrow {
+    // A panel that covers its anchor on the side's axis has nothing for an arrow to point at.
+    let holder = if !show_arrow || ui.popups.covers_anchor(key, side) {
         el()
     } else {
         match side {
@@ -1583,6 +1584,17 @@ impl PopupState {
     }
 
     /// Records where the popup with `key` landed.
+    /// Whether the placed panel covers its anchor along `side`'s axis. Then an arrow would point at nothing.
+    pub(crate) fn covers_anchor(&self, key: &str, side: Side) -> bool {
+        let Some([anchor, panel]) = self.rects.get(key) else { return false };
+        let [ax, ay, aw, ah] = *anchor;
+        let [px, py, pw, ph] = *panel;
+        match side {
+            Side::Top | Side::Bottom => py < ay + ah && py + ph > ay,
+            Side::Left | Side::Right => px < ax + aw && px + pw > ax,
+        }
+    }
+
     pub(crate) fn place(
         &mut self,
         key: String,
