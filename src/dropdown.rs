@@ -581,8 +581,8 @@ impl<'a> Dropdown<'a> {
         let highlight = self.highlight.clone();
         let app_open = self.open && visible;
         let open = (self.open || memory.hover.opened) && visible;
-        let enter: Anim = if open && memory.by_keys { Anim::INSTANT } else { curve.into() };
-        let exit: Anim = if !open && memory.closed_by_keys { Anim::INSTANT } else { curve.into() };
+        let enter: Anim = if open && memory.by_keys { Anim::INSTANT } else { curve };
+        let exit: Anim = if !open && memory.closed_by_keys { Anim::INSTANT } else { curve };
         let first_id = first_id(&self.entries);
         let last_id = interactive_count(&self.entries).checked_sub(1).map(|at| at.to_string());
         let default_sub = default_sub_id(&self.entries);
@@ -991,8 +991,7 @@ impl Keys {
                 };
                 let was_open = {
                     let m = (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default();
-                    let was_open = m.right_sub(id, ctl.open, ctl.close_delay);
-                    was_open
+                    m.right_sub(id, ctl.open, ctl.close_delay)
                 };
                 if !was_open {
                     report_sub_at_once(&self.lens, &self.key, id, true, ctl, s.reborrow(), tx);
@@ -1364,10 +1363,8 @@ fn build_rows(
                 });
                 let sub_host = format!("{}-sub-{id}", ctx.top_key);
                 let curve = Curve::tween_proportional(POPUP, EASE);
-                let sub_enter: Anim =
-                    if is_open && ctx.memory.sub_opened_by_keys { Anim::INSTANT } else { curve.into() };
-                let sub_exit: Anim =
-                    if !is_open && ctx.memory.sub_closed_by_keys { Anim::INSTANT } else { curve.into() };
+                let sub_enter: Anim = if is_open && ctx.memory.sub_opened_by_keys { Anim::INSTANT } else { curve };
+                let sub_exit: Anim = if !is_open && ctx.memory.sub_closed_by_keys { Anim::INSTANT } else { curve };
                 e = e.children(settled(&sub_host, memory_open, sub_enter, sub_exit, ctl.complete.as_ref()));
                 e = bind_hover(e, ctx, prefix, &id, &label, Some(&ctl));
                 let sub_key = format!("{}-sub-{id}", ctx.top_key);
@@ -1395,10 +1392,8 @@ fn build_rows(
                     } else if now_open != was_open {
                         report_sub(&lens, &top_key, &sub_id, now_open, p_ctl.toggle.as_ref(), s.reborrow(), tx);
                     }
-                    if by_keys {
-                        if let Some(first) = first.as_ref().filter(|_| now_open && !was_open) {
-                            tx.focus_when_shown(first.clone(), true);
-                        }
+                    if by_keys && let Some(first) = first.as_ref().filter(|_| now_open && !was_open) {
+                        tx.focus_when_shown(first.clone(), true);
                     }
                 }));
                 let mut panel = Vec::new();
