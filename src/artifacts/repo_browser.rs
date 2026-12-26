@@ -1990,11 +1990,16 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                     }
                     let nav_keys = Rc::clone(&row_keys);
                     let row_index = flat_index;
+                    // A sideways touch on a row is a drag, not a choice. Rune fires a press on release even after the
+                    // finger moved, unless the element has a drag handler (rune-runtime press.rs). This handler takes
+                    // only the sideways drags, so a vertical drag still pans the list.
                     let row_el = headless::Button::new(visual)
                         .label(item.label.clone())
                         .on_press(make_row_pick(item.git_ref.clone()))
                         .build()
                         .key(format!("{}-row-{flat_index}", self.key))
+                        .touch_drag_axis(true)
+                        .on_drag_handler(rune::DragHandler::from_erased(|_, _: &mut rune::Drag, _: &mut Tx| {}))
                         .on_key_any(move |event, tx| on_row_key(event, nav_keys.as_slice(), row_index, tx));
                     sheet_rows.push(el().role("listitem").child(row_el));
                     flat_index += 1;
