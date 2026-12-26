@@ -1225,9 +1225,15 @@ impl<'a> Select<'a> {
                 }
             });
         }));
-        // Focus that leaves the list, such as by Tab, closes it.
-        let left = wiring.clone();
-        surface = surface.on_focus_lost_handler(TxHandler::from_erased(move |s, tx| left.close(s, tx)));
+        // Focus that leaves the list, such as by Tab, closes it. Focus that moves between its rows does not.
+        let (left, panel, rows) = (wiring.clone(), content_key(&key), format!("{}-option-", wiring.key));
+        let left_panel = panel.clone();
+        surface = surface.on_focus_lost_handler(TxHandler::from_erased(move |s, tx| {
+            let inside = tx.focused().is_some_and(|f| f == left_panel || f.starts_with(rows.as_str()));
+            if !inside {
+                left.close(s, tx);
+            }
+        }));
         let keys = wiring.clone();
         surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.list_key_pressed(s, ev, tx)));
 
@@ -1242,7 +1248,8 @@ impl<'a> Select<'a> {
             anchor: self.anchor.clone(),
         };
         let mut surface = if self.modal {
-            // The scrim takes outside presses and Tab leaves the list, as in Kumo's modal Select.
+            // Focus starts in the list, so the trigger shows no ring. The scrim takes outside presses.
+            let surface = surface.on_mount_handler(TxHandler::any(move |tx| tx.focus(panel.clone(), false)));
             Dismiss::outside_only_handler(scrim_key(&key), on_dismiss).mount_anchored(
                 surface,
                 place.key(&anchor_key),
