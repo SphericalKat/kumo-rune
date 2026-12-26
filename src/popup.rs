@@ -171,6 +171,9 @@ fn arrowed(
         .fill_svg(ARROW_EDGE, k.arrow_edge)
         .fill_svg(ARROW_STROKE, k.arrow_stroke);
     let arrow = el().size(20.0, 10.0).shape(shape).inert().a11y_hidden();
+    // The side asked for. Placement always starts from it, so a popup that landed on another side
+    // returns once there is room, as Floating UI does. The landed side only shapes the arrow.
+    let requested = side;
     let placed = ui.popups.arrow(key);
     let side = placed.map_or_else(|| ui.popups.side(key, side), |a| a.side);
     let along = placed.map(|a| a.along);
@@ -216,7 +219,7 @@ fn arrowed(
     let now = placed_now(
         &anchor_kind,
         &trigger,
-        side,
+        requested,
         align,
         gap,
         margin,
@@ -234,7 +237,7 @@ fn arrowed(
         }
     };
     panel = panel.offset(offset[0], offset[1]).origin(origin[0], origin[1]);
-    let preferred = side;
+    let preferred = requested;
     panel.key(content_key).child(edge).child(holder).on_layout_any(move |rect, tx: &mut Tx| {
         let (lens, id) = (Rc::clone(&lens), id.clone());
         let trigger = trigger.clone();
@@ -829,7 +832,7 @@ impl<'a> Tooltip<'a> {
         let motionless = self.motionless;
         let visible = !self.disabled && self.ui.is_visible(&self.key);
         let open = !self.disabled && (self.open || self.ui.popups.tip_open(&self.key)) && visible;
-        let placed_side = self.ui.popups.side(&self.key, self.side);
+        let landed_side = self.ui.popups.side(&self.key, self.side);
         let (pad_x, pad_y) = self.pad;
         let cut = !open && self.ui.popups.tips.cut.as_ref().is_some_and(|(key, _)| *key == self.key);
         let tracked = self.tracked_rect();
@@ -902,9 +905,11 @@ impl<'a> Tooltip<'a> {
                 // Kumo moves the positioner at once; only the popup's scale and opacity ease.
                 .offset_motion(Anim::INSTANT)
         });
+        // Rune flips the panel to the side that fits in this pass, as the placement below does. The side the
+        // panel landed on last pass only sets the gap that rounds to a whole pixel.
         let tip = tip.label(self.text).open(open || cut).floating(
-            FloatingPlacement::new(centered(placed_side, self.align))
-                .gap(self.ui.popups.whole_gap(&self.key, placed_side, self.gap))
+            FloatingPlacement::new(centered(self.side, self.align))
+                .gap(self.ui.popups.whole_gap(&self.key, landed_side, self.gap))
                 .margin(5.0)
                 .shift(false)
                 // Kumo caps the tooltip's width, never its height, so it may overhang the window bottom.
