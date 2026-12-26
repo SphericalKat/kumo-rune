@@ -556,7 +556,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     {
         let body = secondary("The title and body stay in the raised card.", k);
         LayerDialog::new(&s.ui, "layer-complete", "Edit settings", body, p.complete_open)
-            .description("Save or close the dialog to hear when its motion ends.")
+            .description("Open the dialog to see when its opening motion ends.")
             .viewport(width, height)
             .on_close(|s: &mut crate::State| page(s).complete_open = false)
             .on_open_change_complete(|s: &mut crate::State, open| {

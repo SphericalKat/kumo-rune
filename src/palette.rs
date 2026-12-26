@@ -1,5 +1,3 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{
@@ -893,22 +891,6 @@ impl<'a> CommandPalettePanel<'a> {
     }
 }
 
-/// Where each palette dialog was on its last build, so a close can start only after an open and ends once its motion does.
-fn palette_phase(key: &str, next: Option<u8>) -> u8 {
-    thread_local! {
-        static PHASE: RefCell<HashMap<String, u8>> = RefCell::new(HashMap::new());
-    }
-    PHASE.with(|m| {
-        let mut m = m.borrow_mut();
-        if let Some(next) = next {
-            m.insert(key.to_owned(), next);
-            next
-        } else {
-            m.get(key).copied().unwrap_or(0)
-        }
-    })
-}
-
 fn mount_dialog(
     key: String,
     content: Option<El>,
@@ -919,15 +901,6 @@ fn mount_dialog(
     layer: &mut Vec<El>,
 ) {
     let curve = Curve::tween_proportional(POPUP, EASE);
-    let prev = palette_phase(&key, None);
-    let phase = if content.is_some() {
-        1
-    } else if prev == 1 {
-        2
-    } else {
-        prev
-    };
-    palette_phase(&key, Some(phase));
     let mut host = col().key(format!("{key}-layer")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center();
     if let Some(content) = content {
         let scrim = recolor(
@@ -974,30 +947,6 @@ fn mount_dialog(
         host = host.child(panel);
     } else {
         host = host.child(el().w_full().h_frac(0.1));
-        if phase == 2
-            && let Some(cb) = complete
-        {
-            let anim = curve.completion(1);
-            let done = anim;
-            let tick = el()
-                .key(format!("{key}-closing"))
-                .absolute(0.0, 0.0)
-                .size(0.0, 0.0)
-                .inert()
-                .a11y_hidden()
-                .animated_changes()
-                .opacity(1.0)
-                .transition(Transition::opacity())
-                .transition_motion(anim, done)
-                .transition_opacity_motion(anim, done)
-                .on_anim_complete_handler(move |mut s, token, finished, tx| {
-                    if token == 1 && finished {
-                        let _ = palette_phase(&key, Some(0));
-                        cb(false).call(s.reborrow(), tx);
-                    }
-                });
-            host = host.child(tick);
-        }
     }
     layer.push(host);
 }
@@ -1050,9 +999,7 @@ impl CommandPaletteDialog {
         self
     }
 
-    /// Runs with the new open state once the opening or closing motion ends.
-    ///
-    /// A close that turns back into an open does not run it until the open settles.
+    /// Runs with `true` once the opening motion ends. It does not run when the dialog closes.
     pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change_complete = Some(on(f));
         self
@@ -1231,9 +1178,7 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    /// Runs with the new open state once the opening or closing motion ends.
-    ///
-    /// A close that turns back into an open does not run it until the open settles.
+    /// Runs with `true` once the opening motion ends. It does not run when the dialog closes.
     pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change_complete = Some(on(f));
         self

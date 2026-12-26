@@ -94,9 +94,7 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// Runs with the new open state once the opening or closing motion ends.
-    ///
-    /// A close that turns back into an open does not run it until the open settles.
+    /// Runs with `true` once the opening motion ends. It does not run when the dialog closes.
     pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change_complete = Some(on(f));
         self
@@ -176,7 +174,7 @@ impl<'a> Dialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             if let Some(ui) = self.ui {
-                ui.closing_shield(&self.key, 0.15, true, self.on_open_change_complete.take(), layer);
+                ui.closing_shield(&self.key, 0.15, true, layer);
             }
             return;
         }
@@ -510,9 +508,7 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
-    /// Runs with the new open state once the opening or closing motion ends.
-    ///
-    /// A close that turns back into an open does not run it until the open settles.
+    /// Runs with `true` once the opening motion ends. It does not run when the dialog closes.
     pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change_complete = Some(on(f));
         self
@@ -541,7 +537,7 @@ impl<'a> LayerDialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             let seconds = if desktop { 0.2 } else { self.ui.sheet(&self.key).leaving.unwrap_or(0.4) as f64 };
-            self.ui.closing_shield(&self.key, seconds, false, self.on_open_change_complete.take(), layer);
+            self.ui.closing_shield(&self.key, seconds, false, layer);
             return;
         }
         let condensed = self.ui.condensed(&self.key);
