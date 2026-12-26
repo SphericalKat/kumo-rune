@@ -189,6 +189,20 @@ impl Wiring {
         self.report(s, old, None);
     }
 
+    /// Closes after an outside press on the scrim and returns focus to the trigger. The ring shows only when the
+    /// keyboard opened or used the list, as in Kumo.
+    fn close_outside(&self, mut s: StateAccess<'_>, tx: &mut Tx) {
+        let ring = self.used_keys(s.reborrow());
+        self.set_mem(s.reborrow(), |mem| mem.force_ring = ring);
+        self.close(s);
+        tx.focus(self.key.clone(), ring);
+    }
+
+    /// Whether the open list was opened with a key or used one. Read this before `close` clears it.
+    fn used_keys(&self, mut s: StateAccess<'_>) -> bool {
+        self.ui.as_ref().and_then(|ui| (ui)(s.reborrow()).selects.get(&self.key)).is_some_and(|mem| mem.by_key)
+    }
+
     fn open_with_selection(&self, s: StateAccess<'_>, first: bool, last: bool) {
         let count = self.opts.len();
         let highlight = self.selected_index().or_else(|| {
@@ -217,7 +231,9 @@ impl Wiring {
                 toggle(s, &id, tx);
             }
         } else {
-            self.set_mem(s.reborrow(), |mem| mem.force_ring = by_key);
+            // A choice ends the list with the trigger's ring when the keyboard opened or used the list, as in Kumo.
+            let ring = by_key || self.used_keys(s.reborrow());
+            self.set_mem(s.reborrow(), |mem| mem.force_ring = ring);
             self.close(s.reborrow());
             if let Some(choose) = &self.choose {
                 choose(s, &id, tx);
@@ -1241,6 +1257,10 @@ impl<'a> Select<'a> {
 
         let close = wiring.clone();
         let on_dismiss = TxHandler::from_erased(move |mut s, _| close.close(s.reborrow()));
+        let outside_press = {
+            let outside = wiring.clone();
+            TxHandler::from_erased(move |s, tx| outside.close_outside(s, tx))
+        };
         let place = ListPlace {
             side: self.side,
             align: self.align,
@@ -1269,7 +1289,7 @@ impl<'a> Select<'a> {
             }));
         let mut surface = if self.modal {
             // Focus starts in the list, so the trigger shows no ring. The scrim takes outside presses.
-            Dismiss::outside_only_handler(scrim_key(&key), on_dismiss).mount_anchored(
+            Dismiss::outside_only_handler(scrim_key(&key), outside_press).mount_anchored(
                 surface,
                 place.key(&anchor_key),
                 layer,
