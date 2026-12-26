@@ -58,7 +58,7 @@ const SERVER_REGIONS: [(&str, &str, bool, bool); 5] = [
 
 const LOADING_NAMES: [&str; 5] = ["Visal", "John", "Alice", "Michael", "Sok"];
 
-const OPEN_COUNT: usize = 31;
+const OPEN_COUNT: usize = 32;
 
 pub struct State {
     open: Vec<SelectState>,
@@ -551,6 +551,21 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .options(issues())
     .build(k, layer);
 
+    let anchor_box = row().key("select-anchor-box").child(Text::new("Anchor").size(Size::Sm).secondary().build(k));
+    let anchored = Select::new(&s.ui, "select-anchored", &page.open[31], |s: &mut crate::State| {
+        &mut state(s).open[31]
+    })
+    .label("Issue Type")
+    .width(200.0)
+    .side(Side::Bottom)
+    .align(Align::End)
+    .side_offset(8.0)
+    .align_offset(20.0)
+    .anchor("select-anchor-box")
+    .options(issues())
+    .build(k, layer);
+    let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
+
     vec![
         ("Basic", hero),
         ("Basic", basic),
@@ -575,5 +590,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Item Highlighted", highlighted_demo),
         ("With Rich Error", with_rich_error),
         ("Read-Only", read_only),
+        ("Offset and Anchor", anchored_demo),
     ]
 }

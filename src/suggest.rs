@@ -1,16 +1,17 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, Color, Cursor, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler, Key, KeyEvent,
-    KeyHandler, LayoutHandler, PointerHandler, ScrollSpec, StateAccess, TextEdit, TextStyle, Transition, Tx, TxHandler,
-    col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, EditLens, El, GridTrack, HasPopup, IconSource, InputPressHandler, Key,
+    KeyEvent, KeyHandler, LayoutHandler, PointerHandler, ScrollSpec, Side, StateAccess, TextEdit, TextStyle,
+    Transition, Tx, TxHandler, col, el, row,
 };
-use rune_headless::{FloatingPlacement, Lens, Placement, StrHandler};
+use rune_headless::{Dismiss, Lens, StrHandler, scrim_key};
 
 use crate::base::{SHADOW_LG, Size, browser_outline, glyph, ringed, row_fill, say, selection_color, still};
 use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
 use crate::select::SelectOption;
+use crate::select::{Anchor, ListPlace};
 use crate::type_::{BASE, SM, XS, weight};
 use crate::ui::lens;
 use crate::{Field, Theme, icons};
@@ -293,6 +294,8 @@ struct Common<'a> {
     field_label: Option<String>,
     description: Option<String>,
     error: Option<FieldError>,
+    place: ListPlace,
+    modal: bool,
     /// No surface around the field: the toolbar draws it.
     bare: bool,
 }
@@ -308,6 +311,8 @@ struct PopupWire {
     name: String,
     disabled: bool,
     read_only: bool,
+    modal: bool,
+    place: ListPlace,
     filter: Option<MatchFn>,
     prefiltered: bool,
     limit: Option<usize>,
@@ -847,9 +852,15 @@ impl PopupWire {
             .instant_entrances()
             .transition(Transition::none());
         // The list leaves the window together with its field.
-        let place = FloatingPlacement::new(Placement::BottomStart).gap(4.0).margin(4.5);
-        let place = place.shift(state.visible).fit(state.visible);
-        layer.push(place.apply(popup, anchor));
+        let popup = if self.modal {
+            let wire = self.clone();
+            let on_dismiss = TxHandler::from_erased(move |s, _| wire.close(s));
+            Dismiss::modal_handler(scrim_key(anchor), on_dismiss).mount_anchored(popup, anchor, layer)
+        } else {
+            popup
+        };
+        let place = ListPlace { margin: 4.5, ..self.place.clone() };
+        layer.push(place.apply(popup, anchor, |p| p.shift(state.visible).fit(state.visible)));
     }
 }
 
@@ -968,6 +979,8 @@ impl<'a> Autocomplete<'a> {
             invalid: false,
             disabled: false,
             read_only: false,
+            modal: false,
+            place: ListPlace::default(),
             width: None,
             field_label: None,
             description: None,
@@ -1058,6 +1071,44 @@ impl<'a> Autocomplete<'a> {
     /// nothing and the list stays open.
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.body.read_only = read_only;
+        self
+    }
+
+    /// Preferred side of the field for the list.
+    pub fn side(mut self, side: Side) -> Self {
+        self.body.place.side = side;
+        self
+    }
+
+    /// Preferred alignment of the list along the field's edge.
+    pub fn align(mut self, align: Align) -> Self {
+        self.body.place.align = align;
+        self
+    }
+
+    /// Gap between the field and the list, in points.
+    pub fn side_offset(mut self, points: f32) -> Self {
+        self.body.place.gap = points;
+        self
+    }
+
+    /// Moves the list along the field's edge, in points. Positive values move it toward the end.
+    pub fn align_offset(mut self, points: f32) -> Self {
+        self.body.place.align_offset = points;
+        self
+    }
+
+    /// Places the list against another element, given by its key, or against a rectangle in window points
+    /// `[x, y, width, height]`. The field still opens and closes the list.
+    pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
+        self.body.place.anchor = Some(anchor.into());
+        self
+    }
+
+    /// Keeps the rest of the page inert and blocks the pointer while the list is open. The default is `false`,
+    /// as in Kumo.
+    pub fn modal(mut self, modal: bool) -> Self {
+        self.body.modal = modal;
         self
     }
 
@@ -1194,6 +1245,8 @@ impl<'a> Autocomplete<'a> {
             name: self.body.name.clone(),
             disabled,
             read_only: self.body.read_only,
+            modal: self.body.modal,
+            place: self.body.place.clone(),
             filter: self.filter.clone(),
             prefiltered: self.prefiltered,
             limit: self.limit,
@@ -1388,6 +1441,8 @@ impl<'a> Combobox<'a> {
             invalid: false,
             disabled: false,
             read_only: false,
+            modal: false,
+            place: ListPlace::default(),
             width: None,
             field_label: None,
             description: None,
@@ -1544,6 +1599,44 @@ impl<'a> Combobox<'a> {
     /// nothing and the list stays open.
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.body.read_only = read_only;
+        self
+    }
+
+    /// Preferred side of the field for the list.
+    pub fn side(mut self, side: Side) -> Self {
+        self.body.place.side = side;
+        self
+    }
+
+    /// Preferred alignment of the list along the field's edge.
+    pub fn align(mut self, align: Align) -> Self {
+        self.body.place.align = align;
+        self
+    }
+
+    /// Gap between the field and the list, in points.
+    pub fn side_offset(mut self, points: f32) -> Self {
+        self.body.place.gap = points;
+        self
+    }
+
+    /// Moves the list along the field's edge, in points. Positive values move it toward the end.
+    pub fn align_offset(mut self, points: f32) -> Self {
+        self.body.place.align_offset = points;
+        self
+    }
+
+    /// Places the list against another element, given by its key, or against a rectangle in window points
+    /// `[x, y, width, height]`. The field still opens and closes the list.
+    pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
+        self.body.place.anchor = Some(anchor.into());
+        self
+    }
+
+    /// Keeps the rest of the page inert and blocks the pointer while the list is open. The default is `false`,
+    /// as in Kumo.
+    pub fn modal(mut self, modal: bool) -> Self {
+        self.body.modal = modal;
         self
     }
 
@@ -1800,6 +1893,8 @@ impl<'a> Combobox<'a> {
             name: self.body.name.clone(),
             disabled: self.body.disabled,
             read_only: self.body.read_only,
+            modal: self.body.modal,
+            place: self.body.place.clone(),
             filter: self.filter.clone(),
             prefiltered: self.prefiltered,
             limit: self.limit,

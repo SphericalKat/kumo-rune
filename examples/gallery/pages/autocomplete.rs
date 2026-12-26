@@ -1,5 +1,5 @@
 use kumo_rune::{AutoHighlight, Autocomplete, SelectOption, Size, SuggestMode, SuggestState, Theme, Text, say, type_};
-use rune::{El, col, el, row};
+use rune::{Align, El, Side, col, el, row};
 
 use super::Demos;
 
@@ -109,6 +109,7 @@ pub struct State {
     inline_mode: SuggestState,
     inline_typed: String,
     read_only: SuggestState,
+    anchored: SuggestState,
 }
 
 impl Default for State {
@@ -132,6 +133,7 @@ impl Default for State {
             inline_mode: SuggestState::default(),
             inline_typed: String::new(),
             read_only: SuggestState::default(),
+            anchored: SuggestState::default(),
         }
     }
 }
@@ -348,6 +350,20 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .read_only(true)
     .build(k, layer);
 
+    let anchor_box = row().key("ac-anchor-box").child(Text::new("Anchor").size(Size::Sm).secondary().build(k));
+    let anchored = Autocomplete::new("ac-anchored", "Fruit", &page.anchored, |s: &mut crate::State| {
+        &mut state(s).anchored
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS[..10].iter().copied())
+    .side(Side::Top)
+    .align(Align::End)
+    .side_offset(8.0)
+    .align_offset(20.0)
+    .anchor("ac-anchor-box")
+    .build(k, layer);
+    let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
+
     vec![
         ("Autocomplete", hero),
         ("Controlled", controlled),
@@ -364,5 +380,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Highlight Callback", highlight_cb),
         ("Inline Completion", inline_mode),
         ("Read-Only", read_only),
+        ("Offset and Anchor", anchored_demo),
     ]
 }

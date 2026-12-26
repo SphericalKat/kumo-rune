@@ -423,6 +423,7 @@ pub struct Select<'a> {
     loading: bool,
     disabled: bool,
     read_only: bool,
+    modal: bool,
     error: Option<FieldError>,
     description: Option<String>,
     options: Vec<SelectOption>,
@@ -436,6 +437,8 @@ pub struct Select<'a> {
     side: Side,
     align: Align,
     side_offset: f32,
+    align_offset: f32,
+    anchor: Option<Anchor>,
     align_item_with_trigger: bool,
     bare: bool,
     flat: bool,
@@ -465,6 +468,7 @@ impl<'a> Select<'a> {
             loading: false,
             disabled: false,
             read_only: false,
+            modal: true,
             error: None,
             description: None,
             options: Vec::new(),
@@ -478,6 +482,8 @@ impl<'a> Select<'a> {
             side: Side::Bottom,
             align: Align::Start,
             side_offset: 4.0,
+            align_offset: 0.0,
+            anchor: None,
             align_item_with_trigger: false,
             bare: false,
             flat: false,
@@ -507,6 +513,7 @@ impl<'a> Select<'a> {
             loading: false,
             disabled: false,
             read_only: false,
+            modal: true,
             error: None,
             description: None,
             options: Vec::new(),
@@ -520,6 +527,8 @@ impl<'a> Select<'a> {
             side: Side::Bottom,
             align: Align::Start,
             side_offset: 4.0,
+            align_offset: 0.0,
+            anchor: None,
             align_item_with_trigger: false,
             bare: false,
             flat: false,
@@ -592,6 +601,13 @@ impl<'a> Select<'a> {
         self
     }
 
+    /// Keeps the rest of the page inert and blocks the pointer while the list is open. Pass `false` to
+    /// keep the page usable. The default is `true`, as in Kumo.
+    pub fn modal(mut self, modal: bool) -> Self {
+        self.modal = modal;
+        self
+    }
+
     /// Shows an error below the trigger and turns its ring red. Pass text, an [`El`] for rich content, or an
     /// `Option` of either. An empty message shows nothing and does not mark the field invalid.
     pub fn error(mut self, error: impl Into<FieldError>) -> Self {
@@ -656,6 +672,19 @@ impl<'a> Select<'a> {
     /// Distance between the trigger and the list.
     pub fn side_offset(mut self, points: f32) -> Self {
         self.side_offset = points;
+        self
+    }
+
+    /// Moves the list along the trigger's edge, in points. Positive values move it toward the end.
+    pub fn align_offset(mut self, points: f32) -> Self {
+        self.align_offset = points;
+        self
+    }
+
+    /// Places the list against another element, given by its key, or against a rectangle in window points
+    /// `[x, y, width, height]`. The trigger still opens and closes the list.
+    pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
+        self.anchor = Some(anchor.into());
         self
     }
 
@@ -1125,9 +1154,21 @@ impl<'a> Select<'a> {
         surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.list_key_pressed(s, ev, tx)));
 
         let close = wiring.clone();
-        let dismiss =
-            Dismiss::modal_handler(scrim_key(&key), TxHandler::from_erased(move |mut s, _| close.close(s.reborrow())));
-        let mut surface = dismiss.mount_anchored(surface, &anchor_key, layer);
+        let on_dismiss = TxHandler::from_erased(move |mut s, _| close.close(s.reborrow()));
+        let dismiss = if self.modal {
+            Dismiss::modal_handler(scrim_key(&key), on_dismiss)
+        } else {
+            Dismiss::non_modal_handler(scrim_key(&key), on_dismiss)
+        };
+        let place = ListPlace {
+            side: self.side,
+            align: self.align,
+            gap: self.side_offset,
+            align_offset: self.align_offset,
+            margin: 5.0,
+            anchor: self.anchor.clone(),
+        };
+        let mut surface = dismiss.mount_anchored(surface, place.key(&anchor_key), layer);
         let room = |y: f32, h: f32| {
             let window = rune::memo::window_size().map_or(f32::INFINITY, |(_, h)| h);
             (window - y - h).max(y) - self.side_offset - 5.0
@@ -1154,13 +1195,11 @@ impl<'a> Select<'a> {
             if let Some([_, y, _, h]) = anchor_rect.filter(|_| matches!(self.side, Side::Top | Side::Bottom)) {
                 surface = surface.max_h((room(y, h) - 0.01).max(0.0));
             }
-            let placement = Placement::from_parts(self.side, self.align);
-            let floating = FloatingPlacement::new(placement).gap(self.side_offset).margin(5.0);
-            surface = floating.apply(surface, &anchor_key);
+            surface = place.apply(surface, &anchor_key, |p| p);
         }
         layer.push(surface);
         // The open list is modal and takes the pointer from the page. Kumo's backdrop has a hole over the trigger.
-        if let Some([x, y, w, h]) = anchor_rect.filter(|_| !self.align_item_with_trigger) {
+        if let Some([x, y, w, h]) = anchor_rect.filter(|_| self.modal && !self.align_item_with_trigger) {
             let (over, close) = (wiring.clone(), wiring.clone());
             layer.push(
                 el().key(format!("{key}-over"))
@@ -1178,6 +1217,92 @@ impl<'a> Select<'a> {
             );
         }
         body
+    }
+}
+
+/// Where a list sits: beside the trigger, another element, or a rectangle in window points.
+#[derive(Clone)]
+pub enum Anchor {
+    /// The key of an element in the window.
+    Element(String),
+    /// `[x, y, width, height]` in window points.
+    Rect([f32; 4]),
+}
+
+impl From<&str> for Anchor {
+    fn from(key: &str) -> Anchor {
+        Anchor::Element(key.to_owned())
+    }
+}
+
+impl From<String> for Anchor {
+    fn from(key: String) -> Anchor {
+        Anchor::Element(key)
+    }
+}
+
+impl From<[f32; 4]> for Anchor {
+    fn from(rect: [f32; 4]) -> Anchor {
+        Anchor::Rect(rect)
+    }
+}
+
+/// Places a list beside its anchor with Kumo's side, align, gap and cross-axis offset.
+#[derive(Clone)]
+pub(crate) struct ListPlace {
+    pub(crate) side: Side,
+    pub(crate) align: Align,
+    pub(crate) gap: f32,
+    pub(crate) align_offset: f32,
+    pub(crate) margin: f32,
+    pub(crate) anchor: Option<Anchor>,
+}
+
+impl Default for ListPlace {
+    fn default() -> ListPlace {
+        ListPlace { side: Side::Bottom, align: Align::Start, gap: 4.0, align_offset: 0.0, margin: 5.0, anchor: None }
+    }
+}
+
+impl ListPlace {
+    /// The element the list is attached to: the anchor element if one is set, else `trigger`.
+    pub(crate) fn key<'a>(&'a self, trigger: &'a str) -> &'a str {
+        match &self.anchor {
+            Some(Anchor::Element(key)) => key,
+            _ => trigger,
+        }
+    }
+
+    /// `tune` adds options such as `shift` and `fit` to the floating placement.
+    pub(crate) fn apply(
+        &self,
+        surface: El,
+        trigger: &str,
+        tune: impl FnOnce(FloatingPlacement) -> FloatingPlacement,
+    ) -> El {
+        let placed = match &self.anchor {
+            Some(Anchor::Rect(rect)) => {
+                surface.anchored_rect(*rect, self.side, self.align, self.gap).anchored_margin(self.margin)
+            }
+            _ => tune(
+                FloatingPlacement::new(Placement::from_parts(self.side, self.align)).gap(self.gap).margin(self.margin),
+            )
+            .apply(surface, self.key(trigger)),
+        };
+        let (dx, dy) = cross_offset(self.side, self.align, self.align_offset);
+        if dx != 0.0 || dy != 0.0 { placed.offset(dx, dy) } else { placed }
+    }
+}
+
+/// Moves a list along the edge it sits on. Same rule as `Dropdown`: `End` aligns mirror the offset.
+fn cross_offset(side: Side, align: Align, align_offset: f32) -> (f32, f32) {
+    if align_offset == 0.0 {
+        return (0.0, 0.0);
+    }
+    let amount = if align == Align::End { -align_offset } else { align_offset };
+    match side {
+        Side::Top | Side::Bottom => (amount, 0.0),
+        Side::Left | Side::Right => (0.0, amount),
     }
 }
 

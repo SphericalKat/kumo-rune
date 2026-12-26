@@ -1,5 +1,5 @@
 use kumo_rune::{Button, Combobox, SelectOption, Size, SuggestState, Text, Theme, icons, say, type_};
-use rune::{El, TextStyle, col, el, icon, row};
+use rune::{Align, El, Side, TextStyle, col, el, icon, row};
 
 use super::Demos;
 
@@ -155,6 +155,7 @@ pub struct State {
     hero: SuggestState,
     hero_value: Option<String>,
     read_only: SuggestState,
+    anchored: SuggestState,
     sizes_sm: SuggestState,
     sizes_sm_value: Option<String>,
     sizes_base: SuggestState,
@@ -209,6 +210,7 @@ impl Default for State {
             hero: SuggestState::new("Apple"),
             hero_value: Some("Apple".into()),
             read_only: SuggestState::default(),
+            anchored: SuggestState::default(),
             sizes_sm: SuggestState::default(),
             sizes_sm_value: None,
             sizes_base: SuggestState::default(),
@@ -666,6 +668,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .read_only(true)
         .build(k, layer);
 
+    let anchor_box = row().key("cb-anchor-box").child(Text::new("Anchor").size(Size::Sm).secondary().build(k));
+    let anchored = Combobox::new("cb-anchored", "Fruit", &page.anchored, |s: &mut crate::State| &mut state(s).anchored)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .side(Side::Top)
+        .align(Align::End)
+        .side_offset(8.0)
+        .align_offset(20.0)
+        .anchor("cb-anchor-box")
+        .build(k, layer);
+    let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -694,5 +708,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("No Hover Highlight", hover_off),
         ("Highlight Callback", highlight_cb),
         ("Read-Only", read_only),
+        ("Offset and Anchor", anchored_demo),
     ]
 }
