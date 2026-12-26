@@ -78,12 +78,14 @@ impl ArtifactsRefresh {
                     entries.remove(&key);
                     continue;
                 }
+                // A tick that came late, such as one missed while the window was hidden, is dropped, as Kumo's interval drops it.
+                let on_time = clock - entry.due < step / 2.0;
                 let mut next = entry.due + step;
                 while next <= clock {
                     next += step;
                 }
                 entry.due = next;
-                if tx.window_visible() {
+                if on_time && tx.window_visible() {
                     entry.due_mark = true;
                     changed = true;
                 }
