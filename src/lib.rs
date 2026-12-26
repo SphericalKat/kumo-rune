@@ -48,7 +48,7 @@ pub mod type_;
 mod ui;
 
 pub use artifacts::{ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsState, Location};
-pub use base::{Modality, Size, say, say_pretty, smooth_scroll};
+pub use base::{Anchor, Modality, Size, say, say_pretty, smooth_scroll};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
 pub use chart::{
@@ -68,7 +68,7 @@ pub use display::{
     GridVariant, LayerCard, Link, LinkVariant, Meter, StatusDot, TableOfContents, TableOfContentsActive, Text,
     TocGroup, kbd, surface,
 };
-pub use dropdown::{Anchor, Dropdown, DropdownItem, IntoTrigger, Submenu};
+pub use dropdown::{Dropdown, DropdownItem, IntoTrigger, Submenu};
 pub use field::{Field, FieldError, Label};
 pub use flow::{Flow, FlowAlign, FlowAnchor, FlowList, FlowNode, FlowOrientation, FlowParallel, FlowParallelAlign};
 pub use input::{Input, pressable};
@@ -80,7 +80,7 @@ pub use nav::{Collapsible, PageSelector, PageState, Pagination, PaginationLabels
 pub use palette::{
     CommandPalette, CommandPaletteDialog, CommandPalettePanel, HighlightRange, HighlightedText, ResultItem,
 };
-pub use popup::{Popover, PopoverAnchor, Tooltip, TrackCursorAxis};
+pub use popup::{Popover, Tooltip, TrackCursorAxis};
 pub use radio::{RadioAppearance, RadioControlPosition, RadioGroup};
 pub use rune_headless::{DateLabels, DateRange, DateValue, Placement, SelectState, Weekday};
 pub use select::{Select, SelectOption};

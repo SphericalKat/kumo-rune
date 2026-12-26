@@ -10,7 +10,8 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, ringed, say, settled, watch_window, whole_place,
+    Anchor, EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, ringed, say, settled, watch_window,
+    whole_place,
 };
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
@@ -26,45 +27,6 @@ enum PlacementAnchor {
     Trigger,
     Key(String),
     Rect([f32; 4]),
-}
-
-/// Where a popover points: another element by key, or a rectangle in window points.
-///
-/// ```
-/// # use kumo_rune::PopoverAnchor;
-/// let by_key: PopoverAnchor = "add-button".into();
-/// let by_rect: PopoverAnchor = [20.0, 40.0, 120.0, 36.0].into();
-/// ```
-#[derive(Clone, Debug)]
-pub enum PopoverAnchor {
-    /// Points at the element with this key.
-    Key(String),
-    /// Points at this rectangle `[x, y, width, height]` in window points.
-    Rect([f32; 4]),
-}
-
-impl From<&str> for PopoverAnchor {
-    fn from(key: &str) -> PopoverAnchor {
-        PopoverAnchor::Key(key.to_owned())
-    }
-}
-
-impl From<String> for PopoverAnchor {
-    fn from(key: String) -> PopoverAnchor {
-        PopoverAnchor::Key(key)
-    }
-}
-
-impl From<&String> for PopoverAnchor {
-    fn from(key: &String) -> PopoverAnchor {
-        PopoverAnchor::Key(key.clone())
-    }
-}
-
-impl From<[f32; 4]> for PopoverAnchor {
-    fn from(rect: [f32; 4]) -> PopoverAnchor {
-        PopoverAnchor::Rect(rect)
-    }
 }
 
 /// The shift that applies an alignment offset on the side a popup landed. Kumo shifts a centred popup
@@ -1164,7 +1126,7 @@ pub struct Popover<'a> {
     arrow: bool,
     gap: f32,
     align_offset: f32,
-    anchor: Option<PopoverAnchor>,
+    anchor: Option<Anchor>,
     modality: Modality,
     backdrop: Option<El>,
     virtual_anchor: bool,
@@ -1289,7 +1251,7 @@ impl<'a> Popover<'a> {
 
     /// Points the panel at another element by key, or at a rectangle in window points, instead of
     /// the trigger (Kumo's `anchor`).
-    pub fn anchor(mut self, anchor: impl Into<PopoverAnchor>) -> Self {
+    pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
         self.anchor = Some(anchor.into());
         self
     }
@@ -1473,8 +1435,8 @@ impl<'a> Popover<'a> {
             }
             let anchor_kind = match &self.anchor {
                 None => PlacementAnchor::Trigger,
-                Some(PopoverAnchor::Key(k)) => PlacementAnchor::Key(k.clone()),
-                Some(PopoverAnchor::Rect(r)) => PlacementAnchor::Rect(*r),
+                Some(Anchor::Key(k)) => PlacementAnchor::Key(k.clone()),
+                Some(Anchor::Rect(r)) => PlacementAnchor::Rect(*r),
             };
             let mut panel = arrowed(
                 panel,
