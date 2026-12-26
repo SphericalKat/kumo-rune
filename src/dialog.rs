@@ -861,12 +861,8 @@ impl<'a> LayerDialog<'a> {
                 Curve::tween_proportional(0.45, DRAWER)
             };
             let direction = self.swipe;
-            // A finger on the content would pan the scroll view in the sheet first. The sheet claims its swipe axis instead.
-            let claim = match direction {
-                SwipeDirection::Down => None,
-                SwipeDirection::Up => Some(false),
-                SwipeDirection::Left | SwipeDirection::Right => Some(true),
-            };
+            // A finger on the text or a button would select it or press it instead. The sheet claims its swipe axis from them.
+            let horizontal = matches!(direction, SwipeDirection::Left | SwipeDirection::Right);
             card = card.offset_motion(back).on_drag_handler(DragHandler::from_erased(
                 move |s, d: &mut Drag, tx: &mut Tx| {
                     let sheet = lens(s).sheet_mut(&key);
@@ -885,9 +881,7 @@ impl<'a> LayerDialog<'a> {
                     }
                 },
             ));
-            if let Some(horizontal) = claim {
-                card = card.claims_drag_axis(horizontal);
-            }
+            card = card.claims_drag_axis(horizontal);
             // The swipe that closes the sheet sets how it leaves, so the sheet closes one build later.
             if sheet.leaving.is_some() {
                 let leave = TxHandler::from_erased(move |s, tx| {
