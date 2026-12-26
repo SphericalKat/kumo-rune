@@ -104,6 +104,8 @@ pub(crate) struct Sub {
     /// When the resting pointer opens the pending submenu.
     pub open_at: Option<f64>,
     pub(super) reach: Reach,
+    /// The rect the submenu is placed against, when `anchor` names another element or a rect.
+    pub anchor_rect: Option<[f32; 4]>,
     /// The open submenu's panel rect and the side of its trigger.
     pub panel: Option<([f32; 4], Side)>,
 }

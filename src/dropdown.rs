@@ -60,6 +60,12 @@ impl Submenu {
         Submenu::default()
     }
 
+    /// Places the submenu next to another element (by key) or a rect instead of its trigger.
+    pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
+        self.ctl.anchor = Some(anchor.into());
+        self
+    }
+
     /// Opens or closes the submenu from your state. Without it, the submenu keeps its own open state.
     pub fn open(mut self, open: bool) -> Self {
         self.ctl.open = Some(open);
@@ -161,10 +167,38 @@ fn default_sub_id(entries: &[Entry]) -> Option<String> {
     None
 }
 
+/// Where a menu or submenu is placed: next to another element, or next to a rect.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Anchor {
+    /// The element with this key, such as a button elsewhere in the window.
+    Key(String),
+    /// A rect in window points, as `[x, y, width, height]`.
+    Rect([f32; 4]),
+}
+
+impl From<&str> for Anchor {
+    fn from(key: &str) -> Self {
+        Anchor::Key(key.to_owned())
+    }
+}
+
+impl From<String> for Anchor {
+    fn from(key: String) -> Self {
+        Anchor::Key(key)
+    }
+}
+
+impl From<[f32; 4]> for Anchor {
+    fn from(rect: [f32; 4]) -> Self {
+        Anchor::Rect(rect)
+    }
+}
+
 /// Settings of one submenu shared by its trigger, rows and keyboard.
 #[derive(Clone, Default)]
 pub(crate) struct SubCtl {
     pub open: Option<bool>,
+    anchor: Option<Anchor>,
     toggle: Option<On<bool>>,
     close_parent_on_esc: bool,
     disabled: bool,
@@ -344,6 +378,8 @@ pub struct Dropdown<'a> {
     open_on_hover: bool,
     delay: f64,
     close_delay: f64,
+    anchor: Option<Anchor>,
+    modal: bool,
 }
 
 impl<'a> Dropdown<'a> {
@@ -367,7 +403,21 @@ impl<'a> Dropdown<'a> {
             open_on_hover: false,
             delay: SUBMENU_DELAY,
             close_delay: 0.0,
+            anchor: None,
+            modal: true,
         }
+    }
+
+    /// Places the menu next to another element (by key) or a rect `[x, y, width, height]` instead of its trigger.
+    pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
+        self.anchor = Some(anchor.into());
+        self
+    }
+
+    /// Blocks pointer input outside the open menu when `true`, the default. A menu opened by hover is never modal.
+    pub fn modal(mut self, modal: bool) -> Self {
+        self.modal = modal;
+        self
     }
 
     /// Sets the side and align together. Bottom end by default.
@@ -506,8 +556,8 @@ impl<'a> Dropdown<'a> {
         let last_id = interactive_count(&self.entries).checked_sub(1).map(|at| at.to_string());
         let default_sub = default_sub_id(&self.entries);
         let height_est = estimate_height(&self.entries);
-        let room = memory
-            .trigger_rect
+        let placed = memory.anchor_rect.or(memory.trigger_rect);
+        let room = placed
             .zip(memory.window)
             .map(|([_, y, _, h], (_, wh))| (y - self.side_offset - 5.0).max(wh - y - h - self.side_offset - 5.0));
         let margin = if room.is_some_and(|room| height_est > room) { 4.5 } else { 5.0 };
@@ -515,7 +565,7 @@ impl<'a> Dropdown<'a> {
         let h_est = memory.popup_rect.map(|r| r[3]).unwrap_or(height_est);
         let placement = Placement::from_parts(self.side, self.align);
         let fp = FloatingPlacement::new(placement).gap(self.side_offset).margin(margin);
-        let resolved = memory.trigger_rect.zip(memory.window).map(|(a, win)| fp.compute(edges(a), (w_est, h_est), win));
+        let resolved = placed.zip(memory.window).map(|(a, win)| fp.compute(edges(a), (w_est, h_est), win));
         let (side, align) = resolved.map_or((self.side, self.align), |r| (r.side, r.align));
         let toggle = self.toggle.clone();
         let close = closer(toggle.as_ref(), &lens, &key, &anchor_key, false, highlight.clone());
@@ -546,13 +596,20 @@ impl<'a> Dropdown<'a> {
         };
         trig = pass_focus_on(trig.on_visible_handler(visibility), self.ui);
         let (tl, tk, ta) = (Rc::clone(&lens), key.clone(), anchor_key.clone());
+        let target = self.anchor.clone();
         trig = trig.on_layout_any(move |_, tx| {
             let (lens, key, anchor) = (Rc::clone(&tl), tk.clone(), ta.clone());
-            tx.read_layout_erased(anchor, move |s, rect, _| {
-                if let Some(r) = rect {
-                    (lens)(s).menus.entry(key.clone()).or_default().trigger_rect = Some(r);
+            tx.read_layout_erased(anchor.clone(), {
+                let (lens, key) = (Rc::clone(&lens), key.clone());
+                move |s, rect, _| {
+                    if let Some(r) = rect {
+                        (lens)(s).menus.entry(key.clone()).or_default().trigger_rect = Some(r);
+                    }
                 }
             });
+            if let Some(target) = &target {
+                track_anchor(target, &lens, &key, &anchor, tx, |m| &mut m.anchor_rect);
+            }
         });
 
         let w = MenuBuild {
@@ -580,7 +637,10 @@ impl<'a> Dropdown<'a> {
             .label(self.label)
             .has_popup(Some(HasPopup::Menu))
             .modal(false)
-            .floating(fp);
+            .floating(fp.clone());
+        if let Some(target) = self.anchor.clone() {
+            pop = pop.wrap_anchored(move |el| anchored_to(&fp, el, &target));
+        }
         if open {
             let default_target = if memory.by_keys && memory.active.is_none() {
                 if memory.from_up { last_id.clone() } else { first_id.clone() }
@@ -658,7 +718,9 @@ impl<'a> Dropdown<'a> {
             let (dx, dy) = cross_offset(side, align, self.align_offset);
             let surface = if dx != 0.0 || dy != 0.0 { surface.offset(dx, dy) } else { surface };
             let surface = watch_window(surface, pointer_watcher(&lens, &key, close.clone(), side, self.close_delay));
-            layer.extend(shield(&anchor_key, memory.trigger_rect, memory.window));
+            if self.modal && !self.open_on_hover {
+                layer.extend(shield(&anchor_key, memory.trigger_rect, memory.window));
+            }
             layer.extend(hover_mounts(
                 &lens,
                 &key,
@@ -1294,8 +1356,8 @@ fn submenu_popup(
         }
     }));
     let (w_est, h_est) = (144.0, height);
-    let trigger_rect = ctx.memory.sub_rect();
-    let resolved = trigger_rect.zip(ctx.memory.window).map(|(a, win)| {
+    let placed = ctx.memory.sub.anchor_rect.or(ctx.memory.sub_rect());
+    let resolved = placed.zip(ctx.memory.window).map(|(a, win)| {
         FloatingPlacement::new(Placement::RightStart).gap(2.0).margin(5.0).compute(edges(a), (w_est, h_est), win)
     });
     let side = resolved.map_or(Side::Right, |r| r.side);
@@ -1309,18 +1371,59 @@ fn submenu_popup(
     let (dx, dy) = cross_offset(side, align, align_offset);
     let surface = if dx != 0.0 || dy != 0.0 { surface.offset(dx, dy) } else { surface };
     let (lens, key, content) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), sub_key.to_owned());
+    let target = ctl.anchor.clone().unwrap_or_else(|| Anchor::Key(trigger_key.to_owned()));
+    let (tracked, trigger) = (target.clone(), trigger_key.to_owned());
     let surface = surface.on_layout_any(move |_, tx| {
         let (lens, key) = (Rc::clone(&lens), key.clone());
-        tx.read_layout_erased(content.clone(), move |s, rect, _| {
-            if let Some(mut r) = rect {
-                r[0] += dx;
-                r[1] += dy;
-                lens(s).menus.entry(key).or_default().sub.panel = Some((r, side));
+        tx.read_layout_erased(content.clone(), {
+            let (lens, key) = (Rc::clone(&lens), key.clone());
+            move |s, rect, _| {
+                if let Some(mut r) = rect {
+                    r[0] += dx;
+                    r[1] += dy;
+                    lens(s).menus.entry(key).or_default().sub.panel = Some((r, side));
+                }
             }
         });
+        if tracked != Anchor::Key(trigger.clone()) {
+            track_anchor(&tracked, &lens, &key, &trigger, tx, |m| &mut m.sub.anchor_rect);
+        }
     });
-    let placed = FloatingPlacement::new(placement).gap(gap).margin(5.0).apply(surface, trigger_key);
-    sub_layers.push(placed);
+    let panel = anchored_to(&FloatingPlacement::new(placement).gap(gap).margin(5.0), surface, &target);
+    sub_layers.push(panel);
+}
+
+/// Places `el` against `target`, which replaces the trigger anchor that the popover set on it.
+fn anchored_to(placement: &FloatingPlacement, el: El, target: &Anchor) -> El {
+    match target {
+        Anchor::Key(key) => placement.apply(el, key),
+        Anchor::Rect(rect) => placement.apply_rect(el, *rect),
+    }
+}
+
+/// Keeps the rect of a menu's anchor in `slot` of its memory, so placement follows the anchor.
+fn track_anchor(
+    target: &Anchor,
+    lens: &Lens<Ui>,
+    key: &str,
+    trigger: &str,
+    tx: &mut Tx,
+    slot: fn(&mut MenuMemory) -> &mut Option<[f32; 4]>,
+) {
+    let (lens, key) = (Rc::clone(lens), key.to_owned());
+    match target {
+        Anchor::Key(other) => tx.read_layout_erased(other.clone(), move |s, rect, _| {
+            if let Some(r) = rect {
+                *slot(lens(s).menus.entry(key.clone()).or_default()) = Some(r);
+            }
+        }),
+        Anchor::Rect(rect) => {
+            let rect = *rect;
+            tx.read_layout_erased(trigger.to_owned(), move |s, _, _| {
+                *slot(lens(s).menus.entry(key.clone()).or_default()) = Some(rect);
+            });
+        }
+    }
 }
 
 fn is_active(ctx: &Ctx<'_>, id: &str, at: usize) -> bool {
