@@ -225,8 +225,7 @@ impl<'a> Input<'a> {
     pub fn build(mut self, k: &Theme) -> El {
         let (_, _, _, radius, _) = metrics(self.size);
         let (invalid, width, error) = (self.invalid, self.width, self.error.take());
-        let key = format!("input-{:x}", self.edit as *const TextEdit as usize);
-        let e = field_box(row(), k, radius, invalid).key(key).child(self.face(k).shrink());
+        let e = field_box(row(), k, radius, invalid).child(self.face(k).shrink());
         let e = if let Some(w) = width { e.w(w) } else { e };
         match error {
             Some(error) => under_error(e, error, k),
