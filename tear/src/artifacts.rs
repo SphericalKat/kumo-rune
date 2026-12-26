@@ -60,7 +60,7 @@ fn note(s: &State) {
 }
 
 fn entries(path: &str) -> Vec<TreeEntry> {
-    let entry = |name: &str, kind: TreeEntryType| TreeEntry { name: name.into(), kind, ..TreeEntry::default() };
+    let entry = |name: &str, kind: TreeEntryType| TreeEntry { name: name.into(), kind };
     match path {
         "" => vec![
             entry("src", TreeEntryType::Tree),
@@ -158,7 +158,7 @@ fn page(state: &State, _: &mut Cx<State>) -> El {
         .viewport_width(768.0)
         .viewport_height(640.0)
         .on_fork_repo(|_, name, _| Ok(Some(Repo { name: name.to_owned(), ..Repo::default() })))
-        .build(&k, &mut layer);
+        .build(k, &mut layer);
     let page = col().w_full().h_full().padding(8.0).items_start().child(view.h(460.0));
     kumo_rune::root(page, layer)
 }
@@ -267,7 +267,7 @@ fn check_tabs(app: &App<State>, act: &Act) -> Result<(), Failure> {
         )
     })?;
     if tab == Tab::Files {
-        let controls_shown = app.at("artifacts-path-bar-controls-content").map_or(true, |e| e.opacity > 0.5);
+        let controls_shown = app.at("artifacts-path-bar-controls-content").is_none_or(|e| e.opacity > 0.5);
         rule("the-finder-replaces-the-file-controls", s.artifacts.finder_open != controls_shown, || {
             format!("finder open is {}, file controls on screen is {controls_shown}", s.artifacts.finder_open)
         })?;
