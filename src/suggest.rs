@@ -49,6 +49,9 @@ pub struct SuggestState {
     typed: String,
     /// Whether the highlight came from the pointer, so leaving the list can clear it.
     pointer_active: bool,
+    /// The value id the text was last tied to, for a single-value combobox. `None` means the text is the
+    /// app's own, until the value changes.
+    value_text: Option<Option<String>>,
     /// Whether the value trigger has focus, from any input. Kumo draws its focus ring for pointer focus too.
     trigger_focused: bool,
 }
@@ -71,13 +74,14 @@ impl Default for SuggestState {
             reveal: None,
             typed: String::new(),
             pointer_active: false,
+            value_text: None,
             trigger_focused: false,
         }
     }
 }
 
 impl SuggestState {
-    /// A closed list, with `text` in the field.
+    /// A closed list, with `text` in the field until a combobox's `current` value replaces it.
     pub fn new(text: &str) -> SuggestState {
         SuggestState { edit: TextEdit::new(text), typed: text.to_owned(), ..SuggestState::default() }
     }
@@ -1687,7 +1691,7 @@ impl<'a> Combobox<'a> {
         self
     }
 
-    /// The id of the chosen option.
+    /// The id of the chosen option, whose label the field shows when the list is closed.
     pub fn current(mut self, id: Option<&str>) -> Self {
         self.current = id.map(str::to_owned);
         self
@@ -1980,6 +1984,9 @@ impl<'a> Combobox<'a> {
             items.iter().enumerate().map(|(i, _)| Some(i) == current_idx).collect()
         };
         let restore: Option<Rc<str>> = current_idx.map(|i| Rc::from(items[i].label.as_str()));
+        let value = (matches!(self.trigger, TriggerKind::Input) && !self.multiple)
+            .then(|| ValueText::of(self.current.as_deref(), &items))
+            .flatten();
         let anchor = format!("{}-anchor", self.key);
         let button_trigger = matches!(self.trigger, TriggerKind::Value | TriggerKind::Custom);
         let restore_focus = (self.search_placeholder.is_some()
@@ -2070,9 +2077,16 @@ impl<'a> Combobox<'a> {
         let anchor_place = self.body.place.anchor.clone();
         let measure = move |e: El| e.on_layout_handler(measure_field(Rc::clone(&access), anchor_place.clone()));
         let trigger = match self.trigger {
-            TriggerKind::Input => {
-                self.build_input_trigger(&wire, state, k, &anchor, &field_key, current_idx.is_some(), invalid, &measure)
-            }
+            TriggerKind::Input => self.build_input_trigger(
+                &wire,
+                state,
+                k,
+                &anchor,
+                &field_key,
+                (current_idx.is_some(), value),
+                invalid,
+                &measure,
+            ),
             TriggerKind::Value => {
                 self.build_value_trigger(&wire, state, k, &anchor, current_idx, &items, invalid, &measure)
             }
@@ -2095,20 +2109,33 @@ impl<'a> Combobox<'a> {
         k: &Theme,
         anchor: &str,
         field_key: &str,
-        has_value: bool,
+        (has_value, value): (bool, Option<ValueText>),
         invalid: bool,
         measure: &dyn Fn(El) -> El,
     ) -> El {
         let disabled = self.body.disabled;
         let (h, pad, _, radius, font) = metrics(self.body.size);
         let (pr, icon, clear_right, caret_right) = input_icons(self.body.size);
+        let shown = value.as_ref().and_then(|v| value_shown(state, v));
+        let shown_edit;
+        let edit = match &shown {
+            Some(text) => {
+                shown_edit = TextEdit::new(text);
+                &shown_edit
+            }
+            None => &state.edit,
+        };
+        let follow = value.map(|v| {
+            let lens = Rc::clone(&wire.state);
+            LayoutHandler::from_erased(move |mut s, _, _| value_follow((lens)(s.reborrow()), &v))
+        });
         let escape_focus = field_key.to_owned();
         let (typed, keys, blur) = (wire.clone(), wire.clone(), wire.clone());
         let read_only = self.body.read_only;
         let clear_change = self.choose.clone().filter(|_| has_value && !read_only);
         let clear_change_input = clear_change.clone();
         let clear_change_escape = clear_change.clone();
-        let input = bare(&state.edit, font, k, &self.body.placeholder)
+        let mut input = bare(edit, font, k, &self.body.placeholder)
             .key(field_key)
             .color(if disabled { k.text_inactive } else { k.text_default })
             .invalid(invalid)
@@ -2175,6 +2202,9 @@ impl<'a> Combobox<'a> {
                 }
                 true
             }));
+        if let Some(follow) = follow {
+            input = input.on_layout_handler(follow);
+        }
         let input = wire.bind_input(input, state);
         let input = if self.open_on_input_click {
             let open = wire.clone();
@@ -2730,6 +2760,47 @@ fn list_width(anchor: Option<&Anchor>, width: Option<f32>, state: &SuggestState)
         Some(Anchor::Key(_)) if width.is_none() => state.anchor_width,
         _ => width.unwrap_or(state.width),
     }
+}
+
+/// The value a single-value combobox shows: its id and the label of its option. `None` while the option has not arrived.
+#[derive(Clone)]
+struct ValueText {
+    id: Option<String>,
+    label: String,
+}
+
+impl ValueText {
+    fn of(current: Option<&str>, items: &[MenuItem]) -> Option<ValueText> {
+        match current {
+            None => Some(ValueText { id: None, label: String::new() }),
+            Some(id) => items
+                .iter()
+                .find(|item| item.id == id)
+                .map(|item| ValueText { id: Some(id.to_owned()), label: item.label.clone() }),
+        }
+    }
+}
+
+/// The text the field shows for `value` while the app's text does not belong to it. `None` shows the state's text.
+fn value_shown(state: &SuggestState, value: &ValueText) -> Option<String> {
+    match &state.value_text {
+        None if !state.edit.text.is_empty() => None,
+        None => Some(value.label.clone()),
+        Some(owner) if *owner == value.id => None,
+        Some(_) => Some(value.label.clone()),
+    }
+}
+
+/// Makes the field text follow `value` once the value differs from the one the text was tied to.
+fn value_follow(state: &mut SuggestState, value: &ValueText) {
+    let changed = match &state.value_text {
+        None => state.edit.text.is_empty(),
+        Some(owner) => *owner != value.id,
+    };
+    if changed && state.edit.text != value.label {
+        state.edit.replace_text(&value.label);
+    }
+    state.value_text = Some(value.id.clone());
 }
 
 /// The layout handler of a field. It records the field's box and width. For an element anchor, it also reads that element's width.
