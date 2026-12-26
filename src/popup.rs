@@ -10,7 +10,8 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, ringed, say, settled, watch_window, whole_place,
+    Anchor, EASE, Modality, On, POPUP, SHADOW_LG, SHADOW_MD, close_at_once, on, ringed, say, settled, watch_window,
+    whole_place,
 };
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
@@ -28,49 +29,10 @@ enum PlacementAnchor {
     Rect([f32; 4]),
 }
 
-/// Where a popover points: another element by key, or a rectangle in window points.
-///
-/// ```
-/// # use kumo_rune::PopoverAnchor;
-/// let by_key: PopoverAnchor = "add-button".into();
-/// let by_rect: PopoverAnchor = [20.0, 40.0, 120.0, 36.0].into();
-/// ```
-#[derive(Clone, Debug)]
-pub enum PopoverAnchor {
-    /// Points at the element with this key.
-    Key(String),
-    /// Points at this rectangle `[x, y, width, height]` in window points.
-    Rect([f32; 4]),
-}
-
-impl From<&str> for PopoverAnchor {
-    fn from(key: &str) -> PopoverAnchor {
-        PopoverAnchor::Key(key.to_owned())
-    }
-}
-
-impl From<String> for PopoverAnchor {
-    fn from(key: String) -> PopoverAnchor {
-        PopoverAnchor::Key(key)
-    }
-}
-
-impl From<&String> for PopoverAnchor {
-    fn from(key: &String) -> PopoverAnchor {
-        PopoverAnchor::Key(key.clone())
-    }
-}
-
-impl From<[f32; 4]> for PopoverAnchor {
-    fn from(rect: [f32; 4]) -> PopoverAnchor {
-        PopoverAnchor::Rect(rect)
-    }
-}
-
-/// The shift that applies an alignment offset on the side a popup landed. Base UI ignores it when
-/// the popup is centred on its anchor.
+/// The shift that applies an alignment offset on the side a popup landed. Kumo shifts a centred popup
+/// too, and an end-aligned popup the other way.
 fn align_shift(side: Side, align: rune::Align, align_offset: f32) -> (f32, f32) {
-    if align_offset == 0.0 || align == rune::Align::Center {
+    if align_offset == 0.0 {
         return (0.0, 0.0);
     }
     let amount = if align == rune::Align::End { -align_offset } else { align_offset };
@@ -1018,15 +980,22 @@ thread_local! {
 
 /// Closes the tooltip `key` without motion, because its trigger left the page.
 ///
-/// Rune has started the closing motion of the panel by then, so [`orphans`] draws the panel unseen in the same frame.
+/// Rune has started the closing motion of the panel by then, so [`orphans`] draws the panel unseen in the next frame.
+/// Not in this one: a second pass over the page in one frame stops every `animated_width` that has just begun.
 fn trigger_gone(lens: Lens<Ui>, key: String) -> TxHandler {
     TxHandler::from_erased(move |s, tx| {
+        tx.live_only();
         let popups = &mut lens(s).popups;
         let cut = popups.tips.cut.as_ref().is_some_and(|(cut, _)| *cut == key);
-        if cut || popups.tip_open(&key) {
-            ORPHANS.with_borrow_mut(|all| all.push(headless::tooltip_key(&key)));
+        if !cut && !popups.tip_open(&key) {
+            popups.tip_hide(&key, tx);
+            return;
         }
-        popups.tip_hide(&key, tx);
+        let (lens, key) = (Rc::clone(&lens), key.clone());
+        tx.after_presented_erased(move |s, _, tx| {
+            ORPHANS.with_borrow_mut(|all| all.push(headless::tooltip_key(&key)));
+            lens(s).popups.tip_hide(&key, tx);
+        });
     })
 }
 
@@ -1239,7 +1208,7 @@ pub struct Popover<'a> {
     arrow: bool,
     gap: f32,
     align_offset: f32,
-    anchor: Option<PopoverAnchor>,
+    anchor: Option<Anchor>,
     modality: Modality,
     backdrop: Option<El>,
     virtual_anchor: bool,
@@ -1364,7 +1333,7 @@ impl<'a> Popover<'a> {
 
     /// Points the panel at another element by key, or at a rectangle in window points, instead of
     /// the trigger (Kumo's `anchor`).
-    pub fn anchor(mut self, anchor: impl Into<PopoverAnchor>) -> Self {
+    pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
         self.anchor = Some(anchor.into());
         self
     }
@@ -1382,16 +1351,10 @@ impl<'a> Popover<'a> {
         self
     }
 
-    /// Opens the panel when the pointer rests on the trigger for `seconds`, and closes it when the
-    /// pointer leaves. Pass `None` for Kumo's default of 0.3 seconds.
+    /// Opens the panel when the pointer rests on the trigger, and closes it when the pointer leaves.
+    /// Pass the delay in seconds, or `None` for Kumo's default of 0.3 seconds.
     pub fn open_on_hover(mut self, seconds: impl Into<Option<f64>>) -> Self {
         self.hover_delay = Some(seconds.into().unwrap_or(0.3).max(0.0));
-        self
-    }
-
-    /// Opens the panel when the pointer rests on the trigger for Kumo's default of 0.3 seconds.
-    pub fn open_on_hover_default(mut self) -> Self {
-        self.hover_delay = Some(0.3);
         self
     }
 
@@ -1495,6 +1458,7 @@ impl<'a> Popover<'a> {
             }));
         }
         let dismiss = on_close.or_else(|| close.clone());
+        let scrim_close = (self.modality == Modality::Modal && !hover_open).then(|| dismiss.clone()).flatten();
         trigger = trigger.on_visible_handler(scrolled_away(&self.ui.lens, &self.key, false));
         trigger = tab_owner(trigger, self.ui, &self.key, instant_close.clone().filter(|_| open && !hover_open));
         if let Some(delay) = self.hover_delay {
@@ -1547,8 +1511,8 @@ impl<'a> Popover<'a> {
             }
             let anchor_kind = match &self.anchor {
                 None => PlacementAnchor::Trigger,
-                Some(PopoverAnchor::Key(k)) => PlacementAnchor::Key(k.clone()),
-                Some(PopoverAnchor::Rect(r)) => PlacementAnchor::Rect(*r),
+                Some(Anchor::Key(k)) => PlacementAnchor::Key(k.clone()),
+                Some(Anchor::Rect(r)) => PlacementAnchor::Rect(*r),
             };
             let mut panel = arrowed(
                 panel,
@@ -1627,6 +1591,10 @@ impl<'a> Popover<'a> {
             }
             if let Some(b) = self.backdrop {
                 layer.push(b.absolute(0.0, 0.0).w_full().h_full().role("presentation").unselectable().hit());
+            } else if let Some(close) = scrim_close {
+                // Modal: a press outside closes the popover, and nothing else on the page gets the pointer.
+                let scrim = el().key(format!("{}-scrim", self.key)).absolute(0.0, 0.0).w_full().h_full();
+                layer.push(scrim.role("presentation").unselectable().hit().on_press(close));
             }
         }
         if let Some(settle) = settled(

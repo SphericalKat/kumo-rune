@@ -615,6 +615,24 @@ impl<'a> GlobeMap<'a> {
                     }
                     rune::Phase::Up => {
                         state.drag = None;
+                        if show_tooltip {
+                            let projection = Orthographic::new(state.rotation);
+                            let (scale, ox, oy) = viewbox_transform(drag.w, drag.h);
+                            if scale > 0.0 {
+                                let center = projection.invert(CENTER, CENTER);
+                                let point = [(drag.x - ox) / scale, (drag.y - oy) / scale];
+                                if let Some(marker) = marker_at(&drag_markers, &projection, center, point, safe_radius)
+                                    .and_then(|index| drag_markers.get(index))
+                                {
+                                    state.tooltip = Some(GlobeTooltip {
+                                        name: marker.name.clone(),
+                                        detail: marker.detail(),
+                                        x: drag.x - ox,
+                                        y: drag.y - oy,
+                                    });
+                                }
+                            }
+                        }
                     }
                 }
             }));
