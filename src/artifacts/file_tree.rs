@@ -1578,6 +1578,7 @@ fn build_artifacts_tree<'a, S: 'static>(
     let select_access = Rc::clone(&block);
     let expanded_access = Rc::clone(&block);
     let selected_label = current.clone();
+    let label_key = format!("{key}-name");
     let mut tree = FileTree::new(key, state, access)
         .paths(paths)
         .compact_folders(!fallback)
@@ -1596,11 +1597,12 @@ fn build_artifacts_tree<'a, S: 'static>(
             (!item.directory).then(|| {
                 let selected = selected_label.as_deref() == Some(item.path.as_str());
                 let style = weight(SM, if selected { 500.0 } else { 400.0 });
-                row()
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .shrink()
-                    .child(ArtifactsFileLabel::new(item.label.clone()).style(style).build(&theme))
+                row().min_w(0.0).grow(1.0).shrink().child(
+                    ArtifactsFileLabel::new(item.label.clone())
+                        .key(format!("{label_key}-{}", item.path))
+                        .style(style)
+                        .build(&theme),
+                )
             })
         });
     if fallback && !matches {
@@ -1832,8 +1834,10 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
             tx.focus_when_shown(format!("sheet-{next}-row-0"), ring);
         });
 
+        let name_key = self.key.clone();
         let file_row = {
             let pick = Rc::clone(&pick);
+            let name_key = name_key.clone();
             let current = current.clone();
             let query = query.clone();
             let theme = *k;
@@ -1845,11 +1849,12 @@ impl<'a, S: 'static> ArtifactsFileSheet<'a, S> {
                 let pressed = Rc::clone(&pick);
                 let row_path_owned = row_path.to_owned();
                 let icon = options_file_icon(row_path, &icon_options, 20.0, &theme);
-                let mut label_col = col()
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .shrink()
-                    .child(ArtifactsFileLabel::new(base_name(row_path)).query(query.clone()).build(&theme));
+                let mut label_col = col().min_w(0.0).grow(1.0).shrink().child(
+                    ArtifactsFileLabel::new(base_name(row_path))
+                        .key(format!("{name_key}-{row_path}"))
+                        .query(query.clone())
+                        .build(&theme),
+                );
                 if let Some(folder) = folder_path.filter(|folder| !folder.is_empty()) {
                     label_col = label_col.child(
                         MatchedText::new(folder, query.clone())

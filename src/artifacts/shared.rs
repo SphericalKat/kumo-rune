@@ -356,12 +356,19 @@ pub struct ArtifactsFileLabel {
     query: String,
     style: TextStyle,
     ink: Option<Color>,
+    key: Option<String>,
 }
 
 impl ArtifactsFileLabel {
     /// `name` is the full filename; the full text stays accessible.
     pub fn new(name: impl Into<String>) -> ArtifactsFileLabel {
-        ArtifactsFileLabel { name: name.into(), query: String::new(), style: BASE, ink: None }
+        ArtifactsFileLabel { name: name.into(), query: String::new(), style: BASE, ink: None, key: None }
+    }
+
+    /// Keys the label so its shortening follows its own width; without a key it shortens as before.
+    pub(crate) fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
     }
 
     /// Marks matches of `query` in the visible filename.
@@ -385,8 +392,8 @@ impl ArtifactsFileLabel {
     /// Builds the truncated label; give it a width or `grow` in its row to let it shrink.
     pub fn build(self, k: &Theme) -> El {
         let ink = self.ink.unwrap_or(k.text_default);
-        let mut e = say(self.name.clone(), self.style, ink)
-            .truncate_middle_with(MiddleTruncate::tail(filename_tail(&self.name)));
+        let tail = file_label_tail(self.key.as_deref(), &self.name, self.style);
+        let mut e = say(self.name.clone(), self.style, ink).truncate_middle_with(MiddleTruncate::tail(tail));
         if !self.query.trim().is_empty() {
             let positions = match_positions(&self.name, &self.query, true);
             let spans = marked_spans(&self.name, &positions, ink, k, self.style.size);
@@ -394,8 +401,99 @@ impl ArtifactsFileLabel {
                 e = e.spans(spans.spans).text_decorations(spans.decorations).span_radius(2.0);
             }
         }
-        e.help_when_truncated(self.name.clone())
+        let e = e.help_when_truncated(self.name.clone());
+        match self.key {
+            // The keyed box takes the row's width, which does not change with the shortened text.
+            Some(key) => col().w_full().key(key).child(e.w_full()),
+            None => e,
+        }
     }
+}
+
+/// The number of trailing graphemes that a filename keeps at the width of the element `key`.
+/// Before the first layout, or without a key, it is the count from `filename_tail`.
+pub(crate) fn file_label_tail(key: Option<&str>, name: &str, style: TextStyle) -> usize {
+    let Some(key) = key else {
+        return filename_tail(name);
+    };
+    let owned = name.to_owned();
+    rune::memo::layout_with(key, move |rect| tail_graphemes(&owned, style, rect[2]))
+        .unwrap_or_else(|| filename_tail(name))
+}
+
+/// Kumo's `shortenFilename` rule: how many trailing graphemes of `name` fit `width` after the
+/// head, the ellipsis and a stem. The widths come from measuring text with `style`.
+fn tail_graphemes(name: &str, style: TextStyle, width: f32) -> usize {
+    let starts = grapheme_starts(name);
+    let count = starts.len() - 1;
+    if count <= 1 {
+        return count;
+    }
+    let end = name.len();
+    let measure = |text: &str| rune::text::measure(text, &[], style, None).0;
+    let width_from = |from: usize| measure(&name[from..end]);
+    let space = width - measure("…") - 1.0;
+    if space <= 0.0 {
+        return 0;
+    }
+    // Reserve the extension, or a compound ending such as .test.tsx, before splitting the space.
+    let dot = (1..count).rev().find(|&at| &name[starts[at]..starts[at + 1]] == ".");
+    let compound = dot.and_then(|dot| (0..dot).rev().find(|&at| &name[starts[at]..starts[at + 1]] == "."));
+    let mut suffix = dot.unwrap_or(count);
+    if let (Some(dot), Some(compound)) = (dot, compound)
+        && compound > 0
+        && dot - compound <= 8
+        && width_from(starts[compound]) <= space
+    {
+        suffix = compound;
+    }
+    // A stem sign before the ending, when it fits with the first sign.
+    if suffix >= 2 && width_from(starts[suffix - 1]) + measure(&name[starts[0]..starts[1]]) <= space {
+        suffix -= 1;
+    }
+    let budget = space.min((space * 0.6).max(width_from(starts[suffix])).max(width_from(starts[count - 1])));
+    let (mut left, mut right) = (0, count);
+    while left < right {
+        let mid = (left + right) / 2;
+        if width_from(starts[mid]) <= budget {
+            right = mid;
+        } else {
+            left = mid + 1;
+        }
+    }
+    count - left
+}
+
+/// The start byte of each grapheme, then the end. A mark, a zero-width joiner, a variation
+/// selector, a skin tone or a second regional indicator joins the grapheme before it.
+fn grapheme_starts(name: &str) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut prev: Option<char> = None;
+    let mut regional_open = false;
+    for (at, ch) in name.char_indices() {
+        let regional = is_regional(ch);
+        let joins = match prev {
+            None => false,
+            Some(prev) => prev == '\u{200D}' || is_extender(ch) || (regional && regional_open && is_regional(prev)),
+        };
+        if !joins {
+            starts.push(at);
+        }
+        regional_open = regional && !joins;
+        prev = Some(ch);
+    }
+    starts.push(name.len());
+    starts
+}
+
+fn is_extender(ch: char) -> bool {
+    matches!(ch,
+        '\u{0300}'..='\u{036F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}'
+        | '\u{FE00}'..='\u{FE0F}' | '\u{FE20}'..='\u{FE2F}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{200D}')
+}
+
+fn is_regional(ch: char) -> bool {
+    ('\u{1F1E6}'..='\u{1F1FF}').contains(&ch)
 }
 
 /// Copies `text` and keeps the copied state for `seconds` under `key` once the clipboard took it.
