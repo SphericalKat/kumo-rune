@@ -1439,7 +1439,7 @@ impl<'a> Popover<'a> {
                 let hovered = popups.pop_hover_open(&key);
                 popups.pop_hover_clear(&key);
                 popups.entered_by_keys = tx.by_keys();
-                if !open {
+                if !open || (hovered && stick) {
                     tx.focus(guard_key(&key), false);
                 }
                 if tx.by_keys() {
@@ -1897,7 +1897,10 @@ impl PopupState {
 
     fn open_tip(&mut self, key: &str, focused: bool, sudden: bool, now: f64) {
         self.tips.closing = None;
-        self.bridge = None;
+        // A tooltip opened by focus leaves a popover's pointer bridge alone, as each popup keeps its own hover intent.
+        if self.bridge.as_ref().is_some_and(|b| b.tip) {
+            self.bridge = None;
+        }
         let old = self.tips.open.as_ref().map(|(k, _)| k.clone()).filter(|k| k != key);
         if let Some(old) = old {
             self.tips.notify(&old, false);
@@ -1974,7 +1977,9 @@ impl PopupState {
             self.tips.cool(&key, now);
         }
         self.tips.closing = None;
-        self.bridge = None;
+        if self.bridge.as_ref().is_some_and(|b| b.tip) {
+            self.bridge = None;
+        }
     }
 
     fn gate_enter(&mut self, key: &str, without_move: bool) -> bool {
