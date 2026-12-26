@@ -72,6 +72,11 @@ impl Reach {
         Leave::After(due)
     }
 
+    /// Whether the pointer has neither started a way to the panel nor a closing time.
+    pub(super) fn is_idle(&self) -> bool {
+        self.bridge.is_none() && self.close_at.is_none()
+    }
+
     /// Keeps a closing time that is already running, or starts one after `delay`.
     pub(crate) fn keep_closing(&mut self, clock: f64, delay: f64) -> Leave {
         if let Some(due) = self.close_at {
@@ -205,10 +210,15 @@ impl MenuMemory {
         self.sub.id.is_none()
     }
 
-    /// Starts closing the hovered submenu, keeping any closing time already running.
-    fn close_hovered_sub(&mut self, clock: f64) -> Leave {
-        let delay = self.sub.close_delay;
-        let leave = self.sub.reach.keep_closing(clock, delay);
+    /// Steps or starts closing the hovered submenu, keeping a bridge or closing time already running.
+    fn close_hovered_sub(&mut self, at: [f32; 2], clock: f64) -> Leave {
+        let leave = if self.sub.reach.is_idle() {
+            let geom = self.sub_geometry();
+            self.sub.reach.step(at, clock, geom)
+        } else {
+            let delay = self.sub.close_delay;
+            self.sub.reach.keep_closing(clock, delay)
+        };
         self.apply_sub_leave(&leave);
         leave
     }
@@ -459,11 +469,16 @@ pub(crate) fn pointer_watcher(
                     m.hover.reach.back();
                 }
                 if had_sub && m.sub.hovered {
-                    sub_leave = Some(m.close_hovered_sub(tx.clock()));
+                    sub_leave = Some(m.close_hovered_sub(at, tx.clock()));
                     sub_closed = had_sub && m.sub.id.is_none();
                 }
             } else if m.sub.id.is_none() && m.hover.opened {
-                root_leave = Some(m.hover.reach.keep_closing(tx.clock(), close_delay));
+                root_leave = Some(if m.hover.reach.is_idle() {
+                    let geom = m.hover_geometry(side, close_delay);
+                    m.hover.reach.step(at, tx.clock(), geom)
+                } else {
+                    m.hover.reach.keep_closing(tx.clock(), close_delay)
+                });
             }
         }
         let mut changed = touched;
