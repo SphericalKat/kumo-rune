@@ -106,6 +106,7 @@ pub use ui::Ui;
 /// People can select text by dragging, as on a web page, except inside buttons, links and other things to press.
 /// The highlight fits a dark page when `page` has a dark fill. Call [`rune::El::unselectable`] to keep text out.
 pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
+    field::reset_field_keys();
     let highlight = base::page_highlight(page.vis.fill.a > 0.0 && page.vis.fill.luminance() < 0.2);
     let finish = |e| base::selectable_texts(base::colors_at_once(e), highlight);
     let page = finish(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);

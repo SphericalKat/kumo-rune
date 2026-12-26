@@ -1,3 +1,6 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use rune::{Drag, DragHandler, El, GridTrack, Phase, col, el, row, row_reverse};
 
 use crate::Theme;
@@ -178,25 +181,40 @@ pub(crate) fn under_error(control: El, error: FieldError, k: &Theme) -> El {
     Field::with_label(Label::new(""), control).error(error).build(k)
 }
 
-/// Makes a press on `label` focus `control`, as a web `label` does. Returns `label` unchanged when `control`
-/// has no keyed element, so a press on it does nothing.
-fn focus_from_label(label: El, control: &El) -> El {
-    match control_key(control) {
-        Some(key) => {
-            let key = key.to_owned();
-            label.role("label").on_drag_handler(DragHandler::from_erased(move |_, d: &mut Drag, tx| {
-                if d.phase == Phase::Down {
-                    tx.focus(key.clone(), false);
-                }
-            }))
-        }
-        None => label,
-    }
+thread_local! {
+    /// How many fields each label has in the current build, so that each wrapper key is unique.
+    static FIELD_KEYS: RefCell<HashMap<String, usize>> = RefCell::default();
 }
 
-/// The key of the first keyed element in `control`, the scope that holds its Tab stops.
-fn control_key(control: &El) -> Option<&str> {
-    control.key_ref().or_else(|| control.children.iter().find_map(control_key))
+/// Forgets the field keys of the last build. `kumo_rune::root` calls it once per frame.
+pub(crate) fn reset_field_keys() {
+    FIELD_KEYS.with_borrow_mut(HashMap::clear);
+}
+
+/// Makes a press on `label` focus the first Tab stop inside `scope`, as a web `label` focuses its control.
+fn focus_from_label(label: El, scope: String) -> El {
+    label.role("label").on_drag_handler(DragHandler::from_erased(move |_, d: &mut Drag, tx| {
+        if d.phase == Phase::Down {
+            tx.focus_next_in(scope.clone(), false);
+        }
+    }))
+}
+
+/// The control in a wrapper, and the key of the wrapper, which holds the Tab stops of the control.
+fn scope_control(control: El, label: &str) -> (El, String) {
+    let key = next_field_key(label);
+    (col().key(key.clone()).child(control), key)
+}
+
+/// `field-{label}` for the first field with `label` in this build, then `field-{label}-2`, `-3`, and so on.
+/// An empty label counts as `field`.
+fn next_field_key(label: &str) -> String {
+    let label = if label.is_empty() { "field" } else { label };
+    FIELD_KEYS.with_borrow_mut(|counts| {
+        let n = counts.entry(label.to_owned()).or_insert(0);
+        *n += 1;
+        if *n == 1 { format!("field-{label}") } else { format!("field-{label}-{n}") }
+    })
 }
 
 /// A label, a control, and a description or an error under it.
@@ -306,12 +324,13 @@ impl<'a> Field<'a> {
             (Some(FieldError::Empty) | None, Some(text)) => Some(say(text, small, k.text_subtle).wrap()),
             (Some(FieldError::Empty) | None, None) => None,
         };
+        let (control, scope) = scope_control(self.control, &self.label.text);
         let label = (!self.hide_label && !self.label.is_blank())
-            .then(|| focus_from_label(self.label.build(k).unselectable(), &self.control));
+            .then(|| focus_from_label(self.label.build(k).unselectable(), scope));
         if !self.horizontal {
             let e = col().gap(8.0);
             let e = if self.fit { e } else { e.w_full() };
-            return e.children(label).child(self.control).children(under);
+            return e.children(label).child(control).children(under);
         }
         if self.control_first {
             let label = label.map(|l| l.grow(1.0));
@@ -321,7 +340,7 @@ impl<'a> Field<'a> {
                 .justify_end()
                 .gaps(8.0, 8.0)
                 .children(label)
-                .child(self.control)
+                .child(control)
                 .children(under.map(|u| u.flex_basis_frac(1.0)));
         }
         let under = under.map(|u| u.grid_place(0, 2, 1, 1));
@@ -329,7 +348,7 @@ impl<'a> Field<'a> {
             .items_center()
             .gaps(8.0, 8.0)
             .children(label)
-            .child(self.control)
+            .child(control)
             .children(under)
     }
 }
