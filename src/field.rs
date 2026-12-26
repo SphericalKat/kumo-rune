@@ -191,10 +191,16 @@ pub(crate) fn reset_field_keys() {
     FIELD_KEYS.with_borrow_mut(HashMap::clear);
 }
 
-/// Makes a press on `label` focus the first Tab stop inside `scope`, as a web `label` focuses its control.
+/// Whether this gesture is a click on the element: the release is on it, and no drag or scroll took the press.
+/// A web `label` acts the same way, on `click`.
+pub(crate) fn is_click_release(d: &Drag) -> bool {
+    d.phase == Phase::Up && !d.cancelled && !d.escaped && (0.0..=d.w).contains(&d.x) && (0.0..=d.h).contains(&d.y)
+}
+
+/// Makes a click on `label` focus the first Tab stop inside `scope`, as a web `label` focuses its control.
 fn focus_from_label(label: El, scope: String) -> El {
-    label.role("label").on_drag_handler(DragHandler::from_erased(move |_, d: &mut Drag, tx| {
-        if d.phase == Phase::Down {
+    label.role("label").w_fit().on_drag_handler(DragHandler::from_erased(move |_, d: &mut Drag, tx| {
+        if is_click_release(d) {
             tx.focus_next_in(scope.clone(), false);
         }
     }))

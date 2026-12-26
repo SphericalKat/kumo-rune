@@ -2,14 +2,14 @@ use std::rc::Rc;
 
 use rune::{
     Align, Anim, BoolHandler, Color, Cursor, Drag, DragHandler, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler,
-    Mods, Phase, ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Mods, ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
 use crate::base::{SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, ringed, row_fill, say, still};
-use crate::field::Label;
+use crate::field::{Label, is_click_release};
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
 use crate::popup::Tooltip;
@@ -919,8 +919,8 @@ impl<'a> Select<'a> {
             } else {
                 let press = wiring.clone();
                 let anchor_key = anchor_key.clone();
-                label.role("label").on_drag_handler(DragHandler::from_erased(move |s, d: &mut Drag, tx| {
-                    if d.phase == Phase::Down {
+                label.role("label").w_fit().on_drag_handler(DragHandler::from_erased(move |s, d: &mut Drag, tx| {
+                    if is_click_release(d) {
                         tx.focus(anchor_key.clone(), false);
                         press.press_trigger(s);
                     }
