@@ -1790,13 +1790,14 @@ fn closer(
     let focus_return = focus_return.map(str::to_owned);
     Some(Rc::new(move |mut s, tx| {
         let by_key = instant || tx.by_keys();
-        let (was_lit, open_sub) = {
+        let (was_lit, open_sub, opened_by_keys) = {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
             let lit = m.lit.take();
             let open_sub = m.sub.reported.clone();
+            let opened_by_keys = m.by_keys;
             m.reset();
             m.closed_by_keys = by_key;
-            (lit, open_sub)
+            (lit, open_sub, opened_by_keys)
         };
         if was_lit.is_some()
             && let Some(h) = &highlight
@@ -1809,7 +1810,7 @@ fn closer(
             close_at_once(&toggle, complete.as_ref(), s, tx);
         } else {
             if let Some(target) = &focus_return {
-                tx.return_focus(target.clone(), tx.by_keys());
+                tx.return_focus(target.clone(), opened_by_keys);
             }
             toggle(false).call(s, tx);
         }

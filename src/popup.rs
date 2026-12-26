@@ -1700,6 +1700,7 @@ impl<'a> Popover<'a> {
                         && lens(s.reborrow()).popups.pressed_outside(&key, [p.window_x, p.window_y], tx.clock())
                     {
                         lens(s.reborrow()).popups.pop_hover_clear(&key);
+                        let opened_by_keys = lens(s.reborrow()).popups.entered_by_keys;
                         // A press that takes the focus out of the popover closes it at once, any other press with motion.
                         // Another popup's trigger counts as a place that takes no focus, as in Base UI.
                         let (outside, held, instant) = (outside.clone(), tx.focus_within(&content), instant.clone());
@@ -1711,7 +1712,7 @@ impl<'a> Popover<'a> {
                                 outside.call(s, tx);
                                 if held {
                                     let target = back.filter(|k| in_window(elements, k)).unwrap_or(owner);
-                                    tx.return_focus(target, true);
+                                    tx.return_focus(target, opened_by_keys);
                                 }
                             }
                         });
