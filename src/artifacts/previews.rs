@@ -1438,6 +1438,7 @@ pub struct PreviewSlot<'a> {
 }
 
 impl<'a> PreviewSlot<'a> {
+    /// Starts the preview of `file`. `preview` is `None` when no preview matches the file.
     pub fn new(ui: &'a Ui, preview: Option<&'a ArtifactsPreview>, file: &'a FileData) -> PreviewSlot<'a> {
         PreviewSlot {
             preview,

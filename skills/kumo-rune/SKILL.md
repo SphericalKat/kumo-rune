@@ -309,6 +309,142 @@ fn capture_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
 }
 ```
 
+### `input-events` Check a field on Enter or when focus leaves it
+
+Add the handlers to the text element with `.with(...)`.
+`on_submit` runs on Enter, and `on_focus_change` runs with `false` when focus leaves the field.
+Use it to save or check a value when someone leaves the field.
+For `TagInput` and `SensitiveInput`, call `.on_focus_within_change(...)` on the element that `build` returns.
+Pass an error as text, an `El`, or an `Option` of either, with `.error(...)`, to show it under the field.
+
+```rust
+Input::new(&s.name)
+    .on_edit(|s: &mut State| &mut s.name)
+    .with(|e| e.on_submit(|s: &mut State, _tx| s.submitted = true))
+    .with(|e| e.on_focus_change(|s: &mut State, focused, _tx| s.left = !focused))
+    .build(k)
+```
+
+### `popup-focus` Choose where focus goes when a popup opens and closes
+
+Use `initial_focus` to choose the control that takes focus when a dialog or popover opens.
+A popover that opens on hover takes no focus.
+Use `final_focus` to return focus to a control other than the trigger.
+`Dropdown` has `final_focus` too.
+
+```rust
+LayerDialog::new(&s.ui, "rename", "Rename", form, s.open)
+    .initial_focus("rename-name")
+    .final_focus("rename-open")
+    .build(k, layer);
+```
+
+### `popup-placement` Place a popover beside its trigger
+
+Use `gap` for the distance from the trigger, and `align_offset` to shift the panel along the trigger's edge.
+Use `arrow(false)` to hide the arrow, and `anchor` to place the panel next to another element.
+A `Tooltip` follows the pointer with `track_cursor_axis`.
+
+```rust
+Popover::new(&s.ui, "help", s.help_open)
+    .gap(6.0)
+    .align_offset(4.0)
+    .initial_focus("help-search")
+    .build(Button::new("Help").build(k), k, layer)
+```
+
+### `menu-hover` Open a menu on hover, and control a submenu
+
+Use `open_on_hover(true)` on a `Dropdown` to open its menu when the pointer rests on the trigger.
+`delay` and `close_delay` set the seconds before the menu opens and before it closes.
+A `Submenu` opens on hover by default.
+Pass `open` and `on_open_change` to a `Submenu` to keep its state in your app.
+Set `close_parent_on_esc(true)` on a `Submenu` so Escape closes the whole menu.
+
+```rust
+Dropdown::new(&s.ui, "more", "More", s.more)
+    .open_on_hover(true)
+    .delay(0.2)
+    .build(Button::new("More").build(k), k, layer)
+```
+
+```rust
+Submenu::new()
+    .open(s.sub_open)
+    .on_open_change(|s: &mut State, open| s.sub_open = open)
+```
+
+### `list-highlight` Control which option lights up in a select
+
+Use `highlight_item_on_hover(false)` on a `Select` when options should not light up under the pointer.
+`on_item_highlighted` runs with the id of the highlighted option, or `None`.
+On a `Dropdown`, it runs with the label of the highlighted row.
+
+```rust
+Select::new(&s.ui, "fruit", &s.fruit, |s: &mut State| &mut s.fruit)
+    .highlight_item_on_hover(false)
+    .on_item_highlighted(|s: &mut State, id: Option<&str>| s.hovered = id.map(str::to_owned))
+    .build(k, layer)
+```
+
+### `dialog-dismissal` Keep a dialog open after a press outside it
+
+Use `disable_pointer_dismissal(true)` when a press outside the dialog would lose input, such as an unsaved form.
+Escape and the close button still close the dialog.
+Use `swipe_direction` on a `LayerDialog` to choose the way a phone sheet closes.
+
+```rust
+LayerDialog::new(&s.ui, "edit", "Edit", form, s.open)
+    .disable_pointer_dismissal(true)
+    .on_close(|s: &mut State| s.open = false)
+    .build(k, layer);
+```
+
+### `toast-priority` Announce an urgent toast at once
+
+Set `priority(ToastPriority::High)` on a toast that the user must see now, such as a failed save.
+A screen reader then announces it at once.
+Keep the default, `ToastPriority::Low`, for other toasts.
+
+```rust
+s.ui.toast(Toast::new("Save failed").priority(ToastPriority::High), tx);
+```
+
+### `translated-words` Translate the fixed words
+
+Set `Theme::words` when the app is not in English.
+Copy `Words::ENGLISH` with struct update syntax, and change only the words you need.
+
+```rust
+static FRENCH: Words = Words { label_optional: "(facultatif)", ..Words::ENGLISH };
+let k = &Theme { words: &FRENCH, ..*Theme::light() };
+```
+
+### `date-iso-weeks` Show ISO weeks and day names
+
+Use `iso_weeks(true)` on a `DatePicker` to number weeks by ISO 8601, the international standard for dates.
+Each week then starts on Monday, and `week_starts_on` has no effect.
+Use `day_state_labels(today, selected)` to set the words that a day's name adds for today and for the selected day.
+
+```rust
+DatePicker::new("due", &s.due, |s: &mut State| &mut s.due)
+    .iso_weeks(true)
+    .day_state_labels("today", "chosen")
+    .build(k)
+```
+
+### `artifacts-refresh` Reload an Artifacts block on a timer
+
+Use `refresh_interval(seconds)` on `Artifacts` to reload the current place while the window is visible.
+It is off until you set it.
+Set `render_code` on `ArtifactsOptions` to draw a file's code with your own renderer, and `get_href` to give repository places an address.
+
+```rust
+Artifacts::new(&s.ui, &s.artifacts, data, options, |s: &mut State| &mut s.artifacts)
+    .refresh_interval(30.0)
+    .build(k, layer)
+```
+
 ## Rune rules
 
 ### Give motion to the element that moves

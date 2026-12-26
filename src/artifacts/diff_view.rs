@@ -1168,8 +1168,6 @@ impl<'a> ArtifactsDiff<'a> {
     }
 
     /// Runs with the chosen layout when the reader picks one in the header menu. Without it, the menu is hidden.
-    ///
-    /// Example: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
     pub fn on_mode_change<S: 'static>(self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
         self.on_mode_change_handler(Some(crate::base::on(f)))
     }
@@ -1204,8 +1202,6 @@ impl<'a> ArtifactsDiff<'a> {
     }
 
     /// Runs with the gap index and direction when a gap button is pressed.
-    ///
-    /// Example: `.on_expand(|s: &mut App, (gap, direction)| s.open += 1)`.
     pub fn on_expand<S: 'static>(self, f: impl Fn(&mut S, (usize, ExpandDirection)) + 'static) -> Self {
         self.on_expand_handler(Some(crate::base::on(f)))
     }
@@ -1820,8 +1816,6 @@ impl<'a> ArtifactsDiffList<'a> {
     }
 
     /// Runs with the chosen layout when the reader picks one in the toolbar. Without it, the options menu is hidden.
-    ///
-    /// Example: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
     pub fn on_mode_change<S: 'static>(self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
         self.on_mode_change_handler(Some(crate::base::on(f)))
     }
@@ -1856,8 +1850,6 @@ impl<'a> ArtifactsDiffList<'a> {
     }
 
     /// Runs with the file's path when its header is pressed. Without it, headers do not open or close.
-    ///
-    /// Example: `.on_toggle(|s: &mut App, path| s.open.insert(path))`.
     pub fn on_toggle<S: 'static>(self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.on_toggle_handler(Some(crate::base::on(f)))
     }
@@ -1868,8 +1860,6 @@ impl<'a> ArtifactsDiffList<'a> {
     }
 
     /// Runs when the reader chooses Expand all. Shows only when `on_collapse_all` is also set.
-    ///
-    /// Example: `.on_expand_all(|s: &mut App| s.open_all = true)`.
     pub fn on_expand_all<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_expand_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))))
     }
@@ -1880,8 +1870,6 @@ impl<'a> ArtifactsDiffList<'a> {
     }
 
     /// Runs when the reader chooses Collapse all. Shows only when `on_expand_all` is also set.
-    ///
-    /// Example: `.on_collapse_all(|s: &mut App| s.open_all = false)`.
     pub fn on_collapse_all<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_collapse_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))))
     }
@@ -2197,8 +2185,6 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
     }
 
     /// Runs with the chosen layout when the reader picks one in the toolbar. Without it, the options menu is hidden.
-    ///
-    /// Example: `.on_mode_change(|s: &mut App, mode| s.mode = mode)`.
     pub fn on_mode_change(mut self, f: impl Fn(&mut S, DiffMode) + 'static) -> Self {
         self.list = self.list.on_mode_change_handler(Some(crate::base::on(f)));
         self
@@ -2234,8 +2220,6 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
     }
 
     /// Runs with the file's path when its header is pressed. Without it, headers do not open or close.
-    ///
-    /// Example: `.on_toggle(|s: &mut App, path| s.open.insert(path))`.
     pub fn on_toggle(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
         self.list = self.list.on_toggle_handler(Some(crate::base::on(f)));
         self
@@ -2247,8 +2231,6 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
     }
 
     /// Runs when the reader chooses Expand all. Shows only when `on_collapse_all` is also set.
-    ///
-    /// Example: `.on_expand_all(|s: &mut App| s.open_all = true)`.
     pub fn on_expand_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.list = self.list.on_expand_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))));
         self
@@ -2260,8 +2242,6 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
     }
 
     /// Runs when the reader chooses Collapse all. Shows only when `on_expand_all` is also set.
-    ///
-    /// Example: `.on_collapse_all(|s: &mut App| s.open_all = false)`.
     pub fn on_collapse_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.list = self.list.on_collapse_all_handler(Some(crate::base::on(move |s: &mut S, ()| f(s))));
         self
