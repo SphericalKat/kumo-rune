@@ -1046,14 +1046,21 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
         if let Some(finder) = self.finder {
             let cell = finder_cell_key(&prefix);
             let lens = Rc::clone(&ctx.ui.lens);
+            let access = Rc::clone(&ctx.access);
             grid = grid
                 .key(cell.clone())
-                .on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+                .on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, tx| {
+                    let open = access(s.reborrow().downcast()).finder_open;
                     let ui = lens(s);
-                    if ui.artifacts.measured_width(&cell).is_some_and(|known| (known - rect[2]).abs() < 0.01) {
-                        tx.live_only();
-                    } else {
+                    let changed =
+                        !ui.artifacts.measured_width(&cell).is_some_and(|known| (known - rect[2]).abs() < 0.01);
+                    if changed {
                         ui.artifacts.set_measured_width(&cell, rect[2]);
+                    } else {
+                        tx.live_only();
+                    }
+                    if ui.artifacts.note_finder(open, tx.clock(), changed) {
+                        tx.request_poll();
                     }
                 }))
                 .child(finder.justify_self(JustifySelf::End).grid_place(0, 1, 0, 1));

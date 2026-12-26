@@ -18,6 +18,14 @@ pub(crate) struct ArtifactsMemory {
     json: HashMap<String, bool>,
     /// The width a table or a bar of the Artifacts block was given, by key.
     measured_widths: HashMap<String, f32>,
+    /// Whether the open finder follows its cell's width at once. Kumo's open field is `w-full`, which a percentage
+    /// width does not animate, so a finder open for a while follows a resize at once. Opening and closing animate.
+    pub(crate) finder_follows: bool,
+    /// Set when `finder_follows` turns on; the next poll builds the view again, so the field takes it.
+    finder_rebuild: bool,
+    /// Whether the finder was open at the last layout pass, and when it last opened or closed.
+    finder_open: bool,
+    finder_changed_at: f64,
     /// Layout and open files of patch previews, keyed by file path.
     patches: HashMap<String, PatchMemory>,
     /// The refresh timers of the blocks, by block key.
@@ -31,6 +39,10 @@ impl Default for ArtifactsMemory {
             shown: HashSet::new(),
             json: HashMap::new(),
             measured_widths: HashMap::new(),
+            finder_follows: false,
+            finder_rebuild: false,
+            finder_open: false,
+            finder_changed_at: 0.0,
             patches: HashMap::new(),
             refresh: ArtifactsRefresh::default(),
         }
@@ -74,9 +86,27 @@ impl ArtifactsMemory {
         self.measured_widths.insert(key.to_owned(), width);
     }
 
+    /// Records the finder at a layout pass. A change of `open` restarts its motion. A width change of its cell lets
+    /// a finder that has been open for 0.2 s follow the cell at once. Returns whether it has just begun to follow.
+    pub(crate) fn note_finder(&mut self, open: bool, clock: f64, cell_changed: bool) -> bool {
+        if open != self.finder_open {
+            (self.finder_open, self.finder_changed_at, self.finder_follows) = (open, clock, false);
+            return false;
+        }
+        if !cell_changed {
+            return false;
+        }
+        let follows = open && clock - self.finder_changed_at > 0.2;
+        let turned = follows && !self.finder_follows;
+        self.finder_follows = follows;
+        self.finder_rebuild |= turned;
+        turned
+    }
+
     /// Runs the refresh timers and waits for pictures. Returns whether the view must be built again.
-    pub(crate) fn poll(&self, clock: f64, tx: &mut Tx) -> bool {
-        self.refresh.poll(clock, tx) | self.images.poll(tx)
+    pub(crate) fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let rebuild = std::mem::take(&mut self.finder_rebuild);
+        self.refresh.poll(clock, tx) | self.images.poll(tx) | rebuild
     }
 }
 

@@ -1406,6 +1406,7 @@ pub struct ArtifactsSearchMorph<'a> {
     placeholder: Option<String>,
     cancel_label: String,
     open_width: OpenWidth,
+    follows_cell: bool,
     open_change: Option<crate::base::On<bool>>,
     key_handler: Option<KeyHandler>,
 }
@@ -1424,6 +1425,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             placeholder: None,
             cancel_label: String::new(),
             open_width: OpenWidth::Points(256.0),
+            follows_cell: false,
             open_change: None,
             key_handler: None,
         }
@@ -1450,6 +1452,12 @@ impl<'a> ArtifactsSearchMorph<'a> {
     /// The field's width in points when open; 256 by default.
     pub fn open_width(mut self, points: f32) -> Self {
         self.open_width = OpenWidth::Points(points);
+        self
+    }
+
+    /// Whether an open field follows a change of its cell's width at once, rather than animating it.
+    pub fn follows_cell(mut self, follows: bool) -> Self {
+        self.follows_cell = follows;
         self
     }
 
@@ -1647,7 +1655,8 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .animated_changes();
         container = match self.open_width {
             OpenWidth::Points(points) if open => {
-                container.frame_motion(Anim::INSTANT).w(points).animated_width(points, curve)
+                let width = if self.follows_cell { Anim::INSTANT } else { curve };
+                container.frame_motion(Anim::INSTANT).w(points).animated_width(points, width)
             }
             // Kumo's `flex-1` has no width to animate to, so it lands at once.
             OpenWidth::Fill if open => container.grow(1.0).shrink().min_w(0.0).frame_motion(Anim::INSTANT),
