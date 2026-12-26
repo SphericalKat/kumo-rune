@@ -1,13 +1,12 @@
 //! Artifacts: the file tree and code view, then the block's menus and tabs.
 
 use std::cell::Cell;
-use std::rc::Rc;
 
 use kumo_rune::artifacts::{
-    Artifacts, ArtifactsData, ArtifactsOptions, ArtifactsState, FileContents, FileData, ListResource, Location, Page,
-    RefEntry, Refs, Repo, RepoLocation, Resource, Tab, TreeEntry, TreeEntryType,
+    Artifacts, ArtifactsData, ArtifactsOptions, ArtifactsState, FileContents, FileData, ListResource, Page, RefEntry,
+    Refs, Repo, RepoLocation, Resource, Tab, TreeEntry, TreeEntryType,
 };
-use kumo_rune::{CodeLang, Theme, Ui, highlight};
+use kumo_rune::{Theme, Ui};
 use rune::{Cx, El, Tx, col};
 use tear_host::Failure;
 
@@ -144,9 +143,6 @@ fn options() -> ArtifactsOptions {
         namespaces: vec!["acme".into()],
         can_fork: true,
         has_tokens: true,
-        highlighter: Some(Rc::new(|code, language| {
-            CodeLang::from_name(language).map_or_else(Vec::new, |lang| highlight(code, lang))
-        })),
         ..ArtifactsOptions::default()
     }
 }
@@ -298,6 +294,8 @@ pub fn tree_model() -> Model<State> {
         init: init_tree,
         view: tree_view,
         poll: Some(poll),
+        key_capture: None,
+        keep: None,
         note,
         spots: &[SIDE, DOCS, MAIN, LIB, GUIDE, LONG, "artifacts-tree-row-README.md", "artifacts-tree-row-config.json"],
         keys: &["Tab", "BackTab", "Enter", "Space", "Up", "Down", "Left", "Right"],
@@ -317,6 +315,8 @@ pub fn tabs_model() -> Model<State> {
         init: init_tabs,
         view: tabs_view,
         poll: Some(poll),
+        key_capture: None,
+        keep: None,
         note,
         spots: &[
             "artifacts-tabs-tab-0",
