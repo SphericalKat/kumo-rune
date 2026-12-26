@@ -67,10 +67,10 @@ impl From<[f32; 4]> for PopoverAnchor {
     }
 }
 
-/// The shift that applies an alignment offset on the side a popup landed. Base UI ignores it when
-/// the popup is centred on its anchor.
+/// The shift that applies an alignment offset on the side a popup landed. Kumo shifts a centred popup
+/// too, and an end-aligned popup the other way.
 fn align_shift(side: Side, align: rune::Align, align_offset: f32) -> (f32, f32) {
-    if align_offset == 0.0 || align == rune::Align::Center {
+    if align_offset == 0.0 {
         return (0.0, 0.0);
     }
     let amount = if align == rune::Align::End { -align_offset } else { align_offset };
