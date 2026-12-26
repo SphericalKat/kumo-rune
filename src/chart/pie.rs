@@ -222,10 +222,15 @@ impl<'a> PieChart<'a> {
         if self.show_tooltip
             && let Some(hover) = tip_hover
             && let ChartTarget::Slice(index) = hover.target
-            && let Some((x, y, border, content)) =
-                targets.tooltip(index, hover, k, self.tooltip_formatter.as_deref(), &self.slices, self.height, width)
         {
-            canvas = canvas.child(memory.float(tooltip_shell(border, content, k), x, y));
+            if let Some((x, y, border, content)) =
+                targets.tooltip(index, hover, k, self.tooltip_formatter.as_deref(), &self.slices, self.height, width)
+            {
+                canvas = canvas.child(memory.float(tooltip_shell(border, content, k), x, y));
+            } else {
+                let (x, y) = tooltip_position(hover.x, hover.y, 0.0, 0.0, width, self.height);
+                canvas = canvas.child(memory.float_empty(x, y));
+            }
         }
         root = root.child(canvas);
 
