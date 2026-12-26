@@ -41,6 +41,7 @@ pub struct Breadcrumbs<'a> {
     small: bool,
     compact: Option<bool>,
     copy: Option<Copy<'a>>,
+    aria_label: Option<String>,
 }
 
 struct Copy<'a> {
@@ -172,12 +173,19 @@ impl<'a> Breadcrumbs<'a> {
         self
     }
 
+    /// The accessible name of the trail, instead of `Words::breadcrumbs_label`.
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
     /// Builds the trail. A copy button's tooltip goes into `layer`.
     pub fn build(self, k: &Theme, layer: &mut Vec<El>) -> El {
         let (h, gap, font) = if self.small { (40.0, 2.0, SM) } else { (48.0, 4.0, BASE) };
+        let label = self.aria_label.unwrap_or_else(|| k.words.breadcrumbs_label.to_owned());
         let mut e = row()
             .role("navigation")
-            .label("breadcrumb")
+            .label(label)
             .grow(1.0)
             .min_w(0.0)
             .h(h)
@@ -276,7 +284,7 @@ impl<'a> Breadcrumbs<'a> {
             let trigger = row()
                 .key(key.clone())
                 .role("button")
-                .label("Copy")
+                .label(k.words.breadcrumbs_copy)
                 .focusable(true)
                 .press_on_return()
                 .cursor(Cursor::Default)
@@ -289,7 +297,7 @@ impl<'a> Breadcrumbs<'a> {
                 }))
                 .child(face);
             let tip = format!("{key}-tip");
-            e = e.child(crate::Tooltip::new(ui, tip, "Click to copy").build(trigger, k, layer));
+            e = e.child(crate::Tooltip::new(ui, tip, k.words.breadcrumbs_copy_tooltip).build(trigger, k, layer));
         }
         e
     }
