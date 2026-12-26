@@ -555,9 +555,6 @@ pub(crate) struct SensitiveState {
 /// How long the scrollbar of a dialog stays after the last scroll, in seconds.
 const SCROLLBAR_SECS: f64 = 0.5;
 
-/// How far a finger moves before a phone sheet follows it, in points. Base UI's drawer waits this long too.
-const SWIPE_DEAD_ZONE: f32 = 20.0;
-
 /// A drag on a phone sheet, as Base UI's drawer follows it. Speeds are in points per millisecond.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Sheet {
@@ -578,17 +575,11 @@ impl Sheet {
         *self = Sheet { swiping: true, ..Sheet::default() };
     }
 
-    /// Follows the finger. `travel` is how far it moved along the swipe direction. Movement against the
-    /// direction is damped with a square root, as Base UI does.
+    /// Follows the finger. `travel` is how far it moved along the swipe direction, from the origin that the
+    /// swipe member set. Movement against the direction is damped with a square root, as Base UI does.
     pub(crate) fn pull(&mut self, travel: f32, now: f64) {
         self.started.get_or_insert(now);
-        self.y = if travel > SWIPE_DEAD_ZONE {
-            travel - SWIPE_DEAD_ZONE
-        } else if travel < -SWIPE_DEAD_ZONE {
-            -(-travel - SWIPE_DEAD_ZONE).sqrt()
-        } else {
-            0.0
-        };
+        self.y = if travel > 0.0 { travel } else { -(-travel).sqrt() };
         if let Some((y, at)) = self.last.filter(|(_, at)| now > *at) {
             // One move that hardly moves can come right before the release and does not count.
             let resting = (self.y - y).abs() < 1.0;

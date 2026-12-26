@@ -13,8 +13,9 @@ use rune_headless::Lens;
 use crate::Ui;
 use crate::dialog::SwipeDirection;
 
-/// Points a finger moves before a touch is decided. Rune's pan slop.
-const TOUCH_SLOP: f32 = 8.0;
+/// Points a finger moves before a touch is decided. Chromium holds touch moves back until the finger moves 15 points,
+/// and Base UI takes its origin from the first move after that.
+const TOUCH_SLOP: f32 = 15.0;
 /// Points a mouse moves before a drag is decided. Base UI's `MIN_SWIPE_THRESHOLD`.
 const MOUSE_SLOP: f32 = 10.0;
 /// The mouse rim of a sheet: the top 29 points, the bottom 6 and the sides 6, as Kumo measures it.
@@ -121,6 +122,11 @@ impl SwipeMember {
         Self { direction, scroll, slop, origin: (0.0, 0.0), touch: Touch::Idle }
     }
 
+    /// Whether the content under the press overflows along the swipe axis.
+    fn scrolls_along_axis(&self) -> bool {
+        is_vertical(self.direction) && self.scroll[1] > 0.5
+    }
+
     /// Whether the content can scroll when the finger moves `sign` along the swipe axis.
     fn can_scroll(&self, sign: f32) -> bool {
         if !is_vertical(self.direction) {
@@ -132,7 +138,7 @@ impl SwipeMember {
 
     fn decide(&mut self, contact: u64, ev: rune::ArenaPointerEvent, out: &mut Vec<RecognizerOutput>) -> ArenaDecision {
         let (dx, dy) = (ev.pos.0 - self.origin.0, ev.pos.1 - self.origin.1);
-        if dx * dx + dy * dy < self.slop * self.slop {
+        if dx * dx + dy * dy <= self.slop * self.slop {
             return ArenaDecision::Pending;
         }
         let (along, across) = if is_vertical(self.direction) { (dy, dx) } else { (dx, dy) };
@@ -140,6 +146,12 @@ impl SwipeMember {
             self.touch = Touch::Done;
             return ArenaDecision::Reject;
         }
+        // Content that can scroll along the axis keeps the travel since the press, so the sheet jumps to the finger.
+        // Otherwise the sheet follows from the first move past the slop, as Base UI's drawer does.
+        if !self.scrolls_along_axis() {
+            self.origin = ev.pos;
+        }
+        let (dx, dy) = (ev.pos.0 - self.origin.0, ev.pos.1 - self.origin.1);
         self.touch = Touch::Swiping { contact, prev: ev.pos };
         out.push(pan(GesturePhase::Began, ev.pos, (0.0, 0.0), (0.0, 0.0), ev.time, false));
         out.push(pan(GesturePhase::Moved, ev.pos, (dx, dy), (dx, dy), ev.time, false));
