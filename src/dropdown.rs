@@ -653,6 +653,7 @@ impl<'a> Dropdown<'a> {
             lens: &lens,
             toggle: toggle.as_ref(),
             complete: complete.as_ref(),
+            sub_reports: &sub_reports,
             close: close.as_ref(),
             escape_close: escape_close.as_ref(),
             app_open,
@@ -775,7 +776,8 @@ impl<'a> Dropdown<'a> {
             let anchor =
                 pop.trigger(trig).build(layer).children(settled(&key, open, curve, curve, self.complete.as_ref()));
             if memory.sub.id.is_some() && memory.sub.hovered {
-                layer.extend(shield(&anchor_key, memory.sub_rect(), memory.window));
+                let holes: Vec<[f32; 4]> = [memory.trigger_rect, memory.sub_rect()].into_iter().flatten().collect();
+                layer.extend(shield_holes(&anchor_key, &holes, memory.window));
             }
             layer.append(&mut sub_layers);
             return anchor;
@@ -794,6 +796,7 @@ struct MenuBuild<'a> {
     lens: &'a Lens<Ui>,
     toggle: Option<&'a On<bool>>,
     complete: Option<&'a On<bool>>,
+    sub_reports: &'a SubReports,
     close: Option<&'a Close>,
     escape_close: Option<&'a Close>,
     app_open: bool,
@@ -810,14 +813,15 @@ struct MenuBuild<'a> {
 fn wire_press(trig: El, w: &MenuBuild<'_>) -> El {
     let Some(toggle) = w.toggle.cloned() else { return trig };
     let complete = w.complete.cloned();
+    let sub_reports = Rc::clone(w.sub_reports);
     let (lens, key, content) = (Rc::clone(w.lens), w.key.to_owned(), w.content.to_owned());
     let (first, def, pressed) =
         (w.first_id.map(|id| format!("{content}-item-{id}")), w.default_sub.map(str::to_owned), w.app_open);
     trig.on_press(TxHandler::from_erased(move |mut s, tx| {
         let by_keys = tx.by_keys() || tx.focus_visible();
-        let (stick, was_open) = {
+        let (stick, was_open, open_sub) = {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
-            (m.sticky_hover(tx.clock()), pressed || m.hover.opened)
+            (m.sticky_hover(tx.clock()), pressed || m.hover.opened, m.sub.reported.clone())
         };
         if stick {
             (lens)(s.reborrow()).menus.entry(key.clone()).or_default().forget_hover();
@@ -836,6 +840,9 @@ fn wire_press(trig: El, w: &MenuBuild<'_>) -> El {
                 if by_keys { first.clone().unwrap_or_else(|| content.clone()) } else { content.clone() }
             });
             tx.focus_when_shown(target, by_keys);
+        }
+        if was_open {
+            report_closed_sub(&sub_reports, open_sub, s.reborrow(), tx);
         }
         if tx.by_keys() {
             settle_at_once(!was_open, Some(&toggle), complete.as_ref(), s, tx);
@@ -1044,6 +1051,46 @@ fn shield(trigger: &str, hole: Option<[f32; 4]>, window: Option<(f32, f32)>) -> 
         .filter(|[_, _, w, h]| *w > 0.0 && *h > 0.0)
         .map(|[x, y, w, h]| part().absolute(x, y).w(w).h(h))
         .collect()
+}
+
+/// Blocks the window except `holes`. The trigger is one hole, so a press on it still reaches the trigger.
+fn shield_holes(trigger: &str, holes: &[[f32; 4]], window: Option<(f32, f32)>) -> Vec<El> {
+    let part = || {
+        let e = el().role("presentation").unselectable().hit().data(Beneath(trigger.to_owned()));
+        e.on_press(TxHandler::any(|_| {})).focusable(false)
+    };
+    let Some((ww, wh)) = window else {
+        return vec![part().absolute(0.0, 0.0).w_full().h_full()];
+    };
+    let mut ys = vec![0.0, wh];
+    for [_, y, _, h] in holes {
+        ys.push(y.clamp(0.0, wh));
+        ys.push((y + h).clamp(0.0, wh));
+    }
+    ys.sort_by(f32::total_cmp);
+    let mut out = Vec::new();
+    for band in ys.windows(2) {
+        let (y0, y1) = (band[0], band[1]);
+        if y1 <= y0 {
+            continue;
+        }
+        let mut cut: Vec<(f32, f32)> =
+            holes.iter().filter(|[_, y, _, h]| *y < y1 && y + h > y0).map(|[x, _, w, _]| (*x, x + w)).collect();
+        cut.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut left = 0.0_f32;
+        let mut free = Vec::new();
+        for (a, b) in cut {
+            if a > left {
+                free.push((left, a));
+            }
+            left = left.max(b);
+        }
+        if left < ww {
+            free.push((left, ww));
+        }
+        out.extend(free.into_iter().map(|(a, b)| part().absolute(a, y0).w(b - a).h(y1 - y0)));
+    }
+    out
 }
 
 /// Closes the menu when a press lands outside it and its trigger.
@@ -1650,6 +1697,20 @@ fn subtrigger_visual(item: &DropdownItem, iconed: bool, lit: bool, open: bool, k
 type SubCallbacks = (String, Option<On<bool>>, Option<On<bool>>);
 type SubReports = Rc<RefCell<Vec<SubCallbacks>>>;
 
+/// Reports an open submenu's close when its menu closes. Its settled element leaves with the menu, so it cannot report
+/// the close itself. The report comes without motion, so the menu's own close motion still plays.
+fn report_closed_sub(sub_reports: &SubReports, id: Option<String>, mut s: StateAccess<'_>, tx: &mut Tx) {
+    let sub = id.and_then(|id| sub_reports.borrow().iter().find(|(k, _, _)| *k == id).cloned());
+    if let Some((_, toggle, done)) = sub {
+        if let Some(toggle) = toggle {
+            toggle(false).call(s.reborrow(), tx);
+        }
+        if let Some(done) = done {
+            done(false).call(s, tx);
+        }
+    }
+}
+
 /// Closes the menu. A close by keys, or the Escape close, has no motion, so it reports at once.
 #[allow(clippy::too_many_arguments)]
 fn closer(
@@ -1679,17 +1740,7 @@ fn closer(
         {
             h(s.reborrow(), None);
         }
-        // The submenu's surface goes with the menu, so its settled element cannot report. Report it here, without
-        // motion, so the menu's own close motion still plays.
-        let sub = open_sub.and_then(|id| sub_reports.borrow().iter().find(|(k, _, _)| *k == id).cloned());
-        if let Some((_, sub_toggle, sub_done)) = sub {
-            if let Some(sub_toggle) = sub_toggle {
-                sub_toggle(false).call(s.reborrow(), tx);
-            }
-            if let Some(sub_done) = sub_done {
-                sub_done(false).call(s.reborrow(), tx);
-            }
-        }
+        report_closed_sub(&sub_reports, open_sub, s.reborrow(), tx);
         if instant || tx.by_keys() {
             tx.return_focus(trigger.clone(), true);
             close_at_once(&toggle, complete.as_ref(), s, tx);
