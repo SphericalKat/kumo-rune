@@ -856,6 +856,16 @@ impl Keys {
                 }
                 true
             }
+            Key::Up | Key::Down if memory.sub.id.is_some() && !self.focus_in_submenu(tx) => {
+                let sub = memory.sub.id.clone().unwrap_or_default();
+                let found = self.sub_triggers.iter().find(|(_, id, _, _)| *id == sub).map(|(_, _, _, c)| c.clone());
+                let was_open = found.as_ref().is_some_and(|c| c.open.unwrap_or(true));
+                (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default().close_sub();
+                if let (true, Some(ctl)) = (was_open, found) {
+                    report_sub(&self.lens, &self.key, &sub, false, ctl.toggle.as_ref(), s.reborrow(), tx);
+                }
+                false
+            }
             Key::Left | Key::Escape if memory.sub.id.is_some() => {
                 let sub = memory.sub.id.clone().unwrap_or_default();
                 let found = self
@@ -890,6 +900,11 @@ impl Keys {
             }
             _ => false,
         }
+    }
+
+    /// Whether the focused row belongs to the open submenu, whose rows have keys under `{menu}-sub-`.
+    fn focus_in_submenu(&self, tx: &Tx) -> bool {
+        tx.focused().is_some_and(|f| f.contains(&format!("{}-sub-", self.key)))
     }
 }
 
