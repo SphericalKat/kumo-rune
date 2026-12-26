@@ -29,4 +29,51 @@ pub const MOVES: &[Move] = &[
     // artifacts-repo-browser.tsx:1312, `transition-transform duration-200 ease-in-out`;
     // Tailwind's ease-in-out is cubic-bezier(0.4, 0, 0.2, 1).
     timed("artifacts-path-bar-sidebar-divider", What::X, 200.0, DEFAULT),
+    // artifacts-repo-browser.tsx:1312 is the divider's lean; the sidebar's own wrapper is
+    // `fileControl` at artifacts-repo-browser.tsx:1290 and the content in artifacts-files.tsx:674.
+    // Kumo's returning state is `transition-[opacity,visibility] duration-75` with `delay-150`, and
+    // the hidden state has no transition, so a hide is at once. `timed` starts its clock when the
+    // value starts to change, so the delay does not show here.
+    returning("artifacts-path-bar-sidebar"),
+    returning("artifacts-path-bar-controls-content"),
+    // artifacts-tabs-mark: components/tabs/tabs.tsx:313, `transition-all duration-200` on the
+    // indicator, which moves in X, changes Width, and takes its colour (`bg-kumo-brand`) in Fill.
+    timed("artifacts-tabs-mark-*", What::X, 200.0, DEFAULT),
+    timed("artifacts-tabs-mark-*", What::Width, 200.0, DEFAULT),
+    timed("artifacts-tabs-mark-*", What::Fill, 200.0, DEFAULT),
+    // artifacts-repo-browser.tsx:267 RepoSwitcher is a DropdownMenu, so dropdown.tsx:235 applies:
+    // 150 ms, `scale-95` and opacity, as the other menus.
+    popup("artifacts-header-switcher-content", What::Opacity, Keys::Either, shown),
+    popup("artifacts-header-switcher-content", What::Scale, Keys::Either, scale_95),
+    // artifacts-actions.tsx:491 ForkDialog is a LayerDialog. The Tear window is 600 points wide,
+    // under the 640 point `sm` breakpoint, so the phone sheet applies: layer-dialog.tsx:310 for
+    // the backdrop and :332 for the sheet (translate only, 450 ms in, 400 ms out, DRAWER). The
+    // sheet has no opacity change below `sm`. The goal is the same as `outer-dialog` in popups.rs.
+    Move {
+        at: "*-fork-dialog-dialog",
+        what: What::Y,
+        ms: 450.0,
+        out: 400.0,
+        ease: DRAWER,
+        keys: Keys::Same,
+        goal: Goal::At(|f, i, there| {
+            let (part, up) = (&f.parts[i], f.parts[i].parent.map_or(0.0, |p| f.parts[p].goal[1]));
+            part.goal[1] - up + if there { 0.0 } else { part.goal[3] }
+        }),
+        enters: true,
+    },
 ];
+
+/// The returning state of a path-bar part: opacity over 75 ms on the way in, at once on the way out.
+const fn returning(at: &'static str) -> Move {
+    Move {
+        at,
+        what: What::Opacity,
+        ms: 75.0,
+        out: 0.0,
+        ease: DEFAULT,
+        keys: Keys::Same,
+        goal: Goal::Timed,
+        enters: false,
+    }
+}
