@@ -3,14 +3,14 @@ use std::rc::Rc;
 
 use rune::{
     Align, Anim, AnyPressHandler, BoolHandler, Curve, DragHandler, El, HasPopup, IconSource, IntoPressHandler, Key,
-    KeyEvent, KeyHandler, Phase, PointerButton, PointerHandler, ScrollSpec, Side, StateAccess, TextStyle, Tx,
-    TxHandler, col, el, live::Property, row,
+    KeyEvent, KeyHandler, Phase, PointerButton, PointerHandler, ScrollSpec, Side, StateAccess, TextStyle, Transition,
+    Tx, TxHandler, col, el, live::Property, row,
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Anchor, Beneath, EASE, FAST, On, POPUP, close_at_once, fade, glyph, on, popup_motion, recolor, row_fill, say,
-    settle_at_once, settled, watch_window,
+    Anchor, Beneath, EASE, FAST, On, POPUP, PopupHolder, close_at_once, fade, glyph, on, popup_motion, recolor,
+    row_fill, say, settle_at_once, settled, watch_window,
 };
 use crate::popup::{inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
@@ -581,6 +581,8 @@ impl<'a> Dropdown<'a> {
         let highlight = self.highlight.clone();
         let app_open = self.open && visible;
         let open = (self.open || memory.hover.opened) && visible;
+        let enter: Anim = if open && memory.by_keys { Anim::INSTANT } else { curve.into() };
+        let exit: Anim = if !open && memory.closed_by_keys { Anim::INSTANT } else { curve.into() };
         let first_id = first_id(&self.entries);
         let last_id = interactive_count(&self.entries).checked_sub(1).map(|at| at.to_string());
         let default_sub = default_sub_id(&self.entries);
@@ -692,9 +694,17 @@ impl<'a> Dropdown<'a> {
             .has_popup(Some(HasPopup::Menu))
             .modal(false)
             .floating(fp.clone());
-        if let Some(target) = self.anchor.clone() {
-            pop = pop.wrap_anchored(move |el| anchored_to(&fp, el, &target));
-        }
+        let anchor = self.anchor.clone();
+        // The outermost element of the popup is the one the holder gains or loses, so its motion is set here.
+        pop = pop.wrap_anchored(move |el| {
+            let el = match &anchor {
+                Some(target) => anchored_to(&fp, el, target),
+                None => el,
+            };
+            el.transition(Transition::opacity()).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
+        });
+        let exit_by_key = !open && memory.closed_by_keys;
+        let mut popup: Vec<El> = Vec::new();
         if open {
             let default_target = if memory.by_keys && memory.active.is_none() {
                 if memory.from_up { last_id.clone() } else { first_id.clone() }
@@ -770,14 +780,14 @@ impl<'a> Dropdown<'a> {
                 });
             });
             let (ox, oy) = origin(side, align, self.side_offset, w_est, h_est);
-            surface = popup_motion(surface.origin(ox, oy), 0.95);
+            surface = popup_motion(surface.origin(ox, oy), 0.95, enter, exit);
             let (dx, dy) = cross_offset(side, align, self.align_offset);
             let surface = if dx != 0.0 || dy != 0.0 { surface.offset(dx, dy) } else { surface };
             let surface = watch_window(surface, pointer_watcher(&lens, &key, close.clone(), side, self.close_delay));
             if self.modal && !self.open_on_hover {
-                layer.extend(shield(&anchor_key, memory.trigger_rect, memory.window));
+                popup.extend(shield(&anchor_key, memory.trigger_rect, memory.window));
             }
-            layer.extend(hover_mounts(
+            popup.extend(hover_mounts(
                 &lens,
                 &key,
                 toggle.as_ref(),
@@ -791,18 +801,22 @@ impl<'a> Dropdown<'a> {
                 trig = drag_from_trigger(trig, &lens, &key, items, close);
             }
             let anchor =
-                pop.trigger(trig).build(layer).children(settled(&key, open, curve, curve, self.complete.as_ref()));
+                pop.trigger(trig).build(&mut popup).children(settled(&key, open, enter, exit, self.complete.as_ref()));
             if memory.sub.id.is_some() && memory.sub.hovered {
                 let holes: Vec<[f32; 4]> = [memory.trigger_rect, memory.sub_rect()].into_iter().flatten().collect();
-                layer.extend(shield_holes(&anchor_key, &holes, memory.window));
+                popup.extend(shield_holes(&anchor_key, &holes, memory.window));
             }
-            layer.append(&mut sub_layers);
+            popup.append(&mut sub_layers);
+            layer.push(popup_holder(&key, exit_by_key, popup).data(Beneath(anchor_key.clone())));
             return anchor;
         }
         if let Some(close) = &close {
             trig = drag_from_trigger(trig, &lens, &key, Vec::new(), close);
         }
-        pop.trigger(trig).build(layer).children(settled(&key, open, curve, curve, self.complete.as_ref()))
+        let anchor =
+            pop.trigger(trig).build(&mut popup).children(settled(&key, open, enter, exit, self.complete.as_ref()));
+        layer.push(popup_holder(&key, exit_by_key, popup).data(Beneath(anchor_key.clone())));
+        anchor
     }
 }
 
@@ -850,6 +864,10 @@ fn wire_press(trig: El, w: &MenuBuild<'_>) -> El {
             m.reset_open(by_keys, false, tx.clock(), (!was_open).then_some(def.as_deref()).flatten());
             if was_open {
                 m.hover.suppressed = true;
+            }
+            if was_open {
+                m.by_keys = false;
+                m.closed_by_keys = by_keys;
             }
         }
         if !was_open {
@@ -973,12 +991,12 @@ impl Keys {
                 };
                 let was_open = {
                     let m = (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default();
-                    m.right_sub(id, ctl.open, ctl.close_delay)
+                    let was_open = m.right_sub(id, ctl.open, ctl.close_delay);
+                    was_open
                 };
                 if !was_open {
                     report_sub_at_once(&self.lens, &self.key, id, true, ctl, s.reborrow(), tx);
                 }
-                tx.instant();
                 if let Some(first) = first {
                     tx.focus_when_shown(first.clone(), true);
                 }
@@ -1009,12 +1027,14 @@ impl Keys {
                     return true;
                 }
                 let was_open = found.as_ref().is_some_and(|(_, c)| c.open.unwrap_or(true));
-                (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default().close_sub_key(&sub);
+                {
+                    let m = (self.lens)(s.reborrow()).menus.entry(self.key.clone()).or_default();
+                    m.close_sub_key(&sub);
+                }
                 if let Some((trigger_key, ctl)) = found {
                     if was_open {
                         report_sub_at_once(&self.lens, &self.key, &sub, false, &ctl, s.reborrow(), tx);
                     }
-                    tx.instant();
                     tx.focus(trigger_key, true);
                 }
                 true
@@ -1342,9 +1362,13 @@ fn build_rows(
                         }
                     });
                 });
-                let motion = Curve::tween_proportional(POPUP, EASE);
                 let sub_host = format!("{}-sub-{id}", ctx.top_key);
-                e = e.children(settled(&sub_host, memory_open, motion, motion, ctl.complete.as_ref()));
+                let curve = Curve::tween_proportional(POPUP, EASE);
+                let sub_enter: Anim =
+                    if is_open && ctx.memory.sub_opened_by_keys { Anim::INSTANT } else { curve.into() };
+                let sub_exit: Anim =
+                    if !is_open && ctx.memory.sub_closed_by_keys { Anim::INSTANT } else { curve.into() };
+                e = e.children(settled(&sub_host, memory_open, sub_enter, sub_exit, ctl.complete.as_ref()));
                 e = bind_hover(e, ctx, prefix, &id, &label, Some(&ctl));
                 let sub_key = format!("{}-sub-{id}", ctx.top_key);
                 let first_key = first_id.clone().map(|f| format!("{sub_key}-item-{f}"));
@@ -1360,26 +1384,29 @@ fn build_rows(
                     if p_ctl.hover_on() && !by_keys && !tx.touch_tap() {
                         return;
                     }
-                    let (was_open, now_open) = (lens)(s.reborrow())
-                        .menus
-                        .entry(top_key.clone())
-                        .or_default()
-                        .toggle_sub(&sub_id, p_ctl.open, by_keys, !p_ctl.hover_on(), p_ctl.close_delay);
+                    let (was_open, now_open) = {
+                        let m = (lens)(s.reborrow()).menus.entry(top_key.clone()).or_default();
+                        let (was, now) =
+                            m.toggle_sub(&sub_id, p_ctl.open, by_keys, !p_ctl.hover_on(), p_ctl.close_delay);
+                        (was, now)
+                    };
                     if now_open != was_open && by_keys {
                         report_sub_at_once(&lens, &top_key, &sub_id, now_open, &p_ctl, s.reborrow(), tx);
                     } else if now_open != was_open {
                         report_sub(&lens, &top_key, &sub_id, now_open, p_ctl.toggle.as_ref(), s.reborrow(), tx);
                     }
                     if by_keys {
-                        tx.instant();
                         if let Some(first) = first.as_ref().filter(|_| now_open && !was_open) {
                             tx.focus_when_shown(first.clone(), true);
                         }
                     }
                 }));
+                let mut panel = Vec::new();
                 if is_open {
-                    submenu_popup(ctx, &sub_key, &key_el, &id, entries, sub_layers, wires, &ctl);
+                    submenu_popup(ctx, &sub_key, &key_el, &id, entries, &mut panel, wires, &ctl, (sub_enter, sub_exit));
                 }
+                let sub_close_at_once = !is_open && ctx.memory.sub_closed_by_keys;
+                sub_layers.push(popup_holder(&sub_key, sub_close_at_once, panel));
                 wires.sub_triggers.push((key_el, id, first_key, ctl));
                 rows.push(e);
             }
@@ -1397,6 +1424,7 @@ fn submenu_popup(
     sub_layers: &mut Vec<El>,
     wires: &mut Wires,
     ctl: &SubCtl,
+    motion: (Anim, Anim),
 ) {
     let iconed = has_icons(&entries);
     let count = interactive_count(&entries);
@@ -1462,7 +1490,6 @@ fn submenu_popup(
                 if was_open {
                     report_sub_at_once(&lens, &top_key, &key_sub_id, false, &s_ctl, s.reborrow(), tx);
                 }
-                tx.instant();
                 tx.focus(if natural { trig.clone() } else { root_trig.clone() }, true);
                 true
             }
@@ -1481,7 +1508,7 @@ fn submenu_popup(
     let align_offset = if vertical { 0.0 } else { -6.0 };
     let placement = resolved.map_or(Placement::RightStart, |r| r.placement);
     let (ox, oy) = origin(side, align, gap, w_est, h_est);
-    surface = popup_motion(surface.origin(ox, oy), 0.95);
+    surface = popup_motion(surface.origin(ox, oy), 0.95, motion.0, motion.1);
     let (dx, dy) = cross_offset(side, align, align_offset);
     let surface = if dx != 0.0 || dy != 0.0 { surface.offset(dx, dy) } else { surface };
     let (lens, key, content) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), sub_key.to_owned());
@@ -1737,6 +1764,14 @@ fn report_closed_sub(sub_reports: &SubReports, id: Option<String>, mut s: StateA
 
 /// Closes the menu. A close by keys, or the Escape close, has no motion, so it reports at once.
 #[allow(clippy::too_many_arguments)]
+/// The element that holds a menu's popup and its submenus. It is in every build, so the build that removes the popup can
+/// set its exit motion. A key that closes the menu then removes it at once, and other motion of that step stays.
+fn popup_holder(key: &str, exit_at_once: bool, items: Vec<El>) -> El {
+    let holder =
+        el().key(format!("{key}-holder")).absolute(0.0, 0.0).w_full().h_full().data(PopupHolder).children(items);
+    if exit_at_once { holder.child_exit_motion(Anim::INSTANT).child_exit_opacity_motion(Anim::INSTANT) } else { holder }
+}
+
 fn closer(
     toggle: Option<&On<bool>>,
     complete: Option<&On<bool>>,
@@ -1754,11 +1789,13 @@ fn closer(
     let (lens, key, trigger) = (Rc::clone(lens), key.to_owned(), trigger.to_owned());
     let focus_return = focus_return.map(str::to_owned);
     Some(Rc::new(move |mut s, tx| {
+        let by_key = instant || tx.by_keys();
         let (was_lit, open_sub) = {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
             let lit = m.lit.take();
             let open_sub = m.sub.reported.clone();
             m.reset();
+            m.closed_by_keys = by_key;
             (lit, open_sub)
         };
         if was_lit.is_some()

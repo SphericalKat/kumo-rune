@@ -162,6 +162,8 @@ impl MenuMemory {
             } else {
                 self.close_sub();
             }
+            self.sub_opened_by_keys = now && by_keys;
+            self.sub_closed_by_keys = !now && by_keys;
         }
         self.by_keys = false;
         (was, now)
@@ -175,6 +177,7 @@ impl MenuMemory {
             self.sub.hovered = false;
         } else {
             self.open_sub(id, false, true, close_delay);
+            self.sub_opened_by_keys = true;
         }
         self.active = Some(id.to_owned());
         self.by_keys = false;
@@ -184,6 +187,7 @@ impl MenuMemory {
     /// Closes the open submenu from a key and keeps its trigger highlighted.
     pub(crate) fn close_sub_key(&mut self, id: &str) {
         self.close_sub();
+        self.sub_closed_by_keys = true;
         self.active = Some(id.to_owned());
     }
 
@@ -295,6 +299,7 @@ impl MenuMemory {
     pub(crate) fn reset_open(&mut self, by_keys: bool, up: bool, clock: f64, default_sub: Option<&str>) {
         self.active = None;
         self.by_keys = by_keys;
+        self.closed_by_keys = false;
         self.from_up = up;
         self.under = None;
         self.lit = None;
@@ -394,12 +399,16 @@ impl MenuMemory {
         self.sub = Sub { id: Some(id.to_owned()), hovered, natural, close_delay, ..Sub::default() };
         self.sub.reported = reported;
         self.active = Some(id.to_owned());
+        self.sub_opened_by_keys = false;
+        self.sub_closed_by_keys = false;
     }
 
     pub(crate) fn close_sub(&mut self) {
         let reported = self.sub.reported.take();
         self.sub = Default::default();
         self.sub.reported = reported;
+        self.sub_opened_by_keys = false;
+        self.sub_closed_by_keys = false;
     }
 }
 

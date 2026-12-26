@@ -1569,6 +1569,8 @@ impl<'a> Popover<'a> {
             let done = settle_done.clone();
             TxHandler::from_erased(move |mut s, tx| {
                 lens(s.reborrow()).popups.pop_hover_clear(&key);
+                // A popover closed at once keeps its instant step; the dropdown's key steps do not use one.
+                tx.instant();
                 close_at_once(&toggle, done.as_ref(), s, tx);
             })
         });
