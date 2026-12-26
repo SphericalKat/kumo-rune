@@ -682,6 +682,9 @@ pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static
 /// It stays in the layer while the popup is closed. Its offset depends on `open`, so Rune animates the change with the
 /// popup's own curve and reports the end. `done` gets `true` after the opening motion and `false` after the closing
 /// motion.
+///
+/// Place the element inside the popup's own host, such as the `place` or layer host that the panel is in. Outside that
+/// host Rune does not report its motion end, so the callback never runs.
 pub(crate) fn settled(key: &str, open: bool, enter: Anim, exit: Anim, done: Option<&On<bool>>) -> Option<El> {
     let done = Rc::clone(done?);
     let anim = if open { enter } else { exit };
