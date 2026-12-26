@@ -1,5 +1,5 @@
-use kumo_rune::{Button, ButtonVariant, Size, Theme, icons};
-use rune::{El, row};
+use kumo_rune::{Badge, BadgeVariant, Button, ButtonVariant, Size, Theme, icons, say};
+use rune::{El, col, row};
 
 use super::Demos;
 
@@ -47,6 +47,68 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .href("/components/link")
         .title("Opens the Link component docs")
         .build_with(&s.ui, "btn-link-tooltip", k, layer);
+    let own_content = col()
+        .gap(8.0)
+        .child(
+            row()
+                .flex_wrap()
+                .items_center()
+                .gap(8.0)
+                .child(
+                    Button::new("Save draft")
+                        .content(|_, font, ink| {
+                            row()
+                                .items_center()
+                                .gap(6.0)
+                                .child(say("Save", font, ink))
+                                .child(rune::icon(&icons::CHECK, 16.0).color(ink).a11y_hidden())
+                                .child(say("draft", font, ink))
+                        })
+                        .build(k),
+                )
+                .child(
+                    Button::new("3 unread notifications")
+                        .icon(&icons::BELL)
+                        .content(|k, _, _| Badge::new("3", BadgeVariant::Secondary).build(k))
+                        .build(k),
+                ),
+        )
+        .child(
+            row()
+                .flex_wrap()
+                .items_center()
+                .gap(8.0)
+                .child(Button::new("Secondary").content(|_, font, ink| say("Secondary", font, ink)).build(k))
+                .child(Button::new("Primary").primary().content(|_, font, ink| say("Primary", font, ink)).build(k))
+                .child(Button::new("Ghost").ghost().content(|_, font, ink| say("Ghost", font, ink)).build(k))
+                .child(Button::new("Destructive").destructive().content(|_, font, ink| say("Destructive", font, ink)).build(k))
+                .child(Button::new("Outline").outline().content(|_, font, ink| say("Outline", font, ink)).build(k))
+                .child(
+                    Button::new("Secondary Destructive")
+                        .variant(ButtonVariant::SecondaryDestructive)
+                        .content(|_, font, ink| say("Secondary Destructive", font, ink))
+                        .build(k),
+                ),
+        )
+        .child(
+            row()
+                .flex_wrap()
+                .items_center()
+                .gap(12.0)
+                .child(Button::new("Extra Small").size(Size::Xs).content(|_, font, ink| say("Extra Small", font, ink)).build(k))
+                .child(Button::new("Small").size(Size::Sm).content(|_, font, ink| say("Small", font, ink)).build(k))
+                .child(Button::new("Base").size(Size::Base).content(|_, font, ink| say("Base", font, ink)).build(k))
+                .child(Button::new("Large").size(Size::Lg).content(|_, font, ink| say("Large", font, ink)).build(k)),
+        )
+        .child(
+            row()
+                .flex_wrap()
+                .items_center()
+                .gap(8.0)
+                .child(Button::new("Loading...").primary().loading(true).content(|_, font, ink| say("Loading...", font, ink)).build(k))
+                .child(Button::new("Disabled").disabled(true).content(|_, font, ink| say("Disabled", font, ink)).build(k))
+                .child(Button::new("Disabled").destructive().disabled(true).content(|_, font, ink| say("Disabled", font, ink)).build(k)),
+        );
     let disabled_links = row().items_center().gap(12.0)
         .child(
             Button::new("Disabled link")
@@ -80,5 +142,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Link as Button", links),
         ("Link Tooltip", link_tooltip),
         ("Disabled Link", disabled_links),
+        ("Own Content", own_content),
     ]
 }

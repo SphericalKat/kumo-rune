@@ -4,8 +4,8 @@ use std::rc::Rc;
 use rune::{El, PointerHandler, Side, StateAccess, Tx, TxHandler, el};
 use rune_headless::{self as headless, Lens};
 
-use super::{Close, row_key};
-use crate::base::On;
+use super::{Close, SubCtl, row_key};
+use crate::base::{On, settle_at_once};
 use crate::popup::{BRIDGE_WAIT, Bridge, Step, inside};
 use crate::ui::{MenuMemory, Ui};
 
@@ -72,6 +72,11 @@ impl Reach {
         Leave::After(due)
     }
 
+    /// Whether the pointer has neither started a way to the panel nor a closing time.
+    pub(super) fn is_idle(&self) -> bool {
+        self.bridge.is_none() && self.close_at.is_none()
+    }
+
     /// Keeps a closing time that is already running, or starts one after `delay`.
     pub(crate) fn keep_closing(&mut self, clock: f64, delay: f64) -> Leave {
         if let Some(due) = self.close_at {
@@ -99,6 +104,8 @@ pub(crate) struct Sub {
     /// When the resting pointer opens the pending submenu.
     pub open_at: Option<f64>,
     pub(super) reach: Reach,
+    /// The rect the submenu is placed against, when `anchor` names another element or a rect.
+    pub anchor_rect: Option<[f32; 4]>,
     /// The open submenu's panel rect and the side of its trigger.
     pub panel: Option<([f32; 4], Side)>,
 }
@@ -205,10 +212,15 @@ impl MenuMemory {
         self.sub.id.is_none()
     }
 
-    /// Starts closing the hovered submenu, keeping any closing time already running.
-    fn close_hovered_sub(&mut self, clock: f64) -> Leave {
-        let delay = self.sub.close_delay;
-        let leave = self.sub.reach.keep_closing(clock, delay);
+    /// Steps or starts closing the hovered submenu, keeping a bridge or closing time already running.
+    fn close_hovered_sub(&mut self, at: [f32; 2], clock: f64) -> Leave {
+        let leave = if self.sub.reach.is_idle() {
+            let geom = self.sub_geometry();
+            self.sub.reach.step(at, clock, geom)
+        } else {
+            let delay = self.sub.close_delay;
+            self.sub.reach.keep_closing(clock, delay)
+        };
         self.apply_sub_leave(&leave);
         leave
     }
@@ -459,11 +471,16 @@ pub(crate) fn pointer_watcher(
                     m.hover.reach.back();
                 }
                 if had_sub && m.sub.hovered {
-                    sub_leave = Some(m.close_hovered_sub(tx.clock()));
+                    sub_leave = Some(m.close_hovered_sub(at, tx.clock()));
                     sub_closed = had_sub && m.sub.id.is_none();
                 }
             } else if m.sub.id.is_none() && m.hover.opened {
-                root_leave = Some(m.hover.reach.keep_closing(tx.clock(), close_delay));
+                root_leave = Some(if m.hover.reach.is_idle() {
+                    let geom = m.hover_geometry(side, close_delay);
+                    m.hover.reach.step(at, tx.clock(), geom)
+                } else {
+                    m.hover.reach.keep_closing(tx.clock(), close_delay)
+                });
             }
         }
         let mut changed = touched;
@@ -500,16 +517,32 @@ pub(crate) fn report_sub(
     mut s: StateAccess<'_>,
     tx: &mut Tx,
 ) {
-    {
-        let m = (lens)(s.reborrow()).menus.entry(key.to_owned()).or_default();
-        if open {
-            m.sub.reported = Some(id.to_owned());
-        } else if m.sub.reported.as_deref() == Some(id) {
-            m.sub.reported = None;
-        }
-    }
+    mark_sub_reported(lens, key, id, open, s.reborrow());
     if let Some(toggle) = toggle {
         toggle(open).call(s, tx);
+    }
+}
+
+/// Like [`report_sub`], for a change without motion. The submenu's `onOpenChangeComplete` reports the end at once.
+pub(crate) fn report_sub_at_once(
+    lens: &Lens<Ui>,
+    key: &str,
+    id: &str,
+    open: bool,
+    ctl: &SubCtl,
+    mut s: StateAccess<'_>,
+    tx: &mut Tx,
+) {
+    mark_sub_reported(lens, key, id, open, s.reborrow());
+    settle_at_once(open, ctl.toggle.as_ref(), ctl.complete.as_ref(), s, tx);
+}
+
+fn mark_sub_reported(lens: &Lens<Ui>, key: &str, id: &str, open: bool, mut s: StateAccess<'_>) {
+    let m = (lens)(s.reborrow()).menus.entry(key.to_owned()).or_default();
+    if open {
+        m.sub.reported = Some(id.to_owned());
+    } else if m.sub.reported.as_deref() == Some(id) {
+        m.sub.reported = None;
     }
 }
 
