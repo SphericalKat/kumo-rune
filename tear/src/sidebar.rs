@@ -390,6 +390,10 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             format!("aside is {:.1} wide, want {want}", aside.rect[2])
         })?;
     }
+    if s.side.open() != open_before {
+        // The entries change their height while the sidebar turns, so the target of a running scroll is gone.
+        s.log.borrow_mut().pending = None;
+    }
     check_scroll(app, s)?;
     Ok(())
 }

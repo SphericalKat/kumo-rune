@@ -330,9 +330,15 @@ impl Watch {
 
     pub fn see(&mut self, frame: Frame) {
         if self.touched {
+            let after_key = self.key_until == f64::INFINITY && frame.time - self.touched_at < 0.1;
             self.touched_at = frame.time;
             // Focus can come back later than the key, as when a dialog has closed. Base UI shows what focus opens at once.
-            self.key_until = if self.by_key { f64::INFINITY } else { f64::NEG_INFINITY };
+            // A pointer that moves right after the key does not change that.
+            self.key_until = match (self.by_key, after_key) {
+                (true, _) => f64::INFINITY,
+                (_, true) => frame.time + 0.3,
+                _ => f64::NEG_INFINITY,
+            };
         }
         for p in frame.parts.iter().filter(|p| fits("*-tooltip", &p.path) && !p.leaving && !p.inert) {
             self.tips.insert(p.path.clone(), frame.time);
@@ -664,7 +670,9 @@ impl Watch {
             // One eased motion speeds up once and then slows down. If it speeds up again, it has a new target, as a toast
             // that leaves while it still makes room, and CSS starts its time anew.
             // The same holds if it goes back.
-            let again = matches!(run.steps[..], [.., (a, _), (b, _)] if b < a && step > b * 1.5 && step > slack);
+            let top = run.steps.iter().map(|s| s.0).fold(0.0, f32::max);
+            let again = matches!(run.steps[..], [.., (a, _), (b, _)]
+                if (b < a || b < top * 0.5) && step > b * 1.5 && step > slack);
             if again || back {
                 run.begin = before;
             }
