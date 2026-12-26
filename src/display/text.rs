@@ -114,6 +114,12 @@ impl Text {
         self
     }
 
+    /// Weight 700, the weight of an HTML `strong` element.
+    pub fn strong(mut self) -> Self {
+        self.weight = 700.0;
+        self
+    }
+
     /// The line height in points.
     pub fn leading(mut self, px: f32) -> Self {
         self.line = Some(px);
