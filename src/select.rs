@@ -1290,12 +1290,15 @@ impl<'a> Select<'a> {
         // The surface exists only while the list is open, so its mount and unmount are the open and close changes.
         // A modal list takes focus on open, so the trigger shows no ring. The highlighted row gets it, with its ring after
         // a key, and the list itself only when no row is highlighted.
-        let ring = highlight.is_some() && remembered.as_ref().is_some_and(|m| m.by_key);
+        // Without a `Ui`, no memory says how the list opened, so the ring of the trigger decides.
+        let opened_by_key = remembered.as_ref().map(|m| m.by_key);
+        let has_row = highlight.is_some();
         let (modal, focus) = (self.modal, highlight.map_or_else(|| panel.clone(), |i| wiring.option_key(i)));
         let (open, shut) = (wiring.open_change_complete.clone(), wiring.open_change_complete.clone());
         surface = surface
             .on_mount_handler(TxHandler::from_erased(move |s, tx| {
                 if modal {
+                    let ring = has_row && opened_by_key.unwrap_or_else(|| tx.focus_visible());
                     tx.focus(focus.clone(), ring);
                 }
                 if let Some(done) = &open {
