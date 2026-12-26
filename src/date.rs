@@ -1251,7 +1251,9 @@ impl DatePicker {
             .label(self.ctx.labels.month_title(month))
             .multiselectable(st.mode != DateMode::Single)
             .row_count(rows + 1)
-            .column_count(7 + usize::from(week_numbers));
+            .column_count(7 + usize::from(week_numbers))
+            // A row that the next month drops leaves at once, as in Kumo. The default exit would fade it.
+            .child_exit(Transition::none());
         for (w, week) in grid.weeks.into_iter().take(rows).enumerate() {
             let mut line = row().mt(8.0).h(CELL).w_full().role("row").row_index(w + 2);
             if week_numbers {
