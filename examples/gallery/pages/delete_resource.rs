@@ -5,31 +5,46 @@ use super::Demos;
 
 #[derive(Default)]
 pub struct State {
+    // code: Basic
     basic: DeleteFlow,
+    // end
+    // code: Worker Deletion
     worker: DeleteFlow,
+    // end
+    // code: Error State
     error: DeleteFlow,
+    error_msg: String,
+    // end
+    // code: Small
     small: DeleteFlow,
+    // end
+    // code: Basic | Worker Deletion | Error State | Small
     deleting: [bool; 4],
     due: [Option<f64>; 4],
-    error_msg: String,
+    // end
 }
 
+// code: Basic | Worker Deletion | Error State | Small
 fn page(s: &mut crate::State) -> &mut State {
     &mut s.pages.delete_resource
 }
+// end
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
+    // code: Basic | Worker Deletion | Error State | Small
     let (width, height) = s.window.get();
-    let p = &s.pages.delete_resource;
+    // end
+
+    // code: Basic
     DeleteResource::new(
         &s.ui,
         "delete-zone-basic",
         "Zone",
         "example.com",
-        &p.basic,
+        &s.pages.delete_resource.basic,
         |s: &mut crate::State| &mut page(s).basic,
     )
-    .deleting(p.deleting[0])
+    .deleting(s.pages.delete_resource.deleting[0])
     .viewport(width, height)
     .on_delete(|s: &mut crate::State, tx: &mut Tx| {
         let p = page(s);
@@ -43,15 +58,22 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         p.due[0] = None;
     })
     .build(k, layer);
+    let basic = Button::new("Delete Zone")
+        .destructive()
+        .on_press(|s: &mut crate::State| page(s).basic.open())
+        .build(k);
+    // end
+
+    // code: Worker Deletion
     DeleteResource::new(
         &s.ui,
         "delete-worker",
         "Worker",
         "api-gateway-worker",
-        &p.worker,
+        &s.pages.delete_resource.worker,
         |s: &mut crate::State| &mut page(s).worker,
     )
-    .deleting(p.deleting[1])
+    .deleting(s.pages.delete_resource.deleting[1])
     .viewport(width, height)
     .on_delete(|s: &mut crate::State, tx: &mut Tx| {
         let p = page(s);
@@ -65,16 +87,23 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         p.due[1] = None;
     })
     .build(k, layer);
+    let worker = Button::new("Delete Worker")
+        .destructive()
+        .on_press(|s: &mut crate::State| page(s).worker.open())
+        .build(k);
+    // end
+
+    // code: Error State
     DeleteResource::new(
         &s.ui,
         "delete-error",
         "Zone",
         "example.com",
-        &p.error,
+        &s.pages.delete_resource.error,
         |s: &mut crate::State| &mut page(s).error,
     )
-    .deleting(p.deleting[2])
-    .error((!p.error_msg.is_empty()).then(|| p.error_msg.clone()))
+    .deleting(s.pages.delete_resource.deleting[2])
+    .error((!s.pages.delete_resource.error_msg.is_empty()).then(|| s.pages.delete_resource.error_msg.clone()))
     .viewport(width, height)
     .on_delete(|s: &mut crate::State, tx: &mut Tx| {
         let p = page(s);
@@ -89,16 +118,23 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         p.error_msg.clear();
     })
     .build(k, layer);
+    let error = Button::new("Delete Zone")
+        .destructive()
+        .on_press(|s: &mut crate::State| page(s).error.open())
+        .build(k);
+    // end
+
+    // code: Small
     DeleteResource::new(
         &s.ui,
         "delete-small",
         "Zone",
         "example.com",
-        &p.small,
+        &s.pages.delete_resource.small,
         |s: &mut crate::State| &mut page(s).small,
     )
     .size(DialogSize::Sm)
-    .deleting(p.deleting[3])
+    .deleting(s.pages.delete_resource.deleting[3])
     .viewport(width, height)
     .on_delete(|s: &mut crate::State, tx: &mut Tx| {
         let p = page(s);
@@ -112,38 +148,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         p.due[3] = None;
     })
     .build(k, layer);
-    vec![
-        (
-            "Basic",
-            Button::new("Delete Zone")
-                .destructive()
-                .on_press(|s: &mut crate::State| page(s).basic.open())
-                .build(k),
-        ),
-        (
-            "Worker Deletion",
-            Button::new("Delete Worker")
-                .destructive()
-                .on_press(|s: &mut crate::State| page(s).worker.open())
-                .build(k),
-        ),
-        (
-            "Error State",
-            Button::new("Delete Zone")
-                .destructive()
-                .on_press(|s: &mut crate::State| page(s).error.open())
-                .build(k),
-        ),
-        (
-            "Small",
-            Button::new("Delete Zone")
-                .destructive()
-                .on_press(|s: &mut crate::State| page(s).small.open())
-                .build(k),
-        ),
-    ]
+    let small = Button::new("Delete Zone")
+        .destructive()
+        .on_press(|s: &mut crate::State| page(s).small.open())
+        .build(k);
+    // end
+
+    vec![("Basic", basic), ("Worker Deletion", worker), ("Error State", error), ("Small", small)]
 }
 
+// code: Basic | Worker Deletion | Error State | Small
 pub(crate) fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     let p = page(s);
     let mut changed = false;
@@ -165,3 +179,4 @@ pub(crate) fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     }
     changed
 }
+// end

@@ -269,16 +269,36 @@ struct HashScene {
 
 pub struct State {
     width: f32,
+    // code: Load States
     load: LoadStates,
+    // end
+    // code: Hero
     hero: DemoScene,
+    // end
+    // code: Repository
     repository: ArtifactsState,
+    // end
+    // code: State
     state_demo: ArtifactsState,
+    // end
+    // code: Hash
     hash: HashScene,
+    // end
+    // code: Router Link
     router: ArtifactsState,
+    // end
+    // code: Composed
     composed: DemoScene,
+    // end
+    // code: Renderers
     renderers: DemoScene,
-    refresh: DemoScene,
+    // end
+    // code: Links
     links: DemoScene,
+    // end
+    // code: Refresh
+    refresh: DemoScene,
+    // end
 }
 
 impl Default for State {
@@ -361,23 +381,21 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     };
 
     // 0. Hero: the whole block on the made-up API across two namespaces.
+    // code: Hero
     let hero_options = demo_options(DEMO_NAMESPACES.iter().map(|ns| (*ns).to_owned()).collect());
-    let mut links_options = hero_options.clone();
-    links_options.get_href = Some(std::rc::Rc::new(|next| {
-        let query = kumo_rune::artifacts::format_location(next);
-        format!("/repos?{query}")
-    }));
-    let hero_data = scene_data(&page.hero, &hero_options);
-    let hero = demo_artifacts(&s.ui, &page.hero, &hero_options, &hero_data, hero_scene, "artifacts-hero", None, width, window)
+    let hero_data = scene_data(&s.pages.artifacts.hero, &hero_options);
+    let hero = demo_artifacts(&s.ui, &s.pages.artifacts.hero, &hero_options, &hero_data, hero_scene, "artifacts-hero", None, width, window)
         .build(k, layer)
         .min_h(560.0);
     let hero = col().w_full().on_layout_handler(measure()).child(hero);
+    // end
 
     // 1. Repository: the starter loaders inside one repository.
+    // code: Repository
     let repo_options = ArtifactsOptions::default();
-    let repo_data = starter_data(page.repository.location.as_ref(), "");
-    let repository = Artifacts::new(&s.ui, &page.repository, &repo_data, &repo_options, |s: &mut crate::State| {
-        &mut state(s).repository
+    let repo_data = starter_data(s.pages.artifacts.repository.location.as_ref(), "");
+    let repository = Artifacts::new(&s.ui, &s.pages.artifacts.repository, &repo_data, &repo_options, |s: &mut crate::State| {
+        &mut s.pages.artifacts.repository
     })
     .key("artifacts-repository")
     .width(width)
@@ -385,32 +403,38 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .viewport_height(window.1)
     .build(k, layer);
     let repository = col().w_full().on_layout_handler(measure()).child(repository);
+    // end
 
     // 2. Load states: the repository list with ready, loading, failed and empty data.
-    let load = load_states(page, &s.ui, width, window, k, layer);
+    // code: Load States
+    let load = load_states(&s.pages.artifacts, &s.ui, width, window, k, layer);
+    // end
 
     // 3. State: the starter loaders with the place in plain app state.
+    // code: State
     let state_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..ArtifactsOptions::default() };
-    let state_data = starter_data(page.state_demo.location.as_ref(), "");
-    let state_demo = state_artifacts(&s.ui, page, width, window, &state_options, &state_data, k, layer);
+    let state_data = starter_data(s.pages.artifacts.state_demo.location.as_ref(), "");
+    let state_demo = state_artifacts(&s.ui, &s.pages.artifacts, width, window, &state_options, &state_data, k, layer);
     let state_demo = col().w_full().on_layout_handler(measure()).child(state_demo.min_h(520.0));
+    // end
 
     // 4. Hash: two namespaces, a fork that adds a row, and a message.
+    // code: Hash
     let hash_options = ArtifactsOptions {
         namespaces: vec!["alpha".into(), "beta".into()],
         can_fork: true,
         ..ArtifactsOptions::default()
     };
-    let hash_data = hash_data(page);
-    let hash = Artifacts::new(&s.ui, &page.hash.artifacts, &hash_data, &hash_options, |s: &mut crate::State| {
-        &mut state(s).hash.artifacts
+    let hash_data = hash_data(&s.pages.artifacts);
+    let hash = Artifacts::new(&s.ui, &s.pages.artifacts.hash.artifacts, &hash_data, &hash_options, |s: &mut crate::State| {
+        &mut s.pages.artifacts.hash.artifacts
     })
     .key("artifacts-hash")
     .width(width)
     .viewport_width(window.0)
     .viewport_height(window.1)
     .on_fork_repo(|s: &mut crate::State, name, source| {
-        let scene = &mut state(s).hash;
+        let scene = &mut s.pages.artifacts.hash;
         scene.message = format!("Forked {} into {name}", source.repo);
         scene.repos.push(Repo { namespace: Some(source.namespace.clone()), name: name.to_owned(), ..Repo::default() });
         scene.artifacts.refresh();
@@ -418,16 +442,18 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     })
     .build(k, layer);
     let mut hash_col = col().w_full().gap(0.0).on_layout_handler(measure());
-    if !page.hash.message.is_empty() {
-        hash_col = hash_col.child(Text::new(page.hash.message.clone()).build(k));
+    if !s.pages.artifacts.hash.message.is_empty() {
+        hash_col = hash_col.child(Text::new(s.pages.artifacts.hash.message.clone()).build(k));
     }
     hash_col = hash_col.child(hash);
     let hash = hash_col;
+    // end
 
     // 5. Router link: a URL shown above the block, parsed into its place.
+    // code: Router Link
     let router_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..ArtifactsOptions::default() };
-    let router_data = starter_data(page.router.location.as_ref(), "");
-    let router_url = match &page.router.location {
+    let router_data = starter_data(s.pages.artifacts.router.location.as_ref(), "");
+    let router_url = match &s.pages.artifacts.router.location {
         None => "/repos".to_owned(),
         Some(location) => format!("/repos?{}", kumo_rune::artifacts::format_location(Some(location))),
     };
@@ -439,23 +465,27 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .font(kumo_rune::type_::SM)
     .color(k.text_subtle);
     let router =
-        Artifacts::new(&s.ui, &page.router, &router_data, &router_options, |s: &mut crate::State| &mut state(s).router)
-            .key("artifacts-router")
-            .width(width)
-            .viewport_width(window.0)
-            .viewport_height(window.1)
-            .build(k, layer)
-            .min_h(520.0);
+        Artifacts::new(&s.ui, &s.pages.artifacts.router, &router_data, &router_options, |s: &mut crate::State| {
+            &mut s.pages.artifacts.router
+        })
+        .key("artifacts-router")
+        .width(width)
+        .viewport_width(window.0)
+        .viewport_height(window.1)
+        .build(k, layer)
+        .min_h(520.0);
     let router = col().w_full().gap(12.0).on_layout_handler(measure()).child(router_words).child(router);
+    // end
 
     // 6. Composed: French labels and a custom layout with a sidebar.
+    // code: Composed
     let french = french_labels();
     let composed_options = demo_options(Vec::new());
-    let composed_data = scene_data(&page.composed, &composed_options);
+    let composed_data = scene_data(&s.pages.artifacts.composed, &composed_options);
     let wide = window.0 >= 768.0;
     let composed = demo_artifacts(
         &s.ui,
-        &page.composed,
+        &s.pages.artifacts.composed,
         &composed_options,
         &composed_data,
         composed_scene,
@@ -464,17 +494,19 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         width,
         window,
     )
-    .repository(move |parts, k, layer| composed_layout(parts, page, width, wide, k, layer))
+    .repository(move |parts, k, layer| composed_layout(parts, &s.pages.artifacts, width, wide, k, layer))
     .build(k, layer)
     .min_h(520.0);
     let composed = col().w_full().on_layout_handler(measure()).child(composed);
+    // end
 
     // 7. Renderers: the built-in previews, HTML and one type of the app's own.
+    // code: Renderers
     let renderers_options = ArtifactsOptions { previews: demo_previews(), ..demo_options(Vec::new()) };
-    let renderers_data = scene_data(&page.renderers, &renderers_options);
+    let renderers_data = scene_data(&s.pages.artifacts.renderers, &renderers_options);
     let renderers = demo_artifacts(
         &s.ui,
-        &page.renderers,
+        &s.pages.artifacts.renderers,
         &renderers_options,
         &renderers_data,
         renderers_scene,
@@ -486,20 +518,29 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .build(k, layer)
     .min_h(560.0);
     let renderers = col().w_full().on_layout_handler(measure()).child(renderers);
+    // end
 
     // 8. Links: places get an address through `get_href`. Kept last so the other demo numbers stay.
-    let links_data = scene_data(&page.links, &links_options);
-    let links = demo_artifacts(&s.ui, &page.links, &links_options, &links_data, links_scene, "artifacts-links", None, width, window)
+    // code: Links
+    let mut links_options = demo_options(DEMO_NAMESPACES.iter().map(|ns| (*ns).to_owned()).collect());
+    links_options.get_href = Some(std::rc::Rc::new(|next| {
+        let query = kumo_rune::artifacts::format_location(next);
+        format!("/repos?{query}")
+    }));
+    let links_data = scene_data(&s.pages.artifacts.links, &links_options);
+    let links = demo_artifacts(&s.ui, &s.pages.artifacts.links, &links_options, &links_data, links_scene, "artifacts-links", None, width, window)
         .build(k, layer)
         .min_h(560.0);
     let links = col().w_full().on_layout_handler(measure()).child(links);
+    // end
 
     // 9. Refresh: the repository reloads every two seconds while the window is visible.
+    // code: Refresh
     let refresh_options = demo_options(Vec::new());
-    let refresh_data = scene_data(&page.refresh, &refresh_options);
+    let refresh_data = scene_data(&s.pages.artifacts.refresh, &refresh_options);
     let refresh_block = demo_artifacts(
         &s.ui,
-        &page.refresh,
+        &s.pages.artifacts.refresh,
         &refresh_options,
         &refresh_data,
         refresh_scene,
@@ -511,8 +552,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .refresh_interval(2.0)
     .build(k, layer)
     .min_h(520.0);
-    let reloads = Text::new(format!("Reloads: {}", page.refresh.reloads)).build(k);
+    let reloads = Text::new(format!("Reloads: {}", s.pages.artifacts.refresh.reloads)).build(k);
     let refresh = col().w_full().gap(12.0).on_layout_handler(measure()).child(reloads).child(refresh_block);
+    // end
 
     vec![
         ("Hero", hero),
