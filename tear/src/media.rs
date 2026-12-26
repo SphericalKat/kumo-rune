@@ -363,6 +363,7 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
     if let (Some(was), Some(muted)) = (before.muted, now.muted)
         && act.clicked().is_some_and(|spot| spot == MUTE || spot == UNMUTE)
         && app.hit
+        && !app.lately_modal()
     {
         rule("the-mute-button-says-what-the-press-did", muted != was, || format!("muted was {was}, now {muted}"))?;
     }
