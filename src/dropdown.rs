@@ -835,7 +835,7 @@ fn wire_press(trig: El, w: &MenuBuild<'_>) -> El {
     let (first, def, pressed) =
         (w.first_id.map(|id| format!("{content}-item-{id}")), w.default_sub.map(str::to_owned), w.app_open);
     trig.on_press(TxHandler::from_erased(move |mut s, tx| {
-        let by_keys = tx.by_keys() || tx.focus_visible();
+        let by_keys = tx.by_keys();
         let (stick, was_open, open_sub) = {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
             (m.sticky_hover(tx.clock()), pressed || m.hover.opened, m.sub.reported.clone())
@@ -1772,7 +1772,7 @@ fn closer(
             close_at_once(&toggle, complete.as_ref(), s, tx);
         } else {
             if let Some(target) = &focus_return {
-                tx.return_focus(target.clone(), false);
+                tx.return_focus(target.clone(), tx.by_keys());
             }
             toggle(false).call(s, tx);
         }
