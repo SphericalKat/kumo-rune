@@ -1,14 +1,14 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, AnimExt, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
+    Anim, BoolHandler, Curve, Drag, DragHandler, Edge, El, IconSource, IntoPressHandler, LayoutHandler, Phase,
     PointerHandler, ScrollSpec, Transition, Tx, TxHandler, col, el, live::Property, row,
 };
 use rune_headless as headless;
 
 use crate::base::{
     DRAWER, EASE, EASE_OUT, FAST, ModalLayer, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, on, page_highlight,
-    recolor, ringed, say, say_pretty, selectable_texts, still, watch_keys,
+    recolor, ringed, say, say_pretty, selectable_texts, settled, still, watch_keys,
 };
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -94,7 +94,7 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// Runs with `true` once the opening motion ends. It does not run when the dialog closes.
+    /// Runs with `true` when the opening motion ends, and with `false` when the closing motion ends.
     pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change_complete = Some(on(f));
         self
@@ -171,6 +171,9 @@ impl<'a> Dialog<'a> {
         let desktop = w >= 640.0;
         let top = if desktop { 64.0 } else { 32.0 };
         let place = col().w_full().h_full().items_center().px(16.0).pt(top);
+        let curve = Curve::tween_proportional(0.15, EASE);
+        let done = self.on_open_change_complete.take();
+        let place = place.children(settled(&self.key, self.open, curve, curve, done.as_ref()));
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             if let Some(ui) = self.ui {
@@ -239,7 +242,6 @@ impl<'a> Dialog<'a> {
             Some(ui) => ui.watch_dialog(&self.key, panel, 0.15, EASE),
             None => panel,
         };
-        let curve = Curve::tween_proportional(0.15, EASE);
         mount_with(
             dialog,
             panel,
@@ -252,7 +254,6 @@ impl<'a> Dialog<'a> {
             self.key.clone(),
             self.trigger_key,
             k,
-            self.on_open_change_complete.take(),
             layer,
         );
     }
@@ -508,7 +509,7 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
-    /// Runs with `true` once the opening motion ends. It does not run when the dialog closes.
+    /// Runs with `true` when the opening motion ends, and with `false` when the closing motion ends.
     pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change_complete = Some(on(f));
         self
@@ -534,6 +535,13 @@ impl<'a> LayerDialog<'a> {
             LayerDialogAlign::Center => place.px(16.0).justify_center().py(24.0),
             LayerDialogAlign::Top => place.px(16.0).justify_start().pt(64.0).pb(24.0),
         };
+        let leaving = self.ui.sheet(&self.key).leaving;
+        let enter =
+            if desktop { Curve::tween_proportional(0.2, DRAWER) } else { Curve::tween_proportional(0.45, DRAWER) };
+        let exit = Curve::tween_proportional(if desktop { 0.2 } else { leaving.unwrap_or(0.4) }, DRAWER);
+        let (enter, exit) = if self.still { (Anim::INSTANT, Anim::INSTANT) } else { (enter, exit) };
+        let done = self.on_open_change_complete.take();
+        let place = place.children(settled(&self.key, self.open, enter, exit, done.as_ref()));
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             let seconds = if desktop { 0.2 } else { self.ui.sheet(&self.key).leaving.unwrap_or(0.4) as f64 };
@@ -772,11 +780,6 @@ impl<'a> LayerDialog<'a> {
         if let Some(desc) = self.description.clone() {
             dialog = dialog.description(desc);
         }
-        let enter =
-            if desktop { Curve::tween_proportional(0.2, DRAWER) } else { Curve::tween_proportional(0.45, DRAWER) };
-        let exit = Curve::tween_proportional(if desktop { 0.2 } else { sheet.leaving.unwrap_or(0.4) }, DRAWER);
-        let instant = Anim::INSTANT;
-        let (enter, exit) = if self.still { (instant, instant) } else { (enter, exit) };
         let from = if desktop {
             Transition::offset(0.0, 8.0).combined(Transition::opacity())
         } else {
@@ -806,7 +809,6 @@ impl<'a> LayerDialog<'a> {
             self.key.clone(),
             self.trigger_key.clone(),
             k,
-            self.on_open_change_complete.take(),
             layer,
         );
     }
@@ -926,7 +928,6 @@ fn mount_with(
     id: String,
     owner: Option<String>,
     k: &Theme,
-    complete: Option<On<bool>>,
     layer: &mut Vec<El>,
 ) {
     let fill = k.recessed.alpha(0.8);
@@ -946,14 +947,6 @@ fn mount_with(
     let mut panel = moving(panel, from, enter, exit);
     if solid {
         panel = panel.transition_opacity_motion(Anim::INSTANT, exit);
-    }
-    if let Some(cb) = complete {
-        let enter = enter.completion(2);
-        panel = panel.transition_motion(enter, exit).on_anim_complete_handler(move |mut s, token, finished, tx| {
-            if token == 2 && finished {
-                cb(true).call(s.reborrow(), tx);
-            }
-        });
     }
     let panel = watch_keys(panel);
     if let Some(close) = close {

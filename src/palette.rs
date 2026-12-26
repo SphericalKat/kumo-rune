@@ -1,15 +1,14 @@
 use std::rc::Rc;
 
 use rune::{
-    Anim, AnimExt, Color, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent,
-    KeyHandler, PointerHandler, ScrollSpec, TextHighlight, TextStyle, Transition, TxHandler, col, el, live::Property,
-    row,
+    Anim, Color, Cursor, Curve, EditLens, El, HasPopup, IconSource, IntoPressHandler, Key, KeyEvent, KeyHandler,
+    PointerHandler, ScrollSpec, TextHighlight, TextStyle, Transition, TxHandler, col, el, live::Property, row,
 };
 use rune_headless::Lens;
 
 use crate::base::{
     EASE, FAST, On, POPUP, SHADOW_XS, browser_outline_for, fade, glyph, on, recolor, ringed, row_fill, row_fill_steady,
-    say, still,
+    say, settled, still,
 };
 use crate::input::bare;
 use crate::loader::Loader;
@@ -902,6 +901,9 @@ fn mount_dialog(
 ) {
     let curve = Curve::tween_proportional(POPUP, EASE);
     let mut host = col().key(format!("{key}-layer")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center();
+    if let Some(done) = settled(&key, content.is_some(), curve, curve, complete.as_ref()) {
+        host = host.child(done);
+    }
     if let Some(content) = content {
         let scrim = recolor(
             el().key(format!("{key}-scrim"))
@@ -922,19 +924,8 @@ fn mount_dialog(
             .key(format!("{key}-dialog"))
             .role("dialog")
             .label("Command palette")
-            .transition(Transition::scale(0.9));
-        panel = match &complete {
-            Some(cb) => {
-                let enter = curve.completion(2);
-                let cb = cb.clone();
-                panel.transition_motion(enter, curve).on_anim_complete_handler(move |mut s, token, finished, tx| {
-                    if token == 2 && finished {
-                        cb(true).call(s.reborrow(), tx);
-                    }
-                })
-            }
-            None => panel.transition_motion(curve, curve),
-        };
+            .transition(Transition::scale(0.9))
+            .transition_motion(curve, curve);
         panel = match close {
             Some(close) => panel.modal_handler(true, close),
             None => panel.modal_trap(),
@@ -999,7 +990,7 @@ impl CommandPaletteDialog {
         self
     }
 
-    /// Runs with `true` once the opening motion ends. It does not run when the dialog closes.
+    /// Runs with `true` when the opening motion ends, and with `false` when the closing motion ends.
     pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change_complete = Some(on(f));
         self
@@ -1178,7 +1169,7 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    /// Runs with `true` once the opening motion ends. It does not run when the dialog closes.
+    /// Runs with `true` when the opening motion ends, and with `false` when the closing motion ends.
     pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open_change_complete = Some(on(f));
         self
