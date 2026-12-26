@@ -791,7 +791,6 @@ impl PopupWire {
             .child(field.shrink())
     }
 
-    #[allow(clippy::too_many_arguments)]
     /// Whether a point is on the anchor or on the open list.
     fn covers(&self, mut s: StateAccess<'_>, at: [f32; 2]) -> bool {
         let mem = (self.state)(s.reborrow());
