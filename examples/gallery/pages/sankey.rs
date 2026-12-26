@@ -8,17 +8,17 @@ use super::Demos;
 
 #[derive(Default)]
 pub struct State {
+    // code: Drill-Down Filtering
     selected_source: Option<String>,
     selected_target: Option<String>,
+    // end
 }
 
-fn state(s: &mut crate::State) -> &mut State {
-    &mut s.pages.sankey
-}
-
+// code: Multi-Level Flow | Drill-Down Filtering
 fn light(i: usize) -> Color {
     ChartPalette::color(i, Theme::light())
 }
+// end
 
 fn basic_nodes() -> Vec<SankeyNode> {
     vec![
@@ -68,6 +68,7 @@ fn rich_links() -> Vec<SankeyLink> {
     ]
 }
 
+// code: Rich Tooltips
 fn arial(size: f32, weight: f32, lh: f32) -> TextStyle {
     TextStyle::new(size, weight).family(Family::Named("Arial")).lh(lh)
 }
@@ -75,7 +76,9 @@ fn arial(size: f32, weight: f32, lh: f32) -> TextStyle {
 fn measure(words: &str, style: TextStyle) -> f32 {
     rune::text::measure(words, &[], style, None).0
 }
+// end
 
+// code: Drill-Down Filtering
 fn say(words: String, style: TextStyle, color: Color) -> El {
     let (up, down) = (0.96875 * style.size, 0.2412 * style.size);
     let line = style.line_px();
@@ -87,6 +90,43 @@ fn say(words: String, style: TextStyle, color: Color) -> El {
 const SOURCE_NAMES: [&str; 3] = ["Users", "Networks", "Devices"];
 const TARGET_NAMES: [&str; 3] = ["Apps", "Tunnels", "BYOIP"];
 
+fn drill_data(s: &crate::State) -> (Vec<SankeyNode>, Vec<SankeyLink>) {
+    if s.pages.sankey.selected_source.is_none() && s.pages.sankey.selected_target.is_none() {
+        let nodes = ALL_NODES.iter().map(|&(name, value, ci)| SankeyNode::new(name).value(value).color(light(ci))).collect();
+        let links = ALL_LINKS.iter().map(|&(source, target, value)| SankeyLink::new(source, target, value)).collect();
+        return (nodes, links);
+    }
+    let source_idx = s.pages.sankey.selected_source.as_deref().and_then(|name| ALL_NODES.iter().position(|n| n.0 == name));
+    let target_idx = s.pages.sankey.selected_target.as_deref().and_then(|name| ALL_NODES.iter().position(|n| n.0 == name));
+    let relevant: Vec<(usize, usize, f64)> = ALL_LINKS
+        .iter()
+        .copied()
+        .filter(|&(source, target, _)| match (source_idx, target_idx) {
+            (Some(si), Some(ti)) => source == si && target == ti,
+            (Some(si), None) => source == si,
+            (None, Some(ti)) => target == ti,
+            (None, None) => true,
+        })
+        .collect();
+    let mut sums: [Option<f64>; 6] = [None; 6];
+    for &(source, target, value) in &relevant {
+        sums[source] = Some(sums[source].unwrap_or(0.0) + value);
+        sums[target] = Some(sums[target].unwrap_or(0.0) + value);
+    }
+    let mut nodes = Vec::new();
+    let mut mapping = [0; 6];
+    for (i, &(name, _, ci)) in ALL_NODES.iter().enumerate() {
+        if let Some(total) = sums[i] {
+            mapping[i] = nodes.len();
+            nodes.push(SankeyNode::new(name).value(total).color(light(ci)));
+        }
+    }
+    let links = relevant.iter().map(|&(source, target, value)| SankeyLink::new(mapping[source], mapping[target], value)).collect();
+    (nodes, links)
+}
+// end
+
+// Sample data for the demos. The names and values are the same as Kumo's examples.
 const ALL_NODES: [(&str, f64, usize); 6] = [
     ("Users", 103600.0, 0),
     ("Networks", 84100.0, 1),
@@ -108,57 +148,60 @@ const ALL_LINKS: [(usize, usize, f64); 9] = [
     (2, 5, 20400.0),
 ];
 
-fn drill_data(page: &State) -> (Vec<SankeyNode>, Vec<SankeyLink>) {
-    if page.selected_source.is_none() && page.selected_target.is_none() {
-        let nodes = ALL_NODES.iter().map(|&(name, value, ci)| SankeyNode::new(name).value(value).color(light(ci))).collect();
-        let links = ALL_LINKS.iter().map(|&(s, t, v)| SankeyLink::new(s, t, v)).collect();
-        return (nodes, links);
-    }
-    let source_idx = page.selected_source.as_deref().and_then(|name| ALL_NODES.iter().position(|n| n.0 == name));
-    let target_idx = page.selected_target.as_deref().and_then(|name| ALL_NODES.iter().position(|n| n.0 == name));
-    let relevant: Vec<(usize, usize, f64)> = ALL_LINKS
-        .iter()
-        .copied()
-        .filter(|&(s, t, _)| match (source_idx, target_idx) {
-            (Some(si), Some(ti)) => s == si && t == ti,
-            (Some(si), None) => s == si,
-            (None, Some(ti)) => t == ti,
-            (None, None) => true,
-        })
-        .collect();
-    let mut involved = [false; 6];
-    for &(s, t, _) in &relevant {
-        involved[s] = true;
-        involved[t] = true;
-    }
-    let mut sums: [Option<f64>; 6] = [None; 6];
-    for &(s, t, v) in &relevant {
-        sums[s] = Some(sums[s].unwrap_or(0.0) + v);
-        sums[t] = Some(sums[t].unwrap_or(0.0) + v);
-    }
-    let mut nodes = Vec::new();
-    let mut mapping: [usize; 6] = [0; 6];
-    for (i, &(name, value, ci)) in ALL_NODES.iter().enumerate() {
-        if involved[i] {
-            mapping[i] = nodes.len();
-            nodes.push(SankeyNode::new(name).value(sums[i].unwrap_or(value)).color(light(ci)));
-        }
-    }
-    let links = relevant.iter().map(|&(s, t, v)| SankeyLink::new(mapping[s], mapping[t], v)).collect();
-    (nodes, links)
-}
-
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
-    let page = &s.pages.sankey;
+    // code: Basic Sankey
+    let basic_sankey = SankeyChart::new(&s.ui, "sankey-0", basic_nodes(), basic_links()).height(350.0).build(k);
+    // end
+
+    // code: Basic
+    let basic = SankeyChart::new(&s.ui, "sankey-1", basic_nodes(), basic_links()).height(350.0).build(k);
+    // end
+
+    // code: Multi-Level Flow
+    let multi_nodes = vec![
+        SankeyNode::new("Input 1").color(light(0)),
+        SankeyNode::new("Input 2").color(light(1)),
+        SankeyNode::new("Process A").color(light(2)),
+        SankeyNode::new("Process B").color(light(3)),
+        SankeyNode::new("Output X").color(light(4)),
+        SankeyNode::new("Output Y").color(light(5)),
+    ];
+    let multi_links = vec![
+        SankeyLink::new(0, 2, 40.0),
+        SankeyLink::new(0, 3, 20.0),
+        SankeyLink::new(1, 2, 30.0),
+        SankeyLink::new(1, 3, 35.0),
+        SankeyLink::new(2, 4, 50.0),
+        SankeyLink::new(2, 5, 20.0),
+        SankeyLink::new(3, 4, 25.0),
+        SankeyLink::new(3, 5, 30.0),
+    ];
+    let multi = SankeyChart::new(&s.ui, "sankey-2", multi_nodes, multi_links)
+        .height(350.0)
+        .node_width(20.0)
+        .node_padding(15.0)
+        .build(k);
+    // end
+
+    // code: Full-Width Layout
+    let full = SankeyChart::new(&s.ui, "sankey-3", basic_nodes(), basic_links())
+        .height(350.0)
+        .left(0.0)
+        .right(0.0)
+        .build(k);
+    // end
+
+    // code: Rich Tooltips
     let dark = k.dark;
     let rich_formatter = move |params: SankeyTooltipParams| -> Option<ChartTooltip> {
-        let (fg, _) = if dark { (Color::srgb(0xb3b4b7), Color::srgb(0x3a3e44)) } else { (Color::srgb(0x6d6e73), Color::srgb(0xffffff)) };
+        let fg = if dark { Color::srgb(0xb3b4b7) } else { Color::srgb(0x6d6e73) };
         let strong = arial(14.0, 700.0, 21.0);
         let normal = arial(14.0, 400.0, 21.0);
         match params {
             SankeyTooltipParams::Node { name, node, color } => {
                 let mut content = col().child(
-                    row().w_full()
+                    row()
+                        .w_full()
                         .items_center()
                         .gap(6.0)
                         .mb(4.0)
@@ -176,7 +219,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                     width = width.max(measure(key, normal) + 16.0 + measure(&formatted, strong));
                     height += 21.0;
                     content = content.child(
-                        row().w_full()
+                        row()
+                            .w_full()
                             .justify_between()
                             .gap(16.0)
                             .child(text(key.clone()).font(normal).color(fg))
@@ -197,62 +241,38 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             }
         }
     };
-
-    let basic = |key: &str| {
-        SankeyChart::new(&s.ui, key, basic_nodes(), basic_links()).height(350.0).build(k)
-    };
-    let multi_nodes: Vec<SankeyNode> = ["Input 1", "Input 2", "Process A", "Process B", "Output X", "Output Y"]
-        .iter()
-        .enumerate()
-        .map(|(i, name)| SankeyNode::new(*name).color(light(i)))
-        .collect();
-    let multi_links = vec![
-        SankeyLink::new(0, 2, 40.0),
-        SankeyLink::new(0, 3, 20.0),
-        SankeyLink::new(1, 2, 30.0),
-        SankeyLink::new(1, 3, 35.0),
-        SankeyLink::new(2, 4, 50.0),
-        SankeyLink::new(2, 5, 20.0),
-        SankeyLink::new(3, 4, 25.0),
-        SankeyLink::new(3, 5, 30.0),
-    ];
-    let multi = SankeyChart::new(&s.ui, "sankey-2", multi_nodes, multi_links)
-        .height(350.0)
-        .node_width(20.0)
-        .node_padding(15.0)
-        .build(k);
-    let full = SankeyChart::new(&s.ui, "sankey-3", basic_nodes(), basic_links())
-        .height(350.0)
-        .left(0.0)
-        .right(0.0)
-        .build(k);
     let rich = SankeyChart::new(&s.ui, "sankey-4", rich_nodes(), rich_links())
         .height(300.0)
         .tooltip_formatter(rich_formatter)
         .build(k);
+    // end
+
+    // code: Interactive
     let interactive = SankeyChart::new(&s.ui, "sankey-5", basic_nodes(), basic_links())
         .height(350.0)
         .on_node_click(|_: &mut crate::State, _| {})
         .on_link_click(|_: &mut crate::State, _| {})
         .build(k);
-    let (drill_nodes, drill_links) = drill_data(page);
+    // end
+
+    // code: Drill-Down Filtering
+    let (drill_nodes, drill_links) = drill_data(s);
     let drill_chart = SankeyChart::new(&s.ui, "sankey-6", drill_nodes, drill_links)
         .height(300.0)
         .on_node_click(|s: &mut crate::State, index| {
-            let page = state(s);
-            let (nodes, _) = drill_data(page);
+            let (nodes, _) = drill_data(s);
             let Some(node) = nodes.get(index) else { return };
             let name = node.name.clone();
             if SOURCE_NAMES.contains(&name.as_str()) {
-                page.selected_source = if page.selected_source.as_deref() == Some(name.as_str()) { None } else { Some(name) };
+                s.pages.sankey.selected_source = if s.pages.sankey.selected_source.as_deref() == Some(name.as_str()) { None } else { Some(name) };
             } else if TARGET_NAMES.contains(&name.as_str()) {
-                page.selected_target = if page.selected_target.as_deref() == Some(name.as_str()) { None } else { Some(name) };
+                s.pages.sankey.selected_target = if s.pages.sankey.selected_target.as_deref() == Some(name.as_str()) { None } else { Some(name) };
             }
         })
         .build(k);
-    let has_selection = page.selected_source.is_some() || page.selected_target.is_some();
+    let has_selection = s.pages.sankey.selected_source.is_some() || s.pages.sankey.selected_target.is_some();
     let label = if has_selection {
-        let parts: Vec<&str> = [page.selected_source.as_deref(), page.selected_target.as_deref()].into_iter().flatten().collect();
+        let parts: Vec<&str> = [s.pages.sankey.selected_source.as_deref(), s.pages.sankey.selected_target.as_deref()].into_iter().flatten().collect();
         format!("Showing: {}", parts.join(" → "))
     } else {
         "Click a node to filter".to_owned()
@@ -260,30 +280,25 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let line_style = kumo_rune::type_::SM;
     let mut head = row().items_center().gap(8.0).child(say(label, line_style, k.text_subtle));
     if has_selection {
-        head = head.child(
-            say("Reset".to_owned(), line_style, Color::srgb(0xf6821f))
-                .on_press(|s: &mut crate::State| {
-                    let page = state(s);
-                    page.selected_source = None;
-                    page.selected_target = None;
-                }),
-        );
+        head = head.child(say("Reset".to_owned(), line_style, Color::srgb(0xf6821f)).on_press(|s: &mut crate::State| {
+            s.pages.sankey.selected_source = None;
+            s.pages.sankey.selected_target = None;
+        }));
     }
     let drill = col().w_full().gap(8.0).child(head).child(drill_chart);
+    // end
 
-    let inline_nodes: Vec<SankeyNode> = [
-        ("Workloads", 109870.0),
-        ("Users", 45.0),
-        ("API Management", 42.0),
-        ("Device Enrollment", 38.0),
-        ("Service Token", 109870.0),
-        ("Self-hosted", 109826.0),
-        ("Tunnels", 87.0),
-        ("Mesh", 87.0),
-    ]
-    .iter()
-    .map(|&(name, value)| SankeyNode::new(name).value(value))
-    .collect();
+    // code: Inline Label Layout
+    let inline_nodes = vec![
+        SankeyNode::new("Workloads").value(109870.0),
+        SankeyNode::new("Users").value(45.0),
+        SankeyNode::new("API Management").value(42.0),
+        SankeyNode::new("Device Enrollment").value(38.0),
+        SankeyNode::new("Service Token").value(109870.0),
+        SankeyNode::new("Self-hosted").value(109826.0),
+        SankeyNode::new("Tunnels").value(87.0),
+        SankeyNode::new("Mesh").value(87.0),
+    ];
     let inline_links = vec![
         SankeyLink::new(0, 4, 80000.0),
         SankeyLink::new(0, 5, 29870.0),
@@ -295,16 +310,19 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .height(300.0)
         .node_label_layout(NodeLabelLayout::Inline)
         .build(k);
+    // end
 
+    // code: Percentage Insets
     let percent = SankeyChart::new(&s.ui, "sankey-8", basic_nodes(), basic_links())
         .height(350.0)
         .left_percent(12.0)
         .right_percent(18.0)
         .build(k);
+    // end
 
     vec![
-        ("Basic Sankey", basic("sankey-0")),
-        ("Basic", basic("sankey-1")),
+        ("Basic Sankey", basic_sankey),
+        ("Basic", basic),
         ("Multi-Level Flow", multi),
         ("Full-Width Layout", full),
         ("Rich Tooltips", rich),
