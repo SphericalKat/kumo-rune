@@ -1,17 +1,14 @@
 use std::rc::Rc;
 
 use rune::{
-    Align, Anim, BoolHandler, Color, Cursor, Curve, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods,
-    ScrollSpec, Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
+    Align, Anim, BoolHandler, Color, Cursor, El, HasPopup, Key, KeyEvent, KeyHandler, LayoutHandler, Mods, ScrollSpec,
+    Side, StateAccess, Transition, Tx, TxHandler, col, el, row,
 };
 use rune_headless::{
     self as headless, Dismiss, FloatingPlacement, Lens, Placement, StrHandler, content_key, scrim_key, trigger_key,
 };
 
-use crate::base::{
-    EASE, On, POPUP, SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, on, ringed, row_fill, say,
-    settle_at_once, settled, still,
-};
+use crate::base::{On, SHADOW_LG, SHADOW_XS, Size, browser_outline, fade, glyph, on, ringed, row_fill, say, still};
 use crate::dropdown::Anchor;
 use crate::field::{FieldError, Label};
 use crate::input::metrics;
@@ -93,6 +90,7 @@ struct Wiring {
     highlight_on_hover: bool,
     highlight: Option<Highlight>,
     read_only: bool,
+    open_change_complete: Option<On<bool>>,
 }
 
 impl Wiring {
@@ -148,8 +146,16 @@ impl Wiring {
         self.report(s, old, Some(i));
     }
 
-    fn open_state(&self, mut s: StateAccess<'_>, highlight: Option<usize>, by_key: bool) {
+    /// Reports a change of the open state to `on_open_change_complete`, once, at once.
+    fn report_change(&self, s: StateAccess<'_>, tx: &mut Tx, open: bool) {
+        if let Some(done) = &self.open_change_complete {
+            done(open).call(s, tx);
+        }
+    }
+
+    fn open_state(&self, mut s: StateAccess<'_>, tx: &mut Tx, highlight: Option<usize>, by_key: bool) {
         let mut old = None;
+        let was_open = self.is_open(s.reborrow());
         (self.state)(s.reborrow()).open();
         self.set_mem(s.reborrow(), |mem| {
             old = mem.highlight;
@@ -162,11 +168,15 @@ impl Wiring {
                 mem.over_trigger = true;
             }
         });
+        if !was_open {
+            self.report_change(s.reborrow(), tx, true);
+        }
         self.report(s, old, highlight);
     }
 
-    fn close(&self, mut s: StateAccess<'_>) {
+    fn close(&self, mut s: StateAccess<'_>, tx: &mut Tx) {
         let mut old = None;
+        let was_open = self.is_open(s.reborrow());
         (self.state)(s.reborrow()).close();
         self.set_mem(s.reborrow(), |mem| {
             old = mem.highlight;
@@ -175,10 +185,13 @@ impl Wiring {
             mem.by_key = false;
             mem.typing.clear();
         });
+        if was_open {
+            self.report_change(s.reborrow(), tx, false);
+        }
         self.report(s, old, None);
     }
 
-    fn open_with_selection(&self, s: StateAccess<'_>, first: bool, last: bool) {
+    fn open_with_selection(&self, s: StateAccess<'_>, tx: &mut Tx, first: bool, last: bool) {
         let count = self.opts.len();
         let highlight = self.selected_index().or_else(|| {
             if count == 0 {
@@ -191,7 +204,7 @@ impl Wiring {
                 None
             }
         });
-        self.open_state(s, highlight, true);
+        self.open_state(s, tx, highlight, true);
     }
 
     fn choose_option(&self, mut s: StateAccess<'_>, i: usize, tx: &mut Tx, by_key: bool) {
@@ -207,7 +220,7 @@ impl Wiring {
             }
         } else {
             self.set_mem(s.reborrow(), |mem| mem.force_ring = by_key);
-            self.close(s.reborrow());
+            self.close(s.reborrow(), tx);
             if let Some(choose) = &self.choose {
                 choose(s, &id, tx);
             }
@@ -326,19 +339,19 @@ impl Wiring {
         let mods = ev.mods;
         match &ev.key {
             Key::Enter => {
-                self.open_with_selection(s, true, false);
+                self.open_with_selection(s, tx, true, false);
                 true
             }
             Key::Text(t) if t == " " => {
-                self.open_with_selection(s, true, false);
+                self.open_with_selection(s, tx, true, false);
                 true
             }
             Key::Down => {
-                self.open_with_selection(s, true, false);
+                self.open_with_selection(s, tx, true, false);
                 true
             }
             Key::Up => {
-                self.open_with_selection(s, true, true);
+                self.open_with_selection(s, tx, true, true);
                 true
             }
             Key::Text(t) if single_char(t) && !mods.ctrl && !mods.alt && !mods.cmd && !mods.logo => {
@@ -360,12 +373,12 @@ impl Wiring {
         match &ev.key {
             Key::Escape if mods == Mods::default() => {
                 self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
-                self.close(s);
+                self.close(s, tx);
                 true
             }
             Key::Tab => {
                 self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
-                self.close(s);
+                self.close(s, tx);
                 true
             }
             Key::Enter => {
@@ -786,6 +799,7 @@ impl<'a> Select<'a> {
         let anchor_width = anchor_rect.map(|r| r[2]).or(self.width);
         let name = self.name.clone().or_else(|| self.label.clone()).unwrap_or_else(|| self.placeholder.clone());
         let wiring = Wiring {
+            open_change_complete: self.open_change_complete.clone(),
             key: key.clone(),
             state: self.lens.clone(),
             ui: ui_handle.map(|ui| Rc::clone(&ui.lens)),
@@ -898,12 +912,9 @@ impl<'a> Select<'a> {
         } else {
             trigger = trigger.focusable(true).press_on_down();
             let press = wiring.clone();
-            let open_done = self.open_change_complete.clone();
             trigger = trigger.on_press(TxHandler::from_erased(move |mut s, tx| {
-                // A pointer press commits at once, so the motion reporter sees no end. Report the change here.
                 if (press.state)(s.reborrow()).is_open() {
-                    press.close(s.reborrow());
-                    settle_at_once(false, None, open_done.as_ref(), s, tx);
+                    press.close(s, tx);
                 } else {
                     let hl = press.selected_index();
                     let ring = press
@@ -911,8 +922,7 @@ impl<'a> Select<'a> {
                         .as_ref()
                         .and_then(|ui| (ui)(s.reborrow()).selects.get(&press.key).map(|mem| mem.keyboard_focus))
                         .unwrap_or(false);
-                    press.open_state(s.reborrow(), hl, ring);
-                    settle_at_once(true, None, open_done.as_ref(), s, tx);
+                    press.open_state(s, tx, hl, ring);
                 }
             }));
             let keys = wiring.clone();
@@ -982,15 +992,6 @@ impl<'a> Select<'a> {
             body = body.child(say(description.clone(), small, k.text_subtle).wrap());
         }
 
-        if let Some(done) = settled(
-            &key,
-            open,
-            Curve::tween_proportional(POPUP, EASE),
-            Curve::tween_proportional(POPUP, EASE),
-            self.open_change_complete.as_ref(),
-        ) {
-            body = body.child(done.pin(Some(0.0), None, None, Some(0.0)));
-        }
         if !open {
             return body;
         }
@@ -1181,7 +1182,7 @@ impl<'a> Select<'a> {
         surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.list_key_pressed(s, ev, tx)));
 
         let close = wiring.clone();
-        let on_dismiss = TxHandler::from_erased(move |mut s, _| close.close(s.reborrow()));
+        let on_dismiss = TxHandler::from_erased(move |mut s, tx| close.close(s.reborrow(), tx));
         let dismiss = if self.modal {
             Dismiss::modal_handler(scrim_key(&key), on_dismiss)
         } else {
@@ -1240,7 +1241,7 @@ impl<'a> Select<'a> {
                         over.set_mem(s, |mem| mem.over_trigger = on);
                     }))
                     .press_on_down()
-                    .on_press(TxHandler::from_erased(move |s, _| close.close(s))),
+                    .on_press(TxHandler::from_erased(move |s, tx| close.close(s, tx))),
             );
         }
         body
