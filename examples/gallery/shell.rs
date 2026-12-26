@@ -546,7 +546,8 @@ fn page_body(s: &State, slug: &str, demos: Demos, k: &Theme) -> El {
     let list = demo_column(s, slug, demos, k);
     // Three quarters for the demos, one for the table of contents Kumo shows there.
     let list = if w >= XL {
-        el().w_full().grid_columns(&[GridTrack::fr(3.0), GridTrack::fr(1.0)]).gap(80.0).child(list).child(el())
+        let track = |share| GridTrack::minmax(GridTrack::fixed(0.0), GridTrack::fr(share));
+        el().w_full().grid_columns(&[track(3.0), track(1.0)]).gap(80.0).child(list).child(el())
     } else {
         list
     };
