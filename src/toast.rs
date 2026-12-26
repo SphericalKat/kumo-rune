@@ -6,7 +6,7 @@ use rune::{
     LayoutHandler, LiveRegion, PointerHandler, Sequence, Transition, Tx, TxHandler, col, el, row,
 };
 
-use crate::base::{SHADOW_LG, Size, browser_outline, fade, glyph, ringed, say};
+use crate::base::{SHADOW_LG, Size, browser_outline, fade, glyph, ringed, say, watch_window};
 use crate::type_::{BASE, MD, XS, weight};
 use crate::{Button, ButtonVariant, Theme, Ui, icons};
 
@@ -30,6 +30,16 @@ pub enum ToastVariant {
     Success,
     Warning,
     Error,
+}
+
+/// How a screen reader announces a toast.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToastPriority {
+    /// Announced when the screen reader is idle. The default.
+    #[default]
+    Low,
+    /// Announced at once, interrupting. It keeps its place in the stack.
+    High,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -111,6 +121,8 @@ pub struct Toast {
     bump: Option<bool>,
     timeout: Option<Option<f64>>,
     loading: bool,
+    priority: Option<ToastPriority>,
+    on_close: Option<TxHandler>,
 }
 
 impl Toast {
@@ -125,6 +137,8 @@ impl Toast {
             bump: None,
             timeout: None,
             loading: false,
+            priority: None,
+            on_close: None,
         }
     }
 
@@ -198,6 +212,19 @@ impl Toast {
     /// A loading toast has no timer until you update it.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    /// Whether a screen reader announces the toast at once or when idle. Low by default.
+    pub fn priority(mut self, priority: ToastPriority) -> Self {
+        self.priority = Some(priority);
+        self
+    }
+
+    /// Runs once when the toast starts closing: after its time, on Close, on Escape, on a swipe, or
+    /// with [`Ui::dismiss`].
+    pub fn on_close<M>(mut self, f: impl IntoPressHandler<M>) -> Self {
+        self.on_close = Some(f.into_tx_handler());
         self
     }
 }
@@ -423,7 +450,7 @@ impl ToastItem {
         bump == Some(true) || (bump != Some(false) && auto && self.update_key > 0)
     }
 
-    fn start_ending(&mut self, clock: f64, dir: ToastDir, swipe_x: f32, swipe_y: f32) {
+    fn start_ending(&mut self, clock: f64, dir: ToastDir, swipe_x: f32, swipe_y: f32) -> Option<TxHandler> {
         self.ending = true;
         self.ending_start = clock;
         self.swipe_dir = dir;
@@ -431,6 +458,7 @@ impl ToastItem {
         self.swipe_y = swipe_y;
         self.timer = Timer::None;
         self.drag = None;
+        self.toast.on_close.take()
     }
 
     /// The move of a toast that leaves takes its full time, even when it goes back to where it came in: Kumo writes that
@@ -557,7 +585,9 @@ pub(crate) fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         })
         .collect();
     for i in due {
-        ui.toasts.items[i].start_ending(clock, ToastDir::None, 0.0, 0.0);
+        if let Some(close) = ui.toasts.items[i].start_ending(clock, ToastDir::None, 0.0, 0.0) {
+            ui.toasts.pending_closes.push(close);
+        }
         changed = true;
     }
 
@@ -856,8 +886,10 @@ pub(crate) fn end_drag(ui: &mut Ui, key: &str, clock: f64) {
     } else {
         None
     };
-    if let Some(dir) = dismiss {
-        t.start_ending(clock, dir, dx, dy);
+    if let Some(dir) = dismiss
+        && let Some(close) = t.start_ending(clock, dir, dx, dy)
+    {
+        ui.toasts.pending_closes.push(close);
     }
     t.force_retarget = true;
     ui.toasts.dirty = true;
@@ -901,6 +933,13 @@ pub(crate) fn update(ui: &mut Ui, id: &str, toast: Toast, clock: f64) {
     let bump = toast.bump;
     let timeout = toast.timeout;
     let loading = toast.loading;
+    let mut toast = toast;
+    if toast.on_close.is_none() {
+        toast.on_close = item.toast.on_close.clone();
+    }
+    if toast.priority.is_none() {
+        toast.priority = item.toast.priority;
+    }
     item.toast = toast;
     item.update_key += 1;
     item.auto_bump = false;
@@ -959,7 +998,9 @@ fn return_focus(ui: &mut Ui, closing: &str, tx: &mut Tx) {
 
 pub(crate) fn dismiss(ui: &mut Ui, id: &str, clock: f64) {
     if let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == id && !t.ending) {
-        t.start_ending(clock, ToastDir::None, 0.0, 0.0);
+        if let Some(close) = t.start_ending(clock, ToastDir::None, 0.0, 0.0) {
+            ui.toasts.pending_closes.push(close);
+        }
         ui.toasts.dirty = true;
     }
 }
@@ -1008,25 +1049,39 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
     let lens_hover = Rc::clone(&ui.lens);
     let lens_move = Rc::clone(&ui.lens);
     let lens_focus = Rc::clone(&ui.lens);
-    let mut stack = el()
-        .key("kumo-toast-stack")
-        .pin(None, None, Some(inset), Some(bot))
-        .w(stack_w)
-        .h(box_h)
-        .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, _, _| {
-            let ui = lens_move(s.reborrow());
-            if !ui.toasts.hover {
-                set_hover(ui, true);
-            }
-        }))
-        .on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
-            if !on {
-                set_hover(lens_hover(s.reborrow()), false);
-            }
-        }))
-        .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
-            set_focus(lens_focus(s.reborrow()), on && tx.focus_visible());
-        }));
+    let lens_layout = Rc::clone(&ui.lens);
+    let mut stack =
+        el().key("kumo-toast-stack")
+            .pin(None, None, Some(inset), Some(bot))
+            .w(stack_w)
+            .h(box_h)
+            .on_layout_handler(LayoutHandler::from_erased(move |s, rect, _| {
+                lens_layout(s).toasts.stack_rect = Some(rect);
+            }))
+            .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, p, _| {
+                let ui = lens_move(s.reborrow());
+                ui.toasts.pointer = Some([p.window_x, p.window_y]);
+                let inside = ui.toasts.stack_rect.is_some_and(|r| {
+                    p.window_x >= r[0] && p.window_x <= r[0] + r[2] && p.window_y >= r[1] && p.window_y <= r[1] + r[3]
+                });
+                if inside && !ui.toasts.hover {
+                    set_hover(ui, true);
+                }
+            }))
+            .on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+                if !on {
+                    let ui = lens_hover(s.reborrow());
+                    let inside = ui.toasts.pointer.zip(ui.toasts.stack_rect).is_some_and(|(p, r)| {
+                        p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3]
+                    });
+                    if !inside {
+                        set_hover(ui, false);
+                    }
+                }
+            }))
+            .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
+                set_focus(lens_focus(s.reborrow()), on && tx.focus_visible());
+            }));
 
     for item in &ui.toasts.items {
         stack = stack.child(card(item, ui, pin_bottom, stack_w, k));
@@ -1080,7 +1135,33 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
             }
             false
         }));
+    let lens_drain = Rc::clone(&ui.lens);
+    let stack = stack.on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
+        let pending = std::mem::take(&mut lens_drain(s.reborrow()).toasts.pending_closes);
+        for close in pending {
+            close.call(s.reborrow(), tx);
+        }
+    }));
+    let lens_watch = Rc::clone(&ui.lens);
     let view = el().key("kumo-toast-layer").absolute(0.0, 0.0).w_full().h_full().child(stack);
+    let view = watch_window(
+        view,
+        PointerHandler::from_erased(move |mut s, p, _| {
+            let ui = lens_watch(s.reborrow());
+            ui.toasts.pointer = Some([p.window_x, p.window_y]);
+            if ui.toasts.items.iter().any(|t| t.drag.is_some()) {
+                return;
+            }
+            let inside = ui.toasts.stack_rect.is_some_and(|r| {
+                p.window_x >= r[0] && p.window_x <= r[0] + r[2] && p.window_y >= r[1] && p.window_y <= r[1] + r[3]
+            });
+            if inside && !ui.toasts.hover {
+                set_hover(ui, true);
+            } else if !inside && ui.toasts.hover {
+                set_hover(ui, false);
+            }
+        }),
+    );
     layer.push(view);
     for toast in &ui.toasts.clipboard {
         layer.push(ringed(clipboard_panel(toast, &toast.anchor, k), 1.0, k.line, &[]).inert());
@@ -1238,11 +1319,15 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
         .scale(item.vis_scale)
         .opacity(item.vis_opacity)
         .paint_order((1000 - item.index_var).clamp(0, 32000) as i16)
-        .role("dialog")
+        .role(if toast.priority == Some(ToastPriority::High) { "alertdialog" } else { "dialog" })
         .label(label)
         .focusable(true)
         .no_focus_ring()
-        .live_region(LiveRegion::Polite)
+        .live_region(if toast.priority == Some(ToastPriority::High) {
+            LiveRegion::Assertive
+        } else {
+            LiveRegion::Polite
+        })
         .transition(Transition::none())
         .instant_changes()
         .on_drag_handler(DragHandler::from_erased(move |mut s, drag, tx| {
@@ -1322,4 +1407,9 @@ pub(crate) struct Toasts {
     pub(crate) f6_from: Option<Option<String>>,
     /// Clipboard toasts anchored to their copy button.
     pub(crate) clipboard: Vec<ClipboardToast>,
+    /// The pointer's last place in the window, and the toast stack's box there.
+    pub(crate) pointer: Option<[f32; 2]>,
+    pub(crate) stack_rect: Option<[f32; 4]>,
+    /// `on_close` callbacks of toasts that have started closing, run at the next layout.
+    pub(crate) pending_closes: Vec<TxHandler>,
 }

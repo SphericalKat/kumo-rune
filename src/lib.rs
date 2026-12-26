@@ -92,7 +92,7 @@ pub use switch::{Switch, SwitchGroup};
 pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
 pub use tags::{TagInput, TagInputState};
 pub use theme::Theme;
-pub use toast::{Toast, ToastAction, ToastVariant, toasts};
+pub use toast::{Toast, ToastAction, ToastPriority, ToastVariant, toasts};
 pub use toolbar::{Toolbar, ToolbarOrientation};
 pub use ui::Ui;
 
