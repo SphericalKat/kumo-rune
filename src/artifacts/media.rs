@@ -110,6 +110,8 @@ pub(crate) struct MediaEntry {
     /// What the controls showed at the last poll. A change asks the app to build again.
     shown: Cell<Shown>,
     menu_open: Cell<bool>,
+    /// Whether the video fills the window, as set by `set_full_screen`.
+    full_screen: Cell<bool>,
     volume_open: Cell<bool>,
     /// Whether the pointer is over the rail. Its thumb shows then.
     rail_hover: Cell<bool>,
@@ -228,6 +230,7 @@ impl MediaEntry {
             drawn: Cell::new(0),
             shown: Cell::new(Shown::default()),
             menu_open: Cell::new(false),
+            full_screen: Cell::new(false),
             volume_open: Cell::new(false),
             rail_hover: Cell::new(false),
             scrub: Cell::new(None),
@@ -404,12 +407,50 @@ fn audio_parts(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: S
 }
 
 /// The video picture. Chrome's small controls sit over its lower 112 points, which fade with a 0.25 second ease when
-/// the pointer rests. A press on the picture plays or pauses it.
+/// the pointer rests. A press on the picture plays or pauses it. In full screen the picture moves to a layer over the
+/// window, and its place keeps a black box.
 fn video_frame(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     let (w, h) = entry.player.natural_size().unwrap_or((16, 9));
+    let ratio = w as f32 / h as f32;
+    let max_height = window_height() * VIDEO_WINDOW_SHARE;
+    if entry.full_screen.get() {
+        let overlay = full_screen_layer(entry, input, k);
+        input.layer.borrow_mut().push(overlay);
+        return el()
+            .key(format!("{}-frame", entry.key))
+            .w_full()
+            .max_w(VIDEO_WIDTH)
+            .max_h(max_height)
+            .aspect_ratio(ratio)
+            .fill(Color::srgb_u8(0, 0, 0));
+    }
+    picture(entry, input, k).w_full().max_w(VIDEO_WIDTH).max_h(max_height).aspect_ratio(ratio)
+}
+
+/// The picture over the whole window. Escape leaves full screen, and the layer takes focus when it opens.
+fn full_screen_layer(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
+    let escape = {
+        let entry = Rc::clone(entry);
+        KeyHandler::from_erased(move |_s, ev: &KeyEvent, tx| {
+            if ev.key != Key::Escape {
+                return false;
+            }
+            set_full_screen(&entry, false, tx);
+            true
+        })
+    };
+    el().key(format!("{}-full-screen", entry.key))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(Color::srgb_u8(0, 0, 0))
+        .focusable(true)
+        .on_key_handler(escape)
+        .child(picture(entry, input, k).w_full().h_full())
+}
+
+/// The picture with its controls, at the size its caller gives it.
+fn picture(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     let shown = entry.snapshot(input.ui.now);
     let look = video_look(k);
-    let max_height = rune::memo::window_size().map_or(DEFAULT_WINDOW_HEIGHT, |(_, h)| h) * VIDEO_WINDOW_SHARE;
     let toggle = {
         let entry = Rc::clone(entry);
         TxHandler::from_erased(move |_s, tx| {
@@ -447,10 +488,6 @@ fn video_frame(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
     el().key(format!("{}-picture", entry.key))
         .role("group")
         .label(input.path.to_owned())
-        .w_full()
-        .max_w(VIDEO_WIDTH)
-        .max_h(max_height)
-        .aspect_ratio(w as f32 / h as f32)
         .video(&entry.player, SurfaceFit::Fit)
         .on_press(toggle)
         .on_pointer_move_local_handler(moved)
@@ -529,6 +566,21 @@ fn spacer(width: f32) -> El {
 /// Asks the app to build again on the next frame, after a handler changed the controls.
 fn poke(tx: &mut Tx) {
     tx.wake_after(Duration::ZERO);
+}
+
+/// Enters or leaves full screen for a player. Entering moves focus to the layer, so Escape reaches it.
+fn set_full_screen(entry: &MediaEntry, full: bool, tx: &mut Tx) {
+    entry.full_screen.set(full);
+    tx.set_full_screen(full);
+    if full {
+        tx.focus(format!("{}-full-screen", entry.key), true);
+    }
+    poke(tx);
+}
+
+/// The height of the window in points, or the default when Rune has not measured the window.
+fn window_height() -> f32 {
+    rune::memo::window_size().map_or(DEFAULT_WINDOW_HEIGHT, |(_, h)| h)
 }
 
 /// `m:ss`, or `h:mm:ss` from an hour on, as Chrome writes it. A negative time shows as zero.
@@ -804,6 +856,18 @@ fn more_menu(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Sho
     }
     menu =
         menu.submenu(DropdownItem::new(labels.media_playback_speed.clone()).icon(&icons::MEDIA_SPEED), speed_submenu);
+    if entry.kind == MediaKind::Video {
+        let (label, icon) = if entry.full_screen.get() {
+            (labels.media_exit_full_screen.clone(), &icons::FULLSCREEN_EXIT)
+        } else {
+            (labels.media_full_screen.clone(), &icons::FULLSCREEN)
+        };
+        let entry = Rc::clone(entry);
+        menu = menu.item(DropdownItem::new(label).icon(icon).on_press(TxHandler::from_erased(move |_s, tx| {
+            let full = !entry.full_screen.get();
+            set_full_screen(&entry, full, tx);
+        })));
+    }
     if entry.kind == MediaKind::Video && entry.player.can_enter_picture_in_picture() {
         let entry = Rc::clone(entry);
         menu = menu.item(
