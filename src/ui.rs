@@ -572,6 +572,8 @@ struct DialogState {
     shown: HashSet<String>,
     /// How each dialog opened last, until its closing period starts.
     opened: HashMap<String, Opening>,
+    /// The control that gets the focus when the closing shield of a dialog goes, and whether the keyboard closed it.
+    returns: HashMap<String, (String, bool)>,
 }
 
 /// When a dialog's panel appeared, and the seconds and easing it opens with.
@@ -968,6 +970,7 @@ impl Ui {
             .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
                 let dialogs = &mut lens(s.reborrow()).dialogs;
                 dialogs.shown.insert(id.clone());
+                dialogs.returns.remove(&id);
                 dialogs.opened.insert(id.clone(), Opening { at: tx.clock(), seconds, easing });
             }))
             .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, _| {
@@ -996,11 +999,21 @@ impl Ui {
 
     /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it holds the
     /// focus, which goes back to the trigger when the panel is gone. With `blocks` a cover swallows presses too.
-    pub(crate) fn closing_shield(&self, key: &str, seconds: f64, blocks: bool, layer: &mut Vec<rune::El>) {
+    ///
+    /// With `final_focus`, the focus goes to that control when the shield goes, not to the trigger.
+    pub(crate) fn closing_shield(
+        &self,
+        key: &str,
+        seconds: f64,
+        blocks: bool,
+        final_focus: Option<String>,
+        layer: &mut Vec<rune::El>,
+    ) {
         if !self.dialogs.shown.contains(key) && !self.dialogs.closing.contains_key(key) {
             return;
         }
         let (lens, id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
+        let (lens_gone, gone_id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
         let shield = rune::col()
             .key(format!("{key}-shield"))
             .role("none")
@@ -1008,7 +1021,19 @@ impl Ui {
             .focusable(true)
             .no_focus_ring()
             .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).take_closing(&id, seconds, tx);
+                let ui = lens(s.reborrow());
+                ui.take_closing(&id, seconds, tx);
+                if let Some(target) = &final_focus {
+                    ui.dialogs.returns.insert(id.clone(), (target.clone(), tx.by_keys()));
+                }
+            }))
+            .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                // A dialog that opened meanwhile keeps the focus.
+                let dialogs = &mut lens_gone(s.reborrow()).dialogs;
+                let pending = dialogs.returns.remove(&gone_id);
+                if let Some((target, ring)) = pending.filter(|_| dialogs.shown.is_empty()) {
+                    tx.return_focus(target, ring);
+                }
             }))
             .on_press(rune::TxHandler::any(|tx| tx.live_only()));
         // The modal reaches only its own empty box: Escape goes to the dialog below at once, and so do presses.
