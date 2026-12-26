@@ -24,7 +24,7 @@ pub enum Token {
     Constant,
 }
 
-/// The languages Kumo bundles for highlighting.
+/// The languages Kumo bundles for highlighting, and Rust.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CodeLang {
     JavaScript,
@@ -45,6 +45,7 @@ pub enum CodeLang {
     Diff,
     Hcl,
     Toml,
+    Rust,
 }
 
 impl CodeLang {
@@ -69,6 +70,7 @@ impl CodeLang {
             "diff" => CodeLang::Diff,
             "hcl" => CodeLang::Hcl,
             "toml" => CodeLang::Toml,
+            "rust" | "rs" => CodeLang::Rust,
             _ => return None,
         })
     }
@@ -94,6 +96,7 @@ impl CodeLang {
             CodeLang::Diff => "diff",
             CodeLang::Hcl => "hcl",
             CodeLang::Toml => "toml",
+            CodeLang::Rust => "rust",
         }
     }
 }
@@ -480,6 +483,16 @@ fn language_colors(lang: CodeLang) -> &'static [(&'static str, u32, u32)] {
             ("function.method", 0x24292EFF, 0xFFFFFFFF),
             ("type", 0x24292EFF, 0xFFFFFFFF),
             ("variable.parameter", 0x24292EFF, 0xFFFFFFFF),
+            ("variable.special", 0x005CC5FF, 0xA0A0A0FF),
+        ],
+        CodeLang::Rust => &[
+            ("attribute", 0x24292EFF, 0xFFFFFFFF),
+            ("keyword", 0xD73A49FF, 0xA0A0A0FF),
+            ("keyword.import", 0xD73A49FF, 0xFFC799FF),
+            ("keyword.operator", 0xD73A49FF, 0xFFC799FF),
+            ("label", 0x6F42C1FF, 0xFFC799FF),
+            ("namespace", 0x6F42C1FF, 0xFFC799FF),
+            ("type.builtin", 0x6F42C1FF, 0xFFC799FF),
             ("variable.special", 0x005CC5FF, 0xA0A0A0FF),
         ],
         CodeLang::Shell => &[("string.special", 0x032F62FF, 0x99FFE4FF)],
