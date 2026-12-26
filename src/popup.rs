@@ -688,6 +688,7 @@ pub struct Tooltip<'a> {
     track: TrackCursorAxis,
     on_open: Option<On<bool>>,
     on_complete: Option<On<bool>>,
+    closes_on_press: bool,
 }
 
 impl<'a> Tooltip<'a> {
@@ -712,6 +713,7 @@ impl<'a> Tooltip<'a> {
             track: TrackCursorAxis::None,
             on_open: None,
             on_complete: None,
+            closes_on_press: true,
         }
     }
 
@@ -800,6 +802,12 @@ impl<'a> Tooltip<'a> {
         self
     }
 
+    /// Keeps the tooltip open when its trigger is pressed. Kumo's copy tooltip does this until the copy lands.
+    pub(crate) fn keeps_open_on_press(mut self) -> Self {
+        self.closes_on_press = false;
+        self
+    }
+
     /// Makes the tooltip follow the pointer along an axis while it is open.
     pub fn track_cursor_axis(mut self, axis: TrackCursorAxis) -> Self {
         self.track = axis;
@@ -820,6 +828,8 @@ impl<'a> Tooltip<'a> {
             hoverable: !self.disable_hoverable,
             track: self.track,
             on_open: self.on_open.clone(),
+            on_complete: self.on_complete.clone(),
+            closes_on_press: self.closes_on_press,
         };
         let tip = wires.attach(headless::Tooltip::new(self.key.clone()), trigger);
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
@@ -925,12 +935,13 @@ impl<'a> Tooltip<'a> {
             let origin = self.ui.popups.origin(&self.key, self.side);
             let curve = Curve::tween_proportional(POPUP, EASE);
             let escape = {
-                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-                TxHandler::from_erased(move |s, tx| lens(s).popups.tip_press(&key, tx))
+                let (lens, key, done) = (Rc::clone(&self.ui.lens), self.key.clone(), self.on_complete.clone());
+                TxHandler::from_erased(move |s, tx| close_now(&lens, &key, done.as_ref(), s, tx))
             };
             let tips = &self.ui.popups.tips;
             let sudden = tips.sudden && !self.open;
-            let mut panel = hover_panel(panel, self.ui, &self.key);
+            // A tooltip that is not hoverable closes on the trigger leave, and entering its panel does not hold it open.
+            let mut panel = if self.disable_hoverable { panel } else { hover_panel(panel, self.ui, &self.key) };
             if cut {
                 panel = panel.opacity(0.0).instant_changes().inert();
             }
@@ -979,6 +990,27 @@ fn deliver_changes(lens: Lens<Ui>) -> LayoutHandler {
     })
 }
 
+/// Closes the tooltip `key` without motion, for Escape, a press on its trigger and a focus that leaves it.
+///
+/// Kumo removes the popup at once in these cases, and reports both changes in that frame. A settled element cannot
+/// see an instant close, so this reports the end itself.
+fn close_now(lens: &Lens<Ui>, key: &str, done: Option<&On<bool>>, mut s: StateAccess<'_>, tx: &mut Tx) {
+    let open = lens(s.reborrow()).popups.tip_open(key);
+    if open {
+        tx.instant();
+    }
+    lens(s.reborrow()).popups.tip_press(key, tx);
+    if open {
+        let calls = std::mem::take(&mut lens(s.reborrow()).popups.tips.ready);
+        for (cb, open) in calls {
+            cb(open).call(s.reborrow(), tx);
+        }
+        if let Some(done) = done {
+            done(false).call(s, tx);
+        }
+    }
+}
+
 thread_local! {
     /// The panels of open tooltips whose trigger left the page in this frame.
     static ORPHANS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -1020,11 +1052,14 @@ struct TipWires<'a> {
     hoverable: bool,
     track: TrackCursorAxis,
     on_open: Option<On<bool>>,
+    on_complete: Option<On<bool>>,
+    /// Whether a press on the trigger closes the tooltip. A clipboard copy keeps it open until the copy lands.
+    closes_on_press: bool,
 }
 
 impl TipWires<'_> {
     fn attach(&self, tip: headless::Tooltip, trigger: El) -> headless::Tooltip {
-        let TipWires { disabled, delay, close_delay, place, hoverable, track, .. } = *self;
+        let TipWires { disabled, delay, close_delay, place, hoverable, track, closes_on_press, .. } = *self;
         let use_bridge = hoverable && track != TrackCursorAxis::Both;
         let own = || (Rc::clone(self.lens), self.key.to_owned(), self.group.map(str::to_owned));
         let (lens, key, group) = own();
@@ -1047,6 +1082,7 @@ impl TipWires<'_> {
         });
         let (lens, key, group) = own();
         let on_open = self.on_open.clone();
+        let done = self.on_complete.clone();
         let focus = BoolHandler::from_erased(move |mut s, on, tx: &mut Tx| {
             if disabled {
                 return;
@@ -1058,23 +1094,29 @@ impl TipWires<'_> {
                     ui.popups.tips.join(&key, group.as_deref());
                     ui.popups.tip_focus(&key, tx);
                 }
+            } else if lens(s.reborrow()).popups.tip_focused(&key) {
+                close_now(&lens, &key, done.as_ref(), s, tx);
             } else {
                 lens(s).popups.tip_blur(&key, tx);
             }
         });
         let (lens, key, _) = own();
+        let done = self.on_complete.clone();
         // A button keeps its hand: in Kumo its `cursor-pointer` wins over the tooltip's `cursor-default`.
         let cursor = trigger.handlers.cursor.unwrap_or(Cursor::Default);
         let mut trigger =
             trigger.cursor(cursor).chain_on_pressing_change_handler(BoolHandler::from_erased(move |s, down, tx| {
-                if down {
-                    lens(s).popups.tip_press(&key, tx);
+                if down && closes_on_press {
+                    close_now(&lens, &key, done.as_ref(), s, tx);
                 }
             }));
         if let Some(focused) = self.focused {
             let (lens, key, _) = own();
+            let done = self.on_complete.clone();
             trigger = trigger
-                .chain_on_escape_handler(TxHandler::from_erased(move |s, tx| lens(s).popups.tip_press(&key, tx)))
+                .chain_on_escape_handler(TxHandler::from_erased(move |s, tx| {
+                    close_now(&lens, &key, done.as_ref(), s, tx)
+                }))
                 .escape_band(if focused { EscapeBand::TOOLTIP } else { HOVERED_TIP });
         }
         let hover = if disabled {
@@ -1154,6 +1196,8 @@ impl Tips {
             hoverable: true,
             track: TrackCursorAxis::None,
             on_open: None,
+            on_complete: None,
+            closes_on_press: true,
         };
         let trigger = wires.attach(headless::Tooltip::new(key.clone()), trigger).build(&mut Vec::new());
         trigger.on_unmount_handler(trigger_gone(Rc::clone(&self.lens), key))
