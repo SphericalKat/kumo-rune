@@ -2368,6 +2368,7 @@ fn browser_tree<S: 'static>(
     previews: &[ArtifactsPreview],
     k: &Theme,
 ) -> El {
+    let label_key = browser_key.to_owned();
     let mut hasher = DefaultHasher::new();
     files_key.hash(&mut hasher);
     let tree_key = format!("{browser_key}-{:x}", hasher.finish());
@@ -2414,11 +2415,12 @@ fn browser_tree<S: 'static>(
             let ink = if selected_label.as_deref() == Some(item.path.as_str()) { 500.0 } else { 400.0 };
             let style = weight(SM, ink);
             Some(
-                row()
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .shrink()
-                    .child(ArtifactsFileLabel::new(&item.label).style(style).build(&theme)),
+                row().min_w(0.0).grow(1.0).shrink().child(
+                    ArtifactsFileLabel::new(&item.label)
+                        .key(format!("{label_key}-diff-name-{}", item.path))
+                        .style(style)
+                        .build(&theme),
+                ),
             )
         }
     })
