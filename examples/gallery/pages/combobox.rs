@@ -157,6 +157,8 @@ pub struct State {
     read_only: SuggestState,
     anchored: SuggestState,
     modal_on: SuggestState,
+    modal_off: SuggestState,
+    behind: usize,
     complete: SuggestState,
     last_complete: String,
     sizes_sm: SuggestState,
@@ -215,6 +217,8 @@ impl Default for State {
             read_only: SuggestState::default(),
             anchored: SuggestState::default(),
             modal_on: SuggestState::default(),
+            modal_off: SuggestState::default(),
+            behind: 0,
             complete: SuggestState::default(),
             last_complete: String::new(),
             sizes_sm: SuggestState::default(),
@@ -686,6 +690,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k, layer);
     let anchored_demo = col().items_start().gap(16.0).child(anchor_box).child(anchored);
 
+    let behind = Button::new(format!("Behind: {}", page.behind))
+        .on_press(|s: &mut crate::State| state(s).behind += 1)
+        .build(k);
+    let modal_off = Combobox::new("cb-modal-off", "Non-Modal", &page.modal_off, |s: &mut crate::State| &mut state(s).modal_off)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .modal(false)
+        .build(k, layer);
+    let behind_demo = row().items_start().gap(24.0).child(modal_off).child(behind);
+
     let modal_on = Combobox::new("cb-modal", "Fruit", &page.modal_on, |s: &mut crate::State| &mut state(s).modal_on)
         .placeholder("Search fruits")
         .options(FRUITS[..10].iter().copied())
@@ -733,6 +747,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Read-Only", read_only),
         ("Offset and Anchor", anchored_demo),
         ("Modal", modal_on),
+        ("Behind and Non-Modal", behind_demo),
         ("Open Change Complete", complete_demo),
     ]
 }

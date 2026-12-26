@@ -8,11 +8,12 @@ use rune::{
 use rune_headless::{Dismiss, Lens, StrHandler, scrim_key};
 
 use crate::base::{
-    EASE, On, POPUP, SHADOW_LG, Size, browser_outline, glyph, on, ringed, row_fill, say, selection_color, settled,
-    still,
+    EASE, On, POPUP, SHADOW_LG, Size, browser_outline, close_on_outside_press, glyph, on, ringed, row_fill, say,
+    selection_color, settled, still,
 };
 use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
+use crate::popup::inside;
 use crate::select::SelectOption;
 use crate::select::{Anchor, ListPlace};
 use crate::type_::{BASE, SM, XS, weight};
@@ -32,6 +33,12 @@ pub struct SuggestState {
     /// The list shows every option until someone types.
     all: bool,
     width: f32,
+    /// The width of the anchor element by key, read from the layout.
+    anchor_width: f32,
+    /// The box of the anchor, so a press on it does not close a non-modal list.
+    anchor_rect: Option<[f32; 4]>,
+    /// The box of the open list, so a press in it does not close a non-modal list.
+    list_rect: Option<[f32; 4]>,
     search: TextEdit,
     visible: bool,
     reveal: Option<String>,
@@ -50,6 +57,9 @@ impl Default for SuggestState {
             reported: None,
             all: false,
             width: 0.0,
+            anchor_width: 0.0,
+            anchor_rect: None,
+            list_rect: None,
             search: TextEdit::default(),
             visible: true,
             reveal: None,
@@ -75,6 +85,8 @@ impl SuggestState {
             open: true,
             active: Some(0),
             width: self.width,
+            anchor_width: self.anchor_width,
+            anchor_rect: self.anchor_rect,
             visible: self.visible,
             ..SuggestState::default()
         };
@@ -780,6 +792,13 @@ impl PopupWire {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// Whether a point is on the anchor or on the open list.
+    fn covers(&self, mut s: StateAccess<'_>, at: [f32; 2]) -> bool {
+        let mem = (self.state)(s.reborrow());
+        [mem.anchor_rect, mem.list_rect].into_iter().flatten().any(|r| inside(at, r))
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn build_popup(
         &self,
         state: &SuggestState,
@@ -865,13 +884,25 @@ impl PopupWire {
             .instant_changes()
             .instant_entrances()
             .transition(Transition::none());
+        let list_rect = self.clone();
+        let popup = popup.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, _| {
+            let mem = (list_rect.state)(s.reborrow());
+            if mem.list_rect != Some(rect) {
+                mem.list_rect = Some(rect);
+            }
+        }));
         // The list leaves the window together with its field.
         let popup = if self.modal {
             let wire = self.clone();
             let on_dismiss = TxHandler::from_erased(move |s, _| wire.close(s));
             Dismiss::modal_handler(scrim_key(anchor), on_dismiss).mount_anchored(popup, anchor, layer)
         } else {
-            popup
+            // A non-modal list closes on an outside press but does not stop it, so the page under it gets the press.
+            let (covers, close) = (self.clone(), self.clone());
+            let popup = close_on_outside_press(popup, move |s, at| !covers.covers(s, at), move |s, _| close.close(s));
+            let wire = self.clone();
+            let on_dismiss = TxHandler::from_erased(move |s, _| wire.close(s));
+            Dismiss::escape_only_handler(on_dismiss).mount_anchored(popup, anchor, layer)
         };
         let place = ListPlace { margin: 4.5, ..self.place.clone() };
         layer.push(place.apply(popup, anchor, |p| p.shift(state.visible).fit(state.visible)));
@@ -1355,7 +1386,11 @@ impl<'a> Autocomplete<'a> {
                             keys.close(s);
                         }
                     }
-                    Key::Tab if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Tab if (keys.state)(s.reborrow()).open => {
+                        keys.close(s);
+                        // Tab closes the list and still moves focus, as in Kumo.
+                        return false;
+                    }
                     Key::Down | Key::Up => return keys.step(s, &ev.key, tx),
                     _ => return false,
                 }
@@ -1383,18 +1418,14 @@ impl<'a> Autocomplete<'a> {
         let mut box_el = wire.watch_visibility(
             field_box(row(), k, radius, invalid)
                 .key(anchor.clone())
-                .on_layout_handler(LayoutHandler::from_erased(move |s, [_, _, w, _], _| (measure)(s).width = w))
+                .on_layout_handler(measure_field(Rc::clone(&measure), self.body.place.anchor.clone()))
                 .child(input.shrink()),
         );
         box_el = match self.body.width {
             Some(w) => box_el.w(w),
             None => box_el.w_full(),
         };
-        // Kumo's list is at least as wide as its anchor. A rectangle anchor says its width.
-        let width = match self.body.place.anchor {
-            Some(Anchor::Rect(rect)) => rect[2],
-            _ => self.body.width.unwrap_or(state.width),
-        };
+        let width = list_width(self.body.place.anchor.as_ref(), self.body.width, state);
         wire.build_popup(state, k, layer, &anchor, width, None, None, &anchor);
         let control = box_el;
         wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, control, k)
@@ -1946,11 +1977,9 @@ impl<'a> Combobox<'a> {
             restore,
         };
         let field_key = format!("{}-field", self.key);
-        let measure = Rc::clone(&self.access);
-        let measure = move |e: El| {
-            let measure = Rc::clone(&measure);
-            e.on_layout_handler(LayoutHandler::from_erased(move |s, [_, _, w, _], _| (measure)(s).width = w))
-        };
+        let access = Rc::clone(&self.access);
+        let anchor_place = self.body.place.anchor.clone();
+        let measure = move |e: El| e.on_layout_handler(measure_field(Rc::clone(&access), anchor_place.clone()));
         let trigger = match self.trigger {
             TriggerKind::Input => {
                 self.build_input_trigger(&wire, state, k, &anchor, &field_key, current_idx.is_some(), invalid, &measure)
@@ -1964,11 +1993,7 @@ impl<'a> Combobox<'a> {
             }
         };
         let trigger = wire.watch_visibility(trigger);
-        // Kumo's list is at least as wide as its anchor. A rectangle anchor says its width.
-        let width = match self.body.place.anchor {
-            Some(Anchor::Rect(rect)) => rect[2],
-            _ => self.body.width.unwrap_or(state.width),
-        };
+        let width = list_width(self.body.place.anchor.as_ref(), self.body.width, state);
         wire.build_popup(state, k, layer, &anchor, width, self.search_placeholder.as_deref(), self.max_height, &anchor);
         wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, trigger, k)
     }
@@ -2050,7 +2075,11 @@ impl<'a> Combobox<'a> {
                             keys.close(s);
                         }
                     }
-                    Key::Tab if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Tab if (keys.state)(s.reborrow()).open => {
+                        keys.close(s);
+                        // Tab closes the list and still moves focus, as in Kumo.
+                        return false;
+                    }
                     Key::Down | Key::Up => return keys.step(s, &ev.key, tx),
                     _ => return false,
                 }
@@ -2427,7 +2456,11 @@ impl<'a> Combobox<'a> {
                             keys.close(s);
                         }
                     }
-                    Key::Tab if (keys.state)(s.reborrow()).open => keys.close(s),
+                    Key::Tab if (keys.state)(s.reborrow()).open => {
+                        keys.close(s);
+                        // Tab closes the list and still moves focus, as in Kumo.
+                        return false;
+                    }
                     Key::Backspace
                         if {
                             let state = (keys.state)(s.reborrow());
@@ -2585,4 +2618,36 @@ impl<'a> Combobox<'a> {
         }
         if disabled { outer.layer_opacity(0.5) } else { outer }
     }
+}
+
+/// The width of a list: at least its anchor, else the width set on the field, else the width of the field.
+fn list_width(anchor: Option<&Anchor>, width: Option<f32>, state: &SuggestState) -> f32 {
+    match anchor {
+        Some(Anchor::Rect(rect)) => rect[2],
+        Some(Anchor::Element(_)) if width.is_none() => state.anchor_width,
+        _ => width.unwrap_or(state.width),
+    }
+}
+
+/// The layout handler of a field. It records the field's box and width. For an element anchor, it also reads that element's width.
+fn measure_field(measure: Lens<SuggestState>, anchor: Option<Anchor>) -> LayoutHandler {
+    let element = match anchor {
+        Some(Anchor::Element(key)) => Some(key),
+        _ => None,
+    };
+    LayoutHandler::from_erased(move |mut s, rect, tx| {
+        {
+            let mem = (measure)(s.reborrow());
+            mem.width = rect[2];
+            mem.anchor_rect = Some(rect);
+        }
+        if let Some(element) = &element {
+            let measure = Rc::clone(&measure);
+            tx.read_layout_erased(element.clone(), move |mut s, rect, _| {
+                if let Some([_, _, w, _]) = rect {
+                    (measure)(s.reborrow()).anchor_width = w;
+                }
+            });
+        }
+    })
 }
