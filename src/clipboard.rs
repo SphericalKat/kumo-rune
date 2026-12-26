@@ -10,6 +10,7 @@ use crate::base::{
     EASE, FAST, Size, focus_ring, glyph, hover_wash, is_chord, keyboard_rings, recolor, ringed, say, still,
 };
 use crate::type_::{MONO, XS};
+use crate::ui::CopyToast;
 use crate::{Text, Theme, Ui, icons};
 
 const COPIED_SECS: f64 = 1.5;
@@ -193,14 +194,12 @@ impl<'a> ClipboardText<'a> {
             .no_focus_ring()
             .cursor(Cursor::Pointer)
             .on_press(TxHandler::from_erased(move |mut s, tx| {
-                if let Some(tip) = &tip_for_press {
-                    lens(s.reborrow()).copy_toast(&id, &anchor_id, &value, &tip.copied_text, tip.side, COPIED_SECS, tx);
-                } else {
-                    lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);
-                }
-                if let Some(then) = &then {
-                    then.call(s, tx);
-                }
+                let toast = tip_for_press.as_ref().map(|tip| CopyToast {
+                    anchor: anchor_id.clone(),
+                    text: tip.copied_text.clone(),
+                    side: tip.side,
+                });
+                lens(s.reborrow()).copy_shown(id.clone(), value.clone(), COPIED_SECS, toast, then.clone(), tx);
             }))
             .child(hover_wash([0.0, radius, radius, 0.0], k.tint, slide))
             .child(recolor(
@@ -405,10 +404,7 @@ impl<'a> InlineCopyText<'a> {
             .radius(2.0)
             .cursor(Cursor::Pointer)
             .on_press(TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).copy_for(&id, &value, COPIED_SECS, tx);
-                if let Some(then) = &then {
-                    then.call(s, tx);
-                }
+                lens(s.reborrow()).copy_shown(id.clone(), value.clone(), COPIED_SECS, None, then.clone(), tx);
             }));
         // Focus shows after Tab, or after a click and then any key, as `:focus-visible` does.
         let (focus_lens, focus_key) = (Rc::clone(&self.ui.lens), self.key.clone());
