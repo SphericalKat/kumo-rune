@@ -35,6 +35,7 @@ mod popup;
 mod radio;
 mod select;
 mod sensitive;
+mod sheet_swipe;
 mod sidebar;
 mod slider;
 mod suggest;
