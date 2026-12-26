@@ -330,7 +330,7 @@ impl Wiring {
         true
     }
 
-    fn trigger_key(&self, s: StateAccess<'_>, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    fn trigger_key(&self, mut s: StateAccess<'_>, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let mods = ev.mods;
         match &ev.key {
             Key::Enter => {
@@ -351,6 +351,13 @@ impl Wiring {
             }
             Key::Text(t) if single_char(t) && !mods.ctrl && !mods.alt && !mods.cmd && !mods.logo => {
                 self.closed_typeahead(s, t, tx.clock(), tx)
+            }
+            // Tab closes an open list and still moves focus, as in Kumo.
+            Key::Tab => {
+                if (self.state)(s.reborrow()).is_open() {
+                    self.close(s);
+                }
+                false
             }
             _ => false,
         }
@@ -1209,6 +1216,9 @@ impl<'a> Select<'a> {
                 }
             });
         }));
+        // Focus that leaves the list, such as by Tab, closes it.
+        let left = wiring.clone();
+        surface = surface.on_focus_lost_handler(TxHandler::from_erased(move |s, _| left.close(s)));
         let keys = wiring.clone();
         surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.list_key_pressed(s, ev, tx)));
 
@@ -1223,7 +1233,8 @@ impl<'a> Select<'a> {
             anchor: self.anchor.clone(),
         };
         let mut surface = if self.modal {
-            Dismiss::modal_handler(scrim_key(&key), on_dismiss).mount_anchored(surface, place.key(&anchor_key), layer)
+            // The scrim takes outside presses and Tab leaves the list, as in Kumo's modal Select.
+            Dismiss::outside_only_handler(scrim_key(&key), on_dismiss).mount_anchored(surface, place.key(&anchor_key), layer)
         } else {
             // A non-modal list closes on an outside press but does not stop it, so the page under it gets the press.
             let (covers, close) = (wiring.clone(), wiring.clone());
