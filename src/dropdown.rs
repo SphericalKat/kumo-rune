@@ -1767,6 +1767,8 @@ fn popup_holder(key: &str, exit_at_once: bool, items: Vec<El>) -> El {
     if exit_at_once { holder.child_exit_motion(Anim::INSTANT).child_exit_opacity_motion(Anim::INSTANT) } else { holder }
 }
 
+/// Closes the menu. A close by keys, or the Escape close, has no motion, so it reports at once.
+#[allow(clippy::too_many_arguments)]
 fn closer(
     toggle: Option<&On<bool>>,
     complete: Option<&On<bool>>,
@@ -1804,8 +1806,10 @@ fn closer(
             tx.return_focus(focus_return.clone().unwrap_or_else(|| trigger.clone()), true);
             close_at_once(&toggle, complete.as_ref(), s, tx);
         } else {
-            if let Some(target) = &focus_return {
-                tx.return_focus(target.clone(), opened_by_keys);
+            if opened_by_keys {
+                tx.return_focus(focus_return.clone().unwrap_or_else(|| trigger.clone()), true);
+            } else if let Some(target) = &focus_return {
+                tx.return_focus(target.clone(), tx.by_keys());
             }
             toggle(false).call(s, tx);
         }
