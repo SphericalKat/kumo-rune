@@ -36,10 +36,8 @@ pub struct State {
     sub_hover_off_open: bool,
     sub_hover_delays: bool,
     sub_hover_delays_open: bool,
-    hover_both: bool,
     hover_both_open: bool,
     hover_both_sub: bool,
-    hover_close: bool,
     hover_close_open: bool,
     hover_close_sub: bool,
     anchored_open: bool,
@@ -99,10 +97,8 @@ impl Default for State {
             sub_hover_off_open: false,
             sub_hover_delays: false,
             sub_hover_delays_open: false,
-            hover_both: false,
             hover_both_open: false,
             hover_both_sub: false,
-            hover_close: false,
             hover_close_open: false,
             hover_close_sub: false,
             anchored_open: false,
@@ -434,7 +430,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                     .build(k),
             ),
     );
-    let hover_both = Dropdown::new(&s.ui, "dd-hover-both", "Hover menu with submenu", page.hover_both)
+    let hover_both = Dropdown::new(&s.ui, "dd-hover-both", "Hover menu with submenu", page.hover_both_open)
         .item(DropdownItem::new("Alpha"))
         .submenu(
             DropdownItem::new("More"),
@@ -460,7 +456,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
             .child(Text::new(if page.hover_both_sub { "true" } else { "false" }).size(Size::Sm).build(k)),
     );
-    let hover_close = Dropdown::new(&s.ui, "dd-hover-close", "Hover close timer", page.hover_close)
+    let hover_close = Dropdown::new(&s.ui, "dd-hover-close", "Hover close timer", page.hover_close_open)
         .item(DropdownItem::new("Alpha"))
         .submenu(
             DropdownItem::new("More"),
