@@ -158,7 +158,9 @@ pub struct State {
     anchored: SuggestState,
     modal_on: SuggestState,
     complete: SuggestState,
-    last_complete: String,
+    read_only_many: SuggestState,
+    opened: usize,
+    closed: usize,
     sizes_sm: SuggestState,
     sizes_sm_value: Option<String>,
     sizes_base: SuggestState,
@@ -216,7 +218,9 @@ impl Default for State {
             anchored: SuggestState::default(),
             modal_on: SuggestState::default(),
             complete: SuggestState::default(),
-            last_complete: String::new(),
+            read_only_many: SuggestState::default(),
+            opened: 0,
+            closed: 0,
             sizes_sm: SuggestState::default(),
             sizes_sm_value: None,
             sizes_base: SuggestState::default(),
@@ -696,12 +700,22 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .placeholder("Search fruits")
         .options(FRUITS[..10].iter().copied())
         .on_open_change_complete(|s: &mut crate::State, open: bool| {
-            state(s).last_complete = if open { "opened".into() } else { "closed".into() };
+            if open { state(s).opened += 1 } else { state(s).closed += 1 }
         })
         .build(k, layer);
     let complete_demo = col().items_start().gap(8.0).child(complete).child(
-        Text::new(format!("Last change complete: {}", page.last_complete)).size(Size::Sm).secondary().build(k),
+        Text::new(format!("Opened: {} Closed: {}", page.opened, page.closed)).size(Size::Sm).secondary().build(k),
     );
+
+    let read_only_many = Combobox::new("cb-read-only-many", "Fruits", &page.read_only_many, |s: &mut crate::State| {
+        &mut state(s).read_only_many
+    })
+    .placeholder("Search fruits")
+    .options(FRUITS[..10].iter().copied())
+    .multiple(true)
+    .selected(["Apple", "Banana"])
+    .read_only(true)
+    .build(k, layer);
 
     vec![
         ("Combobox", hero),
@@ -734,5 +748,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Offset and Anchor", anchored_demo),
         ("Modal", modal_on),
         ("Open Change Complete", complete_demo),
+        ("Read-Only Multiple", read_only_many),
     ]
 }

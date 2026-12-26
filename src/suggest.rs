@@ -779,6 +779,19 @@ impl PopupWire {
             .child(field.shrink())
     }
 
+    /// The motion reporter for `on_open_change_complete`. The caller places it inside the field's own element,
+    /// because Rune reports a motion end only for an element inside its host.
+    fn open_motion(&self, state: &SuggestState) -> Option<El> {
+        settled(
+            &self.key,
+            state.open,
+            Curve::tween_proportional(POPUP, EASE),
+            Curve::tween_proportional(POPUP, EASE),
+            self.open_change_complete.as_ref(),
+        )
+        .map(|done| done.pin(Some(0.0), None, None, Some(0.0)))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn build_popup(
         &self,
@@ -791,15 +804,6 @@ impl PopupWire {
         max_height: Option<f32>,
         trigger_key: &str,
     ) {
-        if let Some(done) = settled(
-            &self.key,
-            state.open,
-            Curve::tween_proportional(POPUP, EASE),
-            Curve::tween_proportional(POPUP, EASE),
-            self.open_change_complete.as_ref(),
-        ) {
-            layer.push(done);
-        }
         if !state.open {
             return;
         }
@@ -1392,7 +1396,10 @@ impl<'a> Autocomplete<'a> {
         };
         let width = self.body.width.unwrap_or(state.width);
         wire.build_popup(state, k, layer, &anchor, width, None, None, &anchor);
-        let control = box_el;
+        let control = match wire.open_motion(state) {
+            Some(done) => box_el.child(done),
+            None => box_el,
+        };
         wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, control, k)
     }
 }
@@ -1960,9 +1967,14 @@ impl<'a> Combobox<'a> {
             }
         };
         let trigger = wire.watch_visibility(trigger);
+        let motion = wire.open_motion(state);
         let width = self.body.width.unwrap_or(state.width);
         wire.build_popup(state, k, layer, &anchor, width, self.search_placeholder.as_deref(), self.max_height, &anchor);
-        wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, trigger, k)
+        let field = wrap_field(self.body.field_label.as_deref(), self.body.description.as_deref(), error, trigger, k);
+        match motion {
+            Some(done) => col().w_full().child(field).child(done),
+            None => field,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1982,7 +1994,8 @@ impl<'a> Combobox<'a> {
         let (pr, icon, clear_right, caret_right) = input_icons(self.body.size);
         let escape_focus = field_key.to_owned();
         let (typed, keys, blur) = (wire.clone(), wire.clone(), wire.clone());
-        let clear_change = self.choose.clone().filter(|_| has_value);
+        let read_only = self.body.read_only;
+        let clear_change = self.choose.clone().filter(|_| has_value && !read_only);
         let clear_change_input = clear_change.clone();
         let clear_change_escape = clear_change.clone();
         let input = bare(&state.edit, font, k, &self.body.placeholder)
@@ -2015,6 +2028,8 @@ impl<'a> Combobox<'a> {
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
                 match &ev.key {
                     Key::Escape if (keys.state)(s.reborrow()).open => keys.close(s),
+                    // A read-only field keeps its text, so Escape only goes on to the dialog around the field.
+                    Key::Escape if read_only => return pass_escape(tx, &escape_focus),
                     Key::Escape => {
                         {
                             let state = (keys.state)(s.reborrow());
@@ -2086,8 +2101,11 @@ impl<'a> Combobox<'a> {
             let clear_state = Rc::clone(&self.access);
             let clear_wire = wire.clone();
             let clear = part("Clear selection", (&icons::X).into(), icon, clear_right, k.text_default);
+            // Read-only keeps the button in view, as Kumo does, but a press does nothing.
             let clear = if disabled {
                 clear.layer_opacity(0.0).aria_disabled(true)
+            } else if read_only {
+                clear
             } else {
                 clear.on_press(TxHandler::from_erased(move |mut s, tx| {
                     let state = (clear_state)(s.reborrow());
@@ -2328,6 +2346,7 @@ impl<'a> Combobox<'a> {
         measure: &dyn Fn(El) -> El,
     ) -> El {
         let disabled = self.body.disabled;
+        let read_only = self.body.read_only;
         let (h_min, _, _, radius, font) = metrics(self.body.size);
         let (rest, focused) = field_ring(k, invalid);
         let mut outer = col()
@@ -2421,7 +2440,7 @@ impl<'a> Combobox<'a> {
                     }
                     Key::Tab if (keys.state)(s.reborrow()).open => keys.close(s),
                     Key::Backspace
-                        if {
+                        if !read_only && {
                             let state = (keys.state)(s.reborrow());
                             state.edit.text.is_empty() && !chosen_now.is_empty()
                         } =>
@@ -2477,7 +2496,7 @@ impl<'a> Combobox<'a> {
                 .px(4.0)
                 .py(4.0)
                 .child(glyph(&icons::X, 10.0, k.text_default));
-            if !disabled {
+            if !disabled && !read_only {
                 let remove_id = id.clone();
                 remove = remove.on_press(TxHandler::from_erased(move |s, tx| {
                     let next: Vec<String> = current.iter().filter(|x| **x != remove_id).cloned().collect();
@@ -2513,7 +2532,7 @@ impl<'a> Combobox<'a> {
             .focusable(!disabled)
             .tab_index(-1)
             .no_focus_ring();
-            if !disabled {
+            if !disabled && !read_only {
                 let nav_keys = chip_keys.clone();
                 let remove_change = self.choose_many.clone();
                 let current = self.selected_many.clone();

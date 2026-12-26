@@ -984,7 +984,7 @@ impl<'a> Select<'a> {
             Curve::tween_proportional(POPUP, EASE),
             self.open_change_complete.as_ref(),
         ) {
-            layer.push(done);
+            body = body.child(done.pin(Some(0.0), None, None, Some(0.0)));
         }
         if !open {
             return body;
