@@ -240,6 +240,31 @@ pub(crate) fn still_layer(e: El, finish: impl Fn(El) -> El) -> El {
     e
 }
 
+/// How a popup's holder leaves when a page or a dialog removes it: the panel's scale, the window point it grows from,
+/// and the exit curve.
+pub(crate) struct HolderLeave {
+    pub scale: f32,
+    /// The scale origin as window fractions.
+    pub origin: [f32; 2],
+    pub curve: Anim,
+}
+
+/// The element that holds a popup and its submenus. It is in every build, so the build that removes the popup can
+/// set its exit motion. A key that closes the popup then removes it at once, and other motion of that step stays.
+pub(crate) fn popup_holder(key: &str, exit_at_once: bool, leave: Option<HolderLeave>, items: Vec<El>) -> El {
+    let holder =
+        el().key(format!("{key}-holder")).absolute(0.0, 0.0).w_full().h_full().data(PopupHolder).children(items);
+    let holder = if exit_at_once {
+        holder.child_exit_motion(Anim::INSTANT).child_exit_opacity_motion(Anim::INSTANT)
+    } else {
+        holder
+    };
+    match leave {
+        Some(l) => popup_motion(holder.origin(l.origin[0], l.origin[1]), l.scale, Anim::INSTANT, l.curve),
+        None => holder,
+    }
+}
+
 /// Text that breaks its lines as a browser does. Rune and a browser on the same screen agree on the baseline.
 pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     say_pretty(words, style, color).wrap_greedy()

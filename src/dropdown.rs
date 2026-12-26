@@ -9,8 +9,8 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Anchor, Beneath, EASE, FAST, On, POPUP, PopupHolder, close_at_once, close_on_outside_press, fade, glyph, on,
-    popup_motion, recolor, row_fill, say, settle_at_once, settled, watch_window,
+    Anchor, Beneath, EASE, FAST, HolderLeave, On, POPUP, close_at_once, close_on_outside_press, fade, glyph, on,
+    popup_holder, popup_motion, recolor, row_fill, say, settle_at_once, settled, watch_window,
 };
 use crate::popup::{inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
@@ -582,7 +582,8 @@ impl<'a> Dropdown<'a> {
         let app_open = self.open && visible;
         let open = (self.open || memory.hover.opened) && visible;
         let enter: Anim = if open && memory.by_keys { Anim::INSTANT } else { curve };
-        let exit: Anim = if !open && memory.closed_by_keys { Anim::INSTANT } else { curve };
+        // A menu whose trigger scrolled out of view closes at once; the other motion of that step keeps its own.
+        let exit: Anim = if !open && (memory.closed_by_keys || !visible) { Anim::INSTANT } else { curve };
         let first_id = first_id(&self.entries);
         let last_id = interactive_count(&self.entries).checked_sub(1).map(|at| at.to_string());
         let default_sub = default_sub_id(&self.entries);
@@ -644,7 +645,6 @@ impl<'a> Dropdown<'a> {
             let (lens, key) = (Rc::clone(&lens), key.clone());
             BoolHandler::from_erased(move |s, on, tx| {
                 lens(s).set_visible(&key, on);
-                tx.instant();
                 tx.request_poll();
             })
         };
@@ -698,7 +698,7 @@ impl<'a> Dropdown<'a> {
             pop = pop.wrap_anchored(move |el| anchored_to(&fp, el, &target));
         }
         // While the menu is open, only a submenu can leave the holder.
-        let exit_by_key = if open { memory.sub_closed_by_keys } else { memory.closed_by_keys };
+        let exit_by_key = if open { memory.sub_closed_by_keys } else { memory.closed_by_keys || !visible };
         let mut popup: Vec<El> = Vec::new();
         if open {
             let default_target = if memory.by_keys && memory.active.is_none() {
@@ -802,14 +802,14 @@ impl<'a> Dropdown<'a> {
                 popup.extend(shield_holes(&anchor_key, &holes, memory.window));
             }
             popup.append(&mut sub_layers);
-            let holder = popup_holder(&key, exit_by_key, popup);
             // A page or a dialog that goes away takes the holder with it, so the holder leaves as the popup does.
-            let holder = match (memory.popup_rect, memory.window) {
+            let leave = match (memory.popup_rect, memory.window) {
                 (Some([x, y, w, h]), Some((ww, wh))) if ww > 0.0 && wh > 0.0 => {
-                    popup_motion(holder.origin((x + ox * w) / ww, (y + oy * h) / wh), 0.95, Anim::INSTANT, curve)
+                    Some(HolderLeave { scale: 0.95, origin: [(x + ox * w) / ww, (y + oy * h) / wh], curve })
                 }
-                _ => holder,
+                _ => None,
             };
+            let holder = popup_holder(&key, exit_by_key, leave, popup);
             layer.push(holder.data(Beneath(anchor_key.clone())));
             return anchor;
         }
@@ -818,7 +818,7 @@ impl<'a> Dropdown<'a> {
         }
         let anchor =
             pop.trigger(trig).build(&mut popup).children(settled(&key, open, enter, exit, self.complete.as_ref()));
-        layer.push(popup_holder(&key, exit_by_key, popup).data(Beneath(anchor_key.clone())));
+        layer.push(popup_holder(&key, exit_by_key, None, popup).data(Beneath(anchor_key.clone())));
         anchor
     }
 }
@@ -1755,14 +1755,6 @@ fn report_closed_sub(sub_reports: &SubReports, id: Option<String>, mut s: StateA
             done(false).call(s, tx);
         }
     }
-}
-
-/// The element that holds a menu's popup and its submenus. It is in every build, so the build that removes the popup can
-/// set its exit motion. A key that closes the menu then removes it at once, and other motion of that step stays.
-fn popup_holder(key: &str, exit_at_once: bool, items: Vec<El>) -> El {
-    let holder =
-        el().key(format!("{key}-holder")).absolute(0.0, 0.0).w_full().h_full().data(PopupHolder).children(items);
-    if exit_at_once { holder.child_exit_motion(Anim::INSTANT).child_exit_opacity_motion(Anim::INSTANT) } else { holder }
 }
 
 /// Closes the menu. A close by keys, or the Escape close, has no motion, so it reports at once.
