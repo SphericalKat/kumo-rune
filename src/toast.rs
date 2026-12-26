@@ -1136,7 +1136,7 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
             false
         }));
     let lens_drain = Rc::clone(&ui.lens);
-    let stack = stack.on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
+    let stack = stack.chain_on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
         let pending = std::mem::take(&mut lens_drain(s.reborrow()).toasts.pending_closes);
         for close in pending {
             close.call(s.reborrow(), tx);
