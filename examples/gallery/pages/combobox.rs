@@ -154,6 +154,7 @@ const BOTS: [(&str, &str, &str); 20] = [
 pub struct State {
     hero: SuggestState,
     hero_value: Option<String>,
+    read_only: SuggestState,
     sizes_sm: SuggestState,
     sizes_sm_value: Option<String>,
     sizes_base: SuggestState,
@@ -207,6 +208,7 @@ impl Default for State {
         State {
             hero: SuggestState::new("Apple"),
             hero_value: Some("Apple".into()),
+            read_only: SuggestState::default(),
             sizes_sm: SuggestState::default(),
             sizes_sm_value: None,
             sizes_base: SuggestState::default(),
@@ -657,6 +659,13 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k),
     );
 
+    let read_only = Combobox::new("cb-read-only", "Fruit", &page.read_only, |s: &mut crate::State| &mut state(s).read_only)
+        .placeholder("Search fruits")
+        .options(FRUITS[..10].iter().copied())
+        .current(Some("Apple"))
+        .read_only(true)
+        .build(k, layer);
+
     vec![
         ("Combobox", hero),
         ("Sizes", sizes),
@@ -684,5 +693,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Auto Highlight While Typing", auto_hl),
         ("No Hover Highlight", hover_off),
         ("Highlight Callback", highlight_cb),
+        ("Read-Only", read_only),
     ]
 }

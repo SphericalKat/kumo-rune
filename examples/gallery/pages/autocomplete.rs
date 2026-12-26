@@ -108,6 +108,7 @@ pub struct State {
     highlighted_text: String,
     inline_mode: SuggestState,
     inline_typed: String,
+    read_only: SuggestState,
 }
 
 impl Default for State {
@@ -130,6 +131,7 @@ impl Default for State {
             highlighted_text: "none".into(),
             inline_mode: SuggestState::default(),
             inline_typed: String::new(),
+            read_only: SuggestState::default(),
         }
     }
 }
@@ -338,6 +340,14 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(k),
     );
 
+    let read_only = Autocomplete::new("ac-read-only", "Fruit", &page.read_only, |s: &mut crate::State| {
+        &mut state(s).read_only
+    })
+    .placeholder("Search fruits…")
+    .options(FRUITS[..10].iter().copied())
+    .read_only(true)
+    .build(k, layer);
+
     vec![
         ("Autocomplete", hero),
         ("Controlled", controlled),
@@ -353,5 +363,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Keep Highlight, No Hover Highlight", keep_hover),
         ("Highlight Callback", highlight_cb),
         ("Inline Completion", inline_mode),
+        ("Read-Only", read_only),
     ]
 }

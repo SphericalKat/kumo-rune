@@ -288,6 +288,7 @@ struct Common<'a> {
     size: Size,
     invalid: bool,
     disabled: bool,
+    read_only: bool,
     width: Option<f32>,
     field_label: Option<String>,
     description: Option<String>,
@@ -306,6 +307,7 @@ struct PopupWire {
     kind: Kind,
     name: String,
     disabled: bool,
+    read_only: bool,
     filter: Option<MatchFn>,
     prefiltered: bool,
     limit: Option<usize>,
@@ -826,6 +828,7 @@ impl PopupWire {
         let list = col()
             .key(list_key.clone())
             .role("listbox")
+            .read_only(self.read_only)
             .label(self.name.clone())
             .w_full()
             .min_h(0.0)
@@ -866,6 +869,11 @@ fn group_box(name: String, kids: Vec<El>, first: bool, kind: Kind, k: &Theme) ->
     let ink = if kind == Kind::Combobox { k.text_subtle } else { k.text_strong };
     let label = row().mx(6.0).px(8.0).py(6.0).child(say(name, SM, ink).a11y_hidden());
     g.child(label).children(kids)
+}
+
+/// Stops a choice from changing the value while the field is read-only. The list still opens and stays open.
+fn guard_read_only(choose: Choose, read_only: bool) -> Choose {
+    if read_only { Rc::new(|_, _, _| {}) } else { choose }
 }
 
 fn wrap_field(label: Option<&str>, description: Option<&str>, error: Option<FieldError>, control: El, k: &Theme) -> El {
@@ -959,6 +967,7 @@ impl<'a> Autocomplete<'a> {
             size: Size::Base,
             invalid: false,
             disabled: false,
+            read_only: false,
             width: None,
             field_label: None,
             description: None,
@@ -1042,6 +1051,13 @@ impl<'a> Autocomplete<'a> {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.body.disabled = disabled;
+        self
+    }
+
+    /// Lets people open the list and look through it, but not change the value. Choosing an option does
+    /// nothing and the list stays open.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.body.read_only = read_only;
         self
     }
 
@@ -1173,10 +1189,11 @@ impl<'a> Autocomplete<'a> {
             state: Rc::clone(&self.access),
             items: Rc::clone(&items),
             selected,
-            choose,
+            choose: guard_read_only(choose, self.body.read_only),
             kind: Kind::Autocomplete,
             name: self.body.name.clone(),
             disabled,
+            read_only: self.body.read_only,
             filter: self.filter.clone(),
             prefiltered: self.prefiltered,
             limit: self.limit,
@@ -1203,6 +1220,7 @@ impl<'a> Autocomplete<'a> {
             .color(if disabled { k.text_inactive } else { k.text_default })
             .invalid(invalid)
             .disabled(disabled)
+            .read_only(self.body.read_only)
             .w_full()
             .h(h)
             .selection_color(selection_color(k))
@@ -1369,6 +1387,7 @@ impl<'a> Combobox<'a> {
             size: Size::Base,
             invalid: false,
             disabled: false,
+            read_only: false,
             width: None,
             field_label: None,
             description: None,
@@ -1518,6 +1537,13 @@ impl<'a> Combobox<'a> {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.body.disabled = disabled;
+        self
+    }
+
+    /// Lets people open the list and look through it, but not change the value. Choosing an option does
+    /// nothing and the list stays open.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.body.read_only = read_only;
         self
     }
 
@@ -1769,10 +1795,11 @@ impl<'a> Combobox<'a> {
             state: Rc::clone(&self.access),
             items: Rc::clone(&items),
             selected,
-            choose,
+            choose: guard_read_only(choose, self.body.read_only),
             kind: Kind::Combobox,
             name: self.body.name.clone(),
             disabled: self.body.disabled,
+            read_only: self.body.read_only,
             filter: self.filter.clone(),
             prefiltered: self.prefiltered,
             limit: self.limit,
@@ -1836,6 +1863,7 @@ impl<'a> Combobox<'a> {
             .color(if disabled { k.text_inactive } else { k.text_default })
             .invalid(invalid)
             .disabled(disabled)
+            .read_only(self.body.read_only)
             .w_full()
             .h(h)
             .selection_color(selection_color(k))
@@ -2206,6 +2234,7 @@ impl<'a> Combobox<'a> {
             .color(if disabled { k.text_inactive } else { k.text_default })
             .invalid(invalid)
             .disabled(disabled)
+            .read_only(self.body.read_only)
             .h(font.line_px() + 8.0)
             .selection_color(selection_color(k))
             .select_all_on_focus(!state.open)

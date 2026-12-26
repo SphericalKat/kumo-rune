@@ -88,6 +88,7 @@ struct Wiring {
     toggle: Option<StrHandler>,
     highlight_on_hover: bool,
     highlight: Option<Highlight>,
+    read_only: bool,
 }
 
 impl Wiring {
@@ -191,7 +192,7 @@ impl Wiring {
 
     fn choose_option(&self, mut s: StateAccess<'_>, i: usize, tx: &mut Tx, by_key: bool) {
         let Some(opt) = self.opts.get(i) else { return };
-        if opt.disabled {
+        if opt.disabled || self.read_only {
             return;
         }
         let id = opt.id.clone();
@@ -300,7 +301,7 @@ impl Wiring {
     }
 
     fn closed_typeahead(&self, mut s: StateAccess<'_>, text: &str, now: f64, tx: &mut Tx) -> bool {
-        if self.multiple {
+        if self.multiple || self.read_only {
             return false;
         }
         let prefix = self.typing_prefix(s.reborrow(), text, now);
@@ -421,6 +422,7 @@ pub struct Select<'a> {
     width: Option<f32>,
     loading: bool,
     disabled: bool,
+    read_only: bool,
     error: Option<FieldError>,
     description: Option<String>,
     options: Vec<SelectOption>,
@@ -462,6 +464,7 @@ impl<'a> Select<'a> {
             width: None,
             loading: false,
             disabled: false,
+            read_only: false,
             error: None,
             description: None,
             options: Vec::new(),
@@ -503,6 +506,7 @@ impl<'a> Select<'a> {
             width: None,
             loading: false,
             disabled: false,
+            read_only: false,
             error: None,
             description: None,
             options: Vec::new(),
@@ -578,6 +582,13 @@ impl<'a> Select<'a> {
     /// Stops opening and choosing.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Lets people open the list and look through it, but not change the value. Choosing an option does
+    /// nothing and the list stays open.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
         self
     }
 
@@ -738,6 +749,7 @@ impl<'a> Select<'a> {
             opts: opts.clone(),
             selected: selected.clone(),
             multiple: self.multiple,
+            read_only: self.read_only,
             choose: self.choose.clone(),
             toggle: self.toggle.clone(),
             highlight_on_hover: self.highlight_on_hover,
@@ -890,6 +902,7 @@ impl<'a> Select<'a> {
             trigger = trigger.w(width);
         }
 
+        let trigger = trigger.read_only(self.read_only);
         let anchor_key = trigger_key(&key);
         let anchor = row().key(anchor_key.clone()).child(trigger);
 
@@ -1072,6 +1085,7 @@ impl<'a> Select<'a> {
             .focusable(true)
             .no_focus_ring()
             .multiselectable(self.multiple)
+            .read_only(self.read_only)
             .instant_entrances()
             .child_exit(Transition::none())
             .transition(Transition::none())

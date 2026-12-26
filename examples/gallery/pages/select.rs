@@ -58,7 +58,7 @@ const SERVER_REGIONS: [(&str, &str, bool, bool); 5] = [
 
 const LOADING_NAMES: [&str; 5] = ["Visal", "John", "Alice", "Michael", "Sok"];
 
-const OPEN_COUNT: usize = 30;
+const OPEN_COUNT: usize = 31;
 
 pub struct State {
     open: Vec<SelectState>,
@@ -541,6 +541,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .options(issues())
     .build(k, layer);
 
+    let read_only = Select::new(&s.ui, "select-read-only", &page.open[30], |s: &mut crate::State| {
+        &mut state(s).open[30]
+    })
+    .label("Issue Type")
+    .read_only(true)
+    .current(Some("bug"))
+    .width(280.0)
+    .options(issues())
+    .build(k, layer);
+
     vec![
         ("Basic", hero),
         ("Basic", basic),
@@ -564,5 +574,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Highlight Item On Hover Off", hover_off),
         ("Item Highlighted", highlighted_demo),
         ("With Rich Error", with_rich_error),
+        ("Read-Only", read_only),
     ]
 }
