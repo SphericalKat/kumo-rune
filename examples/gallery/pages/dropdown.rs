@@ -42,6 +42,18 @@ pub struct State {
     hover_close: bool,
     hover_close_open: bool,
     hover_close_sub: bool,
+    anchored_open: bool,
+    rect_open: bool,
+    modal_open: bool,
+    outside_presses: u32,
+    sub_anchored_open: bool,
+    sub_root_open: bool,
+    complete_open: bool,
+    complete_menu: String,
+    complete_sub_open: bool,
+    complete_sub: String,
+    complete_menu_n: u32,
+    complete_sub_n: u32,
 }
 
 impl Default for State {
@@ -85,6 +97,18 @@ impl Default for State {
             hover_close: false,
             hover_close_open: false,
             hover_close_sub: false,
+            anchored_open: false,
+            rect_open: false,
+            modal_open: false,
+            outside_presses: 0,
+            sub_anchored_open: false,
+            sub_root_open: false,
+            complete_open: false,
+            complete_menu: String::from("none"),
+            complete_sub_open: false,
+            complete_sub: String::from("none"),
+            complete_menu_n: 0,
+            complete_sub_n: 0,
         }
     }
 }
@@ -446,6 +470,81 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .child(Text::new("Submenu open: ").size(Size::Sm).secondary().build(k))
             .child(Text::new(if page.hover_close_sub { "true" } else { "false" }).size(Size::Sm).build(k)),
     );
+    let anchor_box = |key: &str, text: &str| {
+        row().key(key).w(120.0).h(36.0).items_center().child(Text::new(text).size(Size::Sm).secondary().build(k))
+    };
+    let anchor_demo = col()
+        .items_start()
+        .gap(12.0)
+        .child(
+            row()
+                .gap(12.0)
+                .items_center()
+                .child(anchor_box("dd-anchor-target", "Anchor"))
+                .child(
+                    Dropdown::new(&s.ui, "dd-anchor", "Anchored menu", page.anchored_open)
+                        .item(DropdownItem::new("Alpha"))
+                        .item(DropdownItem::new("Beta"))
+                        .anchor("dd-anchor-target")
+                        .on_open_change(|s: &mut crate::State, open| state(s).anchored_open = open)
+                        .build(Button::new("Anchored menu"), k, layer),
+                )
+                .child(Button::new("Outside").on_press(|s: &mut crate::State| state(s).outside_presses += 1).build(k)),
+        )
+        .child(Text::new(format!("Outside presses: {}", page.outside_presses)).size(Size::Sm).secondary().build(k));
+    let anchor_rect_demo = col().items_start().gap(8.0).child(
+        Dropdown::new(&s.ui, "dd-anchor-rect", "Menu at a rect", page.rect_open)
+            .item(DropdownItem::new("Alpha"))
+            .item(DropdownItem::new("Beta"))
+            .anchor([260.0, 300.0, 24.0, 24.0])
+            .on_open_change(|s: &mut crate::State, open| state(s).rect_open = open)
+            .build(Button::new("Menu at a rect"), k, layer),
+    );
+    let complete_demo = col().items_start().gap(8.0).child(
+        Dropdown::new(&s.ui, "dd-complete", "Motion ends", page.complete_open)
+            .item(DropdownItem::new("Alpha"))
+            .submenu(
+                DropdownItem::new("More"),
+                Submenu::new()
+                    .item(DropdownItem::new("Delta"))
+                    .on_open_change(|s: &mut crate::State, open| state(s).complete_sub_open = open)
+                    .on_open_change_complete(|s: &mut crate::State, open| {
+                        state(s).complete_sub = open.to_string();
+                        state(s).complete_sub_n += 1;
+                    }),
+            )
+            .on_open_change(|s: &mut crate::State, open| state(s).complete_open = open)
+            .on_open_change_complete(|s: &mut crate::State, open| {
+                state(s).complete_menu = open.to_string();
+                state(s).complete_menu_n += 1;
+            })
+            .build(Button::new("Motion ends"), k, layer),
+    ).child(Text::new(format!("Menu motion ended with open = {} (reports: {})", page.complete_menu, page.complete_menu_n)).size(Size::Sm).secondary().build(k))
+    .child(Text::new(format!("Submenu motion ended with open = {} (reports: {})", page.complete_sub, page.complete_sub_n)).size(Size::Sm).secondary().build(k));
+    let modal_demo = row().gap(12.0).items_center().child(
+        Dropdown::new(&s.ui, "dd-modal", "Non-modal menu", page.modal_open)
+            .item(DropdownItem::new("Alpha"))
+            .item(DropdownItem::new("Beta"))
+            .modal(false)
+            .on_open_change(|s: &mut crate::State, open| state(s).modal_open = open)
+            .build(Button::new("Non-modal menu"), k, layer),
+    ).child(
+        Button::new("Outside").on_press(|s: &mut crate::State| state(s).outside_presses += 1).build(k),
+    ).child(Text::new(format!("Outside presses: {}", page.outside_presses)).size(Size::Sm).secondary().build(k));
+    let sub_anchor_demo = col().items_start().gap(56.0).child(anchor_box("dd-sub-anchor-target", "Anchor")).child(
+        Dropdown::new(&s.ui, "dd-sub-anchor", "Submenu anchored", page.sub_root_open)
+            .submenu(
+                DropdownItem::new("More"),
+                Submenu::new()
+                    .item(DropdownItem::new("Delta"))
+                    .item(DropdownItem::new("Epsilon"))
+                    .anchor("dd-sub-anchor-target")
+                    .on_open_change(|s: &mut crate::State, open| state(s).sub_anchored_open = open),
+            )
+            .item(DropdownItem::new("Gamma"))
+            .on_open_change(|s: &mut crate::State, open| state(s).sub_root_open = open)
+            .build(Button::new("Submenu anchored"), k, layer),
+    );
     vec![
         ("Default", basic),
         ("Basic Dropdown", basic2),
@@ -469,6 +568,11 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Submenu Hover Delays", sub_hover_delays_demo),
         ("Hover Menu With Submenu", hover_both_demo),
         ("Hover Close Timer", hover_close_demo),
+        ("Anchor To Element", anchor_demo),
+        ("Anchor To Rect", anchor_rect_demo),
+        ("Non-Modal Menu", modal_demo),
+        ("Submenu Anchor To Element", sub_anchor_demo),
+        ("Open Change Complete", complete_demo),
     ]
 }
 

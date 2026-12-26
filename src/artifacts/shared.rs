@@ -16,7 +16,7 @@ use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
 use crate::base::{
-    EASE, EASE_OUT, POPUP, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
+    EASE, EASE_OUT, FAST, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
 };
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
@@ -30,9 +30,6 @@ pub const ARTIFACTS_ROOT_KEY: &str = "artifacts-root";
 type EntryRender = Rc<dyn Fn(&TreeEntry) -> El>;
 type MatchRow = Rc<dyn Fn(&str) -> El>;
 type CloseHandler = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
-
-/// The copy-feedback duration in seconds.
-pub const COPY_FEEDBACK_SECS: f64 = 1.6;
 
 /// The widths, in percent, that repeat down a skeleton list.
 pub const SKELETON_WIDTHS: [f32; 8] = [62.0, 45.0, 74.0, 52.0, 68.0, 38.0, 57.0, 70.0];
@@ -172,11 +169,9 @@ impl FocusStop {
         self.build(place, control, true)
     }
 
-    fn build(&self, place: El, control: Option<El>, before: bool) -> Option<El> {
-        if control.is_none() && !self.held {
-            return None;
-        }
-        let stop = self.held.then(|| {
+    /// The invisible stop itself while held, or `None` when the control still stands.
+    pub fn marker(&self) -> Option<El> {
+        self.held.then(|| {
             let (state, own) = (self.state.clone(), self.key.clone());
             el().key(self.key.clone())
                 .pin(Some(0.0), Some(0.0), None, None)
@@ -194,7 +189,14 @@ impl FocusStop {
                         state.take(s.reborrow(), &own);
                     }
                 }))
-        });
+        })
+    }
+
+    fn build(&self, place: El, control: Option<El>, before: bool) -> Option<El> {
+        if control.is_none() && !self.held {
+            return None;
+        }
+        let stop = self.marker();
         let control = control.map(|control| control.key(self.control_key()));
         let place = place.key(format!("{}-place", self.key));
         Some(if before {
@@ -392,16 +394,41 @@ impl ArtifactsFileLabel {
                 e = e.spans(spans.spans).text_decorations(spans.decorations).span_radius(2.0);
             }
         }
-        e
+        e.help_when_truncated(self.name.clone())
     }
 }
 
-/// Copies `text` and keeps the copied state for 1.6 seconds under `key`.
-pub fn copy_text(ui: &mut Ui, key: &str, text: &str, tx: &mut Tx) {
-    tx.copy(text);
-    let due = tx.clock() + COPY_FEEDBACK_SECS;
-    ui.copied = Some((key.to_owned(), due));
-    tx.wake_at(due);
+/// Copies `text` and keeps the copied state for `seconds` under `key` once the clipboard took it.
+/// A refused copy opens the manual-copy dialog with `text` instead.
+pub fn copy_text(
+    ui_lens: rune_headless::Lens<Ui>,
+    state_lens: StateLens,
+    key: &str,
+    text: &str,
+    seconds: f64,
+    tx: &mut Tx,
+) {
+    let key = key.to_owned();
+    let hand = text.to_owned();
+    let hole = Rc::clone(&ui_lens);
+    Ui::copy_then(text, tx, move |mut s, tx, worked| {
+        if worked {
+            let ui = hole(s.reborrow());
+            let due = tx.clock() + seconds;
+            ui.copied = Some((key.clone(), due));
+            tx.wake_at(due);
+        } else {
+            clear_copied(hole(s.reborrow()), &key);
+            // The control itself or the wrapper right around it carries the key.
+            let owner = tx
+                .focused_path()
+                .and_then(|path| path.rsplit('/').take(2).find(|part| !part.starts_with('#')).map(str::to_owned));
+            // All selected from the end, so that the field shows the start of a long text.
+            let mut edit = rune::TextEdit::new(&hand);
+            edit.set_selection(hand.len(), 0);
+            state_lens(s.reborrow()).copy_failed = super::state::CopyFailure { open: true, edit, owner };
+        }
+    });
 }
 
 /// True while `key` is showing copied feedback.
@@ -867,7 +894,7 @@ impl<'a> ArtifactsErrorBanner<'a> {
         }
         let mut inner = row().min_w(0.0).grow(1.0).shrink().items_center().justify_between().gap(8.0).child(words);
         if let Some(retry) = self.retry {
-            inner = inner.child(banner_action(&labels.try_again, self.retrying, retry, k));
+            inner = inner.child(banner_action(&labels.try_again, self.retrying, retry, k, k.danger, k.text_danger));
         }
         let banner = still(row())
             .role("alert")
@@ -1404,7 +1431,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             if let Some(f) = &open_change_close {
                 f(false).call(s.reborrow(), tx);
             }
-            let ring = tx.focus_visible();
+            let ring = tx.by_keys();
             tx.focus(trigger_key_close.clone(), ring);
         });
         let cancel_press = {
@@ -1450,7 +1477,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
         if !disabled {
             trigger = trigger.on_press(press_trigger);
         }
-        let mut trigger = trigger.build();
+        let mut trigger = trigger.build().help(self.label.clone());
         if open {
             trigger = trigger.focusable(false);
         }
@@ -1474,12 +1501,10 @@ impl<'a> ArtifactsSearchMorph<'a> {
         if open {
             let focus_key = input_key_for_layout;
             let focus_lens = self.lens.clone();
-            input = input.on_layout_handler(LayoutHandler::from_erased(move |mut s, [_, _, width, _], tx| {
-                if width > 1.0 {
-                    let focused = focus_lens.as_ref().is_some_and(|lens| lens.call(s.reborrow()).focused);
-                    if !focused {
-                        tx.focus(focus_key.clone(), false);
-                    }
+            input = input.on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
+                let focused = focus_lens.as_ref().is_some_and(|lens| lens.call(s.reborrow()).focused);
+                if !focused {
+                    tx.focus(focus_key.clone(), false);
                 }
             }));
         }
@@ -1489,7 +1514,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
         if open {
             input = input.grow(1.0).shrink().min_w(0.0);
         } else {
-            input = input.w(0.0).grow(0.0).inert().a11y_hidden();
+            input = input.w(0.0).grow(0.0).a11y_hidden();
         }
 
         let cancel_body = row()
@@ -1511,12 +1536,13 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .hover_fill(if open { k.tint } else { Color::TRANSPARENT })
             .hover_group_pointer()
             .child(glyph(&icons::X, 12.0, k.text_subtle).group_color(k.text_default));
-        let mut cancel =
-            headless::Button::new(focus_ring(cancel_body, k)).label(self.cancel_label).disabled(!open || disabled);
+        let mut cancel = headless::Button::new(focus_ring(cancel_body, k))
+            .label(self.cancel_label.clone())
+            .disabled(!open || disabled);
         if open && !disabled {
             cancel = cancel.on_press(cancel_press);
         }
-        let mut cancel = cancel.build();
+        let mut cancel = cancel.build().help(self.cancel_label.clone());
         if !open {
             cancel = cancel.a11y_hidden().inert();
         }
@@ -1863,9 +1889,10 @@ fn row_frame(e: El, k: &Theme, divider: bool) -> El {
     if divider { e.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout() } else { e }
 }
 
-fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Theme) -> El {
-    let edge = fade(k.danger, 0.5);
-    let hover = fade(k.danger, 0.1);
+pub(super) fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Theme, accent: Color, ink: Color) -> El {
+    let edge = fade(accent, 0.5);
+    let hover = fade(accent, 0.1);
+    let motion = Curve::tween_proportional(FAST, EASE);
     let mut body = still(row())
         .h(20.0)
         .items_center()
@@ -1874,11 +1901,12 @@ fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Theme) -> El 
         .px(6.0)
         .radius(4.0)
         .fill(Color::TRANSPARENT)
-        .hover_fill(if loading { Color::TRANSPARENT } else { hover });
+        .hover_fill(if loading { Color::TRANSPARENT } else { hover })
+        .hover_motion(motion, motion);
     if loading {
-        body = body.child(spinner(12.0, k.text_danger));
+        body = body.child(spinner(12.0, ink));
     }
-    body = body.child(say(label.to_owned(), weight(XS, 500.0), k.text_danger).a11y_hidden()).cursor(if loading {
+    body = body.child(say(label.to_owned(), weight(XS, 500.0), ink).a11y_hidden()).cursor(if loading {
         Cursor::NotAllowed
     } else {
         Cursor::Pointer
@@ -2037,17 +2065,6 @@ pub(crate) fn closed_dialog(ui: &Ui, key: String, (width, height): (f32, f32), k
 /// A trigger with the tooltip Kumo gives every button that has a `title`.
 pub(crate) fn tipped(ui: &Ui, key: &str, text: impl Into<String>, trigger: El, k: &Theme, layer: &mut Vec<El>) -> El {
     crate::Tooltip::new(ui, format!("{key}-tip"), text).build(trigger, k, layer)
-}
-
-/// A popup below its button: it grows from the corner at the button's edge, `gap` points above it.
-///
-/// `height` is the popup's own height. It only sets how far the corner lies above the popup, so a close guess does.
-pub(super) fn popup_below(surface: El, at_end: bool, gap: f32, height: f32, scale: f32) -> El {
-    let curve = Curve::tween_proportional(POPUP, EASE);
-    surface
-        .origin(if at_end { 1.0 } else { 0.0 }, -gap / height.max(1.0))
-        .transition(Transition::scale(scale))
-        .transition_motion(curve, curve)
 }
 
 /// Closes a popup at once after a key, as Kumo does. A click outside lets it fade.

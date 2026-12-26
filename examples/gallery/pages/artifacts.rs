@@ -411,7 +411,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     let label = "Router URL: ";
     let router_words = rich(
         format!("{label}{router_url}"),
-        vec![Span::new(label.len(), label.len() + router_url.len()).color(k.text_default)],
+        vec![Span::new(label.len(), label.len() + router_url.len()).mono().color(k.text_default)],
     )
     .font(kumo_rune::type_::SM)
     .color(k.text_subtle);
