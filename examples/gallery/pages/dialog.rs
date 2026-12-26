@@ -17,7 +17,7 @@ const SIZE_ROWS: [[&str; 6]; 2] = [
 ];
 
 pub struct State {
-    // code: With Actions | Basic | Alert Dialog | Confirmation Dialog | Custom Max Width | With Select | With Combobox | With Dropdown
+    // code: With Actions | With Actions #2 | Basic | Alert Dialog | Confirmation Dialog | Custom Max Width | With Select | With Combobox | With Dropdown
     open: [bool; 10],
     // end
     // code: Sizes
@@ -100,7 +100,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .build(k, layer);
     // end
 
-    // code: With Actions
+    // code: With Actions #2
     let (width, height) = s.window.get();
     let with_actions_alt = Button::new("Save changes")
         .on_press(|s: &mut crate::State| s.pages.dialog.open[5] = true)
@@ -527,7 +527,7 @@ fn alert_dialog(mark: &'static rune::Icon, title_text: &str, text: &str, destruc
 }
 // end
 
-// code: With Actions | Basic | Sizes | Custom Max Width | With Select | With Combobox | With Dropdown | Transition Completion | Pointer Dismissal Disabled | Non-Modal | Trap Focus | Initial and Final Focus
+// code: With Actions | With Actions #2 | Basic | Sizes | Custom Max Width | With Select | With Combobox | With Dropdown | Transition Completion | Pointer Dismissal Disabled | Non-Modal | Trap Focus | Initial and Final Focus
 fn header(title_text: &str, style: TextStyle, close: TxHandler, k: &Theme) -> El {
     let heading = kumo_rune::say_pretty(title_text.to_owned(), TextStyle { weight: 600.0, ..style }, k.text_default)
         .role("heading")

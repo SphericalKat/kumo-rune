@@ -61,12 +61,14 @@ const LOADING_NAMES: [&str; 5] = ["Visal", "John", "Alice", "Michael", "Sok"];
 const OPEN_COUNT: usize = 37;
 
 pub struct State {
-    // code: Basic | Sizes | Placement | Aligned to the selected option | Without Visible Label | With Description | With Error | Placeholder | Label with Tooltip | Custom Rendering | Loading | Multiple Selection | More Example | Disabled Options | Disabled Items (via items prop) | Grouped Options | Groups with Disabled | Long List (Scrolling Test) | Highlight Item On Hover Off | Item Highlighted | With Rich Error | Read-Only | Offset and Anchor | Modal and Non-Modal | Open Change Complete | App Driven
+    // code: Basic | Basic #2 | Sizes | Placement | Aligned to the selected option | Without Visible Label | With Description | With Error | Placeholder | Label with Tooltip | Custom Rendering | Loading | Multiple Selection | More Example | Disabled Options | Disabled Items (via items prop) | Grouped Options | Groups with Disabled | Long List (Scrolling Test) | Highlight Item On Hover Off | Item Highlighted | With Rich Error | Read-Only | Offset and Anchor | Modal and Non-Modal | Open Change Complete | App Driven
     // Open state of each select
     open: Vec<SelectState>,
     // end
     // code: Basic
     hero: String,
+    // end
+    // code: Basic #2
     basic: String,
     // end
     // code: Sizes
@@ -206,7 +208,7 @@ fn planets() -> Vec<SelectOption> {
 }
 // end
 
-// code: Basic | Without Visible Label | Highlight Item On Hover Off | Item Highlighted
+// code: Basic | Basic #2 | Without Visible Label | Highlight Item On Hover Off | Item Highlighted
 fn fruit() -> [SelectOption; 3] {
     [SelectOption::new("apple", "Apple"), SelectOption::new("banana", "Banana"), SelectOption::new("cherry", "Cherry")]
 }
@@ -233,7 +235,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .options(fruit())
     .on_change(|s: &mut crate::State, id| s.pages.select.hero = id.to_owned())
     .build(k, layer);
+    // end
 
+    // code: Basic #2
     let basic =
         Select::new(&s.ui, "select-basic", &s.pages.select.open[1], |s: &mut crate::State| &mut s.pages.select.open[1])
             .label("Favorite Fruit")

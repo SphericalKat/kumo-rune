@@ -61,7 +61,7 @@ pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
-    // code: Title and Description
+    // code: Title and Description | Title and Description #2
     let basic = || {
         Button::new("Show toast")
             .key("toast-button-show-toast")

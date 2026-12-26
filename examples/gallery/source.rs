@@ -144,14 +144,14 @@ fn cut(slug: &str, source: &'static str) -> Snippets {
     }
     assert!(open.is_none(), "{slug}: a part without an end");
     let imports = imports(source);
-    let own = format!(".pages.{}.", slug.replace('-', "_"));
+    let own = format!("s.pages.{}", slug.replace('-', "_"));
     parts
         .into_iter()
         .map(|(name, parts)| {
             // A page keeps its state inside the gallery's. A reader has one `State`.
             let code = parts
                 .join("\n\n")
-                .replace(&own, ".")
+                .replace(&own, "s")
                 .replace("crate::State", "State")
                 .replace("pub(crate) ", "")
                 .replace("pub ", "");

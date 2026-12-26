@@ -11,8 +11,9 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let default_size = Loader::new().build(k);
     // end
 
-    // The second "Default Size" demo is the same loader as the first.
+    // code: Default Size #2
     let default_size_again = Loader::new().build(k);
+    // end
 
     // code: Custom Size
     let custom_size = Loader::new().size_points(24.0).build(k);

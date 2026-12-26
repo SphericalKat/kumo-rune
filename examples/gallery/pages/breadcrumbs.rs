@@ -75,7 +75,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     ]
 }
 
-// code: Breadcrumbs
+// code: Breadcrumbs | Breadcrumbs #2
 fn basic(s: &crate::State, k: &Theme, layer: &mut Vec<El>) -> El {
     Breadcrumbs::new()
         .compact(s.window.get().0 < 640.0)

@@ -61,7 +61,7 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     ]
 }
 
-// code: Semantic Variants
+// code: Semantic Variants | Semantic Variants #2
 fn semantic_variants(k: &Theme) -> El {
     row().flex_wrap().items_center().gap(8.0).children([
         Badge::new("Primary", BadgeVariant::Primary).build(k),

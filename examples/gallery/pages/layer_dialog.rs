@@ -7,7 +7,7 @@ use rune::{El, Span, TextEdit, col, el, rich, row};
 use super::{Demos, GERMAN};
 
 pub struct State {
-    // code: Action | Informational | Form | Search | Separator | Cancel | Alert | Nested | Pending | Cleanup | Size | Top Align | Max Height | German words
+    // code: Action | Action #2 | Informational | Form | Search | Separator | Cancel | Alert | Nested | Pending | Cleanup | Size | Top Align | Max Height | German words
     open: [bool; 16],
     // end
     // code: Action
@@ -114,7 +114,7 @@ const WORKERS: [&str; 6] =
     ["production-api", "staging-api", "image-resizer", "auth-gateway", "email-router", "analytics-ingest"];
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    // code: Action
+    // code: Action #2
     let (width, height) = s.window.get();
     let action_trigger =
         Button::new("Open settings").on_press(|s: &mut crate::State| s.pages.layer_dialog.open[0] = true).build(k);
