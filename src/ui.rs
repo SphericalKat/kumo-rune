@@ -3,7 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, CopyError, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx, el,
+    Anim, BoolHandler, CopyError, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx,
+    TxHandler, el,
 };
 use rune_headless::Lens;
 
@@ -627,6 +628,13 @@ struct Opening {
     easing: rune::Easing,
 }
 
+/// The anchored toast that a copy shows beside its control.
+pub(crate) struct CopyToast {
+    pub(crate) anchor: String,
+    pub(crate) text: String,
+    pub(crate) side: Side,
+}
+
 impl Ui {
     /// `access` reaches this value in your state.
     ///
@@ -790,41 +798,54 @@ impl Ui {
     }
 
     /// Copies `text` and shows the copied state for `seconds`.
+    ///
+    /// The copied state shows only after the clipboard takes the text. When the clipboard refuses it, nothing shows.
     pub fn copy_for(&mut self, key: impl Into<String>, text: impl Into<String>, seconds: f64, tx: &mut Tx) {
-        tx.copy(text.into());
-        self.copied = Some((key.into(), tx.clock() + seconds));
-        self.wake(tx);
+        self.copy_shown(key.into(), text.into(), seconds, None, None, tx);
     }
 
-    /// Copies `text`, marks `key` copied, and shows an anchored toast beside `anchor`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn copy_toast(
+    /// Copies `text` and, once the clipboard takes it, shows the copied state for `key`.
+    ///
+    /// With `toast`, a toast beside its anchor shows as well. `then` runs only after a successful copy.
+    pub(crate) fn copy_shown(
         &mut self,
-        key: &str,
-        anchor: &str,
-        text: &str,
-        copied_text: &str,
-        side: Side,
+        key: String,
+        text: String,
         seconds: f64,
+        toast: Option<CopyToast>,
+        then: Option<TxHandler>,
         tx: &mut Tx,
     ) {
-        tx.copy(text);
+        let lens = Rc::clone(&self.lens);
+        Ui::copy_then(text, tx, move |mut s, tx, worked| {
+            let ui = lens(s.reborrow());
+            if !worked {
+                ui.clear_copied(&key);
+                tx.animated();
+                return;
+            }
+            ui.show_copied(key, seconds, toast, tx);
+            if let Some(then) = &then {
+                then.call(s, tx);
+            }
+        });
+    }
+
+    /// Marks `key` copied for `seconds` from now, and bumps or adds the anchored toast.
+    fn show_copied(&mut self, key: String, seconds: f64, toast: Option<CopyToast>, tx: &mut Tx) {
+        tx.animated();
         let due = tx.clock() + seconds;
-        self.copied = Some((key.to_owned(), due));
-        if let Some(toast) = self.toasts.clipboard.iter_mut().find(|t| t.anchor == anchor) {
-            toast.text = copied_text.to_owned();
-            toast.side = side;
-            toast.due = due;
-            toast.bumps += 1;
-        } else {
-            self.toasts.clipboard.push(ClipboardToast {
-                anchor: anchor.to_owned(),
-                text: copied_text.to_owned(),
-                side,
-                due,
-                bumps: 0,
-            });
+        if let Some(CopyToast { anchor, text, side }) = toast {
+            if let Some(toast) = self.toasts.clipboard.iter_mut().find(|t| t.anchor == anchor) {
+                toast.text = text;
+                toast.side = side;
+                toast.due = due;
+                toast.bumps += 1;
+            } else {
+                self.toasts.clipboard.push(ClipboardToast { anchor, text, side, due, bumps: 0 });
+            }
         }
+        self.copied = Some((key, due));
         self.wake(tx);
     }
 

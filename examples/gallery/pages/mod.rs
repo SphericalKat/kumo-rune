@@ -2,11 +2,22 @@
 
 mod artifacts_data;
 
-use kumo_rune::Theme;
+use kumo_rune::{Theme, Words};
 use rune::{El, Tx};
 
 /// A title and the demo.
 pub type Demos = Vec<(&'static str, El)>;
+
+/// German words for the demos that show translated text.
+pub static GERMAN: Words = Words {
+    breadcrumbs_label: "Navigationspfad",
+    breadcrumbs_copy: "Kopieren",
+    breadcrumbs_copy_tooltip: "In die Zwischenablage kopieren",
+    label_optional: "(fakultativ)",
+    label_tooltip: "Mehr Informationen",
+    layer_dialog_close: "Schließen",
+    layer_dialog_cancel: "Abbrechen",
+};
 
 macro_rules! pages {
     ($($group:literal: { $($module:ident $slug:literal $title:literal),* $(,)? })*) => {

@@ -820,6 +820,12 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             let visual = visual.chain_on_focus_change_handler(BoolHandler::from_erased(move |_, on, _| {
                 stops.note_focus(&tab_key, index, on);
             }));
+            // Only the web gives a tab its address; a native window keeps the tab as it was.
+            let visual = if cfg!(target_arch = "wasm32") {
+                linked(visual.role("tab"), options, Some(&Location::Repo(tab_place(&location, tab))))
+            } else {
+                visual
+            };
             headless::TabItem::new(tab.as_str().to_owned(), text).trigger(visual)
         });
         let lens = lens_of(&self.access);
@@ -854,19 +860,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                 return;
             }
             state.tab_returns = state.tab_before.replace(current.tab) == Some(tab);
-            let mut next = RepoLocation::new(current.repo.clone());
-            next.namespace = current.namespace.clone();
-            next.git_ref = current.git_ref.clone();
-            next.tab = tab;
-            if tab == Tab::Compare {
-                if current.tab == Tab::Compare {
-                    next.base = current.base.clone();
-                    next.head = current.head.clone();
-                    next.compare_mode = current.compare_mode;
-                } else {
-                    next.head = current.git_ref.clone();
-                }
-            }
+            let next = tab_place(&current, tab);
             let was_open = current.tab == Tab::Commits;
             let now = tx.clock();
             moved_lens(s, tx, &lens, |state| {
@@ -948,6 +942,24 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             .h(38.0)
             .child(clip.child(view.child(el().w_fit().h(37.0).child(tablist).child(mark))))
     }
+}
+
+/// The place that opens `tab` from `current`, as the tab row links it.
+fn tab_place(current: &RepoLocation, tab: Tab) -> RepoLocation {
+    let mut next = RepoLocation::new(current.repo.clone());
+    next.namespace = current.namespace.clone();
+    next.git_ref = current.git_ref.clone();
+    next.tab = tab;
+    if tab == Tab::Compare {
+        if current.tab == Tab::Compare {
+            next.base = current.base.clone();
+            next.head = current.head.clone();
+            next.compare_mode = current.compare_mode;
+        } else {
+            next.head = current.git_ref.clone();
+        }
+    }
+    next
 }
 
 // =============================================================================
@@ -1038,7 +1050,10 @@ impl<'a, S: 'static> ArtifactsBreadcrumbs<'a, S> {
                 }
             }
             let label = if is_file {
-                ArtifactsFileLabel::new(current.clone()).style(weight(SM, 500.0)).build(k)
+                ArtifactsFileLabel::new(current.clone())
+                    .key(format!("{}-current", self.key))
+                    .style(weight(SM, 500.0))
+                    .build(k)
             } else {
                 say(current.clone(), weight(SM, 500.0), k.text_default).truncate()
             };
@@ -1340,6 +1355,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         .gap(8.0)
                         .child(
                             ArtifactsFileLabel::new(name.clone())
+                                .key(format!("{}-face-name", self.key))
                                 .style(weight(XS, 500.0).mono())
                                 .build(k)
                                 .grow(1.0)
@@ -1576,11 +1592,12 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
                         visual = visual.fill(k.tint);
                     }
                     let mut words = row().min_w(0.0).grow(1.0).items_baseline().gap(8.0).child(
-                        row()
-                            .min_w(0.0)
-                            .grow(1.0)
-                            .items_baseline()
-                            .child(ArtifactsFileLabel::new(item.label.clone()).style(XS_MONO).build(k)),
+                        row().min_w(0.0).grow(1.0).items_baseline().child(
+                            ArtifactsFileLabel::new(item.label.clone())
+                                .key(format!("{}-item-{}", self.key, item.label))
+                                .style(XS_MONO)
+                                .build(k),
+                        ),
                     );
                     if let Some(hint) = &item.hint {
                         words = words.child(say(hint.clone(), XS, k.text_subtle).shrink_by(0.0));
@@ -1791,7 +1808,12 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             .opacity_motion(if held { Anim::INSTANT } else { fade });
         let label_row = label_row
             .child(
-                ArtifactsFileLabel::new(name.clone()).style(weight(BASE.lh(20.0), 500.0)).build(k).grow(1.0).min_w(0.0),
+                ArtifactsFileLabel::new(name.clone())
+                    .key(format!("{}-title", self.key))
+                    .style(weight(BASE.lh(20.0), 500.0))
+                    .build(k)
+                    .grow(1.0)
+                    .min_w(0.0),
             )
             .child(glyph(&icons::CARET_DOWN, 16.0, k.text_subtle).shrink_by(0.0));
         let face =
@@ -1953,11 +1975,12 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                         visual = visual.fill(k.tint);
                     }
                     let label_style = if item.current { weight(SHEET_MONO, 500.0) } else { SHEET_MONO };
-                    let mut words = col()
-                        .min_w(0.0)
-                        .grow(1.0)
-                        .shrink()
-                        .child(ArtifactsFileLabel::new(item.label.clone()).style(label_style).build(k));
+                    let mut words = col().min_w(0.0).grow(1.0).shrink().child(
+                        ArtifactsFileLabel::new(item.label.clone())
+                            .key(format!("{}-sheet-{}", self.key, item.label))
+                            .style(label_style)
+                            .build(k),
+                    );
                     if let Some(hint) = &item.hint {
                         words = words.child(say(hint.clone(), SM, k.text_subtle).truncate());
                     }
@@ -2256,7 +2279,12 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                         .items_center()
                         .gap(6.0)
                         .child(options_file_icon(&path, self.options, 14.0, k))
-                        .child(ArtifactsFileLabel::new(base_name(&path)).style(weight(SM, 500.0)).build(k)),
+                        .child(
+                            ArtifactsFileLabel::new(base_name(&path))
+                                .key(format!("{}-crumb-{}", self.key, path))
+                                .style(weight(SM, 500.0))
+                                .build(k),
+                        ),
                 );
             }
             bar = bar.child(controls.build(k, layer));
