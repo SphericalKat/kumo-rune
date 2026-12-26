@@ -4,9 +4,12 @@
 //! moves along the swipe axis and the content under it cannot scroll that way. Otherwise it rejects,
 //! so the scroll view or the text under the finger keeps the touch.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use rune::{
     ArenaDecision, ArenaEvent, ArenaMember, ArenaOutput, ArenaPointerKind, ContactTracker, El, GestureArena,
-    GestureArenaHandler, GesturePhase, RecognizerOutput, StateAccess, Tx,
+    GestureArenaHandler, GesturePhase, RecognizerOutput, StateAccess, Tx, TxHandler,
 };
 use rune_headless::Lens;
 
@@ -41,6 +44,28 @@ impl Swipe {
             }),
         )
     }
+}
+
+/// Closes on a press on a scrim unless a finger moved the page on it. `moved` is the dialog's cell.
+/// The press clears it, so a pan does not swallow the next tap.
+pub(crate) fn close_unless_moved(el: El, moved: Option<Rc<Cell<bool>>>, close: TxHandler) -> El {
+    let Some(moved) = moved else {
+        return el.on_press(close);
+    };
+    let member_cell = Rc::clone(&moved);
+    let press = TxHandler::from_erased(move |s, tx| {
+        if !moved.take() {
+            close.call(s, tx);
+        }
+    });
+    el.on_gesture_arena_handler_when(
+        |_: (f32, f32), touch: bool| touch,
+        move |arena: &mut GestureArena| {
+            arena.add(ScrimPan { moved: Rc::clone(&member_cell), origin: (0.0, 0.0) });
+        },
+        GestureArenaHandler::from_erased(|_: StateAccess<'_>, _: ArenaOutput, _: &mut Tx| {}),
+    )
+    .on_press(press)
 }
 
 fn step(lens: &Lens<Ui>, key: &str, direction: SwipeDirection, state: StateAccess<'_>, out: ArenaOutput, tx: &mut Tx) {
@@ -167,6 +192,43 @@ impl ArenaMember for SwipeMember {
     fn reset(&mut self) {
         self.touch = Touch::Idle;
     }
+}
+
+/// Decides a touch on a scrim. A finger that moves past the slop sets `moved` and rejects, so the
+/// press on the scrim does not close the dialog. It pushes no output.
+struct ScrimPan {
+    moved: Rc<Cell<bool>>,
+    origin: (f32, f32),
+}
+
+impl ArenaMember for ScrimPan {
+    fn name(&self) -> &'static str {
+        "scrim-pan"
+    }
+
+    fn on_event(&mut self, event: &ArenaEvent, _: &ContactTracker, _: &mut Vec<RecognizerOutput>) -> ArenaDecision {
+        let ArenaEvent::Pointer(ev) = *event else {
+            return ArenaDecision::Pending;
+        };
+        match ev.kind {
+            ArenaPointerKind::Down => {
+                self.origin = ev.pos;
+                self.moved.set(false);
+                ArenaDecision::Pending
+            }
+            ArenaPointerKind::Move => {
+                let (dx, dy) = (ev.pos.0 - self.origin.0, ev.pos.1 - self.origin.1);
+                if dx * dx + dy * dy < SLOP * SLOP {
+                    return ArenaDecision::Pending;
+                }
+                self.moved.set(true);
+                ArenaDecision::Reject
+            }
+            ArenaPointerKind::Up | ArenaPointerKind::Cancel => ArenaDecision::Reject,
+        }
+    }
+
+    fn reset(&mut self) {}
 }
 
 fn pan(

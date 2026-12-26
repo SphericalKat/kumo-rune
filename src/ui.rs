@@ -563,6 +563,8 @@ struct DialogState {
     sheets: HashMap<String, Sheet>,
     /// Dialogs whose content has the pointer over it.
     hovered: HashSet<String>,
+    /// Per dialog: whether a finger on its scrim moved the page. A `RefCell` because the builder holds `&Ui`.
+    scrim_pan: RefCell<HashMap<String, Rc<Cell<bool>>>>,
     /// Dialogs whose content scrolled, and when their scrollbar goes.
     scrolled: HashMap<String, f64>,
     scroll: HashMap<String, [f32; 3]>,
@@ -940,6 +942,11 @@ impl Ui {
     /// Whether the scrollbar of the dialog's content shows.
     pub(crate) fn bar_shown(&self, key: &str) -> bool {
         self.dialogs.hovered.contains(key) || self.dialogs.scrolled.contains_key(key)
+    }
+
+    /// The cell that notes whether a finger on dialog `key`'s scrim moved the page.
+    pub(crate) fn scrim_pan(&self, key: &str) -> Rc<Cell<bool>> {
+        Rc::clone(self.dialogs.scrim_pan.borrow_mut().entry(key.to_owned()).or_default())
     }
 
     pub(crate) fn set_bar_hover(&mut self, key: &str, on: bool) {

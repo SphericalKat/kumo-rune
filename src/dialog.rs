@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{
@@ -10,7 +11,7 @@ use crate::base::{
     DRAWER, EASE, EASE_OUT, FAST, ModalLayer, Modality, On, SHADOW_DIALOG, SHADOW_XS, Size, fade, glyph, on,
     page_highlight, recolor, ringed, say, say_pretty, selectable_texts, settled, still, watch_keys,
 };
-use crate::sheet_swipe::Swipe;
+use crate::sheet_swipe::{Swipe, close_unless_moved};
 use crate::type_::{BASE, LG, MD, XL, weight};
 use crate::ui::Sheet;
 use crate::{Button, ButtonGroup, ButtonVariant, Dropdown, DropdownItem, Theme, Ui, icons};
@@ -289,7 +290,13 @@ impl<'a> Dialog<'a> {
         };
         let panel = ringed(card, 1.0, k.line, SHADOW_DIALOG);
         let panel = match self.ui {
-            Some(ui) => ui.watch_dialog(&self.key, panel, 0.15, EASE),
+            Some(ui) => {
+                let (lens, key) = (Rc::clone(&ui.lens), self.key.clone());
+                let panel = ui.watch_dialog(&self.key, panel, 0.15, EASE);
+                panel.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
+                    lens(s.reborrow()).set_panel_rect(&key, rect);
+                }))
+            }
             None => panel,
         };
         mount_with(
@@ -303,6 +310,8 @@ impl<'a> Dialog<'a> {
             on_close,
             modality,
             !self.disable_pointer,
+            self.ui.map(|ui| ui.scrim_pan(&self.key)),
+            self.ui.map(|ui| Rc::clone(&ui.lens)),
             self.key.clone(),
             self.trigger_key,
             k,
@@ -926,6 +935,8 @@ impl<'a> LayerDialog<'a> {
             close.filter(|_| !self.dismiss_disabled),
             modality,
             !self.disable_pointer,
+            Some(self.ui.scrim_pan(&self.key)),
+            Some(Rc::clone(&self.ui.lens)),
             self.key.clone(),
             self.trigger_key.clone(),
             k,
@@ -935,7 +946,13 @@ impl<'a> LayerDialog<'a> {
 }
 
 /// A scrim that closes the dialog on a press. It stays under the panel and lets Tab leave, unlike a modal scrim.
-fn non_modal_scrim(key: &str, close: Option<TxHandler>, k: &Theme) -> El {
+fn non_modal_scrim(
+    key: &str,
+    close: Option<TxHandler>,
+    pan: Option<Rc<Cell<bool>>>,
+    lens: Option<&headless::Lens<Ui>>,
+    k: &Theme,
+) -> El {
     let scrim = el()
         .key(format!("{key}-scrim"))
         .absolute(0.0, 0.0)
@@ -945,7 +962,13 @@ fn non_modal_scrim(key: &str, close: Option<TxHandler>, k: &Theme) -> El {
         .a11y_hidden()
         .wheel_passes_below();
     match close {
-        Some(close) => scrim.on_press(close),
+        Some(close) => {
+            let close = match lens {
+                Some(lens) => not_on_panel(close, key, lens),
+                None => close,
+            };
+            close_unless_moved(scrim, pan, close)
+        }
         None => scrim,
     }
 }
@@ -1082,6 +1105,21 @@ fn moving(panel: El, from: Transition, enter: Anim, exit: Anim) -> El {
     panel.animated_changes().transition(from).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
 }
 
+/// Skips a close from a press that lands on the panel. The scrim sits under the panel, but a press on
+/// plain panel content reaches it, so the close must check the press point.
+fn not_on_panel(close: TxHandler, key: &str, lens: &headless::Lens<Ui>) -> TxHandler {
+    let (lens, key) = (Rc::clone(lens), key.to_owned());
+    TxHandler::from_erased(move |mut s, tx| {
+        let on_panel = match (lens(s.reborrow()).panel_rect(&key), tx.press_point()) {
+            (Some([x, y, w, h]), Some(p)) => (x..=x + w).contains(&p.window_x) && (y..=y + h).contains(&p.window_y),
+            _ => false,
+        };
+        if !on_panel {
+            close.call(s, tx);
+        }
+    })
+}
+
 /// Puts a panel over the window.
 #[expect(clippy::too_many_arguments, reason = "one call with the panel and its motion")]
 fn mount_with(
@@ -1095,6 +1133,8 @@ fn mount_with(
     close: Option<TxHandler>,
     modality: Modality,
     pointer: bool,
+    pan: Option<Rc<Cell<bool>>>,
+    lens: Option<headless::Lens<Ui>>,
     id: String,
     owner: Option<String>,
     k: &Theme,
@@ -1119,7 +1159,7 @@ fn mount_with(
     if trap {
         scrim = scrim.wheel_passes_below();
         if let (true, Some(close)) = (pointer, close.clone()) {
-            scrim = scrim.on_press(close);
+            scrim = close_unless_moved(scrim, pan.clone(), close);
         }
     }
     let scrim = if fade_scrim {
@@ -1158,7 +1198,7 @@ fn mount_with(
     }
     let start = layer.len();
     if non_modal {
-        layer.push(non_modal_scrim(&id, close.filter(|_| pointer), k));
+        layer.push(non_modal_scrim(&id, close.filter(|_| pointer), pan, lens.as_ref(), k));
     }
     let place = if non_modal || trap { place.wheel_passes_below() } else { place };
     dialog.content(panel).scrim(scrim).layer_box(place).build(layer);
