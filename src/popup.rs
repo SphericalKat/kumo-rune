@@ -62,6 +62,7 @@ struct Placed {
     origin: [f32; 2],
     arrow: Arrow,
     side: Side,
+    anchor: [f32; 4],
     visual: [f32; 4],
 }
 
@@ -110,7 +111,7 @@ fn placement(
     };
     let side = if horizontal && dy.abs() > gap { (anchor[1] + anchor[3] / 2.0 - visual[1]) / h } else { side };
     let origin = if horizontal { [cross, side] } else { [side, cross] };
-    Placed { shift: [dx, dy], origin, arrow, side: resolved, visual }
+    Placed { shift: [dx, dy], origin, arrow, side: resolved, anchor, visual }
 }
 
 /// The placement of a popup in this build, from the layouts that settle in the same commit. `None` until the
@@ -194,7 +195,8 @@ fn arrowed(
     let side = placed.map_or(landed, |a| a.side);
     let along = placed.map(|a| a.along);
     // A panel that covers its anchor on the side's axis has nothing for an arrow to point at.
-    let holder = if !show_arrow || ui.popups.covers_anchor(key, side) {
+    let covered = now.as_ref().map_or_else(|| ui.popups.covers_anchor(key, side), |p| covers(p.anchor, p.visual, side));
+    let holder = if !show_arrow || covered {
         el()
     } else {
         match side {
@@ -331,6 +333,14 @@ fn arrowed(
         }
     });
     (panel, landed)
+}
+
+/// Whether a panel covers its anchor along `side`'s axis.
+fn covers([ax, ay, aw, ah]: [f32; 4], [px, py, pw, ph]: [f32; 4], side: Side) -> bool {
+    match side {
+        Side::Top | Side::Bottom => py < ay + ah && py + ph > ay,
+        Side::Left | Side::Right => px < ax + aw && px + pw > ax,
+    }
 }
 
 /// Reads the side a popup landed on from the two rectangles.
@@ -1801,13 +1811,7 @@ impl PopupState {
     /// Records where the popup with `key` landed.
     /// Whether the placed panel covers its anchor along `side`'s axis. Then an arrow would point at nothing.
     pub(crate) fn covers_anchor(&self, key: &str, side: Side) -> bool {
-        let Some([anchor, panel]) = self.rects.get(key) else { return false };
-        let [ax, ay, aw, ah] = *anchor;
-        let [px, py, pw, ph] = *panel;
-        match side {
-            Side::Top | Side::Bottom => py < ay + ah && py + ph > ay,
-            Side::Left | Side::Right => px < ax + aw && px + pw > ax,
-        }
+        self.rects.get(key).is_some_and(|[anchor, panel]| covers(*anchor, *panel, side))
     }
 
     pub(crate) fn place(

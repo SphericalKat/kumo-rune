@@ -45,13 +45,14 @@ pub(crate) enum Source<'a> {
 }
 
 /// The frame from this build's layouts, or `None` until the window, the anchor and the panel are all laid out.
+/// `layout_with` would give places as if nothing were scrolled, and scrolling would not run the view again.
 pub(crate) fn frame(source: &Source<'_>, content: &str) -> Option<Frame> {
-    let root = rune::memo::layout_with("kit-root", |r| r)?;
+    let root = rune::memo::window_layout_with("kit-root", |r| r)?;
     let anchor = match source {
-        Source::Key(key) => rune::memo::layout_with(key, |r| r)?,
+        Source::Key(key) => rune::memo::window_layout_with(key, |r| r)?,
         Source::Rect(rect) => *rect,
     };
-    let rect = rune::memo::layout_with(content, |r| r)?;
+    let rect = rune::memo::window_layout_with(content, |r| r)?;
     Some(Frame { root, anchor, rect })
 }
 
