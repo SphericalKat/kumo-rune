@@ -49,6 +49,8 @@ pub struct SuggestState {
     typed: String,
     /// Whether the highlight came from the pointer, so leaving the list can clear it.
     pointer_active: bool,
+    /// Whether the value trigger has focus, from any input. Kumo draws its focus ring for pointer focus too.
+    trigger_focused: bool,
 }
 
 impl Default for SuggestState {
@@ -69,6 +71,7 @@ impl Default for SuggestState {
             reveal: None,
             typed: String::new(),
             pointer_active: false,
+            trigger_focused: false,
         }
     }
 }
@@ -2309,7 +2312,14 @@ impl<'a> Combobox<'a> {
             ));
         }
         let (rest, focused) = field_ring(k, invalid);
+        let focus_lens = wire.state.clone();
+        btn = btn.on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+            (focus_lens)(s.reborrow()).trigger_focused = on;
+        }));
         btn = ringed(btn, 1.0, rest, &[]).focus_ring(1.5, 0.0, focused);
+        if state.trigger_focused {
+            btn = btn.focus_ring_always();
+        }
         btn = measure(btn);
         btn = match self.body.width {
             Some(w) => btn.w(w),
