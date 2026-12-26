@@ -49,6 +49,8 @@ pub struct State {
     sub_anchored_open: bool,
     sub_root_open: bool,
     complete_open: bool,
+    final_open: bool,
+    final_missing_open: bool,
     complete_menu: String,
     complete_sub_open: bool,
     complete_sub: String,
@@ -104,6 +106,8 @@ impl Default for State {
             sub_anchored_open: false,
             sub_root_open: false,
             complete_open: false,
+            final_open: false,
+            final_missing_open: false,
             complete_menu: String::from("none"),
             complete_sub_open: false,
             complete_sub: String::from("none"),
@@ -521,6 +525,23 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .build(Button::new("Motion ends"), k, layer),
     ).child(Text::new(format!("Menu motion ended with open = {} (reports: {})", page.complete_menu, page.complete_menu_n)).size(Size::Sm).secondary().build(k))
     .child(Text::new(format!("Submenu motion ended with open = {} (reports: {})", page.complete_sub, page.complete_sub_n)).size(Size::Sm).secondary().build(k));
+    let final_focus_demo = row().gap(12.0).items_center().child(
+        Dropdown::new(&s.ui, "dd-final", "Final focus menu", page.final_open)
+            .item(DropdownItem::new("Alpha"))
+            .item(DropdownItem::new("Beta"))
+            .final_focus("dd-final-target")
+            .on_open_change(|s: &mut crate::State, open| state(s).final_open = open)
+            .build(Button::new("Final focus menu"), k, layer),
+    ).child(
+        Dropdown::new(&s.ui, "dd-final-missing", "Missing target menu", page.final_missing_open)
+            .item(DropdownItem::new("Alpha"))
+            .item(DropdownItem::new("Beta"))
+            .final_focus("dd-no-such-target")
+            .on_open_change(|s: &mut crate::State, open| state(s).final_missing_open = open)
+            .build(Button::new("Missing target menu"), k, layer),
+    ).child(
+        Button::new("Focus target").key("dd-final-target").build(k),
+    );
     let modal_demo = row().gap(12.0).items_center().child(
         Dropdown::new(&s.ui, "dd-modal", "Non-modal menu", page.modal_open)
             .item(DropdownItem::new("Alpha"))
@@ -573,6 +594,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Non-Modal Menu", modal_demo),
         ("Submenu Anchor To Element", sub_anchor_demo),
         ("Open Change Complete", complete_demo),
+        ("Final Focus", final_focus_demo),
     ]
 }
 

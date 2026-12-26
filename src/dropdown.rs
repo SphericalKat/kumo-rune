@@ -387,6 +387,7 @@ pub struct Dropdown<'a> {
     anchor: Option<Anchor>,
     modal: bool,
     complete: Option<On<bool>>,
+    focus_return: Option<String>,
 }
 
 impl<'a> Dropdown<'a> {
@@ -413,6 +414,7 @@ impl<'a> Dropdown<'a> {
             anchor: None,
             modal: true,
             complete: None,
+            focus_return: None,
         }
     }
 
@@ -429,6 +431,13 @@ impl<'a> Dropdown<'a> {
     }
 
     /// Blocks pointer input outside the open menu when `true`, the default. A menu opened by hover is never modal.
+    /// Moves focus to the element with this key when the menu closes, instead of to the trigger.
+    /// The ring shows when the menu closes by keys. If no element has the key, focus goes to the trigger.
+    pub fn final_focus(mut self, key: impl Into<String>) -> Self {
+        self.focus_return = Some(key.into());
+        self
+    }
+
     pub fn modal(mut self, modal: bool) -> Self {
         self.modal = modal;
         self
@@ -590,6 +599,7 @@ impl<'a> Dropdown<'a> {
         let toggle = self.toggle.clone();
         let complete = self.complete.clone();
         let sub_reports: SubReports = Rc::new(RefCell::new(Vec::new()));
+        let focus_return = self.focus_return.clone();
         let close = closer(
             toggle.as_ref(),
             complete.as_ref(),
@@ -597,11 +607,21 @@ impl<'a> Dropdown<'a> {
             &lens,
             &key,
             &anchor_key,
+            focus_return.as_deref(),
             false,
             highlight.clone(),
         );
-        let escape_close =
-            closer(toggle.as_ref(), complete.as_ref(), &sub_reports, &lens, &key, &anchor_key, true, highlight.clone());
+        let escape_close = closer(
+            toggle.as_ref(),
+            complete.as_ref(),
+            &sub_reports,
+            &lens,
+            &key,
+            &anchor_key,
+            focus_return.as_deref(),
+            true,
+            highlight.clone(),
+        );
 
         // Measures the window so the popup's landing point and origin are known before it opens.
         let bounds_key = format!("{key}-bounds");
@@ -1719,6 +1739,7 @@ fn closer(
     lens: &Lens<Ui>,
     key: &str,
     trigger: &str,
+    focus_return: Option<&str>,
     instant: bool,
     highlight: Option<Highlight>,
 ) -> Option<Close> {
@@ -1726,6 +1747,7 @@ fn closer(
     let complete = complete.cloned();
     let sub_reports = Rc::clone(sub_reports);
     let (lens, key, trigger) = (Rc::clone(lens), key.to_owned(), trigger.to_owned());
+    let focus_return = focus_return.map(str::to_owned);
     Some(Rc::new(move |mut s, tx| {
         let (was_lit, open_sub) = {
             let m = (lens)(s.reborrow()).menus.entry(key.clone()).or_default();
@@ -1741,9 +1763,12 @@ fn closer(
         }
         report_closed_sub(&sub_reports, open_sub, s.reborrow(), tx);
         if instant || tx.by_keys() {
-            tx.return_focus(trigger.clone(), true);
+            tx.return_focus(focus_return.clone().unwrap_or_else(|| trigger.clone()), true);
             close_at_once(&toggle, complete.as_ref(), s, tx);
         } else {
+            if let Some(target) = &focus_return {
+                tx.return_focus(target.clone(), false);
+            }
             toggle(false).call(s, tx);
         }
     }))
