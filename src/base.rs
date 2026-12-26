@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnyPressHandler, BoolHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler, Live, Pick,
-    PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el, icon, row,
-    text,
+    Anim, AnimExt, AnyPressHandler, BoolHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler,
+    Live, Pick, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, TextStyle, Transition, Tx, TxHandler, el,
+    icon, row, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -651,6 +651,30 @@ pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static
         let f = Rc::clone(&f);
         TxHandler::new(move |s: &mut S, _| f(s, value.clone()))
     })
+}
+
+/// An unseen element that calls `done` when the opening or closing motion of a popup has ended.
+///
+/// It stays in the layer while the popup is closed. Its offset depends on `open`, so Rune animates the change with the
+/// popup's own curve and reports the end. `done` gets `true` after the opening motion and `false` after the closing
+/// motion.
+pub(crate) fn settled(key: &str, open: bool, enter: Anim, exit: Anim, done: Option<&On<bool>>) -> Option<El> {
+    let done = Rc::clone(done?);
+    let anim = if open { enter } else { exit };
+    Some(
+        el().key(format!("{key}-settled"))
+            .size(1.0, 1.0)
+            .inert()
+            .a11y_hidden()
+            .animated_changes()
+            .offset(0.0, if open { 0.0 } else { 1.0 })
+            .offset_motion(anim.completion(1))
+            .on_anim_complete_handler(move |mut s, token, finished, tx| {
+                if token == 1 && finished {
+                    done(open).call(s.reborrow(), tx);
+                }
+            }),
+    )
 }
 
 /// Reads one part of the app's state.
