@@ -1,13 +1,11 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
-
-use rune::{Drag, DragHandler, El, GridTrack, Phase, col, el, row, row_reverse};
+use rune::{Drag, DragHandler, El, ElementInfo, GridTrack, Phase, Tx, col, el, row, row_reverse};
 
 use crate::Theme;
 use crate::base::{Size, say};
 use crate::button::Button;
 use crate::icons;
 use crate::popup::Tooltip;
+use crate::popup::inside;
 use crate::type_::{BASE, SM, weight};
 use crate::ui::Ui;
 
@@ -181,15 +179,11 @@ pub(crate) fn under_error(control: El, error: FieldError, k: &Theme) -> El {
     Field::with_label(Label::new(""), control).error(error).build(k)
 }
 
-thread_local! {
-    /// How many fields each label has in the current build, so that each wrapper key is unique.
-    static FIELD_KEYS: RefCell<HashMap<String, usize>> = RefCell::default();
-}
+/// The key of the wrapper around a control. Unique inside its own field, which is all a key must be.
+const CONTROL_KEY: &str = "field-control";
 
-/// Forgets the field keys of the last build. `kumo_rune::root` calls it once per frame.
-pub(crate) fn reset_field_keys() {
-    FIELD_KEYS.with_borrow_mut(HashMap::clear);
-}
+/// The key of the label of a field.
+const LABEL_KEY: &str = "field-label";
 
 /// Whether this gesture is a click on the element: the release is on it, and no drag or scroll took the press.
 /// A web `label` acts the same way, on `click`.
@@ -197,30 +191,32 @@ pub(crate) fn is_click_release(d: &Drag) -> bool {
     d.phase == Phase::Up && !d.cancelled && !d.escaped && (0.0..=d.w).contains(&d.x) && (0.0..=d.h).contains(&d.y)
 }
 
-/// Makes a click on `label` focus the first Tab stop inside `scope`, as a web `label` focuses its control.
-fn focus_from_label(label: El, scope: String) -> El {
-    label.role("label").w_fit().on_drag_handler(DragHandler::from_erased(move |_, d: &mut Drag, tx| {
+/// Makes a click on a label focus the control of its field, as a web `label` focuses its control.
+fn focus_from_label(label: El) -> El {
+    label.key(LABEL_KEY).role("label").w_fit().on_drag_handler(DragHandler::from_erased(move |_, d: &mut Drag, tx| {
         if is_click_release(d) {
-            tx.focus_next_in(scope.clone(), false);
+            let at = d.window;
+            tx.read_elements_erased(move |_s, elements, tx| focus_control_at(elements, at, tx));
         }
     }))
 }
 
-/// The control in a wrapper, and the key of the wrapper, which holds the Tab stops of the control.
-fn scope_control(control: El, label: &str) -> (El, String) {
-    let key = next_field_key(label);
-    (col().key(key.clone()).child(control), key)
-}
-
-/// `field-{label}` for the first field with `label` in this build, then `field-{label}-2`, `-3`, and so on.
-/// An empty label counts as `field`.
-fn next_field_key(label: &str) -> String {
-    let label = if label.is_empty() { "field" } else { label };
-    FIELD_KEYS.with_borrow_mut(|counts| {
-        let n = counts.entry(label.to_owned()).or_insert(0);
-        *n += 1;
-        if *n == 1 { format!("field-{label}") } else { format!("field-{label}-{n}") }
-    })
+/// Focuses the control of the last label under `at`. The label and the control share a parent, so the scope is the
+/// parent's path plus the control key. Does nothing when the focus is already inside that control.
+fn focus_control_at(elements: &[ElementInfo], at: [f32; 2], tx: &mut Tx) {
+    let Some(label) = elements
+        .iter()
+        .rev()
+        .find(|e| e.key.as_deref() == Some(LABEL_KEY) && !e.inert && !e.exiting && inside(at, e.rect))
+    else {
+        return;
+    };
+    let Some((parent, _)) = label.path.rsplit_once('/') else { return };
+    let scope = format!("{parent}/{CONTROL_KEY}");
+    let within = |path: &str| path == scope || path.strip_prefix(&scope).is_some_and(|rest| rest.starts_with('/'));
+    if !elements.iter().any(|e| e.focused && within(&e.path)) {
+        tx.focus_next_in(scope, false);
+    }
 }
 
 /// A label, a control, and a description or an error under it.
@@ -330,9 +326,9 @@ impl<'a> Field<'a> {
             (Some(FieldError::Empty) | None, Some(text)) => Some(say(text, small, k.text_subtle).wrap()),
             (Some(FieldError::Empty) | None, None) => None,
         };
-        let (control, scope) = scope_control(self.control, &self.label.text);
-        let label = (!self.hide_label && !self.label.is_blank())
-            .then(|| focus_from_label(self.label.build(k).unselectable(), scope));
+        let control = col().key(CONTROL_KEY).child(self.control);
+        let label =
+            (!self.hide_label && !self.label.is_blank()).then(|| focus_from_label(self.label.build(k).unselectable()));
         if !self.horizontal {
             let e = col().gap(8.0);
             let e = if self.fit { e } else { e.w_full() };
