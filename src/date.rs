@@ -46,6 +46,25 @@ fn default_labels() -> DateLabels {
         .next_month("Go to the Next Month")
         .month("Choose the Month")
         .year("Choose the Year")
+        .format_day_label(english_day_label)
+}
+
+/// A day name such as `Friday, December 25th, 2026`, as react-day-picker writes it in English.
+fn english_day_label(date: DateValue, labels: &DateLabels) -> String {
+    let day = date.day();
+    let suffix = match (day % 100, day % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    format!(
+        "{}, {} {day}{suffix}, {}",
+        labels.weekday_full(date.weekday()),
+        labels.month_name(date.month()),
+        date.year()
+    )
 }
 
 /// How many dates someone chooses.
@@ -403,6 +422,8 @@ struct Ctx {
     week_start: Weekday,
     iso_weeks: bool,
     labels: DateLabels,
+    today_word: String,
+    selected_word: String,
     week_labels: WeekNumberLabels,
     day_text: Option<Rc<dyn Fn(DateValue) -> String>>,
     key: String,
@@ -422,6 +443,13 @@ impl Ctx {
     /// The weekday that starts each row: Monday with ISO weeks, otherwise `week_start`.
     fn first_weekday(&self) -> Weekday {
         if self.iso_weeks { Weekday::Monday } else { self.week_start }
+    }
+
+    /// The accessible name of a day, with the words for today and for the selected day.
+    fn day_name(&self, date: DateValue, today: bool, selected: bool) -> String {
+        let name = self.labels.day_label(date);
+        let name = if today { format!("{}, {name}", self.today_word) } else { name };
+        if selected { format!("{name}, {}", self.selected_word) } else { name }
     }
 
     fn select(&self, mut s: StateAccess<'_>, date: DateValue) {
@@ -699,6 +727,8 @@ impl DatePicker {
                 week_start: Weekday::Sunday,
                 iso_weeks: false,
                 labels: default_labels(),
+                today_word: "Today".to_owned(),
+                selected_word: "selected".to_owned(),
                 week_labels: WeekNumberLabels::default(),
                 day_text: None,
                 key,
@@ -734,6 +764,13 @@ impl DatePicker {
     /// names of the buttons and dropdowns. English by default, as Kumo names them.
     pub fn labels(mut self, labels: DateLabels) -> Self {
         self.ctx.labels = labels;
+        self
+    }
+
+    /// The words that a day name adds for today and for the selected day. English by default.
+    pub fn day_state_labels(mut self, today: impl Into<String>, selected: impl Into<String>) -> Self {
+        self.ctx.today_word = today.into();
+        self.ctx.selected_word = selected.into();
         self
     }
 
@@ -1548,7 +1585,7 @@ fn day_cell(
     if hover.is_some() {
         button = button.hover_group_pointer();
     }
-    let label = ctx.labels.day_label(date);
+    let label = ctx.day_name(date, today, selected);
     if off {
         button = button.role("button").label(label).aria_disabled(true).disabled(true).cursor(Cursor::NotAllowed);
     } else {
