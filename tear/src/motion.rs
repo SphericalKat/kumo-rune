@@ -337,6 +337,7 @@ impl Watch {
             self.key_until = match (self.by_key, after_key) {
                 (true, _) => f64::INFINITY,
                 (_, true) => frame.time + 0.3,
+                _ if self.key_until.is_finite() && self.key_until > frame.time => self.key_until,
                 _ => f64::NEG_INFINITY,
             };
         }

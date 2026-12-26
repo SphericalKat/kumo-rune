@@ -39,6 +39,8 @@ struct Log {
     /// The last offset the viewport reported.
     last_y: f32,
     pending: Option<Pending>,
+    /// Whether the last action turned the sidebar.
+    turned: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -390,8 +392,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
             format!("aside is {:.1} wide, want {want}", aside.rect[2])
         })?;
     }
-    if s.side.open() != open_before {
-        // The entries change their height while the sidebar turns, so the target of a running scroll is gone.
+    // The entries change their height while the sidebar turns, so the target of a running scroll moves away.
+    let turned = s.side.open() != open_before;
+    if std::mem::replace(&mut s.log.borrow_mut().turned, turned) && app.cut_in() || turned {
         s.log.borrow_mut().pending = None;
     }
     check_scroll(app, s)?;

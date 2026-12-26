@@ -4,6 +4,7 @@ use rune::a11y::Role;
 use rune::{Cx, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, Tx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tear_host::{Choice, Failure, GenDesc, Host, HostCtx, Hosts, Test, TestInfo, World, g};
 
 use crate::motion::{FRAME, Frame, Watch, same_as_fresh};
@@ -193,6 +194,11 @@ impl<S> App<S> {
         self.before.iter().chain(&self.earlier).any(|e| e.key.as_deref() == Some(key))
     }
 
+    /// Whether this action came before the one ahead of it had come to rest.
+    pub fn cut_in(&self) -> bool {
+        !self.earlier.is_empty()
+    }
+
     fn touch(&mut self, by_key: bool) {
         (self.watch.touched, self.watch.by_key) = (true, by_key);
     }
@@ -356,6 +362,7 @@ impl<S: 'static> Host for Model<S> {
 
     fn open(&self, _: &HostCtx) -> Result<App<S>, Failure> {
         let mut rt = Runtime::new((self.init)(), self.view, SIZE, ENV);
+        rt.set_window_key(Some(&next_window()));
         rt.poll = self.poll;
         let mut app = App {
             rt,
@@ -406,6 +413,7 @@ impl<S: 'static> Model<S> {
         let put_back = self.keep.map(|keep| keep(&app.rt.state));
         let state = std::mem::replace(&mut app.rt.state, (self.init)());
         let mut fresh = Runtime::new(state, self.view, SIZE, app.rt.env());
+        fresh.set_window_key(Some(&next_window()));
         for _ in 0..4 {
             fresh.frame(1.0);
         }
@@ -531,4 +539,10 @@ impl<S: 'static> Test for Model<S> {
         w.send("ui", act);
         Ok(())
     }
+}
+
+/// Every window has its own name, as in the native host. The library may tell windows apart by it.
+fn next_window() -> String {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    format!("window-{}", COUNT.fetch_add(1, Ordering::Relaxed))
 }
