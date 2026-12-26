@@ -582,7 +582,8 @@ impl<'a> Dropdown<'a> {
         let app_open = self.open && visible;
         let open = (self.open || memory.hover.opened) && visible;
         let enter: Anim = if open && memory.by_keys { Anim::INSTANT } else { curve };
-        let exit: Anim = if !open && memory.closed_by_keys { Anim::INSTANT } else { curve };
+        // A menu whose trigger scrolled out of view closes at once; the other motion of that step keeps its own.
+        let exit: Anim = if !open && (memory.closed_by_keys || !visible) { Anim::INSTANT } else { curve };
         let first_id = first_id(&self.entries);
         let last_id = interactive_count(&self.entries).checked_sub(1).map(|at| at.to_string());
         let default_sub = default_sub_id(&self.entries);
@@ -644,7 +645,6 @@ impl<'a> Dropdown<'a> {
             let (lens, key) = (Rc::clone(&lens), key.clone());
             BoolHandler::from_erased(move |s, on, tx| {
                 lens(s).set_visible(&key, on);
-                tx.instant();
                 tx.request_poll();
             })
         };
@@ -698,7 +698,7 @@ impl<'a> Dropdown<'a> {
             pop = pop.wrap_anchored(move |el| anchored_to(&fp, el, &target));
         }
         // While the menu is open, only a submenu can leave the holder.
-        let exit_by_key = if open { memory.sub_closed_by_keys } else { memory.closed_by_keys };
+        let exit_by_key = if open { memory.sub_closed_by_keys } else { memory.closed_by_keys || !visible };
         let mut popup: Vec<El> = Vec::new();
         if open {
             let default_target = if memory.by_keys && memory.active.is_none() {

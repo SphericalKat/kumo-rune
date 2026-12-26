@@ -1675,6 +1675,7 @@ fn make_pick<S: 'static>(
             let state = acc(s);
             if state.ref_picker_open.as_deref() == Some(key.as_str()) {
                 state.ref_picker_open = None;
+                state.ref_closed_at_once = ring;
             }
             state.ref_query = TextEdit::default();
             state.ref_highlight = 0;
