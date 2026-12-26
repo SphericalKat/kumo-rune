@@ -6,6 +6,7 @@ use super::Demos;
 #[derive(Default)]
 pub struct State {}
 
+// code: Basic | With Usage Sidebar | Complete Example
 fn body_style() -> TextStyle {
     type_::MD.lh(19.5)
 }
@@ -20,7 +21,9 @@ fn surface(pad: f32, content: El, k: &Theme) -> El {
     let ring = Shadow { spread: 1.0, color: k.line, ..Shadow::default() };
     col().w_full().fill(k.base).padding(pad).child(content).shadow_outside().box_shadow(ring).box_shadow(drop)
 }
+// end
 
+// code: With Usage Sidebar | Complete Example
 fn code(text: &str, k: &Theme) -> El {
     col().w_full().child(say(text, type_::MONO.lh(20.0), k.text_subtle).nowrap())
 }
@@ -28,10 +31,11 @@ fn code(text: &str, k: &Theme) -> El {
 fn heading(text: &str, level: u32, k: &Theme) -> El {
     say(text, bold(body_style()), k.text_default).role("heading").level(level)
 }
+// end
 
 pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+    // code: Basic | With Usage Sidebar | Complete Example
     let title = |text: &str| say(text, bold(type_::XXL), k.text_default).role("heading").level(1);
-    let icon = rune::icon(&icons::DATABASE, 32.0).color(k.text_subtle).a11y_hidden();
     let page = |head: El, body: El| {
         col().w_full().min_h(400.0).fill(k.overlay).child(
             col().w_full().max_w(1400.0).padding(24.0).child(head).child(body),
@@ -40,6 +44,13 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     let heading_row = |icon: Option<El>, text: &str| {
         col().child(row().mb(6.0).items_center().gap(6.0).children(icon).child(title(text)))
     };
+    // end
+
+    // code: Basic | Complete Example
+    let icon = rune::icon(&icons::DATABASE, 32.0).color(k.text_subtle).a11y_hidden();
+    // end
+
+    // code: Basic
     let basic = page(
         heading_row(Some(icon.clone()), "Databases"),
         col().w_full().child(surface(
@@ -48,6 +59,9 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             k,
         )),
     );
+    // end
+
+    // code: With Usage Sidebar
     let quick = surface(
         16.0,
         col()
@@ -65,6 +79,9 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .child(quick)
             .child(surface(24.0, say("API keys list would appear here", body_style(), k.text_default), k)),
     );
+    // end
+
+    // code: Complete Example
     let kv_surface = |name: &str, age: &str| {
         surface(
             24.0,
@@ -81,7 +98,7 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .w_full()
             .child(heading("Usage Example", 3, k).mb(8.0))
             .child(code(
-                "// Read from KV\nconst value = await KV.get('key');\n\n// Write to KV\nawait KV.put('key', 'value');",
+                "// Add the crate to Cargo.toml\nkumo-rune = { git = \"https://github.com/SphericalKat/kumo-rune\", branch = \"main\" }\n\n// Build a primary button\nlet save = Button::new(\"Save\").primary().build(k);",
                 k,
             )),
         k,
@@ -112,5 +129,7 @@ pub fn demos(_: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                     .child(kv_surface("staging-kv", "Created 1 week ago")),
             ),
     );
+    // end
+
     vec![("Complete Example", complete), ("Basic", basic), ("With Usage Sidebar", usage)]
 }

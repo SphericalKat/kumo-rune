@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Cloudflare's Kumo design system as native components for Rune.">
+<title>kumo-rune gallery</title>
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none}#status{font:16px system-ui;padding:24px}</style>
+<main id="status" aria-live="polite">Loading…</main>
+<script type="module">
+import init from './app.js';
+try { await init({ module_or_path: './app_bg.wasm' }); document.querySelector('#status')?.remove(); }
+catch (e) { document.querySelector('#status').textContent = String(e); console.error(e); }
+</script>
+</html>

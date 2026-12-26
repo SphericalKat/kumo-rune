@@ -11,6 +11,7 @@ use crate::State;
 use crate::cells;
 use crate::pages::{self, Demos};
 use crate::search;
+use crate::source;
 
 /// The width where the sidebar becomes the phone drawer.
 pub const LG: f32 = 1024.0;
@@ -502,19 +503,38 @@ fn page_header(title: &str, k: &Theme, w: f32) -> El {
     col().w_full().border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout().child(region)
 }
 
-fn demo_column(demos: Demos, k: &Theme) -> El {
+fn demo_column(s: &State, slug: &str, demos: Demos, k: &Theme) -> El {
+    let code = source::of(slug);
     let mut list = col().w_full().gap(32.0);
-    for (name, demo) in demos {
-        let title = rune::text(name).font(site_style(TextStyle { weight: 500.0, ..type_::BASE })).color(k.text_subtle);
-        let stage = el().w_full().min_h(120.0).padding(24.0).center().child(demo);
-        list = list.child(
-            col().w_full().gap(8.0).child(title).child(stage.radius(8.0).border(1.0, k.hairline).border_layout()),
-        );
+    let names = source::names(demos.iter().map(|demo| demo.0));
+    for ((title, demo), name) in demos.into_iter().zip(names) {
+        let title = rune::text(title).font(site_style(TextStyle { weight: 500.0, ..type_::BASE })).color(k.text_subtle);
+        let mut stage =
+            el().w_full().min_h(120.0).padding(24.0).center().child(demo).radius(8.0).border(1.0, k.hairline);
+        let code = code.get(name.as_str()).map(|code| demo_code(s, format!("code-{slug}-{name}"), code, k));
+        if code.is_some() {
+            stage = stage.corners([8.0, 8.0, 0.0, 0.0]);
+        }
+        let framed = col().w_full().child(stage.border_layout()).children(code);
+        list = list.child(col().w_full().gap(8.0).child(title).child(framed));
     }
     list
 }
 
-fn page_body(demos: Demos, k: &Theme, w: f32) -> El {
+/// The code under a demo's box. The box draws the line between them.
+fn demo_code(s: &State, key: String, code: &str, k: &Theme) -> El {
+    let mut block = source::rust(code).show_copy_button(true).copies(&s.ui, key).build(k);
+    // A finger cannot hover, so the button always shows where the window is narrow.
+    if s.window.get().0 < LG
+        && let Some(copy) = block.children.pop()
+    {
+        block = block.child(copy.group_opacity(1.0, 1.0));
+    }
+    block.corners([0.0, 0.0, 8.0, 8.0]).border_sides([0.0, 1.0, 1.0, 1.0], k.hairline).border_layout()
+}
+
+fn page_body(s: &State, slug: &str, demos: Demos, k: &Theme) -> El {
+    let w = s.window.get().0;
     let desktop = w >= LG;
     let (top, bottom, left, right) = if desktop {
         (48.0, 112.0, 48.0, 40.0)
@@ -523,10 +543,11 @@ fn page_body(demos: Demos, k: &Theme, w: f32) -> El {
     } else {
         (24.0, 24.0, 16.0, 16.0)
     };
-    let list = demo_column(demos, k);
+    let list = demo_column(s, slug, demos, k);
     // Three quarters for the demos, one for the table of contents Kumo shows there.
     let list = if w >= XL {
-        el().w_full().grid_columns(&[GridTrack::fr(3.0), GridTrack::fr(1.0)]).gap(80.0).child(list).child(el())
+        let track = |share| GridTrack::minmax(GridTrack::fixed(0.0), GridTrack::fr(share));
+        el().w_full().grid_columns(&[track(3.0), track(1.0)]).gap(80.0).child(list).child(el())
     } else {
         list
     };
@@ -571,7 +592,7 @@ pub fn page(s: &State, slug: &str, demos: Demos, k: &Theme, layer: &mut Vec<El>)
             }
         })
         .child(page_header(title_of(slug), k, w))
-        .child(page_body(demos, k, w));
+        .child(page_body(s, slug, demos, k));
     let main = main_column(s, k, layer, scroll);
     frame(s, k, main)
 }

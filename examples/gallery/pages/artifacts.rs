@@ -3,14 +3,17 @@
 use std::collections::BTreeMap;
 
 use kumo_rune::artifacts::{
-    ActionResult, CreateRepoInput, RepoTarget, TokenScope, find_readme, join_path, Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsPreview, ArtifactsPreviewMatch,
-    ArtifactsRepoParts, ArtifactsState, ChangeStatus, Commit, CommitDetail, ErrorCode, FileContents, FileData,
-    FileStatusLabels, Labels, ListResource, Location, Page, Person, PreviewError, PreviewInput, RefEntry, Refs, Repo,
-    RepoLocation, Resource, Tab, Timestamp, TreeEntry, builtins, now_millis, previews,
+    ActionResult, Artifacts, ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsPreview, ArtifactsPreviewMatch,
+    ArtifactsState, ChangeStatus, Commit, CommitDetail, CreateRepoInput, ErrorCode, FileContents,
+    FileData, FileStatusLabels, Labels, ListResource, Location, Page, Person, PreviewError, PreviewInput, RefEntry,
+    Refs, Repo, RepoLocation, RepoTarget, Resource, Tab, Timestamp, TokenScope, TreeEntry, builtins, find_readme,
+    join_path, now_millis, previews,
 };
 use kumo_rune::type_::BASE;
 use kumo_rune::{Badge, BadgeVariant, ButtonVariant, Select, SelectState, Size, Text, Theme, say};
-use rune::{Color, El, FileDialogOptions, Icon, LayoutHandler, Span, SpanBox, StateAccess, TextStyle, Tx, col, el, rich, row};
+use rune::{
+    Color, El, FileDialogOptions, Icon, LayoutHandler, Span, SpanBox, StateAccess, TextStyle, Tx, col, el, rich, row,
+};
 
 use super::Demos;
 use super::artifacts_data::{DEMO_NAMESPACES, DemoApi, DemoMode};
@@ -269,16 +272,36 @@ struct HashScene {
 
 pub struct State {
     width: f32,
+    // code: Load States
     load: LoadStates,
+    // end
+    // code: Hero
     hero: DemoScene,
+    // end
+    // code: Repository
     repository: ArtifactsState,
+    // end
+    // code: State
     state_demo: ArtifactsState,
+    // end
+    // code: Hash
     hash: HashScene,
+    // end
+    // code: Router Link
     router: ArtifactsState,
+    // end
+    // code: Composed
     composed: DemoScene,
+    // end
+    // code: Renderers
     renderers: DemoScene,
-    refresh: DemoScene,
+    // end
+    // code: Links
     links: DemoScene,
+    // end
+    // code: Refresh
+    refresh: DemoScene,
+    // end
 }
 
 impl Default for State {
@@ -286,7 +309,10 @@ impl Default for State {
         State {
             width: 0.0,
             load: LoadStates { select: SelectState::new(), mode: LoadMode::Ready, artifacts: ArtifactsState::new() },
-            hero: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal), RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0])),
+            hero: DemoScene::new(
+                DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal),
+                RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0]),
+            ),
             repository: ArtifactsState::at(Some(RepoLocation::new("docs").into())),
             state_demo: ArtifactsState::new(),
             hash: HashScene {
@@ -298,10 +324,22 @@ impl Default for State {
                 message: String::new(),
             },
             router: ArtifactsState::new(),
-            composed: DemoScene::new(DemoApi::new("acme-agents", DemoMode::Normal), RepoLocation::new("agent-checkout-app").tab(Tab::Commits)),
-            renderers: DemoScene::new(DemoApi::new("acme-agents", DemoMode::Normal), RepoLocation::new("agent-checkout-app").file("data/orders.csv")),
-            refresh: DemoScene::new(DemoApi::new("acme-agents", DemoMode::Normal), RepoLocation::new("agent-checkout-app")),
-            links: DemoScene::new(DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal), RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0])),
+            composed: DemoScene::new(
+                DemoApi::new("acme-agents", DemoMode::Normal),
+                RepoLocation::new("agent-checkout-app").tab(Tab::Commits),
+            ),
+            renderers: DemoScene::new(
+                DemoApi::new("acme-agents", DemoMode::Normal),
+                RepoLocation::new("agent-checkout-app").file("data/orders.csv"),
+            ),
+            refresh: DemoScene::new(
+                DemoApi::new("acme-agents", DemoMode::Normal),
+                RepoLocation::new("agent-checkout-app"),
+            ),
+            links: DemoScene::new(
+                DemoApi::new(DEMO_NAMESPACES[0], DemoMode::Normal),
+                RepoLocation::new("agent-checkout-app").namespace(DEMO_NAMESPACES[0]),
+            ),
         }
     }
 }
@@ -309,31 +347,15 @@ impl Default for State {
 /// Runs the made-up API's waits.
 pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     let State { hero, composed, renderers, refresh, links, .. } = &mut s.pages.artifacts;
-    hero.poll(clock, tx) | composed.poll(clock, tx) | renderers.poll(clock, tx) | refresh.poll(clock, tx) | links.poll(clock, tx)
+    hero.poll(clock, tx)
+        | composed.poll(clock, tx)
+        | renderers.poll(clock, tx)
+        | refresh.poll(clock, tx)
+        | links.poll(clock, tx)
 }
 
 fn state(s: &mut crate::State) -> &mut State {
     &mut s.pages.artifacts
-}
-
-fn hero_scene(s: &mut crate::State) -> &mut DemoScene {
-    &mut state(s).hero
-}
-
-fn composed_scene(s: &mut crate::State) -> &mut DemoScene {
-    &mut state(s).composed
-}
-
-fn renderers_scene(s: &mut crate::State) -> &mut DemoScene {
-    &mut state(s).renderers
-}
-
-fn refresh_scene(s: &mut crate::State) -> &mut DemoScene {
-    &mut state(s).refresh
-}
-
-fn links_scene(s: &mut crate::State) -> &mut DemoScene {
-    &mut state(s).links
 }
 
 fn measure() -> LayoutHandler {
@@ -361,73 +383,169 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     };
 
     // 0. Hero: the whole block on the made-up API across two namespaces.
+    // code: Hero
     let hero_options = demo_options(DEMO_NAMESPACES.iter().map(|ns| (*ns).to_owned()).collect());
-    let mut links_options = hero_options.clone();
-    links_options.get_href = Some(std::rc::Rc::new(|next| {
-        let query = kumo_rune::artifacts::format_location(next);
-        format!("/repos?{query}")
-    }));
-    let hero_data = scene_data(&page.hero, &hero_options);
-    let hero = demo_artifacts(&s.ui, &page.hero, &hero_options, &hero_data, hero_scene, "artifacts-hero", None, width, window)
+    let hero_data = scene_data(&s.pages.artifacts.hero, &hero_options);
+    let hero =
+        Artifacts::new(&s.ui, &s.pages.artifacts.hero.artifacts, &hero_data, &hero_options, |s: &mut crate::State| {
+            &mut s.pages.artifacts.hero.artifacts
+        })
+        .key("artifacts-hero")
+        .width(width)
+        .viewport_width(window.0)
+        .viewport_height(window.1)
+        .on_create_repo(|s, input| {
+            s.pages.artifacts.hero.ask(WRITE, Task::Create(input.clone()));
+            Ok(None)
+        })
+        .on_import_repo(|s, input| {
+            s.pages.artifacts.hero.ask(WRITE, Task::Create(input.clone()));
+            Ok(None)
+        })
+        .on_fork_repo(|s, name, source| {
+            s.pages.artifacts.hero.ask(WRITE, Task::Fork(name.to_owned(), source.clone()));
+            Ok(None)
+        })
+        .on_delete_repo(|s, name, target| {
+            s.pages.artifacts.hero.ask(WRITE, Task::Delete(name.to_owned(), target.clone()));
+            Ok(None)
+        })
+        .on_create_token(|s, scope, target| {
+            s.pages.artifacts.hero.ask(SLOW, Task::CreateToken(scope, target.clone()));
+            Ok(None)
+        })
+        .on_revoke_token(|s, id, target| {
+            // The write, then the tokens read again.
+            s.pages.artifacts.hero.ask(0.39 + USUAL, Task::Revoke(id.to_owned(), target.clone()));
+            Ok(None)
+        })
+        .on_download(|_, file, tx| download(file, tx))
+        .on_load_more(|s: &mut crate::State| {
+            let scene = &mut s.pages.artifacts.hero;
+            if scene.replies.is_empty() {
+                scene.ask(USUAL, Task::More);
+            }
+        })
         .build(k, layer)
         .min_h(560.0);
     let hero = col().w_full().on_layout_handler(measure()).child(hero);
+    // end
 
     // 1. Repository: the starter loaders inside one repository.
+    // code: Repository
     let repo_options = ArtifactsOptions::default();
-    let repo_data = starter_data(page.repository.location.as_ref(), "");
-    let repository = Artifacts::new(&s.ui, &page.repository, &repo_data, &repo_options, |s: &mut crate::State| {
-        &mut state(s).repository
-    })
-    .key("artifacts-repository")
-    .width(width)
-    .viewport_width(window.0)
-    .viewport_height(window.1)
-    .build(k, layer);
+    let repo_data = starter_data(s.pages.artifacts.repository.location.as_ref(), "");
+    let repository =
+        Artifacts::new(&s.ui, &s.pages.artifacts.repository, &repo_data, &repo_options, |s: &mut crate::State| {
+            &mut s.pages.artifacts.repository
+        })
+        .key("artifacts-repository")
+        .width(width)
+        .viewport_width(window.0)
+        .viewport_height(window.1)
+        .build(k, layer);
     let repository = col().w_full().on_layout_handler(measure()).child(repository);
+    // end
 
     // 2. Load states: the repository list with ready, loading, failed and empty data.
-    let load = load_states(page, &s.ui, width, window, k, layer);
+    // code: Load States
+    let select = Select::new(&s.ui, "artifacts-load-select", &s.pages.artifacts.load.select, |s: &mut crate::State| {
+        &mut s.pages.artifacts.load.select
+    })
+    .label("Repository list")
+    .size(Size::Sm)
+    .width(192.0)
+    .option("ready", "Loaded")
+    .option("loading", "Loading")
+    .option("error", "Failed")
+    .option("empty", "Empty")
+    .current(Some(s.pages.artifacts.load.mode.id()))
+    .on_change(|s: &mut crate::State, id| {
+        let load = &mut s.pages.artifacts.load;
+        load.mode = LoadMode::from_id(id);
+        load.artifacts = ArtifactsState::new();
+    })
+    .build(k, layer);
+    let data = load_data(&s.pages.artifacts);
+    let options = ArtifactsOptions { can_create: true, ..ArtifactsOptions::default() };
+    let artifacts =
+        Artifacts::new(&s.ui, &s.pages.artifacts.load.artifacts, &data, &options, |s: &mut crate::State| {
+            &mut s.pages.artifacts.load.artifacts
+        })
+        .key("artifacts-load")
+        .width(width)
+        .viewport_width(window.0)
+        .viewport_height(window.1)
+        .on_create_repo(|_s: &mut crate::State, input| {
+            Ok(Some(Repo {
+                name: input.name.clone(),
+                namespace: (!input.namespace.is_empty()).then(|| input.namespace.clone()),
+                description: input.description.clone(),
+                ..Repo::default()
+            }))
+        })
+        .build(k, layer)
+        .min_h(280.0);
+    let load = col().w_full().gap(12.0).on_layout_handler(measure()).child(select).child(artifacts);
+    // end
 
     // 3. State: the starter loaders with the place in plain app state.
+    // code: State
     let state_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..ArtifactsOptions::default() };
-    let state_data = starter_data(page.state_demo.location.as_ref(), "");
-    let state_demo = state_artifacts(&s.ui, page, width, window, &state_options, &state_data, k, layer);
+    let state_data = starter_data(s.pages.artifacts.state_demo.location.as_ref(), "");
+    let state_demo =
+        Artifacts::new(&s.ui, &s.pages.artifacts.state_demo, &state_data, &state_options, |s: &mut crate::State| {
+            &mut s.pages.artifacts.state_demo
+        })
+        .key("artifacts-state")
+        .width(width)
+        .viewport_width(window.0)
+        .viewport_height(window.1)
+        .build(k, layer);
     let state_demo = col().w_full().on_layout_handler(measure()).child(state_demo.min_h(520.0));
+    // end
 
     // 4. Hash: two namespaces, a fork that adds a row, and a message.
+    // code: Hash
     let hash_options = ArtifactsOptions {
         namespaces: vec!["alpha".into(), "beta".into()],
         can_fork: true,
         ..ArtifactsOptions::default()
     };
-    let hash_data = hash_data(page);
-    let hash = Artifacts::new(&s.ui, &page.hash.artifacts, &hash_data, &hash_options, |s: &mut crate::State| {
-        &mut state(s).hash.artifacts
-    })
-    .key("artifacts-hash")
-    .width(width)
-    .viewport_width(window.0)
-    .viewport_height(window.1)
-    .on_fork_repo(|s: &mut crate::State, name, source| {
-        let scene = &mut state(s).hash;
-        scene.message = format!("Forked {} into {name}", source.repo);
-        scene.repos.push(Repo { namespace: Some(source.namespace.clone()), name: name.to_owned(), ..Repo::default() });
-        scene.artifacts.refresh();
-        Ok(Some(Repo { name: name.to_owned(), ..Repo::default() }))
-    })
-    .build(k, layer);
+    let hash_data = hash_data(&s.pages.artifacts);
+    let hash =
+        Artifacts::new(&s.ui, &s.pages.artifacts.hash.artifacts, &hash_data, &hash_options, |s: &mut crate::State| {
+            &mut s.pages.artifacts.hash.artifacts
+        })
+        .key("artifacts-hash")
+        .width(width)
+        .viewport_width(window.0)
+        .viewport_height(window.1)
+        .on_fork_repo(|s: &mut crate::State, name, source| {
+            let scene = &mut s.pages.artifacts.hash;
+            scene.message = format!("Forked {} into {name}", source.repo);
+            scene.repos.push(Repo {
+                namespace: Some(source.namespace.clone()),
+                name: name.to_owned(),
+                ..Repo::default()
+            });
+            scene.artifacts.refresh();
+            Ok(Some(Repo { name: name.to_owned(), ..Repo::default() }))
+        })
+        .build(k, layer);
     let mut hash_col = col().w_full().gap(0.0).on_layout_handler(measure());
-    if !page.hash.message.is_empty() {
-        hash_col = hash_col.child(Text::new(page.hash.message.clone()).build(k));
+    if !s.pages.artifacts.hash.message.is_empty() {
+        hash_col = hash_col.child(Text::new(s.pages.artifacts.hash.message.clone()).build(k));
     }
     hash_col = hash_col.child(hash);
     let hash = hash_col;
+    // end
 
     // 5. Router link: a URL shown above the block, parsed into its place.
+    // code: Router Link
     let router_options = ArtifactsOptions { namespaces: vec!["acme-sites".into()], ..ArtifactsOptions::default() };
-    let router_data = starter_data(page.router.location.as_ref(), "");
-    let router_url = match &page.router.location {
+    let router_data = starter_data(s.pages.artifacts.router.location.as_ref(), "");
+    let router_url = match &s.pages.artifacts.router.location {
         None => "/repos".to_owned(),
         Some(location) => format!("/repos?{}", kumo_rune::artifacts::format_location(Some(location))),
     };
@@ -439,80 +557,292 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     .font(kumo_rune::type_::SM)
     .color(k.text_subtle);
     let router =
-        Artifacts::new(&s.ui, &page.router, &router_data, &router_options, |s: &mut crate::State| &mut state(s).router)
-            .key("artifacts-router")
-            .width(width)
-            .viewport_width(window.0)
-            .viewport_height(window.1)
-            .build(k, layer)
-            .min_h(520.0);
+        Artifacts::new(&s.ui, &s.pages.artifacts.router, &router_data, &router_options, |s: &mut crate::State| {
+            &mut s.pages.artifacts.router
+        })
+        .key("artifacts-router")
+        .width(width)
+        .viewport_width(window.0)
+        .viewport_height(window.1)
+        .build(k, layer)
+        .min_h(520.0);
     let router = col().w_full().gap(12.0).on_layout_handler(measure()).child(router_words).child(router);
+    // end
 
     // 6. Composed: French labels and a custom layout with a sidebar.
+    // code: Composed
     let french = french_labels();
     let composed_options = demo_options(Vec::new());
-    let composed_data = scene_data(&page.composed, &composed_options);
+    let composed_data = scene_data(&s.pages.artifacts.composed, &composed_options);
     let wide = window.0 >= 768.0;
-    let composed = demo_artifacts(
+    let composed = Artifacts::new(
         &s.ui,
-        &page.composed,
-        &composed_options,
+        &s.pages.artifacts.composed.artifacts,
         &composed_data,
-        composed_scene,
-        "artifacts-composed",
-        Some(&french),
-        width,
-        window,
+        &composed_options,
+        |s: &mut crate::State| &mut s.pages.artifacts.composed.artifacts,
     )
-    .repository(move |parts, k, layer| composed_layout(parts, page, width, wide, k, layer))
+    .key("artifacts-composed")
+    .width(width)
+    .viewport_width(window.0)
+    .viewport_height(window.1)
+    .on_create_repo(|s, input| {
+        s.pages.artifacts.composed.ask(WRITE, Task::Create(input.clone()));
+        Ok(None)
+    })
+    .on_import_repo(|s, input| {
+        s.pages.artifacts.composed.ask(WRITE, Task::Create(input.clone()));
+        Ok(None)
+    })
+    .on_fork_repo(|s, name, source| {
+        s.pages.artifacts.composed.ask(WRITE, Task::Fork(name.to_owned(), source.clone()));
+        Ok(None)
+    })
+    .on_delete_repo(|s, name, target| {
+        s.pages.artifacts.composed.ask(WRITE, Task::Delete(name.to_owned(), target.clone()));
+        Ok(None)
+    })
+    .on_create_token(|s, scope, target| {
+        s.pages.artifacts.composed.ask(SLOW, Task::CreateToken(scope, target.clone()));
+        Ok(None)
+    })
+    .on_revoke_token(|s, id, target| {
+        // The write, then the tokens read again.
+        s.pages.artifacts.composed.ask(0.39 + USUAL, Task::Revoke(id.to_owned(), target.clone()));
+        Ok(None)
+    })
+    .on_download(|_, file, tx| download(file, tx))
+    .on_load_more(|s: &mut crate::State| {
+        let scene = &mut s.pages.artifacts.composed;
+        if scene.replies.is_empty() {
+            scene.ask(USUAL, Task::More);
+        }
+    })
+    .labels(&french)
+    .repository(move |parts, k, layer| {
+        let action = if width < 640.0 {
+            parts.menu(k, layer)
+        } else {
+            parts.clone_button(|button| button.variant(ButtonVariant::Primary).size(Size::Sm), k, layer)
+        };
+        let left = col()
+            .w_full()
+            .min_w(0.0)
+            .radius(8.0)
+            .clip_rounded(8.0)
+            .fill(k.base)
+            .border(1.0, k.hairline)
+            .border_layout()
+            .child(parts.header(Some(action), k, layer))
+            .child(parts.tabs(k))
+            .child(parts.path_bar(k, layer))
+            .child(parts.content(k, layer));
+        let tab = s
+            .pages
+            .artifacts
+            .composed
+            .artifacts
+            .location
+            .as_ref()
+            .and_then(Location::repo)
+            .map_or(Tab::Files, |location| location.tab);
+        let aside = col()
+            .w_full()
+            .gap(8.0)
+            .radius(8.0)
+            .fill(k.elevated)
+            .border(1.0, k.hairline)
+            .border_layout()
+            .padding(16.0)
+            .child(Text::new("À propos").bold().build(k))
+            .child(Text::new("Une barre latérale à vous, dans le même contexte.").secondary().size(Size::Sm).build(k))
+            .child(row().flex_wrap().gap(8.0).child(Badge::new(tab.as_str(), BadgeVariant::Secondary).build(k)))
+            .child(parts.fork_button(
+                |button| button.variant(ButtonVariant::Outline).label("Dupliquer ce dépôt"),
+                k,
+                layer,
+            ));
+        if wide {
+            row().w_full().items_stretch().gap(16.0).child(left.grow(1.0)).child(aside.w(256.0).shrink_by(0.0))
+        } else {
+            col().w_full().gap(16.0).child(left).child(aside)
+        }
+    })
     .build(k, layer)
     .min_h(520.0);
     let composed = col().w_full().on_layout_handler(measure()).child(composed);
+    // end
 
     // 7. Renderers: the built-in previews, HTML and one type of the app's own.
-    let renderers_options = ArtifactsOptions { previews: demo_previews(), ..demo_options(Vec::new()) };
-    let renderers_data = scene_data(&page.renderers, &renderers_options);
-    let renderers = demo_artifacts(
+    // code: Renderers
+    let mut list: Vec<ArtifactsPreview> = previews().into_iter().filter(|preview| preview.id != "markdown").collect();
+    let mut markdown = builtins().markdown;
+    markdown.render = std::rc::Rc::new(|input| markdown_preview(input).map(Into::into));
+    list.push(markdown);
+    list.push(builtins().html);
+    list.push(
+        ArtifactsPreview::new("todo", ArtifactsPreviewMatch::new().extensions(["todo"]), todo_preview)
+            .label("Checklist"),
+    );
+    let renderers_options = ArtifactsOptions { previews: list, ..demo_options(Vec::new()) };
+    let renderers_data = scene_data(&s.pages.artifacts.renderers, &renderers_options);
+    let renderers = Artifacts::new(
         &s.ui,
-        &page.renderers,
-        &renderers_options,
+        &s.pages.artifacts.renderers.artifacts,
         &renderers_data,
-        renderers_scene,
-        "artifacts-renderers",
-        None,
-        width,
-        window,
+        &renderers_options,
+        |s: &mut crate::State| &mut s.pages.artifacts.renderers.artifacts,
     )
+    .key("artifacts-renderers")
+    .width(width)
+    .viewport_width(window.0)
+    .viewport_height(window.1)
+    .on_create_repo(|s, input| {
+        s.pages.artifacts.renderers.ask(WRITE, Task::Create(input.clone()));
+        Ok(None)
+    })
+    .on_import_repo(|s, input| {
+        s.pages.artifacts.renderers.ask(WRITE, Task::Create(input.clone()));
+        Ok(None)
+    })
+    .on_fork_repo(|s, name, source| {
+        s.pages.artifacts.renderers.ask(WRITE, Task::Fork(name.to_owned(), source.clone()));
+        Ok(None)
+    })
+    .on_delete_repo(|s, name, target| {
+        s.pages.artifacts.renderers.ask(WRITE, Task::Delete(name.to_owned(), target.clone()));
+        Ok(None)
+    })
+    .on_create_token(|s, scope, target| {
+        s.pages.artifacts.renderers.ask(SLOW, Task::CreateToken(scope, target.clone()));
+        Ok(None)
+    })
+    .on_revoke_token(|s, id, target| {
+        // The write, then the tokens read again.
+        s.pages.artifacts.renderers.ask(0.39 + USUAL, Task::Revoke(id.to_owned(), target.clone()));
+        Ok(None)
+    })
+    .on_download(|_, file, tx| download(file, tx))
+    .on_load_more(|s: &mut crate::State| {
+        let scene = &mut s.pages.artifacts.renderers;
+        if scene.replies.is_empty() {
+            scene.ask(USUAL, Task::More);
+        }
+    })
     .build(k, layer)
     .min_h(560.0);
     let renderers = col().w_full().on_layout_handler(measure()).child(renderers);
+    // end
 
     // 8. Links: places get an address through `get_href`. Kept last so the other demo numbers stay.
-    let links_data = scene_data(&page.links, &links_options);
-    let links = demo_artifacts(&s.ui, &page.links, &links_options, &links_data, links_scene, "artifacts-links", None, width, window)
-        .build(k, layer)
-        .min_h(560.0);
+    // code: Links
+    let mut links_options = demo_options(DEMO_NAMESPACES.iter().map(|ns| (*ns).to_owned()).collect());
+    links_options.get_href = Some(std::rc::Rc::new(|next| {
+        let query = kumo_rune::artifacts::format_location(next);
+        format!("/repos?{query}")
+    }));
+    let links_data = scene_data(&s.pages.artifacts.links, &links_options);
+    let links = Artifacts::new(
+        &s.ui,
+        &s.pages.artifacts.links.artifacts,
+        &links_data,
+        &links_options,
+        |s: &mut crate::State| &mut s.pages.artifacts.links.artifacts,
+    )
+    .key("artifacts-links")
+    .width(width)
+    .viewport_width(window.0)
+    .viewport_height(window.1)
+    .on_create_repo(|s, input| {
+        s.pages.artifacts.links.ask(WRITE, Task::Create(input.clone()));
+        Ok(None)
+    })
+    .on_import_repo(|s, input| {
+        s.pages.artifacts.links.ask(WRITE, Task::Create(input.clone()));
+        Ok(None)
+    })
+    .on_fork_repo(|s, name, source| {
+        s.pages.artifacts.links.ask(WRITE, Task::Fork(name.to_owned(), source.clone()));
+        Ok(None)
+    })
+    .on_delete_repo(|s, name, target| {
+        s.pages.artifacts.links.ask(WRITE, Task::Delete(name.to_owned(), target.clone()));
+        Ok(None)
+    })
+    .on_create_token(|s, scope, target| {
+        s.pages.artifacts.links.ask(SLOW, Task::CreateToken(scope, target.clone()));
+        Ok(None)
+    })
+    .on_revoke_token(|s, id, target| {
+        // The write, then the tokens read again.
+        s.pages.artifacts.links.ask(0.39 + USUAL, Task::Revoke(id.to_owned(), target.clone()));
+        Ok(None)
+    })
+    .on_download(|_, file, tx| download(file, tx))
+    .on_load_more(|s: &mut crate::State| {
+        let scene = &mut s.pages.artifacts.links;
+        if scene.replies.is_empty() {
+            scene.ask(USUAL, Task::More);
+        }
+    })
+    .build(k, layer)
+    .min_h(560.0);
     let links = col().w_full().on_layout_handler(measure()).child(links);
+    // end
 
     // 9. Refresh: the repository reloads every two seconds while the window is visible.
+    // code: Refresh
     let refresh_options = demo_options(Vec::new());
-    let refresh_data = scene_data(&page.refresh, &refresh_options);
-    let refresh_block = demo_artifacts(
+    let refresh_data = scene_data(&s.pages.artifacts.refresh, &refresh_options);
+    let refresh_block = Artifacts::new(
         &s.ui,
-        &page.refresh,
-        &refresh_options,
+        &s.pages.artifacts.refresh.artifacts,
         &refresh_data,
-        refresh_scene,
-        "artifacts-refresh",
-        None,
-        width,
-        window,
+        &refresh_options,
+        |s: &mut crate::State| &mut s.pages.artifacts.refresh.artifacts,
     )
+    .key("artifacts-refresh")
+    .width(width)
+    .viewport_width(window.0)
+    .viewport_height(window.1)
+    .on_create_repo(|s, input| {
+        s.pages.artifacts.refresh.ask(WRITE, Task::Create(input.clone()));
+        Ok(None)
+    })
+    .on_import_repo(|s, input| {
+        s.pages.artifacts.refresh.ask(WRITE, Task::Create(input.clone()));
+        Ok(None)
+    })
+    .on_fork_repo(|s, name, source| {
+        s.pages.artifacts.refresh.ask(WRITE, Task::Fork(name.to_owned(), source.clone()));
+        Ok(None)
+    })
+    .on_delete_repo(|s, name, target| {
+        s.pages.artifacts.refresh.ask(WRITE, Task::Delete(name.to_owned(), target.clone()));
+        Ok(None)
+    })
+    .on_create_token(|s, scope, target| {
+        s.pages.artifacts.refresh.ask(SLOW, Task::CreateToken(scope, target.clone()));
+        Ok(None)
+    })
+    .on_revoke_token(|s, id, target| {
+        // The write, then the tokens read again.
+        s.pages.artifacts.refresh.ask(0.39 + USUAL, Task::Revoke(id.to_owned(), target.clone()));
+        Ok(None)
+    })
+    .on_download(|_, file, tx| download(file, tx))
+    .on_load_more(|s: &mut crate::State| {
+        let scene = &mut s.pages.artifacts.refresh;
+        if scene.replies.is_empty() {
+            scene.ask(USUAL, Task::More);
+        }
+    })
     .refresh_interval(2.0)
     .build(k, layer)
     .min_h(520.0);
-    let reloads = Text::new(format!("Reloads: {}", page.refresh.reloads)).build(k);
+    let reloads = Text::new(format!("Reloads: {}", s.pages.artifacts.refresh.reloads)).build(k);
     let refresh = col().w_full().gap(12.0).on_layout_handler(measure()).child(reloads).child(refresh_block);
+    // end
 
     vec![
         ("Hero", hero),
@@ -526,63 +856,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Links", links),
         ("Refresh", refresh),
     ]
-}
-
-#[expect(clippy::too_many_arguments, reason = "the demo page passes its parts on")]
-fn state_artifacts(
-    ui: &kumo_rune::Ui,
-    page: &State,
-    width: f32,
-    window: (f32, f32),
-    options: &ArtifactsOptions,
-    data: &ArtifactsData,
-    k: &Theme,
-    layer: &mut Vec<El>,
-) -> El {
-    Artifacts::new(ui, &page.state_demo, data, options, |s: &mut crate::State| &mut state(s).state_demo)
-        .key("artifacts-state")
-        .width(width)
-        .viewport_width(window.0)
-        .viewport_height(window.1)
-        .build(k, layer)
-}
-
-fn load_states(page: &State, ui: &kumo_rune::Ui, width: f32, window: (f32, f32), k: &Theme, layer: &mut Vec<El>) -> El {
-    let select =
-        Select::new(ui, "artifacts-load-select", &page.load.select, |s: &mut crate::State| &mut state(s).load.select)
-            .label("Repository list")
-            .size(Size::Sm)
-            .width(192.0)
-            .option("ready", "Loaded")
-            .option("loading", "Loading")
-            .option("error", "Failed")
-            .option("empty", "Empty")
-            .current(Some(page.load.mode.id()))
-            .on_change(|s: &mut crate::State, id| {
-                let load = &mut state(s).load;
-                load.mode = LoadMode::from_id(id);
-                load.artifacts = ArtifactsState::new();
-            })
-            .build(k, layer);
-    let data = load_data(page);
-    let options = ArtifactsOptions { can_create: true, ..ArtifactsOptions::default() };
-    let artifacts =
-        Artifacts::new(ui, &page.load.artifacts, &data, &options, |s: &mut crate::State| &mut state(s).load.artifacts)
-            .key("artifacts-load")
-            .width(width)
-            .viewport_width(window.0)
-            .viewport_height(window.1)
-            .on_create_repo(|_s: &mut crate::State, input| {
-                Ok(Some(Repo {
-                    name: input.name.clone(),
-                    namespace: (!input.namespace.is_empty()).then(|| input.namespace.clone()),
-                    description: input.description.clone(),
-                    ..Repo::default()
-                }))
-            })
-            .build(k, layer)
-            .min_h(280.0);
-    col().w_full().gap(12.0).on_layout_handler(measure()).child(select).child(artifacts)
 }
 
 fn load_data(page: &State) -> ArtifactsData {
@@ -752,62 +1025,6 @@ fn scene_data(scene: &DemoScene, options: &ArtifactsOptions) -> ArtifactsData {
     data
 }
 
-#[expect(clippy::too_many_arguments, reason = "the demos share one builder")]
-fn demo_artifacts<'a>(
-    ui: &'a kumo_rune::Ui,
-    scene: &'a DemoScene,
-    options: &'a ArtifactsOptions,
-    data: &'a ArtifactsData,
-    field: fn(&mut crate::State) -> &mut DemoScene,
-    key: &str,
-    labels: Option<&'a Labels>,
-    width: f32,
-    window: (f32, f32),
-) -> Artifacts<'a, crate::State> {
-    let mut artifacts =
-        Artifacts::new(ui, &scene.artifacts, data, options, move |s: &mut crate::State| &mut field(s).artifacts)
-            .key(key)
-            .width(width)
-            .viewport_width(window.0)
-            .viewport_height(window.1)
-            .on_create_repo(move |s, input| {
-                field(s).ask(WRITE, Task::Create(input.clone()));
-                Ok(None)
-            })
-            .on_import_repo(move |s, input| {
-                field(s).ask(WRITE, Task::Create(input.clone()));
-                Ok(None)
-            })
-            .on_fork_repo(move |s, name, source| {
-                field(s).ask(WRITE, Task::Fork(name.to_owned(), source.clone()));
-                Ok(None)
-            })
-            .on_delete_repo(move |s, name, target| {
-                field(s).ask(WRITE, Task::Delete(name.to_owned(), target.clone()));
-                Ok(None)
-            })
-            .on_create_token(move |s, scope, target| {
-                field(s).ask(SLOW, Task::CreateToken(scope, target.clone()));
-                Ok(None)
-            })
-            .on_revoke_token(move |s, id, target| {
-                // The write, then the tokens read again.
-                field(s).ask(0.39 + USUAL, Task::Revoke(id.to_owned(), target.clone()));
-                Ok(None)
-            })
-            .on_download(|_, file, tx| download(file, tx))
-            .on_load_more(move |s: &mut crate::State| {
-                let scene = field(s);
-                if scene.replies.is_empty() {
-                    scene.ask(USUAL, Task::More);
-                }
-            });
-    if let Some(labels) = labels {
-        artifacts = artifacts.labels(labels);
-    }
-    artifacts
-}
-
 fn french_labels() -> Labels {
     Labels {
         files: "Fichiers".into(),
@@ -857,56 +1074,6 @@ fn french_time_ago(ms: i64) -> String {
     if hours < 48 { format!("il y a {hours} h") } else { format!("il y a {} j", (hours as f64 / 24.0).round() as i64) }
 }
 
-fn composed_layout(
-    parts: &ArtifactsRepoParts<'_, crate::State>,
-    page: &State,
-    width: f32,
-    wide: bool,
-    k: &Theme,
-    layer: &mut Vec<El>,
-) -> El {
-    let action = if width < 640.0 {
-        parts.menu(k, layer)
-    } else {
-        parts.clone_button(|button| button.variant(ButtonVariant::Primary).size(Size::Sm), k, layer)
-    };
-    let left = col()
-        .w_full()
-        .min_w(0.0)
-        .radius(8.0)
-        .clip_rounded(8.0)
-        .fill(k.base)
-        .border(1.0, k.hairline)
-        .border_layout()
-        .child(parts.header(Some(action), k, layer))
-        .child(parts.tabs(k))
-        .child(parts.path_bar(k, layer))
-        .child(parts.content(k, layer));
-    let tab =
-        page.composed.artifacts.location.as_ref().and_then(Location::repo).map_or(Tab::Files, |location| location.tab);
-    let aside = col()
-        .w_full()
-        .gap(8.0)
-        .radius(8.0)
-        .fill(k.elevated)
-        .border(1.0, k.hairline)
-        .border_layout()
-        .padding(16.0)
-        .child(Text::new("À propos").bold().build(k))
-        .child(Text::new("Une barre latérale à vous, dans le même contexte.").secondary().size(Size::Sm).build(k))
-        .child(row().flex_wrap().gap(8.0).child(Badge::new(tab.as_str(), BadgeVariant::Secondary).build(k)))
-        .child(parts.fork_button(
-            |button| button.variant(ButtonVariant::Outline).label("Dupliquer ce dépôt"),
-            k,
-            layer,
-        ));
-    if wide {
-        row().w_full().items_stretch().gap(16.0).child(left.grow(1.0)).child(aside.w(256.0).shrink_by(0.0))
-    } else {
-        col().w_full().gap(16.0).child(left).child(aside)
-    }
-}
-
 fn download(file: &FileData, tx: &mut Tx) {
     if let Some(url) = &file.url {
         let _ = tx.open_url(url);
@@ -922,21 +1089,6 @@ fn download(file: &FileData, tx: &mut Tx) {
     });
 }
 
-/// The built-in previews, with Markdown replaced by the app's renderer, HTML,
-/// which is off by default, and a checklist for `.todo` files.
-fn demo_previews() -> Vec<ArtifactsPreview> {
-    let mut list: Vec<ArtifactsPreview> = previews().into_iter().filter(|preview| preview.id != "markdown").collect();
-    let mut markdown = builtins().markdown;
-    markdown.render = std::rc::Rc::new(|input| markdown_preview(input).map(Into::into));
-    list.push(markdown);
-    list.push(builtins().html);
-    list.push(
-        ArtifactsPreview::new("todo", ArtifactsPreviewMatch::new().extensions(["todo"]), todo_preview)
-            .label("Checklist"),
-    );
-    list
-}
-
 /// The app's own Markdown preview: plain text, for the README's shapes only.
 fn markdown_preview(input: &PreviewInput) -> Result<El, PreviewError> {
     let (k, body, ink) = (input.theme, BASE.lh(24.0), input.theme.text_default);
@@ -949,17 +1101,40 @@ fn markdown_preview(input: &PreviewInput) -> Result<El, PreviewError> {
             let mono = TextStyle { size: 14.0, ..body }.mono();
             let code = lines.by_ref().take_while(|l| !l.trim_start().starts_with("```")).map(|l| say(l, mono, ink));
             blocks.push(col().w_full().min_w(0.0).children(code));
-        } else if let Some(text) = line.strip_prefix("## ").or_else(|| line.strip_prefix("# ")).or_else(|| line.strip_prefix("> ")) {
+        } else if let Some(text) =
+            line.strip_prefix("## ").or_else(|| line.strip_prefix("# ")).or_else(|| line.strip_prefix("> "))
+        {
             blocks.push(md_inline(text, body, ink, k));
         } else if line.starts_with("- [") {
             rows.clear();
             let mut item = line;
             loop {
                 let done = item.strip_prefix("- [x] ").or_else(|| item.strip_prefix("- [X] "));
-                let (done, label) = if let Some(l) = done { (true, l) } else if let Some(l) = item.strip_prefix("- [ ] ") { (false, l) } else { blocks.push(say(item, body, ink).wrap()); break };
-                let (fill, border, tick) = [(0xf8f8f8, 0xd2d2d2, 0), (0xd2d2d2, 0xd2d2d2, 0xededed), (0x2c2c2c, 0x626262, 0), (0x757575, 0x757575, 0x525252)][(k.dark as usize) * 2 + done as usize];
-                let mut check = el().size(13.0, 13.0).shrink().mt(4.0).radius(3.0).fill(Color::srgb(fill)).border(1.0, Color::srgb(border)).border_layout();
-                if tick != 0 { check = check.center().child(rune::icon(&NATIVE_CHECK, 13.0).color(Color::srgb(tick))); }
+                let (done, label) = if let Some(l) = done {
+                    (true, l)
+                } else if let Some(l) = item.strip_prefix("- [ ] ") {
+                    (false, l)
+                } else {
+                    blocks.push(say(item, body, ink).wrap());
+                    break;
+                };
+                let (fill, border, tick) = [
+                    (0xf8f8f8, 0xd2d2d2, 0),
+                    (0xd2d2d2, 0xd2d2d2, 0xededed),
+                    (0x2c2c2c, 0x626262, 0),
+                    (0x757575, 0x757575, 0x525252),
+                ][(k.dark as usize) * 2 + done as usize];
+                let mut check = el()
+                    .size(13.0, 13.0)
+                    .shrink()
+                    .mt(4.0)
+                    .radius(3.0)
+                    .fill(Color::srgb(fill))
+                    .border(1.0, Color::srgb(border))
+                    .border_layout();
+                if tick != 0 {
+                    check = check.center().child(rune::icon(&NATIVE_CHECK, 13.0).color(Color::srgb(tick)));
+                }
                 rows.push(row().h(24.0).gap(3.94).items_start().child(check).child(say(label, body, ink).wrap()));
                 let Some(next) = lines.next_if(|l| l.trim_start().starts_with("- [")) else { break };
                 item = next.trim_start();
@@ -974,7 +1149,9 @@ fn markdown_preview(input: &PreviewInput) -> Result<El, PreviewError> {
             blocks.push(md_table(&table, (input.width - 48.0).max(0.0), body, ink, k));
         } else {
             let mut words = vec![line.trim()];
-            while let Some(next) = lines.next_if(|l| !l.trim().is_empty() && !starts(l.trim_start())) { words.push(next.trim()); }
+            while let Some(next) = lines.next_if(|l| !l.trim().is_empty() && !starts(l.trim_start())) {
+                words.push(next.trim());
+            }
             blocks.push(md_inline(&words.join(" "), body, ink, k));
         }
     }
@@ -983,10 +1160,15 @@ fn markdown_preview(input: &PreviewInput) -> Result<El, PreviewError> {
 fn md_segments(text: &str) -> Vec<(String, bool)> {
     let (mut out, mut rest) = (Vec::new(), text);
     while let Some(c) = rest.chars().next() {
-        if c == '`' && let Some(end) = rest[1..].find('`') {
+        if c == '`'
+            && let Some(end) = rest[1..].find('`')
+        {
             out.push((rest[1..1 + end].to_owned(), true));
             rest = &rest[end + 2..];
-        } else if c == '[' && let Some(mid) = rest.find("](") && let Some(end) = rest[mid + 2..].find(')') {
+        } else if c == '['
+            && let Some(mid) = rest.find("](")
+            && let Some(end) = rest[mid + 2..].find(')')
+        {
             out.extend(md_segments(&rest[1..mid]));
             rest = &rest[mid + 3 + end..];
         } else {
@@ -1010,7 +1192,10 @@ fn md_inline(text: &str, font: TextStyle, ink: Color, k: &Theme) -> El {
         content.push_str(&part);
         if code {
             spans.push(Span::new(start, end).mono().size(font.size * 0.875).weight(500.0).color(ink));
-            boxes.push((start..end, SpanBox::new().bg(k.base).radius(4.0).pad_x(7.0, 7.0).pad_y(3.0, 3.25).border(k.hairline, 1.0)));
+            boxes.push((
+                start..end,
+                SpanBox::new().bg(k.base).radius(4.0).pad_x(7.0, 7.0).pad_y(3.0, 3.25).border(k.hairline, 1.0),
+            ));
         }
     }
     let out = rich(content, spans).font(font).color(ink).wrap();
@@ -1018,10 +1203,14 @@ fn md_inline(text: &str, font: TextStyle, ink: Color, k: &Theme) -> El {
 }
 fn md_table(rows: &[Vec<&str>], available: f32, body: TextStyle, ink: Color, k: &Theme) -> El {
     let bold = TextStyle { weight: 700.0, ..body };
-    let measure = |text: &str, style: TextStyle| rune::text::measure(&md_segments(text).iter().map(|s| s.0.as_str()).collect::<String>(), &[], style, None).0;
+    let measure = |text: &str, style: TextStyle| {
+        rune::text::measure(&md_segments(text).iter().map(|s| s.0.as_str()).collect::<String>(), &[], style, None).0
+    };
     let mut widths = [0.0f32; 2];
     for (row, cells) in rows.iter().enumerate() {
-        for (i, cell) in cells.iter().enumerate().take(2) { widths[i] = widths[i].max(measure(cell, if row == 0 { bold } else { body })); }
+        for (i, cell) in cells.iter().enumerate().take(2) {
+            widths[i] = widths[i].max(measure(cell, if row == 0 { bold } else { body }));
+        }
     }
     let total = (widths[0] + widths[1]).min(available);
     let columns = [widths[0].min(total), (total - widths[0].min(total)).max(0.0)];
@@ -1029,12 +1218,18 @@ fn md_table(rows: &[Vec<&str>], available: f32, body: TextStyle, ink: Color, k: 
         let style = if index == 0 { bold } else { body };
         row().w(total).items_center().children(cells.iter().take(2).enumerate().map(|(i, cell)| {
             let text = md_inline(cell, style, ink, k);
-            if index == 0 { col().w(columns[i]).items_center().child(text) } else { col().w(columns[i]).min_w(0.0).child(text) }
+            if index == 0 {
+                col().w(columns[i]).items_center().child(text)
+            } else {
+                col().w(columns[i]).min_w(0.0).child(text)
+            }
         }))
     }))
 }
-const NATIVE_CHECK: Icon = Icon::svg("native_check",
-    r##"<svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.9 6.6 5.4 9.1 10.2 3.5"/></svg>"##);
+const NATIVE_CHECK: Icon = Icon::svg(
+    "native_check",
+    r##"<svg viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.9 6.6 5.4 9.1 10.2 3.5"/></svg>"##,
+);
 
 const CHECK_SQUARE_FILL: Icon = Icon::svg(
     "check_square_fill",
@@ -1059,10 +1254,10 @@ fn todo_preview(input: &PreviewInput) -> Result<El, PreviewError> {
         let (mark, ink, name) =
             if done { (&CHECK_SQUARE_FILL, k.text_success, "Done") } else { (&SQUARE, k.text_subtle, "Open") };
         let words = say(label, kumo_rune::type_::SM, if done { k.text_subtle } else { k.text_default });
-        row()
-            .items_center()
-            .gap(8.0)
-            .child(rune::icon(mark, 16.0).color(ink).label(name))
-            .child(if done { words.strike(0, label.len(), None) } else { words })
+        row().items_center().gap(8.0).child(rune::icon(mark, 16.0).color(ink).label(name)).child(if done {
+            words.strike(0, label.len(), None)
+        } else {
+            words
+        })
     })))
 }

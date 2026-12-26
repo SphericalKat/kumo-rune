@@ -5,41 +5,72 @@ use super::Demos;
 
 #[derive(Default)]
 pub struct State {
+    // code: On Open Change
     opened: u32,
     closed: u32,
     last: Option<bool>,
+    // end
+    // code: On Open Change Complete
     ended: (u32, u32),
     last_end: Option<bool>,
-}
-
-fn state(s: &mut crate::State) -> &mut State {
-    &mut s.pages.tooltip
+    // end
 }
 
 const LONG: &str = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco.";
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let mut icon = |group: &str, key: &str, text: &str, icon: &'static rune::Icon, label: &str| {
-        Tooltip::new(&s.ui, key, text).group(group).build(Button::icon_only(icon, label).build(k), k, layer)
-    };
-    let hero = icon("tip-hero", "tip-hero", "Add new item", &icons::PLUS, "Add new item");
-    let basic = icon("tip-basic", "tip-basic", "Add", &icons::PLUS, "Add");
+    // code: Default
+    let hero = Tooltip::new(&s.ui, "tip-hero", "Add new item")
+        .group("tip-hero")
+        .build(Button::icon_only(&icons::PLUS, "Add new item").build(k), k, layer);
+    // end
+
+    // code: Basic
+    let basic = Tooltip::new(&s.ui, "tip-basic", "Add")
+        .group("tip-basic")
+        .build(Button::icon_only(&icons::PLUS, "Add").build(k), k, layer);
+    // end
+
+    // code: Multiple Items
     let multiple = row()
         .gap(8.0)
-        .child(icon("tip-multi", "tip-multi-add", "Add", &icons::PLUS, "Add"))
-        .child(icon("tip-multi", "tip-multi-lang", "Change language", &icons::TRANSLATE, "Change language"));
-    let mut edge = |key: &str, label: &str| {
-        Tooltip::new(&s.ui, key, LONG)
-            .group("tip-overflow")
-            .side(Side::Bottom)
-            .build(Button::new(label).build(k), k, layer)
-    };
+        .child(
+            Tooltip::new(&s.ui, "tip-multi-add", "Add")
+                .group("tip-multi")
+                .build(Button::icon_only(&icons::PLUS, "Add").build(k), k, layer),
+        )
+        .child(
+            Tooltip::new(&s.ui, "tip-multi-lang", "Change language")
+                .group("tip-multi")
+                .build(Button::icon_only(&icons::TRANSLATE, "Change language").build(k), k, layer),
+        );
+    // end
+
+    // code: Long Content
     let overflow = row()
         .w_full()
         .justify_between()
-        .child(edge("tip-overflow-left", "Near left edge"))
-        .child(edge("tip-overflow-center", "Centered"))
-        .child(edge("tip-overflow-right", "Near right edge"));
+        .child(
+            Tooltip::new(&s.ui, "tip-overflow-left", LONG)
+                .group("tip-overflow")
+                .side(Side::Bottom)
+                .build(Button::new("Near left edge").build(k), k, layer),
+        )
+        .child(
+            Tooltip::new(&s.ui, "tip-overflow-center", LONG)
+                .group("tip-overflow")
+                .side(Side::Bottom)
+                .build(Button::new("Centered").build(k), k, layer),
+        )
+        .child(
+            Tooltip::new(&s.ui, "tip-overflow-right", LONG)
+                .group("tip-overflow")
+                .side(Side::Bottom)
+                .build(Button::new("Near right edge").build(k), k, layer),
+        );
+    // end
+
+    // code: Delay Control
     let delay = row()
         .gap(16.0)
         .child(
@@ -61,62 +92,92 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .close_delay(1.0)
                 .build(Button::new("Instant + 1s close").build(k), k, layer),
         );
-    let page = &s.pages.tooltip;
+    // end
+
+    // code: On Open Change
     let open_change = row()
         .gap(16.0)
         .child(
             Tooltip::new(&s.ui, "tip-open-change", "Reports each open change")
                 .on_open_change(|s: &mut crate::State, open| {
-                    let page = state(s);
                     if open {
-                        page.opened += 1;
+                        s.pages.tooltip.opened += 1;
                     } else {
-                        page.closed += 1;
+                        s.pages.tooltip.closed += 1;
                     }
-                    page.last = Some(open);
+                    s.pages.tooltip.last = Some(open);
                 })
                 .build(Button::new("Open change").build(k), k, layer),
         )
-        .child(Text::new(format!("Opened {}, closed {}. Last: {}", page.opened, page.closed, last(page.last))).build(k));
+        .child(
+            Text::new(format!(
+                "Opened {}, closed {}. Last: {}",
+                s.pages.tooltip.opened,
+                s.pages.tooltip.closed,
+                last(s.pages.tooltip.last)
+            ))
+            .build(k),
+        );
+    // end
+
+    // code: On Open Change Complete
     let open_complete = row()
         .gap(16.0)
         .child(
             Tooltip::new(&s.ui, "tip-open-complete", "Reports each finished motion")
                 .on_open_change_complete(|s: &mut crate::State, open| {
-                    let page = state(s);
                     if open {
-                        page.ended.0 += 1;
+                        s.pages.tooltip.ended.0 += 1;
                     } else {
-                        page.ended.1 += 1;
+                        s.pages.tooltip.ended.1 += 1;
                     }
-                    page.last_end = Some(open);
+                    s.pages.tooltip.last_end = Some(open);
                 })
                 .build(Button::new("Open complete").build(k), k, layer),
         )
         .child(
             Text::new(format!(
                 "Finished opening {}, closing {}. Last: {}",
-                page.ended.0,
-                page.ended.1,
-                last(page.last_end)
+                s.pages.tooltip.ended.0,
+                s.pages.tooltip.ended.1,
+                last(s.pages.tooltip.last_end)
             ))
             .build(k),
         );
+    // end
+
+    // code: Disable Hoverable Popup
     let hoverable = Tooltip::new(&s.ui, "tip-no-hover", "The pointer leaves the trigger and closes this")
         .disable_hoverable_popup(true)
         .build(Button::new("Hoverable popup off").build(k), k, layer);
-    let mut track = |key: &str, axis: TrackCursorAxis, label: &str| {
-        Tooltip::new(&s.ui, key, format!("Tracks the pointer on {label}"))
-            .track_cursor_axis(axis)
-            .build(Button::new(format!("Track {label}")).build(k).w_full(), k, layer)
-    };
+    // end
+
+    // code: Track Cursor Axis
     let tracks = col()
         .gap(12.0)
         .w_full()
-        .child(track("tip-track-x", TrackCursorAxis::X, "x"))
-        .child(track("tip-track-y", TrackCursorAxis::Y, "y"))
-        .child(track("tip-track-both", TrackCursorAxis::Both, "both"))
-        .child(track("tip-track-none", TrackCursorAxis::None, "none"));
+        .child(
+            Tooltip::new(&s.ui, "tip-track-x", "Tracks the pointer on x")
+                .track_cursor_axis(TrackCursorAxis::X)
+                .build(Button::new("Track x").build(k).w_full(), k, layer),
+        )
+        .child(
+            Tooltip::new(&s.ui, "tip-track-y", "Tracks the pointer on y")
+                .track_cursor_axis(TrackCursorAxis::Y)
+                .build(Button::new("Track y").build(k).w_full(), k, layer),
+        )
+        .child(
+            Tooltip::new(&s.ui, "tip-track-both", "Tracks the pointer on both")
+                .track_cursor_axis(TrackCursorAxis::Both)
+                .build(Button::new("Track both").build(k).w_full(), k, layer),
+        )
+        .child(
+            Tooltip::new(&s.ui, "tip-track-none", "Tracks the pointer on none")
+                .track_cursor_axis(TrackCursorAxis::None)
+                .build(Button::new("Track none").build(k).w_full(), k, layer),
+        );
+    // end
+
     vec![
         ("Default", hero),
         ("Basic", basic),
@@ -130,6 +191,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
     ]
 }
 
+// code: On Open Change | On Open Change Complete
 fn last(value: Option<bool>) -> &'static str {
     match value {
         Some(true) => "open",
@@ -137,3 +199,4 @@ fn last(value: Option<bool>) -> &'static str {
         None => "none",
     }
 }
+// end

@@ -1,0 +1,92 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # The Rune commit in Cargo.toml, and the public pull request commit that fixes the web build on top of it.
+  RUNE_REV: fe9b5cfd5409a32d66958d3ecad4645197ae2c75
+  RUNE_FIX: 28806805f8034b54ea1e99c060957c65a9c790a2
+  WASM_BINDGEN_VERSION: 0.2.131
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Restore the Cargo cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+            target
+          key: pages-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ env.RUNE_FIX }}
+
+      - name: Install wasm-bindgen
+        run: |
+          if ! wasm-bindgen --version 2>/dev/null | grep -q "$WASM_BINDGEN_VERSION"; then
+            cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+          fi
+
+      - name: Get Rune at the pin, with the web fix applied
+        run: |
+          set -euo pipefail
+          grep -q "$RUNE_REV" Cargo.toml
+          RUNE_DIR="$RUNNER_TEMP/rune"
+          git init -q "$RUNE_DIR"
+          git -C "$RUNE_DIR" remote add origin https://github.com/anomalyco/rune.git
+          git -C "$RUNE_DIR" fetch -q --depth 2 origin "$RUNE_FIX"
+          git -C "$RUNE_DIR" checkout -q "$RUNE_REV"
+          git -C "$RUNE_DIR" cherry-pick --no-commit "$RUNE_FIX"
+          test -n "$(git -C "$RUNE_DIR" diff --cached --name-only)"
+          echo "RUNE_DIR=$RUNE_DIR" >> "$GITHUB_ENV"
+
+      - name: Build the gallery to WebAssembly
+        run: |
+          set -euo pipefail
+          patches=()
+          for crate in rune rune-headless rune-highlights; do
+            patches+=(--config "patch.\"https://github.com/anomalyco/rune\".$crate.path=\"$RUNE_DIR/crates/$crate\"")
+          done
+          cargo rustc --release --target wasm32-unknown-unknown --example gallery "${patches[@]}" \
+            -- -C link-arg=-zstack-size=2097152
+
+      - name: Assemble the site
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          wasm-bindgen --target web --no-typescript --out-name app --out-dir _site \
+            target/wasm32-unknown-unknown/release/examples/gallery.wasm
+          cp examples/gallery/web/index.html _site/
+          cp "$RUNE_DIR/crates/rune-highlights/vendor/highlights.wasm" _site/
+          test -f _site/app.js
+          test -f _site/app_bg.wasm
+          test -f _site/highlights.wasm
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

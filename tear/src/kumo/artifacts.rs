@@ -38,7 +38,7 @@ pub const MOVES: &[Move] = &[
     // model shows, it has no transition.
     returning("artifacts-path-bar-sidebar", |f, i, _| f32::from(f.child_stays(i))),
     // artifacts-files.tsx:672, the same around the finder.
-    returning("artifacts-path-bar-controls-content", open),
+    returning("artifacts-path-bar-controls-content", finder_shown),
     // artifacts-tabs-mark: components/tabs/tabs.tsx:313, `transition-all duration-200` on the
     // indicator, which moves in X, changes Width, and takes its colour (`bg-kumo-brand`) in Fill.
     timed("artifacts-tabs-mark-*", What::X, 200.0, DEFAULT),
@@ -58,6 +58,14 @@ pub const MOVES: &[Move] = &[
         part.goal[1] - up + if there { 0.0 } else { 8.0 }
     }),
 ];
+
+/// The file controls are hidden while the finder is open (artifacts-files.tsx:672, `finderOpen` alone). A dialog makes
+/// the whole page inert, its parent included, and does not open the finder, so only an inert part under a live parent
+/// counts as hidden.
+fn finder_shown(f: &Frame, i: usize, _: bool) -> f32 {
+    let part = &f.parts[i];
+    f32::from(!(part.inert && part.parent.is_some_and(|p| !f.parts[p].inert)))
+}
 
 /// A part of the path bar that hides at once, waits 150 ms on the way back and fades in 75 ms.
 const fn returning(at: &'static str, goal: Value) -> Move {

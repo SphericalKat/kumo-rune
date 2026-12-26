@@ -49,6 +49,8 @@ pub struct SuggestState {
     typed: String,
     /// Whether the highlight came from the pointer, so leaving the list can clear it.
     pointer_active: bool,
+    /// The value that the text of a single-value combobox last followed.
+    followed: Option<ValueText>,
     /// Whether the value trigger has focus, from any input. Kumo draws its focus ring for pointer focus too.
     trigger_focused: bool,
 }
@@ -71,19 +73,32 @@ impl Default for SuggestState {
             reveal: None,
             typed: String::new(),
             pointer_active: false,
+            followed: None,
             trigger_focused: false,
         }
     }
 }
 
 impl SuggestState {
-    /// A closed list, with `text` in the field.
+    /// A closed list, with `text` in the field until a combobox's `current` value replaces it.
     pub fn new(text: &str) -> SuggestState {
         SuggestState { edit: TextEdit::new(text), typed: text.to_owned(), ..SuggestState::default() }
     }
 
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// Shows the label of `value` when the value has changed. A text that the app set at the start stays until then.
+    fn follow(&mut self, value: &ValueText) {
+        if self.followed.as_ref() == Some(value) {
+            return;
+        }
+        let own_text = self.followed.is_none() && !self.edit.text.is_empty();
+        if !own_text && self.edit.text != value.label {
+            self.edit.replace_text(&value.label);
+        }
+        self.followed = Some(value.clone());
     }
 
     /// Opens a palette with an empty field.
@@ -1687,7 +1702,7 @@ impl<'a> Combobox<'a> {
         self
     }
 
-    /// The id of the chosen option.
+    /// The id of the chosen option, whose label the field shows when the list is closed.
     pub fn current(mut self, id: Option<&str>) -> Self {
         self.current = id.map(str::to_owned);
         self
@@ -1980,6 +1995,23 @@ impl<'a> Combobox<'a> {
             items.iter().enumerate().map(|(i, _)| Some(i) == current_idx).collect()
         };
         let restore: Option<Rc<str>> = current_idx.map(|i| Rc::from(items[i].label.as_str()));
+        let mut following = None;
+        if matches!(self.trigger, TriggerKind::Input)
+            && !self.multiple
+            && let Some(value) = ValueText::of(self.current.as_deref(), &items)
+        {
+            following.insert(state.clone()).follow(&value);
+            let (access, last) = (Rc::clone(&self.access), state.followed.clone());
+            self.access = Rc::new(move |s| {
+                let state = access(s);
+                // A closing list still runs the handlers of an older view, which knows only the value before.
+                if state.followed == last {
+                    state.follow(&value);
+                }
+                state
+            });
+        }
+        let state = following.as_ref().unwrap_or(state);
         let anchor = format!("{}-anchor", self.key);
         let button_trigger = matches!(self.trigger, TriggerKind::Value | TriggerKind::Custom);
         let restore_focus = (self.search_placeholder.is_some()
@@ -2729,6 +2761,25 @@ fn list_width(anchor: Option<&Anchor>, width: Option<f32>, state: &SuggestState)
         Some(Anchor::Rect(rect)) => rect[2],
         Some(Anchor::Key(_)) if width.is_none() => state.anchor_width,
         _ => width.unwrap_or(state.width),
+    }
+}
+
+/// The value a single-value combobox shows: its id and the label of its option. `None` while the option has not arrived.
+#[derive(Clone, Debug, PartialEq)]
+struct ValueText {
+    id: Option<String>,
+    label: String,
+}
+
+impl ValueText {
+    fn of(current: Option<&str>, items: &[MenuItem]) -> Option<ValueText> {
+        match current {
+            None => Some(ValueText { id: None, label: String::new() }),
+            Some(id) => items
+                .iter()
+                .find(|item| item.id == id)
+                .map(|item| ValueText { id: Some(id.to_owned()), label: item.label.clone() }),
+        }
     }
 }
 

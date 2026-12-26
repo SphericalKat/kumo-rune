@@ -39,6 +39,14 @@ macro_rules! pages {
                 _ => vec![],
             }
         }
+
+        /// The source file of a page.
+        pub fn source(slug: &str) -> &'static str {
+            match slug {
+                $($($slug => include_str!(concat!(stringify!($module), ".rs")),)*)*
+                _ => "",
+            }
+        }
     };
 }
 

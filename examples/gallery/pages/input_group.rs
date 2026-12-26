@@ -5,25 +5,49 @@ use rune::{El, Side, Span, TextEdit, col, el, rich};
 use super::Demos;
 
 pub struct State {
+    // code: Input Group
     value: TextEdit,
+    // end
+    // code: Icons
     icons: TextEdit,
+    // end
+    // code: Text
     text: [TextEdit; 3],
+    // end
+    // code: Buttons
     show: bool,
     pw_secure: TextEdit,
     pw_plain: TextEdit,
     search: TextEdit,
+    // end
+    // code: Tooltip Button
     tooltip: TextEdit,
+    // end
+    // code: Kbd
     kbd: TextEdit,
+    // end
+    // code: Loading
     loading: TextEdit,
+    // end
+    // code: Suffix
     suffix: [TextEdit; 2],
+    // end
+    // code: Sizes
     sizes: [TextEdit; 4],
+    // end
+    // code: States
     states_show: bool,
     states_error: TextEdit,
     states_disabled: TextEdit,
     states_optional: TextEdit,
     states_desc: TextEdit,
+    // end
+    // code: Error Content
     error_content: TextEdit,
+    // end
+    // code: Error With Buttons | Error Sizes | Error Without Label
     error_extra: [TextEdit; 7],
+    // end
 }
 
 impl Default for State {
@@ -52,10 +76,7 @@ impl Default for State {
     }
 }
 
-fn state(s: &mut crate::State) -> &mut State {
-    &mut s.pages.input_group
-}
-
+// code: Error Content
 /// An error message with one word in bold, as the Kumo page writes it.
 fn message(before: &str, strong: &str, after: &str, k: &Theme) -> El {
     let full = format!("{before}{strong}{after}");
@@ -65,7 +86,9 @@ fn message(before: &str, strong: &str, after: &str, k: &Theme) -> El {
         .color(k.text_danger)
         .wrap()
 }
+// end
 
+// code: Kbd
 fn kbd(keys: &str, k: &Theme) -> El {
     let style = rune::TextStyle::new(12.25, 400.0).lh(18.375).mono();
     el()
@@ -75,7 +98,9 @@ fn kbd(keys: &str, k: &Theme) -> El {
         .fill(k.control)
         .child(rune::text(keys).font(style).color(k.text_subtle))
 }
+// end
 
+// code: Tooltip Button
 fn icon_button(icon: impl Into<rune::IconSource>, name: &str, k: &Theme) -> Button {
     Button::icon_only(icon, name)
         .ghost()
@@ -85,8 +110,9 @@ fn icon_button(icon: impl Into<rune::IconSource>, name: &str, k: &Theme) -> Butt
         .focus_ring(1.5, k.focus.alpha(k.focus.a * 0.5))
         .with(|e| e.layer_opacity(1.0))
 }
+// end
 
-/// A name that is checked 1.5 seconds after the last change. The home page shows it too.
+// code: Input Group
 pub fn subdomain(
     ui: &Ui,
     key: &'static str,
@@ -112,179 +138,219 @@ pub fn subdomain(
     }
     el().w(288.0).child(group.build(k))
 }
+// end
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let page = &s.pages.input_group;
-    let mut out: Demos = Vec::new();
+    // code: Input Group
+    let input_group = subdomain(
+        &s.ui,
+        "group-loading",
+        &s.pages.input_group.value,
+        |s: &mut crate::State| &mut s.pages.input_group.value,
+        k,
+    );
+    // end
 
-    // 0 InputGroup
-    out.push(("Input Group", subdomain(&s.ui, "group-loading", &page.value, |s| &mut state(s).value, k)));
+    // code: Icons
+    let icons_demo = el().w(256.0).child(
+        InputGroup::new(&s.pages.input_group.icons)
+            .label("Link")
+            .placeholder("Paste a link...")
+            .start_icon(&icons::LINK, k)
+            .ui(&s.ui)
+            .on_edit(|s: &mut crate::State| &mut s.pages.input_group.icons)
+            .build(k),
+    );
+    // end
 
-    // 1 Icons
-    let group = InputGroup::new(&page.icons)
-        .label("Link")
-        .placeholder("Paste a link...")
-        .start_icon(&icons::LINK, k)
-        .ui(&s.ui)
-        .on_edit(|s| &mut state(s).icons)
-        .build(k);
-    out.push(("Icons", el().w(256.0).child(group)));
-
-    // 2 Text
-    let g1 = InputGroup::new(&page.text[0])
+    // code: Text
+    let username = InputGroup::new(&s.pages.input_group.text[0])
         .label("Username")
         .placeholder("username")
         .start_text("@", k)
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).text[0])
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.text[0])
         .build(k);
-    let g2 = InputGroup::new(&page.text[1])
+    let email = InputGroup::new(&s.pages.input_group.text[1])
         .label("Email")
         .placeholder("email")
         .end_text("@example.com", k)
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).text[1])
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.text[1])
         .build(k);
-    let g3 = InputGroup::new(&page.text[2])
+    let api_path = InputGroup::new(&s.pages.input_group.text[2])
         .label("API path")
         .placeholder("endpoint")
         .start_text("/api/", k)
         .end_text(".json", k)
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).text[2])
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.text[2])
         .build(k);
-    out.push(("Text", col().w(256.0).gap(16.0).child(g1).child(g2).child(g3)));
+    let text_demo = col().w(256.0).gap(16.0).child(username).child(email).child(api_path);
+    // end
 
-    // 3 Buttons
-    let show = page.show;
+    // code: Buttons
+    let show = s.pages.input_group.show;
     let eye = Button::icon_only(
         if show { &icons::EYE_SLASH } else { &icons::EYE },
         if show { "Hide password" } else { "Show password" },
     )
     .ink(k.text_subtle)
-    .on_press(|s: &mut crate::State| state(s).show = !state(s).show);
-    let edit = if show { &page.pw_plain } else { &page.pw_secure };
-    let g1 = InputGroup::new(edit)
+    .on_press(|s: &mut crate::State| s.pages.input_group.show = !s.pages.input_group.show);
+    let edit = if show { &s.pages.input_group.pw_plain } else { &s.pages.input_group.pw_secure };
+    let password = InputGroup::new(edit)
         .label("Password")
         .end_button(eye)
         .ui(&s.ui)
-        .on_edit(|s| {
-            if state(s).show {
-                &mut state(s).pw_plain
+        .on_edit(|s: &mut crate::State| {
+            if s.pages.input_group.show {
+                &mut s.pages.input_group.pw_plain
             } else {
-                &mut state(s).pw_secure
+                &mut s.pages.input_group.pw_secure
             }
         })
         .build(k);
     let clear = Button::icon_only(&icons::X, "Clear search").on_press(|s: &mut crate::State| {
-        state(s).search.clear();
+        s.pages.input_group.search.clear();
     });
-    let search = Button::new("Search").variant(ButtonVariant::Secondary).on_press(|_: &mut crate::State| {});
-    let mut g2 = InputGroup::new(&page.search)
+    let search_button = Button::new("Search").variant(ButtonVariant::Secondary).on_press(|_: &mut crate::State| {});
+    let mut search = InputGroup::new(&s.pages.input_group.search)
         .label("Search")
         .placeholder("Search")
         .start_icon(&icons::MAGNIFYING_GLASS, k)
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).search)
-        .button(search);
-    if !page.search.text.is_empty() {
-        g2 = g2.end_button(clear);
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.search)
+        .button(search_button);
+    if !s.pages.input_group.search.text.is_empty() {
+        search = search.end_button(clear);
     }
-    let g2 = g2.build(k);
-    out.push(("Buttons", col().w(256.0).gap(16.0).child(g1).child(g2)));
+    let search = search.build(k);
+    let buttons_demo = col().w(256.0).gap(16.0).child(password).child(search);
+    // end
 
-    // 4 Tooltip Button
+    // code: Tooltip Button
     let button = icon_button(&icons::QUESTION, "Query language help", k).build(k);
     let trigger = Tooltip::new(&s.ui, "group-tooltip", "Query language help").side(Side::Bottom).build(button, k, layer);
-    let group = InputGroup::new(&page.tooltip)
+    let tooltip = InputGroup::new(&s.pages.input_group.tooltip)
         .label("Search")
         .placeholder("Search with query language...")
         .start_icon(&icons::MAGNIFYING_GLASS, k)
         .end_action(trigger)
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).tooltip)
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.tooltip)
         .build(k);
-    out.push(("Tooltip Button", el().w(288.0).child(group)));
+    let tooltip_demo = el().w(288.0).child(tooltip);
+    // end
 
-    // 5 Kbd
-    let group = InputGroup::new(&page.kbd)
+    // code: Kbd
+    let kbd_group = InputGroup::new(&s.pages.input_group.kbd)
         .label("Search")
         .placeholder("Search...")
         .start_icon(&icons::MAGNIFYING_GLASS, k)
         .end(kbd("⌘K", k))
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).kbd)
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.kbd)
         .build(k);
-    out.push(("Kbd", el().w(256.0).child(group)));
+    let kbd_demo = el().w(256.0).child(kbd_group);
+    // end
 
-    // 6 Loading
-    let group = InputGroup::new(&page.loading)
+    // code: Loading
+    let loading_group = InputGroup::new(&s.pages.input_group.loading)
         .label("kumo")
         .end(Loader::new().size_points(18.0).color(k.text_subtle).build(k))
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).loading)
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.loading)
         .build(k);
-    out.push(("Loading", el().w(256.0).child(group)));
+    let loading_demo = el().w(256.0).child(loading_group);
+    // end
 
-    // 7 Suffix
-    let ok = InputGroup::new(&page.suffix[0])
+    // code: Suffix
+    let ok = InputGroup::new(&s.pages.input_group.suffix[0])
         .label("Subdomain")
-        .suffix(".workers.dev").with(|e| e.max_len(20))
+        .suffix(".workers.dev")
+        .with(|e| e.max_len(20))
         .end_icon(&icons::CHECK_CIRCLE_DUOTONE, k.text_success)
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).suffix[0])
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.suffix[0])
         .build(k);
-    let bad = InputGroup::new(&page.suffix[1])
+    let bad = InputGroup::new(&s.pages.input_group.suffix[1])
         .label("Subdomain")
         .invalid(true)
-        .suffix(".workers.dev").with(|e| e.max_len(20))
+        .suffix(".workers.dev")
+        .with(|e| e.max_len(20))
         .end_icon(&icons::X_CIRCLE_DUOTONE, k.text_danger)
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).suffix[1])
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.suffix[1])
         .build(k);
     let f1 = Field::new("Subdomain", ok).build(k);
     let f2 = Field::new("Subdomain", bad).error("This subdomain is unavailable").build(k);
-    out.push(("Suffix", col().w(288.0).gap(16.0).child(f1).child(f2)));
+    let suffix_demo = col().w(288.0).gap(16.0).child(f1).child(f2);
+    // end
 
-    // 8 Sizes
-    let names = ["Extra Small", "Small", "Base (default)", "Large"];
-    let placeholders = ["Extra small input", "Small input", "Base input", "Large input"];
-    let sizes = [Size::Xs, Size::Sm, Size::Base, Size::Lg];
-    let size_fields: Vec<El> = sizes
-        .iter()
-        .enumerate()
-        .map(|(i, &size)| {
-            let edit = &page.sizes[i];
-            let help = Button::icon_only(&icons::QUESTION, "Help").ink(k.text_subtle);
-            let group = match i {
-                0 => InputGroup::new(edit).on_edit(|s| &mut state(s).sizes[0]),
-                1 => InputGroup::new(edit).on_edit(|s| &mut state(s).sizes[1]),
-                2 => InputGroup::new(edit).on_edit(|s| &mut state(s).sizes[2]),
-                _ => InputGroup::new(edit).on_edit(|s| &mut state(s).sizes[3]),
-            };
-            let g = group
-                .label(names[i])
-                .placeholder(placeholders[i])
-                .size(size)
+    // code: Sizes
+    let sizes_demo = col()
+        .w(256.0)
+        .gap(16.0)
+        .child(Field::new(
+            "Extra Small",
+            InputGroup::new(&s.pages.input_group.sizes[0])
+                .label("Extra Small")
+                .placeholder("Extra small input")
+                .size(Size::Xs)
                 .start_icon(&icons::MAGNIFYING_GLASS, k)
-                .end_button(help)
+                .end_button(Button::icon_only(&icons::QUESTION, "Help").ink(k.text_subtle))
                 .ui(&s.ui)
-                .build(k);
-            Field::new(names[i], g).build(k)
-        })
-        .collect();
-    out.push(("Sizes", col().w(256.0).gap(16.0).children(size_fields)));
+                .on_edit(|s: &mut crate::State| &mut s.pages.input_group.sizes[0])
+                .build(k),
+        ).build(k))
+        .child(Field::new(
+            "Small",
+            InputGroup::new(&s.pages.input_group.sizes[1])
+                .label("Small")
+                .placeholder("Small input")
+                .size(Size::Sm)
+                .start_icon(&icons::MAGNIFYING_GLASS, k)
+                .end_button(Button::icon_only(&icons::QUESTION, "Help").ink(k.text_subtle))
+                .ui(&s.ui)
+                .on_edit(|s: &mut crate::State| &mut s.pages.input_group.sizes[1])
+                .build(k),
+        ).build(k))
+        .child(Field::new(
+            "Base (default)",
+            InputGroup::new(&s.pages.input_group.sizes[2])
+                .label("Base (default)")
+                .placeholder("Base input")
+                .size(Size::Base)
+                .start_icon(&icons::MAGNIFYING_GLASS, k)
+                .end_button(Button::icon_only(&icons::QUESTION, "Help").ink(k.text_subtle))
+                .ui(&s.ui)
+                .on_edit(|s: &mut crate::State| &mut s.pages.input_group.sizes[2])
+                .build(k),
+        ).build(k))
+        .child(Field::new(
+            "Large",
+            InputGroup::new(&s.pages.input_group.sizes[3])
+                .label("Large")
+                .placeholder("Large input")
+                .size(Size::Lg)
+                .start_icon(&icons::MAGNIFYING_GLASS, k)
+                .end_button(Button::icon_only(&icons::QUESTION, "Help").ink(k.text_subtle))
+                .ui(&s.ui)
+                .on_edit(|s: &mut crate::State| &mut s.pages.input_group.sizes[3])
+                .build(k),
+        ).build(k));
+    // end
 
-    // 9 States
-    let err = InputGroup::new(&page.states_error)
+    // code: States
+    let error = InputGroup::new(&s.pages.input_group.states_error)
         .label("Error State")
         .end_text("@example.com", k)
         .error("Please enter a valid email address")
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).states_error)
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.states_error)
         .build(k);
-    let err_field = Field::new("Error State", err).build(k);
-    let disabled = InputGroup::new(&page.states_disabled)
+    let error_field = Field::new("Error State", error).build(k);
+    let disabled = InputGroup::new(&s.pages.input_group.states_disabled)
         .label("Disabled")
         .placeholder("Search...")
         .disabled(true)
@@ -292,96 +358,146 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .ui(&s.ui)
         .build(k);
     let disabled_field = Field::new("Disabled", disabled).build(k);
-    let optional = InputGroup::new(&page.states_optional)
+    let optional = InputGroup::new(&s.pages.input_group.states_optional)
         .label("Optional Field")
         .placeholder("0.00")
         .start_text("$", k)
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).states_optional)
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.states_optional)
         .build(k);
     let optional_field = Field::new("Optional Field", optional).required(false).build(k);
-    let show = page.states_show;
+    let show = s.pages.input_group.states_show;
     let eye = Button::icon_only(
         if show { &icons::EYE_SLASH } else { &icons::EYE },
         if show { "Hide password" } else { "Show password" },
     )
     .ink(k.text_subtle)
-    .on_press(|s: &mut crate::State| state(s).states_show = !state(s).states_show);
-    let desc = InputGroup::new(&page.states_desc)
+    .on_press(|s: &mut crate::State| s.pages.input_group.states_show = !s.pages.input_group.states_show);
+    let desc = InputGroup::new(&s.pages.input_group.states_desc)
         .label("With Description")
         .placeholder("Password")
         .end_button(eye)
         .ui(&s.ui)
-        .on_edit(|s| &mut state(s).states_desc)
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.states_desc)
         .build(k);
     let desc_field = Field::new("With Description", desc)
         .label_tooltip(&s.ui, layer, "group-label-tooltip", "Your password is stored securely")
         .description("Must be at least 8 characters")
         .build(k);
-    out.push((
-        "States",
-        col()
-            .w(256.0)
-            .gap(16.0)
-            .child(err_field)
-            .child(disabled_field)
-            .child(optional_field)
-            .child(desc_field),
-    ));
+    let states_demo = col()
+        .w(256.0)
+        .gap(16.0)
+        .child(error_field)
+        .child(disabled_field)
+        .child(optional_field)
+        .child(desc_field);
+    // end
 
     // Error Content: the group draws the red ring and shows the message with a bold word under it.
-    let content = InputGroup::new(&page.error_content)
+    // code: Error Content
+    let content = InputGroup::new(&s.pages.input_group.error_content)
         .placeholder("my-worker")
         .suffix(".workers.dev")
         .error(message("This ", "subdomain", " is unavailable.", k))
-        .on_edit(|s| &mut state(s).error_content)
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.error_content)
         .build(k);
     let content = Field::new("Worker subdomain", content).build(k);
-    out.push(("Error Content", col().w(320.0).child(content)));
+    let error_content_demo = col().w(320.0).child(content);
+    // end
 
     // Error With Buttons: a group with its own buttons keeps grey edges and shows only the message, as Kumo does.
-    let hybrid = InputGroup::new(&page.error_extra[0])
+    // code: Error With Buttons
+    let hybrid = InputGroup::new(&s.pages.input_group.error_extra[0])
         .placeholder("name")
         .start_icon(&icons::MAGNIFYING_GLASS, k)
         .button(Button::new("Go"))
         .error("Enter a name")
-        .on_edit(|s| &mut state(s).error_extra[0])
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.error_extra[0])
         .build(k);
-    let individual = InputGroup::new(&page.error_extra[1])
+    let individual = InputGroup::new(&s.pages.input_group.error_extra[1])
         .placeholder("name")
         .button(Button::new("Go"))
         .error("Enter a name")
-        .on_edit(|s| &mut state(s).error_extra[1])
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.error_extra[1])
         .build(k);
-    out.push((
-        "Error With Buttons",
-        col()
-            .w(320.0)
-            .gap(16.0)
-            .child(Field::new("Hybrid", hybrid).build(k))
-            .child(Field::new("Individual", individual).build(k)),
-    ));
+    let error_buttons_demo = col()
+        .w(320.0)
+        .gap(16.0)
+        .child(Field::new("Hybrid", hybrid).build(k))
+        .child(Field::new("Individual", individual).build(k));
+    // end
 
     // Error Sizes: the message keeps the same size and gap at every size of the group.
-    let sizes_error = [Size::Xs, Size::Sm, Size::Base, Size::Lg].into_iter().enumerate().map(|(i, size)| {
-        let group = InputGroup::new(&page.error_extra[2 + i])
-            .size(size)
-            .placeholder("Bad value")
-            .error("Bad value")
-            .on_edit(move |s: &mut crate::State| &mut state(s).error_extra[2 + i])
-            .build(k);
-        Field::new(["Xs", "Sm", "Base", "Lg"][i], group).build(k)
-    });
-    out.push(("Error Sizes", col().w(320.0).gap(16.0).children(sizes_error)));
+    // code: Error Sizes
+    let error_sizes_demo = col()
+        .w(320.0)
+        .gap(16.0)
+        .child(Field::new(
+            "Xs",
+            InputGroup::new(&s.pages.input_group.error_extra[2])
+                .size(Size::Xs)
+                .placeholder("Bad value")
+                .error("Bad value")
+                .on_edit(|s: &mut crate::State| &mut s.pages.input_group.error_extra[2])
+                .build(k),
+        ).build(k))
+        .child(Field::new(
+            "Sm",
+            InputGroup::new(&s.pages.input_group.error_extra[3])
+                .size(Size::Sm)
+                .placeholder("Bad value")
+                .error("Bad value")
+                .on_edit(|s: &mut crate::State| &mut s.pages.input_group.error_extra[3])
+                .build(k),
+        ).build(k))
+        .child(Field::new(
+            "Base",
+            InputGroup::new(&s.pages.input_group.error_extra[4])
+                .size(Size::Base)
+                .placeholder("Bad value")
+                .error("Bad value")
+                .on_edit(|s: &mut crate::State| &mut s.pages.input_group.error_extra[4])
+                .build(k),
+        ).build(k))
+        .child(Field::new(
+            "Lg",
+            InputGroup::new(&s.pages.input_group.error_extra[5])
+                .size(Size::Lg)
+                .placeholder("Bad value")
+                .error("Bad value")
+                .on_edit(|s: &mut crate::State| &mut s.pages.input_group.error_extra[5])
+                .build(k),
+        ).build(k));
+    // end
 
     // Error Without Label: the group keeps the message even without a label, as Input does.
-    let no_label = InputGroup::new(&page.error_extra[6])
+    // code: Error Without Label
+    let no_label = InputGroup::new(&s.pages.input_group.error_extra[6])
         .placeholder("my-worker")
         .error("This subdomain is unavailable")
-        .on_edit(|s| &mut state(s).error_extra[6])
+        .on_edit(|s: &mut crate::State| &mut s.pages.input_group.error_extra[6])
         .build(k);
-    out.push(("Error Without Label", col().w(320.0).child(no_label)));
+    let error_no_label_demo = col().w(320.0).child(no_label);
+    // end
 
     // A field fills its parent, so each demo hugs its content, as the stage did before.
-    out.into_iter().map(|(name, demo)| (name, col().w_fit().child(demo))).collect()
+    vec![
+        ("Input Group", input_group),
+        ("Icons", icons_demo),
+        ("Text", text_demo),
+        ("Buttons", buttons_demo),
+        ("Tooltip Button", tooltip_demo),
+        ("Kbd", kbd_demo),
+        ("Loading", loading_demo),
+        ("Suffix", suffix_demo),
+        ("Sizes", sizes_demo),
+        ("States", states_demo),
+        ("Error Content", error_content_demo),
+        ("Error With Buttons", error_buttons_demo),
+        ("Error Sizes", error_sizes_demo),
+        ("Error Without Label", error_no_label_demo),
+    ]
+    .into_iter()
+    .map(|(name, demo)| (name, col().w_fit().child(demo)))
+    .collect()
 }

@@ -5,6 +5,8 @@ The components and theme copy Kumo v2.22.0 (commit `e300bc4e`), which Cloudflare
 This is an unofficial port.
 It is not affiliated with Cloudflare.
 
+See every component, with its demos, in the [gallery](https://sphericalkat.github.io/kumo-rune/).
+
 ## Add it to your app
 
 kumo-rune is not published on crates.io.
@@ -12,13 +14,14 @@ Use it as a git dependency, because Rune is also a git dependency.
 
 Your app must use the same Rune `git` URL and `rev` as kumo-rune.
 Otherwise Cargo builds two copies of Rune, and the Rune types in your app do not match the types in kumo-rune.
-The Rune revision in kumo-rune `0.2.0` is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
+The Rune revision in kumo-rune on `main` is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
+Until the `0.2.0` release, depend on the `main` branch.
 
 Add these lines to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.2.0" }
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 ```
 
@@ -163,7 +166,7 @@ It follows the `kumo-design` skill that Cloudflare publishes for Kumo.
 Run this command in your project to add it:
 
 ```sh
-npx skills add https://github.com/SphericalKat/kumo-rune/tree/v0.2.0/skills/kumo-rune
+npx skills add https://github.com/SphericalKat/kumo-rune/tree/main/skills/kumo-rune
 ```
 
 You can also copy the folder `skills/kumo-rune` into the skills folder of your agent.
@@ -355,7 +358,7 @@ It leaves Rune's default fonts off, including `embedded-mono`, so fixed-width te
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.2.0" }
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
     "a11y-tree", "aat", "accessibility", "animated", "animated-icons",
     "app-drag", "autohint", "bmp", "cpu-boot", "css-grid",

@@ -1,13 +1,19 @@
 use std::rc::Rc;
 
-use kumo_rune::{BubbleMap, ChoroplethMap, GlobeMap, GlobeMarker, GlobeState, MapGeoJson, MapTooltip, Theme, format_number};
+use kumo_rune::{
+    BubbleMap, ChoroplethMap, GlobeMap, GlobeMarker, GlobeState, MapGeoJson, MapTooltip, Theme, format_number,
+};
 use rune::{Color, El, Tx, el};
 
 use super::Demos;
 
 pub struct State {
+    // code: Cloudflare Locations | Bubble Map | Choropleth Map
     world: Rc<MapGeoJson>,
+    // end
+    // code: Cloudflare Availability Locations
     globe: GlobeState,
+    // end
 }
 
 impl Default for State {
@@ -111,19 +117,25 @@ const COUNTRIES: &[CountryTraffic] = &[
     CountryTraffic { country: "South Africa", requests: 220.0 },
 ];
 
+// code: Bubble Map
 fn fmt_bubble(n: f64) -> String {
     let amount = if n > 1000.0 { format!("{}k", format_number(n / 1000.0)) } else { format_number(n) };
     format!("{amount} requests")
 }
+// end
 
+// code: Choropleth Map
 fn fmt_choropleth(n: f64) -> String {
     let amount = if n >= 1000.0 { format!("{}k", format_number(n / 1000.0)) } else { format_number(n) };
     format!("{amount} requests")
 }
+// end
 
+// code: Cloudflare Availability Locations
 fn state(s: &mut crate::State) -> &mut GlobeState {
     &mut s.pages.maps.globe
 }
+// end
 
 const AVAILABILITY_LOCATIONS: [(&str, &str, f32, f32); 23] = [
     ("SFO", "San Francisco", 37.77, -122.42),
@@ -152,10 +164,11 @@ const AVAILABILITY_LOCATIONS: [(&str, &str, f32, f32); 23] = [
 ];
 
 /// The Cloudflare availability locations globe.
+// code: Cloudflare Availability Locations
 pub fn globe(s: &crate::State, k: &'static Theme) -> El {
-    let markers = AVAILABILITY_LOCATIONS
-        .iter()
-        .map(|&(name, description, latitude, longitude)| GlobeMarker::new(name, longitude, latitude).description(description));
+    let markers = AVAILABILITY_LOCATIONS.iter().map(|&(name, description, latitude, longitude)| {
+        GlobeMarker::new(name, longitude, latitude).description(description)
+    });
     let globe = GlobeMap::new(&s.pages.maps.globe, state)
         .markers(markers)
         .land_color(k.text_inactive)
@@ -171,9 +184,14 @@ pub fn globe(s: &crate::State, k: &'static Theme) -> El {
         .build(k);
     el().max_w(576.0).w(300.0).max_w_frac(1.0).child(globe)
 }
+// end
 
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+    // code: Cloudflare Locations | Bubble Map | Choropleth Map
     let world = Rc::clone(&s.pages.maps.world);
+    // end
+
+    // code: Cloudflare Locations
     let cloudflare = BubbleMap::new(&s.ui, "bubble-cloudflare", Rc::clone(&world), CLOUDFLARE_LOCATIONS)
         .lng(|row| row.lon)
         .lat(|row| row.lat)
@@ -184,6 +202,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .max_radius(8.0)
         .tooltip_formatter(|row| MapTooltip::new(row.city).inline(row.iata))
         .build(k);
+    // end
+
+    // code: Bubble Map
     let basic = BubbleMap::new(&s.ui, "bubble-basic", Rc::clone(&world), COLOS)
         .lng(|row| row.lon)
         .lat(|row| row.lat)
@@ -192,16 +213,25 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .value_format(fmt_bubble)
         .min_radius(8.0)
         .build(k);
+    // end
+
+    // code: Choropleth Map
     let choropleth = ChoroplethMap::new(&s.ui, "choropleth-basic", Rc::clone(&world), COUNTRIES)
         .name(|row| row.country.to_owned())
         .value(|row| row.requests)
         .value_format(fmt_choropleth)
         .build(k);
+    // end
+
     // The docs page's fourth demo is GlobeMap (Cloudflare Availability Locations); it follows here.
+    // code: Cloudflare Availability Locations
+    let availability = globe(s, k);
+    // end
+
     vec![
         ("Cloudflare Locations", cloudflare),
         ("Bubble Map", basic),
         ("Choropleth Map", choropleth),
-        ("Cloudflare Availability Locations", globe(s, k)),
+        ("Cloudflare Availability Locations", availability),
     ]
 }

@@ -100,7 +100,7 @@ fn absolute_address(address: &str) -> String {
     format!("{}{address}", page_origin())
 }
 
-/// The scheme and host of the page, such as `http://localhost:8791`.
+/// The scheme and host of the page, such as `https://example.com`.
 #[cfg(target_arch = "wasm32")]
 fn page_origin() -> String {
     rune::web::current_url()

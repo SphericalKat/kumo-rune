@@ -8,66 +8,68 @@ use super::Demos;
 
 #[derive(Default)]
 pub struct State {
+    // code: Brand Assets Menu
     menu_open: bool,
     /// Whether the pointer rested on the trigger while the menu was last closed.
     trigger_hovered: bool,
-}
-
-fn state(s: &mut crate::State) -> &mut State {
-    &mut s.pages.cloudflare_logo
+    // end
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let page = &s.pages.cloudflare_logo;
-    let color_box = |fill: Color, child: El| el().radius(8.0).padding(16.0).fill(fill).child(child);
-    let colors = row().flex_wrap().max_w_full().items_center().gap(32.0).children([
+    // code: Default
+    let default_logo = CloudflareLogo::new(288.0).build(k);
+    // end
+
+    // code: Glyph Only
+    let glyph_only = CloudflareLogo::new(96.0).variant(CloudflareLogoVariant::Glyph).build(k);
+    // end
+
+    // code: Color Variants
+    let color_variants = row().flex_wrap().max_w_full().items_center().gap(32.0).children([
         CloudflareLogo::new(112.0).build(k),
-        color_box(Color::WHITE, CloudflareLogo::new(112.0).color(CloudflareLogoColor::Black).build(k)),
-        color_box(Color::BLACK, CloudflareLogo::new(112.0).color(CloudflareLogoColor::White).build(k)),
+        el().radius(8.0)
+            .padding(16.0)
+            .fill(Color::WHITE)
+            .child(CloudflareLogo::new(112.0).color(CloudflareLogoColor::Black).build(k)),
+        el().radius(8.0)
+            .padding(16.0)
+            .fill(Color::BLACK)
+            .child(CloudflareLogo::new(112.0).color(CloudflareLogoColor::White).build(k)),
     ]);
-    let glyphs = row().flex_wrap().max_w_full().items_center().gap(32.0).children([
+    // end
+
+    // code: Glyph Color Variants
+    let glyph_color_variants = row().flex_wrap().max_w_full().items_center().gap(32.0).children([
         CloudflareLogo::new(48.0).variant(CloudflareLogoVariant::Glyph).build(k),
-        color_box(
-            Color::WHITE,
-            CloudflareLogo::new(48.0)
-                .variant(CloudflareLogoVariant::Glyph)
-                .color(CloudflareLogoColor::Black)
-                .build(k),
+        el().radius(8.0).padding(16.0).fill(Color::WHITE).child(
+            CloudflareLogo::new(48.0).variant(CloudflareLogoVariant::Glyph).color(CloudflareLogoColor::Black).build(k),
         ),
-        color_box(
-            Color::BLACK,
-            CloudflareLogo::new(48.0)
-                .variant(CloudflareLogoVariant::Glyph)
-                .color(CloudflareLogoColor::White)
-                .build(k),
+        el().radius(8.0).padding(16.0).fill(Color::BLACK).child(
+            CloudflareLogo::new(48.0).variant(CloudflareLogoVariant::Glyph).color(CloudflareLogoColor::White).build(k),
         ),
     ]);
-    let sizes = row().flex_wrap().max_w_full().items_end().gap(24.0).children([
+    // end
+
+    // code: Sizing
+    let sizing = row().flex_wrap().max_w_full().items_end().gap(24.0).children([
         CloudflareLogo::new(80.0).build(k),
         CloudflareLogo::new(112.0).build(k),
         CloudflareLogo::new(176.0).build(k),
     ]);
+    // end
+
+    // code: Brand Assets Menu
     let curve = Curve::tween(0.1, rune::Easing::cubic(0.4, 0.0, 0.2, 1.0));
-    let logo = CloudflareLogo::new(32.0)
-        .variant(CloudflareLogoVariant::Glyph)
-        .color(CloudflareLogoColor::White)
-        .build(k);
-    let visual = row()
-        .w_fit()
-        .items_center()
-        .gap(8.0)
-        .px(16.0)
-        .py(12.0)
-        .radius(8.0)
-        .fill(Color::BLACK)
-        .child(logo)
-        .child(say("Logo", TextStyle::new(16.0, 500.0).lh(20.0), Color::WHITE));
-    let held = page.menu_open && page.trigger_hovered;
-    let visual = if held {
-        visual.opacity(0.8)
-    } else {
-        visual.group_opacity(1.0, 0.8).group_motion(curve, curve)
-    };
+    let logo =
+        CloudflareLogo::new(32.0).variant(CloudflareLogoVariant::Glyph).color(CloudflareLogoColor::White).build(k);
+    let visual =
+        row().w_fit().items_center().gap(8.0).px(16.0).py(12.0).radius(8.0).fill(Color::BLACK).child(logo).child(say(
+            "Logo",
+            TextStyle::new(16.0, 500.0).lh(20.0),
+            Color::WHITE,
+        ));
+    let held = s.pages.cloudflare_logo.menu_open && s.pages.cloudflare_logo.trigger_hovered;
+    let visual = if held { visual.opacity(0.8) } else { visual.group_opacity(1.0, 0.8).group_motion(curve, curve) };
     let trigger = row()
         .w_fit()
         .items_center()
@@ -77,27 +79,26 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .label("Logo")
         .cursor(Cursor::Pointer)
         .on_hover_change(|s: &mut crate::State, on, _| {
-            let page = state(s);
-            if !page.menu_open {
-                page.trigger_hovered = on;
+            if !s.pages.cloudflare_logo.menu_open {
+                s.pages.cloudflare_logo.trigger_hovered = on;
             }
         })
         .child(visual);
     let glyph_copied = s.ui.is_copied("logo-glyph");
     let full_copied = s.ui.is_copied("logo-full");
-    let menu = Dropdown::new(&s.ui, "logo-menu", "Brand assets", page.menu_open)
-        .on_open_change(|s: &mut crate::State, open| state(s).menu_open = open)
+    let menu = Dropdown::new(&s.ui, "logo-menu", "Brand assets", s.pages.cloudflare_logo.menu_open)
+        .on_open_change(|s: &mut crate::State, open| s.pages.cloudflare_logo.menu_open = open)
         .item(
-            DropdownItem::new(if glyph_copied { "Copied!" } else { "Copy logo as SVG" })
-                .icon(&icons::CLOUD)
-                .on_press(|s: &mut crate::State, tx: &mut rune::Tx| {
+            DropdownItem::new(if glyph_copied { "Copied!" } else { "Copy logo as SVG" }).icon(&icons::CLOUD).on_press(
+                |s: &mut crate::State, tx: &mut rune::Tx| {
                     s.ui.copy_for(
                         "logo-glyph",
                         cloudflare_logo_svg(CloudflareLogoVariant::Glyph, CloudflareLogoColor::Color),
                         2.0,
                         tx,
                     );
-                }),
+                },
+            ),
         )
         .item(
             DropdownItem::new(if full_copied { "Copied!" } else { "Copy full logo as SVG" })
@@ -128,16 +129,25 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .gap(16.0)
         .child(menu)
         .child(Text::new("Click to open the brand assets menu").size(Size::Sm).secondary().build(k));
-    let variants = row().flex_wrap().max_w_full().items_center().gap(16.0).children([
+    // end
+
+    // code: Powered By Cloudflare Basic
+    let powered_basic = PoweredByCloudflare::new().build(k);
+    // end
+
+    // code: Powered By Cloudflare Variants
+    let powered_variants = row().flex_wrap().max_w_full().items_center().gap(16.0).children([
         PoweredByCloudflare::new().build(k),
         PoweredByCloudflare::new().color(CloudflareLogoColor::Black).build(k),
-        el()
-            .radius(8.0)
+        el().radius(8.0)
             .padding(12.0)
             .fill(Color::BLACK)
             .child(PoweredByCloudflare::new().color(CloudflareLogoColor::White).build(k)),
     ]);
-    let footer = row()
+    // end
+
+    // code: Powered By Cloudflare Footer
+    let powered_footer = row()
         .w_full()
         .items_center()
         .justify_between()
@@ -149,15 +159,17 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .fill(k.elevated)
         .child(Text::new("\u{00a9} 2026 Your Company. All rights reserved.").size(Size::Sm).secondary().build(k))
         .child(PoweredByCloudflare::new().build(k));
+    // end
+
     vec![
-        ("Default", CloudflareLogo::new(288.0).build(k)),
-        ("Glyph Only", CloudflareLogo::new(96.0).variant(CloudflareLogoVariant::Glyph).build(k)),
-        ("Color Variants", colors),
-        ("Glyph Color Variants", glyphs),
-        ("Sizing", sizes),
+        ("Default", default_logo),
+        ("Glyph Only", glyph_only),
+        ("Color Variants", color_variants),
+        ("Glyph Color Variants", glyph_color_variants),
+        ("Sizing", sizing),
         ("Brand Assets Menu", copy_demo),
-        ("Powered By Cloudflare Basic", PoweredByCloudflare::new().build(k)),
-        ("Powered By Cloudflare Variants", variants),
-        ("Powered By Cloudflare Footer", footer),
+        ("Powered By Cloudflare Basic", powered_basic),
+        ("Powered By Cloudflare Variants", powered_variants),
+        ("Powered By Cloudflare Footer", powered_footer),
     ]
 }

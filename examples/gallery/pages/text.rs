@@ -6,6 +6,7 @@ use super::Demos;
 #[derive(Default)]
 pub struct State {}
 
+// code: Variants
 fn card(k: &Theme) -> El {
     col()
         .justify_end()
@@ -16,24 +17,26 @@ fn card(k: &Theme) -> El {
         .border_layout()
         .fill(k.base)
 }
+// end
 
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
+    // code: Variants
     let mono = |t: &str| Text::new(t).mono().secondary().build(k);
-    let card = |a: El, b: &str| self::card(k).child(a).child(mono(b));
+    let sample = |a: El, b: &str| card(k).child(a).child(mono(b));
     let cards = vec![
-        card(Text::new("Heading").heading().build(k), "text-lg (16px)"),
-        card(Text::new("Heading large").heading().size(Size::Lg).level(2).build(k), "text-xl (20px)"),
-        card(Text::new("Body").build(k), "text-base (14px)"),
-        card(Text::new("Body bold").bold().build(k), "text-base (14px)"),
-        card(Text::new("Body lg").size(Size::Lg).build(k), "text-lg (16px)"),
-        card(Text::new("Body sm").size(Size::Sm).build(k), "text-sm (13px)"),
-        card(Text::new("Body xs").size(Size::Xs).build(k), "text-xs (12px)"),
-        card(Text::new("Body secondary").secondary().build(k), "text-base (14px)"),
-        card(Text::new("Monospace").mono().build(k), "text-sm (13px)"),
-        card(Text::new("Monospace lg").mono().size(Size::Lg).build(k), "text-base (14px)"),
-        card(Text::new("Monospace secondary").mono().secondary().build(k), "text-sm (13px)"),
-        card(Text::new("Success").success().build(k), "text-base (14px)"),
-        card(Text::new("Error").error().build(k), "text-base (14px)"),
+        sample(Text::new("Heading").heading().build(k), "text-lg (16px)"),
+        sample(Text::new("Heading large").heading().size(Size::Lg).level(2).build(k), "text-xl (20px)"),
+        sample(Text::new("Body").build(k), "text-base (14px)"),
+        sample(Text::new("Body bold").bold().build(k), "text-base (14px)"),
+        sample(Text::new("Body lg").size(Size::Lg).build(k), "text-lg (16px)"),
+        sample(Text::new("Body sm").size(Size::Sm).build(k), "text-sm (13px)"),
+        sample(Text::new("Body xs").size(Size::Xs).build(k), "text-xs (12px)"),
+        sample(Text::new("Body secondary").secondary().build(k), "text-base (14px)"),
+        sample(Text::new("Monospace").mono().build(k), "text-sm (13px)"),
+        sample(Text::new("Monospace lg").mono().size(Size::Lg).build(k), "text-base (14px)"),
+        sample(Text::new("Monospace secondary").mono().secondary().build(k), "text-sm (13px)"),
+        sample(Text::new("Success").success().build(k), "text-base (14px)"),
+        sample(Text::new("Error").error().build(k), "text-base (14px)"),
     ];
     let columns = match s.window.get().0 {
         w if w >= 1024.0 => 3,
@@ -41,6 +44,9 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         _ => 1,
     };
     let grid = el().w_full().grid_columns(&vec![GridTrack::fr(1.0); columns]).gap(16.0).children(cards);
+    // end
+
+    // code: Truncate
     let truncate = el()
         .w(256.0)
         .radius(8.0)
@@ -56,5 +62,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
             .truncate()
             .build(k),
         );
+    // end
+
     vec![("Variants", grid), ("Truncate", truncate)]
 }

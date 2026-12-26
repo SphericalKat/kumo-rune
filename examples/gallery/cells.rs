@@ -184,21 +184,19 @@ fn toggles(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
 
 fn surfaces(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Cells {
     let shortcuts = "Keyboard shortcuts";
-    let code = "const sum = (a: number, b: number) => {\n  return a + b;\n};";
+    let code = "fn sum(a: i32, b: i32) -> i32 {\n    return a + b;\n}";
     let mut block = Code::new(code);
     for (range, token) in [
-        (0..5, Token::Keyword),
-        (6..9, Token::Function),
-        (10..11, Token::Keyword),
-        (13..14, Token::Parameter),
-        (14..15, Token::Keyword),
-        (16..22, Token::Constant),
-        (24..25, Token::Parameter),
-        (25..26, Token::Keyword),
-        (27..33, Token::Constant),
-        (35..37, Token::Keyword),
-        (42..48, Token::Keyword),
-        (51..52, Token::Keyword),
+        (0..2, Token::Keyword),
+        (3..6, Token::Function),
+        (7..8, Token::Parameter),
+        (10..13, Token::Constant),
+        (15..16, Token::Parameter),
+        (18..21, Token::Constant),
+        (26..29, Token::Constant),
+        (36..42, Token::Keyword),
+        (43..44, Token::Parameter),
+        (47..48, Token::Parameter),
     ] {
         block = block.token(range, token);
     }
