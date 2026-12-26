@@ -1,6 +1,6 @@
 //! Timed refresh of Artifacts blocks, driven by [`crate::Ui::poll`].
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use rune::{Tx, WakeKey};
@@ -10,6 +10,7 @@ use super::compare::string_hash;
 #[derive(Default)]
 pub(crate) struct ArtifactsRefresh {
     entries: RefCell<HashMap<String, Entry>>,
+    hidden_from: Cell<Option<f64>>,
 }
 
 struct Entry {
@@ -62,6 +63,15 @@ impl ArtifactsRefresh {
     pub(crate) fn poll(&self, clock: f64, tx: &mut Tx) -> bool {
         let mut entries = self.entries.borrow_mut();
         let mut changed = false;
+        let visible = tx.window_visible();
+        // The clock of the first poll that saw the window hidden; cleared once it is visible again.
+        let hidden_from = if visible {
+            self.hidden_from.take()
+        } else {
+            let from = self.hidden_from.get().unwrap_or(clock);
+            self.hidden_from.set(Some(from));
+            None
+        };
         let keys: Vec<String> = entries.keys().cloned().collect();
         for key in keys {
             let Some(entry) = entries.get_mut(&key) else { continue };
@@ -78,14 +88,15 @@ impl ArtifactsRefresh {
                     entries.remove(&key);
                     continue;
                 }
-                // A tick that came late, such as one missed while the window was hidden, is dropped, as Kumo's interval drops it.
+                // A tick due while the window was hidden, or one that came late, is dropped, as Kumo's interval drops it.
+                let missed = hidden_from.is_some_and(|from| entry.due >= from);
                 let on_time = clock - entry.due < step / 2.0;
                 let mut next = entry.due + step;
                 while next <= clock {
                     next += step;
                 }
                 entry.due = next;
-                if on_time && tx.window_visible() {
+                if on_time && !missed && visible {
                     entry.due_mark = true;
                     changed = true;
                 }
