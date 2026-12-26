@@ -307,6 +307,18 @@ struct Still {
     runs: [u32; 6],
 }
 
+/// Whether the tooltip belongs to the button of a menu that has just closed, `<button>-tip-tooltip` and
+/// `<button>-content`. Base UI shows it at once when the menu gives the focus back.
+fn button_of_closed_menu(menus_closed: &HashMap<String, f64>, tip: &str, time: f64) -> bool {
+    // Parts are named by their path, `holder/content`; only the last name is compared.
+    let name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
+    let Some(button) = name(tip).strip_suffix("-tip-tooltip").map(str::to_owned) else {
+        return false;
+    };
+    let content = format!("{button}-content");
+    menus_closed.iter().any(|(path, at)| name(path) == content && time - at < 3.0 * FRAME)
+}
+
 #[derive(Default)]
 pub struct Watch {
     model: &'static str,
@@ -338,6 +350,9 @@ pub struct Watch {
     /// When the focus last came to a control other than by a press on it, as after a closed menu. A tooltip it opens is
     /// there at once, `data-instant="focus"`.
     pub given_at: Option<f64>,
+    /// When each menu's content last left, by path. The focus of a closed menu stays on its button, so `given_at` does
+    /// not change; its tooltip is there at once all the same.
+    menus_closed: HashMap<String, f64>,
     /// What a scroll has carried along, unfollowed. It is judged again once it has come to rest.
     rode: HashSet<(String, usize)>,
     /// When each tooltip was last open.
@@ -365,6 +380,16 @@ impl Watch {
         }
         for p in frame.parts.iter().filter(|p| fits("*-tooltip", &p.path) && !p.leaving && !p.inert) {
             self.tips.insert(p.path.clone(), frame.time);
+        }
+        // A menu's content leaves, or it is gone from one frame to the next when it closes at once.
+        let gone = self.last.iter().flat_map(|l| &l.parts).filter(|p| {
+            p.path.ends_with("-content") && !frame.parts.iter().any(|q| q.path == p.path)
+        });
+        let closing = gone.map(|p| p.path.clone()).chain(
+            frame.parts.iter().filter(|p| p.leaving && p.path.ends_with("-content")).map(|p| p.path.clone()),
+        );
+        for path in closing.collect::<Vec<_>>() {
+            self.menus_closed.insert(path, frame.time);
         }
         for i in 0..frame.parts.len() {
             if frame.parts[i].free || frame.parts[i].layer {
@@ -563,7 +588,9 @@ impl Watch {
             return;
         }
         let by_key = m.keys != Keys::Same && frame.time <= self.key_until;
-        let by_focus = by_key || self.given_at.is_some_and(|at| frame.time - at < 3.0 * FRAME);
+        let by_focus = by_key
+            || self.given_at.is_some_and(|at| frame.time - at < 3.0 * FRAME)
+            || button_of_closed_menu(&self.menus_closed, &part.path, frame.time);
         track.focused |= tip && turned && by_focus && !part.leaving && !cut;
         if (by_key || tip_at_once || track.focused) && (seen - shape(goal)).abs() <= slack {
             track.now = Css::rest(goal);

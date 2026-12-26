@@ -47,7 +47,9 @@ A Switch that animated in the native build jumped to its end in the web build af
 
 ## Release
 
-Do not push, and do not tag a release, until the user has seen the recordings and said yes.
+Push each checked version to `main` at once, without asking.
+Do not push other branches.
+Do not tag a release until the user has seen the recordings and said yes.
 
 ## Rune gotchas
 

@@ -8,16 +8,18 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{
-    ArenaDecision, ArenaEvent, ArenaMember, ArenaOutput, ArenaPointerKind, ContactTracker, El, GestureArena,
-    GestureArenaHandler, GesturePhase, RecognizerOutput, StateAccess, Tx, TxHandler,
+    AnyPressHandler, ArenaDecision, ArenaEvent, ArenaMember, ArenaOutput, ArenaPointerKind, ContactTracker, El,
+    ElementInfo, GestureArena, GestureArenaHandler, GesturePhase, RecognizerOutput, StateAccess, Tx, TxHandler,
 };
 use rune_headless::Lens;
 
 use crate::Ui;
 use crate::dialog::SwipeDirection;
+use crate::popup::inside;
 
-/// Points a finger moves before a touch is decided. Rune's pan slop.
-const TOUCH_SLOP: f32 = 8.0;
+/// Points a finger moves before a touch is decided. Chromium holds touch moves back until the finger moves 15 points,
+/// and Base UI takes its origin from the first move after that.
+const TOUCH_SLOP: f32 = 15.0;
 /// Points a mouse moves before a drag is decided. Base UI's `MIN_SWIPE_THRESHOLD`.
 const MOUSE_SLOP: f32 = 10.0;
 /// The mouse rim of a sheet: the top 29 points, the bottom 6 and the sides 6, as Kumo measures it.
@@ -29,20 +31,22 @@ pub(crate) struct Swipe {
     lens: Lens<Ui>,
     key: String,
     direction: SwipeDirection,
+    /// What the last press under the sheet was on.
+    press: Rc<Cell<Press>>,
 }
 
 impl Swipe {
     pub(crate) fn new(ui: &Ui, key: &str, direction: SwipeDirection) -> Self {
-        Self { lens: ui.lens.clone(), key: key.to_owned(), direction }
+        Self { lens: ui.lens.clone(), key: key.to_owned(), direction, press: Rc::default() }
     }
 
     /// Puts a finger swipe on `el`. `scroll` is `[offset, max]` of the scroll view that `el` holds, and `[0.0, 0.0]` when it holds none.
     pub(crate) fn claim(&self, el: El, scroll: [f32; 2]) -> El {
-        let direction = self.direction;
-        el.on_gesture_arena_handler_when(
+        let (direction, press) = (self.direction, Rc::clone(&self.press));
+        el.on_any_press_handler(press_read(&self.key, &self.press)).on_gesture_arena_handler_when(
             |_: (f32, f32), touch: bool| touch,
             move |arena: &mut GestureArena| {
-                arena.add(SwipeMember::new(direction, scroll, TOUCH_SLOP));
+                arena.add(SwipeMember::new(direction, scroll, TOUCH_SLOP, Rc::clone(&press)));
             },
             self.handler(),
         )
@@ -51,10 +55,11 @@ impl Swipe {
     /// Puts a mouse drag on the rim of the sheet on `el`: the handle and the edge outside the content. `rect` is the layout rect `[x, y, w, h]` of the sheet.
     pub(crate) fn claim_rim(&self, el: El, rect: [f32; 4]) -> El {
         let direction = self.direction;
-        el.on_gesture_arena_handler_when(
+        let press = Rc::clone(&self.press);
+        el.on_any_press_handler(press_read(&self.key, &self.press)).on_gesture_arena_handler_when(
             move |pos: (f32, f32), touch: bool| !touch && on_rim(pos, rect),
             move |arena: &mut GestureArena| {
-                arena.add(SwipeMember::new(direction, [0.0, 0.0], MOUSE_SLOP));
+                arena.add(SwipeMember::new(direction, [0.0, 0.0], MOUSE_SLOP, Rc::clone(&press)));
             },
             self.handler(),
         )
@@ -66,6 +71,54 @@ impl Swipe {
             step(&lens, &key, direction, state, out, tx);
         })
     }
+}
+
+/// What a press under a sheet landed on, read at the press.
+#[derive(Clone, Copy, Default)]
+struct Press {
+    /// Text under the sheet has a selection, or a text field has a range that is not a caret.
+    selecting: bool,
+    /// The press is on a slider, whose drag keeps the touch.
+    slider: bool,
+    /// A horizontal scroller under the press has content past its start edge (a finger moving right can scroll it).
+    x_start: bool,
+    /// A horizontal scroller under the press can scroll toward its end (a finger moving left).
+    x_end: bool,
+}
+
+/// Reads at a press what the sheet `key` holds under the press. A swipe on a selection or a slider leaves the sheet still.
+fn press_read(key: &str, press: &Rc<Cell<Press>>) -> AnyPressHandler {
+    let (key, press) = (key.to_owned(), Rc::clone(press));
+    AnyPressHandler::from_erased(move |_s, _button, p, tx| {
+        let (key, press) = (key.clone(), Rc::clone(&press));
+        let at = [p.window_x, p.window_y];
+        tx.read_elements_erased(move |_s, elements, _tx| press.set(read_press(elements, &key, at)));
+    })
+}
+
+fn read_press(elements: &[ElementInfo], key: &str, at: [f32; 2]) -> Press {
+    let under = elements.iter().filter(|e| e.path.split('/').any(|seg| seg.starts_with(key)));
+    let mut press = Press {
+        selecting: under
+            .clone()
+            .any(|e| e.selected.as_deref().is_some_and(|t| !t.is_empty()) || e.edit_range.is_some_and(|[a, b]| a != b)),
+        slider: elements.iter().any(|e| e.role == "slider" && inside(at, e.rect)),
+        x_start: false,
+        x_end: false,
+    };
+    // A horizontal scroller can scroll on if its content reaches past its viewport on that side. Its children are
+    // the elements whose path starts with its own path and a slash.
+    for scroller in elements.iter().filter(|e| e.scroll_axes[0] && inside(at, e.rect)) {
+        let [left, _, width, _] = scroller.rect;
+        let inner = format!("{}/", scroller.path);
+        let (content_left, content_right) = elements
+            .iter()
+            .filter(|c| c.path.starts_with(&inner))
+            .fold((left, left + width), |(l, r), c| (l.min(c.rect[0]), r.max(c.rect[0] + c.rect[2])));
+        press.x_start |= content_left < left - 0.5;
+        press.x_end |= content_right > left + width + 0.5;
+    }
+    press
 }
 
 /// Whether a press at `pos` is on the rim of the sheet at `rect`.
@@ -139,11 +192,17 @@ struct SwipeMember {
     slop: f32,
     origin: (f32, f32),
     touch: Touch,
+    press: Rc<Cell<Press>>,
 }
 
 impl SwipeMember {
-    fn new(direction: SwipeDirection, scroll: [f32; 2], slop: f32) -> Self {
-        Self { direction, scroll, slop, origin: (0.0, 0.0), touch: Touch::Idle }
+    fn new(direction: SwipeDirection, scroll: [f32; 2], slop: f32, press: Rc<Cell<Press>>) -> Self {
+        Self { direction, scroll, slop, origin: (0.0, 0.0), touch: Touch::Idle, press }
+    }
+
+    /// Whether the content under the press overflows along the swipe axis.
+    fn scrolls_along_axis(&self) -> bool {
+        is_vertical(self.direction) && self.scroll[1] > 0.5
     }
 
     /// Whether the content can scroll when the finger moves `sign` along the swipe axis.
@@ -157,14 +216,29 @@ impl SwipeMember {
 
     fn decide(&mut self, contact: u64, ev: rune::ArenaPointerEvent, out: &mut Vec<RecognizerOutput>) -> ArenaDecision {
         let (dx, dy) = (ev.pos.0 - self.origin.0, ev.pos.1 - self.origin.1);
-        if dx * dx + dy * dy < self.slop * self.slop {
+        if dx * dx + dy * dy <= self.slop * self.slop {
             return ArenaDecision::Pending;
         }
         let (along, across) = if is_vertical(self.direction) { (dy, dx) } else { (dx, dy) };
+        // A slider or a selection keeps the touch, and the sheet stays. While the sheet is pending, Rune does not pass
+        // a slider its drag, so the value would not follow the finger.
+        let press = self.press.get();
+        // A horizontal scroller under the press takes a sideways finger that it can still scroll with.
+        let scroller = !is_vertical(self.direction) && if along < 0.0 { press.x_end } else { press.x_start };
+        if press.selecting || press.slider || scroller {
+            self.touch = Touch::Done;
+            return ArenaDecision::Reject;
+        }
         if across.abs() > along.abs() || self.can_scroll(along.signum()) {
             self.touch = Touch::Done;
             return ArenaDecision::Reject;
         }
+        // Content that can scroll along the axis keeps the travel since the press, so the sheet jumps to the finger.
+        // Otherwise the sheet follows from the first move past the slop, as Base UI's drawer does.
+        if !self.scrolls_along_axis() {
+            self.origin = ev.pos;
+        }
+        let (dx, dy) = (ev.pos.0 - self.origin.0, ev.pos.1 - self.origin.1);
         self.touch = Touch::Swiping { contact, prev: ev.pos };
         out.push(pan(GesturePhase::Began, ev.pos, (0.0, 0.0), (0.0, 0.0), ev.time, false));
         out.push(pan(GesturePhase::Moved, ev.pos, (dx, dy), (dx, dy), ev.time, false));

@@ -743,6 +743,8 @@ impl<'a> LayerDialog<'a> {
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
+            // Kumo's sheet body is `overscroll-none`: a drag at either end stops there, with no rubber band.
+            .overscroll_behavior(rune::OverscrollBehavior::None)
             .on_scroll_offset_handler(move |mut s, pos, tx| {
                 let ui = lens(s.reborrow());
                 ui.set_scroll_pos(&key, [pos.offset[1], pos.max[1], pos.viewport[1]], tx);
