@@ -1640,7 +1640,8 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
         }
         let mut own = Vec::new();
         let popup_el = pop.build(&mut own);
-        layer.push(popup_holder(&popup_key, exit_at_once, None, own));
+        // Kumo gives this popup no exit, so a tab change that removes the open picker takes it away at once.
+        layer.push(popup_holder(&popup_key, exit_at_once, None, own).transition(Transition::none()));
         if self.compact {
             el().w_fit().min_w(0.0).child(popup_el)
         } else if self.fit {
