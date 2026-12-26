@@ -1087,9 +1087,6 @@ fn deliver_changes(lens: Lens<Ui>) -> LayoutHandler {
 /// see an instant close, so this reports the end itself.
 fn close_now(lens: &Lens<Ui>, key: &str, done: Option<&On<bool>>, mut s: StateAccess<'_>, tx: &mut Tx) {
     let open = lens(s.reborrow()).popups.tip_open(key);
-    if open {
-        tx.instant();
-    }
     lens(s.reborrow()).popups.tip_press(key, tx);
     if open {
         let calls = std::mem::take(&mut lens(s.reborrow()).popups.tips.ready);
