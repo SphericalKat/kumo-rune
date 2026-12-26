@@ -293,6 +293,16 @@ struct Glide {
     last: f32,
     frame_at: f64,
     scale: f32,
+    /// The number of the glide, from [`RUNS`]: a frame of an earlier glide does not match it.
+    run: u64,
+}
+
+/// The scroll view a glide moves: its key, and the window that shows it. One window's glide never moves a view of
+/// another window.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct GlideKey {
+    window: Option<String>,
+    view: String,
 }
 
 impl Glide {
@@ -306,8 +316,10 @@ impl Glide {
 }
 
 thread_local! {
-    /// The newest glide of each scroll view, by key. An older one stops.
-    static GLIDES: RefCell<HashMap<String, (u64, Option<Glide>)>> = RefCell::default();
+    /// The glide that runs in each scroll view of each window. A glide that ends leaves the map.
+    static GLIDES: RefCell<HashMap<GlideKey, Glide>> = RefCell::default();
+    /// The number of the last glide started on this thread.
+    static RUNS: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Chrome's programmatic smooth scroll: `cubic-bezier(0.4, 0, 0, 1)`, lasting `sqrt(device pixels) / 60` seconds,
@@ -352,13 +364,14 @@ pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, sta
     let scale = scale.max(1.0);
     let max = (pos.max[axis] * scale).floor() / scale;
     let to = ((to * scale).round() / scale).clamp(0.0, max);
+    let key = GlideKey { window: tx.window_key().map(str::to_owned), view: key };
     let mut schedule = None;
     GLIDES.with_borrow_mut(|glides| {
-        let entry = glides.entry(key.clone()).or_insert((0, None));
-        if entry.1.as_ref().is_some_and(|glide| start - glide.frame_at > 0.25) {
-            entry.1 = None;
+        // A glide last framed well before or after `start` belongs to a clock that has stopped: its window closed.
+        if glides.get(&key).is_some_and(|glide| (start - glide.frame_at).abs() > 0.25) {
+            glides.remove(&key);
         }
-        if let Some(glide) = entry.1.as_mut() {
+        if let Some(glide) = glides.get_mut(&key) {
             let target = glide.pending.unwrap_or(glide.target);
             if (target - to).abs() < 0.01 {
                 return;
@@ -366,43 +379,48 @@ pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, sta
             glide.pending = Some(to);
             return;
         }
-        entry.0 += 1;
-        entry.1 = Some(Glide {
-            initial: from,
-            target: to,
-            pending: None,
-            start,
-            seconds: scroll_duration(to - from, scale),
-            last: from,
-            frame_at: start,
-            scale,
-        });
-        schedule = Some(entry.0);
+        let run = RUNS.get() + 1;
+        RUNS.set(run);
+        glides.insert(
+            key.clone(),
+            Glide {
+                initial: from,
+                target: to,
+                pending: None,
+                start,
+                seconds: scroll_duration(to - from, scale),
+                last: from,
+                frame_at: start,
+                scale,
+                run,
+            },
+        );
+        schedule = Some(run);
     });
     if let Some(run) = schedule {
         glide_frame(key, axis, run, tx);
     }
 }
 
-fn glide_frame(key: String, axis: usize, run: u64, tx: &mut Tx) {
+fn glide_frame(key: GlideKey, axis: usize, run: u64, tx: &mut Tx) {
     // `Tx::clock` reads 0 in the callback of `read_scroll_offset`, so take the time here.
     tx.after_presented_erased(move |_, _, tx| {
         tx.live_only();
         let now = tx.clock();
-        tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
+        let view = key.view.clone();
+        tx.read_scroll_offset_erased(view.clone(), move |_, pos, tx| {
             tx.live_only();
             let Some(pos) = pos else {
                 clear_glide(&key, run);
                 return;
             };
             let step = GLIDES.with_borrow_mut(|glides| {
-                let entry = glides.get_mut(&key)?;
-                if entry.0 != run {
+                let glide = glides.get_mut(&key)?;
+                if glide.run != run {
                     return None;
                 }
-                let glide = entry.1.as_mut()?;
                 if (pos.offset[axis] - glide.last).abs() > 1.0 {
-                    entry.1 = None;
+                    glides.remove(&key);
                     return None;
                 }
                 if let Some(target) = glide.pending.take() {
@@ -419,14 +437,14 @@ fn glide_frame(key: String, axis: usize, run: u64, tx: &mut Tx) {
                 glide.frame_at = now;
                 glide.last = value;
                 if !running {
-                    entry.1 = None;
+                    glides.remove(&key);
                 }
                 Some((value, running))
             });
             let Some((value, running)) = step else { return };
             let mut at = pos.offset;
             at[axis] = value;
-            tx.scroll_to_instant(key.clone(), at[0], at[1]);
+            tx.scroll_to_instant(view.clone(), at[0], at[1]);
             if running {
                 glide_frame(key, axis, run, tx);
             }
@@ -434,12 +452,10 @@ fn glide_frame(key: String, axis: usize, run: u64, tx: &mut Tx) {
     });
 }
 
-fn clear_glide(key: &str, run: u64) {
+fn clear_glide(key: &GlideKey, run: u64) {
     GLIDES.with_borrow_mut(|glides| {
-        if let Some(entry) = glides.get_mut(key)
-            && entry.0 == run
-        {
-            entry.1 = None;
+        if glides.get(key).is_some_and(|glide| glide.run == run) {
+            glides.remove(key);
         }
     });
 }
