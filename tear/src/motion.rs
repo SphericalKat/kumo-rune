@@ -4,6 +4,7 @@
 //! around halfway. Everything else lands at once.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::f32::consts::FRAC_PI_2;
 use std::io::Write;
 use std::sync::Mutex;
 
@@ -117,6 +118,12 @@ impl Frame {
 
     fn scale(&self, i: usize) -> f32 {
         self.parts[i].scale / self.up(i).map_or(1.0, |p| p.scale)
+    }
+
+    /// Whether something around this part is in the middle of a turn, so that its box on the screen is a slanted one.
+    fn is_turning(&self, i: usize) -> bool {
+        let slanted = |p: &Part| (p.turn % FRAC_PI_2).abs() > 0.01 && FRAC_PI_2 - (p.turn % FRAC_PI_2).abs() > 0.01;
+        std::iter::successors(self.up(i), |p| p.parent.map(|p| &self.parts[p])).any(slanted)
     }
 
     /// Place in the parent and size, drawn and wanted.
@@ -726,7 +733,7 @@ impl Watch {
         let away: [f32; 4] = std::array::from_fn(|n| own[n] - goal[n]);
         let has = |what: &[What]| what.iter().any(|w| listed.contains(w));
         // A turned or growing part moves around its origin.
-        let turned = has(&[What::HalfTurn, What::Turn, What::Scale]);
+        let turned = has(&[What::HalfTurn, What::Turn, What::Scale]) || frame.is_turning(i);
         let still = self.stills.entry(part.path.clone()).or_default();
         let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink, part.border);
         let old = still.look.replace(look).unwrap_or(look);
@@ -809,6 +816,7 @@ fn mix_layers(
     // The lit copy of a text can be bolder and so wider.
     let starts = |a: [f32; 4], b: [f32; 4]| near([a[0], a[1], 0.0, a[3]], [b[0], b[1], 0.0, b[3]]);
     let named = |path: &str| KUMO.iter().any(|m| matches!(m.what, What::Fill | What::Opacity) && fits(m.at, path));
+    let fades = |path: &str| KUMO.iter().any(|m| m.what == What::TextColor && fits(m.at, path));
     for up in 0..parts.len() {
         let share = |parts: &[Part], i: usize| parts[i].opacity / parts[up].opacity.max(0.001);
         if let [a, b] = below[up][..]
@@ -818,7 +826,8 @@ fn mix_layers(
             && below[a].is_empty()
             && below[b].is_empty()
             // Nothing says which icon it is. Two that are both there in full are two halves of one picture.
-            && (text(a) || share(parts, a) + share(parts, b) < 1.02)
+            // Where Kumo fades the colour of the icon itself, they are its two colours.
+            && (text(a) || fades(&parts[up].path) || share(parts, a) + share(parts, b) < 1.02)
         {
             // Two copies that fade against each other add up, `dissolve` in Rune. Otherwise the second covers the first.
             let (low, high) = (share(parts, a), share(parts, b));

@@ -142,7 +142,9 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
                 )
             })?;
         } else {
-            rule("toasts-go-away", now == 0, || format!("{now} toasts stay after 4 seconds"))?;
+            // Whether the toast or the pointer came first cannot be told while both move.
+            let unclear = over(app.before_elements());
+            rule("toasts-go-away", now == 0 || unclear, || format!("{now} toasts stay after 4 seconds"))?;
         }
     }
     if matches!(act, Act::Key(k) if k == "Escape") {
