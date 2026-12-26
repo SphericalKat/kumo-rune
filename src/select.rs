@@ -16,6 +16,7 @@ use crate::base::{
 use crate::field::{FieldError, Label};
 use crate::input::metrics;
 use crate::loader::SkeletonLine;
+use crate::place::{Request, Source, align_shift, frame, place_rect};
 use crate::popup::Tooltip;
 use crate::popup::inside;
 use crate::type_::{BASE, SM, weight};
@@ -1306,7 +1307,7 @@ impl<'a> Select<'a> {
             if let Some([_, y, _, h]) = anchor_rect.filter(|_| matches!(self.side, Side::Top | Side::Bottom)) {
                 surface = surface.max_h((room(y, h) - 0.01).max(0.0));
             }
-            surface = place.apply(surface, &anchor_key, |p| p);
+            surface = place.apply(surface, &anchor_key, &content_key(&key), |p| p);
         }
         layer.push(surface);
         // The open list is modal and takes the pointer from the page. Kumo's backdrop has a hole over the trigger.
@@ -1357,36 +1358,56 @@ impl ListPlace {
         }
     }
 
-    /// `tune` adds options such as `shift` and `fit` to the floating placement.
+    fn request(&self) -> Request {
+        Request {
+            side: self.side,
+            align: self.align,
+            gap: self.gap,
+            margin: self.margin,
+            align_offset: self.align_offset,
+            contain: true,
+            beside: false,
+        }
+    }
+
+    /// Places the list with the same placement as popups. `content` is the list's key and `tune` adds options such
+    /// as `fit`. Before the first layout, Rune places the list and only the align offset moves it.
     pub(crate) fn apply(
         &self,
         surface: El,
         trigger: &str,
+        content: &str,
         tune: impl FnOnce(FloatingPlacement) -> FloatingPlacement,
     ) -> El {
-        let placed = match &self.anchor {
-            Some(Anchor::Rect(rect)) => {
-                surface.anchored_rect(*rect, self.side, self.align, self.gap).anchored_margin(self.margin)
-            }
-            _ => tune(
-                FloatingPlacement::new(Placement::from_parts(self.side, self.align)).gap(self.gap).margin(self.margin),
-            )
-            .apply(surface, self.key(trigger)),
+        let source = match &self.anchor {
+            Some(Anchor::Rect(rect)) => Source::Rect(*rect),
+            _ => Source::Key(self.key(trigger)),
         };
-        let (dx, dy) = cross_offset(self.side, self.align, self.align_offset);
-        if dx != 0.0 || dy != 0.0 { placed.offset(dx, dy) } else { placed }
-    }
-}
-
-/// Moves a list along the edge it sits on. Same rule as `Dropdown`: `End` aligns mirror the offset.
-fn cross_offset(side: Side, align: Align, align_offset: f32) -> (f32, f32) {
-    if align_offset == 0.0 {
-        return (0.0, 0.0);
-    }
-    let amount = if align == Align::End { -align_offset } else { align_offset };
-    match side {
-        Side::Top | Side::Bottom => (amount, 0.0),
-        Side::Left | Side::Right => (0.0, amount),
+        // Once the layouts exist, this placement chooses the side, align and shift, so Rune must not flip or shift again.
+        let (side, align, shift, placed_here) = match frame(&source, content) {
+            Some(frame) => {
+                let landing = place_rect(self.request(), frame, None);
+                (landing.side, landing.align, landing.shift, true)
+            }
+            None => {
+                let (dx, dy) = align_shift(self.side, self.align, self.align_offset);
+                (self.side, self.align, [dx, dy], false)
+            }
+        };
+        let placed = match &self.anchor {
+            Some(Anchor::Rect(rect)) => surface
+                .anchored_rect(*rect, side, align, self.gap)
+                .anchored_margin(self.margin)
+                .anchored_flip(!placed_here)
+                .anchored_flip_align(!placed_here),
+            _ => {
+                let fp = FloatingPlacement::new(Placement::from_parts(side, align)).gap(self.gap).margin(self.margin);
+                let fp = tune(fp);
+                let fp = if placed_here { fp.flip(false).flip_align(false).shift(false) } else { fp };
+                fp.apply(surface, self.key(trigger))
+            }
+        };
+        if shift[0] != 0.0 || shift[1] != 0.0 { placed.offset(shift[0], shift[1]) } else { placed }
     }
 }
 

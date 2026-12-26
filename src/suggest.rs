@@ -361,6 +361,11 @@ impl PopupWire {
         format!("{}-list", self.key)
     }
 
+    /// The key of the whole list surface, with its search field, which the placement measures.
+    fn content_key(&self) -> String {
+        format!("{}-surface", self.key)
+    }
+
     fn row_key(&self, option: usize) -> String {
         format!("{}-option-{option}", self.key)
     }
@@ -935,7 +940,8 @@ impl PopupWire {
             Dismiss::escape_only_handler(on_dismiss).mount_anchored(popup, anchor, layer)
         };
         let place = ListPlace { margin: 4.5, ..self.place.clone() };
-        layer.push(place.apply(popup, anchor, |p| p.shift(state.visible).fit(state.visible)));
+        let content = self.content_key();
+        layer.push(place.apply(popup.key(content.clone()), anchor, &content, |p| p.fit(state.visible)));
     }
 }
 
