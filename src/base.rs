@@ -511,8 +511,21 @@ fn clear_glide(key: &GlideKey, run: u64) {
 static KEYED: LazyLock<Live<f32>> = LazyLock::new(|| Live::new(0.0));
 
 thread_local! {
-    /// The control that had the focus at the last key. A click on it keeps its ring.
-    static KEYED_AT: RefCell<Option<String>> = RefCell::default();
+    /// The control that had the focus at the last key, by window. A click on it keeps its ring.
+    static KEYED_AT: RefCell<HashMap<Option<String>, String>> = RefCell::default();
+}
+
+/// Notes the focused control of the window of `tx` as the one that had the focus at the last key. No focus clears it.
+fn set_keyed_at(tx: &Tx) {
+    let window = tx.window_key().map(str::to_owned);
+    KEYED_AT.with_borrow_mut(|at| match tx.focused_path() {
+        Some(path) => {
+            at.insert(window, path.to_owned());
+        }
+        None => {
+            at.remove(&window);
+        }
+    });
 }
 
 /// Notes the focus that comes into `e` with its ring, for [`keyboard_rings`]: by a key that brings it in from nowhere,
@@ -522,7 +535,7 @@ pub(crate) fn watch_focus(e: El) -> El {
         if inside && tx.focus_visible() {
             // Rune shows its own ring now. A see-through ring drawn twice is too dark.
             KEYED.set(0.0);
-            KEYED_AT.set(tx.focused_path().map(str::to_owned));
+            set_keyed_at(tx);
         }
     }))
 }
@@ -537,12 +550,10 @@ pub(crate) fn watch_keys(e: El) -> El {
             KEYED.set(1.0);
         }
         if !is_chord(ev) {
-            KEYED_AT.set(tx.focused_path().map(str::to_owned));
+            set_keyed_at(tx);
             // Tab and the arrows move the focus after this. The read asks for nothing; it is the call that Rune answers
             // after the layout.
-            tx.read_highlights_after_layout_erased("", [""; 0], |_, _, tx| {
-                KEYED_AT.set(tx.focused_path().map(str::to_owned));
-            });
+            tx.read_highlights_after_layout_erased("", [""; 0], |_, _, tx| set_keyed_at(tx));
         }
         false
     }))
@@ -558,13 +569,17 @@ pub(crate) fn is_chord(ev: &KeyEvent) -> bool {
 pub(crate) fn watch_presses(e: El) -> El {
     e.on_any_press_handler(AnyPressHandler::any(|_, press, tx| {
         KEYED.set(0.0);
-        let Some(ringed) = KEYED_AT.take().filter(|at| tx.focused_path() == Some(at)) else { return };
+        let window = tx.window_key().map(str::to_owned);
+        let Some(ringed) = KEYED_AT.with_borrow_mut(|at| at.remove(&window)).filter(|at| tx.focused_path() == Some(at))
+        else {
+            return;
+        };
         tx.element_at_with_erased(press.x, press.y, Pick::new().interactive(true), move |_, hit, _| {
             let inside =
                 |path: &str| path.strip_prefix(&ringed).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
             if hit.is_some_and(|hit| inside(hit.path.as_str())) {
                 KEYED.set(1.0);
-                KEYED_AT.set(Some(ringed));
+                KEYED_AT.with_borrow_mut(|at| at.insert(window, ringed));
             }
         });
     }))
