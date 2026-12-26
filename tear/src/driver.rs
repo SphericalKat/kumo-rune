@@ -92,8 +92,9 @@ pub struct App<S: 'static> {
     pub copied: Option<String>,
     /// Whether the last action pointed at a control that was on screen and enabled.
     pub hit: bool,
-    /// The screen before the last action.
+    /// The screen before the last action, and before the one ahead of it if that was cut short.
     before: Vec<ElementInfo>,
+    earlier: Vec<ElementInfo>,
     pointer: (f32, f32),
     /// The path of the focus before the last press.
     pressed_with: Option<String>,
@@ -187,6 +188,11 @@ impl<S> App<S> {
         self.watch.pressed_at = Some(self.rt.clock());
     }
 
+    /// Whether this key was on the screen before the last action or shortly before that.
+    pub fn lately_had(&self, key: &str) -> bool {
+        self.before.iter().chain(&self.earlier).any(|e| e.key.as_deref() == Some(key))
+    }
+
     fn touch(&mut self, by_key: bool) {
         (self.watch.touched, self.watch.by_key) = (true, by_key);
     }
@@ -223,7 +229,8 @@ impl<S> App<S> {
     fn apply(&mut self, step: &Step) {
         (self.copied, self.hit) = (None, false);
         self.turnable = step.act.clicked().filter(|_| step.then.is_some()).map(str::to_owned);
-        self.before = self.rt.elements();
+        let before = std::mem::replace(&mut self.before, self.rt.elements());
+        self.earlier = if self.hurried { before } else { Vec::new() };
         // Waiting and a change of the theme are no input: what the last key began goes on.
         let idle = matches!(step.act, Act::Wait(_) | Act::Theme);
         self.touch(matches!(step.act, Act::Key(_) | Act::Type(_)) || idle && self.watch.by_key);
@@ -356,6 +363,7 @@ impl<S: 'static> Host for Model<S> {
             copied: None,
             hit: false,
             before: Vec::new(),
+            earlier: Vec::new(),
             pointer: (590.0, 490.0),
             pressed_with: None,
             hurried: false,
