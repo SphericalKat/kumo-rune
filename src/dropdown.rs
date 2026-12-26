@@ -7,7 +7,7 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
-use crate::base::{EASE, FAST, On, fade, glyph, on, popup_motion, recolor, row_fill, say, watch_window};
+use crate::base::{Beneath, EASE, FAST, On, fade, glyph, on, popup_motion, recolor, row_fill, say, watch_window};
 use crate::popup::{inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
 
@@ -682,7 +682,7 @@ impl<'a> Dropdown<'a> {
             let (dx, dy) = cross_offset(side, align, self.align_offset);
             let surface = if dx != 0.0 || dy != 0.0 { surface.offset(dx, dy) } else { surface };
             let surface = watch_window(surface, pointer_watcher(&lens, &key, close.clone(), side, self.close_delay));
-            layer.extend(shield(memory.trigger_rect, memory.window));
+            layer.extend(shield(&anchor_key, memory.trigger_rect, memory.window));
             layer.extend(hover_mounts(
                 &lens,
                 &key,
@@ -698,7 +698,7 @@ impl<'a> Dropdown<'a> {
             }
             let anchor = pop.trigger(trig).build(layer);
             if memory.sub.id.is_some() && memory.sub.hovered {
-                layer.extend(shield(memory.sub_rect(), memory.window));
+                layer.extend(shield(&anchor_key, memory.sub_rect(), memory.window));
             }
             layer.append(&mut sub_layers);
             return anchor;
@@ -933,9 +933,13 @@ fn tab_out(
     true
 }
 
-/// Takes the pointer from everything around `hole`, so that only the open menu and its trigger react to it.
-fn shield(hole: Option<[f32; 4]>, window: Option<(f32, f32)>) -> Vec<El> {
-    let part = || el().role("presentation").unselectable().hit();
+/// Takes the pointer from everything around `hole`, so that only the open menu and its trigger react to it. The press
+/// that closes the menu does nothing else. `trigger` is the key of the menu's trigger.
+fn shield(trigger: &str, hole: Option<[f32; 4]>, window: Option<(f32, f32)>) -> Vec<El> {
+    let part = || {
+        let e = el().role("presentation").unselectable().hit().data(Beneath(trigger.to_owned()));
+        e.on_press(TxHandler::any(|_| {})).focusable(false)
+    };
     let Some(([x, y, w, h], (ww, wh))) = hole.zip(window) else {
         return vec![part().absolute(0.0, 0.0).w_full().h_full()];
     };
