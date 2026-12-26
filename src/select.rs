@@ -354,6 +354,12 @@ impl Wiring {
             Key::Text(t) if single_char(t) && !mods.ctrl && !mods.alt && !mods.cmd && !mods.logo => {
                 self.closed_typeahead(s, t, tx.clock(), tx)
             }
+            // Shift+Tab closes an open list and keeps focus on the trigger, as in Kumo.
+            Key::Tab if ev.mods.shift && (self.state)(s.reborrow()).is_open() => {
+                self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
+                self.close(s);
+                true
+            }
             // Tab closes an open list and still moves focus, as in Kumo.
             Key::Tab => {
                 if (self.state)(s.reborrow()).is_open() {
@@ -378,6 +384,13 @@ impl Wiring {
             Key::Escape if mods == Mods::default() => {
                 self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
                 self.close(s);
+                true
+            }
+            Key::Tab if ev.mods.shift => {
+                // Shift+Tab closes the list and returns focus to the trigger, as in Kumo.
+                self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
+                self.close(s);
+                tx.focus(self.key.clone(), true);
                 true
             }
             Key::Tab => {
