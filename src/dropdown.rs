@@ -1353,8 +1353,13 @@ fn build_rows(
                 let mark = ctx.lit_handler(&key_el, &label);
                 let p_ctl = ctl.clone();
                 e = e.on_press(TxHandler::from_erased(move |mut s, tx| {
-                    let by_keys = tx.by_keys() || tx.focus_visible();
+                    let by_keys = tx.by_keys();
                     mark(s.reborrow(), tx);
+                    // A hover menu opens its submenu by hover, so a mouse press on the row changes nothing, as in Kumo.
+                    // Touch and keys still open it. The row keeps its highlight either way.
+                    if p_ctl.hover_on() && !by_keys && !tx.touch_tap() {
+                        return;
+                    }
                     let (was_open, now_open) = (lens)(s.reborrow())
                         .menus
                         .entry(top_key.clone())
