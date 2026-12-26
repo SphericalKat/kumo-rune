@@ -45,8 +45,8 @@ pub struct State {
     // end
 }
 
+// code: Loading State
 impl State {
-    // code: Loading State
     /// Turns the loading demo's spinner off when its timer runs out.
     pub fn poll(&mut self, clock: f64) -> bool {
         if self.loading && self.loading_until.is_some_and(|until| clock >= until) {
@@ -57,8 +57,8 @@ impl State {
             false
         }
     }
-    // end
 }
+// end
 
 type SampleItem = (&'static str, &'static rune::Icon);
 

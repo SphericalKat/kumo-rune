@@ -51,8 +51,8 @@ fn sub_item(ctx: &SidebarContext, k: &Theme, child: El) -> El {
     SidebarMenuSubItem::new(ctx).child(child).build(k)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // code: Full
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Surface {
     Account,
     Domain,
