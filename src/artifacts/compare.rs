@@ -388,7 +388,8 @@ fn compare_tabs<S: 'static>(
 ) -> El {
     let selected_index = if selected == CompareView::Commits { 1 } else { 0 };
     let tabs_key = format!("{key}-compare-views");
-    let entry = stops.entry(&tabs_key, selected_index, 2);
+    let entry =
+        stops.entry(&tabs_key, selected_index, &[labels.compare_files.as_str(), labels.compare_commits.as_str()]);
     let tab_entry = format!("{tabs_key}-tab-{entry}");
     let focus = |index: usize| {
         let (stops, key) = (stops.clone(), tabs_key.clone());

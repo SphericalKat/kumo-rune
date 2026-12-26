@@ -786,7 +786,8 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
         }
         let order: Vec<Tab> = items.iter().map(|(tab, _, _)| *tab).collect();
         let selected = order.iter().position(|tab| *tab == location.tab).unwrap_or(0);
-        let entry = self.stops.entry(&self.key, selected, order.len());
+        let tab_labels: Vec<&str> = items.iter().map(|(_, text, _)| text.as_str()).collect();
+        let entry = self.stops.entry(&self.key, selected, &tab_labels);
         // Leaving Tokens on a phone is still a move inside the same tab row. The Tokens
         // slot appears by a class change, so the row only starts fresh when it appears.
         let tokens_slot = order.len() == 4;

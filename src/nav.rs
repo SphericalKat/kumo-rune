@@ -171,7 +171,8 @@ impl<'a> Tabs<'a> {
         let st_key = self.key.clone();
         let count = self.tabs.len();
         let stops = self.ui.tab_stops.clone();
-        let entry = stops.entry(&self.key, selected, count);
+        let labels: Vec<&str> = self.tabs.iter().map(|tab| tab.label.as_str()).collect();
+        let entry = stops.entry(&self.key, selected, &labels);
         let inset = if self.underline { 0.0 } else { 2.0 };
         let items = self.tabs.into_iter().enumerate().map(|(i, tab)| {
             let ink = if i == selected { k.text_default } else { k.text_subtle };

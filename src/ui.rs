@@ -429,7 +429,7 @@ pub(crate) struct TabScroll {
 }
 
 /// The tab a tab bar's Tab key enters on, and what the bar last saw.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct TabStop {
     /// The last tab that had focus, or the selected tab after a selection change while focus was outside.
     index: usize,
@@ -437,6 +437,8 @@ struct TabStop {
     selected: usize,
     /// Whether focus is on a tab of this bar.
     in_bar: bool,
+    /// The labels of the tabs at the last build, so the entry can follow its tab when tabs move.
+    labels: Vec<String>,
 }
 
 /// The tab that Tab enters on in each tab bar, by key. Clones share the same memory.
@@ -444,19 +446,29 @@ struct TabStop {
 pub(crate) struct TabStops(Rc<RefCell<HashMap<String, TabStop>>>);
 
 impl TabStops {
-    /// The tab that Tab enters on in the bar `key`, which has `count` tabs and `selected` open.
+    /// The tab that Tab enters on in the bar `key`, given its tab `labels` and `selected` tab.
     ///
-    /// A selection change moves the entry to the selected tab only while focus is outside the bar.
-    pub(crate) fn entry(&self, key: &str, selected: usize, count: usize) -> usize {
+    /// The entry follows its tab when other tabs move. It falls back to the selected tab when its
+    /// tab is gone. A selection change moves the entry to the selected tab only while focus is outside the bar.
+    pub(crate) fn entry(&self, key: &str, selected: usize, labels: &[&str]) -> usize {
         let mut stops = self.0.borrow_mut();
-        let stop = stops.entry(key.to_owned()).or_insert(TabStop { index: selected, selected, in_bar: false });
+        let stop = stops.entry(key.to_owned()).or_insert_with(|| TabStop {
+            index: selected,
+            selected,
+            in_bar: false,
+            labels: Vec::new(),
+        });
+        let remembered = stop.labels.get(stop.index).filter(|name| !name.is_empty());
+        stop.index = match remembered {
+            Some(name) => labels.iter().position(|label| label == name).unwrap_or(selected),
+            None if stop.index < labels.len() => stop.index,
+            None => selected,
+        };
         if stop.selected != selected && !stop.in_bar {
             stop.index = selected;
         }
-        if stop.index >= count {
-            stop.index = selected;
-        }
         stop.selected = selected;
+        stop.labels = labels.iter().map(|label| label.to_string()).collect();
         stop.index
     }
 

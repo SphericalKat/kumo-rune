@@ -1724,7 +1724,8 @@ fn view_tabs<S: 'static>(
     });
     let path = path.to_owned();
     let tabs_key = format!("{prefix}-view-tabs");
-    let entry = stops.entry(&tabs_key, selected, labels_text.len());
+    let tab_labels: Vec<&str> = labels_text.iter().map(String::as_str).collect();
+    let entry = stops.entry(&tabs_key, selected, &tab_labels);
     let tab_entry = format!("{tabs_key}-tab-{entry}");
     let item_key = tabs_key.clone();
     let items = labels_text.into_iter().enumerate().map(|(index, label)| {
