@@ -11,8 +11,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rune::{
-    Anim, BoolHandler, Curve, Drag, DragHandler, Easing, El, Icon, Key, KeyEvent, KeyHandler, MediaSource, MediaStream,
-    Phase, Player, PlayerState, PointerHandler, StepPosition, SurfaceFit, Tx, TxHandler, col, el, row, text,
+    Anim, BoolHandler, Color, Curve, Drag, DragHandler, Easing, El, Family, Icon, Key, KeyEvent, KeyHandler,
+    MediaSource, MediaStream, Phase, Player, PlayerState, PointerHandler, StepPosition, SurfaceFit, TextStyle, Tx,
+    TxHandler, col, el, row, text,
 };
 
 use super::labels::Labels;
@@ -21,7 +22,6 @@ use crate::base::{On, focus_ring, glyph};
 use crate::dropdown::{Dropdown, DropdownItem, Submenu};
 use crate::icons;
 use crate::theme::Theme;
-use crate::type_::BASE;
 
 /// Seconds between two frames of the player while it plays or loads.
 const FRAME: Duration = Duration::from_millis(33);
@@ -426,9 +426,20 @@ fn bar_parts(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme, shown: Sho
     ]
 }
 
-/// A time as the bar shows it: 14 points, at 87% of the text colour, as Chrome draws it.
+/// A time as the bar shows it: Chrome's 14-point Helvetica on 20 points, at 87% of the ink.
 fn time_text(seconds: f64, k: &Theme) -> El {
-    text(clock_text(seconds)).font(BASE).color(k.text_default.alpha(0.87))
+    text(clock_text(seconds)).font(time_style()).color(ink(k, 0.87))
+}
+
+/// Chrome's time text. Chrome asks for Roboto and draws it in Helvetica on macOS.
+fn time_style() -> TextStyle {
+    TextStyle::new(14.0, 400.0).lh(20.0).family(Family::Named("Helvetica"))
+}
+
+/// The ink of the controls. Chrome draws them in `WindowText`: black in light mode and white in dark mode.
+fn ink(k: &Theme, alpha: f32) -> Color {
+    let rgb = if k.dark { Color::srgb_u8(255, 255, 255) } else { Color::srgb_u8(0, 0, 0) };
+    rgb.alpha(alpha)
 }
 
 /// A gap of fixed width between two parts of the bar.
@@ -457,7 +468,9 @@ fn control_button(key: String, label: String, icon: &'static Icon, k: &Theme) ->
         .size(BUTTON, BUTTON)
         .radius(BUTTON / 2.0)
         .center()
-        .child(glyph(icon, ICON, k.text_default));
+        .hover_fill(Color::srgb_u8(32, 33, 36).alpha(0.06))
+        .hover_motion(Anim::new(Curve::tween(0.25, Easing::EASE)), Anim::new(Curve::tween(0.25, Easing::EASE)))
+        .child(glyph(icon, ICON, ink(k, 1.0)));
     focus_ring(button, k)
 }
 
@@ -486,8 +499,8 @@ fn slider(
 ) -> El {
     let fraction = if max > 0.0 { (value / max).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let (drag, keys) = handlers;
-    let played = k.text_default.alpha(0.87);
-    let rest = k.text_default.alpha(if look.loaded { 0.54 } else { 0.2 });
+    let played = ink(k, 0.87);
+    let rest = ink(k, if look.loaded { 0.54 } else { 0.2 });
     let (left, right) = look.inset;
     el().key(key)
         .role("slider")
