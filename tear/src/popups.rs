@@ -78,7 +78,8 @@ fn check_popups(app: &App<State>, act: &Act) -> Result<(), Failure> {
     rule("popover-shows-when-open", s.popover == inside, || format!("open is {}, on screen is {inside}", s.popover))?;
     if matches!(act, Act::Key(k) if k == "Escape") {
         let (menu_before, pop_before, tip_before) = (app.had("One"), app.had("Inside"), app.had("Add it"));
-        let in_pop = app.had_focus("Inside") && pop_before;
+        // Kumo treats the trigger of an open Popover like its inside, and leaves the Tooltip to the next Escape.
+        let in_pop = pop_before && (app.had_focus("Inside") || app.had_focus("Popover"));
         let on_tip = app.had_focus("Add") && tip_before;
         if menu_before && !in_pop && !on_tip {
             rule("escape-closes-menu", !s.menu, || "the menu stays open after Escape".into())?;

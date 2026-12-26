@@ -12,6 +12,8 @@ pub struct State {
     pending: Cell<Option<(f64, usize)>>,
     dismiss_pressed: Cell<bool>,
     seen_dismiss: Cell<bool>,
+    /// Whether the pointer went on to a toast that was there, and toasts have been there since.
+    reached: Cell<bool>,
     /// Whether the last step was an F6 that went to the toasts.
     by_f6: Cell<bool>,
 }
@@ -23,6 +25,7 @@ fn init() -> State {
         pending: Cell::new(None),
         dismiss_pressed: Cell::new(false),
         seen_dismiss: Cell::new(false),
+        reached: Cell::new(false),
         by_f6: Cell::new(false),
     }
 }
@@ -96,7 +99,16 @@ fn check(app: &App<State>, act: &Act) -> Result<(), Failure> {
         })?;
     }
     let p = app.rt.pointer().unwrap_or((-1.0, -1.0));
-    let hovered = app.before_elements().iter().any(|e| is_toast(e) && contains(e.rect, p));
+    let any = |e: &ElementInfo| e.key.as_deref().is_some_and(|k| k.starts_with("toast-")) && !e.exiting && !e.inert;
+    let over = |list: &[ElementInfo]| list.iter().any(|e| any(e) && contains(e.rect, p));
+    // A toast that comes in under a resting pointer is not held, live Kumo.
+    let hovered = s.reached.get() && over(app.before_elements());
+    if matches!(act, Act::Move(_) | Act::Click(_) | Act::SlowClick(_)) {
+        s.reached.set(over(app.before_elements()) || over(&elements));
+    }
+    if !elements.iter().any(any) {
+        s.reached.set(false);
+    }
     let focused_toast = || {
         app.before_elements().iter().any(|e| {
             e.focused
