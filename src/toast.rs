@@ -234,6 +234,9 @@ struct Trans {
     start: f64,
     dur: f32,
     ease: Ease,
+    /// Where a turn leads back to, and the share of the full time that this way takes.
+    back: f32,
+    share: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,7 +249,20 @@ enum Ease {
 
 impl Trans {
     fn new(from: f32, to: f32, start: f64, dur: f32, ease: Ease) -> Trans {
-        Trans { from, to, start, dur, ease }
+        Trans { from, to, start, dur, ease, back: from, share: 1.0 }
+    }
+
+    /// Moves on to `to` from where it is. Like a CSS transition, a way back takes only the share of `dur` that the way
+    /// there has covered.
+    fn retarget(&self, to: f32, start: f64, dur: f32, ease: Ease) -> Trans {
+        let from = self.sample(start);
+        let next = Trans::new(from, to, start, dur, ease);
+        if !self.active(start) || (self.back - to).abs() > 0.001 {
+            return next;
+        }
+        let covered = (from - self.from) / (self.to - self.from);
+        let share = (covered * self.share + 1.0 - self.share).clamp(0.0, 1.0);
+        Trans { dur: dur * share, back: self.to, share, ..next }
     }
 
     fn sample(&self, clock: f64) -> f32 {
@@ -417,6 +433,16 @@ impl ToastItem {
         self.drag = None;
     }
 
+    /// The move of a toast that leaves takes its full time, even when it goes back to where it came in: Kumo writes that
+    /// place in another way, so CSS sees no way back.
+    fn moved(&self, now: &Trans, to: f32, start: f64) -> Trans {
+        if self.ending {
+            Trans::new(now.sample(start), to, start, MOVE_SECS, Ease::Move)
+        } else {
+            now.retarget(to, start, MOVE_SECS, Ease::Move)
+        }
+    }
+
     fn retarget(&mut self, target: [f32; 6], start: f64) {
         let [tx, ty, ts, to, th, tc] = target;
         if self.force_retarget || !self.initialized {
@@ -431,24 +457,27 @@ impl ToastItem {
             return;
         }
         if (self.tgt[0] - tx).abs() > 0.01 {
-            self.x = Trans::new(self.x.sample(start), tx, start, MOVE_SECS, Ease::Move);
+            self.x = self.moved(&self.x, tx, start);
         }
         if (self.tgt[1] - ty).abs() > 0.01 {
-            self.y = Trans::new(self.y.sample(start), ty, start, MOVE_SECS, Ease::Move);
+            self.y = self.moved(&self.y, ty, start);
         }
         if (self.tgt[2] - ts).abs() > 0.0005 {
-            self.scale = Trans::new(self.scale.sample(start), ts, start, MOVE_SECS, Ease::Move);
+            self.scale = self.moved(&self.scale, ts, start);
         }
         if (self.tgt[3] - to).abs() > 0.001 {
-            self.opacity = Trans::new(self.opacity.sample(start), to, start, FADE_SECS, Ease::Soft);
+            self.opacity = self.opacity.retarget(to, start, FADE_SECS, Ease::Soft);
         }
         if (self.tgt[4] - th).abs() > 0.01 {
-            let from = if self.resized { th } else { self.h.sample(start) };
-            self.h = Trans::new(from, th, start, HEIGHT_SECS, Ease::Soft);
+            self.h = if self.resized {
+                Trans::new(th, th, start, HEIGHT_SECS, Ease::Soft)
+            } else {
+                self.h.retarget(th, start, HEIGHT_SECS, Ease::Soft)
+            };
         }
         self.resized = false;
         if (self.tgt[5] - tc).abs() > 0.001 {
-            self.content = Trans::new(self.content.sample(start), tc, start, CONTENT_SECS, Ease::Content);
+            self.content = self.content.retarget(tc, start, CONTENT_SECS, Ease::Content);
         }
         self.tgt = target;
     }
@@ -1054,29 +1083,30 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
     let view = el().key("kumo-toast-layer").absolute(0.0, 0.0).w_full().h_full().child(stack);
     layer.push(view);
     for toast in &ui.toasts.clipboard {
-        let mut panel = ringed(
-            row()
-                .items_center()
-                .px(12.0)
-                .py(6.0)
-                .radius(6.0)
-                .fill(k.base)
-                .child(say(toast.text.clone(), XS, k.text_default))
-                .transition(Transition::none()),
-            1.0,
-            k.line,
-            SHADOW_LG,
-        );
-        if toast.bumps > 0 {
-            panel = panel.sequence(Sequence::new(BUMP));
-        }
-        layer.push(
-            panel
-                .key(format!("clipboard-toast-{}-{}", toast.anchor, toast.bumps))
-                .anchored(toast.anchor.clone(), toast.side, Align::Center, 8.0)
-                .inert(),
-        );
+        layer.push(ringed(clipboard_panel(toast, &toast.anchor, k), 1.0, k.line, &[]).inert());
     }
+}
+
+/// The shadow of the "Copied" toast at `anchor`. In Kumo the copy button covers it, so it draws in the page while the
+/// toast itself stays in the layer, where no scroll area cuts it. `spot` lies where the button is.
+pub(crate) fn clipboard_shadow(ui: &Ui, anchor: &str, spot: &str, k: &Theme) -> Option<El> {
+    let toast = ui.toasts.clipboard.iter().find(|t| t.anchor == anchor)?;
+    Some(ringed(clipboard_panel(toast, spot, k), 0.0, k.line, SHADOW_LG).inert())
+}
+
+fn clipboard_panel(toast: &ClipboardToast, spot: &str, k: &Theme) -> El {
+    let mut panel = row()
+        .items_center()
+        .px(12.0)
+        .py(6.0)
+        .radius(6.0)
+        .fill(k.base)
+        .child(say(toast.text.clone(), XS, k.text_default))
+        .transition(Transition::none());
+    if toast.bumps > 0 {
+        panel = panel.sequence(Sequence::new(BUMP));
+    }
+    panel.key(format!("clipboard-toast-{spot}-{}", toast.bumps)).anchored(spot, toast.side, Align::Center, 8.0)
 }
 
 fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> El {

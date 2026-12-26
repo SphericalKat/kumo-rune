@@ -31,9 +31,6 @@ type EntryRender = Rc<dyn Fn(&TreeEntry) -> El>;
 type MatchRow = Rc<dyn Fn(&str) -> El>;
 type CloseHandler = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
 
-/// The copy-feedback duration in seconds.
-pub const COPY_FEEDBACK_SECS: f64 = 1.6;
-
 /// The widths, in percent, that repeat down a skeleton list.
 pub const SKELETON_WIDTHS: [f32; 8] = [62.0, 45.0, 74.0, 52.0, 68.0, 38.0, 57.0, 70.0];
 
@@ -401,12 +398,37 @@ impl ArtifactsFileLabel {
     }
 }
 
-/// Copies `text` and keeps the copied state for 1.6 seconds under `key`.
-pub fn copy_text(ui: &mut Ui, key: &str, text: &str, tx: &mut Tx) {
-    tx.copy(text);
-    let due = tx.clock() + COPY_FEEDBACK_SECS;
-    ui.copied = Some((key.to_owned(), due));
-    tx.wake_at(due);
+/// Copies `text` and keeps the copied state for `seconds` under `key` once the clipboard took it.
+/// A refused copy opens the manual-copy dialog with `text` instead.
+pub fn copy_text(
+    ui_lens: rune_headless::Lens<Ui>,
+    state_lens: StateLens,
+    key: &str,
+    text: &str,
+    seconds: f64,
+    tx: &mut Tx,
+) {
+    let key = key.to_owned();
+    let hand = text.to_owned();
+    let hole = Rc::clone(&ui_lens);
+    Ui::copy_then(text, tx, move |mut s, tx, worked| {
+        if worked {
+            let ui = hole(s.reborrow());
+            let due = tx.clock() + seconds;
+            ui.copied = Some((key.clone(), due));
+            tx.wake_at(due);
+        } else {
+            clear_copied(hole(s.reborrow()), &key);
+            // The control itself or the wrapper right around it carries the key.
+            let owner = tx
+                .focused_path()
+                .and_then(|path| path.rsplit('/').take(2).find(|part| !part.starts_with('#')).map(str::to_owned));
+            // All selected from the end, so that the field shows the start of a long text.
+            let mut edit = rune::TextEdit::new(&hand);
+            edit.set_selection(hand.len(), 0);
+            state_lens(s.reborrow()).copy_failed = super::state::CopyFailure { open: true, edit, owner };
+        }
+    });
 }
 
 /// True while `key` is showing copied feedback.

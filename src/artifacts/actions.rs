@@ -1262,11 +1262,11 @@ fn delete_dialog(
     });
     let copy = {
         let ui_lens = Rc::clone(&ui.lens);
+        let state_for_copy = Rc::clone(lens);
         let text = name.to_owned();
         let key = copy_key.clone();
-        TxHandler::from_erased(move |mut s, tx| {
-            let ui = ui_lens(s.reborrow());
-            copy_text(ui, &key, &text, tx);
+        TxHandler::from_erased(move |_s, tx| {
+            copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &text, 1.6, tx);
         })
     };
     let submit = {
@@ -1518,14 +1518,20 @@ fn clone_body(
                     clear_clone_copied(ui_lens(s.reborrow()));
                     return;
                 };
-                tx.copy(&commands.git);
                 let time = super::tokens::short_time(expires.unwrap_or(now));
-                let due = tx.clock() + CLONE_COPIED_RESET_SECS;
-                {
-                    let ui = ui_lens(s.reborrow());
-                    ui.copied = Some((format!("{CLONE_COPIED_PREFIX}{time}"), due));
-                }
-                tx.wake_at(due);
+                let ui_done = Rc::clone(&ui_lens);
+                let lens_done = Rc::clone(&lens);
+                let failed_label = labels.clone_copy_failed.clone();
+                Ui::copy_then(commands.git, tx, move |mut s, tx, worked| {
+                    if worked {
+                        let due = tx.clock() + CLONE_COPIED_RESET_SECS;
+                        ui_done(s.reborrow()).copied = Some((format!("{CLONE_COPIED_PREFIX}{time}"), due));
+                        tx.wake_at(due);
+                    } else {
+                        clear_clone_copied(ui_done(s.reborrow()));
+                        lens_done(s.reborrow()).create_form.error = Some(failed_label.clone());
+                    }
+                });
             })
         };
         TxHandler::from_erased(move |mut s, tx| {
@@ -1585,7 +1591,7 @@ fn clone_body(
             .w_full()
             .gap(6.0)
             .child(say(labels.git_url.clone(), weight(XS, 500.0), k.text_subtle).key("clone-url-label"))
-            .child(clone_url_row(ui, url_key, remote, size, labels.copy_row(&labels.git_url), k)),
+            .child(clone_url_row(ui, lens, url_key, remote, size, labels.copy_row(&labels.git_url), k)),
     );
     out
 }
@@ -1711,15 +1717,15 @@ fn repo_action_rows(
         let (label, icon) =
             if copied { (labels.copied.clone(), &icons::CHECK) } else { (labels.copy_path.clone(), &icons::COPY) };
         let ui_lens = Rc::clone(&ui.lens);
+        let state_for_copy = Rc::clone(lens);
         let path = file.path.clone();
         let key = copy_key.clone();
         list = list.child(
             SheetAction::new(icon, label)
                 .width(row_width)
                 .hint(file.path.clone())
-                .on_press(TxHandler::from_erased(move |mut s, tx| {
-                    let ui = ui_lens(s.reborrow());
-                    copy_text(ui, &key, &path, tx);
+                .on_press(TxHandler::from_erased(move |_s, tx| {
+                    copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &key, &path, 1.6, tx);
                 }))
                 .build(k),
         );
@@ -1764,7 +1770,15 @@ fn repo_action_rows(
     body
 }
 
-fn clone_url_row(ui: &Ui, key: String, remote: String, size: Size, copy_label: String, k: &Theme) -> El {
+fn clone_url_row(
+    ui: &Ui,
+    state_lens: &StateLens,
+    key: String,
+    remote: String,
+    size: Size,
+    copy_label: String,
+    k: &Theme,
+) -> El {
     let (h, radius, font) = match size {
         Size::Xs | Size::Sm => (26.0, 6.0, XS.mono()),
         Size::Base => (36.0, 8.0, MONO),
@@ -1785,6 +1799,7 @@ fn clone_url_row(ui: &Ui, key: String, remote: String, size: Size, copy_label: S
             .child(glyph(icon, icon_size, k.text_default))
     };
     let (lens, id) = (Rc::clone(&ui.lens), key.clone());
+    let state_for_copy = Rc::clone(state_lens);
     let value = remote.clone();
     let copy = still(row())
         .key(format!("{key}-copy"))
@@ -1802,8 +1817,8 @@ fn clone_url_row(ui: &Ui, key: String, remote: String, size: Size, copy_label: S
         .hover_fill(k.tint)
         .focus_ring(2.0, -2.0, k.brand)
         .cursor(Cursor::Pointer)
-        .on_press(TxHandler::from_erased(move |mut s, tx| {
-            lens(s.reborrow()).copy_for(&id, &value, 1.5, tx);
+        .on_press(TxHandler::from_erased(move |_s, tx| {
+            copy_text(Rc::clone(&lens), Rc::clone(&state_for_copy), &id, &value, 1.5, tx);
         }))
         .child(face(&icons::CHECK, done, h))
         .child(face(&icons::COPY, !done, -h));

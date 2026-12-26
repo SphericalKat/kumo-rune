@@ -45,7 +45,7 @@ pub(crate) fn landed(e: El) -> El {
     e.instant_changes().frame_motion(Anim::INSTANT)
 }
 
-/// Chrome's smooth scroll. It lasts `sqrt(distance) / 60` seconds.
+/// Chrome's smooth scroll. It lasts `sqrt(distance in device pixels) / 60` seconds.
 const SCROLL: Easing = Easing::cubic(0.4, 0.0, 0.0, 1.0);
 pub(crate) const FAST: f32 = 0.1;
 pub(crate) const POPUP: f32 = 0.15;
@@ -285,69 +285,162 @@ pub(crate) fn focus_ring(e: El, k: &Theme) -> El {
 
 #[derive(Clone, Copy)]
 struct Glide {
-    from: f32,
-    last: f32,
+    initial: f32,
+    target: f32,
+    pending: Option<f32>,
     start: f64,
-    run: u64,
+    seconds: f32,
+    last: f32,
+    frame_at: f64,
+    scale: f32,
+}
+
+impl Glide {
+    fn value(&self, now: f64) -> f32 {
+        if self.seconds <= 0.0 {
+            return self.target;
+        }
+        let part = ((now - self.start) as f32 / self.seconds).clamp(0.0, 1.0);
+        self.initial + (self.target - self.initial) * SCROLL.eval(part)
+    }
 }
 
 thread_local! {
     /// The newest glide of each scroll view, by key. An older one stops.
-    static GLIDES: RefCell<HashMap<String, u64>> = RefCell::default();
+    static GLIDES: RefCell<HashMap<String, (u64, Option<Glide>)>> = RefCell::default();
 }
 
-/// Scrolls the view `key` along `axis` to `to`, as CSS `scroll-behavior: smooth` does in Chrome.
+/// Chrome's programmatic smooth scroll: `cubic-bezier(0.4, 0, 0, 1)`, lasting `sqrt(device pixels) / 60` seconds,
+/// capped at 1.5 seconds.
+fn scroll_duration(delta: f32, scale: f32) -> f32 {
+    let device_pixels = (delta.abs() * scale).sqrt();
+    device_pixels.min(90.0) / 60.0
+}
+
+/// Scrolls the view keyed `key` vertically to `to`, as Chrome's `scrollTo({ top: to, behavior: "smooth" })` does.
 ///
-/// Rune glides on springs only, so this sets the offset in each frame. It stops when something else scrolls the view.
-pub(crate) fn smooth_scroll(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
+/// Asking again for the target the view already glides to does nothing. A different target starts a new glide from
+/// the offset on the next frame. Call it with the key of the element that has [`rune::El::scroll`].
+///
+/// ```
+/// # use kumo_rune::smooth_scroll;
+/// # use rune::Tx;
+/// fn jump_to_usage(tx: &mut Tx) {
+///     smooth_scroll("table-of-contents", 320.0, tx);
+/// }
+/// ```
+pub fn smooth_scroll(key: impl Into<String>, to: f32, tx: &mut Tx) {
+    smooth_scroll_axis(key, 1, to, tx);
+}
+
+/// [`smooth_scroll`] along one axis: 0 horizontal, 1 vertical.
+pub(crate) fn smooth_scroll_axis(key: impl Into<String>, axis: usize, to: f32, tx: &mut Tx) {
     let key = key.into();
     let start = tx.clock();
     let scale = tx.scale();
     tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
         if let Some(pos) = pos {
-            glide_from_scaled(key, axis, &pos, to, start, scale, tx);
+            glide_from(key, axis, &pos, to, start, scale, tx);
         }
     });
 }
 
 /// [`smooth_scroll`] for a view whose position is known. `start` is the time of the event that asked for it.
-pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, tx: &mut Tx) {
-    let scale = tx.scale();
-    glide_from_scaled(key, axis, pos, to, start, scale, tx);
-}
-
-fn glide_from_scaled(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, scale: f32, tx: &mut Tx) {
-    let run = GLIDES.with_borrow_mut(|glides| {
-        let run = glides.get(&key).copied().unwrap_or(0) + 1;
-        glides.insert(key.clone(), run);
-        run
-    });
+pub(crate) fn glide_from(key: String, axis: usize, pos: &ScrollPos, to: f32, start: f64, scale: f32, tx: &mut Tx) {
     let from = pos.offset[axis];
     // Chrome rests on whole device pixels: whole points at 1x, half points at 2x.
     let scale = scale.max(1.0);
     let max = (pos.max[axis] * scale).floor() / scale;
     let to = ((to * scale).round() / scale).clamp(0.0, max);
-    glide_frame(key, axis, to, Glide { from, last: from, start, run }, tx);
+    let mut schedule = None;
+    GLIDES.with_borrow_mut(|glides| {
+        let entry = glides.entry(key.clone()).or_insert((0, None));
+        if entry.1.as_ref().is_some_and(|glide| start - glide.frame_at > 0.25) {
+            entry.1 = None;
+        }
+        if let Some(glide) = entry.1.as_mut() {
+            let target = glide.pending.unwrap_or(glide.target);
+            if (target - to).abs() < 0.01 {
+                return;
+            }
+            glide.pending = Some(to);
+            return;
+        }
+        entry.0 += 1;
+        entry.1 = Some(Glide {
+            initial: from,
+            target: to,
+            pending: None,
+            start,
+            seconds: scroll_duration(to - from, scale),
+            last: from,
+            frame_at: start,
+            scale,
+        });
+        schedule = Some(entry.0);
+    });
+    if let Some(run) = schedule {
+        glide_frame(key, axis, run, tx);
+    }
 }
 
-fn glide_frame(key: String, axis: usize, to: f32, glide: Glide, tx: &mut Tx) {
+fn glide_frame(key: String, axis: usize, run: u64, tx: &mut Tx) {
     // `Tx::clock` reads 0 in the callback of `read_scroll_offset`, so take the time here.
     tx.after_presented_erased(move |_, _, tx| {
         tx.live_only();
         let now = tx.clock();
         tx.read_scroll_offset_erased(key.clone(), move |_, pos, tx| {
             tx.live_only();
-            let newest = GLIDES.with_borrow(|glides| glides.get(&key) == Some(&glide.run));
-            let Some(pos) = pos.filter(|pos| newest && (pos.offset[axis] - glide.last).abs() <= 1.0) else { return };
-            let seconds = (to - glide.from).abs().sqrt() / 60.0;
-            let part = if seconds > 0.0 { ((now - glide.start) as f32 / seconds).min(1.0) } else { 1.0 };
+            let Some(pos) = pos else {
+                clear_glide(&key, run);
+                return;
+            };
+            let step = GLIDES.with_borrow_mut(|glides| {
+                let entry = glides.get_mut(&key)?;
+                if entry.0 != run {
+                    return None;
+                }
+                let glide = entry.1.as_mut()?;
+                if (pos.offset[axis] - glide.last).abs() > 1.0 {
+                    entry.1 = None;
+                    return None;
+                }
+                if let Some(target) = glide.pending.take() {
+                    // Chrome starts the new animation from the offset the frame before it showed.
+                    let at = glide.frame_at;
+                    let from = glide.value(at);
+                    glide.initial = from;
+                    glide.target = target;
+                    glide.start = at;
+                    glide.seconds = scroll_duration(target - from, glide.scale);
+                }
+                let value = glide.value(now);
+                let running = now - glide.start < glide.seconds as f64 && glide.seconds > 0.0;
+                glide.frame_at = now;
+                glide.last = value;
+                if !running {
+                    entry.1 = None;
+                }
+                Some((value, running))
+            });
+            let Some((value, running)) = step else { return };
             let mut at = pos.offset;
-            at[axis] = glide.from + (to - glide.from) * SCROLL.eval(part);
+            at[axis] = value;
             tx.scroll_to_instant(key.clone(), at[0], at[1]);
-            if part < 1.0 {
-                glide_frame(key, axis, to, Glide { last: at[axis], ..glide }, tx);
+            if running {
+                glide_frame(key, axis, run, tx);
             }
         });
+    });
+}
+
+fn clear_glide(key: &str, run: u64) {
+    GLIDES.with_borrow_mut(|glides| {
+        if let Some(entry) = glides.get_mut(key)
+            && entry.0 == run
+        {
+            entry.1 = None;
+        }
     });
 }
 
@@ -550,6 +643,7 @@ pub(crate) fn hover_ink(e: El, rest: Color, lit: Color, motion: Anim) -> El {
     let over = recolor(e, Property::TextColor, lit, motion)
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .unselectable()
+        .a11y_hidden()
         .group_opacity(0.0, 1.0);
     row().dissolve().child(base).child(over)
 }

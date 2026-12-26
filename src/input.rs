@@ -120,6 +120,7 @@ pub struct Input<'a> {
     width: Option<f32>,
     invalid: bool,
     disabled: bool,
+    mono: bool,
     focusable_when_disabled: bool,
     error: Option<FieldError>,
     wire: Vec<Wire>,
@@ -136,6 +137,7 @@ impl<'a> Input<'a> {
             width: None,
             invalid: false,
             disabled: false,
+            mono: false,
             focusable_when_disabled: true,
             error: None,
             wire: Vec::new(),
@@ -187,9 +189,16 @@ impl<'a> Input<'a> {
         self.focusable_when_disabled
     }
 
+    /// Draws the text in the monospaced font.
+    pub(crate) fn mono(mut self) -> Self {
+        self.mono = true;
+        self
+    }
+
     /// The text element alone, with its padding, for a container that draws the surface.
     pub(crate) fn face(self, k: &Theme) -> El {
         let (h, pad, _, _, font) = metrics(self.size);
+        let font = if self.mono { font.mono() } else { font };
         let ink = if self.disabled { k.text_inactive } else { k.text_default };
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
         let line = field_line(self.edit, font);

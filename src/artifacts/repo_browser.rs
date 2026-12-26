@@ -34,7 +34,7 @@ use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
 use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
 use super::util::{base_name, derive_repo_state, find_readme, linked, ref_label, resolve_location};
-use crate::base::smooth_scroll;
+use crate::base::smooth_scroll_axis;
 use crate::base::{EASE, SHADOW_LG, Size, focus_ring, glyph, ringed, say, say_pretty, still};
 use crate::dialog::LayerDialog;
 use crate::input::bare;
@@ -438,7 +438,24 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
         if let Some(description) = description {
             let expanded = self.state.description_expanded;
             let hidden = compact && hide_mobile_description;
-            let mut text = say_pretty(description, SM, k.text_subtle).wrap().wrap_anywhere();
+            let description_id = format!("{}-description", self.key);
+            let width_key = format!("{}-description-width", self.key);
+            let probe_width = self
+                .ui
+                .artifacts
+                .measured_width(&width_key)
+                .filter(|seen| *seen > 0.01)
+                .unwrap_or_else(|| (width - 32.0).clamp(1.0, 576.0));
+            let cut = rune::text::measure_lines_with(
+                description,
+                SM,
+                Some(probe_width),
+                rune::text::RichLayoutOptions::new().wrap_anywhere(),
+            )
+            .len()
+                > 2;
+            let mut text =
+                say_pretty(description, SM, k.text_subtle).wrap().wrap_anywhere().key(description_id.clone());
             if expanded {
                 text = text.max_h(144.0).scroll(ScrollSpec::default());
             } else {
@@ -450,7 +467,41 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             if expanded {
                 text = text.focus_ring(2.0, 0.0, k.brand).focusable(true);
             }
+            let ui_lens = Rc::clone(&self.ui.lens);
+            let width_for_handler = width_key.clone();
+            text = text.on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+                let seen = rect[2];
+                if seen > 0.01 {
+                    let ui = ui_lens(s);
+                    if ui.artifacts.measured_width(&width_for_handler).is_none_or(|known| (known - seen).abs() > 0.01) {
+                        ui.artifacts.set_measured_width(&width_for_handler, seen);
+                        tx.instant();
+                    }
+                }
+            }));
             words = words.child(text);
+            if cut {
+                let acc = Rc::clone(&self.access);
+                let mut button =
+                    Button::new(if expanded { labels.show_less.clone() } else { labels.show_more.clone() })
+                        .ghost()
+                        .size(Size::Xs)
+                        .on_press(TxHandler::new(move |s: &mut S, _tx: &mut Tx| {
+                            let state = acc(s);
+                            state.description_expanded = !expanded;
+                        }))
+                        .build(k)
+                        .expanded(expanded)
+                        .controls(description_id)
+                        .ml(-6.0);
+                if compact {
+                    button = button.min_h(32.0);
+                }
+                if hidden {
+                    button = button.hidden(true);
+                }
+                words = words.child(row().items_center().child(button));
+            }
         }
 
         let actions = self.actions.shrink_by(0.0);
@@ -504,6 +555,8 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
         let nav = if self.back {
             let acc = Rc::clone(&self.access);
             let mut crumbs = row()
+                .role("navigation")
+                .label(labels.repository_crumbs.clone())
                 .min_w(0.0)
                 .grow(1.0)
                 .items_center()
@@ -768,7 +821,7 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
             let state = lens(s.reborrow());
             let strip = state.tab_strip;
             if let Some(target) = tab_scroll_target(strip.viewport, &widths, strip.offset, index, 12.0, 16.0) {
-                smooth_scroll(list_key.clone(), 0, target.clamp(0.0, strip.max), tx);
+                smooth_scroll_axis(list_key.clone(), 0, target.clamp(0.0, strip.max), tx);
             }
             let current = location.clone();
             if tab == current.tab {

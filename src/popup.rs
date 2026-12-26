@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
@@ -203,11 +204,19 @@ fn resolve_side(
             return side;
         }
     }
+    // No side has room. The one that runs out least wins, and a popup above or below never moves beside its trigger.
+    let sides = [preferred, opposite, fallback[0], fallback[1]];
+    let sides = &sides[..if matches!(preferred, Side::Top | Side::Bottom) { 2 } else { 4 }];
     let mut best = preferred;
     let mut best_cost = f32::INFINITY;
-    for side in [preferred, opposite, fallback[0], fallback[1]] {
-        let ov = side_overflow(side, side_rect(side, align, anchor, size[0], size[1], gap), win, pad);
-        let cost: f32 = ov[0].max(0.0);
+    for &side in sides {
+        let mut rect = side_rect(side, align, anchor, size[0], size[1], gap);
+        // Kumo moves a centred popup along the edge of the window before it compares.
+        if align == rune::Align::Center {
+            let n = usize::from(matches!(side, Side::Left | Side::Right));
+            rect[n] = rect[n].min(win[n + 2] - pad - rect[n + 2]).max(win[n] + pad);
+        }
+        let cost: f32 = side_overflow(side, rect, win, pad).iter().map(|over| over.max(0.0)).sum();
         if cost < best_cost {
             best_cost = cost;
             best = side;
@@ -388,26 +397,20 @@ pub(crate) fn pass_focus_on(trigger: El, ui: &Ui) -> El {
     }))
 }
 
-/// The trigger's side of [`tab_loop`]: Tab enters the open popover and leaves for the stop after the trigger, and
-/// Shift+Tab closes it on the way to the stop before.
-fn tab_owner(trigger: El, ui: &Ui, key: &str, open: bool, close: Option<TxHandler>) -> El {
+/// The trigger's side of [`tab_loop`]: Tab enters the open popover, and Shift+Tab leaves and closes it. `close` is
+/// there while the popover is open.
+fn tab_owner(trigger: El, ui: &Ui, key: &str, close: Option<TxHandler>) -> El {
     let trigger = pass_focus_on(trigger, ui);
-    if !open {
-        return trigger;
-    }
+    let Some(close) = close else { return trigger };
     let (lens, guard) = (Rc::clone(&ui.lens), guard_key(key));
-    trigger.chain_on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| {
-        if ev.key == Key::Tab
-            && ev.mods.shift
-            && let Some(close) = &close
-        {
-            tx.instant();
-            close.call(s.reborrow(), tx);
-        }
+    trigger.chain_on_key_handler(KeyHandler::from_erased(move |s, ev, tx| {
         let enter = ev.key == Key::Tab && !ev.mods.shift;
         if enter {
             lens(s).popups.entered_by_keys = true;
             tx.focus(guard.clone(), false);
+        } else if ev.key == Key::Tab {
+            tx.instant();
+            close.call(s, tx);
         }
         enter
     }))
@@ -544,7 +547,9 @@ impl<'a> Tooltip<'a> {
             place: (self.side, self.align, self.gap),
         };
         let tip = wires.attach(headless::Tooltip::new(self.key.clone()), trigger);
-        self.surface(tip, k).build(layer)
+        let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+        let trigger = self.surface(tip, k).build(layer);
+        trigger.on_unmount_handler(trigger_gone(lens, key))
     }
 
     /// The panel alone, for a trigger that [`Tips::trigger`] built.
@@ -634,6 +639,32 @@ impl<'a> Tooltip<'a> {
             None => tip,
         }
     }
+}
+
+thread_local! {
+    /// The panels of open tooltips whose trigger left the page in this frame.
+    static ORPHANS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Closes the tooltip `key` without motion, because its trigger left the page.
+///
+/// Rune has started the closing motion of the panel by then, so [`orphans`] draws the panel unseen in the same frame.
+fn trigger_gone(lens: Lens<Ui>, key: String) -> TxHandler {
+    TxHandler::from_erased(move |s, tx| {
+        let popups = &mut lens(s).popups;
+        let cut = popups.tips.cut.as_ref().is_some_and(|(cut, _)| *cut == key);
+        if cut || popups.tip_open(&key) {
+            ORPHANS.with_borrow_mut(|all| all.push(headless::tooltip_key(&key)));
+        }
+        popups.tip_hide(&key, tx);
+    })
+}
+
+/// Unseen panels that take the place of the tooltips whose trigger left the page.
+pub(crate) fn orphans() -> impl Iterator<Item = El> {
+    let unseen =
+        |key| el().key(key).absolute(0.0, 0.0).size(0.0, 0.0).opacity(0.0).instant_changes().inert().a11y_hidden();
+    ORPHANS.take().into_iter().map(unseen)
 }
 
 /// What makes an element open and close the tooltip `key`.
@@ -770,7 +801,8 @@ impl Tips {
             close_delay: 0.0,
             place: (Side::Top, rune::Align::Center, 10.0),
         };
-        wires.attach(headless::Tooltip::new(key.clone()), trigger).build(&mut Vec::new())
+        let trigger = wires.attach(headless::Tooltip::new(key.clone()), trigger).build(&mut Vec::new());
+        trigger.on_unmount_handler(trigger_gone(Rc::clone(&self.lens), key))
     }
 }
 
@@ -1007,7 +1039,7 @@ impl<'a> Popover<'a> {
         }
         let dismiss = on_close.or_else(|| close.clone());
         trigger = trigger.on_visible_handler(scrolled_away(&self.ui.lens, &self.key, false));
-        trigger = tab_owner(trigger, self.ui, &self.key, open && !hover_open, dismiss.clone());
+        trigger = tab_owner(trigger, self.ui, &self.key, dismiss.clone().filter(|_| open && !hover_open));
         if let Some(delay) = self.hover_delay {
             let (lens, key, close_delay) = (Rc::clone(&self.ui.lens), self.key.clone(), self.close_delay);
             let hover = BoolHandler::from_erased(move |s, on, tx: &mut Tx| {

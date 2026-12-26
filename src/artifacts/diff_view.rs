@@ -7,7 +7,10 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
-use rune::{Align, Color, Cursor, El, GrowthSpec, ImageFilter, Pixels, ScrollSpec, TextStyle, TxHandler, col, el, row};
+use rune::{
+    Align, Color, Cursor, El, GrowthSpec, ImageFilter, LayoutHandler, Pixels, ScrollSpec, TextStyle, TxHandler, col,
+    el, row,
+};
 use rune_headless::Lens;
 
 use super::diff::{
@@ -92,6 +95,8 @@ pub struct DiffViewState {
     menu: Option<String>,
     browser: BrowserMemory,
     pending_scroll: Option<String>,
+    /// The last `jump_to_path` value a list scrolled for.
+    jump_seen: Option<String>,
     expansions: Expansions,
     /// The invisible stop that holds a gone gap control's place in the Tab order.
     pub(super) focus_stop: Option<String>,
@@ -989,6 +994,21 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
             text = text.spans(spans).span_radius(2.0);
         }
     }
+    let cue = match line.kind {
+        DiffLineType::Add => Some(ctx.labels.line_added.as_str()),
+        DiffLineType::Del => Some(ctx.labels.line_removed.as_str()),
+        DiffLineType::Context => None,
+    };
+    if let Some(cue) = cue {
+        match line.text.chars().next() {
+            Some(first) => {
+                text = text.a11y_replace(0..first.len_utf8(), format!("{cue} {first}"));
+            }
+            None => {
+                text = text.label(format!("{cue} "));
+            }
+        }
+    }
     row().pr(16.0).h_full().items_center().child(text)
 }
 
@@ -1316,14 +1336,18 @@ fn diff_badges(approximate: bool, labels: &Labels, k: &Theme) -> El {
 
 fn diff_file_name(path: &str, old_path: Option<&str>, labels: &Labels, k: &Theme) -> El {
     let mut name = row().min_w(0.0).shrink().items_center();
+    let mut tail = say(path, NAME_MONO, k.text_default).nowrap().truncate().shrink();
     if let Some(old) = old_path.filter(|old| *old != path) {
+        let rename = labels.renamed_from(old);
         name = name
+            .help(rename.clone())
             .child(say(old, NAME_MONO, k.text_subtle).nowrap())
             .child(say(" → ", NAME_MONO, k.text_subtle).nowrap().a11y_hidden());
-        let _ = labels.renamed_from(old);
+        if let Some(first) = path.chars().next() {
+            tail = tail.a11y_replace(0..first.len_utf8(), format!(", {rename}, {first}"));
+        }
     }
-    name = name.child(say(path, NAME_MONO, k.text_default).nowrap().truncate().shrink());
-    name
+    name.child(tail)
 }
 
 #[expect(clippy::too_many_arguments, reason = "the menu reads the diff's mode, files, labels, state and handlers")]
@@ -1870,7 +1894,7 @@ impl<'a> ArtifactsDiffList<'a> {
         self
     }
 
-    /// A file path to show open, such as the result of a search.
+    /// Opens the file at this path and scrolls to it, each time the value changes.
     pub fn jump_to_path(mut self, jump_to_path: Option<String>) -> Self {
         self.jump_to_path = jump_to_path;
         self
@@ -2080,8 +2104,47 @@ impl<'a> ArtifactsDiffList<'a> {
                 list = list.child(card.key(format!("diff-file-{index}")));
             }
         }
-        list
+        let moves = self.state.pending_scroll.is_some() || self.jump_to_path != self.state.jump_seen;
+        let probe = diff_scroll_probe(
+            &self.access,
+            &self.list_key,
+            Rc::new(files.iter().map(|file| file.path.clone()).collect()),
+            self.jump_to_path.clone(),
+            moves,
+        );
+        list.child(probe)
     }
+}
+
+/// The invisible probe a diff list lays out: when `jump_to_path` changes, or the changed-files
+/// tree picks a path, it scrolls the card's top to the list's top.
+fn diff_scroll_probe(
+    access: &Lens<DiffViewState>,
+    list_key: &str,
+    paths: Rc<Vec<String>>,
+    jump: Option<String>,
+    moves: bool,
+) -> El {
+    let probe_access = Rc::clone(access);
+    el().key(format!("{list_key}-scroll-probe"))
+        .absolute(0.0, 0.0)
+        .size(if moves { 2.0 } else { 1.0 }, 1.0)
+        .inert()
+        .a11y_hidden()
+        .on_layout_handler(LayoutHandler::from_erased(move |mut s, _rect, tx| {
+            let state = probe_access(s.reborrow());
+            let mut target: Option<String> = None;
+            if jump != state.jump_seen {
+                state.jump_seen = jump.clone();
+                target = jump.clone();
+            }
+            if let Some(path) = state.pending_scroll.take() {
+                target = Some(path);
+            }
+            let Some(path) = target else { return };
+            let Some(index) = paths.iter().position(|candidate| candidate == &path) else { return };
+            tx.scroll_key_to(format!("diff-file-{index}"), 0.0);
+        }))
 }
 
 /// The changed-files tree beside the diff list on wide screens.
@@ -2265,7 +2328,6 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
         let list_key = format!("{}-list", self.browser_key);
         let memory = self.state.browser.for_key(&files_key);
         let selected = memory.selected.clone();
-        let pending = self.state.pending_scroll.clone();
         let list_access = Rc::clone(&self.list.access);
         let render_file_icon = self.list.render_file_icon.clone();
         let previews = self.list.previews.clone();
@@ -2284,27 +2346,10 @@ impl<'a, S: 'static> ArtifactsDiffBrowser<'a, S> {
                 &previews,
                 k,
             );
-            let probe_access = Rc::clone(&self.access);
-            let probe_key = list_key.clone();
-            let probe_paths: Rc<Vec<String>> = Rc::new(paths.clone());
-            let probe = el()
-                .key(format!("{}-scroll-probe", self.browser_key))
-                .absolute(0.0, 0.0)
-                .size(if pending.is_some() { 2.0 } else { 1.0 }, 1.0)
-                .inert()
-                .a11y_hidden()
-                .on_layout_tx(move |s: &mut S, _rect, tx| {
-                    let state = probe_access(s);
-                    if let Some(path) = state.pending_scroll.take()
-                        && let Some(index) = probe_paths.iter().position(|candidate| candidate == &path)
-                    {
-                        tx.scroll_into_view_in(probe_key.clone(), format!("diff-file-{index}"));
-                    }
-                });
             outer = outer
                 .grid_columns(&[rune::GridTrack::fixed(288.0), rune::GridTrack::new(0.0, 1.0)])
                 .child(tree)
-                .child(col().w_full().min_w(0.0).min_h(0.0).grow(1.0).child(probe).child(list));
+                .child(col().w_full().min_w(0.0).min_h(0.0).grow(1.0).child(list));
         } else {
             outer = outer.child(list);
         }

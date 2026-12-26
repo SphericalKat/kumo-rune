@@ -10,6 +10,7 @@ use rune::{
 };
 use rune_headless as headless;
 
+use super::actions::StateLens;
 use super::code::{MAX_LINES, artifacts_code};
 use super::file_tree::FileSearch;
 use super::labels::Labels;
@@ -714,6 +715,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                 if let (Some(preview), Some(_)) = (&view_state.preview, &view_state.alternate) {
                     right = right.child(view_tabs(
                         &prefix,
+                        &ctx.labels.view,
                         preview.label.as_deref().unwrap_or(&ctx.labels.preview),
                         &ctx.labels.code,
                         view_state.view,
@@ -1014,6 +1016,7 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
                 let target = path.clone().unwrap_or_default();
                 content = content.child(view_tabs(
                     &prefix,
+                    &ctx.labels.view,
                     preview.label.as_deref().unwrap_or(&ctx.labels.preview),
                     &ctx.labels.code,
                     view_state.view,
@@ -1562,10 +1565,14 @@ fn copy_path_button<S: 'static>(ctx: &Ctx<'_, S>, path: &str, k: &Theme, layer: 
     let label = if copied { ctx.labels.copied.clone() } else { ctx.labels.copy_path.clone() };
     let icon: IconSource = if copied { (&icons::CHECK).into() } else { (&icons::COPY).into() };
     let ui_lens = Rc::clone(&ctx.ui.lens);
+    let state_for_copy: StateLens = super::actions::state_lens({
+        let access = Rc::clone(&ctx.access);
+        move |s| access(s)
+    });
     let text = path.to_owned();
     let copy_key = key.clone();
-    let press = TxHandler::from_erased(move |mut s, tx| {
-        copy_text(ui_lens(s.reborrow()), &copy_key, &text, tx);
+    let press = TxHandler::from_erased(move |_s, tx| {
+        copy_text(Rc::clone(&ui_lens), Rc::clone(&state_for_copy), &copy_key, &text, 1.6, tx);
     });
     let button =
         Button::icon_only(icon, label.clone()).variant(ButtonVariant::Ghost).size(Size::Sm).on_press(press).build(k);
@@ -1667,6 +1674,7 @@ fn primary_trailing_button(label: String, icon: &'static Icon, height: f32, pres
 #[allow(clippy::too_many_arguments)]
 fn view_tabs<S: 'static>(
     prefix: &str,
+    view_label: &str,
     preview_label: &str,
     code_label: &str,
     current: Option<FileViewKind>,
@@ -1724,7 +1732,7 @@ fn view_tabs<S: 'static>(
         headless::TabItem::new(index.to_string(), label).trigger(trigger)
     });
     let tabs = headless::Tabs::new(tabs_key)
-        .label("View")
+        .label(view_label)
         .selected(selected)
         .activation(headless::TabActivation::Manual)
         .tabs(items)
@@ -1808,12 +1816,15 @@ fn file_actions<S: 'static>(
     }
     if let Some(key) = copy_key {
         let ui_lens = Rc::clone(&ctx.ui.lens);
+        let state_lens: StateLens = super::actions::state_lens({
+            let access = Rc::clone(&ctx.access);
+            move |s| access(s)
+        });
         let path = file.path.clone();
-        menu = menu.item(item((&icons::COPY).into(), &labels.copy_path).on_press(TxHandler::from_erased(
-            move |mut s, tx| {
-                copy_text(ui_lens(s.reborrow()), &key, &path, tx);
-            },
-        )));
+        menu =
+            menu.item(item((&icons::COPY).into(), &labels.copy_path).on_press(TxHandler::from_erased(move |_, tx| {
+                copy_text(Rc::clone(&ui_lens), Rc::clone(&state_lens), &key, &path, 1.6, tx)
+            })));
     }
     if can_download(file)
         && let Some(download) = &ctx.on_download
