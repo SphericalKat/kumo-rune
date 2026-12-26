@@ -157,16 +157,8 @@ impl Wiring {
         self.report(s, old, Some(i));
     }
 
-    /// Reports a change of the open state to `on_open_change_complete`, once, at once.
-    fn report_change(&self, s: StateAccess<'_>, tx: &mut Tx, open: bool) {
-        if let Some(done) = &self.open_change_complete {
-            done(open).call(s, tx);
-        }
-    }
-
-    fn open_state(&self, mut s: StateAccess<'_>, tx: &mut Tx, highlight: Option<usize>, by_key: bool) {
+    fn open_state(&self, mut s: StateAccess<'_>, highlight: Option<usize>, by_key: bool) {
         let mut old = None;
-        let was_open = self.is_open(s.reborrow());
         (self.state)(s.reborrow()).open();
         self.set_mem(s.reborrow(), |mem| {
             old = mem.highlight;
@@ -179,15 +171,11 @@ impl Wiring {
                 mem.over_trigger = true;
             }
         });
-        if !was_open {
-            self.report_change(s.reborrow(), tx, true);
-        }
         self.report(s, old, highlight);
     }
 
-    fn close(&self, mut s: StateAccess<'_>, tx: &mut Tx) {
+    fn close(&self, mut s: StateAccess<'_>) {
         let mut old = None;
-        let was_open = self.is_open(s.reborrow());
         (self.state)(s.reborrow()).close();
         self.set_mem(s.reborrow(), |mem| {
             old = mem.highlight;
@@ -197,13 +185,10 @@ impl Wiring {
             mem.by_key = false;
             mem.typing.clear();
         });
-        if was_open {
-            self.report_change(s.reborrow(), tx, false);
-        }
         self.report(s, old, None);
     }
 
-    fn open_with_selection(&self, s: StateAccess<'_>, tx: &mut Tx, first: bool, last: bool) {
+    fn open_with_selection(&self, s: StateAccess<'_>, first: bool, last: bool) {
         let count = self.opts.len();
         let highlight = self.selected_index().or_else(|| {
             if count == 0 {
@@ -216,7 +201,7 @@ impl Wiring {
                 None
             }
         });
-        self.open_state(s, tx, highlight, true);
+        self.open_state(s, highlight, true);
     }
 
     fn choose_option(&self, mut s: StateAccess<'_>, i: usize, tx: &mut Tx, by_key: bool) {
@@ -232,7 +217,7 @@ impl Wiring {
             }
         } else {
             self.set_mem(s.reborrow(), |mem| mem.force_ring = by_key);
-            self.close(s.reborrow(), tx);
+            self.close(s.reborrow());
             if let Some(choose) = &self.choose {
                 choose(s, &id, tx);
             }
@@ -351,19 +336,19 @@ impl Wiring {
         let mods = ev.mods;
         match &ev.key {
             Key::Enter => {
-                self.open_with_selection(s, tx, true, false);
+                self.open_with_selection(s, true, false);
                 true
             }
             Key::Text(t) if t == " " => {
-                self.open_with_selection(s, tx, true, false);
+                self.open_with_selection(s, true, false);
                 true
             }
             Key::Down => {
-                self.open_with_selection(s, tx, true, false);
+                self.open_with_selection(s, true, false);
                 true
             }
             Key::Up => {
-                self.open_with_selection(s, tx, true, true);
+                self.open_with_selection(s, true, true);
                 true
             }
             Key::Text(t) if single_char(t) && !mods.ctrl && !mods.alt && !mods.cmd && !mods.logo => {
@@ -372,7 +357,7 @@ impl Wiring {
             // Tab closes an open list and still moves focus, as in Kumo.
             Key::Tab => {
                 if (self.state)(s.reborrow()).is_open() {
-                    self.close(s, tx);
+                    self.close(s);
                 }
                 false
             }
@@ -392,12 +377,12 @@ impl Wiring {
         match &ev.key {
             Key::Escape if mods == Mods::default() => {
                 self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
-                self.close(s, tx);
+                self.close(s);
                 true
             }
             Key::Tab => {
                 self.set_mem(s.reborrow(), |mem| mem.force_ring = true);
-                self.close(s, tx);
+                self.close(s);
                 // Tab closes the list and still moves focus, as in Kumo.
                 false
             }
@@ -937,9 +922,9 @@ impl<'a> Select<'a> {
         } else {
             trigger = trigger.focusable(true).press_on_down();
             let press = wiring.clone();
-            trigger = trigger.on_press(TxHandler::from_erased(move |mut s, tx| {
+            trigger = trigger.on_press(TxHandler::from_erased(move |mut s, _| {
                 if (press.state)(s.reborrow()).is_open() {
-                    press.close(s, tx);
+                    press.close(s);
                 } else {
                     let hl = press.selected_index();
                     let ring = press
@@ -947,7 +932,7 @@ impl<'a> Select<'a> {
                         .as_ref()
                         .and_then(|ui| (ui)(s.reborrow()).selects.get(&press.key).map(|mem| mem.keyboard_focus))
                         .unwrap_or(false);
-                    press.open_state(s, tx, hl, ring);
+                    press.open_state(s, hl, ring);
                 }
             }));
             let keys = wiring.clone();
@@ -1231,14 +1216,14 @@ impl<'a> Select<'a> {
         surface = surface.on_focus_lost_handler(TxHandler::from_erased(move |s, tx| {
             let inside = tx.focused().is_some_and(|f| f == left_panel || f.starts_with(rows.as_str()));
             if !inside {
-                left.close(s, tx);
+                left.close(s);
             }
         }));
         let keys = wiring.clone();
         surface = surface.on_key_handler(KeyHandler::from_erased(move |s, ev, tx| keys.list_key_pressed(s, ev, tx)));
 
         let close = wiring.clone();
-        let on_dismiss = TxHandler::from_erased(move |mut s, tx| close.close(s.reborrow(), tx));
+        let on_dismiss = TxHandler::from_erased(move |mut s, _| close.close(s.reborrow()));
         let place = ListPlace {
             side: self.side,
             align: self.align,
@@ -1247,9 +1232,26 @@ impl<'a> Select<'a> {
             margin: 5.0,
             anchor: self.anchor.clone(),
         };
+        // The surface exists only while the list is open, so its mount and unmount are the open and close changes.
+        // A modal list takes focus on open, so the trigger shows no ring.
+        let (modal, focus) = (self.modal, panel.clone());
+        let (open, shut) = (wiring.open_change_complete.clone(), wiring.open_change_complete.clone());
+        surface = surface
+            .on_mount_handler(TxHandler::from_erased(move |s, tx| {
+                if modal {
+                    tx.focus(focus.clone(), false);
+                }
+                if let Some(done) = &open {
+                    done(true).call(s, tx);
+                }
+            }))
+            .on_unmount_handler(TxHandler::from_erased(move |s, tx| {
+                if let Some(done) = &shut {
+                    done(false).call(s, tx);
+                }
+            }));
         let mut surface = if self.modal {
             // Focus starts in the list, so the trigger shows no ring. The scrim takes outside presses.
-            let surface = surface.on_mount_handler(TxHandler::any(move |tx| tx.focus(panel.clone(), false)));
             Dismiss::outside_only_handler(scrim_key(&key), on_dismiss).mount_anchored(
                 surface,
                 place.key(&anchor_key),
@@ -1259,7 +1261,7 @@ impl<'a> Select<'a> {
             // A non-modal list closes on an outside press but does not stop it, so the page under it gets the press.
             let (covers, close) = (wiring.clone(), wiring.clone());
             let surface =
-                close_on_outside_press(surface, move |s, at| !covers.covers(s, at), move |s, tx| close.close(s, tx));
+                close_on_outside_press(surface, move |s, at| !covers.covers(s, at), move |s, _| close.close(s));
             Dismiss::escape_only_handler(on_dismiss).mount_anchored(surface, place.key(&anchor_key), layer)
         };
         let room = |y: f32, h: f32| {
@@ -1306,7 +1308,7 @@ impl<'a> Select<'a> {
                         over.set_mem(s, |mem| mem.over_trigger = on);
                     }))
                     .press_on_down()
-                    .on_press(TxHandler::from_erased(move |s, tx| close.close(s, tx))),
+                    .on_press(TxHandler::from_erased(move |s, _| close.close(s))),
             );
         }
         body

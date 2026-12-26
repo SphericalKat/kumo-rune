@@ -58,7 +58,7 @@ const SERVER_REGIONS: [(&str, &str, bool, bool); 5] = [
 
 const LOADING_NAMES: [&str; 5] = ["Visal", "John", "Alice", "Michael", "Sok"];
 
-const OPEN_COUNT: usize = 36;
+const OPEN_COUNT: usize = 37;
 
 pub struct State {
     open: Vec<SelectState>,
@@ -88,6 +88,8 @@ pub struct State {
     opened: usize,
     closed: usize,
     behind: usize,
+    app_opened: usize,
+    app_closed: usize,
 }
 
 impl Default for State {
@@ -120,6 +122,8 @@ impl Default for State {
             opened: 0,
             closed: 0,
             behind: 0,
+            app_opened: 0,
+            app_closed: 0,
         }
     }
 }
@@ -610,6 +614,37 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         Text::new(format!("Opened: {} Closed: {}", page.opened, page.closed)).size(Size::Sm).secondary().build(k),
     );
 
+    let app_list = Select::new(&s.ui, "select-app", &page.open[36], |s: &mut crate::State| &mut state(s).open[36])
+        .label("Issue Type")
+        .width(200.0)
+        .options(issues())
+        .on_open_change_complete(|s: &mut crate::State, open: bool| {
+            if open { state(s).app_opened += 1 } else { state(s).app_closed += 1 }
+        })
+        .build(k, layer);
+    let app_buttons = row()
+        .gap(8.0)
+        .child(
+            Button::new("Open from app")
+                .on_press(|s: &mut crate::State| state(s).open[36].open())
+                .build(k),
+        )
+        .child(
+            Button::new("Close from app")
+                .on_press(|s: &mut crate::State| state(s).open[36].close())
+                .build(k),
+        )
+        .child(
+            Button::new("Open and close in one frame")
+                .on_press(|s: &mut crate::State| {
+                    state(s).open[36].open();
+                    state(s).open[36].close();
+                })
+                .build(k),
+        );
+    let app_count = Text::new(format!("Opened: {} Closed: {}", page.app_opened, page.app_closed)).size(Size::Sm).secondary().build(k);
+    let app_demo = col().items_start().gap(8.0).child(app_count).child(app_buttons).child(app_list);
+
     vec![
         ("Basic", hero),
         ("Basic", basic),
@@ -637,5 +672,6 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Offset and Anchor", anchored_demo),
         ("Modal and Non-Modal", modal_demo),
         ("Open Change Complete", complete_demo),
+        ("App Driven", app_demo),
     ]
 }
