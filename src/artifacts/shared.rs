@@ -16,7 +16,7 @@ use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
 use crate::base::{
-    EASE, EASE_OUT, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
+    EASE, EASE_OUT, FAST, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
 };
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
@@ -872,7 +872,7 @@ impl<'a> ArtifactsErrorBanner<'a> {
         }
         let mut inner = row().min_w(0.0).grow(1.0).shrink().items_center().justify_between().gap(8.0).child(words);
         if let Some(retry) = self.retry {
-            inner = inner.child(banner_action(&labels.try_again, self.retrying, retry, k));
+            inner = inner.child(banner_action(&labels.try_again, self.retrying, retry, k, k.danger, k.text_danger));
         }
         let banner = still(row())
             .role("alert")
@@ -1867,9 +1867,10 @@ fn row_frame(e: El, k: &Theme, divider: bool) -> El {
     if divider { e.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout() } else { e }
 }
 
-fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Theme) -> El {
-    let edge = fade(k.danger, 0.5);
-    let hover = fade(k.danger, 0.1);
+pub(super) fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Theme, accent: Color, ink: Color) -> El {
+    let edge = fade(accent, 0.5);
+    let hover = fade(accent, 0.1);
+    let motion = Curve::tween_proportional(FAST, EASE);
     let mut body = still(row())
         .h(20.0)
         .items_center()
@@ -1878,11 +1879,12 @@ fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Theme) -> El 
         .px(6.0)
         .radius(4.0)
         .fill(Color::TRANSPARENT)
-        .hover_fill(if loading { Color::TRANSPARENT } else { hover });
+        .hover_fill(if loading { Color::TRANSPARENT } else { hover })
+        .hover_motion(motion, motion);
     if loading {
-        body = body.child(spinner(12.0, k.text_danger));
+        body = body.child(spinner(12.0, ink));
     }
-    body = body.child(say(label.to_owned(), weight(XS, 500.0), k.text_danger).a11y_hidden()).cursor(if loading {
+    body = body.child(say(label.to_owned(), weight(XS, 500.0), ink).a11y_hidden()).cursor(if loading {
         Cursor::NotAllowed
     } else {
         Cursor::Pointer

@@ -11,8 +11,8 @@ use super::root::{Access, CreateRepoFn, moved, moved_lens};
 use super::shared::{
     ArtifactsEmpty, ArtifactsErrorState, ArtifactsListFooter, ArtifactsSearchMorph, ArtifactsSkeleton,
     ArtifactsSkeletonRows, ArtifactsSkeletonShape, ArtifactsSkeletonText, ArtifactsStatus, FocusStop, SKELETON_WIDTHS,
-    closed_dialog, drop_last_divider, interactive_row_classes, list_classes, on_row_key, row_classes, stale_list_error,
-    status_of_list, title_classes,
+    banner_action, closed_dialog, drop_last_divider, interactive_row_classes, list_classes, on_row_key, row_classes,
+    stale_list_error, status_of_list, title_classes,
 };
 use super::state::{ActionResult, ArtifactsState, Settle, answer};
 use super::types::{
@@ -290,12 +290,7 @@ impl<'a, S: 'static> ArtifactsRepoList<'a, S> {
         }
 
         if partial && !visible.is_empty() && repos.error.is_none() {
-            let retry = Button::new(labels.try_again.clone())
-                .variant(ButtonVariant::Secondary)
-                .size(Size::Sm)
-                .loading(repos.fetching)
-                .on_press(refresh.clone())
-                .build(k);
+            let retry = banner_action(&labels.try_again, repos.fetching, refresh.clone(), k, k.warning, k.text_warning);
             let banner =
                 Banner::new(labels.partial_repositories.clone()).variant(BannerVariant::Alert).action(retry).build(k);
             card = card.child(col().w_full().padding(16.0).child(banner));
