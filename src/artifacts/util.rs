@@ -1,13 +1,69 @@
 //! Location formatting, paths, time, bytes, fuzzy search and clone commands.
 
 use rune::time::{UNIX_EPOCH, system_now};
+use rune::{El, TxHandler};
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv6Addr;
 
 use super::types::{
-    ArtifactsError, CloneCommands, CloneInput, CompareMode, CreateLocation, CreateMode, ErrorCode, FileData, Location,
-    Refs, Repo, RepoLocation, Tab, Timestamp, TreeEntry, TreeEntryType,
+    ArtifactsError, ArtifactsOptions, CloneCommands, CloneInput, CompareMode, CreateLocation, CreateMode, ErrorCode,
+    FileData, Location, Refs, Repo, RepoLocation, Tab, Timestamp, TreeEntry, TreeEntryType,
 };
+
+pub(crate) fn with_namespace(options: &ArtifactsOptions, namespace: Option<&str>) -> Option<String> {
+    if options.namespaces.len() == 1 {
+        None
+    } else {
+        namespace.map(str::to_owned).or_else(|| options.namespaces.first().cloned())
+    }
+}
+
+fn normalized(options: &ArtifactsOptions, target: Option<&Location>) -> Option<Location> {
+    let mut location = target.cloned();
+    if let Some(location) = &mut location {
+        let namespace = with_namespace(options, location.namespace());
+        match location {
+            Location::Repo(repo) => repo.namespace = namespace,
+            Location::Create(create) => create.namespace = namespace,
+        }
+    }
+    location
+}
+
+/// The address of `target`, when the block's options give places addresses.
+pub(crate) fn href_for(options: &ArtifactsOptions, target: Option<&Location>) -> Option<String> {
+    let get_href = options.get_href.as_ref()?;
+    let location = normalized(options, target);
+    Some(get_href(location.as_ref()))
+}
+
+/// True when `target` is the place `current` shows.
+pub(crate) fn same_place(options: &ArtifactsOptions, current: Option<&Location>, target: Option<&Location>) -> bool {
+    let current = normalized(options, current);
+    let target = normalized(options, target);
+    format_location(current.as_ref()) == format_location(target.as_ref())
+}
+
+/// Puts the address of `target` on `el` as a link, keeping its own press handler and role.
+pub(crate) fn linked(el: El, options: &ArtifactsOptions, target: Option<&Location>) -> El {
+    let Some(address) = href_for(options, target) else {
+        return el;
+    };
+    put_address(el, address)
+}
+
+/// Sets the address, then puts the element's own press handler and role back:
+/// [`El::href`] replaces both.
+pub(crate) fn put_address(mut el: El, address: String) -> El {
+    let role = el.role_name();
+    let press = el.handlers.on_press.clone();
+    el = el.href(address);
+    if let Some(press) = press {
+        el = el.on_press(TxHandler(press));
+    }
+    el.set_role_name(role);
+    el
+}
 
 /// A location with every field filled in, as the parts read it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -570,10 +570,8 @@ fn history(now: i64, repo: &str, count: usize) -> Vec<Commit> {
             hash,
             message,
             author: person(who),
-            committer: Some(person(who)),
             parents: if i + 1 == count { vec![] } else { vec![hash_of(&format!("{repo}/{}", i + 1))] },
             committed_at: Timestamp::iso(hours_ago(now, 1.0 + f64::from(start) * 0.7 + i as f64 * 7.0)),
-            authored_at: None,
         });
     }
     commits
@@ -1042,8 +1040,6 @@ impl DemoApi {
             base: tip(base),
             head: tip(head),
             files,
-            merge_base: if branch { log.get(2).or(log.first()).cloned() } else { None },
-            base_tip: branch.then(|| tip(base)),
             commits: branch.then_some(ahead),
             ..CompareDiff::default()
         })
@@ -1310,8 +1306,6 @@ fn tree_at(files: &FileMap, folder: &str) -> Vec<TreeEntry> {
             entries.push(TreeEntry {
                 name: name.to_owned(),
                 kind: if rest.is_some() { TreeEntryType::Tree } else { TreeEntryType::Blob },
-                hash: None,
-                mode: None,
             });
         }
     }
@@ -1420,8 +1414,8 @@ fn diff_file(path: &str, before: Option<&FileValue>, after: Option<&FileValue>) 
         additions: diff.additions,
         deletions: diff.deletions,
         patch: format_unified_patch(&diff),
-        old_file: before.map(|_| DiffFileContents { contents: old_text.to_owned(), ..DiffFileContents::default() }),
-        new_file: after.map(|_| DiffFileContents { contents: new_text.to_owned(), ..DiffFileContents::default() }),
+        old_file: before.map(|_| DiffFileContents { contents: old_text.to_owned() }),
+        new_file: after.map(|_| DiffFileContents { contents: new_text.to_owned() }),
         ..DiffFile::default()
     })
 }

@@ -13,6 +13,50 @@ use std::sync::LazyLock;
 
 use crate::Theme;
 
+/// Where a popup or menu points: another element by key, or a rectangle in window points.
+///
+/// ```
+/// # use kumo_rune::Anchor;
+/// let by_key: Anchor = "add-button".into();
+/// let by_rect: Anchor = [20.0, 40.0, 120.0, 36.0].into();
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub enum Anchor {
+    /// The element with this key, such as a button elsewhere in the window.
+    Key(String),
+    /// A rect in window points, as `[x, y, width, height]`.
+    Rect([f32; 4]),
+}
+
+impl From<&str> for Anchor {
+    fn from(key: &str) -> Self {
+        Anchor::Key(key.to_owned())
+    }
+}
+
+impl From<String> for Anchor {
+    fn from(key: String) -> Self {
+        Anchor::Key(key)
+    }
+}
+
+impl From<[f32; 4]> for Anchor {
+    fn from(rect: [f32; 4]) -> Self {
+        Anchor::Rect(rect)
+    }
+}
+
+/// What an open dialog or popup allows outside itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Modality {
+    /// Nothing outside reacts, and Tab stays inside.
+    Modal,
+    /// The page outside keeps working, and Tab leaves the popup.
+    NonModal,
+    /// The page outside reacts to the pointer, but Tab stays inside.
+    TrapFocus,
+}
+
 /// The four control heights: 20, 26, 36 and 40 points.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Size {
@@ -112,9 +156,22 @@ pub(crate) fn browser_outline_for(key: &str, corners: [f32; 4], always: bool, k:
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(layer(2.0, -1.0, accent)).child(layer(1.0, 1.0, halo))
 }
 
+/// The colour of `top` on the opaque `below`, mixed in sRGB as a browser does it. [`Color`] holds linear light.
+pub(crate) fn over(top: Color, below: Color) -> Color {
+    let encode = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    let decode = |c: f32| if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    let mix = |t: f32, b: f32| decode(encode(t) * top.a + encode(b) * (1.0 - top.a));
+    Color { r: mix(top.r, below.r), g: mix(top.g, below.g), b: mix(top.b, below.b), a: 1.0 }
+}
+
 /// Remembers the screen's scale, and says whether it changed.
 pub(crate) fn set_screen_scale(scale: f32) -> bool {
     SCREEN_SCALE.replace(scale) != scale
+}
+
+/// The screen's scale in device pixels per point.
+pub(crate) fn screen_scale() -> f32 {
+    SCREEN_SCALE.get()
 }
 
 /// The way from this place to the nearest pixel edge of the screen.
@@ -643,7 +700,7 @@ pub(crate) fn keeps_focus(e: El, disabled: bool) -> El {
 }
 
 /// A callback that takes one value, with the app's state type erased.
-pub type On<T> = Rc<dyn Fn(T) -> TxHandler>;
+pub(crate) type On<T> = Rc<dyn Fn(T) -> TxHandler>;
 
 pub(crate) fn on<S: 'static, T: Clone + 'static>(f: impl Fn(&mut S, T) + 'static) -> On<T> {
     let f = Rc::new(f);
@@ -684,6 +741,9 @@ pub(crate) fn settle_at_once(
 /// It stays in the layer while the popup is closed. Its offset depends on `open`, so Rune animates the change with the
 /// popup's own curve and reports the end. `done` gets `true` after the opening motion and `false` after the closing
 /// motion.
+///
+/// Place the element inside the popup's own host, such as the `place` or layer host that the panel is in. Outside that
+/// host Rune does not report its motion end, so the callback never runs.
 pub(crate) fn settled(key: &str, open: bool, enter: Anim, exit: Anim, done: Option<&On<bool>>) -> Option<El> {
     let done = Rc::clone(done?);
     let anim = if open { enter } else { exit };

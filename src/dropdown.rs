@@ -9,7 +9,7 @@ use rune::{
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
 use crate::base::{
-    Beneath, EASE, FAST, On, POPUP, close_at_once, fade, glyph, on, popup_motion, recolor, row_fill, say,
+    Anchor, Beneath, EASE, FAST, On, POPUP, close_at_once, fade, glyph, on, popup_motion, recolor, row_fill, say,
     settle_at_once, settled, watch_window,
 };
 use crate::popup::{inside, menu_surface, pass_focus_on};
@@ -154,10 +154,21 @@ impl Submenu {
 
 pub(crate) enum Entry {
     Item(DropdownItem),
-    Label { text: String, inset: bool },
+    Label {
+        text: String,
+        inset: bool,
+    },
+    /// Content above the items that takes no focus, and its estimated height.
+    Header {
+        content: El,
+        height: f32,
+    },
     Separator,
     RadioGroup(Vec<DropdownItem>),
-    Submenu { trigger: DropdownItem, content: Submenu },
+    Submenu {
+        trigger: DropdownItem,
+        content: Submenu,
+    },
 }
 
 /// The id of the first submenu that opens with the menu.
@@ -174,37 +185,10 @@ fn default_sub_id(entries: &[Entry]) -> Option<String> {
                 at += 1;
             }
             Entry::RadioGroup(items) => at += items.len(),
-            Entry::Label { .. } | Entry::Separator => {}
+            Entry::Label { .. } | Entry::Header { .. } | Entry::Separator => {}
         }
     }
     None
-}
-
-/// Where a menu or submenu is placed: next to another element, or next to a rect.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Anchor {
-    /// The element with this key, such as a button elsewhere in the window.
-    Key(String),
-    /// A rect in window points, as `[x, y, width, height]`.
-    Rect([f32; 4]),
-}
-
-impl From<&str> for Anchor {
-    fn from(key: &str) -> Self {
-        Anchor::Key(key.to_owned())
-    }
-}
-
-impl From<String> for Anchor {
-    fn from(key: String) -> Self {
-        Anchor::Key(key)
-    }
-}
-
-impl From<[f32; 4]> for Anchor {
-    fn from(rect: [f32; 4]) -> Self {
-        Anchor::Rect(rect)
-    }
 }
 
 /// Settings of one submenu shared by its trigger, rows and keyboard.
@@ -236,6 +220,7 @@ impl SubCtl {
 pub struct DropdownItem {
     label: String,
     leading: Option<El>,
+    body: Option<El>,
     icon: Option<IconSource>,
     href: Option<String>,
     shortcut: Option<String>,
@@ -256,6 +241,7 @@ impl DropdownItem {
         DropdownItem {
             label: label.into(),
             leading: None,
+            body: None,
             icon: None,
             href: None,
             shortcut: None,
@@ -274,6 +260,12 @@ impl DropdownItem {
     /// A 16 point icon at the start of the row.
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
+        self
+    }
+
+    /// Shows `e` in place of the label, which stays the item's name for screen readers.
+    pub(crate) fn body(mut self, e: El) -> Self {
+        self.body = Some(e);
         self
     }
 
@@ -483,6 +475,11 @@ impl<'a> Dropdown<'a> {
     /// Makes the popup as wide as its trigger.
     pub fn match_trigger_width(mut self) -> Self {
         self.match_width = true;
+        self
+    }
+
+    pub(crate) fn header(mut self, content: El, height: f32) -> Self {
+        self.entries.push(Entry::Header { content, height });
         self
     }
 
@@ -1190,6 +1187,7 @@ fn build_rows(
             Entry::Separator => {
                 rows.push(el().h(1.0).my(4.0).mx(-4.0).fill(ctx.k.hairline).role("separator"));
             }
+            Entry::Header { content, .. } => rows.push(content),
             Entry::Label { text, inset } => {
                 let e = row()
                     .px(8.0)
@@ -1640,7 +1638,8 @@ fn item_visual(item: &DropdownItem, iconed: bool, lit: bool, k: &Theme) -> El {
     } else if let Some(icon) = &item.icon {
         inner = inner.child(glyph(icon.clone(), 16.0, ink));
     }
-    inner = inner.child(say(item.label.clone(), ITEM, ink).a11y_hidden());
+    let words = item.body.clone().unwrap_or_else(|| say(item.label.clone(), ITEM, ink));
+    inner = inner.child(words.a11y_hidden());
     let shortcut = item.shortcut.as_ref().map(|text| say(text.clone(), XS.tracking(1.2), fade(ink, 0.6)));
     let radio_check = (item.radio && item.selected).then(|| glyph(&icons::CHECK, 16.0, ink));
     let mut trailing = Vec::new();
@@ -1779,6 +1778,7 @@ fn estimate_height(entries: &[Entry]) -> f32 {
     for e in entries {
         h += match e {
             Entry::Item(_) | Entry::Label { .. } | Entry::Submenu { .. } => 33.0,
+            Entry::Header { height, .. } => *height,
             Entry::Separator => 9.0,
             Entry::RadioGroup(items) => 33.0 * items.len() as f32,
         };
