@@ -1586,7 +1586,7 @@ impl<'a> Popover<'a> {
                 let hovered = popups.pop_hover_open(&key);
                 popups.pop_hover_clear(&key);
                 popups.entered_by_keys = tx.by_keys();
-                if !open {
+                if !open || (hovered && stick) {
                     tx.focus(guard_key(&key), false);
                 }
                 if tx.by_keys() {
