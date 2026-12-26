@@ -197,7 +197,8 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// Returns focus to the control with this key when the dialog closes, instead of the trigger.
+    /// Returns focus to the control with this key when the closing motion ends, instead of the trigger.
+    /// Without the control, the focus goes back to the trigger.
     pub fn final_focus(mut self, key: impl Into<String>) -> Self {
         self.final_focus = Some(key.into());
         self
@@ -214,7 +215,7 @@ impl<'a> Dialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             if let Some(ui) = self.ui {
-                ui.closing_shield(&self.key, 0.15, true, layer);
+                ui.closing_shield(&self.key, 0.15, true, self.final_focus.clone(), layer);
             }
             return;
         }
@@ -266,24 +267,26 @@ impl<'a> Dialog<'a> {
         if let Some(text) = self.text {
             dialog = dialog.description(text);
         }
+        let content_key = format!("{}-content", headless::dialog_key(&self.key));
         let view = still(col())
+            .key(content_key.clone())
             .selection_group(true)
             .w_full()
             .shrink()
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .child(content);
-        let view = match self.initial_focus.take() {
-            Some(key) => view.child(focus_on_open(key, true)),
-            None => view,
+        let helper = match self.initial_focus.take() {
+            Some(key) => Some(focus_on_open(Some(key), true, Some(content_key))),
+            None if modality == Modality::NonModal => Some(focus_on_open(None, false, Some(content_key))),
+            None => None,
         };
-        let final_focus = self.final_focus.take();
-        let panel = ringed(
-            col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view),
-            1.0,
-            k.line,
-            SHADOW_DIALOG,
-        );
+        let card = col().w_full().max_w(max_w).shrink().min_h(0.0).max_h(cap_h).radius(12.0).fill(k.base).child(view);
+        let card = match helper {
+            Some(helper) => card.child(helper),
+            None => card,
+        };
+        let panel = ringed(card, 1.0, k.line, SHADOW_DIALOG);
         let panel = match self.ui {
             Some(ui) => ui.watch_dialog(&self.key, panel, 0.15, EASE),
             None => panel,
@@ -301,7 +304,6 @@ impl<'a> Dialog<'a> {
             !self.disable_pointer,
             self.key.clone(),
             self.trigger_key,
-            final_focus,
             k,
             layer,
         );
@@ -589,7 +591,8 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
-    /// Returns focus to the control with this key when the dialog closes, instead of the trigger.
+    /// Returns focus to the control with this key when the closing motion ends, instead of the trigger.
+    /// Without the control, the focus goes back to the trigger.
     pub fn final_focus(mut self, key: impl Into<String>) -> Self {
         self.final_focus = Some(key.into());
         self
@@ -654,7 +657,7 @@ impl<'a> LayerDialog<'a> {
         if !self.open {
             layer.push(closed(place, self.key.clone(), self.trigger_key));
             let seconds = if desktop { 0.2 } else { self.ui.sheet(&self.key).leaving.unwrap_or(0.4) as f64 };
-            self.ui.closing_shield(&self.key, seconds, false, layer);
+            self.ui.closing_shield(&self.key, seconds, false, self.final_focus.clone(), layer);
             return;
         }
         let condensed = self.ui.condensed(&self.key);
@@ -818,10 +821,10 @@ impl<'a> LayerDialog<'a> {
             .focusable(true)
             .tab_index(-1)
             .no_focus_ring()
-            .child(focus_on_open(
-                self.initial_focus.clone().unwrap_or_else(|| headless::dialog_key(&self.key)),
-                self.initial_focus.is_some(),
-            ));
+            .child(match self.initial_focus.clone() {
+                Some(key) => focus_on_open(Some(key), true, Some(headless::dialog_key(&self.key))),
+                None => focus_on_open(Some(headless::dialog_key(&self.key)), false, None),
+            });
         if desktop {
             card = ringed(card.radius(12.0), 1.0, k.line, SHADOW_DIALOG);
         } else {
@@ -940,7 +943,6 @@ impl<'a> LayerDialog<'a> {
             !self.disable_pointer,
             self.key.clone(),
             self.trigger_key.clone(),
-            self.final_focus.clone(),
             k,
             layer,
         );
@@ -949,8 +951,14 @@ impl<'a> LayerDialog<'a> {
 
 /// A scrim that closes the dialog on a press. It stays under the panel and lets Tab leave, unlike a modal scrim.
 fn non_modal_scrim(key: &str, close: Option<TxHandler>, k: &Theme) -> El {
-    let scrim =
-        el().key(format!("{key}-scrim")).absolute(0.0, 0.0).w_full().h_full().fill(k.recessed.alpha(0.8)).a11y_hidden();
+    let scrim = el()
+        .key(format!("{key}-scrim"))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(k.recessed.alpha(0.8))
+        .a11y_hidden()
+        .wheel_passes_below();
     match close {
         Some(close) => scrim.on_press(close),
         None => scrim,
@@ -1067,18 +1075,39 @@ fn build_action(a: LayerDialogAction, ui: &Ui, key: &str, k: &Theme, layer: &mut
 /// Rune focuses a control inside the dialog, and never the panel while it holds a text field. This element takes that
 /// focus and hands it on, so that no field gains and loses the focus. `keyboard_ring` shows the ring when the dialog
 /// opened from the keyboard.
-fn focus_on_open(target: String, keyboard_ring: bool) -> El {
-    el().pin(Some(0.0), Some(0.0), None, None)
+///
+/// With `first_control`, a missing `target` leaves the focus on this element. It then gives the focus to the first
+/// control of the dialog `scope`, as a browser does.
+fn focus_on_open(target: Option<String>, keyboard_ring: bool, first_control: Option<String>) -> El {
+    let has_target = target.is_some();
+    let scope = first_control.clone();
+    let mut helper = el()
+        .pin(Some(0.0), Some(0.0), None, None)
         .size(1.0, 1.0)
         .focusable(true)
         .tab_index(-1)
         .autofocus()
         .no_focus_ring()
         .a11y_hidden()
-        .on_mount_handler(TxHandler::any(move |tx| {
-            let ring = keyboard_ring && tx.focus_visible();
-            tx.focus(target.clone(), ring);
-        }))
+        .on_mount_handler(TxHandler::any(move |tx| match &target {
+            Some(target) => {
+                let ring = keyboard_ring && tx.focus_visible();
+                tx.focus(target.clone(), ring);
+            }
+            None => {
+                if let Some(scope) = &first_control {
+                    tx.focus_next_in(scope.clone(), false);
+                }
+            }
+        }));
+    if let (true, Some(scope)) = (has_target, scope) {
+        helper = helper.on_focus_change_handler(BoolHandler::from_erased(move |_, on, tx| {
+            if on {
+                tx.focus_next_in(scope.clone(), false);
+            }
+        }));
+    }
+    helper
 }
 
 /// The place of a closed dialog. It stays, so that the panel can leave it and turn back halfway.
@@ -1106,7 +1135,6 @@ fn mount_with(
     pointer: bool,
     id: String,
     owner: Option<String>,
-    final_focus: Option<String>,
     k: &Theme,
     layer: &mut Vec<El>,
 ) {
@@ -1141,22 +1169,23 @@ fn mount_with(
         }));
     }
     if let Some(close) = close.clone() {
-        let target = final_focus.clone().or_else(|| owner.clone());
+        let owner = owner.clone();
         dialog = dialog.on_close_handler(TxHandler::from_erased(move |s, tx| {
             // Without this, the focus comes back without its ring after a key.
-            if let Some(target) = target.clone() {
-                tx.return_focus(target, tx.by_keys());
+            if let Some(owner) = owner.as_ref().filter(|_| tx.by_keys()) {
+                tx.return_focus(owner.clone(), true);
             }
             close.call(s, tx);
         }));
     }
-    if let Some(target) = final_focus.or_else(|| owner.clone()) {
-        dialog = dialog.focus_return(target);
+    if let Some(owner) = &owner {
+        dialog = dialog.focus_return(owner.clone());
     }
     let start = layer.len();
     if non_modal {
         layer.push(non_modal_scrim(&id, close.filter(|_| pointer), k));
     }
+    let place = if non_modal { place.wheel_passes_below() } else { place };
     dialog.content(panel).scrim(scrim).layer_box(place).build(layer);
     let pushed: Vec<El> = layer.drain(start..).collect();
     let last = pushed.len();

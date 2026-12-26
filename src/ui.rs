@@ -3,7 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, CopyError, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx, el,
+    Anim, BoolHandler, CopyError, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx,
+    TxHandler, el,
 };
 use rune_headless::Lens;
 
@@ -572,6 +573,8 @@ struct DialogState {
     shown: HashSet<String>,
     /// How each dialog opened last, until its closing period starts.
     opened: HashMap<String, Opening>,
+    /// The control that gets the focus when the closing shield of a dialog goes, and whether the keyboard closed it.
+    returns: HashMap<String, (String, bool)>,
 }
 
 /// When a dialog's panel appeared, and the seconds and easing it opens with.
@@ -579,6 +582,13 @@ struct Opening {
     at: f64,
     seconds: f32,
     easing: rune::Easing,
+}
+
+/// The anchored toast that a copy shows beside its control.
+pub(crate) struct CopyToast {
+    pub(crate) anchor: String,
+    pub(crate) text: String,
+    pub(crate) side: Side,
 }
 
 impl Ui {
@@ -743,41 +753,54 @@ impl Ui {
     }
 
     /// Copies `text` and shows the copied state for `seconds`.
+    ///
+    /// The copied state shows only after the clipboard takes the text. When the clipboard refuses it, nothing shows.
     pub fn copy_for(&mut self, key: impl Into<String>, text: impl Into<String>, seconds: f64, tx: &mut Tx) {
-        tx.copy(text.into());
-        self.copied = Some((key.into(), tx.clock() + seconds));
-        self.wake(tx);
+        self.copy_shown(key.into(), text.into(), seconds, None, None, tx);
     }
 
-    /// Copies `text`, marks `key` copied, and shows an anchored toast beside `anchor`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn copy_toast(
+    /// Copies `text` and, once the clipboard takes it, shows the copied state for `key`.
+    ///
+    /// With `toast`, a toast beside its anchor shows as well. `then` runs only after a successful copy.
+    pub(crate) fn copy_shown(
         &mut self,
-        key: &str,
-        anchor: &str,
-        text: &str,
-        copied_text: &str,
-        side: Side,
+        key: String,
+        text: String,
         seconds: f64,
+        toast: Option<CopyToast>,
+        then: Option<TxHandler>,
         tx: &mut Tx,
     ) {
-        tx.copy(text);
+        let lens = Rc::clone(&self.lens);
+        Ui::copy_then(text, tx, move |mut s, tx, worked| {
+            let ui = lens(s.reborrow());
+            if !worked {
+                ui.clear_copied(&key);
+                tx.animated();
+                return;
+            }
+            ui.show_copied(key, seconds, toast, tx);
+            if let Some(then) = &then {
+                then.call(s, tx);
+            }
+        });
+    }
+
+    /// Marks `key` copied for `seconds` from now, and bumps or adds the anchored toast.
+    fn show_copied(&mut self, key: String, seconds: f64, toast: Option<CopyToast>, tx: &mut Tx) {
+        tx.animated();
         let due = tx.clock() + seconds;
-        self.copied = Some((key.to_owned(), due));
-        if let Some(toast) = self.toasts.clipboard.iter_mut().find(|t| t.anchor == anchor) {
-            toast.text = copied_text.to_owned();
-            toast.side = side;
-            toast.due = due;
-            toast.bumps += 1;
-        } else {
-            self.toasts.clipboard.push(ClipboardToast {
-                anchor: anchor.to_owned(),
-                text: copied_text.to_owned(),
-                side,
-                due,
-                bumps: 0,
-            });
+        if let Some(CopyToast { anchor, text, side }) = toast {
+            if let Some(toast) = self.toasts.clipboard.iter_mut().find(|t| t.anchor == anchor) {
+                toast.text = text;
+                toast.side = side;
+                toast.due = due;
+                toast.bumps += 1;
+            } else {
+                self.toasts.clipboard.push(ClipboardToast { anchor, text, side, due, bumps: 0 });
+            }
         }
+        self.copied = Some((key, due));
         self.wake(tx);
     }
 
@@ -968,6 +991,7 @@ impl Ui {
             .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
                 let dialogs = &mut lens(s.reborrow()).dialogs;
                 dialogs.shown.insert(id.clone());
+                dialogs.returns.remove(&id);
                 dialogs.opened.insert(id.clone(), Opening { at: tx.clock(), seconds, easing });
             }))
             .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, _| {
@@ -996,11 +1020,21 @@ impl Ui {
 
     /// Stands in for a dialog while it plays its closing animation, as its fading panel does on the web: it holds the
     /// focus, which goes back to the trigger when the panel is gone. With `blocks` a cover swallows presses too.
-    pub(crate) fn closing_shield(&self, key: &str, seconds: f64, blocks: bool, layer: &mut Vec<rune::El>) {
+    ///
+    /// With `final_focus`, the focus goes to that control when the shield goes, not to the trigger.
+    pub(crate) fn closing_shield(
+        &self,
+        key: &str,
+        seconds: f64,
+        blocks: bool,
+        final_focus: Option<String>,
+        layer: &mut Vec<rune::El>,
+    ) {
         if !self.dialogs.shown.contains(key) && !self.dialogs.closing.contains_key(key) {
             return;
         }
         let (lens, id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
+        let (lens_gone, gone_id) = (std::rc::Rc::clone(&self.lens), key.to_owned());
         let shield = rune::col()
             .key(format!("{key}-shield"))
             .role("none")
@@ -1008,7 +1042,19 @@ impl Ui {
             .focusable(true)
             .no_focus_ring()
             .on_mount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
-                lens(s.reborrow()).take_closing(&id, seconds, tx);
+                let ui = lens(s.reborrow());
+                ui.take_closing(&id, seconds, tx);
+                if let Some(target) = &final_focus {
+                    ui.dialogs.returns.insert(id.clone(), (target.clone(), tx.by_keys()));
+                }
+            }))
+            .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                // A dialog that opened meanwhile keeps the focus.
+                let dialogs = &mut lens_gone(s.reborrow()).dialogs;
+                let pending = dialogs.returns.remove(&gone_id);
+                if let Some((target, ring)) = pending.filter(|_| dialogs.shown.is_empty()) {
+                    tx.return_focus(target, ring);
+                }
             }))
             .on_press(rune::TxHandler::any(|tx| tx.live_only()));
         // The modal reaches only its own empty box: Escape goes to the dialog below at once, and so do presses.
