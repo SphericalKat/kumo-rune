@@ -634,6 +634,7 @@ fn control_button(key: String, label: String, icon: &'static Icon, look: Look, k
         .role("button")
         .label(label)
         .focusable(true)
+        .press_on_return()
         .size(look.button, look.button)
         .radius(look.button / 2.0)
         .center()
