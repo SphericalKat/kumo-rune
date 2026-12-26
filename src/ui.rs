@@ -493,8 +493,6 @@ pub(crate) struct Sheet {
     pub swiping: bool,
     /// The seconds the sheet takes to leave after a swipe that closes it.
     pub leaving: Option<f32>,
-    /// How far the finger moved along the swipe direction, without the dead zone. The release decides with this.
-    travel: f32,
     /// The time of the first move. The average speed of the swipe counts from there.
     started: Option<f64>,
     last: Option<(f32, f64)>,
@@ -511,7 +509,6 @@ impl Sheet {
     /// direction is damped with a square root, as Base UI does.
     pub(crate) fn pull(&mut self, travel: f32, now: f64) {
         self.started.get_or_insert(now);
-        self.travel = travel;
         self.y = if travel > SWIPE_DEAD_ZONE {
             travel - SWIPE_DEAD_ZONE
         } else if travel < -SWIPE_DEAD_ZONE {
@@ -532,12 +529,11 @@ impl Sheet {
     }
 
     /// Ends the drag. `size` is the sheet's size along the swipe direction. Returns whether the sheet closes;
-    /// if not, it goes back to its place. As Base UI does, it closes when the average speed of the whole
-    /// drag reaches 0.5 points per millisecond, or when the drag passes half the size.
+    /// if not, it goes back to its place.
     pub(crate) fn release(&mut self, size: f32, now: f64) -> bool {
         self.swiping = false;
-        let average = self.started.map_or(0.0, |at| self.travel / millis(at, now).max(50.0));
-        if self.travel <= 0.0 || (average < 0.5 && self.travel <= (size * 0.5).max(10.0)) {
+        let average = self.started.map_or(0.0, |at| self.y / millis(at, now).max(50.0));
+        if self.y <= 0.0 || (average < 0.5 && self.y <= (size * 0.5).max(10.0)) {
             self.y = 0.0;
             return false;
         }
