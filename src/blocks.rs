@@ -9,6 +9,16 @@ use crate::ui::lens;
 use crate::{Breadcrumbs, Button, Dialog, DialogSize, Input, Tabs, Theme, Ui, icons};
 
 /// The top of a page: where it is, what it is, and its tabs.
+///
+/// Your app keeps the breadcrumbs and open tab between frames.
+///
+/// ```
+/// # use kumo_rune::{Breadcrumbs, PageHeader, Theme};
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let crumbs = Breadcrumbs::new().page("Dashboard");
+/// let _ = PageHeader::new(crumbs).title("Dashboard").description("Recent activity.").build(k, &mut layer);
+/// ```
 pub struct PageHeader<'a> {
     breadcrumbs: Breadcrumbs<'a>,
     title: Option<String>,
@@ -19,20 +29,24 @@ pub struct PageHeader<'a> {
 }
 
 impl<'a> PageHeader<'a> {
+    /// Starts a header with `breadcrumbs` and no title, description or tabs.
     pub fn new(breadcrumbs: Breadcrumbs<'a>) -> PageHeader<'a> {
         PageHeader { breadcrumbs, title: None, description: None, tabs: None, actions: Vec::new(), gap: 8.0 }
     }
 
+    /// Shows the title under the breadcrumbs as a level-1 heading.
     pub fn title(mut self, text: impl Into<String>) -> Self {
         self.title = Some(text.into());
         self
     }
 
+    /// Shows a line of subtle text under the title.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// Adds a tab bar under the title. Actions show only beside tabs.
     pub fn tabs(mut self, tabs: Tabs<'a>) -> Self {
         self.tabs = Some(tabs);
         self
@@ -81,6 +95,15 @@ fn heading(words: String, k: &Theme) -> El {
 }
 
 /// A page that lists resources, with help beside the list in wide windows.
+///
+/// Your app keeps the page content and selection between frames.
+///
+/// ```
+/// # use kumo_rune::{ResourceListPage, Text, Theme};
+/// let k = Theme::light();
+/// let content = Text::new("No Workers yet.").build(k);
+/// let _ = ResourceListPage::new("Workers", content).description("Deploy a Worker to get started.").build(800.0, k);
+/// ```
 pub struct ResourceListPage {
     title: String,
     description: Option<String>,
@@ -91,6 +114,7 @@ pub struct ResourceListPage {
 }
 
 impl ResourceListPage {
+    /// Starts a page with `title` and `content`. Description, icon and usage are unset.
     pub fn new(title: impl Into<String>, content: El) -> ResourceListPage {
         ResourceListPage { title: title.into(), description: None, icon: None, usage: None, additional: None, content }
     }
@@ -101,6 +125,7 @@ impl ResourceListPage {
         self
     }
 
+    /// Shows `e` before the title.
     pub fn icon(mut self, e: El) -> Self {
         self.icon = Some(e);
         self
@@ -178,12 +203,28 @@ impl DeleteState {
         *self = DeleteState { open: true, typed: TextEdit::default() };
     }
 
+    /// Closes the dialog and clears the typed text.
     pub fn close(&mut self) {
         *self = DeleteState::default();
     }
 }
 
 /// A dialog that asks for the name of a resource before it deletes it.
+///
+/// Your app keeps a `DeleteState` and its own deleting flag between frames.
+///
+/// ```
+/// # use kumo_rune::{DeleteResource, DeleteState, Theme, Ui};
+/// # use rune::Tx;
+/// struct App { ui: Ui, delete: DeleteState, deleting: bool }
+/// let mut app = App { ui: Ui::new(|s: &mut App| &mut s.ui), delete: DeleteState::default(), deleting: false };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// DeleteResource::new(&app.ui, "delete-worker", "Worker", "my-worker", &app.delete, |s: &mut App| &mut s.delete)
+///     .on_delete(|s: &mut App, _tx: &mut Tx| s.deleting = true)
+///     .on_close(|s: &mut App| s.delete.close())
+///     .build(k, &mut layer);
+/// ```
 pub struct DeleteResource<'a> {
     ui: &'a Ui,
     key: String,
@@ -193,6 +234,7 @@ pub struct DeleteResource<'a> {
     lens: Lens<DeleteState>,
     deleting: bool,
     any_case: bool,
+    size: DialogSize,
     button: Option<String>,
     error: Option<String>,
     delete: Option<TxHandler>,
@@ -219,6 +261,7 @@ impl<'a> DeleteResource<'a> {
             lens: lens(access),
             deleting: false,
             any_case: false,
+            size: DialogSize::Base,
             button: None,
             error: None,
             delete: None,
@@ -236,6 +279,12 @@ impl<'a> DeleteResource<'a> {
     /// Shows that the deletion runs, and turns off the field and the buttons.
     pub fn deleting(mut self, deleting: bool) -> Self {
         self.deleting = deleting;
+        self
+    }
+
+    /// The dialog width: `Sm` is 288 points, `Base` (the default) is 384.
+    pub fn size(mut self, size: DialogSize) -> Self {
+        self.size = size;
         self
     }
 
@@ -366,7 +415,7 @@ impl<'a> DeleteResource<'a> {
             .child(Button::new("Cancel").disabled(self.deleting).on_press(close.clone()).build(k))
             .child(delete.build(k));
         let mut dialog = Dialog::new(self.key.clone(), title, true)
-            .size(DialogSize::Base)
+            .size(self.size)
             .content(col().w_full().child(head).child(body).child(foot))
             .on_close(close)
             .ui(self.ui);

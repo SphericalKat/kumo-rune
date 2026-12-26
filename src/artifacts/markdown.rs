@@ -31,6 +31,8 @@ pub struct ArtifactsMarkdown {
 }
 
 impl ArtifactsMarkdown {
+    /// A renderer for `source`, with `path` as the file path that relative links resolve from. It starts with
+    /// the default labels and no link handler.
     pub fn new(source: impl Into<String>, path: impl Into<String>) -> ArtifactsMarkdown {
         ArtifactsMarkdown {
             source: source.into(),
@@ -47,6 +49,7 @@ impl ArtifactsMarkdown {
         self
     }
 
+    /// Sets the block's localized text. Code blocks, tables and images use it for their accessible labels.
     pub fn labels(mut self, labels: &Labels) -> Self {
         self.labels = labels.clone();
         self
@@ -67,6 +70,7 @@ impl ArtifactsMarkdown {
         self
     }
 
+    /// Draws the Markdown in a full-width article. Use `build_with_ui` to keep measured table widths.
     pub fn build(self, k: &Theme) -> El {
         self.build_in(k, None)
     }

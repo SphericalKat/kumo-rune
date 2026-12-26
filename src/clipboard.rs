@@ -56,6 +56,15 @@ impl ClipboardTooltip {
 }
 
 /// Text to copy, with a button that copies it.
+///
+/// ```
+/// # use kumo_rune::{ClipboardText, Theme, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = ClipboardText::new(&app.ui, "copy", "npm install pkg").build(k, &mut layer);
+/// ```
 pub struct ClipboardText<'a> {
     ui: &'a Ui,
     key: String,
@@ -261,6 +270,11 @@ impl<'a> ClipboardText<'a> {
                 )));
             e = e.child(visibility);
         }
+        let spot = format!("{anchor}-spot");
+        if let Some(shadow) = crate::toast::clipboard_shadow(self.ui, &anchor, &spot, k) {
+            let place = el().key(spot).pin(None, Some(0.0), Some(0.0), None).size(icon_size + 25.0, h).inert();
+            e = e.child(place).child(shadow);
+        }
         e.child(copy)
     }
 }
@@ -268,6 +282,14 @@ impl<'a> ClipboardText<'a> {
 /// Text that copies itself when pressed, for IDs and other short values inside a line or a table cell.
 ///
 /// The icon shows while the pointer or the keyboard focus is on the text.
+///
+/// ```
+/// # use kumo_rune::{InlineCopyText, Theme, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let _ = InlineCopyText::new(&app.ui, "copy", "npm install pkg").build(k);
+/// ```
 pub struct InlineCopyText<'a> {
     ui: &'a Ui,
     key: String,

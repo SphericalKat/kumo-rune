@@ -3,6 +3,7 @@ use std::rc::Rc;
 use rune::{ClipboardContent, El, Key, KeyEvent, TextEdit, Tx, col, row};
 
 use crate::base::{Access, Size, fade, field_width, ringed, say};
+use crate::field::FieldError;
 use crate::input::bare;
 use crate::type_::{BASE, SM};
 use crate::{Button, Field, Theme, icons};
@@ -15,6 +16,7 @@ type CountFn = Rc<dyn Fn(usize) -> String>;
 #[derive(Clone, Debug, Default)]
 pub struct TagInputState {
     pub tags: Vec<String>,
+    /// The text being typed, before it becomes a tag.
     pub edit: TextEdit,
     /// Validation feedback shown under the field.
     pub message: Option<String>,
@@ -80,8 +82,16 @@ struct Rules {
     max_label: CountFn,
 }
 
-/// A field that turns what you type into tags. Return, Tab, a comma or leaving the field adds one; Backspace in an empty
-/// field removes the last.
+/// A field that turns what you type into tags. Return, Tab, a comma or leaving the field adds one; Backspace in
+/// an empty field removes the last.
+///
+/// ```
+/// # use kumo_rune::{TagInput, TagInputState, Theme};
+/// struct App { tags: TagInputState }
+/// let app = App { tags: TagInputState::new(Vec::<String>::new()) };
+/// let k = Theme::light();
+/// let _ = TagInput::new("tags", &app.tags, |s: &mut App| &mut s.tags).build(k);
+/// ```
 pub struct TagInput<'a, S> {
     key: String,
     state: &'a TagInputState,
@@ -89,7 +99,7 @@ pub struct TagInput<'a, S> {
     placeholder: String,
     label: Option<String>,
     description: Option<String>,
-    error: Option<String>,
+    error: Option<FieldError>,
     width: Option<f32>,
     max_values: Option<usize>,
     validate: Option<Validate>,
@@ -146,9 +156,10 @@ impl<'a, S: 'static> TagInput<'a, S> {
         self
     }
 
-    /// A message below the field that also turns its ring red.
-    pub fn error(mut self, text: impl Into<String>) -> Self {
-        self.error = Some(text.into());
+    /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
+    /// `Option` of either. An empty message shows nothing.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
         self
     }
 
@@ -207,7 +218,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
     }
 
     /// Draws the field and its tags.
-    pub fn build(self, k: &Theme) -> El {
+    pub fn build(mut self, k: &Theme) -> El {
         let field_key = format!("{}-field", self.key);
         let rules = Rules {
             max: self.max_values,
@@ -216,7 +227,8 @@ impl<'a, S: 'static> TagInput<'a, S> {
             max_label: self.max_label.unwrap_or_else(|| Rc::new(|n| format!("Limit of {n} tags reached."))),
         };
         let remove_label = self.remove_label.unwrap_or_else(|| Rc::new(|v| format!("Remove {v}")));
-        let field_error = self.error.clone().or_else(|| self.state.message.clone());
+        let field_error =
+            self.error.take().or_else(|| self.state.message.clone().filter(|m| !m.is_empty()).map(FieldError::Text));
         let invalid = field_error.is_some();
         let focus = if invalid { k.danger } else { k.focus_soft() };
         let mut e = ringed(
@@ -284,7 +296,7 @@ impl<'a, S: 'static> TagInput<'a, S> {
             .placeholder(placeholder.clone(), fade(k.text_default, 0.5))
             .key(field_key)
             .label(accessible)
-            .invalid(field_error.is_some())
+            .invalid(invalid)
             .disabled(disabled)
             .read_only(read_only)
             .w(field_width(BASE).0 + 8.0)
@@ -355,9 +367,10 @@ impl<'a, S: 'static> TagInput<'a, S> {
         } else if field_error.is_some() || self.description.is_some() {
             let small = SM.lh(13.0 * 1.375);
             let under = match (field_error, self.description) {
-                (Some(error), _) => say(error, small, k.text_danger).role("alert").wrap(),
-                (None, Some(text)) => say(text, small, k.text_subtle).wrap(),
-                (None, None) => say("", small, k.text_subtle),
+                (Some(FieldError::Text(text)), _) => say(text, small, k.text_danger).role("alert").wrap(),
+                (Some(FieldError::Content(content)), _) => content.role("alert"),
+                (Some(FieldError::Empty) | None, Some(text)) => say(text, small, k.text_subtle).wrap(),
+                (Some(FieldError::Empty) | None, None) => say("", small, k.text_subtle),
             };
             col().gap(8.0).child(e).child(under)
         } else {

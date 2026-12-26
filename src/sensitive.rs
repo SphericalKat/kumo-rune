@@ -6,6 +6,7 @@ use rune::{
 };
 
 use crate::base::{EASE, FAST, On, Size, Wire, field_width, glyph, keyboard_rings, on, ringed, say, wired};
+use crate::field::FieldError;
 use crate::input::{bare, metrics};
 use crate::type_::XS;
 use crate::{Field, Theme, Ui, icons};
@@ -13,6 +14,20 @@ use crate::{Field, Theme, Ui, icons};
 const COPIED_SECS: f64 = 2.0;
 
 /// A field that hides its value until someone selects it.
+/// Your app keeps the `TextEdit` and whether the value is revealed between frames.
+///
+/// ```
+/// # use kumo_rune::{SensitiveInput, Theme, Ui};
+/// # use rune::TextEdit;
+/// struct App { ui: Ui, key: TextEdit, revealed: bool }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), key: TextEdit::new("secret"), revealed: false };
+/// let k = Theme::light();
+/// let _ = SensitiveInput::new(&app.ui, "api-key", &app.key, app.revealed)
+///     .label("API key")
+///     .on_reveal(|s: &mut App, on| s.revealed = on)
+///     .on_edit(|s: &mut App| &mut s.key)
+///     .build(k);
+/// ```
 pub struct SensitiveInput<'a> {
     ui: &'a Ui,
     key: String,
@@ -25,7 +40,7 @@ pub struct SensitiveInput<'a> {
     disabled: bool,
     read_only: bool,
     description: Option<String>,
-    error: Option<String>,
+    error: Option<FieldError>,
     reveal: Option<On<bool>>,
     on_copy: Option<TxHandler>,
     edit_lens: Option<EditLens>,
@@ -97,9 +112,10 @@ impl<'a> SensitiveInput<'a> {
         self
     }
 
-    /// A message below the field that also turns its ring red.
-    pub fn error(mut self, text: impl Into<String>) -> Self {
-        self.error = Some(text.into());
+    /// Shows `error` under the field and draws its ring red. Pass text, an `El` for rich content, or an
+    /// `Option` of either. An empty message shows nothing.
+    pub fn error(mut self, error: impl Into<FieldError>) -> Self {
+        self.error = error.into().present();
         self
     }
 

@@ -24,9 +24,19 @@ const START_ANGLE: f64 = 1.5 * PI;
 const HOVER_GROWTH: f64 = 5.0;
 
 /// One slice of a pie chart.
+///
+/// A slice is data only; the app keeps nothing for it between frames.
+///
+/// ```
+/// # use kumo_rune::PieSlice;
+/// let slice = PieSlice::new("Cache", 70.0);
+/// # let _ = slice;
+/// ```
 #[derive(Clone, Debug)]
 pub struct PieSlice {
+    /// The slice label. Data changes match slices by name.
     pub name: String,
+    /// The slice's size on the chart. Negative or non-finite values count as zero.
     pub value: f64,
 }
 
@@ -38,15 +48,30 @@ impl PieSlice {
 
 /// What a pie tooltip describes.
 pub struct PieTooltipParams {
+    /// The slice name.
     pub name: String,
+    /// The slice's value as you passed it to [`PieSlice`].
     pub value: f64,
+    /// The slice's share of the total, from 0 to 100. It is 0 when the total is 0.
     pub percent: f64,
+    /// The slice colour in the dark or light palette.
     pub color: Color,
 }
 
 type Formatter = Rc<dyn Fn(PieTooltipParams) -> Option<ChartTooltip>>;
 
 /// A pie chart, drawn natively.
+///
+/// The app keeps `Ui` between frames; it holds the chart's hover state.
+///
+/// ```
+/// # use kumo_rune::{PieChart, PieSlice, Theme, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let slices = vec![PieSlice::new("Cache", 70.0), PieSlice::new("Origin", 30.0)];
+/// let _ = PieChart::new(&app.ui, "traffic", slices).height(300.0).build(&k);
+/// ```
 pub struct PieChart<'a> {
     ui: &'a Ui,
     key: String,
@@ -59,6 +84,7 @@ pub struct PieChart<'a> {
 }
 
 impl<'a> PieChart<'a> {
+    /// Creates a chart with `key` for the slices. Height is 400 points and the tooltip shows by default.
     pub fn new(ui: &'a Ui, key: impl Into<String>, slices: Vec<PieSlice>) -> PieChart<'a> {
         PieChart {
             ui,
@@ -72,6 +98,7 @@ impl<'a> PieChart<'a> {
         }
     }
 
+    /// The chart's height in points. 400 by default.
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
         self
@@ -83,6 +110,7 @@ impl<'a> PieChart<'a> {
         self
     }
 
+    /// Sets whether the PieChart shows its tooltip.
     pub fn show_tooltip(mut self, show: bool) -> Self {
         self.show_tooltip = show;
         self
@@ -94,6 +122,7 @@ impl<'a> PieChart<'a> {
         self
     }
 
+    /// Picks the dark or light palette. It follows the theme by default.
     pub fn dark(mut self, dark: bool) -> Self {
         self.is_dark_mode = Some(dark);
         self
@@ -193,10 +222,15 @@ impl<'a> PieChart<'a> {
         if self.show_tooltip
             && let Some(hover) = tip_hover
             && let ChartTarget::Slice(index) = hover.target
-            && let Some((x, y, border, content)) =
-                targets.tooltip(index, hover, k, self.tooltip_formatter.as_deref(), &self.slices, self.height, width)
         {
-            canvas = canvas.child(memory.float(tooltip_shell(border, content, k), x, y));
+            if let Some((x, y, border, content)) =
+                targets.tooltip(index, hover, k, self.tooltip_formatter.as_deref(), &self.slices, self.height, width)
+            {
+                canvas = canvas.child(memory.float(tooltip_shell(border, content, k), x, y));
+            } else {
+                let (x, y) = tooltip_position(hover.x, hover.y, 0.0, 0.0, width, self.height);
+                canvas = canvas.child(memory.float_empty(x, y));
+            }
         }
         root = root.child(canvas);
 

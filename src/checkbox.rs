@@ -21,6 +21,12 @@ pub enum CheckboxAppearance {
 }
 
 /// A box to tick.
+///
+/// ```
+/// # use kumo_rune::{Checkbox, Theme};
+/// let k = Theme::light();
+/// let _ = Checkbox::new("Accept terms", true).build(k);
+/// ```
 pub struct Checkbox<'a> {
     name: String,
     label: Label<'a>,
@@ -55,11 +61,13 @@ impl<'a> Checkbox<'a> {
         self
     }
 
+    /// Draws the box ring in the danger colour until it is ticked.
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
         self
     }
 
+    /// Dims the box, stops toggles and shows a not-allowed cursor on the label.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -103,6 +111,7 @@ impl<'a> Checkbox<'a> {
         self
     }
 
+    /// Runs with the new checked state after someone toggles it. It does not run while disabled or read-only.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self
@@ -178,6 +187,12 @@ struct CheckboxItem {
 }
 
 /// A set of checkboxes under one legend.
+///
+/// ```
+/// # use kumo_rune::{Checkbox, CheckboxGroup, Theme};
+/// let k = Theme::light();
+/// let _ = CheckboxGroup::new("Notifications").item("email", "Email", true).build(k);
+/// ```
 pub struct CheckboxGroup {
     legend: String,
     legend_style: Option<(TextStyle, Color)>,
@@ -273,6 +288,7 @@ impl CheckboxGroup {
         self
     }
 
+    /// How the items are drawn: plain rows or joined cards. List by default.
     pub fn appearance(mut self, appearance: CheckboxAppearance) -> Self {
         self.appearance = appearance;
         self
@@ -303,11 +319,13 @@ impl CheckboxGroup {
         self
     }
 
+    /// A hint under the options.
     pub fn description(mut self, text: impl Into<String>) -> Self {
         self.description = Some(text.into());
         self
     }
 
+    /// A message under the options in the danger colour. It does not colour the boxes.
     pub fn error(mut self, text: Option<impl Into<String>>) -> Self {
         self.error = text.map(Into::into);
         self

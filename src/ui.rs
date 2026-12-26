@@ -12,7 +12,8 @@ use rune_headless::Lens;
 use crate::artifacts::PatchMemory;
 use crate::chart::motion::Motion;
 use crate::dropdown;
-use crate::popup::{Bridge, PopupState};
+use crate::dropdown::hover::{Hover, Sub};
+use crate::popup::PopupState;
 use crate::toast::{self, ClipboardToast, Toast};
 
 /// What the library remembers for one window: the open tooltip, the toasts and the last copy.
@@ -336,6 +337,12 @@ impl ChartMemory {
         tip.offset_motion(if self.tip_glide { curve(0.4) } else { Anim::INSTANT })
     }
 
+    /// A tooltip with nothing to say. As in ECharts it goes at once but follows the pointer, so the next one glides
+    /// from there.
+    pub(crate) fn float_empty(&self, x: f32, y: f32) -> El {
+        self.float(el(), x, y).opacity(1.0).opacity_motion(Anim::INSTANT).offset_motion(Anim::INSTANT)
+    }
+
     pub(crate) fn restart(&self, clock: f64) {
         self.started.set(Some(clock));
         self.until.set(clock + self.duration.get());
@@ -487,8 +494,6 @@ pub(crate) struct TabScroll {
 pub(crate) struct MenuMemory {
     /// The highlighted item's id.
     pub active: Option<String>,
-    /// The id of the submenu trigger whose submenu is open.
-    pub sub: Option<String>,
     /// Whether the keyboard opened the menu, which highlights its first item.
     pub by_keys: bool,
     /// Whether the keyboard opened the menu with Up, which highlights its last item.
@@ -501,26 +506,20 @@ pub(crate) struct MenuMemory {
     pub window: Option<(f32, f32)>,
     /// The laid-out rect of each submenu trigger, by its id.
     pub sub_rects: HashMap<String, [f32; 4]>,
-    /// The open submenu's laid-out rect, and the side of its trigger it is on.
-    pub sub_panel: Option<([f32; 4], Side)>,
     /// Whether the keyboard moved the highlight last. The highlighted row then shows the focus ring.
     pub ring: bool,
     /// The highlighted item's element.
     pub lit: Option<String>,
     /// The item under the pointer.
     pub under: Option<String>,
-    /// The submenu that opens once the pointer has stayed on its trigger.
-    pub sub_due: Option<(String, f64)>,
-    /// Whether the pointer opened the submenu and has not been in it.
-    pub sub_hovered: bool,
-    /// The pointer's way from the submenu's trigger to the submenu.
-    pub bridge: Option<Bridge>,
-    /// Whether the pointer has just left the submenu's trigger. The next move tells where.
-    pub leaving: bool,
     /// Where the pointer was last seen.
     pub pointer: [f32; 2],
     /// When a press on the trigger opened the menu.
     pub opened_at: f64,
+    /// Hover state of the menu.
+    pub hover: Hover,
+    /// Submenu state.
+    pub sub: Sub,
 }
 
 /// Copy and focus state of sensitive inputs, inline copies and their reveals.
@@ -635,8 +634,8 @@ struct Opening {
 impl Ui {
     /// `access` reaches this value in your state.
     ///
-    /// This turns on Rune's pretty wrapping for the whole app: a paragraph does not end on one short word. Kumo needs it
-    /// for dialogs and descriptions. Use [`El::wrap_greedy`] to keep your own text out of it.
+    /// This turns on Rune's pretty wrapping for the whole app: a paragraph does not end on one short word.
+    /// Kumo needs it for dialogs and descriptions. Use [`El::wrap_greedy`] to keep your own text out of it.
     pub fn new<S: 'static>(access: impl for<'a> Fn(&'a mut S) -> &'a mut Ui + 'static) -> Ui {
         rune::text::set_pretty_wrap(true);
         Ui {
@@ -775,9 +774,11 @@ impl Ui {
         toast::dismiss(self, id, clock);
     }
 
-    /// Moves focus into the toasts and back when you press F6. Call it from the app's `on_key_capture` hook.
+    /// Moves focus into the toasts and back when you press F6.
     ///
-    /// Returns whether it used the key. While no toast shows, F6 stays free for the app.
+    /// Call it with the event and `tx` from the app's `on_key_capture` hook.
+    /// Without that call, F6 does nothing.
+    /// Returns whether it used the key. While no toast shows, it returns `false` and leaves F6 to the app.
     pub fn key_capture(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         toast::key_capture(self, ev, tx)
     }

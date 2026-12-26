@@ -1,4 +1,12 @@
 #![forbid(unsafe_code)]
+//! Kumo components and the layout helpers they use, drawn with Rune.
+//!
+//! kumo-rune ports Cloudflare's Kumo design system to Rune apps.
+//! Keep one [`Ui`] in your app state, take a [`Theme`] from the system setting, and pass a `layer`
+//! list to the components that open popups.
+//! Draw your page with [`root`] so popups sit above it and people can select page text.
+//! The crate also provides the `artifacts` block for browsing repositories, the chart widgets,
+//! and the text styles in [`type_`].
 
 pub mod artifacts;
 mod base;
@@ -40,7 +48,7 @@ pub mod type_;
 mod ui;
 
 pub use artifacts::{ArtifactsData, ArtifactsError, ArtifactsOptions, ArtifactsState, Location};
-pub use base::{On, Size, say, say_pretty};
+pub use base::{On, Size, say, say_pretty, smooth_scroll};
 pub use blocks::{DeleteResource, DeleteState, PageHeader, ResourceListPage};
 pub use button::{Button, ButtonGroup, ButtonVariant};
 pub use chart::{
@@ -79,7 +87,7 @@ pub use select::{Select, SelectOption};
 pub use sensitive::SensitiveInput;
 pub use sidebar::*;
 pub use slider::{Slider, ThumbAlignment, ThumbCollision};
-pub use suggest::{Autocomplete, Combobox, SuggestState};
+pub use suggest::{AutoHighlight, Autocomplete, Combobox, SuggestMode, SuggestState};
 pub use switch::{Switch, SwitchGroup};
 pub use table::{CheckCell, CheckHead, Column, ResizeHandle, StickySide, Table, TableLayout};
 pub use tags::{TagInput, TagInputState};
@@ -101,6 +109,7 @@ pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
     let page = finish(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     let watches = base::take_watches(&mut layer);
     let mut layer: Vec<_> = layer.into_iter().map(|e| base::still(finish(e))).collect();
+    layer.extend(popup::orphans());
     if cfg!(target_arch = "wasm32") {
         layer.push(first_fade());
     }
@@ -116,9 +125,10 @@ pub fn root(page: rune::El, mut layer: Vec<rune::El>) -> rune::El {
 
 /// An empty element whose two children paint in reverse order.
 ///
-/// Rune finds the top one of several open dialogs by paint order, but drops that order while it equals the tree order and
-/// compares storage slots instead. A dialog that opens into a reused slot then ranks below the one it covers, and Escape
-/// and presses go to the wrong dialog. This element keeps the two orders different, so that Rune keeps the paint order.
+/// Rune finds the top one of several open dialogs by paint order, but drops that order while it equals the
+/// tree order and compares storage slots instead. A dialog that opens into a reused slot then ranks below
+/// the one it covers, and Escape and presses go to the wrong dialog. This element keeps the two orders
+/// different, so that Rune keeps the paint order.
 fn paint_order_keeper() -> rune::El {
     let dot = || rune::el().absolute(0.0, 0.0).size(0.0, 0.0);
     rune::el()

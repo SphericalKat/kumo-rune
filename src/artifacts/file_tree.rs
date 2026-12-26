@@ -348,8 +348,11 @@ impl FileTreeDensity {
 pub struct FileTreeItem {
     /// Full slash-separated path, even for a compacted row.
     pub path: String,
+    /// The text the row shows. For a compacted folder chain it joins the names with `/`, while `path` stays complete.
     pub label: String,
+    /// True for a folder row, false for a file.
     pub directory: bool,
+    /// True when a folder row is open. Always false for files.
     pub expanded: bool,
 }
 
@@ -451,7 +454,9 @@ impl FileTreeState {
 /// Paths to show: a list, or a shared folder map for lazy folders.
 #[derive(Clone, Debug)]
 pub enum FileTreePaths {
+    /// A ready list of repository-relative paths. End an empty folder with `/`.
     List(Vec<String>),
+    /// A folder map whose unread folders load on demand.
     Index(FileTreeIndex),
 }
 
@@ -492,7 +497,7 @@ type Render = Rc<dyn Fn(&FileTreeItem) -> Option<El>>;
 /// # struct App { tree: FileTreeState }
 /// # fn view(s: &App, k: &Theme) -> El {
 /// FileTree::new("files", &s.tree, |s: &mut App| &mut s.tree)
-///     .paths(["README.md", "src/app.ts"])
+///     .paths(vec!["README.md", "src/app.ts"])
 ///     .compact_folders(true)
 ///     .sticky_folders(true)
 ///     .height(256.0)

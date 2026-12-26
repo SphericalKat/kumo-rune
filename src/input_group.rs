@@ -97,8 +97,11 @@ fn compact(size: Size) -> Size {
 /// # use kumo_rune::{InputGroup, Theme};
 /// # use rune::TextEdit;
 /// struct App { domain: TextEdit }
-/// # let s = App { domain: TextEdit::default() };
-/// InputGroup::new(&s.domain).suffix(".workers.dev").on_edit(|s: &mut App| &mut s.domain).build(Theme::light());
+/// let s = App { domain: TextEdit::default() };
+/// InputGroup::new(&s.domain)
+///     .suffix(".workers.dev")
+///     .on_edit(|s: &mut App| &mut s.domain)
+///     .build(Theme::light());
 /// ```
 pub struct InputGroup<'a> {
     pub(crate) edit: &'a TextEdit,

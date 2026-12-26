@@ -9,7 +9,7 @@ use rune_headless::{self as headless, Lens};
 
 use crate::base::{
     EASE, EASE_OUT, FAST, On, SHADOW_SM, Size, fade, glyph, hover_ink, keyboard_rings, landed, oklab_stops, on,
-    recolor, ringed, say, selection_color, smooth_scroll, still,
+    recolor, ringed, say, selection_color, smooth_scroll_axis, still,
 };
 use crate::display::browser_focus;
 use crate::input::bare;
@@ -24,6 +24,14 @@ struct TabEntry {
 }
 
 /// A row of pages, one of them open.
+///
+/// ```
+/// # use kumo_rune::{Tabs, Theme, Ui};
+/// struct App { ui: Ui }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui) };
+/// let k = Theme::light();
+/// let _ = Tabs::new(&app.ui, "docs", "Documentation", 0).tab("Overview").tab("Settings").build(k);
+/// ```
 pub struct Tabs<'a> {
     ui: &'a Ui,
     key: String,
@@ -56,6 +64,7 @@ impl<'a> Tabs<'a> {
         }
     }
 
+    /// Adds a tab that shows `label`, after the tabs already added.
     pub fn tab(mut self, label: impl Into<String>) -> Self {
         let label = label.into();
         self.tabs.push(TabEntry { label, content: None, disabled: false });
@@ -101,6 +110,7 @@ impl<'a> Tabs<'a> {
         self
     }
 
+    /// Runs with the 0-based index of the tab someone opens.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.change = Some(on(f));
         self
@@ -233,7 +243,7 @@ impl<'a> Tabs<'a> {
                     .and_then(|state| tab_scroll_target(state.viewport, &state.widths, state.offset, i, inset, gap))
             };
             if let Some(target) = target {
-                smooth_scroll(view_key.clone(), 0, target, tx);
+                smooth_scroll_axis(view_key.clone(), 0, target, tx);
             }
             if let Some(f) = &change {
                 f(i).call(s.reborrow(), tx);
@@ -404,7 +414,7 @@ fn scroll_button(
             let distance = tabs_scroll_size(viewport, &widths);
             let target = if left { (offset - distance).max(0.0) } else { offset + distance };
             let target = target.clamp(0.0, max);
-            smooth_scroll(view_key.clone(), 0, target, tx);
+            smooth_scroll_axis(view_key.clone(), 0, target, tx);
         }));
     if left {
         button = button.justify_start();
@@ -435,6 +445,15 @@ fn scroll_button(
 }
 
 /// The open page of a [`Pagination`] and the number being typed.
+///
+/// Keep one in your app state and pass it to [`Pagination::new`].
+///
+/// ```
+/// # use kumo_rune::PageState;
+/// let mut page = PageState::new(1);
+/// page.set_page(3);
+/// assert_eq!(page.page(), 3);
+/// ```
 #[derive(Clone, Debug)]
 pub struct PageState {
     page: usize,
@@ -457,6 +476,7 @@ impl PageState {
         }
     }
 
+    /// The open page, counting from 1.
     pub fn page(&self) -> usize {
         self.page
     }
@@ -472,16 +492,37 @@ impl PageState {
 const DEFAULT_PAGE_SIZES: [usize; 4] = [25, 50, 100, 250];
 
 /// Screen reader names for the pagination controls.
+///
+/// The labels are plain data; keep them with your app's text or build them once.
+///
+/// ```
+/// # use kumo_rune::{PageState, Pagination, PaginationLabels, Theme};
+/// struct App { page: PageState }
+/// let app = App { page: PageState::new(1) };
+/// let k = Theme::light();
+/// let labels = PaginationLabels { next_page: "Next".into(), ..PaginationLabels::default() };
+/// let _ = Pagination::new("results", &app.page, 4, |s: &mut App| &mut s.page)
+///     .total(100, 25)
+///     .labels(labels)
+///     .build(k);
+/// ```
 #[derive(Clone, Debug)]
 pub struct PaginationLabels {
+    /// The accessible name of the button bar. "Pagination" by default.
     pub navigation: String,
     /// The text before the page size selector. Empty shows none.
     pub per_page: String,
+    /// The accessible name of the first-page button.
     pub first_page: String,
+    /// The accessible name of the previous-page button.
     pub previous_page: String,
+    /// The accessible name of the next-page button.
     pub next_page: String,
+    /// The accessible name of the last-page button.
     pub last_page: String,
+    /// The accessible name of the page number field or select.
     pub page_number: String,
+    /// The accessible name of the page size select.
     pub page_size: String,
 }
 
@@ -503,8 +544,10 @@ impl Default for PaginationLabels {
 /// How the full controls choose a page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PageSelector {
+    /// A text field that takes a page number.
     #[default]
     Input,
+    /// A select of every page number up to the last page.
     Dropdown,
 }
 
@@ -523,6 +566,22 @@ enum Part {
 }
 
 /// Sub-parts of a [`Pagination`], for a compound layout.
+///
+/// The [`Pagination`] holds the state; `Parts` only describes the layout of its row.
+///
+/// ```
+/// # use kumo_rune::{PageState, Pagination, Parts, Theme};
+/// struct App { page: PageState, per_page: usize }
+/// let app = App { page: PageState::new(1), per_page: 25 };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Pagination::new("results", &app.page, 4, |s: &mut App| &mut s.page)
+///     .total(100, app.per_page)
+///     .row(|parts: Parts| {
+///         parts.controls().separator().page_size(app.per_page, |s: &mut App, size: usize| s.per_page = size)
+///     })
+///     .build_with(k, &mut layer);
+/// ```
 #[derive(Default)]
 pub struct Parts {
     parts: Vec<Part>,
@@ -576,6 +635,21 @@ struct PagerCtx<'a> {
 }
 
 /// Buttons and a field that move between pages.
+///
+/// Keep the [`PageState`] in your app state. It holds the open page and the number being typed.
+///
+/// ```
+/// # use kumo_rune::{PageState, Pagination, Theme};
+/// struct App { page: PageState, shown: usize }
+/// let app = App { page: PageState::new(1), shown: 1 };
+/// let k = Theme::light();
+/// let mut layer = Vec::new();
+/// let _ = Pagination::new("results", &app.page, 10, |s: &mut App| &mut s.page)
+///     .total(100, 10)
+///     .on_change(|s: &mut App, page| s.shown = page)
+///     .build_with(k, &mut layer);
+/// # let _ = app.shown;
+/// ```
 pub struct Pagination<'a> {
     key: String,
     state: &'a PageState,
@@ -722,6 +796,7 @@ impl<'a> Pagination<'a> {
         self
     }
 
+    /// Runs with the new page number when someone moves to another page.
     pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
         self.change = Some(on(f));
         self
@@ -1034,6 +1109,18 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
 }
 
 /// A title that folds its content away.
+///
+/// Keep the open flag in your app state. [`Ui`] remembers the panel's fold under `key`.
+///
+/// ```
+/// # use kumo_rune::{Collapsible, Text, Theme, Ui};
+/// struct App { ui: Ui, open: bool }
+/// let app = App { ui: Ui::new(|s: &mut App| &mut s.ui), open: false };
+/// let k = Theme::light();
+/// let _ = Collapsible::new(&app.ui, "details", "Details", Text::new("More information.").build(k), app.open)
+///     .on_toggle(|s: &mut App, open| s.open = open)
+///     .build(k);
+/// ```
 pub struct Collapsible<'a> {
     ui: &'a Ui,
     key: String,
@@ -1087,6 +1174,7 @@ impl<'a> Collapsible<'a> {
         self
     }
 
+    /// Runs with whether the panel is open after someone presses the trigger.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.toggle = Some(on(f));
         self

@@ -19,6 +19,12 @@ pub enum LinkVariant {
 }
 
 /// A text link.
+///
+/// ```
+/// # use kumo_rune::{Link, Theme};
+/// let k = Theme::light();
+/// let _ = Link::new("Docs", "https://example.com").build(k);
+/// ```
 pub struct Link {
     pub(super) label: String,
     variant: LinkVariant,
@@ -67,16 +73,19 @@ impl Link {
         }
     }
 
+    /// The underline and hover treatment.
     pub fn variant(mut self, variant: LinkVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// The resting text colour. The theme's link colour by default.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
+    /// The text style of the label. 14 points on 21 by default.
     pub fn font(mut self, style: TextStyle) -> Self {
         self.style = style;
         self
@@ -88,7 +97,7 @@ impl Link {
         self
     }
 
-    /// Shows `content` instead of the words, such as a [`Badge`].
+    /// Shows `content` instead of the words, such as a [`crate::Badge`].
     pub fn content(mut self, content: El) -> Self {
         self.content = Some(content);
         self

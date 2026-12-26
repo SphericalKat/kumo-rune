@@ -124,7 +124,7 @@ fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
         ("Last month", DateRange::new(day(prev.year(), prev.month(), 1), last_of(prev))),
     ];
     let active = page.presets.selected_range();
-    let mut list = col().w_fit().gap(4.0).pl(8.0).pr(9.0).py(8.0);
+    let mut list = col().w_fit().gap(4.0).pl(8.0).pr(8.0).py(8.0).border_sides([0.0, 1.0, 0.0, 0.0], k.hairline).border_layout();
     for (label, range) in presets {
         let on = active.is_some_and(|r| r.start == range.start && r.end == range.end);
         let mut item = row()
@@ -155,11 +155,7 @@ fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
         }
         list = list.child(item);
     }
-    row()
-        .w_fit()
-        .items_start()
-        .child(list)
-        .child(el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(1.0).fill(k.hairline).inert())
+    list
 }
 
 /// Writes a number with the ten digits that start at `zero`, such as `'०'`.
@@ -291,7 +287,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         Some(r) => format!("{} \u{2013} {}", fmt_date(r.start), fmt_date(r.end)),
         None => "Select dates".into(),
     };
-    let presets_content = row().w_fit().items_start().child(preset_list(page, s.today, k)).child(
+    let presets_content = row().w_fit().items_stretch().child(preset_list(page, s.today, k)).child(
         el().padding(12.0).child(
             DatePicker::new("dp-presets-cal", &page.presets, |s: &mut crate::State| &mut state(s).presets)
                 .today(s.today)
