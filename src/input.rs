@@ -112,6 +112,21 @@ pub(crate) use field_setters;
 /// Input::new(&s.name).placeholder("Name").error("A name is required").on_edit(|s: &mut App| &mut s.name)
 ///     .build(Theme::light());
 /// ```
+///
+/// Add handlers to the text element with `with`. `on_submit` runs on Enter, and `on_focus_change` runs with `false`
+/// when focus leaves the field.
+///
+/// ```
+/// # use kumo_rune::{Input, Theme};
+/// # use rune::TextEdit;
+/// struct App { name: TextEdit, submitted: bool, left: bool }
+/// let s = App { name: TextEdit::default(), submitted: false, left: false };
+/// Input::new(&s.name)
+///     .on_edit(|s: &mut App| &mut s.name)
+///     .with(|e| e.on_submit(|s: &mut App, _tx| s.submitted = true))
+///     .with(|e| e.on_focus_change(|s: &mut App, focused, _tx| s.left = !focused))
+///     .build(Theme::light());
+/// ```
 pub struct Input<'a> {
     pub(crate) edit: &'a TextEdit,
     placeholder: String,
