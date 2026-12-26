@@ -1366,10 +1366,7 @@ fn diff_options_menu(
 ) -> El {
     let open = state.menu.as_deref() == Some(key);
     let key_owned = key.to_owned();
-    let mut trigger = Button::icon_only(&DOTS_THREE_BOLD, &labels.diff_options).ghost().size(Size::Sm).build(k);
-    if open {
-        trigger = trigger.fill(k.tint);
-    }
+    let trigger = Button::icon_only(&DOTS_THREE_BOLD, &labels.diff_options).ghost().size(Size::Sm).build(k);
     let open_key = key_owned.clone();
     let open_access = Rc::clone(access);
     let toggle: On<bool> = Rc::new(move |open| {
