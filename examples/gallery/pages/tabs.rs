@@ -5,17 +5,33 @@ use rune::{Cursor, El, TextStyle, col, el, row};
 use super::Demos;
 
 pub struct State {
+    // code: Default
     default_segmented: usize,
     default_underline: usize,
+    // end
+    // code: Segmented
     segmented: usize,
+    // end
+    // code: Underline
     underline: usize,
+    // end
+    // code: Small Size
     sm_segmented: usize,
     sm_underline: usize,
+    // end
+    // code: Controlled
     controlled: usize,
+    // end
+    // code: Many Tabs
     many: usize,
+    // end
+    // code: Horizontal Overflow
     overflow: usize,
+    // end
+    // code: Dynamic Tab Count
     dynamic: usize,
     show_extra: bool,
+    // end
 }
 
 impl Default for State {
@@ -36,89 +52,87 @@ impl Default for State {
     }
 }
 
-fn state(s: &mut crate::State) -> &mut State {
-    &mut s.pages.tabs
-}
-
-const PRODUCTION: [&str; 7] = ["Overview", "Metrics", "Deployments", "Observability", "Domains", "Access", "Settings"];
-const EXTRA: [&str; 3] = ["Analytics", "Logs", "Security"];
-const MANY: [&str; 8] = [
-    "Overview",
-    "Analytics",
-    "Reports",
-    "Notifications",
-    "Settings",
-    "Billing",
-    "Security",
-    "Integrations",
-];
-
-const CODE: TextStyle = TextStyle::new(11.375, 500.0).lh(16.25).mono();
-
-fn three<'a>(s: &'a crate::State, key: &str, label: &str, selected: usize) -> Tabs<'a> {
-    Tabs::new(&s.ui, key, label, selected).tab("Tab 1").tab("Tab 2").tab("Tab 3")
-}
-
-fn many<'a>(s: &'a crate::State, key: &str, selected: usize) -> Tabs<'a> {
-    MANY.iter().fold(Tabs::new(&s.ui, key, "Tabs", selected), |tabs, label| tabs.tab(*label))
-}
-
-fn caption(text: &str, k: &Theme) -> El {
-    Text::new(text).size(Size::Sm).secondary().build(k).mb(8.0)
-}
-
-fn block(caption_text: &str, tabs: El, k: &Theme) -> El {
-    col().items_start().child(caption(caption_text, k)).child(tabs)
-}
-
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
-    let page = &s.pages.tabs;
+    // code: Default
     let default = col()
         .items_start()
         .gap(24.0)
-        .child(block(
-            "Segmented (default)",
-            three(s, "tabs-default-segmented", "Tabs", page.default_segmented)
-                .on_change(|s: &mut crate::State, i| state(s).default_segmented = i)
-                .build(k),
-            k,
-        ))
-        .child(block(
-            "Underline",
-            three(s, "tabs-default-underline", "Tabs", page.default_underline)
-                .underline()
-                .on_change(|s: &mut crate::State, i| state(s).default_underline = i)
-                .build(k),
-            k,
-        ));
-    let segmented = three(s, "tabs-segmented", "Tabs", page.segmented)
-        .on_change(|s: &mut crate::State, i| state(s).segmented = i)
+        .child(
+            col()
+                .items_start()
+                .child(Text::new("Segmented (default)").size(Size::Sm).secondary().build(k).mb(8.0))
+                .child(
+                    Tabs::new(&s.ui, "tabs-default-segmented", "Tabs", s.pages.tabs.default_segmented)
+                        .tab("Tab 1")
+                        .tab("Tab 2")
+                        .tab("Tab 3")
+                        .on_change(|s: &mut crate::State, i| s.pages.tabs.default_segmented = i)
+                        .build(k),
+                ),
+        )
+        .child(
+            col().items_start().child(Text::new("Underline").size(Size::Sm).secondary().build(k).mb(8.0)).child(
+                Tabs::new(&s.ui, "tabs-default-underline", "Tabs", s.pages.tabs.default_underline)
+                    .tab("Tab 1")
+                    .tab("Tab 2")
+                    .tab("Tab 3")
+                    .underline()
+                    .on_change(|s: &mut crate::State, i| s.pages.tabs.default_underline = i)
+                    .build(k),
+            ),
+        );
+    // end
+
+    // code: Segmented
+    let segmented = Tabs::new(&s.ui, "tabs-segmented", "Tabs", s.pages.tabs.segmented)
+        .tab("Tab 1")
+        .tab("Tab 2")
+        .tab("Tab 3")
+        .on_change(|s: &mut crate::State, i| s.pages.tabs.segmented = i)
         .build(k);
-    let underline = three(s, "tabs-underline", "Tabs", page.underline)
+    // end
+
+    // code: Underline
+    let underline = Tabs::new(&s.ui, "tabs-underline", "Tabs", s.pages.tabs.underline)
+        .tab("Tab 1")
+        .tab("Tab 2")
+        .tab("Tab 3")
         .underline()
-        .on_change(|s: &mut crate::State, i| state(s).underline = i)
+        .on_change(|s: &mut crate::State, i| s.pages.tabs.underline = i)
         .build(k);
+    // end
+
+    // code: Small Size
     let sm = col()
         .items_start()
         .gap(24.0)
-        .child(block(
-            "Segmented sm",
-            three(s, "tabs-sm-segmented", "Tabs", page.sm_segmented)
-                .size(Size::Sm)
-                .on_change(|s: &mut crate::State, i| state(s).sm_segmented = i)
-                .build(k),
-            k,
-        ))
-        .child(block(
-            "Underline sm",
-            three(s, "tabs-sm-underline", "Tabs", page.sm_underline)
-                .size(Size::Sm)
-                .underline()
-                .on_change(|s: &mut crate::State, i| state(s).sm_underline = i)
-                .build(k),
-            k,
-        ));
-    let active = ["tab1", "tab2", "tab3"][page.controlled.min(2)];
+        .child(
+            col().items_start().child(Text::new("Segmented sm").size(Size::Sm).secondary().build(k).mb(8.0)).child(
+                Tabs::new(&s.ui, "tabs-sm-segmented", "Tabs", s.pages.tabs.sm_segmented)
+                    .tab("Tab 1")
+                    .tab("Tab 2")
+                    .tab("Tab 3")
+                    .size(Size::Sm)
+                    .on_change(|s: &mut crate::State, i| s.pages.tabs.sm_segmented = i)
+                    .build(k),
+            ),
+        )
+        .child(
+            col().items_start().child(Text::new("Underline sm").size(Size::Sm).secondary().build(k).mb(8.0)).child(
+                Tabs::new(&s.ui, "tabs-sm-underline", "Tabs", s.pages.tabs.sm_underline)
+                    .tab("Tab 1")
+                    .tab("Tab 2")
+                    .tab("Tab 3")
+                    .size(Size::Sm)
+                    .underline()
+                    .on_change(|s: &mut crate::State, i| s.pages.tabs.sm_underline = i)
+                    .build(k),
+            ),
+        );
+    // end
+
+    // code: Controlled
+    let active = ["tab1", "tab2", "tab3"][s.pages.tabs.controlled.min(2)];
     let code = row()
         .h(19.0)
         .mt(0.5)
@@ -128,13 +142,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .fill(k.base)
         .border(1.0, k.hairline)
         .border_layout()
-        .child(kumo_rune::say(active, CODE, k.text_subtle));
+        .child(kumo_rune::say(active, TextStyle::new(11.375, 500.0).lh(16.25).mono(), k.text_subtle));
     let controlled = col()
         .items_start()
         .gap(16.0)
         .child(
-            three(s, "tabs-controlled", "Tabs", page.controlled)
-                .on_change(|s: &mut crate::State, i| state(s).controlled = i)
+            Tabs::new(&s.ui, "tabs-controlled", "Tabs", s.pages.tabs.controlled)
+                .tab("Tab 1")
+                .tab("Tab 2")
+                .tab("Tab 3")
+                .on_change(|s: &mut crate::State, i| s.pages.tabs.controlled = i)
                 .build(k),
         )
         .child(
@@ -144,22 +161,53 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
                 .child(Text::new("Active tab: ").size(Size::Sm).secondary().build(k))
                 .child(code),
         );
+    // end
+
+    // code: Many Tabs
     let many_demo = el().w_full().max_w(448.0).child(
-        many(s, "tabs-many", page.many)
-            .on_change(|s: &mut crate::State, i| state(s).many = i)
+        Tabs::new(&s.ui, "tabs-many", "Tabs", s.pages.tabs.many)
+            .tab("Overview")
+            .tab("Analytics")
+            .tab("Reports")
+            .tab("Notifications")
+            .tab("Settings")
+            .tab("Billing")
+            .tab("Security")
+            .tab("Integrations")
+            .on_change(|s: &mut crate::State, i| s.pages.tabs.many = i)
             .build(k),
     );
+    // end
+
+    // code: Horizontal Overflow
     let overflow = el().w_full().max_w(320.0).child(
-        many(s, "tabs-overflow", page.overflow)
-            .on_change(|s: &mut crate::State, i| state(s).overflow = i)
+        Tabs::new(&s.ui, "tabs-overflow", "Tabs", s.pages.tabs.overflow)
+            .tab("Overview")
+            .tab("Analytics")
+            .tab("Reports")
+            .tab("Notifications")
+            .tab("Settings")
+            .tab("Billing")
+            .tab("Security")
+            .tab("Integrations")
+            .on_change(|s: &mut crate::State, i| s.pages.tabs.overflow = i)
             .build(k),
     );
-    let labels: Vec<&str> =
-        PRODUCTION.iter().chain(EXTRA.iter().take(if page.show_extra { 3 } else { 0 })).copied().collect();
-    let dynamic_tabs = labels.iter().fold(Tabs::new(&s.ui, "tabs-dynamic", "Tabs", page.dynamic), |tabs, label| {
-        tabs.tab(*label)
-    });
-    let dynamic_tabs = dynamic_tabs.on_change(|s: &mut crate::State, i| state(s).dynamic = i).build(k);
+    // end
+
+    // code: Dynamic Tab Count
+    let mut tabs = Tabs::new(&s.ui, "tabs-dynamic", "Tabs", s.pages.tabs.dynamic)
+        .tab("Overview")
+        .tab("Metrics")
+        .tab("Deployments")
+        .tab("Observability")
+        .tab("Domains")
+        .tab("Access")
+        .tab("Settings");
+    if s.pages.tabs.show_extra {
+        tabs = tabs.tab("Analytics").tab("Logs").tab("Security");
+    }
+    let dynamic_tabs = tabs.on_change(|s: &mut crate::State, i| s.pages.tabs.dynamic = i).build(k);
     let toggle = row()
         .px(11.0)
         .py(5.0)
@@ -172,20 +220,15 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
         .focusable(true)
         .press_on_return()
         .cursor(Cursor::Pointer)
-        .on_press(|s: &mut crate::State| state(s).show_extra = !state(s).show_extra)
+        .on_press(|s: &mut crate::State| s.pages.tabs.show_extra = !s.pages.tabs.show_extra)
         .child(Text::new("Toggle extra tabs").size(Size::Sm).build(k));
-    let dynamic = col()
-        .w_full()
-        .max_w(588.0)
-        .gap(12.0)
-        .child(el().w_full().child(dynamic_tabs))
-        .child(
-            row()
-                .items_center()
-                .gap(12.0)
-                .child(toggle)
-                .child(Text::new(if page.show_extra { "10 tabs" } else { "7 tabs" }).size(Size::Sm).secondary().build(k)),
-        );
+    let dynamic = col().w_full().max_w(588.0).gap(12.0).child(el().w_full().child(dynamic_tabs)).child(
+        row().items_center().gap(12.0).child(toggle).child(
+            Text::new(if s.pages.tabs.show_extra { "10 tabs" } else { "7 tabs" }).size(Size::Sm).secondary().build(k),
+        ),
+    );
+    // end
+
     vec![
         ("Default", default),
         ("Segmented", segmented),
