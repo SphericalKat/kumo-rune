@@ -1,6 +1,6 @@
 use kumo_rune::{
-    Button, ButtonVariant, CaptionLayout, DateLabels, DatePicker, DatePickerState, DateRange, DateValue, Popover, Size, Text, Theme,
-    icons,
+    Button, ButtonVariant, CaptionLayout, DateLabels, DatePicker, DatePickerState, DateRange, DateValue, Popover, Size,
+    Text, Theme, icons,
 };
 use rune::{Color, Cursor, El, col, el, row};
 
@@ -13,32 +13,76 @@ const TODAY: DateValue = match DateValue::new(2026, 12, 23) {
 };
 
 pub struct State {
+    // code: Single Date Selection
     single_a: DatePickerState,
     single_b: DatePickerState,
+    // end
+    // code: Multiple Date Selection
     multiple: DatePickerState,
+    // end
+    // code: Date Range Selection
     range: DatePickerState,
+    // end
+    // code: Range with Min/Max Constraints
     range_min_max: DatePickerState,
+    // end
+    // code: Month and Year Dropdowns
     dropdown: DatePickerState,
+    // end
+    // code: With Popover
     pop_single: DatePickerState,
     pop_single_open: bool,
+    // end
+    // code: Date Range with Popover
     pop_range: DatePickerState,
     pop_range_open: bool,
+    // end
+    // code: Date Range with Presets
     presets: DatePickerState,
     presets_open: bool,
+    // end
+    // code: Disabled Dates with Usage Limits
     disabled: DatePickerState,
+    // end
+    // code: Week Starts on Monday
     week: DatePickerState,
+    // end
+    // code: Hidden Weekday Names
     no_weekdays: DatePickerState,
+    // end
+    // code: Paged Navigation
     paged: DatePickerState,
+    // end
+    // code: Reversed Months
     reversed: DatePickerState,
+    // end
+    // code: Focus on Open
     focus: DatePickerState,
+    // end
+    // code: Labels in German
     german: DatePickerState,
+    // end
+    // code: Hidden Weekend Days
     hidden: DatePickerState,
+    // end
+    // code: Devanagari Day Numbers
     devanagari: DatePickerState,
+    // end
+    // code: Arabic Day Numbers
     arabic: DatePickerState,
+    // end
+    // code: No Month Buttons
     hide_nav: DatePickerState,
+    // end
+    // code: Locked Navigation
     disable_nav: DatePickerState,
+    // end
+    // code: Locked Navigation with Dropdowns
     disable_nav_dropdown: DatePickerState,
+    // end
+    // code: Years Newest First
     reverse_years: DatePickerState,
+    // end
 }
 
 impl Default for State {
@@ -74,45 +118,19 @@ impl Default for State {
     }
 }
 
-fn state(s: &mut crate::State) -> &mut State {
-    &mut s.pages.date_picker
+// code: Single Date Selection | Date Range Selection | With Popover | Date Range with Popover | Date Range with Presets
+fn fmt_date(d: DateValue) -> String {
+    format!("{}/{}/{}", d.month(), d.day(), d.year())
 }
+// end
 
+// code: Date Range with Presets
 fn day(year: i32, month: u8, day: u8) -> DateValue {
     DateValue::new(year, month, day).expect("valid date")
 }
 
-fn fmt_date(d: DateValue) -> String {
-    format!("{}/{}/{}", d.month(), d.day(), d.year())
-}
-
-fn single_demo(
-    key: &str,
-    st: &DatePickerState,
-    pick: fn(&mut State) -> &mut DatePickerState,
-    k: &'static Theme,
-) -> El {
-    let words = match st.selected() {
-        Some(d) => format!("Selected: {}", fmt_date(d)),
-        None => "Selected: None".into(),
-    };
-    let picker = DatePicker::new(key, st, move |s: &mut crate::State| pick(state(s)))
-        .today(TODAY)
-        .pad(12.0)
-        .on_select(move |s: &mut crate::State, d| {
-            if let Some(d) = d {
-                pick(state(s)).set_selected(Some(d));
-            }
-        })
-        .build(k);
-    col()
-        .w_fit()
-        .gap(16.0)
-        .child(picker)
-        .child(Text::new(words).size(Size::Sm).secondary().build(k).self_stretch())
-}
-
-fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
+fn preset_list(s: &crate::State, k: &'static Theme) -> El {
+    let today = s.today;
     let last_of = |d: DateValue| day(d.year(), d.month(), DateValue::days_in_month(d.year(), d.month()));
     let prev = day(today.year(), today.month(), 1).add_months(-1).unwrap_or(today);
     let presets: Vec<(&'static str, DateRange)> = vec![
@@ -123,8 +141,9 @@ fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
         ("This month", DateRange::new(day(today.year(), today.month(), 1), last_of(today))),
         ("Last month", DateRange::new(day(prev.year(), prev.month(), 1), last_of(prev))),
     ];
-    let active = page.presets.selected_range();
-    let mut list = col().w_fit().gap(4.0).pl(8.0).pr(8.0).py(8.0).border_sides([0.0, 1.0, 0.0, 0.0], k.hairline).border_layout();
+    let active = s.pages.date_picker.presets.selected_range();
+    let mut list =
+        col().w_fit().gap(4.0).pl(8.0).pr(8.0).py(8.0).border_sides([0.0, 1.0, 0.0, 0.0], k.hairline).border_layout();
     for (label, range) in presets {
         let on = active.is_some_and(|r| r.start == range.start && r.end == range.end);
         let mut item = row()
@@ -140,16 +159,10 @@ fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
             .focusable(true)
             .press_on_return()
             .on_press(move |s: &mut crate::State| {
-                let page = state(s);
-                page.presets.set_selected_range(Some(range));
-                page.presets.set_view_month(range.start.year(), range.start.month());
+                s.pages.date_picker.presets.set_selected_range(Some(range));
+                s.pages.date_picker.presets.set_view_month(range.start.year(), range.start.month());
             })
-            .child(
-                Text::new(label)
-                    .size(Size::Sm)
-                    .color(if on { k.text_inverse } else { k.text_subtle })
-                    .build(k),
-            );
+            .child(Text::new(label).size(Size::Sm).color(if on { k.text_inverse } else { k.text_subtle }).build(k));
         if !on {
             item = item.hover_fill(k.control);
         }
@@ -157,24 +170,36 @@ fn preset_list(page: &State, today: DateValue, k: &'static Theme) -> El {
     }
     list
 }
+// end
 
 /// Writes a number with the ten digits that start at `zero`, such as `'०'`.
+// code: Devanagari Day Numbers | Arabic Day Numbers
 fn local_digits(n: i32, zero: u32) -> String {
     n.to_string().chars().map(|c| char::from_u32(zero + c.to_digit(10).unwrap_or(0)).unwrap_or(c)).collect()
 }
 
-/// The labels for day numbers in another script: the month title has their digits too.
 fn local_digit_labels(zero: u32) -> DateLabels {
     DateLabels::new().format_month_title(move |month, labels| {
         format!("{} {}", labels.month_name(month.month), local_digits(month.year, zero))
     })
 }
+// end
 
 /// The calendar's words in German, as react-day-picker's `de` locale writes them.
 fn german_labels() -> DateLabels {
     DateLabels::new()
         .months([
-            "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November",
+            "Januar",
+            "Februar",
+            "März",
+            "April",
+            "Mai",
+            "Juni",
+            "Juli",
+            "August",
+            "September",
+            "Oktober",
+            "November",
             "Dezember",
         ])
         .weekdays_full(["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"])
@@ -185,25 +210,72 @@ fn german_labels() -> DateLabels {
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let page = &s.pages.date_picker;
-    let single_a = single_demo("dp-single-a", &page.single_a, |p| &mut p.single_a, k);
-    let single_b = single_demo("dp-single-b", &page.single_b, |p| &mut p.single_b, k);
+    // code: Single Date Selection
+    let single_a_words = match s.pages.date_picker.single_a.selected() {
+        Some(d) => format!("Selected: {}", fmt_date(d)),
+        None => "Selected: None".into(),
+    };
+    let single_a = col()
+        .w_fit()
+        .gap(16.0)
+        .child(
+            DatePicker::new("dp-single-a", &s.pages.date_picker.single_a, |s: &mut crate::State| {
+                &mut s.pages.date_picker.single_a
+            })
+            .today(DateValue::new(2026, 12, 23).expect("valid date"))
+            .pad(12.0)
+            .on_select(|s: &mut crate::State, d| {
+                if let Some(d) = d {
+                    s.pages.date_picker.single_a.set_selected(Some(d));
+                }
+            })
+            .build(k),
+        )
+        .child(Text::new(single_a_words).size(Size::Sm).secondary().build(k).self_stretch());
 
-    let many_words = format!("Selected: {} date(s)", page.multiple.selected_dates().len());
+    let single_b_words = match s.pages.date_picker.single_b.selected() {
+        Some(d) => format!("Selected: {}", fmt_date(d)),
+        None => "Selected: None".into(),
+    };
+    let single_b = col()
+        .w_fit()
+        .gap(16.0)
+        .child(
+            DatePicker::new("dp-single-b", &s.pages.date_picker.single_b, |s: &mut crate::State| {
+                &mut s.pages.date_picker.single_b
+            })
+            .today(DateValue::new(2026, 12, 23).expect("valid date"))
+            .pad(12.0)
+            .on_select(|s: &mut crate::State, d| {
+                if let Some(d) = d {
+                    s.pages.date_picker.single_b.set_selected(Some(d));
+                }
+            })
+            .build(k),
+        )
+        .child(Text::new(single_b_words).size(Size::Sm).secondary().build(k).self_stretch());
+    // end
+
+    // code: Multiple Date Selection
+    let multiple_words = format!("Selected: {} date(s)", s.pages.date_picker.multiple.selected_dates().len());
     let multiple = col()
         .w_fit()
         .gap(16.0)
         .child(
-            DatePicker::new("dp-multiple", &page.multiple, |s: &mut crate::State| &mut state(s).multiple)
-                .today(TODAY)
-                .max(5)
-                .pad(12.0)
-                .on_select_many(|s: &mut crate::State, dates| state(s).multiple.set_selected_dates(dates))
-                .build(k),
+            DatePicker::new("dp-multiple", &s.pages.date_picker.multiple, |s: &mut crate::State| {
+                &mut s.pages.date_picker.multiple
+            })
+            .today(DateValue::new(2026, 12, 23).expect("valid date"))
+            .max(5)
+            .pad(12.0)
+            .on_select_many(|s: &mut crate::State, dates| s.pages.date_picker.multiple.set_selected_dates(dates))
+            .build(k),
         )
-        .child(Text::new(many_words).size(Size::Sm).secondary().build(k).self_stretch());
+        .child(Text::new(multiple_words).size(Size::Sm).secondary().build(k).self_stretch());
+    // end
 
-    let range_words = match page.range.selected_range() {
+    // code: Date Range Selection
+    let range_words = match s.pages.date_picker.range.selected_range() {
         Some(r) => format!("Range: {} - {}", fmt_date(r.start), fmt_date(r.end)),
         None => "Range: None".into(),
     };
@@ -211,225 +283,269 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .w_fit()
         .gap(16.0)
         .child(
-            DatePicker::new("dp-range", &page.range, |s: &mut crate::State| &mut state(s).range)
-                .today(TODAY)
-                .months(2)
-                .pad(12.0)
-                .on_select_range(|s: &mut crate::State, r| state(s).range.set_selected_range(r))
-                .build(k),
+            DatePicker::new("dp-range", &s.pages.date_picker.range, |s: &mut crate::State| {
+                &mut s.pages.date_picker.range
+            })
+            .today(DateValue::new(2026, 12, 23).expect("valid date"))
+            .months(2)
+            .pad(12.0)
+            .on_select_range(|s: &mut crate::State, r| s.pages.date_picker.range.set_selected_range(r))
+            .build(k),
         )
         .child(Text::new(range_words).size(Size::Sm).secondary().build(k).self_stretch());
+    // end
 
-    let range_min_max = DatePicker::new("dp-range-mm", &page.range_min_max, |s: &mut crate::State| {
-        &mut state(s).range_min_max
+    // code: Range with Min/Max Constraints
+    let range_min_max = DatePicker::new("dp-range-mm", &s.pages.date_picker.range_min_max, |s: &mut crate::State| {
+        &mut s.pages.date_picker.range_min_max
     })
-    .today(TODAY)
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
     .min(3)
     .max(7)
     .pad(12.0)
-    .on_select_range(|s: &mut crate::State, r| state(s).range_min_max.set_selected_range(r))
-    .footer(
-        row()
-            .h(18.5714)
-            .items_center()
-            .child(Text::new("Select 3-7 nights").size(Size::Xs).secondary().build(k)),
-    )
+    .on_select_range(|s: &mut crate::State, r| s.pages.date_picker.range_min_max.set_selected_range(r))
+    .footer(row().h(18.5714).items_center().child(Text::new("Select 3-7 nights").size(Size::Xs).secondary().build(k)))
     .build(k);
+    // end
 
-    let dropdown = DatePicker::new("dp-dropdown", &page.dropdown, |s: &mut crate::State| &mut state(s).dropdown)
-        .today(TODAY)
-        .caption_layout(CaptionLayout::Dropdown)
-        .start_month(day(2020, 1, 1))
-        .end_month(day(2030, 12, 1))
-        .pad(12.0)
-        .build(k);
+    // code: Month and Year Dropdowns
+    let dropdown = DatePicker::new("dp-dropdown", &s.pages.date_picker.dropdown, |s: &mut crate::State| {
+        &mut s.pages.date_picker.dropdown
+    })
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
+    .caption_layout(CaptionLayout::Dropdown)
+    .start_month(DateValue::new(2020, 1, 1).expect("valid date"))
+    .end_month(DateValue::new(2030, 12, 1).expect("valid date"))
+    .pad(12.0)
+    .build(k);
+    // end
 
-    let single_label = page.pop_single.selected().map_or_else(|| "Pick a date".into(), fmt_date);
-    let pop_single = Popover::new(&s.ui, "dp-pop-single", page.pop_single_open)
+    // code: With Popover
+    let single_label = s.pages.date_picker.pop_single.selected().map_or_else(|| "Pick a date".into(), fmt_date);
+    let pop_single = Popover::new(&s.ui, "dp-pop-single", s.pages.date_picker.pop_single_open)
         .pad(12.0)
         .content(
-            DatePicker::new("dp-pop-single-cal", &page.pop_single, |s: &mut crate::State| &mut state(s).pop_single)
-                .today(s.today)
-                .on_select(|s: &mut crate::State, d| state(s).pop_single.set_selected(d))
-                .build(k),
+            DatePicker::new("dp-pop-single-cal", &s.pages.date_picker.pop_single, |s: &mut crate::State| {
+                &mut s.pages.date_picker.pop_single
+            })
+            .today(s.today)
+            .on_select(|s: &mut crate::State, d| s.pages.date_picker.pop_single.set_selected(d))
+            .build(k),
         )
-        .on_open_change(|s: &mut crate::State, open| state(s).pop_single_open = open)
+        .on_open_change(|s: &mut crate::State, open| s.pages.date_picker.pop_single_open = open)
         .build(
-            Button::new(single_label)
-                .variant(ButtonVariant::Outline)
-                .icon(&icons::CALENDAR_DOTS)
-                .build(k),
+            Button::new(single_label).variant(ButtonVariant::Outline).icon(&icons::CALENDAR_DOTS).build(k),
             k,
             layer,
         );
+    // end
 
-    let range_label = match page.pop_range.selected_range() {
+    // code: Date Range with Popover
+    let range_label = match s.pages.date_picker.pop_range.selected_range() {
         Some(r) => format!("{} \u{2013} {}", fmt_date(r.start), fmt_date(r.end)),
         None => "Select dates".into(),
     };
-    let pop_range = Popover::new(&s.ui, "dp-pop-range", page.pop_range_open)
+    let pop_range = Popover::new(&s.ui, "dp-pop-range", s.pages.date_picker.pop_range_open)
         .pad(12.0)
         .content(
-            DatePicker::new("dp-pop-range-cal", &page.pop_range, |s: &mut crate::State| &mut state(s).pop_range)
-                .today(s.today)
-                .months(2)
-                .on_select_range(|s: &mut crate::State, r| state(s).pop_range.set_selected_range(r))
-                .build(k),
+            DatePicker::new("dp-pop-range-cal", &s.pages.date_picker.pop_range, |s: &mut crate::State| {
+                &mut s.pages.date_picker.pop_range
+            })
+            .today(s.today)
+            .months(2)
+            .on_select_range(|s: &mut crate::State, r| s.pages.date_picker.pop_range.set_selected_range(r))
+            .build(k),
         )
-        .on_open_change(|s: &mut crate::State, open| state(s).pop_range_open = open)
-        .build(
-            Button::new(range_label)
-                .variant(ButtonVariant::Outline)
-                .icon(&icons::CALENDAR_DOTS)
-                .build(k),
-            k,
-            layer,
-        );
+        .on_open_change(|s: &mut crate::State, open| s.pages.date_picker.pop_range_open = open)
+        .build(Button::new(range_label).variant(ButtonVariant::Outline).icon(&icons::CALENDAR_DOTS).build(k), k, layer);
+    // end
 
-    let preset_label = match page.presets.selected_range() {
+    // code: Date Range with Presets
+    let preset_label = match s.pages.date_picker.presets.selected_range() {
         Some(r) => format!("{} \u{2013} {}", fmt_date(r.start), fmt_date(r.end)),
         None => "Select dates".into(),
     };
-    let presets_content = row().w_fit().items_stretch().child(preset_list(page, s.today, k)).child(
+    let presets_content = row().w_fit().items_stretch().child(preset_list(s, k)).child(
         el().padding(12.0).child(
-            DatePicker::new("dp-presets-cal", &page.presets, |s: &mut crate::State| &mut state(s).presets)
-                .today(s.today)
-                .months(2)
-                .on_select_range(|s: &mut crate::State, r| state(s).presets.set_selected_range(r))
-                .build(k),
+            DatePicker::new("dp-presets-cal", &s.pages.date_picker.presets, |s: &mut crate::State| {
+                &mut s.pages.date_picker.presets
+            })
+            .today(s.today)
+            .months(2)
+            .on_select_range(|s: &mut crate::State, r| s.pages.date_picker.presets.set_selected_range(r))
+            .build(k),
         ),
     );
-    let presets = Popover::new(&s.ui, "dp-presets", page.presets_open)
+    let presets = Popover::new(&s.ui, "dp-presets", s.pages.date_picker.presets_open)
         .pad(0.0)
         .content(presets_content)
-        .on_open_change(|s: &mut crate::State, open| state(s).presets_open = open)
+        .on_open_change(|s: &mut crate::State, open| s.pages.date_picker.presets_open = open)
         .build(
-            Button::new(preset_label)
-                .variant(ButtonVariant::Outline)
-                .icon(&icons::CALENDAR_DOTS)
-                .build(k),
+            Button::new(preset_label).variant(ButtonVariant::Outline).icon(&icons::CALENDAR_DOTS).build(k),
             k,
             layer,
         );
+    // end
 
+    // code: Disabled Dates with Usage Limits
     let disabled_words = format!(
         "{}/5 days selected. Grayed dates are unavailable.",
-        page.disabled.selected_dates().len()
+        s.pages.date_picker.disabled.selected_dates().len()
     );
-    let disabled = DatePicker::new("dp-disabled", &page.disabled, |s: &mut crate::State| &mut state(s).disabled)
-        .today(TODAY)
-        .max(5)
-        .unavailable(|d| d.year() == 2026 && d.month() == 12 && matches!(d.day(), 5 | 12 | 18 | 25))
-        .fixed_weeks(true)
-        .pad(12.0)
-        .on_select_many(|s: &mut crate::State, dates| state(s).disabled.set_selected_dates(dates))
-        .footer(
-            col()
-                .w_full()
-                .pt(8.0)
-                .child(Text::new(disabled_words).size(Size::Xs).secondary().build(k)),
-        )
-        .build(k);
-
-    let week = DatePicker::new("dp-week", &page.week, |s: &mut crate::State| &mut state(s).week)
-        .today(TODAY)
-        .week_starts_on(kumo_rune::Weekday::Monday)
-        .pad(12.0)
-        .build(k);
-
-    let no_weekdays = DatePicker::new("dp-no-weekdays", &page.no_weekdays, |s: &mut crate::State| {
-        &mut state(s).no_weekdays
+    let disabled = DatePicker::new("dp-disabled", &s.pages.date_picker.disabled, |s: &mut crate::State| {
+        &mut s.pages.date_picker.disabled
     })
-    .today(TODAY)
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
+    .max(5)
+    .unavailable(|d| d.year() == 2026 && d.month() == 12 && matches!(d.day(), 5 | 12 | 18 | 25))
+    .fixed_weeks(true)
+    .pad(12.0)
+    .on_select_many(|s: &mut crate::State, dates| s.pages.date_picker.disabled.set_selected_dates(dates))
+    .footer(col().w_full().pt(8.0).child(Text::new(disabled_words).size(Size::Xs).secondary().build(k)))
+    .build(k);
+    // end
+
+    // code: Week Starts on Monday
+    let week =
+        DatePicker::new("dp-week", &s.pages.date_picker.week, |s: &mut crate::State| &mut s.pages.date_picker.week)
+            .today(DateValue::new(2026, 12, 23).expect("valid date"))
+            .week_starts_on(kumo_rune::Weekday::Monday)
+            .pad(12.0)
+            .build(k);
+    // end
+
+    // code: Hidden Weekday Names
+    let no_weekdays = DatePicker::new("dp-no-weekdays", &s.pages.date_picker.no_weekdays, |s: &mut crate::State| {
+        &mut s.pages.date_picker.no_weekdays
+    })
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
     .hide_weekdays(true)
     .pad(12.0)
     .build(k);
+    // end
 
-    let paged = DatePicker::new("dp-paged", &page.paged, |s: &mut crate::State| &mut state(s).paged)
-        .today(TODAY)
-        .months(2)
-        .paged_navigation(true)
-        .pad(12.0)
-        .build(k);
+    // code: Paged Navigation
+    let paged =
+        DatePicker::new("dp-paged", &s.pages.date_picker.paged, |s: &mut crate::State| &mut s.pages.date_picker.paged)
+            .today(DateValue::new(2026, 12, 23).expect("valid date"))
+            .months(2)
+            .paged_navigation(true)
+            .pad(12.0)
+            .build(k);
+    // end
 
-    let reversed = DatePicker::new("dp-reversed", &page.reversed, |s: &mut crate::State| &mut state(s).reversed)
-        .today(TODAY)
-        .months(2)
-        .reverse_months(true)
-        .pad(12.0)
-        .build(k);
-
-    let focus = DatePicker::new("dp-focus", &page.focus, |s: &mut crate::State| &mut state(s).focus)
-        .today(TODAY)
-        .auto_focus(true)
-        .pad(12.0)
-        .build(k);
-
-    let german = DatePicker::new("dp-german", &page.german, |s: &mut crate::State| &mut state(s).german)
-        .today(TODAY)
-        .week_starts_on(kumo_rune::Weekday::Monday)
-        .labels(german_labels())
-        .day_state_labels("Heute", "ausgewählt")
-        .pad(12.0)
-        .build(k);
-
-    let hidden = DatePicker::new("dp-hidden", &page.hidden, |s: &mut crate::State| &mut state(s).hidden)
-        .today(TODAY)
-        .hidden(|d| matches!(d.weekday(), kumo_rune::Weekday::Saturday | kumo_rune::Weekday::Sunday))
-        .pad(12.0)
-        .build(k);
-
-    let devanagari = DatePicker::new("dp-devanagari", &page.devanagari, |s: &mut crate::State| {
-        &mut state(s).devanagari
+    // code: Reversed Months
+    let reversed = DatePicker::new("dp-reversed", &s.pages.date_picker.reversed, |s: &mut crate::State| {
+        &mut s.pages.date_picker.reversed
     })
-    .today(TODAY)
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
+    .months(2)
+    .reverse_months(true)
+    .pad(12.0)
+    .build(k);
+    // end
+
+    // code: Focus on Open
+    let focus =
+        DatePicker::new("dp-focus", &s.pages.date_picker.focus, |s: &mut crate::State| &mut s.pages.date_picker.focus)
+            .today(DateValue::new(2026, 12, 23).expect("valid date"))
+            .auto_focus(true)
+            .pad(12.0)
+            .build(k);
+    // end
+
+    // code: Labels in German
+    let german = DatePicker::new("dp-german", &s.pages.date_picker.german, |s: &mut crate::State| {
+        &mut s.pages.date_picker.german
+    })
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
+    .week_starts_on(kumo_rune::Weekday::Monday)
+    .labels(german_labels())
+    .day_state_labels("Heute", "ausgewählt")
+    .pad(12.0)
+    .build(k);
+    // end
+
+    // code: Hidden Weekend Days
+    let hidden = DatePicker::new("dp-hidden", &s.pages.date_picker.hidden, |s: &mut crate::State| {
+        &mut s.pages.date_picker.hidden
+    })
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
+    .hidden(|d| matches!(d.weekday(), kumo_rune::Weekday::Saturday | kumo_rune::Weekday::Sunday))
+    .pad(12.0)
+    .build(k);
+    // end
+
+    // code: Devanagari Day Numbers
+    let devanagari = DatePicker::new("dp-devanagari", &s.pages.date_picker.devanagari, |s: &mut crate::State| {
+        &mut s.pages.date_picker.devanagari
+    })
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
     .labels(local_digit_labels(0x0966))
     .day_text(|d| local_digits(i32::from(d.day()), 0x0966))
     .pad(12.0)
     .build(k);
+    // end
 
-    let arabic = DatePicker::new("dp-arabic", &page.arabic, |s: &mut crate::State| &mut state(s).arabic)
-        .today(TODAY)
-        .labels(local_digit_labels(0x0660))
-        .day_text(|d| local_digits(i32::from(d.day()), 0x0660))
-        .pad(12.0)
-        .build(k);
-
-    let hide_nav = DatePicker::new("dp-hide-nav", &page.hide_nav, |s: &mut crate::State| &mut state(s).hide_nav)
-        .today(TODAY)
-        .hide_navigation(true)
-        .pad(12.0)
-        .build(k);
-
-    let disable_nav = DatePicker::new("dp-disable-nav", &page.disable_nav, |s: &mut crate::State| {
-        &mut state(s).disable_nav
+    // code: Arabic Day Numbers
+    let arabic = DatePicker::new("dp-arabic", &s.pages.date_picker.arabic, |s: &mut crate::State| {
+        &mut s.pages.date_picker.arabic
     })
-    .today(TODAY)
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
+    .labels(local_digit_labels(0x0660))
+    .day_text(|d| local_digits(i32::from(d.day()), 0x0660))
+    .pad(12.0)
+    .build(k);
+    // end
+
+    // code: No Month Buttons
+    let hide_nav = DatePicker::new("dp-hide-nav", &s.pages.date_picker.hide_nav, |s: &mut crate::State| {
+        &mut s.pages.date_picker.hide_nav
+    })
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
+    .hide_navigation(true)
+    .pad(12.0)
+    .build(k);
+    // end
+
+    // code: Locked Navigation
+    let disable_nav = DatePicker::new("dp-disable-nav", &s.pages.date_picker.disable_nav, |s: &mut crate::State| {
+        &mut s.pages.date_picker.disable_nav
+    })
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
     .disable_navigation(true)
     .pad(12.0)
     .build(k);
+    // end
 
-    let disable_nav_dropdown = DatePicker::new("dp-disable-nav-dropdown", &page.disable_nav_dropdown, |s: &mut crate::State| {
-        &mut state(s).disable_nav_dropdown
-    })
-    .today(TODAY)
+    // code: Locked Navigation with Dropdowns
+    let disable_nav_dropdown = DatePicker::new(
+        "dp-disable-nav-dropdown",
+        &s.pages.date_picker.disable_nav_dropdown,
+        |s: &mut crate::State| &mut s.pages.date_picker.disable_nav_dropdown,
+    )
+    .today(DateValue::new(2026, 12, 23).expect("valid date"))
     .caption_layout(CaptionLayout::Dropdown)
-    .start_month(day(2020, 1, 1))
-    .end_month(day(2030, 12, 1))
+    .start_month(DateValue::new(2020, 1, 1).expect("valid date"))
+    .end_month(DateValue::new(2030, 12, 1).expect("valid date"))
     .disable_navigation(true)
     .pad(12.0)
     .build(k);
+    // end
 
-    let reverse_years = DatePicker::new("dp-reverse-years", &page.reverse_years, |s: &mut crate::State| {
-        &mut state(s).reverse_years
-    })
-    .today(TODAY)
-    .caption_layout(CaptionLayout::Dropdown)
-    .start_month(day(2020, 1, 1))
-    .end_month(day(2030, 12, 1))
-    .reverse_years(true)
-    .pad(12.0)
-    .build(k);
+    // code: Years Newest First
+    let reverse_years =
+        DatePicker::new("dp-reverse-years", &s.pages.date_picker.reverse_years, |s: &mut crate::State| {
+            &mut s.pages.date_picker.reverse_years
+        })
+        .today(DateValue::new(2026, 12, 23).expect("valid date"))
+        .caption_layout(CaptionLayout::Dropdown)
+        .start_month(DateValue::new(2020, 1, 1).expect("valid date"))
+        .end_month(DateValue::new(2030, 12, 1).expect("valid date"))
+        .reverse_years(true)
+        .pad(12.0)
+        .build(k);
+    // end
 
     vec![
         ("Single Date Selection", single_a),
