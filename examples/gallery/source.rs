@@ -131,7 +131,7 @@ fn cut(slug: &str, source: &'static str) -> Snippets {
                 let parts = parts.entry(name).or_default();
                 match parts.last_mut() {
                     // Fields that follow each other in the file make one struct.
-                    Some(last) if in_state => {
+                    Some(last) if in_state && last.starts_with("struct State {") => {
                         last.truncate(last.len() - "}".len());
                         last.push_str(part.trim_start_matches("struct State {\n"));
                     }
