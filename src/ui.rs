@@ -459,15 +459,10 @@ impl TabStops {
             in_bar: false,
             labels: Vec::new(),
         });
-        let remembered = stop.labels.get(stop.index).filter(|name| !name.is_empty());
-        stop.index = match remembered {
-            Some(name) => labels.iter().position(|label| label == name).unwrap_or(selected),
-            None if stop.index < labels.len() => stop.index,
-            None => selected,
-        };
-        if stop.selected != selected && !stop.in_bar {
-            stop.index = selected;
-        }
+        // The app moved its selection when the tab it selected last time is not the one it selects now.
+        let moved = follow(&stop.labels, labels, stop.selected) != Some(selected);
+        stop.index =
+            if moved && !stop.in_bar { selected } else { follow(&stop.labels, labels, stop.index).unwrap_or(selected) };
         stop.selected = selected;
         stop.labels = labels.iter().map(|label| label.to_string()).collect();
         stop.index
@@ -482,6 +477,27 @@ impl TabStops {
             stop.index = index;
         }
     }
+}
+
+/// Where the tab at `index` of the last build is now, in `labels`.
+///
+/// It keeps `index` when its label is unchanged or when the tab count is unchanged, so a renamed tab stays.
+/// Otherwise it takes the tab with the same label that is nearest to `index`, or none when no tab has that label.
+fn follow(old: &[String], labels: &[&str], index: usize) -> Option<usize> {
+    let before = old.get(index).filter(|name| !name.is_empty());
+    if before.is_some_and(|name| labels.get(index) == Some(&name.as_str())) {
+        return Some(index);
+    }
+    if old.len() == labels.len() && index < labels.len() {
+        return Some(index);
+    }
+    let name = before?;
+    labels
+        .iter()
+        .enumerate()
+        .filter(|(_, label)| **label == name.as_str())
+        .map(|(at, _)| at)
+        .min_by_key(|at| at.abs_diff(index))
 }
 
 /// The highlight, the open submenu and the trigger's box of one menu.
