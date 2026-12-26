@@ -16,7 +16,8 @@ use super::labels::Labels;
 use super::types::{ArtifactsError, ErrorCode, ListResource, LoadFailure, Page, Resource, TreeEntry, TreeEntryType};
 use super::util::{find_paths, match_positions};
 use crate::base::{
-    EASE, EASE_OUT, FAST, SHADOW_XS, Size, fade, focus_ring, glyph, on, ringed, say, say_pretty, still, whole_pixels,
+    EASE, EASE_OUT, FAST, SHADOW_XS, Size, fade, focus_line_ring, focus_ring, glyph, on, ringed, say, say_pretty,
+    still, whole_pixels,
 };
 use crate::input::bare;
 use crate::loader::{SkeletonLine, spinner};
@@ -2011,7 +2012,7 @@ pub(super) fn banner_action(label: &str, loading: bool, press: TxHandler, k: &Th
         Cursor::Pointer
     });
     let edge_el = el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0)).corners([5.0; 4]).border(1.0, edge).inert();
-    let body = ringed(body, 0.0, Color::TRANSPARENT, SHADOW_XS).child(edge_el);
+    let body = focus_line_ring(ringed(body, 0.0, Color::TRANSPARENT, SHADOW_XS).child(edge_el), 5.0, k);
     let mut button = headless::Button::new(focus_ring(body, k)).label(label).disabled(loading);
     if !loading {
         button = button.on_press(press);
