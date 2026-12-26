@@ -344,6 +344,8 @@ LayerDialog::new(&s.ui, "rename", "Rename", form, s.open)
 Use `gap` for the distance from the trigger, and `align_offset` to shift the panel along the trigger's edge.
 Use `arrow(false)` to hide the arrow, and `anchor` to place the panel next to another element.
 A `Tooltip` follows the pointer with `track_cursor_axis`.
+Lists (`Select`, `Autocomplete`, `Combobox`) take `side`, `align` and `align_offset` too.
+A list opens above its field when there is no room below, and never beside it.
 
 ```rust
 Popover::new(&s.ui, "help", s.help_open)

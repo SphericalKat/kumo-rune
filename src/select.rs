@@ -607,6 +607,7 @@ impl<'a> Select<'a> {
     }
 
     /// The visible name above the trigger. Also names the control for screen readers.
+    /// A press on the name focuses the trigger and opens or closes the list.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         let label = label.into();
         if self.name.is_none() {
