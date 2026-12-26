@@ -14,7 +14,12 @@ use crate::Ui;
 use crate::dialog::SwipeDirection;
 
 /// Points a finger moves before a touch is decided. Rune's pan slop.
-const SLOP: f32 = 8.0;
+const TOUCH_SLOP: f32 = 8.0;
+/// Points a mouse moves before a drag is decided. Base UI's `MIN_SWIPE_THRESHOLD`.
+const MOUSE_SLOP: f32 = 10.0;
+/// The mouse rim of a sheet: the top 29 points, the bottom 6 and the sides 6, as Kumo measures it.
+const RIM_TOP: f32 = 29.0;
+const RIM_EDGE: f32 = 6.0;
 
 /// Makes swipes on parts of a phone sheet move the sheet with `key`.
 pub(crate) struct Swipe {
@@ -28,19 +33,45 @@ impl Swipe {
         Self { lens: ui.lens.clone(), key: key.to_owned(), direction }
     }
 
-    /// Puts the swipe on `el`. `scroll` is `[offset, max]` of the scroll view that `el` holds, and `[0.0, 0.0]` when it holds none.
+    /// Puts a finger swipe on `el`. `scroll` is `[offset, max]` of the scroll view that `el` holds, and `[0.0, 0.0]` when it holds none.
     pub(crate) fn claim(&self, el: El, scroll: [f32; 2]) -> El {
-        let (direction, lens, key) = (self.direction, self.lens.clone(), self.key.clone());
+        let direction = self.direction;
         el.on_gesture_arena_handler_when(
             |_: (f32, f32), touch: bool| touch,
             move |arena: &mut GestureArena| {
-                arena.add(SwipeMember::new(direction, scroll));
+                arena.add(SwipeMember::new(direction, scroll, TOUCH_SLOP));
             },
-            GestureArenaHandler::from_erased(move |state: StateAccess<'_>, out: ArenaOutput, tx: &mut Tx| {
-                step(&lens, &key, direction, state, out, tx);
-            }),
+            self.handler(),
         )
     }
+
+    /// Puts a mouse drag on the rim of the sheet on `el`: the handle and the edge outside the content. `rect` is the layout rect `[x, y, w, h]` of the sheet.
+    pub(crate) fn claim_rim(&self, el: El, rect: [f32; 4]) -> El {
+        let direction = self.direction;
+        el.on_gesture_arena_handler_when(
+            move |pos: (f32, f32), touch: bool| !touch && on_rim(pos, rect),
+            move |arena: &mut GestureArena| {
+                arena.add(SwipeMember::new(direction, [0.0, 0.0], MOUSE_SLOP));
+            },
+            self.handler(),
+        )
+    }
+
+    fn handler(&self) -> GestureArenaHandler {
+        let (direction, lens, key) = (self.direction, self.lens.clone(), self.key.clone());
+        GestureArenaHandler::from_erased(move |state: StateAccess<'_>, out: ArenaOutput, tx: &mut Tx| {
+            step(&lens, &key, direction, state, out, tx);
+        })
+    }
+}
+
+/// Whether a press at `pos` is on the rim of the sheet at `rect`.
+fn on_rim(pos: (f32, f32), rect: [f32; 4]) -> bool {
+    let (x, y) = (pos.0 - rect[0], pos.1 - rect[1]);
+    let [_, _, w, h] = rect;
+    (0.0..=w).contains(&x)
+        && (0.0..=h).contains(&y)
+        && (y < RIM_TOP || y > h - RIM_EDGE || x < RIM_EDGE || x > w - RIM_EDGE)
 }
 
 fn step(lens: &Lens<Ui>, key: &str, direction: SwipeDirection, state: StateAccess<'_>, out: ArenaOutput, tx: &mut Tx) {
@@ -80,13 +111,14 @@ enum Touch {
 struct SwipeMember {
     direction: SwipeDirection,
     scroll: [f32; 2],
+    slop: f32,
     origin: (f32, f32),
     touch: Touch,
 }
 
 impl SwipeMember {
-    fn new(direction: SwipeDirection, scroll: [f32; 2]) -> Self {
-        Self { direction, scroll, origin: (0.0, 0.0), touch: Touch::Idle }
+    fn new(direction: SwipeDirection, scroll: [f32; 2], slop: f32) -> Self {
+        Self { direction, scroll, slop, origin: (0.0, 0.0), touch: Touch::Idle }
     }
 
     /// Whether the content can scroll when the finger moves `sign` along the swipe axis.
@@ -100,7 +132,7 @@ impl SwipeMember {
 
     fn decide(&mut self, contact: u64, ev: rune::ArenaPointerEvent, out: &mut Vec<RecognizerOutput>) -> ArenaDecision {
         let (dx, dy) = (ev.pos.0 - self.origin.0, ev.pos.1 - self.origin.1);
-        if dx * dx + dy * dy < SLOP * SLOP {
+        if dx * dx + dy * dy < self.slop * self.slop {
             return ArenaDecision::Pending;
         }
         let (along, across) = if is_vertical(self.direction) { (dy, dx) } else { (dx, dy) };

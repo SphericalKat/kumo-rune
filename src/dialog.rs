@@ -874,6 +874,10 @@ impl<'a> LayerDialog<'a> {
                 Curve::tween_proportional(0.45, DRAWER)
             };
             card = card.offset_motion(back);
+            // A mouse drags the sheet only on its rim, as Base UI does: the content takes the pointer.
+            if let Some(swipe) = &swipe {
+                card = swipe.claim_rim(card, self.ui.panel_rect(&self.key).unwrap_or_default());
+            }
             // The swipe that closes the sheet sets how it leaves, so the sheet closes one build later.
             if sheet.leaving.is_some() {
                 let leave = TxHandler::from_erased(move |s, tx| {
