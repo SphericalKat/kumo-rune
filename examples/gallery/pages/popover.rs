@@ -26,6 +26,10 @@ pub struct State {
     complete_count: u32,
     complete_last: Option<bool>,
     hover_default: bool,
+    focus: bool,
+    focus_missing: bool,
+    focus_hover: bool,
+    focus_pressed: String,
 }
 
 fn state(s: &mut crate::State) -> &mut State {
@@ -287,8 +291,10 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             state(s).complete_last = Some(open);
         });
     let last = page.complete_last.map_or("none".to_owned(), |open| open.to_string());
-    let reported =
-        Text::new(format!("Reported {} times, last value {last}", page.complete_count)).size(Size::Sm).build(k);
+    let reported = Text::new(format!("Reported {} times, last value {last}", page.complete_count))
+        .size(Size::Sm)
+        .build(k)
+        .key("pop-complete-count");
     let complete_demo = row()
         .flex_wrap()
         .gap(12.0)
@@ -307,6 +313,42 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         "Open on hover, default delay",
         hover_default.build(Button::new("Hover for default").build(k), k, layer),
     ));
+    let pressed = |name: &'static str| move |s: &mut crate::State| state(s).focus_pressed = name.to_owned();
+    let target = Button::new("Final focus target").on_press(pressed("target")).build(k).key("pop-focus-final");
+    let focus_pop = Popover::new(&s.ui, "pop-focus", page.focus)
+        .title("Focus on open and close")
+        .description("Focus goes to the button in this panel when it opens, and back to the target when it closes.")
+        .initial_focus("pop-focus-input")
+        .final_focus("pop-focus-final")
+        .on_open_change(|s: &mut crate::State, open| state(s).focus = open);
+    let focus_in = Button::new("Panel button").on_press(pressed("panel")).build(k).key("pop-focus-input");
+    let focus_pop = focus_pop.content(row().mt(12.0).child(focus_in));
+    let missing_pop = Popover::new(&s.ui, "pop-focus-missing", page.focus_missing)
+        .title("Missing final key")
+        .description("The final focus key names no element, so the focus goes back to the trigger.")
+        .final_focus("no-such-key")
+        .on_open_change(|s: &mut crate::State, open| state(s).focus_missing = open);
+    let hover_in =
+        Button::new("Hover panel button").on_press(pressed("hover panel")).build(k).key("pop-focus-hover-input");
+    let hover_pop = Popover::new(&s.ui, "pop-focus-hover", page.focus_hover)
+        .open_on_hover(None)
+        .title("Hover opens without focus")
+        .description("A panel opened by hover takes no focus.")
+        .initial_focus("pop-focus-hover-input")
+        .final_focus("pop-focus-final")
+        .on_open_change(|s: &mut crate::State, open| state(s).focus_hover = open);
+    let hover_pop = hover_pop.content(row().mt(12.0).child(hover_in));
+    let focus_row = row()
+        .flex_wrap()
+        .gap(12.0)
+        .items_center()
+        .child(focus_pop.build(Button::new("Open with focus").build(k), k, layer))
+        .child(hover_pop.build(Button::new("Hover with focus").build(k), k, layer))
+        .child(missing_pop.build(Button::new("Missing key").build(k), k, layer))
+        .child(target);
+    let last = if page.focus_pressed.is_empty() { "none".to_owned() } else { page.focus_pressed.clone() };
+    let readout = Text::new(format!("Last pressed: {last}")).size(Size::Sm).build(k).key("pop-focus-pressed");
+    out.push(("Focus on open and close", col().gap(8.0).child(focus_row).child(readout)));
     out
 }
 

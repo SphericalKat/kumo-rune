@@ -170,7 +170,7 @@ fn local_digit_labels(zero: u32) -> DateLabels {
     })
 }
 
-/// The calendar's words in German. Every other word keeps Rune's English default.
+/// The calendar's words in German, as react-day-picker's `de` locale writes them.
 fn german_labels() -> DateLabels {
     DateLabels::new()
         .months([
@@ -179,6 +179,9 @@ fn german_labels() -> DateLabels {
         ])
         .weekdays_full(["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"])
         .weekdays_short(["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"])
+        .prev_month("Zum vorherigen Monat")
+        .next_month("Zum nächsten Monat")
+        .day_label_pattern("{weekday}, {day}. {month} {year}")
 }
 
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
@@ -366,6 +369,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         .today(TODAY)
         .week_starts_on(kumo_rune::Weekday::Monday)
         .labels(german_labels())
+        .day_state_labels("Heute", "ausgewählt")
         .pad(12.0)
         .build(k);
 

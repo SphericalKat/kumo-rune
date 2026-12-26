@@ -228,7 +228,7 @@ impl<'a> Dialog<'a> {
         let content = self.content.unwrap_or_else(|| {
             let title_style = if has_icon { weight(LG, 600.0) } else { weight(XL, 600.0) };
             let title = say_pretty(self.title.clone(), title_style, k.text_default).wrap().role("heading").level(2);
-            let mut close = Button::icon_only(&icons::X, "Close");
+            let mut close = Button::icon_only(&icons::X, k.words.layer_dialog_close);
             if let Some(f) = &on_close {
                 close = close.on_press(f.clone());
             }
@@ -554,14 +554,15 @@ impl<'a> LayerDialog<'a> {
         self
     }
 
-    /// Text of the automatic dismiss button. "Close", or "Cancel" in an alert.
+    /// Text of the automatic dismiss button. Defaults to `Words::layer_dialog_close`, or
+    /// `Words::layer_dialog_cancel` in an alert.
     pub fn dismiss_label(mut self, label: impl Into<String>) -> Self {
         self.dismiss_label = Some(label.into());
         self
     }
 
-    /// The accessible label of the header close button. "Close" by default; the button only shows
-    /// when there is no action.
+    /// The accessible label of the header close button. Defaults to `Words::layer_dialog_close`. The button
+    /// only shows when there is no action.
     pub fn close_label(mut self, label: impl Into<String>) -> Self {
         self.close_label = Some(label.into());
         self
@@ -662,9 +663,10 @@ impl<'a> LayerDialog<'a> {
             return;
         }
         let condensed = self.ui.condensed(&self.key);
-        let close_label = self.close_label.take().unwrap_or_else(|| "Close".into());
-        let dismiss_label =
-            self.dismiss_label.take().unwrap_or_else(|| if self.alert { "Cancel".into() } else { "Close".into() });
+        let close_label = self.close_label.take().unwrap_or_else(|| k.words.layer_dialog_close.into());
+        let dismiss_label = self.dismiss_label.take().unwrap_or_else(|| {
+            if self.alert { k.words.layer_dialog_cancel.into() } else { k.words.layer_dialog_close.into() }
+        });
         let close = self.close.take();
         let sheet = self.ui.sheet(&self.key);
 
