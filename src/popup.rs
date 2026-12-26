@@ -719,7 +719,7 @@ impl<'a> Tooltip<'a> {
         self
     }
 
-    /// Runs when the tooltip opens or closes: `.on_open_change(|s: &mut App, open| s.open = open)`.
+    /// Runs with `true` when the tooltip opens and `false` when it closes.
     pub fn on_open_change<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
         self.on_open = Some(on(f));
         self
@@ -937,9 +937,6 @@ fn deliver_changes(lens: Lens<Ui>) -> LayoutHandler {
 /// see an instant close, so this reports the end itself.
 fn close_now(lens: &Lens<Ui>, key: &str, done: Option<&On<bool>>, mut s: StateAccess<'_>, tx: &mut Tx) {
     let open = lens(s.reborrow()).popups.tip_open(key);
-    if open {
-        tx.instant();
-    }
     lens(s.reborrow()).popups.tip_press(key, tx);
     if open {
         let calls = std::mem::take(&mut lens(s.reborrow()).popups.tips.ready);
@@ -1308,21 +1305,21 @@ impl<'a> Popover<'a> {
         self
     }
 
-    /// Shifts the panel along the trigger's edge when aligned start or end (Kumo's `alignOffset`).
+    /// Shifts the panel along the trigger's edge by this many points. A positive value moves a panel aligned to the
+    /// start toward the end, and a panel aligned to the end toward the start. Zero by default.
     pub fn align_offset(mut self, points: f32) -> Self {
         self.align_offset = points;
         self
     }
 
-    /// Points the panel at another element by key, or at a rectangle in window points, instead of
-    /// the trigger (Kumo's `anchor`).
+    /// Places the panel next to another element by key, or next to a rectangle in window points, instead of
+    /// the trigger.
     pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
         self.anchor = Some(anchor.into());
         self
     }
 
-    /// What the page outside the open panel may do (Kumo's `modal`). The default is
-    /// [`Modality::NonModal`], as in Kumo.
+    /// What the page outside the open panel may do. The default is [`Modality::NonModal`].
     pub fn modal(mut self, modality: Modality) -> Self {
         self.modality = modality;
         self
@@ -1349,7 +1346,7 @@ impl<'a> Popover<'a> {
     }
 
     /// Opens the panel when the pointer rests on the trigger, and closes it when the pointer leaves.
-    /// Pass the delay in seconds, or `None` for Kumo's default of 0.3 seconds.
+    /// Pass the delay in seconds, or `None` for 0.3 seconds.
     pub fn open_on_hover(mut self, seconds: impl Into<Option<f64>>) -> Self {
         self.hover_delay = Some(seconds.into().unwrap_or(0.3).max(0.0));
         self
@@ -1419,6 +1416,8 @@ impl<'a> Popover<'a> {
             let done = settle_done.clone();
             TxHandler::from_erased(move |mut s, tx| {
                 lens(s.reborrow()).popups.pop_hover_clear(&key);
+                // A popover closed at once keeps its instant step; the dropdown's key steps do not use one.
+                tx.instant();
                 close_at_once(&toggle, done.as_ref(), s, tx);
             })
         });
@@ -1551,6 +1550,7 @@ impl<'a> Popover<'a> {
                         && lens(s.reborrow()).popups.pressed_outside(&key, [p.window_x, p.window_y], tx.clock())
                     {
                         lens(s.reborrow()).popups.pop_hover_clear(&key);
+                        let opened_by_keys = lens(s.reborrow()).popups.entered_by_keys;
                         // A press that takes the focus out of the popover closes it at once, any other press with motion.
                         // Another popup's trigger counts as a place that takes no focus, as in Base UI.
                         let (outside, held, instant) = (outside.clone(), tx.focus_within(&content), instant.clone());
@@ -1562,7 +1562,7 @@ impl<'a> Popover<'a> {
                                 outside.call(s, tx);
                                 if held {
                                     let target = back.filter(|k| in_window(elements, k)).unwrap_or(owner);
-                                    tx.return_focus(target, true);
+                                    tx.return_focus(target, opened_by_keys);
                                 }
                             }
                         });

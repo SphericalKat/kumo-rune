@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use rune::live::{Bound, Property};
 use rune::{
-    Anim, AnimExt, AnyPressHandler, BoolHandler, Color, Cursor, Curve, Easing, El, IconSource, KeyEvent, KeyHandler,
-    Live, Pick, PointerButton, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, StateAccess, TextStyle,
-    Transition, Tx, TxHandler, el, icon, row, text,
+    Anim, AnimExt, AnyPressHandler, BoolHandler, Color, Cursor, Easing, El, IconSource, KeyEvent, KeyHandler, Live,
+    Pick, PointerButton, PointerHandler, ScrollPos, SelectionStyle, Shadow, Spring, StateAccess, TextStyle, Transition,
+    Tx, TxHandler, el, icon, row, text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -225,6 +225,21 @@ pub(crate) fn still(e: El) -> El {
     e.instant_changes().hover_motion_within(Anim::INSTANT, Anim::INSTANT)
 }
 
+/// Marks the element that holds a menu's popup and its submenus, so that [`still_layer`] can find it.
+pub(crate) struct PopupHolder;
+
+/// Makes one element of the layer still, as [`still`] does. A holder keeps its own motion and makes its children
+/// still instead: a popup's own entrance and exit then keep their curves, and only the change of its children is
+/// at once.
+pub(crate) fn still_layer(e: El, finish: impl Fn(El) -> El) -> El {
+    if !e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<PopupHolder>())) {
+        return still(finish(e));
+    }
+    let mut e = e;
+    e.children = std::mem::take(&mut e.children).into_iter().map(|c| still(finish(c))).collect();
+    e
+}
+
 /// Text that breaks its lines as a browser does. Rune and a browser on the same screen agree on the baseline.
 pub fn say(words: impl Into<String>, style: TextStyle, color: Color) -> El {
     say_pretty(words, style, color).wrap_greedy()
@@ -240,10 +255,9 @@ pub(crate) fn glyph(i: impl Into<IconSource>, size: f32, color: Color) -> El {
     icon(i, size).color(color).a11y_hidden()
 }
 
-/// A popup that fades and grows from `scale` over 150 ms, and leaves the same way.
-pub(crate) fn popup_motion(e: El, scale: f32) -> El {
-    let curve = Curve::tween_proportional(POPUP, EASE);
-    e.transition(Transition::scale(scale)).transition_motion(curve, curve)
+/// A popup that fades and grows from `scale` while it opens (`enter`) and leaves (`exit`).
+pub(crate) fn popup_motion(e: El, scale: f32, enter: Anim, exit: Anim) -> El {
+    e.transition(Transition::scale(scale)).transition_motion(enter, exit).transition_opacity_motion(enter, exit)
 }
 
 /// A colour that the screen can't show loses only what is out of range, as in Chrome. Rune shifts the whole colour.
@@ -377,18 +391,9 @@ fn scroll_duration(delta: f32, scale: f32) -> f32 {
     device_pixels.min(90.0) / 60.0
 }
 
-/// Scrolls the view keyed `key` vertically to `to`, as Chrome's `scrollTo({ top: to, behavior: "smooth" })` does.
-///
-/// Asking again for the target the view already glides to does nothing. A different target starts a new glide from
-/// the offset on the next frame. Call it with the key of the element that has [`rune::El::scroll`].
-///
-/// ```
-/// # use kumo_rune::smooth_scroll;
-/// # use rune::Tx;
-/// fn jump_to_usage(tx: &mut Tx) {
-///     smooth_scroll("table-of-contents", 320.0, tx);
-/// }
-/// ```
+/// Scrolls the view keyed `key` vertically to `to`, in a smooth glide.
+/// Asking again for the target that the view already glides to does nothing. A new target starts a new glide.
+/// Use the key of an element that has [`rune::El::scroll`].
 pub fn smooth_scroll(key: impl Into<String>, to: f32, tx: &mut Tx) {
     smooth_scroll_axis(key, 1, to, tx);
 }
@@ -768,8 +773,8 @@ pub(crate) fn close_at_once(toggle: &On<bool>, done: Option<&On<bool>>, s: State
     settle_at_once(false, Some(toggle), done, s, tx);
 }
 
-/// Sets a popup open or closed without motion, then reports the end. `toggle` is optional, for a popup that has no
-/// `onOpenChange`.
+/// Sets a popup open or closed, then reports the end at once. The popup's own motion comes from its key flags
+/// (`by_keys`, `closed_by_keys`), not from this call. `toggle` is optional, for a popup that has no `onOpenChange`.
 pub(crate) fn settle_at_once(
     open: bool,
     toggle: Option<&On<bool>>,
@@ -777,7 +782,6 @@ pub(crate) fn settle_at_once(
     mut s: StateAccess<'_>,
     tx: &mut Tx,
 ) {
-    tx.instant();
     if let Some(toggle) = toggle {
         toggle(open).call(s.reborrow(), tx);
     }
@@ -797,20 +801,23 @@ pub(crate) fn settle_at_once(
 pub(crate) fn settled(key: &str, open: bool, enter: Anim, exit: Anim, done: Option<&On<bool>>) -> Option<El> {
     let done = Rc::clone(done?);
     let anim = if open { enter } else { exit };
-    Some(
-        el().key(format!("{key}-settled"))
-            .size(1.0, 1.0)
-            .inert()
-            .a11y_hidden()
-            .animated_changes()
-            .offset(0.0, if open { 0.0 } else { 1.0 })
-            .offset_motion(anim.completion(1))
-            .on_anim_complete_handler(move |mut s, token, finished, tx| {
-                if token == 1 && finished {
-                    done(open).call(s.reborrow(), tx);
-                }
-            }),
-    )
+    let host = el()
+        .key(format!("{key}-settled"))
+        .size(1.0, 1.0)
+        .inert()
+        .a11y_hidden()
+        .animated_changes()
+        .offset(0.0, if open { 0.0 } else { 1.0 })
+        .offset_motion(anim.completion(1));
+    // An instant step has no motion to end. settle_at_once reports its end at once, so this must not report it again.
+    if anim.is_instant() {
+        return Some(host);
+    }
+    Some(host.on_anim_complete_handler(move |mut s, token, finished, tx| {
+        if token == 1 && finished {
+            done(open).call(s.reborrow(), tx);
+        }
+    }))
 }
 
 /// Reads one part of the app's state.
@@ -836,11 +843,24 @@ pub(crate) fn watch_window(e: El, handler: PointerHandler) -> El {
     e.data(WatchesPointer).on_pointer_move_local_handler(handler)
 }
 
-/// Takes the pointer watchers off the open popups.
+/// Takes the pointer watchers off the open popups, including popups inside another element of the layer.
 pub(crate) fn take_watches(layer: &mut [El]) -> Vec<PointerHandler> {
-    let marked = |e: &El| e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<WatchesPointer>()));
-    let popups = layer.iter_mut().filter(|e| marked(e));
-    popups.filter_map(|e| e.handlers.on_pointer_move.take()).map(PointerHandler).collect()
+    let mut out = Vec::new();
+    for e in layer.iter_mut() {
+        take_watch(e, &mut out);
+    }
+    out
+}
+
+fn take_watch(e: &mut El, out: &mut Vec<PointerHandler>) {
+    if e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<WatchesPointer>()))
+        && let Some(handler) = e.handlers.on_pointer_move.take()
+    {
+        out.push(PointerHandler(handler));
+    }
+    for child in e.children.iter_mut() {
+        take_watch(child, out);
+    }
 }
 
 /// Keeps a layer that has no place of its own directly below the popup of the trigger with this key.

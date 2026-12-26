@@ -143,7 +143,7 @@ pub struct Theme {
     pub code_constant: Color,
     /// How much of the text colour a link underline keeps.
     pub link_line: f32,
-    /// The fixed words that Kumo shows, in the language of the app.
+    /// The fixed words that the library shows, in the language of the app.
     pub words: &'static Words,
 }
 
@@ -176,7 +176,7 @@ pub struct Words {
 }
 
 impl Words {
-    /// Kumo's English words.
+    /// The English words that the built-in themes use.
     pub const ENGLISH: Words = Words {
         breadcrumbs_label: "breadcrumb",
         breadcrumbs_copy: "Copy",

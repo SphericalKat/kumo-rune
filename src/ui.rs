@@ -511,6 +511,12 @@ pub(crate) struct MenuMemory {
     pub active: Option<String>,
     /// Whether the keyboard opened the menu, which highlights its first item.
     pub by_keys: bool,
+    /// Whether the last close of the menu came from a key. `reset_open` clears it, so it lasts while the menu is closed.
+    pub closed_by_keys: bool,
+    /// Whether a key opened the open submenu.
+    pub sub_opened_by_keys: bool,
+    /// Whether a key closed the last submenu.
+    pub sub_closed_by_keys: bool,
     /// Whether the keyboard opened the menu with Up, which highlights its last item.
     pub from_up: bool,
     /// The trigger's laid-out rect.

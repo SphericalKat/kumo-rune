@@ -217,7 +217,6 @@ impl<'a, S: 'static> TagInput<'a, S> {
         self
     }
 
-    /// Draws the field and its tags.
     pub fn build(mut self, k: &Theme) -> El {
         let field_key = format!("{}-field", self.key);
         let rules = Rules {
