@@ -66,7 +66,7 @@ pub(crate) fn put_address(mut el: El, address: String) -> El {
         let keyed = address.clone();
         return el
             .chain_on_key_handler(KeyHandler::from_erased(move |_, ev, tx| {
-                if ev.key != Key::Enter || !(ev.mods.cmd || ev.mods.ctrl) {
+                if ev.key != Key::Enter || !(ev.mods.cmd || ev.mods.ctrl || ev.mods.shift) {
                     return false;
                 }
                 let _ = tx.open_url(&absolute_address(&keyed));
