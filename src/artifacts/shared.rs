@@ -403,8 +403,9 @@ impl ArtifactsFileLabel {
         }
         let e = e.help_when_truncated(self.name.clone());
         match self.key {
-            // The keyed box takes the row's width, which does not change with the shortened text.
-            Some(key) => col().w_full().key(key).child(e.w_full()),
+            // The box is the whole name, capped at the width of its parent. A shortened name fills
+            // that cap, so the width read from the box does not depend on the shortened text.
+            Some(key) => col().max_w_frac(1.0).key(key).child(e),
             None => e,
         }
     }
