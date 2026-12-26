@@ -6,12 +6,15 @@ use std::sync::Arc;
 
 use rune::{Image, ImageCache, Tx};
 
+use super::media::MediaMemory;
 use super::previews::PatchMemory;
 use super::refresh::ArtifactsRefresh;
 
 /// What the Artifacts block keeps in the window's [`crate::Ui`].
 pub(crate) struct ArtifactsMemory {
     images: PreviewImages,
+    /// The players of the open audio and video files.
+    pub(super) media: MediaMemory,
     /// Files whose size consent gate has been accepted.
     shown: HashSet<String>,
     /// Open or closed JSON preview nodes, keyed by file path and node path.
@@ -40,6 +43,7 @@ impl Default for ArtifactsMemory {
     fn default() -> ArtifactsMemory {
         ArtifactsMemory {
             images: PreviewImages::new(),
+            media: MediaMemory::default(),
             shown: HashSet::new(),
             json: HashMap::new(),
             measured_widths: HashMap::new(),
@@ -112,7 +116,7 @@ impl ArtifactsMemory {
 
     /// Runs the refresh timers and waits for pictures. Returns whether the view must be built again.
     pub(crate) fn poll(&self, clock: f64, tx: &mut Tx) -> bool {
-        self.refresh.poll(clock, tx) | self.images.poll(tx)
+        self.refresh.poll(clock, tx) | self.images.poll(tx) | self.media.poll(clock, tx)
     }
 }
 
