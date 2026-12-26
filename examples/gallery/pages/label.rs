@@ -4,14 +4,22 @@ use rune::{El, Span, TextEdit, col, el, rich};
 use super::{Demos, GERMAN};
 
 pub struct State {
+    // code: Optional Field
     phone: TextEdit,
+    // end
+    // code: With Tooltip
     api_key: TextEdit,
+    // end
+    // code: Element Label Content
+    agree: bool,
+    // end
+    // code: Form with Mixed Fields
     full_name: TextEdit,
     email: TextEdit,
     company: TextEdit,
-    agree: bool,
     country: SelectState,
     chosen: Option<String>,
+    // end
 }
 
 impl Default for State {
@@ -29,13 +37,8 @@ impl Default for State {
     }
 }
 
-fn state(s: &mut crate::State) -> &mut State {
-    &mut s.pages.label
-}
-
 pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos {
-    let page = &s.pages.label;
-
+    // code: Basic
     let basic = col()
         .gap(16.0)
         .child(Label::new("Default Label").build(k))
@@ -51,71 +54,71 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .tooltip(&s.ui, layer, "label-basic-pt-tip", "Mais informações sobre este campo")
                 .build(k),
         );
+    // end
 
     // As wide as a browser makes the field on this screen.
-    let field = if s.scale < 1.5 { 190.0 } else { 183.0 };
-    let phone = Input::new(&page.phone)
+    // code: Optional Field
+    let width = if s.scale < 1.5 { 190.0 } else { 183.0 };
+    let phone = Input::new(&s.pages.label.phone)
         .placeholder("+1 555-0000")
-        .on_edit(|s: &mut crate::State| &mut state(s).phone)
+        .on_edit(|s: &mut crate::State| &mut s.pages.label.phone)
         .build(k);
-    let optional_field = el()
-        .w(field)
-        .child(Field::new("Phone Number", phone).required(false).build(k));
+    let optional_field = el().w(width).child(Field::new("Phone Number", phone).required(false).build(k));
+    // end
 
-    let api_key = Input::new(&page.api_key)
+    // code: With Tooltip
+    let width = if s.scale < 1.5 { 190.0 } else { 183.0 };
+    let api_key = Input::new(&s.pages.label.api_key)
         .placeholder("sk_live_...")
-        .on_edit(|s: &mut crate::State| &mut state(s).api_key)
+        .on_edit(|s: &mut crate::State| &mut s.pages.label.api_key)
         .build(k);
-    let tooltip_field = el().w(field).child(
+    let tooltip_field = el().w(width).child(
         Field::new("API Key", api_key)
-            .label_tooltip(
-                &s.ui,
-                layer,
-                "label-api-tip",
-                "Find this in your dashboard settings under API > Keys",
-            )
+            .label_tooltip(&s.ui, layer, "label-api-tip", "Find this in your dashboard settings under API > Keys")
             .build(k),
     );
+    // end
 
+    // code: Element Label Content
     let before = "I agree to the ";
     let terms = "Terms of Service";
-    let label = rich(
-        format!("{before}{terms}"),
-        vec![Span::new(before.len(), before.len() + terms.len()).weight(700.0)],
-    )
-    .font(type_::BASE)
-    .color(k.text_default)
-    .offset(0.0, 0.40715);
-    let react_node = Checkbox::new(format!("{before}{terms}"), page.agree)
+    let label =
+        rich(format!("{before}{terms}"), vec![Span::new(before.len(), before.len() + terms.len()).weight(700.0)])
+            .font(type_::BASE)
+            .color(k.text_default)
+            .offset(0.0, 0.40715);
+    let react_node = Checkbox::new(format!("{before}{terms}"), s.pages.label.agree)
         .content(label)
-        .on_change(|s: &mut crate::State, on| state(s).agree = on)
+        .on_change(|s: &mut crate::State, on| s.pages.label.agree = on)
         .build(k);
+    // end
 
-    let full_name = Input::new(&page.full_name)
+    // code: Form with Mixed Fields
+    let width = if s.scale < 1.5 { 190.0 } else { 183.0 };
+    let full_name = Input::new(&s.pages.label.full_name)
         .placeholder("John Doe")
-        .on_edit(|s: &mut crate::State| &mut state(s).full_name)
+        .on_edit(|s: &mut crate::State| &mut s.pages.label.full_name)
         .build(k);
-    let email = Input::new(&page.email)
+    let email = Input::new(&s.pages.label.email)
         .placeholder("john@example.com")
-        .on_edit(|s: &mut crate::State| &mut state(s).email)
+        .on_edit(|s: &mut crate::State| &mut s.pages.label.email)
         .build(k);
-    let company = Input::new(&page.company)
+    let company = Input::new(&s.pages.label.company)
         .placeholder("Acme Inc.")
-        .on_edit(|s: &mut crate::State| &mut state(s).company)
+        .on_edit(|s: &mut crate::State| &mut s.pages.label.company)
         .build(k);
-    let country = Select::new(&s.ui, "label-country", &page.country, |s: &mut crate::State| {
-        &mut state(s).country
-    })
-    .name("Country")
-    .placeholder("Select a country")
-    .option("us", "United States")
-    .option("uk", "United Kingdom")
-    .option("ca", "Canada")
-    .current(page.chosen.as_deref())
-    .on_change(|s: &mut crate::State, id| state(s).chosen = Some(id.to_owned()))
-    .build(k, layer);
+    let country =
+        Select::new(&s.ui, "label-country", &s.pages.label.country, |s: &mut crate::State| &mut s.pages.label.country)
+            .name("Country")
+            .placeholder("Select a country")
+            .option("us", "United States")
+            .option("uk", "United Kingdom")
+            .option("ca", "Canada")
+            .current(s.pages.label.chosen.as_deref())
+            .on_change(|s: &mut crate::State, id| s.pages.label.chosen = Some(id.to_owned()))
+            .build(k, layer);
     let form = col()
-        .w(field)
+        .w(width)
         .gap(16.0)
         .child(Field::new("Full Name", full_name).build(k))
         .child(
@@ -125,17 +128,16 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         )
         .child(Field::new("Company", company).required(false).build(k))
         .child(Field::new("Country", country).build(k));
+    // end
 
-    let standalone = col()
-        .gap(12.0)
-        .child(Label::new("Default").build(k))
-        .child(Label::new("Optional").optional().build(k))
-        .child(
-            Label::new("With Tooltip")
-                .tooltip(&s.ui, layer, "label-standalone-tip", "Important field")
-                .build(k),
+    // code: Standalone Label
+    let standalone =
+        col().gap(12.0).child(Label::new("Default").build(k)).child(Label::new("Optional").optional().build(k)).child(
+            Label::new("With Tooltip").tooltip(&s.ui, layer, "label-standalone-tip", "Important field").build(k),
         );
+    // end
 
+    // code: German words
     let de = Theme { words: &GERMAN, ..*k };
     let german = col()
         .gap(12.0)
@@ -149,6 +151,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .tooltip_label("Eigene Info")
                 .build(&de),
         );
+    // end
 
     vec![
         ("Basic", basic),
