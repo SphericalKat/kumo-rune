@@ -2001,10 +2001,13 @@ impl<'a> Combobox<'a> {
             && let Some(value) = ValueText::of(self.current.as_deref(), &items)
         {
             following.insert(state.clone()).follow(&value);
-            let access = Rc::clone(&self.access);
+            let (access, last) = (Rc::clone(&self.access), state.followed.clone());
             self.access = Rc::new(move |s| {
                 let state = access(s);
-                state.follow(&value);
+                // A closing list still runs the handlers of an older view, which knows only the value before.
+                if state.followed == last {
+                    state.follow(&value);
+                }
                 state
             });
         }
