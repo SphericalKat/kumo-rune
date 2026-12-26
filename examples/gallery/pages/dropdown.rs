@@ -48,6 +48,10 @@ pub struct State {
     outside_presses: u32,
     sub_anchored_open: bool,
     sub_root_open: bool,
+    complete_open: bool,
+    complete_menu: String,
+    complete_sub_open: bool,
+    complete_sub: String,
 }
 
 impl Default for State {
@@ -97,6 +101,10 @@ impl Default for State {
             outside_presses: 0,
             sub_anchored_open: false,
             sub_root_open: false,
+            complete_open: false,
+            complete_menu: String::from("none"),
+            complete_sub_open: false,
+            complete_sub: String::from("none"),
         }
     }
 }
@@ -488,6 +496,21 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
             .on_open_change(|s: &mut crate::State, open| state(s).rect_open = open)
             .build(Button::new("Menu at a rect"), k, layer),
     );
+    let complete_demo = col().items_start().gap(8.0).child(
+        Dropdown::new(&s.ui, "dd-complete", "Motion ends", page.complete_open)
+            .item(DropdownItem::new("Alpha"))
+            .submenu(
+                DropdownItem::new("More"),
+                Submenu::new()
+                    .item(DropdownItem::new("Delta"))
+                    .on_open_change(|s: &mut crate::State, open| state(s).complete_sub_open = open)
+                    .on_open_change_complete(|s: &mut crate::State, open| state(s).complete_sub = open.to_string()),
+            )
+            .on_open_change(|s: &mut crate::State, open| state(s).complete_open = open)
+            .on_open_change_complete(|s: &mut crate::State, open| state(s).complete_menu = open.to_string())
+            .build(Button::new("Motion ends"), k, layer),
+    ).child(Text::new(format!("Menu motion ended with open = {}", page.complete_menu)).size(Size::Sm).secondary().build(k))
+    .child(Text::new(format!("Submenu motion ended with open = {}", page.complete_sub)).size(Size::Sm).secondary().build(k));
     let modal_demo = row().gap(12.0).items_center().child(
         Dropdown::new(&s.ui, "dd-modal", "Non-modal menu", page.modal_open)
             .item(DropdownItem::new("Alpha"))
@@ -539,6 +562,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
         ("Anchor To Rect", anchor_rect_demo),
         ("Non-Modal Menu", modal_demo),
         ("Submenu Anchor To Element", sub_anchor_demo),
+        ("Open Change Complete", complete_demo),
     ]
 }
 

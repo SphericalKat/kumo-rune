@@ -7,7 +7,9 @@ use rune::{
 };
 use rune_headless::{self as headless, FloatingPlacement, Lens, Placement};
 
-use crate::base::{Beneath, EASE, FAST, On, fade, glyph, on, popup_motion, recolor, row_fill, say, watch_window};
+use crate::base::{
+    Beneath, EASE, FAST, On, POPUP, fade, glyph, on, popup_motion, recolor, row_fill, say, settled, watch_window,
+};
 use crate::popup::{inside, menu_surface, pass_focus_on};
 use crate::type_::{BASE, XS, weight};
 
@@ -63,6 +65,12 @@ impl Submenu {
     /// Places the submenu next to another element (by key) or a rect instead of its trigger.
     pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
         self.ctl.anchor = Some(anchor.into());
+        self
+    }
+
+    /// Runs `f` with `true` when the submenu's opening motion ends, and with `false` when its closing motion ends.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.ctl.complete = Some(on(f));
         self
     }
 
@@ -199,6 +207,7 @@ impl From<[f32; 4]> for Anchor {
 pub(crate) struct SubCtl {
     pub open: Option<bool>,
     anchor: Option<Anchor>,
+    complete: Option<On<bool>>,
     toggle: Option<On<bool>>,
     close_parent_on_esc: bool,
     disabled: bool,
@@ -380,6 +389,7 @@ pub struct Dropdown<'a> {
     close_delay: f64,
     anchor: Option<Anchor>,
     modal: bool,
+    complete: Option<On<bool>>,
 }
 
 impl<'a> Dropdown<'a> {
@@ -405,7 +415,14 @@ impl<'a> Dropdown<'a> {
             close_delay: 0.0,
             anchor: None,
             modal: true,
+            complete: None,
         }
+    }
+
+    /// Runs `f` with `true` when the opening motion ends, and with `false` when the closing motion ends.
+    pub fn on_open_change_complete<S: 'static>(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.complete = Some(on(f));
+        self
     }
 
     /// Places the menu next to another element (by key) or a rect `[x, y, width, height]` instead of its trigger.
@@ -544,6 +561,7 @@ impl<'a> Dropdown<'a> {
     /// Draws the trigger; an open menu goes into `layer`.
     pub fn build(self, trigger: impl IntoTrigger, k: &Theme, layer: &mut Vec<El>) -> El {
         let key = self.key.clone();
+        let curve = Curve::tween_proportional(POPUP, EASE);
         let content_key = headless::content_key(&key);
         let anchor_key = headless::trigger_key(&key);
         let lens = Rc::clone(&self.ui.lens);
@@ -568,8 +586,10 @@ impl<'a> Dropdown<'a> {
         let resolved = placed.zip(memory.window).map(|(a, win)| fp.compute(edges(a), (w_est, h_est), win));
         let (side, align) = resolved.map_or((self.side, self.align), |r| (r.side, r.align));
         let toggle = self.toggle.clone();
-        let close = closer(toggle.as_ref(), &lens, &key, &anchor_key, false, highlight.clone());
-        let escape_close = closer(toggle.as_ref(), &lens, &key, &anchor_key, true, highlight.clone());
+        let complete = self.complete.clone();
+        let close = closer(toggle.as_ref(), complete.as_ref(), &lens, &key, &anchor_key, false, highlight.clone());
+        let escape_close =
+            closer(toggle.as_ref(), complete.as_ref(), &lens, &key, &anchor_key, true, highlight.clone());
 
         // Measures the window so the popup's landing point and origin are known before it opens.
         let bounds_key = format!("{key}-bounds");
@@ -734,7 +754,8 @@ impl<'a> Dropdown<'a> {
             if let Some(close) = &close {
                 trig = drag_from_trigger(trig, &lens, &key, items, close);
             }
-            let anchor = pop.trigger(trig).build(layer);
+            let anchor =
+                pop.trigger(trig).build(layer).children(settled(&key, open, curve, curve, self.complete.as_ref()));
             if memory.sub.id.is_some() && memory.sub.hovered {
                 layer.extend(shield(&anchor_key, memory.sub_rect(), memory.window));
             }
@@ -744,7 +765,7 @@ impl<'a> Dropdown<'a> {
         if let Some(close) = &close {
             trig = drag_from_trigger(trig, &lens, &key, Vec::new(), close);
         }
-        pop.trigger(trig).build(layer)
+        pop.trigger(trig).build(layer).children(settled(&key, open, curve, curve, self.complete.as_ref()))
     }
 }
 
@@ -1238,6 +1259,9 @@ fn build_rows(
                         }
                     });
                 });
+                let motion = Curve::tween_proportional(POPUP, EASE);
+                let sub_host = format!("{}-sub-{id}", ctx.top_key);
+                e = e.children(settled(&sub_host, memory_open, motion, motion, ctl.complete.as_ref()));
                 e = bind_hover(e, ctx, prefix, &id, &label, Some(&ctl));
                 let sub_key = format!("{}-sub-{id}", ctx.top_key);
                 let first_key = first_id.clone().map(|f| format!("{sub_key}-item-{f}"));
@@ -1604,6 +1628,7 @@ fn subtrigger_visual(item: &DropdownItem, iconed: bool, lit: bool, open: bool, k
 
 fn closer(
     toggle: Option<&On<bool>>,
+    complete: Option<&On<bool>>,
     lens: &Lens<Ui>,
     key: &str,
     trigger: &str,
@@ -1611,6 +1636,7 @@ fn closer(
     highlight: Option<Highlight>,
 ) -> Option<Close> {
     let toggle = toggle?.clone();
+    let complete = complete.cloned();
     let (lens, key, trigger) = (Rc::clone(lens), key.to_owned(), trigger.to_owned());
     Some(Rc::new(move |mut s, tx| {
         let was_lit = {
@@ -1627,6 +1653,10 @@ fn closer(
         if instant {
             tx.instant();
             tx.return_focus(trigger.clone(), true);
+            // An instant close has no motion to end, so the settled element never reports. Report here.
+            if let Some(done) = &complete {
+                done(false).call(s.reborrow(), tx);
+            }
         }
         toggle(false).call(s, tx);
     }))
