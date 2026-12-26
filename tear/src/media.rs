@@ -1,7 +1,6 @@
 //! The audio player of the Artifacts block: play and pause, the rail, the volume, mute, and leaving the file.
 
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use kumo_rune::artifacts::{
     Artifacts, ArtifactsData, ArtifactsOptions, ArtifactsState, FileContents, FileData, ListResource, Page, RefEntry,
