@@ -15,13 +15,13 @@ Use it as a git dependency, because Rune is also a git dependency.
 
 Your app must use the same Rune `git` URL and `rev` as kumo-rune.
 Otherwise Cargo builds two copies of Rune, and the Rune types in your app do not match the types in kumo-rune.
-The Rune revision in kumo-rune 0.2.0 is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
+The Rune revision in kumo-rune 0.3.0 is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
 
 Add these lines to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.2.0" }
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.0" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 ```
 
@@ -379,7 +379,7 @@ The gallery follows Kumo's site, with these differences:
 - `Flow` nodes are 40 points high, as in an app, instead of the website's 35.5.
 - Search finds every page, and Cmd+Enter opens a page in place in a native window.
 - The second bar of the menu icon ends 0.03 pixels beside the original.
-- The Theme dropdown lists `Mode` (`Light`/`Dark`/`System`) plus 14 `Color Scheme` (`ThemeFamily`) options instead of Kumo's 3-item menu (`GALLERY_THEME=<slug>` selects a preset or family on launch).
+- The Theme dropdown lists `Mode` (`Light`/`Dark`/`System`) plus 14 `Color Scheme` (`ThemeFamily`) options instead of Kumo's 3-item menu (`GALLERY_THEME=<slug>` selects a preset or family on launch), and the sidebar includes a top-level Themes page for live theme previews and custom seed palettes.
 
 ### Kumo guide pages
 
@@ -397,7 +397,7 @@ It leaves Rune's default fonts off, including `embedded-mono`, so fixed-width te
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.2.0" }
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.0" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
     "a11y-tree", "aat", "accessibility", "animated", "animated-icons",
     "app-drag", "autohint", "bmp", "cpu-boot", "css-grid",
