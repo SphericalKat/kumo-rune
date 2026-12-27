@@ -260,15 +260,15 @@ fn theme_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Opens a page, or the home grid when `page` is `None`.
 pub(crate) fn goto(s: &mut State, page: Option<String>) {
+    // Kumo's site loads a new page on every link, so its drawer shuts; the same holds here.
+    s.drawer = false;
     s.scrolled = false;
     s.page = page;
     s.demo = None;
 }
 
-/// Opens the home grid, closes the phone drawer and scrolls the grid to the top.
-/// A press on home runs this even when the page is already home.
+/// Opens the home grid and scrolls it to the top. A press on home runs this even when the page is already home.
 pub(crate) fn go_home(s: &mut State, tx: &mut Tx) {
-    s.drawer = false;
     goto(s, None);
     tx.scroll_to_instant("gallery-scroll-home", 0.0, 0.0);
 }

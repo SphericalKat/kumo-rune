@@ -221,7 +221,7 @@ fn top_bar(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
         .border_layout()
         .child(menu)
-        .child(home_link(row().items_center().child(say("Kumo", weight(type_::BASE, 500.0), k.text_default)), k))
+        .child(say("Kumo", weight(type_::BASE, 500.0), k.text_default))
         .child(theme_toggle(s, k, layer))
 }
 
@@ -392,19 +392,7 @@ fn brand(s: &State, k: &Theme) -> El {
             k.text_default,
         ));
     }
-    home_link(mark, k)
-}
-
-/// Makes a header element a link to the home grid.
-fn home_link(content: El, k: &Theme) -> El {
-    content
-        .role("link")
-        .label("Home")
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(2.0, -2.0, k.brand)
-        .on_press(|s: &mut State, tx: &mut Tx| crate::go_home(s, tx))
+    mark
 }
 
 fn rail(s: &State, k: &Theme) -> El {

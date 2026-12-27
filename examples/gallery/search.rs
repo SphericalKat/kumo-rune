@@ -164,9 +164,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     false
 }
 
-/// Kumo's site loads the page anew, so the drawer is shut there.
 fn visit(s: &mut State, slug: &str) {
-    s.drawer = false;
     crate::goto(s, Some(slug.to_owned()));
 }
 
