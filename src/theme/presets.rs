@@ -512,7 +512,7 @@ impl ColorScheme {
             recessed: 0x00212b,
             overlay: 0x073642,
             border: 0x586e75,
-            muted: 0x93a1a1,
+            muted: 0x586e75,
             info: 0x268bd2,
             success: 0x859900,
             warning: 0xb58900,
@@ -551,7 +551,7 @@ impl ColorScheme {
 }
 
 /// All 24 built-in theme presets (Kumo Light/Dark plus 22 curated palettes and variants).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ThemePreset {
     KumoLight,
     KumoDark,
@@ -791,10 +791,30 @@ impl ThemePreset {
             ThemePreset::Dracula => &DRACULA,
         }
     }
+
+    /// The [`ThemeFamily`] containing this preset.
+    pub const fn family(self) -> ThemeFamily {
+        match self {
+            ThemePreset::KumoLight | ThemePreset::KumoDark => ThemeFamily::Kumo,
+            ThemePreset::CatppuccinLatte | ThemePreset::CatppuccinMocha => ThemeFamily::Catppuccin,
+            ThemePreset::CatppuccinFrappe => ThemeFamily::CatppuccinFrappe,
+            ThemePreset::CatppuccinMacchiato => ThemeFamily::CatppuccinMacchiato,
+            ThemePreset::NordLight | ThemePreset::Nord => ThemeFamily::Nord,
+            ThemePreset::NordDeep => ThemeFamily::NordDeep,
+            ThemePreset::NordFrostLight | ThemePreset::NordFrost => ThemeFamily::NordFrost,
+            ThemePreset::NordAuroraLight | ThemePreset::NordAurora => ThemeFamily::NordAurora,
+            ThemePreset::NordHighContrastLight | ThemePreset::NordHighContrast => ThemeFamily::NordHighContrast,
+            ThemePreset::TokyoNightDay | ThemePreset::TokyoNight => ThemeFamily::TokyoNight,
+            ThemePreset::GruvboxLight | ThemePreset::GruvboxDark => ThemeFamily::Gruvbox,
+            ThemePreset::RosePineDawn | ThemePreset::RosePine => ThemeFamily::RosePine,
+            ThemePreset::SolarizedLight | ThemePreset::SolarizedDark => ThemeFamily::Solarized,
+            ThemePreset::Dracula => ThemeFamily::Dracula,
+        }
+    }
 }
 
 /// Paired light/dark theme families for adaptive UIs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ThemeFamily {
     #[default]
     Kumo,
@@ -928,8 +948,105 @@ impl ThemeFamily {
 
 #[cfg(test)]
 mod tests {
-    use super::super::color_math::contrast_ratio;
+    use super::super::color_math::{composite_over, contrast_ratio};
     use super::*;
+
+    fn assert_preset_contrast(preset: ThemePreset, text_min: f32, ui_min: f32) {
+        let t = preset.theme();
+        let level = if text_min >= 7.0 { "AAA" } else { "AA" };
+        let neutrals = [
+            ("canvas", t.canvas),
+            ("base", t.base),
+            ("elevated", t.elevated),
+            ("recessed", t.recessed),
+            ("control", t.control),
+            ("overlay", t.overlay),
+            ("tint", t.tint),
+        ];
+        for (bg_name, bg) in neutrals {
+            for (fg_name, fg) in
+                [("text_default", t.text_default), ("text_strong", t.text_strong), ("text_subtle", t.text_subtle)]
+            {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(
+                    ratio >= text_min,
+                    "{} failed {level} contrast for {fg_name} on {bg_name}: {ratio:.2} < {text_min}",
+                    preset.name()
+                );
+            }
+        }
+        for (bg_name, bg) in [("canvas", t.canvas), ("base", t.base)] {
+            for (fg_name, fg) in [("brand", t.brand), ("focus_outline", t.focus_outline)] {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(
+                    ratio >= ui_min,
+                    "{} failed {level} UI contrast for {fg_name} on {bg_name}: {ratio:.2} < {ui_min}",
+                    preset.name()
+                );
+            }
+            for (fg_name, fg) in [("text_link", t.text_link), ("badge_teal_subtle", t.badge_teal_subtle)] {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(
+                    ratio >= text_min,
+                    "{} failed {level} contrast for {fg_name} on {bg_name}: {ratio:.2} < {text_min}",
+                    preset.name()
+                );
+            }
+        }
+        for (name, fg, tint) in [
+            ("info", t.text_info, t.info_tint),
+            ("success", t.text_success, t.success_tint),
+            ("warning", t.text_warning, t.warning_tint),
+            ("danger", t.text_danger, t.danger_tint),
+        ] {
+            for (bg_name, bg) in [
+                ("canvas", t.canvas),
+                ("base", t.base),
+                ("tint on canvas", composite_over(tint, t.canvas)),
+                ("tint on base", composite_over(tint, t.base)),
+            ] {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(
+                    ratio >= text_min,
+                    "{} failed {level} contrast for text_{name} on {bg_name}: {ratio:.2} < {text_min}",
+                    preset.name()
+                );
+            }
+        }
+        let syn = t.syntax.expect("non-Kumo preset should derive syntax theme");
+        for (bg_name, bg) in [("canvas", t.canvas), ("base", t.base)] {
+            for (tok, fg) in [
+                ("keyword", syn.keyword),
+                ("operator", syn.operator),
+                ("function", syn.function),
+                ("type_name", syn.type_name),
+                ("string", syn.string),
+                ("number", syn.number),
+                ("constant", syn.constant),
+                ("parameter", syn.parameter),
+                ("property", syn.property),
+                ("tag", syn.tag),
+                ("attribute", syn.attribute),
+                ("diff_plus", syn.diff_plus),
+                ("diff_minus", syn.diff_minus),
+            ] {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(
+                    ratio >= text_min,
+                    "{} failed {level} syntax contrast for {tok} on {bg_name}: {ratio:.2} < {text_min}",
+                    preset.name()
+                );
+            }
+            for (tok, fg) in [("comment", syn.comment), ("punctuation", syn.punctuation)] {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(
+                    ratio >= ui_min,
+                    "{} failed {level} syntax UI contrast for {tok} on {bg_name}: {ratio:.2} < {ui_min}",
+                    preset.name()
+                );
+            }
+        }
+    }
 
     #[test]
     fn kumo_presets_match_exact_defaults() {
@@ -961,19 +1078,7 @@ mod tests {
     #[test]
     fn nord_high_contrast_meets_wcag_aaa_on_neutral_surfaces() {
         for preset in [ThemePreset::NordHighContrastLight, ThemePreset::NordHighContrast] {
-            let t = preset.theme();
-            let pairs = [
-                ("text_default on canvas", t.text_default, t.canvas),
-                ("text_default on base", t.text_default, t.base),
-                ("text_strong on canvas", t.text_strong, t.canvas),
-                ("text_strong on base", t.text_strong, t.base),
-                ("text_subtle on canvas", t.text_subtle, t.canvas),
-                ("text_subtle on base", t.text_subtle, t.base),
-            ];
-            for (label, fg, bg) in pairs {
-                let ratio = contrast_ratio(fg, bg);
-                assert!(ratio >= 7.0, "{} failed AAA contrast for {label}: {ratio:.2} < 7.0", preset.name());
-            }
+            assert_preset_contrast(preset, 7.0, 4.5);
         }
     }
 
@@ -988,6 +1093,25 @@ mod tests {
             assert!(std::ptr::eq(family.theme(false), family.light_preset().theme()));
             assert!(std::ptr::eq(family.theme(true), family.dark_preset().theme()));
         }
+
+        for &preset in ThemePreset::all() {
+            let fam = preset.family();
+            let resolved = if preset.polarity().is_dark() { fam.dark_preset() } else { fam.light_preset() };
+            assert_eq!(resolved, preset, "family round-trip failed for {}", preset.name());
+        }
+    }
+
+    #[test]
+    fn solarized_dark_uses_base01_for_muted_hierarchy() {
+        let scheme = ThemePreset::SolarizedDark.scheme().unwrap();
+        assert_eq!(scheme.muted_foreground, Some(Color::srgb(0x586e75)));
+        let t = ThemePreset::SolarizedDark.theme();
+        let default_cr = contrast_ratio(t.text_default, t.base);
+        let subtle_cr = contrast_ratio(t.text_subtle, t.base);
+        assert!(
+            default_cr + 0.05 >= subtle_cr,
+            "Solarized Dark text_default ({default_cr:.2}) should not be dimmer than text_subtle ({subtle_cr:.2})"
+        );
     }
 
     #[test]
@@ -1002,16 +1126,9 @@ mod tests {
 
             let t = preset.theme();
             assert_eq!(t.dark, preset.polarity().is_dark(), "{}", preset.name());
-            assert!(t.syntax.is_some(), "{} should derive syntax theme", preset.name());
+            assert_preset_contrast(preset, 4.5, 3.0);
 
             let pairs = [
-                ("text_default on canvas", t.text_default, t.canvas),
-                ("text_default on base", t.text_default, t.base),
-                ("text_default on control", t.text_default, t.control),
-                ("text_default on recessed", t.text_default, t.recessed),
-                ("text_strong on base", t.text_strong, t.base),
-                ("text_subtle on canvas", t.text_subtle, t.canvas),
-                ("text_subtle on base", t.text_subtle, t.base),
                 ("text_on_brand on brand", t.text_on_brand, t.brand),
                 ("text_on_danger on danger", t.text_on_danger, t.danger),
                 ("badge_neutral_text on badge_neutral", t.badge_neutral_text, t.badge_neutral),
@@ -1025,7 +1142,7 @@ mod tests {
 
             for (label, fg, bg) in pairs {
                 let ratio = contrast_ratio(fg, bg);
-                assert!(ratio >= 4.5, "{} failed AA contrast for {label}: {ratio:.2} < 4.5", preset.name(),);
+                assert!(ratio >= 4.5, "{} failed AA contrast for {label}: {ratio:.2} < 4.5", preset.name());
             }
         }
     }

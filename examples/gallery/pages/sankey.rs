@@ -192,9 +192,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     // end
 
     // code: Rich Tooltips
-    let dark = k.dark;
+    let fg = k.chart.sankey_tooltip_text;
     let rich_formatter = move |params: SankeyTooltipParams| -> Option<ChartTooltip> {
-        let fg = if dark { Color::srgb(0xb3b4b7) } else { Color::srgb(0x6d6e73) };
         let strong = arial(14.0, 700.0, 21.0);
         let normal = arial(14.0, 400.0, 21.0);
         match params {

@@ -45,7 +45,6 @@ pub struct State {
     pages: pages::States,
     dark: Option<bool>,
     family: ThemeFamily,
-    preset_override: Option<ThemePreset>,
     text: TextEdit,
     invalid: TextEdit,
     record: TextEdit,
@@ -82,40 +81,21 @@ pub struct State {
     scale: f32,
 }
 
-fn family_for_preset(preset: ThemePreset) -> ThemeFamily {
-    match preset {
-        ThemePreset::KumoLight | ThemePreset::KumoDark => ThemeFamily::Kumo,
-        ThemePreset::CatppuccinLatte | ThemePreset::CatppuccinMocha => ThemeFamily::Catppuccin,
-        ThemePreset::CatppuccinFrappe => ThemeFamily::CatppuccinFrappe,
-        ThemePreset::CatppuccinMacchiato => ThemeFamily::CatppuccinMacchiato,
-        ThemePreset::NordLight | ThemePreset::Nord => ThemeFamily::Nord,
-        ThemePreset::NordDeep => ThemeFamily::NordDeep,
-        ThemePreset::NordFrostLight | ThemePreset::NordFrost => ThemeFamily::NordFrost,
-        ThemePreset::NordAuroraLight | ThemePreset::NordAurora => ThemeFamily::NordAurora,
-        ThemePreset::NordHighContrastLight | ThemePreset::NordHighContrast => ThemeFamily::NordHighContrast,
-        ThemePreset::TokyoNightDay | ThemePreset::TokyoNight => ThemeFamily::TokyoNight,
-        ThemePreset::GruvboxLight | ThemePreset::GruvboxDark => ThemeFamily::Gruvbox,
-        ThemePreset::RosePineDawn | ThemePreset::RosePine => ThemeFamily::RosePine,
-        ThemePreset::SolarizedLight | ThemePreset::SolarizedDark => ThemeFamily::Solarized,
-        ThemePreset::Dracula => ThemeFamily::Dracula,
-    }
-}
-
 fn init() -> State {
     let page = std::env::var("GALLERY_PAGE").ok();
     let bare = page.is_some() || std::env::var("GALLERY_BARE").ok().as_deref() == Some("1");
     let demo = std::env::var("GALLERY_DEMO").ok().and_then(|d| d.parse().ok());
-    let (family, preset_override, dark) = match std::env::var("GALLERY_THEME").ok() {
+    let (family, dark) = match std::env::var("GALLERY_THEME").ok() {
         Some(slug) => {
             if let Some(preset) = ThemePreset::from_slug(&slug) {
-                (family_for_preset(preset), Some(preset), Some(preset.polarity().is_dark()))
+                (preset.family(), Some(preset.polarity().is_dark()))
             } else if let Some(fam) = ThemeFamily::from_slug(&slug) {
-                (fam, None, None)
+                (fam, None)
             } else {
-                (ThemeFamily::Kumo, None, None)
+                (ThemeFamily::Kumo, None)
             }
         }
-        None => (ThemeFamily::Kumo, None, None),
+        None => (ThemeFamily::Kumo, None),
     };
     #[cfg(target_arch = "wasm32")]
     let (page, demo) = rune::web::current_url().map_or((page, demo), |url| route(&url));
@@ -137,7 +117,6 @@ fn init() -> State {
         pages: pages::States::default(),
         dark,
         family,
-        preset_override,
         text: TextEdit::default(),
         invalid: TextEdit::new("Invalid!"),
         record: TextEdit::default(),
@@ -211,7 +190,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.window.set(cx.window_size());
     s.reduced_motion.set(cx.is_reduced_motion());
     let dark = s.dark.unwrap_or(cx.system_dark());
-    let k = s.preset_override.map_or_else(|| s.family.theme(dark), ThemePreset::theme);
+    let k = s.family.theme(dark);
     let mut layer = Vec::new();
     if let Some(slug) = &s.page {
         let demos = pages::demos(slug, s, k, &mut layer);
@@ -286,7 +265,6 @@ fn theme_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if !plain || tx.text_focused() || !matches!(&event.key, Key::Text(t) if t.eq_ignore_ascii_case("d")) {
         return false;
     }
-    s.preset_override = None;
     s.dark = match s.dark {
         Some(false) => Some(true),
         Some(true) => None,

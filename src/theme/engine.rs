@@ -4,7 +4,7 @@ use rune::Color;
 
 use crate::theme::color_math::{
     best_contrast_pair, composite_over, contrast_ratio, ensure_contrast, ensure_contrast_multi, from_oklch,
-    is_dark_color, mix_oklab, shift_lightness,
+    harmonize_hue, is_dark_color, mix_oklab, shift_lightness,
 };
 use crate::theme::{ChartTheme, ColorScheme, ContrastLevel, SyntaxTheme, Theme, Words};
 
@@ -38,13 +38,13 @@ impl ThemeEngine {
 
     /// Scales the lightness separation between derived neutral surfaces, clamped to `[0.5, 2.0]`.
     pub fn surface_elevation(mut self, factor: f32) -> Self {
-        self.surface_elevation = factor.clamp(0.5, 2.0);
+        self.surface_elevation = if factor.is_finite() { factor.clamp(0.5, 2.0) } else { 1.0 };
         self
     }
 
     /// Blends a subtle amount of the accent hue into neutral surfaces, clamped to `[0.0, 0.25]`.
     pub fn accent_tint_strength(mut self, strength: f32) -> Self {
-        self.accent_tint_strength = strength.clamp(0.0, 0.25);
+        self.accent_tint_strength = if strength.is_finite() { strength.clamp(0.0, 0.25) } else { 0.0 };
         self
     }
 
@@ -64,95 +64,149 @@ impl ThemeEngine {
             ContrastLevel::High => (7.0, 4.5),
         };
         let dark = s.polarity.is_dark();
-        let tint_surface = |c: Color| if t > 0.0 { mix_oklab(c, s.accent, t * 0.25) } else { c };
+        let tint_surface = |c: Color| if t > 0.0 { mix_oklab(c, s.accent, t * 0.25).alpha(c.a) } else { c };
 
-        // Neutral surfaces.
+        // Neutral surfaces (resolved to opaque backgrounds before mixing or contrast checks).
         let canvas = tint_surface(s.background);
-        let dir = if dark { 1.0 } else { -1.0 };
-        let base = s.surface.map(tint_surface).unwrap_or_else(|| shift_lightness(canvas, dir * 0.045 * e));
+        let polarity_backdrop = if dark { Color::BLACK } else { Color::WHITE };
+        let canvas_bg = if canvas.a < 1.0 { composite_over(canvas, polarity_backdrop) } else { canvas };
+        let resolve_surface = |c: Color| if c.a < 1.0 { composite_over(c, canvas_bg) } else { c };
+
+        let base = s
+            .surface
+            .map(tint_surface)
+            .unwrap_or_else(|| shift_lightness(canvas_bg, if dark { 0.045 * e } else { 0.015 * e }));
         let elevated = s
             .elevated
             .map(tint_surface)
-            .unwrap_or_else(|| shift_lightness(canvas, if dark { 0.025 * e } else { -0.015 * e }));
+            .unwrap_or_else(|| shift_lightness(canvas_bg, if dark { 0.025 * e } else { -0.015 * e }));
         let recessed = s
             .recessed
             .map(tint_surface)
-            .unwrap_or_else(|| shift_lightness(canvas, if dark { 0.035 * e } else { -0.025 * e }));
+            .unwrap_or_else(|| shift_lightness(canvas_bg, if dark { 0.035 * e } else { -0.025 * e }));
         let control = s
             .surface
             .map(tint_surface)
-            .unwrap_or_else(|| shift_lightness(canvas, if dark { 0.065 * e } else { 0.015 * e }));
-        let overlay =
-            s.overlay.map(tint_surface).unwrap_or_else(|| if dark { shift_lightness(base, 0.065 * e) } else { canvas });
+            .unwrap_or_else(|| shift_lightness(canvas_bg, if dark { 0.065 * e } else { 0.025 * e }));
+        let overlay = s
+            .overlay
+            .map(tint_surface)
+            .unwrap_or_else(|| if dark { shift_lightness(resolve_surface(base), 0.065 * e) } else { canvas_bg });
 
-        let tint = mix_oklab(base, s.foreground, if dark { 0.12 } else { 0.05 });
-        let fill = mix_oklab(canvas, s.foreground, if dark { 0.18 } else { 0.10 });
-        let fill_hover = mix_oklab(canvas, s.foreground, if dark { 0.24 } else { 0.06 });
-        let interact = mix_oklab(canvas, s.foreground, if dark { 0.26 } else { 0.16 });
-        let contrast = ensure_contrast(s.foreground, canvas, text_min, !dark);
-        let line = s
-            .border
-            .unwrap_or_else(|| if dark { mix_oklab(base, s.foreground, 0.20) } else { s.foreground.alpha(0.12) });
-        let hairline = if let Some(b) = s.border {
-            mix_oklab(canvas, b, 0.72)
-        } else {
-            mix_oklab(canvas, s.foreground, if dark { 0.15 } else { 0.08 })
-        };
-        let focus = ensure_contrast(s.foreground, canvas, text_min, !dark);
+        let base_bg = resolve_surface(base);
+        let elevated_bg = resolve_surface(elevated);
+        let recessed_bg = resolve_surface(recessed);
+        let control_bg = resolve_surface(control);
+        let overlay_bg = resolve_surface(overlay);
 
-        // Brand and text hierarchy.
-        let brand = s.accent;
-        let neutral_surfaces = [canvas, base, control, recessed];
-        let text_default = ensure_contrast_multi(s.foreground, &neutral_surfaces, text_min, !dark);
+        // Text hierarchy is rescued against the neutral surfaces first so derived fills/borders stay visible.
+        let base_surfaces = [canvas_bg, base_bg, elevated_bg, recessed_bg, control_bg, overlay_bg];
+        let text_default_0 = ensure_contrast_multi(s.foreground, &base_surfaces, text_min, !dark);
+        let text_default_0_opaque = resolve_surface(text_default_0);
+
+        let tint = mix_oklab(base_bg, text_default_0_opaque, if dark { 0.12 } else { 0.05 });
+        let tint_bg = resolve_surface(tint);
+        let neutral_surfaces = [canvas_bg, base_bg, elevated_bg, recessed_bg, control_bg, overlay_bg, tint_bg];
+
+        let text_default = ensure_contrast_multi(text_default_0, &neutral_surfaces, text_min, !dark);
+        let text_default_opaque = resolve_surface(text_default);
         let text_strong = ensure_contrast_multi(
-            shift_lightness(s.foreground, if dark { 0.04 } else { -0.04 }),
+            shift_lightness(text_default, if dark { 0.04 } else { -0.04 }),
             &neutral_surfaces,
             text_min,
             !dark,
         );
         let text_subtle = ensure_contrast_multi(
-            s.muted_foreground.unwrap_or_else(|| mix_oklab(base, text_default, if dark { 0.68 } else { 0.62 })),
-            &[canvas, base],
+            s.muted_foreground
+                .unwrap_or_else(|| mix_oklab(base_bg, text_default_opaque, if dark { 0.68 } else { 0.62 })),
+            &neutral_surfaces,
             text_min,
             !dark,
         );
-        let text_placeholder = mix_oklab(control, text_default, 0.50);
-        let text_inactive = mix_oklab(canvas, text_default, if dark { 0.30 } else { 0.22 });
-        let inv_cand = best_contrast_pair(contrast, canvas, shift_lightness(canvas, if dark { -0.05 } else { 0.05 }));
+
+        let fill = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.18 } else { 0.10 });
+        let fill_hover = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.24 } else { 0.06 });
+        let interact = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.26 } else { 0.16 });
+        let contrast = ensure_contrast(text_default_opaque, canvas_bg, text_min, !dark);
+        let line = s.border.unwrap_or_else(|| {
+            if dark { mix_oklab(base_bg, text_default_opaque, 0.20) } else { text_default_opaque.alpha(0.12) }
+        });
+        let hairline = if let Some(b) = s.border {
+            mix_oklab(canvas_bg, resolve_surface(b), 0.72)
+        } else {
+            mix_oklab(canvas_bg, text_default_opaque, if dark { 0.15 } else { 0.08 })
+        };
+        let focus = ensure_contrast(text_default_opaque, canvas_bg, text_min, !dark);
+
+        let text_placeholder = mix_oklab(control_bg, text_default_opaque, 0.50);
+        let text_inactive = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.30 } else { 0.22 });
+        let inv_cand =
+            best_contrast_pair(contrast, canvas_bg, shift_lightness(canvas_bg, if dark { -0.05 } else { 0.05 }));
         let text_inverse = ensure_contrast(inv_cand, contrast, text_min, !is_dark_color(contrast));
 
+        // Brand meets UI contrast against `canvas` and `base` so focus rings and ON switch tracks satisfy WCAG 1.4.11.
+        let brand = ensure_contrast_multi(s.accent, &[canvas_bg, base_bg], ui_min, !dark);
+
         // Semantic hues (derived harmonically in OKLCH when omitted).
-        let info = s.info.unwrap_or_else(|| from_oklch(if dark { 0.68 } else { 0.56 }, 0.16, 255.0, 1.0));
-        let success = s.success.unwrap_or_else(|| from_oklch(if dark { 0.72 } else { 0.55 }, 0.15, 152.0, 1.0));
-        let warning = s.warning.unwrap_or_else(|| from_oklch(if dark { 0.76 } else { 0.70 }, 0.15, 70.0, 1.0));
-        let danger = s.danger.unwrap_or_else(|| from_oklch(if dark { 0.66 } else { 0.55 }, 0.19, 25.0, 1.0));
-        let orange = s
-            .orange
-            .unwrap_or_else(|| shift_lightness(from_oklch(0.75, 0.16, 55.0, 1.0), if dark { 0.02 } else { -0.02 }));
-        let teal = s.teal.unwrap_or_else(|| from_oklch(if dark { 0.72 } else { 0.52 }, 0.10, 185.0, 1.0));
-        let purple = s.purple.unwrap_or_else(|| from_oklch(if dark { 0.68 } else { 0.50 }, 0.18, 300.0, 1.0));
-        let pink = s.pink.unwrap_or_else(|| from_oklch(if dark { 0.72 } else { 0.58 }, 0.16, 350.0, 1.0));
+        let harmonize = |c: Color| harmonize_hue(c, s.accent, 0.10);
+        let info = s.info.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.68 } else { 0.56 }, 0.16, 255.0, 1.0)));
+        let success =
+            s.success.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.55 }, 0.15, 152.0, 1.0)));
+        let warning =
+            s.warning.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.76 } else { 0.70 }, 0.15, 70.0, 1.0)));
+        let danger = s.danger.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.66 } else { 0.55 }, 0.19, 25.0, 1.0)));
+        let orange = s.orange.unwrap_or_else(|| {
+            harmonize(shift_lightness(from_oklch(0.75, 0.16, 55.0, 1.0), if dark { 0.02 } else { -0.02 }))
+        });
+        let teal = s.teal.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.52 }, 0.10, 185.0, 1.0)));
+        let purple =
+            s.purple.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.68 } else { 0.50 }, 0.18, 300.0, 1.0)));
+        let pink = s.pink.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.58 }, 0.16, 350.0, 1.0)));
         let link = s.link.unwrap_or(info);
 
-        // Semantic tints.
-        let info_tint = info.alpha(if dark { 0.18 } else { 0.14 });
-        let success_tint = success.alpha(if dark { 0.18 } else { 0.14 });
-        let warning_tint = warning.alpha(if dark { 0.18 } else { 0.15 });
-        let danger_tint = danger.alpha(if dark { 0.18 } else { 0.14 });
+        // Semantic tints (slightly lighter under `ContrastLevel::High` so semantic text reaches AAA 7.0:1).
+        let (tint_alpha, warn_tint_alpha) = match (self.contrast, dark) {
+            (ContrastLevel::High, true) => (0.12, 0.12),
+            (ContrastLevel::High, false) => (0.10, 0.11),
+            (ContrastLevel::Standard, true) => (0.18, 0.18),
+            (ContrastLevel::Standard, false) => (0.14, 0.15),
+        };
+        let info_tint = info.alpha(tint_alpha);
+        let success_tint = success.alpha(tint_alpha);
+        let warning_tint = warning.alpha(warn_tint_alpha);
+        let danger_tint = danger.alpha(tint_alpha);
 
-        // Semantic text checked against its tint composited over `base` (or `canvas` for links).
-        let text_link = ensure_contrast(link, canvas, text_min, !dark);
-        let text_info = ensure_contrast(info, composite_over(info_tint, base), text_min, !dark);
-        let text_success = ensure_contrast(success, composite_over(success_tint, base), text_min, !dark);
-        let text_warning = ensure_contrast(warning, composite_over(warning_tint, base), text_min, !dark);
-        let text_danger = ensure_contrast(danger, composite_over(danger_tint, base), text_min, !dark);
+        // Semantic text checked against `canvas`, `base`, and its tint composited over both.
+        let text_link = ensure_contrast_multi(link, &[canvas_bg, base_bg], text_min, !dark);
+        let text_info = ensure_contrast_multi(
+            info,
+            &[canvas_bg, base_bg, composite_over(info_tint, canvas_bg), composite_over(info_tint, base_bg)],
+            text_min,
+            !dark,
+        );
+        let text_success = ensure_contrast_multi(
+            success,
+            &[canvas_bg, base_bg, composite_over(success_tint, canvas_bg), composite_over(success_tint, base_bg)],
+            text_min,
+            !dark,
+        );
+        let text_warning = ensure_contrast_multi(
+            warning,
+            &[canvas_bg, base_bg, composite_over(warning_tint, canvas_bg), composite_over(warning_tint, base_bg)],
+            text_min,
+            !dark,
+        );
+        let text_danger = ensure_contrast_multi(
+            danger,
+            &[canvas_bg, base_bg, composite_over(danger_tint, canvas_bg), composite_over(danger_tint, base_bg)],
+            text_min,
+            !dark,
+        );
 
         // Emphasis and badge ink helpers.
-        let ink_on = |bg: Color| {
-            let picked = best_contrast_pair(bg, Color::BLACK, Color::WHITE);
-            ensure_contrast(picked, bg, text_min, !is_dark_color(bg))
-        };
+        let ink_on = |bg: Color| best_contrast_pair(resolve_surface(bg), Color::BLACK, Color::WHITE);
         let ink_on_gradient = |tone: Color| {
+            let tone = resolve_surface(tone);
             let w_tone = contrast_ratio(Color::WHITE, tone);
             let b_tone = contrast_ratio(Color::BLACK, tone);
             if w_tone >= 4.5 && b_tone < 4.5 {
@@ -172,23 +226,26 @@ impl ThemeEngine {
         let text_on_info = ink_on_gradient(info);
         let text_on_success = ink_on_gradient(success);
         let text_on_warning = ink_on_gradient(warning);
-        let banner_secondary =
-            if dark { mix_oklab(base, text_default, 0.25) } else { shift_lightness(text_default, 0.22) };
+        let banner_secondary = if dark {
+            mix_oklab(base_bg, text_default_opaque, 0.25)
+        } else {
+            shift_lightness(text_default_opaque, 0.22)
+        };
         let text_on_banner_secondary = ink_on_gradient(banner_secondary);
 
         // Badges.
         let badge_inverted = contrast;
         let badge_inverted_text = ink_on(badge_inverted);
         let badge_secondary = recessed;
-        let badge_secondary_text = ensure_contrast(text_default, badge_secondary, text_min, !dark);
-        let badge_neutral = mix_oklab(canvas, text_default, if dark { 0.45 } else { 0.55 });
+        let badge_secondary_text = ensure_contrast(text_default, recessed_bg, text_min, !dark);
+        let badge_neutral = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.45 } else { 0.55 });
         let badge_red = danger;
         let badge_orange = orange;
         let badge_green = success;
         let badge_teal = teal;
         let badge_blue = info;
         let badge_purple = purple;
-        let badge_teal_subtle = ensure_contrast(teal, base, text_min, !dark);
+        let badge_teal_subtle = ensure_contrast_multi(teal, &[canvas_bg, base_bg], text_min, !dark);
         let badge_neutral_text = ink_on(badge_neutral);
         let badge_red_text = ink_on(badge_red);
         let badge_orange_text = ink_on(badge_orange);
@@ -213,61 +270,67 @@ impl ThemeEngine {
         let shadow_drop = if dark { Color::BLACK.alpha(0.32) } else { Color::BLACK.alpha(0.08) };
         let arrow_edge = if dark { Color::TRANSPARENT } else { line };
         let arrow_stroke = if dark { line } else { Color::TRANSPARENT };
-        let skeleton = mix_oklab(canvas, text_default, if dark { 0.09 } else { 0.06 });
+        let skeleton = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.09 } else { 0.06 });
         let skeleton_shimmer = if dark { Color::WHITE } else { Color::BLACK };
-        let focus_outline = ensure_contrast(brand, canvas, ui_min, !dark);
-        let focus_outline_halo = canvas;
-        let selection = mix_oklab(canvas, brand, if dark { 0.35 } else { 0.25 });
+        let focus_outline = ensure_contrast_multi(brand, &[canvas_bg, base_bg], ui_min, !dark);
+        let focus_outline_halo = canvas_bg;
+        let selection = mix_oklab(canvas_bg, brand, if dark { 0.35 } else { 0.25 });
         let selection_page =
-            mix_oklab(canvas, brand, if dark { 0.40 } else { 0.30 }).alpha(if dark { 0.72 } else { 0.55 });
+            mix_oklab(canvas_bg, brand, if dark { 0.40 } else { 0.30 }).alpha(if dark { 0.72 } else { 0.55 });
         let code_highlight = if dark { Color::WHITE.alpha(0.08) } else { Color::BLACK.alpha(0.05) };
 
-        // Syntax theme.
+        // Syntax theme checked against both `canvas` and `base`.
+        let code_surfaces = [canvas_bg, base_bg];
         let syntax = SyntaxTheme {
             text: text_default,
-            comment: ensure_contrast(mix_oklab(base, text_default, 0.50), base, 3.0, !dark),
-            keyword: ensure_contrast(purple, base, text_min, !dark),
-            operator: ensure_contrast(teal, base, text_min, !dark),
-            function: ensure_contrast(info, base, text_min, !dark),
-            type_name: ensure_contrast(warning, base, text_min, !dark),
-            string: ensure_contrast(success, base, text_min, !dark),
-            number: ensure_contrast(orange, base, text_min, !dark),
-            constant: ensure_contrast(pink, base, text_min, !dark),
+            comment: ensure_contrast_multi(
+                mix_oklab(base_bg, text_default_opaque, 0.50),
+                &code_surfaces,
+                ui_min,
+                !dark,
+            ),
+            keyword: ensure_contrast_multi(purple, &code_surfaces, text_min, !dark),
+            operator: ensure_contrast_multi(teal, &code_surfaces, text_min, !dark),
+            function: ensure_contrast_multi(info, &code_surfaces, text_min, !dark),
+            type_name: ensure_contrast_multi(warning, &code_surfaces, text_min, !dark),
+            string: ensure_contrast_multi(success, &code_surfaces, text_min, !dark),
+            number: ensure_contrast_multi(orange, &code_surfaces, text_min, !dark),
+            constant: ensure_contrast_multi(pink, &code_surfaces, text_min, !dark),
             variable: text_default,
-            parameter: ensure_contrast(danger, base, text_min, !dark),
-            property: ensure_contrast(link, base, text_min, !dark),
-            tag: ensure_contrast(danger, base, text_min, !dark),
-            attribute: ensure_contrast(warning, base, text_min, !dark),
-            punctuation: ensure_contrast(text_subtle, base, 3.0, !dark),
-            diff_plus: ensure_contrast(success, base, text_min, !dark),
-            diff_minus: ensure_contrast(danger, base, text_min, !dark),
+            parameter: ensure_contrast_multi(danger, &code_surfaces, text_min, !dark),
+            property: ensure_contrast_multi(link, &code_surfaces, text_min, !dark),
+            tag: ensure_contrast_multi(danger, &code_surfaces, text_min, !dark),
+            attribute: ensure_contrast_multi(warning, &code_surfaces, text_min, !dark),
+            punctuation: ensure_contrast_multi(text_subtle, &code_surfaces, ui_min, !dark),
+            diff_plus: ensure_contrast_multi(success, &code_surfaces, text_min, !dark),
+            diff_minus: ensure_contrast_multi(danger, &code_surfaces, text_min, !dark),
         };
 
         // Chart theme.
-        let seq_low = mix_oklab(canvas, info, 0.14);
-        let seq_high = mix_oklab(info, text_default, if dark { 0.65 } else { 0.55 });
-        let map_low = mix_oklab(canvas, brand, 0.20);
-        let map_high = mix_oklab(brand, text_default, if dark { 0.55 } else { 0.50 });
+        let seq_low = mix_oklab(canvas_bg, info, 0.14);
+        let seq_high = mix_oklab(info, text_default_opaque, if dark { 0.65 } else { 0.55 });
+        let map_low = mix_oklab(canvas_bg, brand, 0.20);
+        let map_high = mix_oklab(brand, text_default_opaque, if dark { 0.55 } else { 0.50 });
         let chart = ChartTheme {
             series: [info, warning, pink, purple, teal, orange],
             attention: danger,
             warning,
             success,
-            neutral: mix_oklab(canvas, info, if dark { 0.45 } else { 0.35 }),
-            disabled: mix_oklab(canvas, text_default, 0.35),
-            skeleton: mix_oklab(canvas, text_default, 0.20),
+            neutral: mix_oklab(canvas_bg, info, if dark { 0.45 } else { 0.35 }),
+            disabled: mix_oklab(canvas_bg, text_default_opaque, 0.35),
+            skeleton: mix_oklab(canvas_bg, text_default_opaque, 0.20),
             sequential: [seq_low, mix_oklab(seq_low, info, 0.5), info, mix_oklab(info, seq_high, 0.5), seq_high],
             text_primary: text_subtle,
             text_secondary: text_placeholder,
-            axis_line: mix_oklab(canvas, text_default, if dark { 0.55 } else { 0.45 }),
+            axis_line: mix_oklab(canvas_bg, text_default_opaque, if dark { 0.55 } else { 0.45 }),
             grid_line: text_subtle.alpha(0.2),
-            marker_label_bg: canvas.alpha(0.7),
+            marker_label_bg: canvas_bg.alpha(0.7),
             pie_halo: canvas,
             pie_label: text_default,
-            sankey_link_gray: mix_oklab(canvas, text_default, 0.28),
+            sankey_link_gray: mix_oklab(canvas_bg, text_default_opaque, 0.28),
             sankey_tooltip_text: text_default,
             sankey_tooltip_bg: overlay,
-            map_area: mix_oklab(canvas, text_default, if dark { 0.14 } else { 0.10 }),
+            map_area: mix_oklab(canvas_bg, text_default_opaque, if dark { 0.14 } else { 0.10 }),
             map_scale: [map_low, mix_oklab(map_low, brand, 0.5), brand, mix_oklab(brand, map_high, 0.5), map_high],
         };
 
@@ -372,46 +435,102 @@ mod tests {
     use crate::theme::Polarity;
     use crate::theme::color_math::to_oklch;
 
+    fn assert_theme_contrast(t: &Theme, text_min: f32, ui_min: f32) {
+        let resolve =
+            |c: Color| if c.a < 1.0 { composite_over(c, if t.dark { Color::BLACK } else { Color::WHITE }) } else { c };
+        let canvas = resolve(t.canvas);
+        let resolve_on_canvas = |c: Color| if c.a < 1.0 { composite_over(c, canvas) } else { c };
+        let neutrals = [
+            canvas,
+            resolve_on_canvas(t.base),
+            resolve_on_canvas(t.elevated),
+            resolve_on_canvas(t.recessed),
+            resolve_on_canvas(t.control),
+            resolve_on_canvas(t.overlay),
+            resolve_on_canvas(t.tint),
+        ];
+        for bg in neutrals {
+            assert!(
+                contrast_ratio(t.text_default, bg) >= text_min,
+                "text_default {}",
+                contrast_ratio(t.text_default, bg)
+            );
+            assert!(contrast_ratio(t.text_strong, bg) >= text_min, "text_strong {}", contrast_ratio(t.text_strong, bg));
+            assert!(contrast_ratio(t.text_subtle, bg) >= text_min, "text_subtle {}", contrast_ratio(t.text_subtle, bg));
+        }
+        let base = resolve_on_canvas(t.base);
+        for bg in [canvas, base] {
+            assert!(contrast_ratio(t.brand, bg) >= ui_min, "brand {}", contrast_ratio(t.brand, bg));
+            assert!(
+                contrast_ratio(t.focus_outline, bg) >= ui_min,
+                "focus_outline {}",
+                contrast_ratio(t.focus_outline, bg)
+            );
+            assert!(contrast_ratio(t.text_link, bg) >= text_min, "text_link {}", contrast_ratio(t.text_link, bg));
+            assert!(
+                contrast_ratio(t.badge_teal_subtle, bg) >= text_min,
+                "badge_teal_subtle {}",
+                contrast_ratio(t.badge_teal_subtle, bg)
+            );
+        }
+        for (fg, tint) in [
+            (t.text_info, t.info_tint),
+            (t.text_success, t.success_tint),
+            (t.text_warning, t.warning_tint),
+            (t.text_danger, t.danger_tint),
+        ] {
+            for bg in [canvas, base, composite_over(tint, canvas), composite_over(tint, base)] {
+                assert!(contrast_ratio(fg, bg) >= text_min, "semantic text {}", contrast_ratio(fg, bg));
+            }
+        }
+        let syn = t.syntax.expect("derived theme should include syntax palette");
+        for bg in [canvas, base] {
+            for fg in [
+                syn.keyword,
+                syn.operator,
+                syn.function,
+                syn.type_name,
+                syn.string,
+                syn.number,
+                syn.constant,
+                syn.parameter,
+                syn.property,
+                syn.tag,
+                syn.attribute,
+                syn.diff_plus,
+                syn.diff_minus,
+            ] {
+                assert!(contrast_ratio(fg, bg) >= text_min, "syntax token {}", contrast_ratio(fg, bg));
+            }
+            assert!(contrast_ratio(syn.comment, bg) >= ui_min, "comment {}", contrast_ratio(syn.comment, bg));
+            assert!(
+                contrast_ratio(syn.punctuation, bg) >= ui_min,
+                "punctuation {}",
+                contrast_ratio(syn.punctuation, bg)
+            );
+        }
+    }
+
     #[test]
     fn seed_light_and_dark_meet_aa_contrast() {
         let light = ColorScheme::from_seed(Color::srgb(0xfafafa), Color::srgb(0x1f2328), Color::srgb(0x0969da));
         assert_eq!(light.polarity, Polarity::Light);
         let lt = Theme::from_scheme(light);
         assert!(!lt.dark);
-        for bg in [lt.canvas, lt.base, lt.control, lt.recessed] {
-            assert!(contrast_ratio(lt.text_default, bg) >= 4.5);
-            assert!(contrast_ratio(lt.text_strong, bg) >= 4.5);
-        }
-        assert!(contrast_ratio(lt.text_subtle, lt.canvas) >= 4.5);
-        assert!(contrast_ratio(lt.text_subtle, lt.base) >= 4.5);
-        assert!(contrast_ratio(lt.focus_outline, lt.canvas) >= 3.0);
-        assert!(lt.syntax.is_some());
+        assert_theme_contrast(&lt, 4.5, 3.0);
 
         let dark = ColorScheme::from_seed(Color::srgb(0x0d1117), Color::srgb(0xc9d1d9), Color::srgb(0x58a6ff));
         assert_eq!(dark.polarity, Polarity::Dark);
         let dt = Theme::from_scheme(dark);
         assert!(dt.dark);
-        for bg in [dt.canvas, dt.base, dt.control, dt.recessed] {
-            assert!(contrast_ratio(dt.text_default, bg) >= 4.5);
-            assert!(contrast_ratio(dt.text_strong, bg) >= 4.5);
-        }
-        assert!(contrast_ratio(dt.text_subtle, dt.canvas) >= 4.5);
-        assert!(contrast_ratio(dt.text_subtle, dt.base) >= 4.5);
-        assert!(contrast_ratio(dt.focus_outline, dt.canvas) >= 3.0);
-        assert!(dt.syntax.is_some());
+        assert_theme_contrast(&dt, 4.5, 3.0);
     }
 
     #[test]
     fn high_contrast_enforces_aaa_on_neutral_surfaces() {
         let scheme = ColorScheme::from_seed(Color::srgb(0x1e1e2e), Color::srgb(0xcdd6f4), Color::srgb(0x89b4fa));
         let t = ThemeEngine::new(scheme).contrast(ContrastLevel::High).build();
-        for bg in [t.canvas, t.base, t.control, t.recessed] {
-            assert!(contrast_ratio(t.text_default, bg) >= 7.0);
-            assert!(contrast_ratio(t.text_strong, bg) >= 7.0);
-        }
-        assert!(contrast_ratio(t.text_subtle, t.canvas) >= 7.0);
-        assert!(contrast_ratio(t.text_subtle, t.base) >= 7.0);
-        assert!(contrast_ratio(t.focus_outline, t.canvas) >= 4.5);
+        assert_theme_contrast(&t, 7.0, 4.5);
     }
 
     #[test]
@@ -435,5 +554,65 @@ mod tests {
         let untinted = ThemeEngine::new(scheme).accent_tint_strength(0.0).build();
         let tinted = ThemeEngine::new(scheme).accent_tint_strength(1.0).build();
         assert!(to_oklch(tinted.canvas)[1] > to_oklch(untinted.canvas)[1]);
+    }
+
+    #[test]
+    fn light_seed_preserves_surface_hierarchy() {
+        for bg in [Color::srgb(0xfafafa), Color::WHITE] {
+            let scheme = ColorScheme::from_seed(bg, Color::srgb(0x1f2328), Color::srgb(0x0969da));
+            let t = Theme::from_scheme(scheme);
+            let l_rec = to_oklch(t.recessed)[0];
+            let l_elev = to_oklch(t.elevated)[0];
+            let l_canvas = to_oklch(t.canvas)[0];
+            let l_base = to_oklch(t.base)[0];
+            let l_ctrl = to_oklch(t.control)[0];
+            assert!(
+                l_rec < l_elev && l_elev <= l_canvas && l_canvas <= l_base && l_base <= l_ctrl,
+                "expected recessed ({l_rec}) < elevated ({l_elev}) <= canvas ({l_canvas}) <= base ({l_base}) <= control ({l_ctrl})"
+            );
+        }
+    }
+
+    #[test]
+    fn low_contrast_foreground_keeps_neutral_fills_visible() {
+        let scheme = ColorScheme::from_seed(Color::srgb(0x111111), Color::srgb(0x181818), Color::srgb(0x4f8cff));
+        let t = Theme::from_scheme(scheme);
+        assert_theme_contrast(&t, 4.5, 3.0);
+        for (name, c) in [("tint", t.tint), ("fill", t.fill), ("interact", t.interact), ("hairline", t.hairline)] {
+            assert!(
+                (to_oklch(c)[0] - to_oklch(t.canvas)[0]).abs() > 0.02,
+                "expected {name} to stay distinct from canvas"
+            );
+        }
+    }
+
+    #[test]
+    fn translucent_overrides_maintain_contrast() {
+        let dark_surface = ColorScheme::from_seed(Color::srgb(0x111111), Color::srgb(0xeeeeee), Color::srgb(0x4f8cff))
+            .with_surface(Color::WHITE.alpha(0.06));
+        assert_theme_contrast(&Theme::from_scheme(dark_surface), 4.5, 3.0);
+
+        let dark_muted = ColorScheme::from_seed(Color::srgb(0x111111), Color::srgb(0xeeeeee), Color::srgb(0x4f8cff))
+            .with_muted_foreground(Color::WHITE.alpha(0.20));
+        assert_theme_contrast(&Theme::from_scheme(dark_muted), 4.5, 3.0);
+
+        let translucent_bg = ColorScheme::new(
+            "Translucent",
+            Polarity::Dark,
+            Color::srgb(0x111111).alpha(0.8),
+            Color::srgb(0xeeeeee),
+            Color::srgb(0x4f8cff),
+        );
+        assert_theme_contrast(&Theme::from_scheme(translucent_bg), 4.5, 3.0);
+    }
+
+    #[test]
+    fn nan_and_infinite_builder_values_fall_back_safely() {
+        let scheme = ColorScheme::from_seed(Color::srgb(0xfafafa), Color::srgb(0x1f2328), Color::srgb(0x0969da));
+        for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let t = ThemeEngine::new(scheme).surface_elevation(v).accent_tint_strength(v).build();
+            assert!(!is_dark_color(t.canvas) && !is_dark_color(t.base));
+            assert_theme_contrast(&t, 4.5, 3.0);
+        }
     }
 }

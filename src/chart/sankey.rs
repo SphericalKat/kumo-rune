@@ -372,8 +372,7 @@ impl<'a> SankeyChart<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
-        let palette = if dark == k.dark { *k } else { *Theme::of(dark) };
-        let k = &palette;
+        let k = if dark == k.dark { k } else { Theme::of(dark) };
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);

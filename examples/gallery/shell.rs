@@ -105,15 +105,12 @@ fn theme_toggle(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
         [("Light", Some(false), &icons::SUN), ("Dark", Some(true), &icons::MOON), ("System", None, &icons::DESKTOP)];
     let mode_items = options.into_iter().map(|(label, value, glyph)| {
         DropdownItem::new(label).icon(glyph).radio(selected == value).on_press(move |s: &mut State| {
-            s.preset_override = None;
             s.dark = value;
             s.theme_open = false;
         })
     });
-    let active_family = s.preset_override.is_none().then_some(s.family);
     let family_items = ThemeFamily::all().iter().copied().map(|fam| {
-        DropdownItem::new(fam.name()).radio(active_family == Some(fam)).on_press(move |s: &mut State| {
-            s.preset_override = None;
+        DropdownItem::new(fam.name()).radio(s.family == fam).on_press(move |s: &mut State| {
             s.family = fam;
             s.theme_open = false;
         })

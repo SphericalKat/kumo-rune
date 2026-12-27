@@ -6,7 +6,7 @@ use crate::theme::color_math::is_dark_color;
 use crate::theme::{Theme, ThemeEngine};
 
 /// Whether a colour scheme has a light or dark background.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Polarity {
     Light,
     Dark,
@@ -25,7 +25,7 @@ impl Polarity {
 }
 
 /// Target WCAG 2.1 contrast level enforced by [`ThemeEngine`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ContrastLevel {
     /// WCAG 2.1 AA: 4.5:1 normal text, 3.0:1 UI/large elements.
     #[default]

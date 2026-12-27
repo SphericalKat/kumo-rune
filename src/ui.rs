@@ -14,6 +14,7 @@ use crate::chart::motion::Motion;
 use crate::dropdown;
 use crate::dropdown::hover::{Hover, Sub};
 use crate::popup::PopupState;
+use crate::theme::ChartTheme;
 use crate::toast::{self, ClipboardToast, Toast};
 
 /// What the library remembers for one window: the open tooltip, the toasts and the last copy.
@@ -128,12 +129,12 @@ pub(crate) struct ThemeStamp {
     pub dark: bool,
     pub canvas: Color,
     pub brand: Color,
-    pub series: [Color; 6],
+    pub chart: ChartTheme,
 }
 
 impl ThemeStamp {
     pub(crate) fn of(k: &Theme) -> Self {
-        Self { dark: k.dark, canvas: k.canvas, brand: k.brand, series: k.chart.series }
+        Self { dark: k.dark, canvas: k.canvas, brand: k.brand, chart: k.chart }
     }
 }
 

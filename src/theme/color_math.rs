@@ -7,6 +7,7 @@ pub(crate) fn to_oklch(c: Color) -> [f32; 4] {
     let [l, a, b, alpha] = c.to_oklab();
     let chroma = (a * a + b * b).sqrt();
     let h_deg = b.atan2(a).to_degrees().rem_euclid(360.0);
+    let h_deg = if h_deg >= 360.0 { 0.0 } else { h_deg };
     [l, chroma, h_deg, alpha]
 }
 
@@ -29,20 +30,6 @@ pub(crate) fn mix_oklab(a: Color, b: Color, t: f32) -> Color {
 pub(crate) fn shift_lightness(c: Color, delta_l: f32) -> Color {
     let [l, ch, h, a] = to_oklch(c);
     from_oklch((l + delta_l).clamp(0.0, 1.0), ch, h, a)
-}
-
-/// Sets the OKLCH lightness of `c` to `l`, clamped to `[0.0, 1.0]`.
-#[allow(dead_code)]
-pub(crate) fn set_lightness(c: Color, l: f32) -> Color {
-    let [_, ch, h, a] = to_oklch(c);
-    from_oklch(l.clamp(0.0, 1.0), ch, h, a)
-}
-
-/// Caps the OKLCH chroma of `c` at `max_c`.
-#[allow(dead_code)]
-pub(crate) fn with_chroma_cap(c: Color, max_c: f32) -> Color {
-    let [l, ch, h, a] = to_oklch(c);
-    from_oklch(l, ch.min(max_c.max(0.0)), h, a)
 }
 
 /// Returns `true` when `c` is below the WCAG midpoint luminance (`0.1791`), where black and white have equal contrast.
@@ -78,17 +65,18 @@ pub(crate) fn composite_over(fg: Color, bg: Color) -> Color {
     Color { r: blend(fg.r, bg.r), g: blend(fg.g, bg.g), b: blend(fg.b, bg.b), a: out_a }
 }
 
-/// Exact WCAG 2.1 contrast ratio `(L1 + 0.05) / (L2 + 0.05)` between two colours.
-pub(crate) fn contrast_ratio(a: Color, b: Color) -> f32 {
-    let la = a.luminance().max(0.0);
-    let lb = b.luminance().max(0.0);
+/// Exact WCAG 2.1 contrast ratio `(L1 + 0.05) / (L2 + 0.05)` between `fg` and `bg`, compositing translucent `fg` over `bg`.
+pub(crate) fn contrast_ratio(fg: Color, bg: Color) -> f32 {
+    let effective_fg = if fg.a < 1.0 { composite_over(fg, bg) } else { fg };
+    let la = effective_fg.luminance().max(0.0);
+    let lb = bg.luminance().max(0.0);
     let (l1, l2) = if la >= lb { (la, lb) } else { (lb, la) };
     (l1 + 0.05) / (l2 + 0.05)
 }
 
 /// Returns whichever of `dark_candidate` or `light_candidate` achieves the higher WCAG contrast ratio against `bg`.
 pub(crate) fn best_contrast_pair(bg: Color, dark_candidate: Color, light_candidate: Color) -> Color {
-    if contrast_ratio(bg, dark_candidate) > contrast_ratio(bg, light_candidate) {
+    if contrast_ratio(dark_candidate, bg) > contrast_ratio(light_candidate, bg) {
         dark_candidate
     } else {
         light_candidate
@@ -124,7 +112,7 @@ fn search_direction(fg: Color, bgs: &[Color], min_ratio: f32, darker: bool) -> O
 /// Adjusts `fg`'s OKLCH lightness so its contrast against `bg` is at least `min_ratio`.
 ///
 /// Searches in the preferred direction (`prefer_darker`) over 16 binary-search iterations, falling back to the
-/// opposite direction or pure black/white if neither direction reaches `min_ratio`.
+/// opposite direction, raising alpha for translucent inputs, or opaque black/white if unreachable.
 pub(crate) fn ensure_contrast(fg: Color, bg: Color, min_ratio: f32, prefer_darker: bool) -> Color {
     ensure_contrast_multi(fg, &[bg], min_ratio, prefer_darker)
 }
@@ -132,7 +120,8 @@ pub(crate) fn ensure_contrast(fg: Color, bg: Color, min_ratio: f32, prefer_darke
 /// Adjusts `fg`'s OKLCH lightness so its contrast against every background in `bgs` is at least `min_ratio`.
 ///
 /// Searches in the preferred direction (`prefer_darker`) over 16 binary-search iterations, falling back to the
-/// opposite direction or whichever of pure black/white yields the highest minimum contrast across `bgs`.
+/// opposite direction, raising alpha when `fg.a < 1.0`, or whichever of opaque black/white yields the highest
+/// minimum contrast across `bgs`.
 pub(crate) fn ensure_contrast_multi(fg: Color, bgs: &[Color], min_ratio: f32, prefer_darker: bool) -> Color {
     if bgs.is_empty() || bgs.iter().all(|&bg| contrast_ratio(fg, bg) >= min_ratio) {
         return fg;
@@ -143,14 +132,34 @@ pub(crate) fn ensure_contrast_multi(fg: Color, bgs: &[Color], min_ratio: f32, pr
     if let Some(c) = search_direction(fg, bgs, min_ratio, !prefer_darker) {
         return c;
     }
+    if fg.a < 1.0 {
+        let opaque = fg.alpha(1.0);
+        if bgs.iter().all(|&bg| contrast_ratio(opaque, bg) >= min_ratio) {
+            let mut lo = fg.a.clamp(0.0, 1.0);
+            let mut hi = 1.0;
+            for _ in 0..16 {
+                let mid = (lo + hi) * 0.5;
+                let cand = fg.alpha(mid);
+                if bgs.iter().all(|&bg| contrast_ratio(cand, bg) >= min_ratio) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            return fg.alpha(hi);
+        }
+        if let Some(c) = search_direction(opaque, bgs, min_ratio, prefer_darker) {
+            return c;
+        }
+        if let Some(c) = search_direction(opaque, bgs, min_ratio, !prefer_darker) {
+            return c;
+        }
+    }
     let min_contrast = |c: Color| bgs.iter().fold(f32::INFINITY, |acc, &bg| acc.min(contrast_ratio(c, bg)));
-    let black = Color::BLACK.alpha(fg.a);
-    let white = Color::WHITE.alpha(fg.a);
-    if min_contrast(black) > min_contrast(white) { black } else { white }
+    if min_contrast(Color::BLACK) > min_contrast(Color::WHITE) { Color::BLACK } else { Color::WHITE }
 }
 
 /// Shifts `base`'s OKLCH hue toward `target`'s hue by `amount` (`[0.0, 1.0]`) along the shortest angular path.
-#[allow(dead_code)]
 pub(crate) fn harmonize_hue(base: Color, target: Color, amount: f32) -> Color {
     let amount = amount.clamp(0.0, 1.0);
     let [l, c, h_base, a] = to_oklch(base);
@@ -160,6 +169,7 @@ pub(crate) fn harmonize_hue(base: Color, target: Color, amount: f32) -> Color {
     }
     let diff = (h_target - h_base + 540.0).rem_euclid(360.0) - 180.0;
     let h_new = (h_base + diff * amount).rem_euclid(360.0);
+    let h_new = if h_new >= 360.0 { 0.0 } else { h_new };
     from_oklch(l, c, h_new, a)
 }
 
@@ -266,5 +276,23 @@ mod tests {
         assert!(approx(srgb_encode(out.r), 0.5, 1e-4));
         assert!(approx(srgb_encode(out.g), 0.5, 1e-4));
         assert!(approx(srgb_encode(out.b), 0.5, 1e-4));
+    }
+
+    #[test]
+    fn oklch_hue_clamps_tiny_negative_wraparound() {
+        let c = Color::from_oklab_mapped([0.5, 0.1, -1e-7, 1.0]);
+        let h = to_oklch(c)[2];
+        assert!((0.0..360.0).contains(&h), "expected hue in [0, 360), got {h}");
+    }
+
+    #[test]
+    fn translucent_foreground_contrast_is_composited() {
+        let bg = Color::srgb(0x111111);
+        let fg = Color::WHITE.alpha(0.20);
+        let ratio = contrast_ratio(fg, bg);
+        assert!(ratio < 2.5, "expected composited contrast < 2.5, got {ratio}");
+
+        let fixed = ensure_contrast(fg, bg, 4.5, false);
+        assert!(contrast_ratio(fixed, bg) >= 4.5, "expected fixed contrast >= 4.5, got {}", contrast_ratio(fixed, bg));
     }
 }

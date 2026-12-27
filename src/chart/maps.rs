@@ -306,8 +306,7 @@ impl<'a, T> BubbleMap<'a, T> {
 
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
-        let palette = if dark == k.dark { *k } else { *Theme::of(dark) };
-        let k = &palette;
+        let k = if dark == k.dark { k } else { Theme::of(dark) };
         let palette_colors = ChartPalette::map_colors(k);
         let ui = self.ui;
         let key = self.key.clone();
@@ -860,8 +859,7 @@ impl<'a, T> ChoroplethMap<'a, T> {
 
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
-        let palette = if dark == k.dark { *k } else { *Theme::of(dark) };
-        let k = &palette;
+        let k = if dark == k.dark { k } else { Theme::of(dark) };
         let palette_colors = ChartPalette::map_colors(k);
         let ui = self.ui;
         let key = self.key.clone();

@@ -147,6 +147,7 @@ Each builder has more options than the list below.
 Run `cargo doc --open` in your project to see them all.
 
 - **Translation:** set `Theme::words` to a `Words` value. `Words::ENGLISH` holds the built-in English text.
+- **Themes:** pick a built-in `ThemePreset` (24 presets) or adaptive `ThemeFamily` (14 paired light/dark families via `family.theme(dark)`), or derive a contrast-checked `Theme` from a `ColorScheme` with `Theme::from_scheme` or `ThemeEngine` (`contrast`, `surface_elevation`, `accent_tint_strength`, `words`). Pass the theme to `kumo_rune::root_themed` so page text selection uses `k.selection_page`.
 - **Focus:** `initial_focus` and `final_focus` on `Dialog`, `LayerDialog`, and `Popover` choose the control that takes focus when the popup opens and closes. `Dropdown` has `final_focus` too.
 - **Hover menus:** `open_on_hover` on `Dropdown` and `Popover`. On `Dropdown`, `delay` and `close_delay` set the seconds. On `Popover`, `open_on_hover` takes the delay. A `Submenu` opens on hover by default.
 - **Submenus:** `open` and `on_open_change` keep a submenu's state in your app. `close_parent_on_esc` closes the whole menu on Escape.
@@ -294,6 +295,7 @@ For Claude Code, that is `.claude/skills/`.
 | `search_input` | A one-line field that shows a magnifying glass. |
 | `toasts` | Draws the toasts of a `Ui` in the bottom right corner. Show one with `Ui::toast`. |
 | `root` | The root of a window: your page with its popups over it. |
+| `root_themed` | Like `root`, using a `Theme`'s `selection_page` highlight for page text selection. |
 | `say` | Text in any style, with the baseline and line breaks of a browser. |
 | `say_pretty` | As `say`, but the last line of a paragraph is not one short word. |
 | `format_number` | A number as text, with commas between the thousands. |
@@ -355,6 +357,7 @@ The gallery follows Kumo's site, with these differences:
 - `Flow` nodes are 40 points high, as in an app, instead of the website's 35.5.
 - Search finds every page, and Cmd+Enter opens a page in place in a native window.
 - The second bar of the menu icon ends 0.03 pixels beside the original.
+- The Theme dropdown lists `Mode` (`Light`/`Dark`/`System`) plus 14 `Color Scheme` (`ThemeFamily`) options instead of Kumo's 3-item menu (`GALLERY_THEME=<slug>` selects a preset or family on launch).
 
 ## Browser builds
 

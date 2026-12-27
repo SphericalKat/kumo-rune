@@ -375,100 +375,101 @@ Uses `k.selection_page` as the text-selection highlight. `kumo_rune::root` remai
 
 All functions work on `rune::Color` (which stores linear sRGB in `r`, `g`, `b` and straight alpha in `a`).
 
-- `pub(crate) fn to_oklch(c: Color) -> [f32; 4]` — returns `[L, C, H_deg, alpha]` using `c.to_oklab()`. Hue is normalized to `[0.0, 360.0)`.
+- `pub(crate) fn to_oklch(c: Color) -> [f32; 4]` — returns `[L, C, H_deg, alpha]` using `c.to_oklab()`. Hue is normalized to `[0.0, 360.0)` with IEEE 754 `>= 360.0` wraparound clamped to `0.0`.
 - `pub(crate) fn from_oklch(l: f32, c: f32, h_deg: f32, alpha: f32) -> Color` — converts to OKLab and uses `Color::from_oklab_mapped([l, a, b, alpha])`.
 - `pub(crate) fn mix_oklab(a: Color, b: Color, t: f32) -> Color` — linear interpolation in OKLab clamped `t ∈ [0, 1]`, gamut-mapped via `Color::from_oklab_mapped`.
 - `pub(crate) fn shift_lightness(c: Color, delta_l: f32) -> Color` — shifts OKLCH lightness clamped to `[0.0, 1.0]`, keeping chroma & hue and gamut-mapping.
-- `pub(crate) fn set_lightness(c: Color, l: f32) -> Color` — sets OKLCH lightness clamped to `[0.0, 1.0]`.
-- `pub(crate) fn with_chroma_cap(c: Color, max_c: f32) -> Color` — caps OKLCH chroma.
 - `pub(crate) fn is_dark_color(c: Color) -> bool` — `c.luminance() < 0.1791` (WCAG midpoint where black and white have equal ~4.58:1 contrast).
 - `pub(crate) fn srgb_encode(lin: f32) -> f32` and `srgb_decode(s: f32) -> f32` — standard IEC 61966-2-1 transfer functions.
 - `pub(crate) fn composite_over(fg: Color, bg: Color) -> Color` — sRGB-space alpha compositing (matching Rune's `.srgb_blend(true)` mode), returning an opaque color when `bg` is opaque.
-- `pub(crate) fn contrast_ratio(a: Color, b: Color) -> f32` — exact WCAG 2.1 ratio `(l1 + 0.05) / (l2 + 0.05)` using `c.luminance()`.
+- `pub(crate) fn contrast_ratio(fg: Color, bg: Color) -> f32` — exact WCAG 2.1 ratio `(l1 + 0.05) / (l2 + 0.05)` using `c.luminance()`, compositing translucent `fg` (`a < 1.0`) over `bg` first.
 - `pub(crate) fn best_contrast_pair(bg: Color, dark_candidate: Color, light_candidate: Color) -> Color` — returns whichever candidate has higher WCAG contrast ratio against `bg`.
-- `pub(crate) fn ensure_contrast(fg: Color, bg: Color, min_ratio: f32, prefer_darker: bool) -> Color` — if `contrast_ratio(fg, bg) >= min_ratio`, returns `fg`; otherwise binary-searches OKLCH lightness in the preferred direction (`[0, L]` or `[L, 1]`) over 16 iterations, falling back to the opposite direction or pure black/white if the preferred direction cannot reach `min_ratio`.
-- `pub(crate) fn harmonize_hue(base: Color, target: Color, amount: f32) -> Color` — shifts `base`'s OKLCH hue toward `target`'s hue by `amount` along the shortest angular path.
+- `pub(crate) fn ensure_contrast(fg: Color, bg: Color, min_ratio: f32, prefer_darker: bool) -> Color` — if `contrast_ratio(fg, bg) >= min_ratio`, returns `fg`; otherwise binary-searches OKLCH lightness in the preferred direction (`[0, L]` or `[L, 1]`) over 16 iterations, falling back to the opposite direction, raising alpha for translucent inputs, or opaque black/white if unreachable.
+- `pub(crate) fn harmonize_hue(base: Color, target: Color, amount: f32) -> Color` — shifts `base`'s OKLCH hue toward `target`'s hue by `amount` along the shortest angular path (with `>= 360.0` wraparound clamped to `0.0`).
 
 ---
 
 ## 4. Derivation Rules (`src/theme/engine.rs`)
 
-Given `scheme`, `contrast`, `surface_elevation` (`e` clamped `[0.5, 2.0]`), `accent_tint_strength` (`t` clamped `[0.0, 0.25]`), and `words`:
+Given `scheme`, `contrast`, `surface_elevation` (`e` clamped `[0.5, 2.0]`, non-finite -> `1.0`), `accent_tint_strength` (`t` clamped `[0.0, 0.25]`, non-finite -> `0.0`), and `words`:
 
 - Target ratios:
   - `Standard`: `text_min = 4.5`, `ui_min = 3.0`
   - `High`: `text_min = 7.0`, `ui_min = 4.5`
-- Helper `tint_surface(c)`: if `t > 0.0`, `mix_oklab(c, accent, t * 0.25)` else `c` (preserving polarity/lightness).
+- Helper `tint_surface(c)`: if `t > 0.0`, `mix_oklab(c, accent, t * 0.25).alpha(c.a)` else `c` (preserving polarity/lightness and alpha).
 - `dark = scheme.polarity.is_dark()`
-- Neutral surfaces:
+- Neutral surfaces (translucent `canvas` is composited over black/white per polarity; translucent `base`, `elevated`, `recessed`, `control`, `overlay` are composited over `canvas_bg` before mixing or contrast checks):
   - `canvas = tint_surface(scheme.background)`
-  - `bg_l = to_oklch(canvas)[0]`
-  - Direction `dir = if dark { 1.0 } else { -1.0 }`
-  - `base`: `scheme.surface.map(tint_surface).unwrap_or_else(|| shift_lightness(canvas, dir * 0.045 * e))`
-  - `elevated`: `scheme.elevated.map(tint_surface).unwrap_or_else(|| shift_lightness(canvas, if dark { 0.025 * e } else { -0.015 * e }))`
-  - `recessed`: `scheme.recessed.map(tint_surface).unwrap_or_else(|| shift_lightness(canvas, if dark { 0.035 * e } else { -0.025 * e }))`
-  - `control`: `scheme.surface.map(tint_surface).unwrap_or_else(|| shift_lightness(canvas, if dark { 0.065 * e } else { 0.015 * e }))`
-  - `overlay`: `scheme.overlay.map(tint_surface).unwrap_or_else(|| if dark { shift_lightness(base, 0.065 * e) } else { canvas })`
-  - `tint`: `mix_oklab(base, scheme.foreground, if dark { 0.12 } else { 0.05 })`
-  - `fill`: `mix_oklab(canvas, scheme.foreground, if dark { 0.18 } else { 0.10 })`
-  - `fill_hover`: `mix_oklab(canvas, scheme.foreground, if dark { 0.24 } else { 0.06 })`
-  - `interact`: `mix_oklab(canvas, scheme.foreground, if dark { 0.26 } else { 0.16 })`
-  - `contrast`: `ensure_contrast(scheme.foreground, canvas, text_min, !dark)`
-  - `line`: `scheme.border.unwrap_or_else(|| if dark { mix_oklab(base, scheme.foreground, 0.20) } else { scheme.foreground.alpha(0.12) })`
-  - `hairline`: `if let Some(b) = scheme.border { mix_oklab(canvas, b, 0.72) } else { mix_oklab(canvas, scheme.foreground, if dark { 0.15 } else { 0.08 }) }`
-  - `focus`: `ensure_contrast(scheme.foreground, canvas, text_min, !dark)`
-- Brand & text:
-  - `brand`: `scheme.accent`
-- `text_default`: `ensure_contrast_multi(scheme.foreground, &[canvas, base, control, recessed], text_min, !dark)` (picks the minimal OKLCH lightness shift in `!dark` direction so `contrast >= text_min` against all four neutral surfaces; falls back cleanly to max-contrast ink if no single lightness satisfies all four).
-  - `text_strong`: `ensure_contrast_multi(shift_lightness(scheme.foreground, if dark { 0.04 } else { -0.04 }), &[canvas, base, control, recessed], text_min, !dark)`
-  - `text_subtle`: `ensure_contrast_multi(scheme.muted_foreground.unwrap_or_else(|| mix_oklab(base, text_default, if dark { 0.68 } else { 0.62 })), &[canvas, base], text_min, !dark)` — guarantees AA `4.5:1` in `Standard` and AAA `7.0:1` in `High` (lifting Dracula's `#6272a4`, Tokyo Night Day's `#6172b0`, Solarized Light's `#657b83`, Catppuccin Latte's `#6c6f85`, and Rosé Pine Dawn's `#797593` appropriately).
-  - `text_placeholder`: `mix_oklab(control, text_default, 0.50)`
-  - `text_inactive`: `mix_oklab(canvas, text_default, if dark { 0.30 } else { 0.22 })`
-  - `text_inverse`: `best_contrast_pair(contrast, canvas, shift_lightness(canvas, if dark { -0.05 } else { 0.05 }))` refined with `ensure_contrast(..., contrast, text_min, !is_dark_color(contrast))`
-- Semantic hues (fallbacks derived harmonically via OKLCH when scheme leaves them `None`):
-  - `info`: `scheme.info.unwrap_or_else(|| from_oklch(if dark { 0.68 } else { 0.56 }, 0.16, 255.0, 1.0))`
-  - `success`: `scheme.success.unwrap_or_else(|| from_oklch(if dark { 0.72 } else { 0.55 }, 0.15, 152.0, 1.0))`
-  - `warning`: `scheme.warning.unwrap_or_else(|| from_oklch(if dark { 0.76 } else { 0.70 }, 0.15, 70.0, 1.0))`
-  - `danger`: `scheme.danger.unwrap_or_else(|| from_oklch(if dark { 0.66 } else { 0.55 }, 0.19, 25.0, 1.0))`
-  - `orange`: `scheme.orange.unwrap_or_else(|| shift_lightness(from_oklch(0.75, 0.16, 55.0, 1.0), if dark { 0.02 } else { -0.02 }))`
-  - `teal`: `scheme.teal.unwrap_or_else(|| from_oklch(if dark { 0.72 } else { 0.52 }, 0.10, 185.0, 1.0))`
-  - `purple`: `scheme.purple.unwrap_or_else(|| from_oklch(if dark { 0.68 } else { 0.50 }, 0.18, 300.0, 1.0))`
-  - `pink`: `scheme.pink.unwrap_or_else(|| from_oklch(if dark { 0.72 } else { 0.58 }, 0.16, 350.0, 1.0))`
+  - `canvas_bg = if canvas.a < 1.0 { composite_over(canvas, if dark { BLACK } else { WHITE }) } else { canvas }`
+  - `resolve_surface(c) = if c.a < 1.0 { composite_over(c, canvas_bg) } else { c }`
+  - `base`: `scheme.surface.map(tint_surface).unwrap_or_else(|| shift_lightness(canvas_bg, if dark { 0.045 * e } else { 0.015 * e }))`
+  - `elevated`: `scheme.elevated.map(tint_surface).unwrap_or_else(|| shift_lightness(canvas_bg, if dark { 0.025 * e } else { -0.015 * e }))`
+  - `recessed`: `scheme.recessed.map(tint_surface).unwrap_or_else(|| shift_lightness(canvas_bg, if dark { 0.035 * e } else { -0.025 * e }))`
+  - `control`: `scheme.surface.map(tint_surface).unwrap_or_else(|| shift_lightness(canvas_bg, if dark { 0.065 * e } else { 0.025 * e }))` (light mode preserves `recessed < elevated <= canvas <= base <= control`)
+  - `overlay`: `scheme.overlay.map(tint_surface).unwrap_or_else(|| if dark { shift_lightness(resolve_surface(base), 0.065 * e) } else { canvas_bg })`
+- Text hierarchy & neutral fills/borders (`text_default` is rescued first so derived fills/borders stay visible even with low-contrast `scheme.foreground`):
+  - `text_default_0 = ensure_contrast_multi(scheme.foreground, &[canvas_bg, base_bg, elevated_bg, recessed_bg, control_bg, overlay_bg], text_min, !dark)`
+  - `tint = mix_oklab(base_bg, resolve_surface(text_default_0), if dark { 0.12 } else { 0.05 })`
+  - `neutral_surfaces = [canvas_bg, base_bg, elevated_bg, recessed_bg, control_bg, overlay_bg, resolve_surface(tint)]`
+  - `text_default = ensure_contrast_multi(text_default_0, &neutral_surfaces, text_min, !dark)`
+  - `text_strong = ensure_contrast_multi(shift_lightness(text_default, if dark { 0.04 } else { -0.04 }), &neutral_surfaces, text_min, !dark)`
+  - `text_subtle = ensure_contrast_multi(scheme.muted_foreground.unwrap_or_else(|| mix_oklab(base_bg, text_default_opaque, if dark { 0.68 } else { 0.62 })), &neutral_surfaces, text_min, !dark)` — guarantees AA `4.5:1` in `Standard` and AAA `7.0:1` in `High` across all 7 neutral surfaces.
+  - `fill = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.18 } else { 0.10 })`
+  - `fill_hover = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.24 } else { 0.06 })`
+  - `interact = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.26 } else { 0.16 })`
+  - `contrast = ensure_contrast(text_default_opaque, canvas_bg, text_min, !dark)`
+  - `line = scheme.border.unwrap_or_else(|| if dark { mix_oklab(base_bg, text_default_opaque, 0.20) } else { text_default_opaque.alpha(0.12) })`
+  - `hairline = if let Some(b) = scheme.border { mix_oklab(canvas_bg, resolve_surface(b), 0.72) } else { mix_oklab(canvas_bg, text_default_opaque, if dark { 0.15 } else { 0.08 }) }`
+  - `focus = ensure_contrast(text_default_opaque, canvas_bg, text_min, !dark)`
+  - `text_placeholder = mix_oklab(control_bg, text_default_opaque, 0.50)`
+  - `text_inactive = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.30 } else { 0.22 })`
+  - `text_inverse = best_contrast_pair(contrast, canvas_bg, shift_lightness(canvas_bg, if dark { -0.05 } else { 0.05 }))` refined with `ensure_contrast(..., contrast, text_min, !is_dark_color(contrast))`
+- Brand:
+  - `brand = ensure_contrast_multi(scheme.accent, &[canvas_bg, base_bg], ui_min, !dark)` (ensures focus rings and `Switch` ON tracks using `k.brand` satisfy WCAG 1.4.11 without altering accents that already meet `ui_min`).
+- Semantic hues (fallbacks derived harmonically via OKLCH and `harmonize_hue(c, scheme.accent, 0.10)` when scheme leaves them `None`):
+  - `info`: `scheme.info.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.68 } else { 0.56 }, 0.16, 255.0, 1.0)))`
+  - `success`: `scheme.success.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.55 }, 0.15, 152.0, 1.0)))`
+  - `warning`: `scheme.warning.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.76 } else { 0.70 }, 0.15, 70.0, 1.0)))`
+  - `danger`: `scheme.danger.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.66 } else { 0.55 }, 0.19, 25.0, 1.0)))`
+  - `orange`: `scheme.orange.unwrap_or_else(|| harmonize(shift_lightness(from_oklch(0.75, 0.16, 55.0, 1.0), if dark { 0.02 } else { -0.02 })))`
+  - `teal`: `scheme.teal.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.52 }, 0.10, 185.0, 1.0)))`
+  - `purple`: `scheme.purple.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.68 } else { 0.50 }, 0.18, 300.0, 1.0)))`
+  - `pink`: `scheme.pink.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.58 }, 0.16, 350.0, 1.0)))`
   - `link`: `scheme.link.unwrap_or(info)`
-- Semantic text (each contrast-checked against `base` and its tint composited on `base`):
-  - `text_link = ensure_contrast(link, canvas, text_min, !dark)`
-  - `text_info = ensure_contrast(info, composite_over(info_tint, base), text_min, !dark)`
-  - `text_success = ensure_contrast(success, composite_over(success_tint, base), text_min, !dark)`
-  - `text_warning = ensure_contrast(warning, composite_over(warning_tint, base), text_min, !dark)`
-  - `text_danger = ensure_contrast(danger, composite_over(danger_tint, base), text_min, !dark)`
-- Semantic tints:
-  - `info_tint = info.alpha(if dark { 0.18 } else { 0.14 })`
-  - `success_tint = success.alpha(if dark { 0.18 } else { 0.14 })`
-  - `warning_tint = warning.alpha(if dark { 0.18 } else { 0.15 })`
-  - `danger_tint = danger.alpha(if dark { 0.18 } else { 0.14 })`
+- Semantic tints (`Standard` -> `0.18` dark / `0.14` light / `0.15` light warning; `High` -> `0.12` dark / `0.10` light / `0.11` light warning, keeping AAA `7.0:1` achievable on tinted banners):
+  - `info_tint = info.alpha(tint_alpha)`
+  - `success_tint = success.alpha(tint_alpha)`
+  - `warning_tint = warning.alpha(warn_tint_alpha)`
+  - `danger_tint = danger.alpha(tint_alpha)`
+- Semantic text (each contrast-checked against `canvas`, `base`, and its tint composited over both; `text_link` checked against `canvas` and `base`):
+  - `text_link = ensure_contrast_multi(link, &[canvas_bg, base_bg], text_min, !dark)`
+  - `text_info = ensure_contrast_multi(info, &[canvas_bg, base_bg, composite_over(info_tint, canvas_bg), composite_over(info_tint, base_bg)], text_min, !dark)`
+  - `text_success = ensure_contrast_multi(success, &[canvas_bg, base_bg, composite_over(success_tint, canvas_bg), composite_over(success_tint, base_bg)], text_min, !dark)`
+  - `text_warning = ensure_contrast_multi(warning, &[canvas_bg, base_bg, composite_over(warning_tint, canvas_bg), composite_over(warning_tint, base_bg)], text_min, !dark)`
+  - `text_danger = ensure_contrast_multi(danger, &[canvas_bg, base_bg, composite_over(danger_tint, canvas_bg), composite_over(danger_tint, base_bg)], text_min, !dark)`
 - Emphasis & banner ink helper `ink_on(bg)`:
-  - Picks between dark candidate (`Color::BLACK` or darkened `canvas`) and light candidate (`Color::WHITE`) via `best_contrast_pair(bg, dark_cand, light_cand)`, then runs `ensure_contrast(picked, bg, text_min, !is_dark_color(bg))` (note: on unshifted mid-luminance fills `L ∈ [0.093, 0.293]`, pure black/white cannot mathematically reach AAA `7.0:1`, so `ink_on` maximizes contrast by returning `Color::BLACK` or `Color::WHITE` rather than mutating the brand/semantic fill).
-  - For emphasis button gradients, `ink_on_gradient(tone)` evaluates both `tone` and the resting gradient top `mix_oklab(tone, Color::WHITE, 0.15)` and picks whichever of `(dark_cand, light_cand)` yields the higher `min(contrast(ink, tone), contrast(ink, top))` (preferring `light_cand` when both meet `4.5:1`).
+  - Picks between `Color::BLACK` and `Color::WHITE` via `best_contrast_pair(resolve_surface(bg), Color::BLACK, Color::WHITE)`.
+  - For emphasis button gradients, `ink_on_gradient(tone)` resolves translucent `tone` over `canvas_bg` and first checks whether only `Color::WHITE` or only `Color::BLACK` satisfies `4.5:1` on flat `tone` (keeping crisp white text on saturated brand/warning tones such as Catppuccin Latte `#1e66f5` and Tokyo Night Day `#8c6c3e`). Otherwise (both pass or both fail on `tone`), it compares `min(contrast(ink, tone), contrast(ink, top))` against the resting gradient top `mix_oklab(tone, Color::WHITE, 0.15)`, preferring `Color::WHITE` on ties.
   - `text_on_brand = ink_on_gradient(brand)`
   - `text_on_danger = ink_on_gradient(danger)`
   - `text_on_info = ink_on_gradient(info)`
   - `text_on_success = ink_on_gradient(success)`
   - `text_on_warning = ink_on_gradient(warning)`
-  - `banner_secondary = if dark { mix_oklab(base, text_default, 0.25) } else { shift_lightness(text_default, 0.22) }`
+  - `banner_secondary = if dark { mix_oklab(base_bg, text_default_opaque, 0.25) } else { shift_lightness(text_default_opaque, 0.22) }`
   - `text_on_banner_secondary = ink_on_gradient(banner_secondary)`
 - Badges:
   - `badge_inverted = contrast`
   - `badge_inverted_text = ink_on(badge_inverted)`
   - `badge_secondary = recessed`
-  - `badge_secondary_text = ensure_contrast(text_default, badge_secondary, text_min, !dark)`
-  - `badge_neutral = mix_oklab(canvas, text_default, if dark { 0.45 } else { 0.55 })`
+  - `badge_secondary_text = ensure_contrast(text_default, recessed_bg, text_min, !dark)`
+  - `badge_neutral = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.45 } else { 0.55 })`
   - `badge_red = danger`
   - `badge_orange = orange`
   - `badge_green = success`
   - `badge_teal = teal`
   - `badge_blue = info`
   - `badge_purple = purple`
-  - `badge_teal_subtle = ensure_contrast(teal, base, text_min, !dark)`
+  - `badge_teal_subtle = ensure_contrast_multi(teal, &[canvas_bg, base_bg], text_min, !dark)`
   - `badge_*_text = ink_on(badge_*)` for all 7 (`neutral`, `red`, `orange`, `green`, `teal`, `blue`, `purple`).
 - Switches:
   - `switch_on = brand`
@@ -485,51 +486,51 @@ Given `scheme`, `contrast`, `surface_elevation` (`e` clamped `[0.5, 2.0]`), `acc
   - `shadow_drop = if dark { Color::BLACK.alpha(0.32) } else { Color::BLACK.alpha(0.08) }`
   - `arrow_edge = if dark { Color::TRANSPARENT } else { line }`
   - `arrow_stroke = if dark { line } else { Color::TRANSPARENT }`
-  - `skeleton = mix_oklab(canvas, text_default, if dark { 0.09 } else { 0.06 })`
+  - `skeleton = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.09 } else { 0.06 })`
   - `skeleton_shimmer = if dark { Color::WHITE } else { Color::BLACK }`
-  - `focus_outline = ensure_contrast(brand, canvas, ui_min, !dark)`
-  - `focus_outline_halo = canvas`
-  - `selection = mix_oklab(canvas, brand, if dark { 0.35 } else { 0.25 })`
-  - `selection_page = mix_oklab(canvas, brand, if dark { 0.40 } else { 0.30 }).alpha(if dark { 0.72 } else { 0.55 })`
+  - `focus_outline = ensure_contrast_multi(brand, &[canvas_bg, base_bg], ui_min, !dark)`
+  - `focus_outline_halo = canvas_bg`
+  - `selection = mix_oklab(canvas_bg, brand, if dark { 0.35 } else { 0.25 })`
+  - `selection_page = mix_oklab(canvas_bg, brand, if dark { 0.40 } else { 0.30 }).alpha(if dark { 0.72 } else { 0.55 })`
   - `code_highlight = if dark { Color::WHITE.alpha(0.08) } else { Color::BLACK.alpha(0.05) }`
-- `SyntaxTheme` (stored as `Some(syntax)`):
+- `SyntaxTheme` (stored as `Some(syntax)`, checked against `[canvas_bg, base_bg]`):
   - `text = text_default`
-  - `comment = ensure_contrast(mix_oklab(base, text_default, 0.50), base, 3.0, !dark)`
-  - `keyword = ensure_contrast(purple, base, text_min, !dark)`
-  - `operator = ensure_contrast(teal, base, text_min, !dark)`
-  - `function = ensure_contrast(info, base, text_min, !dark)`
-  - `type_name = ensure_contrast(warning, base, text_min, !dark)`
-  - `string = ensure_contrast(success, base, text_min, !dark)`
-  - `number = ensure_contrast(orange, base, text_min, !dark)`
-  - `constant = ensure_contrast(pink, base, text_min, !dark)`
+  - `comment = ensure_contrast_multi(mix_oklab(base_bg, text_default_opaque, 0.50), &[canvas_bg, base_bg], ui_min, !dark)`
+  - `keyword = ensure_contrast_multi(purple, &[canvas_bg, base_bg], text_min, !dark)`
+  - `operator = ensure_contrast_multi(teal, &[canvas_bg, base_bg], text_min, !dark)`
+  - `function = ensure_contrast_multi(info, &[canvas_bg, base_bg], text_min, !dark)`
+  - `type_name = ensure_contrast_multi(warning, &[canvas_bg, base_bg], text_min, !dark)`
+  - `string = ensure_contrast_multi(success, &[canvas_bg, base_bg], text_min, !dark)`
+  - `number = ensure_contrast_multi(orange, &[canvas_bg, base_bg], text_min, !dark)`
+  - `constant = ensure_contrast_multi(pink, &[canvas_bg, base_bg], text_min, !dark)`
   - `variable = text_default`
-  - `parameter = ensure_contrast(danger, base, text_min, !dark)`
-  - `property = ensure_contrast(link, base, text_min, !dark)`
-  - `tag = ensure_contrast(danger, base, text_min, !dark)`
-  - `attribute = ensure_contrast(warning, base, text_min, !dark)`
-  - `punctuation = ensure_contrast(text_subtle, base, 3.0, !dark)`
-  - `diff_plus = ensure_contrast(success, base, text_min, !dark)`
-  - `diff_minus = ensure_contrast(danger, base, text_min, !dark)`
+  - `parameter = ensure_contrast_multi(danger, &[canvas_bg, base_bg], text_min, !dark)`
+  - `property = ensure_contrast_multi(link, &[canvas_bg, base_bg], text_min, !dark)`
+  - `tag = ensure_contrast_multi(danger, &[canvas_bg, base_bg], text_min, !dark)`
+  - `attribute = ensure_contrast_multi(warning, &[canvas_bg, base_bg], text_min, !dark)`
+  - `punctuation = ensure_contrast_multi(text_subtle, &[canvas_bg, base_bg], ui_min, !dark)`
+  - `diff_plus = ensure_contrast_multi(success, &[canvas_bg, base_bg], text_min, !dark)`
+  - `diff_minus = ensure_contrast_multi(danger, &[canvas_bg, base_bg], text_min, !dark)`
   - Also map legacy `code_text = syntax.text`, `code_keyword = syntax.keyword`, `code_function = syntax.function`, `code_parameter = syntax.parameter`, `code_constant = syntax.constant`.
 - `ChartTheme`:
   - `series = [info, warning, pink, purple, teal, orange]`
   - `attention = danger`, `warning`, `success`
-  - `neutral = mix_oklab(canvas, info, if dark { 0.45 } else { 0.35 })`
-  - `disabled = mix_oklab(canvas, text_default, 0.35)`
-  - `skeleton = mix_oklab(canvas, text_default, 0.20)`
-  - `sequential`: 5 steps interpolated in OKLab from `mix_oklab(canvas, info, 0.14)` through `info` to `mix_oklab(info, text_default, if dark { 0.65 } else { 0.55 })`
+  - `neutral = mix_oklab(canvas_bg, info, if dark { 0.45 } else { 0.35 })`
+  - `disabled = mix_oklab(canvas_bg, text_default_opaque, 0.35)`
+  - `skeleton = mix_oklab(canvas_bg, text_default_opaque, 0.20)`
+  - `sequential`: 5 steps interpolated in OKLab from `mix_oklab(canvas_bg, info, 0.14)` through `info` to `mix_oklab(info, text_default_opaque, if dark { 0.65 } else { 0.55 })`
   - `text_primary = text_subtle`
   - `text_secondary = text_placeholder`
-  - `axis_line = mix_oklab(canvas, text_default, if dark { 0.55 } else { 0.45 })`
+  - `axis_line = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.55 } else { 0.45 })`
   - `grid_line = text_primary.alpha(0.2)`
-  - `marker_label_bg = canvas.alpha(0.7)`
+  - `marker_label_bg = canvas_bg.alpha(0.7)`
   - `pie_halo = canvas`
   - `pie_label = text_default`
-  - `sankey_link_gray = mix_oklab(canvas, text_default, 0.28)`
+  - `sankey_link_gray = mix_oklab(canvas_bg, text_default_opaque, 0.28)`
   - `sankey_tooltip_text = text_default`
   - `sankey_tooltip_bg = overlay`
-  - `map_area = mix_oklab(canvas, text_default, if dark { 0.14 } else { 0.10 })`
-  - `map_scale`: 5 steps from `mix_oklab(canvas, brand, 0.20)` through `brand` to `mix_oklab(brand, text_default, if dark { 0.55 } else { 0.50 })`
+  - `map_area = mix_oklab(canvas_bg, text_default_opaque, if dark { 0.14 } else { 0.10 })`
+  - `map_scale`: 5 steps from `mix_oklab(canvas_bg, brand, 0.20)` through `brand` to `mix_oklab(brand, text_default_opaque, if dark { 0.55 } else { 0.50 })`
 
 ---
 
@@ -557,10 +558,10 @@ Given `scheme`, `contrast`, `surface_elevation` (`e` clamped `[0.5, 2.0]`), `acc
 | Rosé Pine Dawn | Light | `#faf4ed` | `#575279` | `#286983` | `#fffaf3` / `#f2e9e1` / `#dfdad9` / `#fffaf3` | `#cecacd` | `#797593` | `#56949f` / `#286983` / `#ea9d34` / `#b4637a` / `#d7827e` / `#56949f` / `#907aa9` / `#d7827e` |
 | Rosé Pine | Dark | `#191724` | `#e0def4` | `#c4a7e7` | `#1f1d2e` / `#26233a` / `#14121d` / `#26233a` | `#403d52` | `#908caa` | `#9ccfd8` / `#31748f` / `#f6c177` / `#eb6f92` / `#ebbcba` / `#9ccfd8` / `#c4a7e7` / `#eb6f92` |
 | Solarized Light | Light | `#fdf6e3` | `#586e75` | `#268bd2` | `#eee8d5` / `#eee8d5` / `#e3dcc5` / `#fdf6e3` | `#93a1a1` | `#657b83` | `#268bd2` / `#859900` / `#b58900` / `#dc322f` / `#cb4b16` / `#2aa198` / `#6c71c4` / `#d33682` |
-| Solarized Dark | Dark | `#002b36` | `#839496` | `#268bd2` | `#073642` / `#0b404e` / `#00212b` / `#073642` | `#586e75` | `#93a1a1` | `#268bd2` / `#859900` / `#b58900` / `#dc322f` / `#cb4b16` / `#2aa198` / `#6c71c4` / `#d33682` |
+| Solarized Dark | Dark | `#002b36` | `#839496` | `#268bd2` | `#073642` / `#0b404e` / `#00212b` / `#073642` | `#586e75` | `#586e75` | `#268bd2` / `#859900` / `#b58900` / `#dc322f` / `#cb4b16` / `#2aa198` / `#6c71c4` / `#d33682` |
 | Dracula | Dark | `#282a36` | `#f8f8f2` | `#bd93f9` | `#21222c` / `#44475a` / `#1e1f29` / `#383a59` | `#6272a4` | `#6272a4` | `#8be9fd` / `#50fa7b` / `#f1fa8c` / `#ff5555` / `#ffb86c` / `#8be9fd` / `#bd93f9` / `#ff79c6` |
 
-(Note: `ThemeEngine` enforces `text_subtle >= 4.5:1` on `canvas`/`base` in `Standard` mode, so lower-contrast muted colors such as Dracula `#6272a4`, Tokyo Night Day `#6172b0`, Rosé Pine Dawn `#797593`, Solarized Light `#657b83`, and Catppuccin Latte `#6c6f85` are automatically lifted to meet AA. Similarly, `text_default` is checked against `canvas`, `base`, `control`, and `recessed` so presets like Solarized Dark, Solarized Light, and Tokyo Night Day maintain legibility and primary/secondary hierarchy across all neutral surfaces.)
+(Note: `ThemeEngine` enforces `text_default`, `text_strong`, and `text_subtle` >= `4.5:1` (`7.0:1` in `High`) across all 7 neutral surfaces — `canvas`, `base`, `elevated`, `recessed`, `control`, `overlay`, and `tint` — so lower-contrast foreground or muted colors such as Solarized Dark `base01` `#586e75`, Dracula `#6272a4`, Tokyo Night Day `#6172b0`, Rosé Pine Dawn `#797593`, Solarized Light `#657b83`, and Catppuccin Latte `#6c6f85` are automatically lifted to meet the target ratio while preserving primary/secondary hierarchy.)
 
 ---
 
@@ -584,10 +585,13 @@ Given `scheme`, `contrast`, `surface_elevation` (`e` clamped `[0.5, 2.0]`), `acc
 | `src/code.rs` | Highlight line fill -> `k.code_highlight`. When `k.syntax` is `Some(syn)`, map `rune_highlights::Token` names to `SyntaxTheme` via prefix/name matching (`keyword*` -> `keyword`, `operator` -> `operator`, `function*`/`constructor` -> `function`, `type*`/`enum`/`namespace`/`variant`/`selector.class`/`selector.id` -> `type_name`, `string*`/`link_uri` -> `string`, `number` -> `number`, `constant*`/`boolean`/`preproc` -> `constant`, `variable.parameter`/`variable.jsdoc` -> `parameter`, `variable*` -> `variable`, `property*` -> `property`, `tag*` -> `tag`, `attribute*`/`label`/`selector.pseudo`/`title`/`link_text` -> `attribute`, `punctuation*` -> `punctuation`, `comment*` -> `comment`, `diff.plus` -> `diff_plus`, `diff.minus` -> `diff_minus`, fallback -> `text`). Key `CacheEntry` on `syntax: Option<SyntaxTheme>` (plus `lang`, `dark`, `code`) so switching between any two themes updates colors immediately. |
 | `src/chart/color.rs` | All `ChartPalette` methods read `k.chart`. |
 | `src/chart/timeseries.rs` | `axis_line`, `grid_line`, `marker_label_bg`, and hover-dot interior (`k.chart.pie_halo`) read `k.chart`; pass theme stamp to `ChartMemory::scheme`. |
-| `src/chart/pie.rs` | `halo`, `label_color` read `k.chart`; dark override uses `if dark == k.dark { *k } else { *Theme::of(dark) }`. |
-| `src/chart/sankey.rs` | `LinkColor::Gray`, `tooltip_colors` read `k.chart`; dark override uses `if dark == k.dark { *k } else { *Theme::of(dark) }`. |
-| `src/chart/maps.rs` | Dark override uses `if dark == k.dark { *k } else { *Theme::of(dark) }`. |
-| `src/chart/globe.rs` | Dark override uses `if dark == k.dark { *k } else { *Theme::of(dark) }`. |
-| `src/ui.rs` | `ChartMemory::scheme` takes a `ThemeStamp` (`dark`, `canvas`, `brand`, `series: [Color; 6]`) so switching between any two themes (including dark-to-dark or custom engine options) triggers a chart reset cleanly. |
-| `examples/gallery/main.rs` | Add `family: ThemeFamily` + `preset_override: Option<ThemePreset>` (from `GALLERY_THEME`); update all 3 `kumo_rune::root(...)` call sites to `kumo_rune::root_themed(..., k)`. |
+| `src/chart/pie.rs` | `halo`, `label_color` read `k.chart`; dark override rebinds by reference (`if dark == k.dark { k } else { Theme::of(dark) }`). |
+| `src/chart/sankey.rs` | `LinkColor::Gray`, `tooltip_colors` read `k.chart`; dark override rebinds by reference (`if dark == k.dark { k } else { Theme::of(dark) }`). |
+| `src/chart/maps.rs` | Dark override rebinds by reference (`if dark == k.dark { k } else { Theme::of(dark) }`). |
+| `src/chart/globe.rs` | Dark override rebinds by reference (`Theme::of(dark)` or `k`). |
+| `src/ui.rs` | `ChartMemory::scheme` takes a `ThemeStamp` (`dark`, `canvas`, `brand`, `chart: ChartTheme`) so switching between any two themes (including dark-to-dark or custom engine options) triggers a chart reset cleanly. |
+| `examples/gallery/main.rs` | Add `family: ThemeFamily` initialized from `GALLERY_THEME` via `ThemePreset::family()` or `ThemeFamily::from_slug()` (no `preset_override`); update all 3 `kumo_rune::root(...)` call sites to `kumo_rune::root_themed(..., k)`. |
 | `examples/gallery/shell.rs` | `browser_focus(k)` -> `k.focus_outline`; expand `theme_toggle` dropdown with Mode (`Light`/`Dark`/`System`) and Color Scheme (`ThemeFamily::all()`). |
+| `examples/gallery/pages/dropdown.rs` | Avatar trigger text uses `k.text_on_brand` instead of hardcoded `Color::WHITE`. |
+| `examples/gallery/pages/timeseries.rs` | `Legend Click` tracks `(k.dark, k.canvas, k.brand, k.chart)` instead of `k.dark` alone. |
+| `examples/gallery/pages/sankey.rs` | `Rich Tooltips` text uses `k.chart.sankey_tooltip_text`. |
