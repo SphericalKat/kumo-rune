@@ -351,10 +351,10 @@ impl<'a> GlobeMap<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let palette_theme = match self.is_dark_mode {
-            Some(dark) => Theme { dark, ..*k },
-            None => *k,
+            Some(dark) if dark != k.dark => Theme::of(dark),
+            Some(_) | None => k,
         };
-        let palette = ChartPalette::map_colors(&palette_theme);
+        let palette = ChartPalette::map_colors(palette_theme);
         let land = self.land_color.unwrap_or(palette.area);
         let marker_fill = self.marker_color.unwrap_or(palette.bubble);
         let ocean = self.ocean_color.unwrap_or(k.base);

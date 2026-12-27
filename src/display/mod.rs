@@ -68,5 +68,5 @@ pub(crate) fn browser_outline(e: El, k: &Theme) -> El {
 
 /// The browser's own keyboard focus outline colour.
 pub(crate) fn browser_focus(k: &Theme) -> Color {
-    if k.dark { Color::srgb_u8(153, 200, 255) } else { Color::srgb_u8(0, 95, 204) }
+    k.focus_outline
 }

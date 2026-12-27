@@ -10,7 +10,7 @@ use rune_highlights::{Highlighter, Lang};
 use crate::base::{EASE, Size};
 use crate::display::browser_focus;
 use crate::type_::MONO_LG;
-use crate::{Button, Theme, Ui};
+use crate::{Button, SyntaxTheme, Theme, Ui};
 
 /// The coloured byte ranges of a highlighted block, shared with the cache.
 type ColoredRuns = Rc<[(Range<usize>, Color)]>;
@@ -231,7 +231,7 @@ impl<'a> Code<'a> {
         let text_ink = if self.lang.is_some() && runs.is_none() { k.text_subtle } else { k.code_text };
         let mut body = crate::base::say(self.code.clone(), style, text_ink).nowrap().selectable(true).spans(spans);
         if !self.highlight_lines.is_empty() {
-            let ink = if k.dark { Color::WHITE.alpha(0.08) } else { Color::BLACK.alpha(0.05) };
+            let ink = k.code_highlight;
             let outset = if plain { 0.0 } else { 16.0 };
             // Neighbouring lines share one fill, because two fills leave a light line between them.
             let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
@@ -339,7 +339,7 @@ pub(crate) fn poll(tx: &mut Tx) -> bool {
 /// The coloured byte ranges of `code` as `lang` lexes it, for the theme `k`. Returns `None` while
 /// the highlighter is not ready, so the caller shows plain text.
 pub(crate) fn highlight_colors(code: &str, lang: CodeLang, k: &Theme) -> Option<ColoredRuns> {
-    if let Some(runs) = CACHE.with_borrow(|cache| cache.lookup(lang, k.dark, code)) {
+    if let Some(runs) = CACHE.with_borrow(|cache| cache.lookup(lang, k.dark, k.syntax, code)) {
         return Some(runs);
     }
     if still_loading() {
@@ -350,9 +350,9 @@ pub(crate) fn highlight_colors(code: &str, lang: CodeLang, k: &Theme) -> Option<
         return None;
     }
     let (tokens, _) = HIGHLIGHTER.with_borrow_mut(|highlighter| highlighter.highlight_checked(rune_lang(lang), code));
-    let colors = token_colors(lang, k.dark);
+    let colors = token_colors_for(lang, k);
     let runs: ColoredRuns = tokens.into_iter().map(|(range, token)| (range, colors[token.index()])).collect();
-    CACHE.with_borrow_mut(|cache| cache.store(lang, k.dark, code, Rc::clone(&runs)));
+    CACHE.with_borrow_mut(|cache| cache.store(lang, k.dark, k.syntax, code, Rc::clone(&runs)));
     Some(runs)
 }
 
@@ -506,6 +506,58 @@ fn language_colors(lang: CodeLang) -> &'static [(&'static str, u32, u32)] {
     }
 }
 
+/// The colour of each token type of `lang`, using `k.syntax` when present or Kumo's Shiki tables otherwise.
+fn token_colors_for(lang: CodeLang, k: &Theme) -> Vec<Color> {
+    match k.syntax {
+        Some(syn) => rune_highlights::Token::all().map(|token| syntax_color(token.name(), &syn)).collect(),
+        None => token_colors(lang, k.dark),
+    }
+}
+
+fn syntax_color(name: &str, syn: &SyntaxTheme) -> Color {
+    if name == "keyword" || name.starts_with("keyword.") {
+        syn.keyword
+    } else if name == "operator" {
+        syn.operator
+    } else if name == "function" || name.starts_with("function.") || name == "constructor" {
+        syn.function
+    } else if name == "type"
+        || name.starts_with("type.")
+        || matches!(name, "enum" | "namespace" | "variant" | "selector.class" | "selector.id")
+    {
+        syn.type_name
+    } else if name == "string" || name.starts_with("string.") || name == "link_uri" {
+        syn.string
+    } else if name == "number" {
+        syn.number
+    } else if name == "constant" || name.starts_with("constant.") || matches!(name, "boolean" | "preproc") {
+        syn.constant
+    } else if matches!(name, "variable.parameter" | "variable.jsdoc") {
+        syn.parameter
+    } else if name == "variable" || name.starts_with("variable.") {
+        syn.variable
+    } else if name == "property" || name.starts_with("property.") {
+        syn.property
+    } else if name == "tag" || name.starts_with("tag.") {
+        syn.tag
+    } else if name == "attribute"
+        || name.starts_with("attribute.")
+        || matches!(name, "label" | "selector.pseudo" | "title" | "link_text")
+    {
+        syn.attribute
+    } else if name == "punctuation" || name.starts_with("punctuation.") {
+        syn.punctuation
+    } else if name == "comment" || name.starts_with("comment.") {
+        syn.comment
+    } else if name == "diff.plus" {
+        syn.diff_plus
+    } else if name == "diff.minus" {
+        syn.diff_minus
+    } else {
+        syn.text
+    }
+}
+
 /// The colour of each token type of `lang`, indexed by [`rune_highlights::Token::index`].
 fn token_colors(lang: CodeLang, dark: bool) -> Vec<Color> {
     rune_highlights::Token::all()
@@ -560,19 +612,20 @@ struct Cache {
 struct CacheEntry {
     lang: CodeLang,
     dark: bool,
+    syntax: Option<SyntaxTheme>,
     code: String,
     runs: ColoredRuns,
 }
 
 impl Cache {
-    fn lookup(&self, lang: CodeLang, dark: bool, code: &str) -> Option<ColoredRuns> {
+    fn lookup(&self, lang: CodeLang, dark: bool, syntax: Option<SyntaxTheme>, code: &str) -> Option<ColoredRuns> {
         self.entries
             .iter()
-            .find(|entry| entry.lang == lang && entry.dark == dark && entry.code == code)
+            .find(|entry| entry.lang == lang && entry.dark == dark && entry.syntax == syntax && entry.code == code)
             .map(|entry| Rc::clone(&entry.runs))
     }
 
-    fn store(&mut self, lang: CodeLang, dark: bool, code: &str, runs: ColoredRuns) {
+    fn store(&mut self, lang: CodeLang, dark: bool, syntax: Option<SyntaxTheme>, code: &str, runs: ColoredRuns) {
         if code.len() > CACHE_BYTES {
             return;
         }
@@ -581,6 +634,75 @@ impl Cache {
             self.bytes -= old.code.len();
         }
         self.bytes += code.len();
-        self.entries.push_back(CacheEntry { lang, dark, code: code.to_owned(), runs });
+        self.entries.push_back(CacheEntry { lang, dark, syntax, code: code.to_owned(), runs });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ThemePreset;
+
+    #[test]
+    fn custom_themes_produce_distinct_token_colors() {
+        let mocha = token_colors_for(CodeLang::Rust, ThemePreset::CatppuccinMocha.theme());
+        let nord = token_colors_for(CodeLang::Rust, ThemePreset::Nord.theme());
+        assert_ne!(mocha, nord);
+    }
+
+    #[test]
+    fn cache_differentiates_entries_by_syntax_theme() {
+        let mocha = ThemePreset::CatppuccinMocha.theme();
+        let nord = ThemePreset::Nord.theme();
+        assert!(mocha.dark && nord.dark);
+
+        let code = "fn main() {}";
+        let runs_mocha: ColoredRuns = Rc::from([(0..2, mocha.syntax.unwrap().keyword)]);
+        let runs_nord: ColoredRuns = Rc::from([(0..2, nord.syntax.unwrap().keyword)]);
+
+        let mut cache = Cache::default();
+        cache.store(CodeLang::Rust, true, mocha.syntax, code, Rc::clone(&runs_mocha));
+        assert_eq!(cache.lookup(CodeLang::Rust, true, nord.syntax, code).as_deref(), None);
+
+        cache.store(CodeLang::Rust, true, nord.syntax, code, Rc::clone(&runs_nord));
+        assert_eq!(cache.lookup(CodeLang::Rust, true, mocha.syntax, code).as_deref(), Some(&runs_mocha[..]));
+        assert_eq!(cache.lookup(CodeLang::Rust, true, nord.syntax, code).as_deref(), Some(&runs_nord[..]));
+        assert_eq!(cache.lookup(CodeLang::Rust, true, None, code).as_deref(), None);
+    }
+
+    #[test]
+    fn kumo_defaults_match_exact_token_color_table() {
+        let light = ThemePreset::KumoLight.theme();
+        let dark = ThemePreset::KumoDark.theme();
+        assert!(light.syntax.is_none());
+        assert!(dark.syntax.is_none());
+
+        for lang in [CodeLang::JavaScript, CodeLang::Rust, CodeLang::Css, CodeLang::Html] {
+            let expected_light: Vec<Color> = rune_highlights::Token::all()
+                .map(|token| {
+                    let name = token.name();
+                    let (l, _) = language_colors(lang)
+                        .iter()
+                        .chain(TOKEN_COLORS)
+                        .find(|entry| entry.0 == name)
+                        .map_or(DEFAULT_COLOR, |&(_, l, n)| (l, n));
+                    rgba(l)
+                })
+                .collect();
+            let expected_dark: Vec<Color> = rune_highlights::Token::all()
+                .map(|token| {
+                    let name = token.name();
+                    let (_, n) = language_colors(lang)
+                        .iter()
+                        .chain(TOKEN_COLORS)
+                        .find(|entry| entry.0 == name)
+                        .map_or(DEFAULT_COLOR, |&(_, l, n)| (l, n));
+                    rgba(n)
+                })
+                .collect();
+
+            assert_eq!(token_colors_for(lang, light), expected_light);
+            assert_eq!(token_colors_for(lang, dark), expected_dark);
+        }
     }
 }

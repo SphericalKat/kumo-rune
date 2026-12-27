@@ -1,4 +1,13 @@
-//! Kumo colours, copied from Kumo v2.22.0 (commit `e300bc4e`).
+//! Kumo colours, copied from Kumo v2.22.0 (commit `e300bc4e`), and the colour-based theme engine.
+
+pub(crate) mod color_math;
+mod engine;
+mod presets;
+mod scheme;
+
+pub use engine::ThemeEngine;
+pub use presets::{ThemeFamily, ThemePreset};
+pub use scheme::{ChartTheme, ColorScheme, ColorSchemePair, ContrastLevel, Polarity, SyntaxTheme};
 
 use std::sync::LazyLock;
 
@@ -6,7 +15,8 @@ use rune::{Color, oklch, oklch_wide, oklcha};
 
 /// Every Kumo colour for one colour scheme.
 ///
-/// Take [`Theme::light`] or [`Theme::dark`], or build your own with struct update syntax.
+/// Take [`Theme::light`] or [`Theme::dark`], derive one with [`Theme::from_scheme`] or [`ThemeEngine`],
+/// or build your own with struct update syntax.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     /// Whether the theme uses dark colours.
@@ -63,6 +73,20 @@ pub struct Theme {
     pub text_warning: Color,
     /// The colour of danger text.
     pub text_danger: Color,
+    /// The foreground ink colour on [`Theme::brand`] emphasis surfaces.
+    pub text_on_brand: Color,
+    /// The foreground ink colour on [`Theme::danger`] emphasis surfaces.
+    pub text_on_danger: Color,
+    /// The foreground ink colour on [`Theme::info`] emphasis surfaces.
+    pub text_on_info: Color,
+    /// The foreground ink colour on [`Theme::success`] emphasis surfaces.
+    pub text_on_success: Color,
+    /// The foreground ink colour on [`Theme::warning`] emphasis surfaces.
+    pub text_on_warning: Color,
+    /// The background colour of secondary banners.
+    pub banner_secondary: Color,
+    /// The foreground ink colour on [`Theme::banner_secondary`] emphasis surfaces.
+    pub text_on_banner_secondary: Color,
     /// The colour of informational accents.
     pub info: Color,
     /// The background colour of informational panels.
@@ -103,6 +127,20 @@ pub struct Theme {
     pub badge_purple: Color,
     /// The background colour of subtle teal badges.
     pub badge_teal_subtle: Color,
+    /// The text colour of neutral badges.
+    pub badge_neutral_text: Color,
+    /// The text colour of red badges.
+    pub badge_red_text: Color,
+    /// The text colour of orange badges.
+    pub badge_orange_text: Color,
+    /// The text colour of green badges.
+    pub badge_green_text: Color,
+    /// The text colour of teal badges.
+    pub badge_teal_text: Color,
+    /// The text colour of blue badges.
+    pub badge_blue_text: Color,
+    /// The text colour of purple badges.
+    pub badge_purple_text: Color,
     /// The track colour of a switch that is on.
     pub switch_on: Color,
     /// The ring colour of a switch that is on.
@@ -131,6 +169,18 @@ pub struct Theme {
     pub arrow_stroke: Color,
     /// The colour of loading skeletons.
     pub skeleton: Color,
+    /// The shimmer ink colour of loading skeletons.
+    pub skeleton_shimmer: Color,
+    /// The colour of keyboard focus outlines.
+    pub focus_outline: Color,
+    /// The halo colour behind keyboard focus outlines.
+    pub focus_outline_halo: Color,
+    /// The text selection highlight colour inside inputs.
+    pub selection: Color,
+    /// The text selection highlight colour across the page.
+    pub selection_page: Color,
+    /// The fill colour for highlighted lines in code blocks.
+    pub code_highlight: Color,
     /// The text colour of code without a token colour.
     pub code_text: Color,
     /// The colour of code keywords set by hand.
@@ -143,6 +193,10 @@ pub struct Theme {
     pub code_constant: Color,
     /// How much of the text colour a link underline keeps.
     pub link_line: f32,
+    /// The chart, pie, sankey, and map colour palette.
+    pub chart: ChartTheme,
+    /// Optional syntax highlighting palette overriding Kumo's Shiki tables.
+    pub syntax: Option<SyntaxTheme>,
     /// The fixed words that the library shows, in the language of the app.
     pub words: &'static Words,
 }
@@ -204,6 +258,11 @@ impl Theme {
         if dark { Theme::dark() } else { Theme::light() }
     }
 
+    /// Derives a complete [`Theme`] from a [`ColorScheme`] using the default [`ThemeEngine`] settings.
+    pub fn from_scheme(scheme: ColorScheme) -> Theme {
+        ThemeEngine::new(scheme).build()
+    }
+
     pub(crate) fn focus_soft(&self) -> Color {
         self.focus.alpha(self.focus.a * 0.5)
     }
@@ -238,6 +297,13 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     text_success: oklch_wide(0.432, 0.095, 166.913),
     text_warning: oklch_wide(0.597, 0.144, 57.5),
     text_danger: oklch_wide(0.505, 0.213, 27.518),
+    text_on_brand: Color::WHITE,
+    text_on_danger: Color::WHITE,
+    text_on_info: Color::WHITE,
+    text_on_success: Color::WHITE,
+    text_on_warning: Color::WHITE,
+    banner_secondary: oklch(0.371, 0.0, 0.0),
+    text_on_banner_secondary: Color::WHITE,
     info: oklch_wide(0.623, 0.214, 259.815),
     info_tint: oklcha(0.932, 0.032, 255.6, 0.45),
     success: oklch_wide(0.596, 0.145, 163.225),
@@ -258,6 +324,13 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     badge_blue: oklch(0.546, 0.245, 262.881),
     badge_purple: oklch(0.558, 0.288, 302.321),
     badge_teal_subtle: oklch_wide(0.437, 0.078, 188.216),
+    badge_neutral_text: Color::WHITE,
+    badge_red_text: Color::WHITE,
+    badge_orange_text: Color::BLACK,
+    badge_green_text: Color::WHITE,
+    badge_teal_text: Color::WHITE,
+    badge_blue_text: Color::WHITE,
+    badge_purple_text: Color::WHITE,
     switch_on: oklch_wide(0.623, 0.214, 259.815),
     switch_on_ring: oklch(0.546, 0.245, 262.881),
     switch_on_thumb: Color::srgb(0xffffff),
@@ -272,12 +345,41 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     arrow_edge: oklcha(0.145, 0.0, 0.0, 0.1),
     arrow_stroke: Color::TRANSPARENT,
     skeleton: Color::srgb(0xf3f4f6),
+    skeleton_shimmer: Color::BLACK,
+    focus_outline: Color::srgb_u8(0, 95, 204),
+    focus_outline_halo: Color::srgb_u8(255, 255, 255),
+    selection: Color::srgb(0xb3d7fe),
+    selection_page: Color::srgb(0x80bcfd).alpha(0.6),
+    code_highlight: Color::BLACK.alpha(0.05),
     code_text: Color::srgb(0x24292e),
     code_keyword: Color::srgb(0xd73a49),
     code_function: Color::srgb(0x6f42c1),
     code_parameter: Color::srgb(0xe36209),
     code_constant: Color::srgb(0x005cc5),
     link_line: 0.35,
+    chart: ChartTheme {
+        series: [0x4290F0, 0xF5B647, 0xE8649D, 0x8D58EE, 0x50C3B6, 0xD37536].map(Color::srgb),
+        attention: Color::srgb(0xFC574A),
+        warning: Color::srgb(0xF8A054),
+        success: Color::srgb(0x00A63E),
+        neutral: Color::srgb(0xB9D6FF),
+        disabled: Color::srgb(0xCBCBCB),
+        skeleton: Color::srgb(0xDDDDDD),
+        sequential: [0xE1EAF4, 0x8EBCF6, 0x4290F0, 0x0E58B4, 0x03254F].map(Color::srgb),
+        text_primary: Color::srgb(0x6B7280),
+        text_secondary: Color::srgb(0x9CA3AF),
+        axis_line: Color::srgb(0x54555A),
+        grid_line: Color::srgb(0x6B7280).alpha(0.2),
+        marker_label_bg: Color::srgb(0xFFFFFF).alpha(0.5),
+        pie_halo: Color::WHITE,
+        pie_label: Color::srgb(0x333333),
+        sankey_link_gray: Color::srgb(0xd1d5db),
+        sankey_tooltip_text: Color::srgb(0x6d6e73),
+        sankey_tooltip_bg: Color::srgb(0xffffff),
+        map_area: Color::srgb(0xE5E7EB),
+        map_scale: [0xC8DEFB, 0x8FBDF6, 0x4290F0, 0x1E60BE, 0x0A3A7A].map(Color::srgb),
+    },
+    syntax: None,
     words: &Words::ENGLISH,
 });
 
@@ -309,6 +411,13 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     text_success: oklch(0.905, 0.093, 164.15),
     text_warning: oklch(0.75, 0.183, 55.934),
     text_danger: oklch(0.704, 0.191, 22.216),
+    text_on_brand: Color::WHITE,
+    text_on_danger: Color::WHITE,
+    text_on_info: Color::WHITE,
+    text_on_success: Color::WHITE,
+    text_on_warning: Color::WHITE,
+    banner_secondary: oklch(0.371, 0.0, 0.0),
+    text_on_banner_secondary: Color::WHITE,
     info: oklch_wide(0.623, 0.214, 259.815),
     info_tint: oklcha(0.38, 0.145, 265.5, 0.22),
     success: oklch_wide(0.765, 0.177, 163.223),
@@ -329,6 +438,13 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     badge_blue: oklch(0.488, 0.243, 264.376),
     badge_purple: oklch_wide(0.496, 0.265, 301.924),
     badge_teal_subtle: oklch(0.91, 0.096, 180.426),
+    badge_neutral_text: Color::WHITE,
+    badge_red_text: Color::WHITE,
+    badge_orange_text: Color::BLACK,
+    badge_green_text: Color::WHITE,
+    badge_teal_text: Color::WHITE,
+    badge_blue_text: Color::WHITE,
+    badge_purple_text: Color::WHITE,
     switch_on: oklch(0.546, 0.245, 262.881),
     switch_on_ring: oklch_wide(0.623, 0.214, 259.815),
     switch_on_thumb: oklch_wide(0.809, 0.105, 251.813),
@@ -343,11 +459,113 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     arrow_edge: Color::TRANSPARENT,
     arrow_stroke: oklch(0.32, 0.0, 0.0),
     skeleton: Color::srgb_u8(255, 255, 255).alpha(0.06),
+    skeleton_shimmer: Color::WHITE,
+    focus_outline: Color::srgb_u8(153, 200, 255),
+    focus_outline_halo: Color::srgb_u8(16, 16, 16),
+    selection: Color::srgb(0x365373),
+    selection_page: Color::srgb(0x3e638b).alpha(0.8),
+    code_highlight: Color::WHITE.alpha(0.08),
     code_text: Color::srgb(0xffffff),
     code_keyword: Color::srgb(0xa0a0a0),
     code_function: Color::srgb(0xffc799),
     code_parameter: Color::srgb(0xffffff),
     code_constant: Color::srgb(0xffc799),
     link_line: 0.65,
+    chart: ChartTheme {
+        series: [0x4290F0, 0xEEB720, 0xE8649D, 0x8D58EE, 0x50C3B6, 0xD37536].map(Color::srgb),
+        attention: Color::srgb(0xFC574A),
+        warning: Color::srgb(0xF8A054),
+        success: Color::srgb(0x00A63E),
+        neutral: Color::srgb(0x8EC5FF),
+        disabled: Color::srgb(0x878787),
+        skeleton: Color::srgb(0x5C5C5C),
+        sequential: [0x03254F, 0x0E58B4, 0x4290F0, 0xA6BFDD, 0xE1EAF4].map(Color::srgb),
+        text_primary: Color::srgb(0x9CA3AF),
+        text_secondary: Color::srgb(0x6B7280),
+        axis_line: Color::srgb(0xCBCBCE),
+        grid_line: Color::srgb(0x9CA3AF).alpha(0.2),
+        marker_label_bg: Color::srgb(0x000000).alpha(0.5),
+        pie_halo: Color::BLACK,
+        pie_label: Color::srgb(0xcccccc),
+        sankey_link_gray: Color::srgb(0xd1d5db),
+        sankey_tooltip_text: Color::srgb(0xb3b4b7),
+        sankey_tooltip_bg: Color::srgb(0x3a3e44),
+        map_area: Color::srgb(0x2B2C31),
+        map_scale: [0x26456C, 0x2C68BE, 0x4290F0, 0x79AEF4, 0xBBD6FA].map(Color::srgb),
+    },
+    syntax: None,
     words: &Words::ENGLISH,
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kumo_defaults_preserve_exact_parity() {
+        let light = Theme::light();
+        let dark = Theme::dark();
+
+        assert!(!light.dark);
+        assert!(dark.dark);
+        assert_eq!(Theme::of(false), light);
+        assert_eq!(Theme::of(true), dark);
+
+        // Emphasis & banner ink tokens.
+        assert_eq!(light.text_on_brand, Color::WHITE);
+        assert_eq!(light.text_on_danger, Color::WHITE);
+        assert_eq!(light.text_on_info, Color::WHITE);
+        assert_eq!(light.text_on_success, Color::WHITE);
+        assert_eq!(light.text_on_warning, Color::WHITE);
+        assert_eq!(light.banner_secondary, oklch(0.371, 0.0, 0.0));
+        assert_eq!(light.text_on_banner_secondary, Color::WHITE);
+        assert_eq!(dark.text_on_brand, Color::WHITE);
+        assert_eq!(dark.text_on_danger, Color::WHITE);
+        assert_eq!(dark.text_on_info, Color::WHITE);
+        assert_eq!(dark.text_on_success, Color::WHITE);
+        assert_eq!(dark.text_on_warning, Color::WHITE);
+        assert_eq!(dark.banner_secondary, oklch(0.371, 0.0, 0.0));
+        assert_eq!(dark.text_on_banner_secondary, Color::WHITE);
+
+        // Badge ink tokens.
+        assert_eq!(light.badge_neutral_text, Color::WHITE);
+        assert_eq!(light.badge_red_text, Color::WHITE);
+        assert_eq!(light.badge_orange_text, Color::BLACK);
+        assert_eq!(light.badge_green_text, Color::WHITE);
+        assert_eq!(light.badge_teal_text, Color::WHITE);
+        assert_eq!(light.badge_blue_text, Color::WHITE);
+        assert_eq!(light.badge_purple_text, Color::WHITE);
+        assert_eq!(dark.badge_neutral_text, Color::WHITE);
+        assert_eq!(dark.badge_red_text, Color::WHITE);
+        assert_eq!(dark.badge_orange_text, Color::BLACK);
+        assert_eq!(dark.badge_green_text, Color::WHITE);
+        assert_eq!(dark.badge_teal_text, Color::WHITE);
+        assert_eq!(dark.badge_blue_text, Color::WHITE);
+        assert_eq!(dark.badge_purple_text, Color::WHITE);
+
+        // Focus, selection, highlight, shimmer.
+        assert_eq!(light.focus_outline, Color::srgb_u8(0, 95, 204));
+        assert_eq!(light.focus_outline_halo, Color::srgb_u8(255, 255, 255));
+        assert_eq!(light.selection, Color::srgb(0xb3d7fe));
+        assert_eq!(light.selection_page, Color::srgb(0x80bcfd).alpha(0.6));
+        assert_eq!(light.code_highlight, Color::BLACK.alpha(0.05));
+        assert_eq!(light.skeleton_shimmer, Color::BLACK);
+
+        assert_eq!(dark.focus_outline, Color::srgb_u8(153, 200, 255));
+        assert_eq!(dark.focus_outline_halo, Color::srgb_u8(16, 16, 16));
+        assert_eq!(dark.selection, Color::srgb(0x365373));
+        assert_eq!(dark.selection_page, Color::srgb(0x3e638b).alpha(0.8));
+        assert_eq!(dark.code_highlight, Color::WHITE.alpha(0.08));
+        assert_eq!(dark.skeleton_shimmer, Color::WHITE);
+
+        // Chart constants & syntax.
+        assert_eq!(light.chart.marker_label_bg, Color::srgb(0xFFFFFF).alpha(0.5));
+        assert_eq!(dark.chart.marker_label_bg, Color::srgb(0x000000).alpha(0.5));
+        assert_eq!(light.chart.pie_halo, Color::WHITE);
+        assert_eq!(dark.chart.pie_halo, Color::BLACK);
+        assert_eq!(light.chart.sankey_link_gray, Color::srgb(0xd1d5db));
+        assert_eq!(dark.chart.sankey_link_gray, Color::srgb(0xd1d5db));
+        assert!(light.syntax.is_none());
+        assert!(dark.syntax.is_none());
+    }
+}

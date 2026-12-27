@@ -84,14 +84,14 @@ impl Badge {
                 BadgeVariant::Success => (k.success_tint, k.text_success),
                 BadgeVariant::Warning => (k.warning_tint, k.text_warning),
                 BadgeVariant::Error => (k.danger_tint, k.text_danger),
-                BadgeVariant::Neutral => (k.badge_neutral, Color::WHITE),
-                BadgeVariant::Red => (k.badge_red, Color::WHITE),
-                BadgeVariant::Orange => (k.badge_orange, Color::BLACK),
-                BadgeVariant::Green => (k.badge_green, Color::WHITE),
-                BadgeVariant::Teal => (k.badge_teal, Color::WHITE),
+                BadgeVariant::Neutral => (k.badge_neutral, k.badge_neutral_text),
+                BadgeVariant::Red => (k.badge_red, k.badge_red_text),
+                BadgeVariant::Orange => (k.badge_orange, k.badge_orange_text),
+                BadgeVariant::Green => (k.badge_green, k.badge_green_text),
+                BadgeVariant::Teal => (k.badge_teal, k.badge_teal_text),
                 BadgeVariant::TealSubtle => (Color::TRANSPARENT, k.badge_teal_subtle),
-                BadgeVariant::Blue => (k.badge_blue, Color::WHITE),
-                BadgeVariant::Purple => (k.badge_purple, Color::WHITE),
+                BadgeVariant::Blue => (k.badge_blue, k.badge_blue_text),
+                BadgeVariant::Purple => (k.badge_purple, k.badge_purple_text),
             }
         };
         let has_icon = self.icon.is_some() && !is_dot;

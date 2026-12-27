@@ -1,6 +1,6 @@
 use rune::{
     Color, Cursor, Curve, El, IconSource, IntoPressHandler, Link as TextLink, LinkPaint, Shadow, Span, TxHandler, col,
-    el, oklch, row,
+    el, row,
 };
 
 use crate::Theme;
@@ -174,7 +174,7 @@ impl BannerAction {
             BannerVariant::Default => k.info,
             BannerVariant::Alert => k.warning,
             BannerVariant::Error => k.danger,
-            BannerVariant::Secondary => oklch(0.371, 0.0, 0.0),
+            BannerVariant::Secondary => k.banner_secondary,
         };
         let (ring, hover_bg) = match banner {
             BannerVariant::Secondary => (fade(k.focus, 0.2), fade(k.contrast, 0.1)),
@@ -194,7 +194,16 @@ impl BannerAction {
         };
         let font = weight(XS, 500.0);
         let emphasis = self.variant == BannerActionVariant::Primary;
-        let action_ink = if emphasis { Color::WHITE } else { ink };
+        let action_ink = if emphasis {
+            match banner {
+                BannerVariant::Default => k.text_on_info,
+                BannerVariant::Alert => k.text_on_warning,
+                BannerVariant::Error => k.text_on_danger,
+                BannerVariant::Secondary => k.text_on_banner_secondary,
+            }
+        } else {
+            ink
+        };
         let has_label = self.content.is_some() || (!self.label.is_empty() && !self.icon_only && !compact_shape);
         let has_icon = self.icon.is_some();
         let (pl, pr) = if has_label && has_icon { (lead, pad) } else { (pad, pad) };

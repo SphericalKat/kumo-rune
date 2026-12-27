@@ -130,13 +130,12 @@ impl<'a> PieChart<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
-        let palette = Theme { dark, ..*k };
-        let k = &palette;
+        let k = if dark == k.dark { k } else { Theme::of(dark) };
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);
         if let Some(memory) = mem {
-            memory.scheme(dark, ui.now);
+            memory.scheme(crate::ui::ThemeStamp::of(k), ui.now);
         }
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
@@ -199,7 +198,7 @@ impl<'a> PieChart<'a> {
             inner = inner.child(layer(Shape::new().fill(points, lift(sector.color, state))).paint_order(order));
         }
         // ECharts outlines its labels in the colour of the background, so they stay readable over a slice.
-        let halo = if k.dark { Color::BLACK } else { Color::WHITE };
+        let halo = k.chart.pie_halo;
         for (index, (slice, target)) in shown.slices.iter().zip(&targets.slices).enumerate() {
             let label = &target.label;
             let [x, y] = slice.anchor;
@@ -296,7 +295,7 @@ impl<'a> PieChart<'a> {
                 label,
             })
             .collect();
-        let label_color = if k.dark { Color::srgb(0xcccccc) } else { Color::srgb(0x333333) };
+        let label_color = k.chart.pie_label;
         PieTargets { cx, cy, r, style, label_color, slices }
     }
 

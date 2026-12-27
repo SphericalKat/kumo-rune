@@ -306,14 +306,13 @@ impl<'a, T> BubbleMap<'a, T> {
 
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
-        let palette = Theme { dark, ..*k };
-        let k = &palette;
+        let k = if dark == k.dark { k } else { Theme::of(dark) };
         let palette_colors = ChartPalette::map_colors(k);
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);
         if let Some(memory) = mem {
-            memory.scheme(dark, ui.now);
+            memory.scheme(crate::ui::ThemeStamp::of(k), ui.now);
         }
         let width = mem.map_or(0.0, |m| m.width);
         let height = mem.map_or(0.0, |m| m.height);
@@ -860,14 +859,13 @@ impl<'a, T> ChoroplethMap<'a, T> {
 
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
-        let palette = Theme { dark, ..*k };
-        let k = &palette;
+        let k = if dark == k.dark { k } else { Theme::of(dark) };
         let palette_colors = ChartPalette::map_colors(k);
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);
         if let Some(memory) = mem {
-            memory.scheme(dark, ui.now);
+            memory.scheme(crate::ui::ThemeStamp::of(k), ui.now);
         }
         let width = mem.map_or(0.0, |m| m.width);
         let height = mem.map_or(0.0, |m| m.height);

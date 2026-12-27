@@ -3,16 +3,18 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::{
-    Anim, BoolHandler, CopyError, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition, Tx,
-    TxHandler, el,
+    Anim, BoolHandler, Color, CopyError, Curve, Easing, El, KeyEvent, KeyHandler, Live, Side, StateAccess, Transition,
+    Tx, TxHandler, el,
 };
 use rune_headless::Lens;
 
+use crate::Theme;
 use crate::artifacts::ArtifactsMemory;
 use crate::chart::motion::Motion;
 use crate::dropdown;
 use crate::dropdown::hover::{Hover, Sub};
 use crate::popup::PopupState;
+use crate::theme::ChartTheme;
 use crate::toast::{self, ClipboardToast, Toast};
 
 /// What the library remembers for one window: the open tooltip, the toasts and the last copy.
@@ -121,6 +123,21 @@ impl ChartHover {
 /// ECharts' shortest time between two moves of a tooltip that glides.
 const TIP_MOVE_SECONDS: f64 = 0.05;
 
+/// Identifies the active theme so charts reset when switching between any two schemes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ThemeStamp {
+    pub dark: bool,
+    pub canvas: Color,
+    pub brand: Color,
+    pub chart: ChartTheme,
+}
+
+impl ThemeStamp {
+    pub(crate) fn of(k: &Theme) -> Self {
+        Self { dark: k.dark, canvas: k.canvas, brand: k.brand, chart: k.chart }
+    }
+}
+
 /// The state a chart remembers between frames.
 #[derive(Default)]
 pub(crate) struct ChartMemory {
@@ -134,7 +151,7 @@ pub(crate) struct ChartMemory {
     /// Whether the last build showed the loading placeholder.
     pub loading: Cell<bool>,
     /// The colour scheme of the last build. ECharts plays the entrance again when it changes.
-    pub dark: Cell<Option<bool>>,
+    pub theme_stamp: Cell<Option<ThemeStamp>>,
     /// The hidden and the highlighted series of a time series that a change of colour scheme undid.
     pub hidden: Undone<Vec<bool>>,
     pub highlighted: Undone<Option<String>>,
@@ -339,8 +356,8 @@ impl ChartMemory {
     ///
     /// Kumo makes a new ECharts chart then: the entrance plays again, and the pointer, the zoom and the selection of
     /// the old chart are gone.
-    pub(crate) fn scheme(&self, dark: bool, now: f64) -> bool {
-        let switched = self.dark.replace(Some(dark)).is_some_and(|old| old != dark);
+    pub(crate) fn scheme(&self, stamp: ThemeStamp, now: f64) -> bool {
+        let switched = self.theme_stamp.replace(Some(stamp)).is_some_and(|old| old != stamp);
         if switched {
             self.hover.set(None);
             self.last.set(None);

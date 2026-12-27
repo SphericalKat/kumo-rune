@@ -2,10 +2,10 @@ use std::cell::Cell;
 use rune::time::{UNIX_EPOCH, system_now};
 
 use kumo_rune::{
-    ChartKind, ChartLegend, ChartPalette, FollowCursor, LayerCard, MarkerLineStyle, Select, SelectState, Semantic,
-    Theme, TimeseriesChart, TimeseriesData, TimeseriesMarker, TimeseriesThreshold,
+    ChartKind, ChartLegend, ChartPalette, ChartTheme, FollowCursor, LayerCard, MarkerLineStyle, Select, SelectState,
+    Semantic, Theme, TimeseriesChart, TimeseriesData, TimeseriesMarker, TimeseriesThreshold,
 };
-use rune::{El, LocalTime, ScrollSpec, col, el, row};
+use rune::{Color, El, LocalTime, ScrollSpec, col, el, row};
 
 use super::Demos;
 
@@ -22,7 +22,7 @@ pub struct State {
     // end
     /// The colour scheme of the last view. As on Kumo's page, another one empties the legend selection.
     // code: Legend Click
-    dark: Cell<Option<bool>>,
+    theme: Cell<Option<(bool, Color, Color, ChartTheme)>>,
     hidden: Cell<[bool; 4]>,
     // end
     // code: Time Range Selection
@@ -41,7 +41,7 @@ impl Default for State {
             follow_x: false,
             hovered: None,
             hidden: Cell::new([false; 4]),
-            dark: Cell::new(None),
+            theme: Cell::new(None),
             range: None,
         };
         // A capture can bring its own time and data.
@@ -500,7 +500,8 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
 
     let click = if shown(13) {
         // code: Legend Click
-        if s.pages.timeseries.dark.replace(Some(k.dark)).is_some_and(|old| old != k.dark) {
+        let stamp = (k.dark, k.canvas, k.brand, k.chart);
+        if s.pages.timeseries.theme.replace(Some(stamp)).is_some_and(|old| old != stamp) {
             s.pages.timeseries.hidden.set([false; 4]);
         }
         let now = s.pages.timeseries.now;

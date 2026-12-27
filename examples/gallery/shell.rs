@@ -2,7 +2,7 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use kumo_rune::{Button, Code, CodeLang, Dropdown, DropdownItem, Text, Theme, icons, type_};
+use kumo_rune::{Button, Code, CodeLang, Dropdown, DropdownItem, Text, Theme, ThemeFamily, icons, type_};
 use rune::{
     Anim, Color, Cursor, Curve, Easing, El, GridTrack, Icon, ScrollSpec, TextStyle, Tx, TxHandler, col, el, icon, row,
 };
@@ -103,15 +103,24 @@ fn theme_toggle(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
     let selected = s.dark;
     let options: [(&str, Option<bool>, &'static Icon); 3] =
         [("Light", Some(false), &icons::SUN), ("Dark", Some(true), &icons::MOON), ("System", None, &icons::DESKTOP)];
-    let items = options.into_iter().map(|(label, value, glyph)| {
+    let mode_items = options.into_iter().map(|(label, value, glyph)| {
         DropdownItem::new(label).icon(glyph).radio(selected == value).on_press(move |s: &mut State| {
             s.dark = value;
             s.theme_open = false;
         })
     });
+    let family_items = ThemeFamily::all().iter().copied().map(|fam| {
+        DropdownItem::new(fam.name()).radio(s.family == fam).on_press(move |s: &mut State| {
+            s.family = fam;
+            s.theme_open = false;
+        })
+    });
     Dropdown::new(&s.ui, "theme-toggle", "Theme", s.theme_open)
-        .label("Theme")
-        .radio_group(items)
+        .label("Mode")
+        .radio_group(mode_items)
+        .separator()
+        .label("Color Scheme")
+        .radio_group(family_items)
         .on_open_change(|s: &mut State, open| s.theme_open = open)
         .build(trigger, k, layer)
 }
@@ -619,7 +628,7 @@ pub fn page(s: &State, slug: &str, demos: Demos, k: &Theme, layer: &mut Vec<El>)
 
 /// The colour of the browser's own focus ring.
 fn browser_focus(k: &Theme) -> Color {
-    if k.dark { Color::srgb_u8(153, 200, 255) } else { Color::srgb_u8(0, 95, 204) }
+    k.focus_outline
 }
 
 fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {

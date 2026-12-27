@@ -320,7 +320,7 @@ pub fn demos(s: &crate::State, k: &'static Theme, layer: &mut Vec<El>) -> Demos 
                 .radius(16.0)
                 .fill(k.brand)
                 .center()
-                .child(Text::new("MR").size(Size::Sm).bold().build(k).color(Color::WHITE)),
+                .child(Text::new("MR").size(Size::Sm).bold().build(k).color(k.text_on_brand)),
         );
     let avatar = Dropdown::new(&s.ui, "dd-avatar", "Account", s.pages.dropdown.avatar)
         .item(DropdownItem::new("Profile").icon(&icons::USER))

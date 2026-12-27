@@ -367,7 +367,16 @@ impl Button {
         let link_like = is_link && !off;
         let ink = match self.variant {
             _ if self.ink.is_some() => self.ink.unwrap_or(k.text_default),
-            ButtonVariant::Primary | ButtonVariant::Destructive => Color::WHITE,
+            ButtonVariant::Primary | ButtonVariant::Destructive => match self.tone {
+                Some(c) if c == k.info => k.text_on_info,
+                Some(c) if c == k.success => k.text_on_success,
+                Some(c) if c == k.warning => k.text_on_warning,
+                Some(c) if c == k.danger => k.text_on_danger,
+                Some(c) if c == k.brand => k.text_on_brand,
+                Some(c) => crate::theme::color_math::best_contrast_pair(c, Color::BLACK, Color::WHITE),
+                None if self.variant == ButtonVariant::Destructive => k.text_on_danger,
+                None => k.text_on_brand,
+            },
             ButtonVariant::SecondaryDestructive if off => fade(k.text_danger, 0.7),
             ButtonVariant::SecondaryDestructive => k.text_danger,
             ButtonVariant::Ghost | ButtonVariant::Outline if off => k.text_subtle,

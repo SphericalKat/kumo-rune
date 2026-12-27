@@ -806,11 +806,11 @@ fn initials_color(email: &str, k: &Theme) -> (Color, Color) {
         hash = hash.wrapping_mul(31).wrapping_add(code);
     }
     match (i64::from(hash).abs() % 5) as usize {
-        0 => (k.badge_blue, Color::WHITE),
-        1 => (k.badge_green, Color::WHITE),
-        2 => (k.badge_purple, Color::WHITE),
-        3 => (k.badge_teal, Color::WHITE),
-        _ => (k.badge_orange, Color::BLACK),
+        0 => (k.badge_blue, k.badge_blue_text),
+        1 => (k.badge_green, k.badge_green_text),
+        2 => (k.badge_purple, k.badge_purple_text),
+        3 => (k.badge_teal, k.badge_teal_text),
+        _ => (k.badge_orange, k.badge_orange_text),
     }
 }
 

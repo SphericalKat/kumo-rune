@@ -372,13 +372,12 @@ impl<'a> SankeyChart<'a> {
 
     pub fn build(self, k: &Theme) -> El {
         let dark = self.is_dark_mode.unwrap_or(k.dark);
-        let palette = Theme { dark, ..*k };
-        let k = &palette;
+        let k = if dark == k.dark { k } else { Theme::of(dark) };
         let ui = self.ui;
         let key = self.key.clone();
         let mem = ui.charts.get(&key);
         if let Some(memory) = mem {
-            memory.scheme(dark, ui.now);
+            memory.scheme(crate::ui::ThemeStamp::of(k), ui.now);
         }
         let width = mem.map_or(0.0, |m| m.width);
         let now = ui.now;
@@ -716,7 +715,7 @@ impl<'a> SankeyChart<'a> {
             let source_color = node_colors[edge.node1];
             let color = match self.link_color {
                 LinkColor::Gradient => source_color,
-                LinkColor::Gray => Color::srgb(0xd1d5db),
+                LinkColor::Gray => k.chart.sankey_link_gray,
             };
             let base = match self.link_color {
                 LinkColor::Gradient => self.link_opacity,
@@ -883,7 +882,7 @@ pub(crate) fn measure_text(words: &str, style: TextStyle) -> f32 {
 
 /// The tooltip's foreground and background colours.
 pub(crate) fn tooltip_colors(k: &Theme) -> (Color, Color) {
-    if k.dark { (Color::srgb(0xb3b4b7), Color::srgb(0x3a3e44)) } else { (Color::srgb(0x6d6e73), Color::srgb(0xffffff)) }
+    (k.chart.sankey_tooltip_text, k.chart.sankey_tooltip_bg)
 }
 
 /// The ECharts tooltip box around `content`.

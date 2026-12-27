@@ -1682,8 +1682,8 @@ fn primary_trailing_button(label: String, icon: &'static Icon, height: f32, pres
         .radius(6.0)
         .unselectable()
         .cursor(Cursor::Pointer)
-        .child(say(label.clone(), weight(XS, 500.0), Color::WHITE))
-        .child(glyph(icon, 12.0, Color::WHITE));
+        .child(say(label.clone(), weight(XS, 500.0), k.text_on_brand))
+        .child(glyph(icon, 12.0, k.text_on_brand));
     let e = oklab_gradient(body.fill(tone), start, tone);
     let e = ringed(e, 1.0, toward(tone, 0.0, 0.1), SHADOW_XS);
     let e = e.box_shadow(lit).hover_group_pointer().child(hovered.group_opacity(0.0, 1.0).inert());

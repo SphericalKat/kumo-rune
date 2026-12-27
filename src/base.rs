@@ -136,11 +136,7 @@ thread_local! {
 /// The browser's own focus outline, which Kumo's parts without a ring of their own show. It lies under later children.
 /// With `always` it also shows when a press gave the focus.
 pub(crate) fn browser_outline(e: El, radius: f32, always: bool, k: &Theme) -> El {
-    let (accent, halo) = if k.dark {
-        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
-    } else {
-        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
-    };
+    let (accent, halo) = (k.focus_outline, k.focus_outline_halo);
     let layer = |width: f32, offset: f32, color: Color| {
         let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).focus_ring(width, offset, color);
         if always { e.focus_ring_always() } else { e }.motion(Spring::NONE).inert()
@@ -151,11 +147,7 @@ pub(crate) fn browser_outline(e: El, radius: f32, always: bool, k: &Theme) -> El
 /// The two [`browser_outline`] layers, drawn over a sibling of the control keyed `key` so a
 /// scrolling box does not clip them.
 pub(crate) fn browser_outline_for(key: &str, corners: [f32; 4], always: bool, k: &Theme) -> El {
-    let (accent, halo) = if k.dark {
-        (Color::srgb_u8(153, 200, 255), Color::srgb_u8(16, 16, 16))
-    } else {
-        (Color::srgb_u8(0, 95, 204), Color::srgb_u8(255, 255, 255))
-    };
+    let (accent, halo) = (k.focus_outline, k.focus_outline_halo);
     let layer = |width: f32, offset: f32, color: Color| {
         let e = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).focus_ring_for(
             key.to_string(),
@@ -358,7 +350,7 @@ pub(crate) fn toward(color: Color, lightness: f32, amount: f32) -> Color {
 
 /// Chrome's default text selection highlight.
 pub(crate) fn selection_color(k: &Theme) -> Color {
-    if k.dark { Color::srgb(0x365373) } else { Color::srgb(0xb3d7fe) }
+    k.selection
 }
 
 pub(crate) fn fade(color: Color, amount: f32) -> Color {
@@ -690,7 +682,7 @@ fn selectable(text: El, highlight: Color) -> El {
 
 /// A text inside something to press that people can select too: a click presses, a drag selects.
 pub(crate) fn pressable_text(text: El, k: &Theme) -> El {
-    selectable(text, page_highlight(k.dark))
+    selectable(text, k.selection_page)
 }
 
 /// What Chrome lays over a page's selected text: one see-through colour, whatever is behind the text.
