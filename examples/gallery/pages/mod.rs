@@ -51,6 +51,9 @@ macro_rules! pages {
 }
 
 pages! {
+    "": {
+        themes "themes" "Themes",
+    }
     "Components": {
         autocomplete "autocomplete" "Autocomplete",
         badge "badge" "Badge",

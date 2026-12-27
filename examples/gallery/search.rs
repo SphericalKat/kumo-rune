@@ -23,6 +23,7 @@ type Item = (&'static str, Kind, &'static str, &'static str, &'static str);
 
 #[rustfmt::skip]
 const ITEMS: &[Item] = &[
+    ("Guides", Guide, "Themes", "themes", "OKLab/OKLCH color-scheme theme engine, 24 built-in presets, and custom seed palettes."),
     ("Action", Component, "Button", "button", "Displays a button or a component that looks like a button."),
     ("Action", Component, "ButtonGroup", "button-group", "Joins a small set of tightly-coupled buttons into a single control — most commonly a **split button**: a primary action next to a dropdown trigger for related, secondary actions."),
     ("Action", Component, "ClipboardText", "clipboard-text", "A text component with a copy-to-clipboard button."),

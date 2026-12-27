@@ -69,6 +69,9 @@ fn title_style() -> TextStyle {
 pub fn groups() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
     let mut out: Vec<(&'static str, Vec<(&'static str, &'static str)>)> = Vec::new();
     for (group, slug, title) in pages::PAGES {
+        if group.is_empty() {
+            continue;
+        }
         if let Some((_, items)) = out.iter_mut().find(|(name, _)| name == group) {
             items.push((slug, title));
         } else {
@@ -334,10 +337,20 @@ fn group_panel(index: usize, open: bool, rows: Vec<El>) -> El {
 
 fn nav_body(s: &State, k: &Theme) -> El {
     let active = s.page.as_deref();
+    let top_links = pages::PAGES
+        .iter()
+        .filter(|(group, ..)| group.is_empty())
+        .map(|(_, slug, title)| nav_link(slug, Some(slug), title, false, active == Some(*slug), k));
     let mut content = col()
         .w_full()
         .child(search::button(k))
-        .child(col().w_full().gap(1.0).child(nav_link("home", None, "Home", false, active.is_none(), k)))
+        .child(
+            col()
+                .w_full()
+                .gap(1.0)
+                .child(nav_link("home", None, "Home", false, active.is_none(), k))
+                .children(top_links),
+        )
         .child(el().w_full().h(1.0).my(16.0).fill(k.hairline));
     let all = groups();
     let last = all.len().saturating_sub(1);
