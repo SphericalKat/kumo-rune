@@ -265,6 +265,12 @@ pub(crate) fn goto(s: &mut State, page: Option<String>) {
     s.demo = None;
 }
 
+/// Opens the home grid and scrolls it to the top. A press on home runs this even when the page is already home.
+pub(crate) fn go_home(s: &mut State, tx: &mut Tx) {
+    goto(s, None);
+    tx.scroll_to_instant("gallery-scroll-home", 0.0, 0.0);
+}
+
 /// The demos of one component, one under the other.
 fn page(demos: pages::Demos, k: &Theme) -> El {
     let back = Link::action("All components", |s: &mut State| s.page = None).font(type_::SM).build(k);

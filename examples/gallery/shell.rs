@@ -4,7 +4,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use kumo_rune::{Button, Code, CodeLang, Dropdown, DropdownItem, Text, Theme, icons, type_};
 use rune::{
-    Anim, Color, Cursor, Curve, Easing, El, GridTrack, Icon, ScrollSpec, TextStyle, TxHandler, col, el, icon, row,
+    Anim, Color, Cursor, Curve, Easing, El, GridTrack, Icon, ScrollSpec, TextStyle, Tx, TxHandler, col, el, icon, row,
 };
 
 use crate::State;
@@ -221,15 +221,23 @@ fn top_bar(s: &State, k: &Theme, layer: &mut Vec<El>) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], k.hairline)
         .border_layout()
         .child(menu)
-        .child(say("Kumo", weight(type_::BASE, 500.0), k.text_default))
+        .child(home_link(row().items_center().child(say("Kumo", weight(type_::BASE, 500.0), k.text_default)), k))
         .child(theme_toggle(s, k, layer))
 }
 
-fn nav_link(slug: &'static str, title: &'static str, indented: bool, active: bool, k: &Theme) -> El {
+/// A sidebar link. `target` is the page slug; `None` is the home grid.
+fn nav_link(
+    key: &'static str,
+    target: Option<&'static str>,
+    title: &'static str,
+    indented: bool,
+    active: bool,
+    k: &Theme,
+) -> El {
     let ink = if active { k.text_default } else { k.text_subtle };
     let style = if active { weight(type_::SM, 500.0) } else { type_::SM };
     row()
-        .key(format!("nav-item-{slug}"))
+        .key(format!("nav-item-{key}"))
         .w_full()
         .items_center()
         .py(8.0)
@@ -247,7 +255,10 @@ fn nav_link(slug: &'static str, title: &'static str, indented: bool, active: boo
         .focusable(true)
         .press_on_return()
         .focus_ring(2.0, -2.0, k.brand)
-        .on_press(move |s: &mut State| crate::goto(s, Some(slug.to_owned())))
+        .on_press(move |s: &mut State, tx: &mut Tx| match target {
+            Some(slug) => crate::goto(s, Some(slug.to_owned())),
+            None => crate::go_home(s, tx),
+        })
         .child(
             say(title, style, ink)
                 .grow(1.0)
@@ -317,14 +328,16 @@ fn nav_body(s: &State, k: &Theme) -> El {
     let mut content = col()
         .w_full()
         .child(search::button(k))
-        .child(col().w_full().gap(1.0).child(nav_link("home", "Home", false, active.is_none(), k)))
+        .child(col().w_full().gap(1.0).child(nav_link("home", None, "Home", false, active.is_none(), k)))
         .child(el().w_full().h(1.0).my(16.0).fill(k.hairline));
     let all = groups();
     let last = all.len().saturating_sub(1);
     for (index, (label, items)) in all.into_iter().enumerate() {
         let open = s.groups.get(index).copied().unwrap_or(true);
-        let rows: Vec<El> =
-            items.into_iter().map(|(slug, title)| nav_link(slug, title, true, active == Some(slug), k)).collect();
+        let rows: Vec<El> = items
+            .into_iter()
+            .map(|(slug, title)| nav_link(slug, Some(slug), title, true, active == Some(slug), k))
+            .collect();
         let section = col().w_full().child(group_button(index, label, open, k)).child(group_panel(index, open, rows));
         content = content.child(if index != last { section.mb(16.0) } else { section });
     }
@@ -379,7 +392,19 @@ fn brand(s: &State, k: &Theme) -> El {
             k.text_default,
         ));
     }
-    mark
+    home_link(mark, k)
+}
+
+/// Makes a header element a link to the home grid.
+fn home_link(content: El, k: &Theme) -> El {
+    content
+        .role("link")
+        .label("Home")
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2.0, -2.0, k.brand)
+        .on_press(|s: &mut State, tx: &mut Tx| crate::go_home(s, tx))
 }
 
 fn rail(s: &State, k: &Theme) -> El {
