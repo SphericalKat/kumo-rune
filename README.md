@@ -6,6 +6,7 @@ This is an unofficial port.
 It is not affiliated with Cloudflare.
 
 See every component, with its demos, in the [gallery](https://sphericalkat.github.io/kumo-rune/).
+The [changelog](CHANGELOG.md) lists the changes in each version.
 
 ## Add it to your app
 
@@ -14,14 +15,13 @@ Use it as a git dependency, because Rune is also a git dependency.
 
 Your app must use the same Rune `git` URL and `rev` as kumo-rune.
 Otherwise Cargo builds two copies of Rune, and the Rune types in your app do not match the types in kumo-rune.
-The Rune revision in kumo-rune on `main` is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
-Until the `0.2.0` release, depend on the `main` branch.
+The Rune revision in kumo-rune 0.2.0 is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
 
 Add these lines to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.2.0" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 ```
 
@@ -314,6 +314,13 @@ Our working comparison table has the full list and measurements.
 - `Menubar` and `DateRangePicker`: Kumo deprecates them. Use `Tabs` and `DatePicker` with `DatePickerState::new_range`.
 - Kumo's general `Chart`, which takes arbitrary ECharts options. Use the charts listed above.
 - `KumoLocaleProvider`. Set `Theme::words` instead to translate the built-in words of all components at once.
+- `Checkbox.Group` `allValues`: Kumo passes it on, but it has no effect. There is no parent checkbox or remembered selection.
+- `grid` on `Autocomplete` and `Combobox`, and `inline` on `Autocomplete`: not built. Kumo's own list does not work with them.
+- `orientation` on `DropdownMenu`: not built. Kumo's menu rows stay vertical.
+- `thumbAlignment="edge-client-only"` on `Slider`: not built. Use `Edge` or `Center`.
+- React-only props: `actionsRef`, `inputRef`, `container`, `as`, `trackHash`, `useFilter` and `ShikiProvider`. Your app does the same another way.
+- Artifacts shows an HTML or PDF file as a file card with an Open button. Kumo shows the file in a frame.
+- Artifacts shows a Download button for a PDF larger than 50 MiB only when your app sets `on_download`.
 
 ### Choices that protect data or keyboard users
 
@@ -322,6 +329,10 @@ Our working comparison table has the full list and measurements.
 - `Code` shows its copy button when the button has keyboard focus.
 - Tab reaches `TableOfContents` entries that only have a click handler.
 - Components follow the system setting for reduced motion.
+- Escape closes `CommandPalette` and returns focus to the control that opened it. Kumo leaves focus on the page body.
+- Artifacts keeps your place after "Try again" loads a file. Focus moves to that file's row in the tree.
+- A dialog with trap focus keeps the page readable to screen readers. Kumo marks the page `aria-hidden`.
+- While you type, `Autocomplete` and `Combobox` complete only a label that starts with the typed text, and they select the rest. Kumo appends the rest, so typing "a" and then "p" gives "Applep" and empties the list.
 
 ### Code colours
 
@@ -345,6 +356,17 @@ Rune's rendering and input layer cause a few small differences:
 - Copied text separates paragraphs with a line break instead of an empty line.
 - Long press or right click opens Rune's own menu, which can copy the text.
 - A finger swipe on a page that cannot scroll selects text under the finger.
+- Motion starts in the frame of the input. Kumo's first change comes one to three frames later.
+- A shadow beside a popup is up to 3 levels darker on a 255 scale than in Kumo.
+- A Sankey link with a slight slope changes smoothly. Kumo steps it in quarters of a pixel, so the difference is up to a quarter of a pixel.
+- Select all before anything is selected selects nothing. Kumo selects the whole page. After a click or drag in a panel's text, select all selects that panel.
+- Tab on the last stop of a `Combobox` or `Autocomplete` goes to the first stop. Kumo leaves the page for the browser's address bar.
+- Keyboard focus rings are shared across windows. A key press in one window can show a ring on a control in an inactive window.
+- A press on a disabled toolbar input focuses it and draws the focus ring, though no text can be edited. Kumo ignores the press.
+- Numerals of other scripts in `DatePicker`, such as Devanagari, use Rune's fallback font. The digits look different from Kumo's.
+- Rune does not break a line after a hyphen before a digit. A text such as `2026-10-26` stays on one line where Kumo may break it.
+- Rune cannot grow or scroll the page. A popover that fits on neither side moves into the window.
+- Links to another site open in a new tab on the web. Links inside the app stay in the tab.
 
 ### The gallery
 
@@ -355,6 +377,11 @@ The gallery follows Kumo's site, with these differences:
 - `Flow` nodes are 40 points high, as in an app, instead of the website's 35.5.
 - Search finds every page, and Cmd+Enter opens a page in place in a native window.
 - The second bar of the menu icon ends 0.03 pixels beside the original.
+
+### Kumo guide pages
+
+- Kumo's guide pages Components vs Blocks, CLI, Figma Resources, Design skill, Registry and Streaming UI are not in kumo-rune. They cover the npm and React packages. kumo-rune has its own design skill, see "Use the design skill".
+- The guide pages Installation, Colors, Accessibility, Changelog and Contributing are not in this repository yet.
 
 ## Browser builds
 
@@ -367,7 +394,7 @@ It leaves Rune's default fonts off, including `embedded-mono`, so fixed-width te
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.2.0" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
     "a11y-tree", "aat", "accessibility", "animated", "animated-icons",
     "app-drag", "autohint", "bmp", "cpu-boot", "css-grid",
