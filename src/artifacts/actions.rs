@@ -26,7 +26,9 @@ use super::util::{
     NAME_MAX_LENGTH, base_name, count_lines, default_clone_commands, find_readme, format_bytes, https_remote,
     join_path, now_millis, repo_path, resolve_location, valid_name, with_namespace,
 };
-use crate::base::{EASE, On, Size, fade, focus_ring, glyph, press_surface, ringed, say, say_pretty, still};
+use crate::base::{
+    EASE, On, Size, fade, focus_ring, glyph, press_fill_feel, press_surface, ringed, say, say_pretty, still,
+};
 use crate::dialog::{LayerDialog, LayerDialogAction, LayerDialogSize};
 use crate::loader::Loader;
 use crate::type_::{BASE, MONO, SM, XS, weight};
@@ -1814,7 +1816,7 @@ fn clone_url_row(
     let (lens, id) = (Rc::clone(&ui.lens), key.clone());
     let state_for_copy = Rc::clone(state_lens);
     let value = remote.clone();
-    let copy = press_surface(
+    let copy = press_fill_feel(
         still(row())
             .key(format!("{key}-copy"))
             .role("button")
@@ -1837,7 +1839,6 @@ fn clone_url_row(
             .child(face(&icons::CHECK, done, h))
             .child(face(&icons::COPY, !done, -h)),
         k.interact,
-        true,
     );
     let words = say(remote, font, k.text_default).key("clone-url-text").truncate().selectable(true).grow(1.0).shrink();
     let e = row().key("clone-url-row").h(h).items_center().radius(radius).fill(k.base);

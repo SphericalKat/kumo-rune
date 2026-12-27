@@ -127,11 +127,13 @@ impl<'a> Checkbox<'a> {
             let key = if lit { k.contrast } else { k.brand };
             Focus { pointer: Some((2.0, ink)), keyboard: Some((2.0, key)) }
         };
-        let mut control = checkbox_control(lit, self.mixed, self.invalid, k.hairline, hover, focus, !self.disabled, k);
+        let bare = self.name.is_empty();
+        let pressable = !self.disabled && !self.read_only;
+        let mut control =
+            checkbox_control(lit, self.mixed, self.invalid, k.hairline, hover, focus, pressable, !bare, k);
         if self.disabled {
             control = control.layer_opacity(0.5);
         }
-        let bare = self.name.is_empty();
         let content = if bare {
             control
         } else {
@@ -155,7 +157,7 @@ impl<'a> Checkbox<'a> {
             checkbox = checkbox.on_toggle_handler(f(!self.checked));
         }
         let mut e = checkbox.build().invalid(self.invalid);
-        if !self.disabled {
+        if pressable && !bare {
             e = e.press_group();
         }
         let e = keeps_focus(e, self.disabled);
@@ -172,6 +174,7 @@ fn checkbox_control(
     hover: Hover,
     focus: Focus,
     enabled: bool,
+    grouped: bool,
     k: &Theme,
 ) -> El {
     let fill = if lit { k.contrast } else { k.base };
@@ -186,7 +189,7 @@ fn checkbox_control(
         .then(|| glyph(if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD }, 12.0, k.text_inverse).key("mark"))
         .into_iter()
         .collect();
-    press_control_box(control_box(16.0, 4.0, false, fill, ring, hover, focus, children), enabled, k)
+    press_control_box(control_box(16.0, 4.0, false, fill, ring, hover, focus, children), enabled, grouped, k)
         .key("box")
         .motion(Spring::NONE)
 }
@@ -460,7 +463,7 @@ fn checkbox_item(
         }
     };
     let idle = if is_card { k.line } else { k.hairline };
-    let mut control = checkbox_control(lit, item.mixed, item.invalid, idle, hover, focus, !blocked, k);
+    let mut control = checkbox_control(lit, item.mixed, item.invalid, idle, hover, focus, !blocked, true, k);
     if !is_card && !blocked {
         control = crate::base::browser_outline(control, 4.0, false, k);
     }

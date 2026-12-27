@@ -118,6 +118,16 @@ pub(crate) fn press_ink_feel(e: El, k: &Theme) -> El {
     e.press_brightness(if k.dark { 0.80 } else { 0.72 }).press_motion(PRESS_DOWN, PRESS_UP)
 }
 
+/// Overlays a pressed colour on top of `focus_fill` / `focus_highlight` (which paint above `press_fill`).
+pub(crate) fn press_overlay_feel(e: El, color: Color) -> El {
+    e.press(color).press_motion(PRESS_DOWN, PRESS_UP)
+}
+
+/// Gives a bare unpadded/unrounded icon button pressed scale and brightness feedback without a box fill.
+pub(crate) fn press_icon_feel(e: El, k: &Theme) -> El {
+    e.press_scale(0.92).press_brightness(if k.dark { 0.82 } else { 0.78 }).press_motion(PRESS_DOWN, PRESS_UP)
+}
+
 pub(crate) type Wire = Box<dyn FnOnce(El) -> El>;
 
 pub(crate) const fn drop(y: f32, blur: f32, spread: f32, alpha: f32) -> Shadow {
@@ -776,10 +786,11 @@ fn row_fill_with_press(
             // A plain fade rides an entering palette; a tiny delay gives the row its own fade.
             .enter_delay(0.0001);
     }
-    if let Some(press) = press_color {
-        tint = tint.group_press().press_fill(press).press_motion(PRESS_DOWN, PRESS_UP);
-    }
-    let mut tint = tint.inert().a11y_hidden();
+    let mut tint = if let Some(press) = press_color {
+        tint.group_press().press_fill(press).press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden()
+    } else {
+        tint.inert().a11y_hidden()
+    };
     tint.bind_live(bound);
     let e = match press_color {
         Some(press) => e.press_group().press_fill(press).press_motion(PRESS_DOWN, PRESS_UP),

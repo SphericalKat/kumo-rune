@@ -196,10 +196,8 @@ impl<'a> Tabs<'a> {
                 e = e.hover_fill(if tab.disabled { Color::TRANSPARENT } else { k.tint });
             }
             if !tab.disabled {
-                e = press_fill_feel(e, k.interact);
-                if !self.underline && i == selected {
-                    e = e.press_brightness(if k.dark { 0.88 } else { 0.92 });
-                }
+                let press = if !self.underline && i == selected { k.tint } else { k.interact };
+                e = press_fill_feel(e, press);
             }
             let ring = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).inert();
             let ring = ring.focus_ring(2.0, if self.underline { 0.0 } else { -2.0 }, k.brand);

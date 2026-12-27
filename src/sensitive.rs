@@ -6,8 +6,8 @@ use rune::{
 };
 
 use crate::base::{
-    EASE, FAST, On, PRESS_DOWN, PRESS_UP, Size, Wire, field_width, glyph, keyboard_rings, on, press_emphasis, ringed,
-    say, wired,
+    EASE, FAST, On, Size, Wire, field_width, glyph, keyboard_rings, on, press_emphasis, press_fill_feel,
+    press_icon_feel, ringed, say, wired,
 };
 use crate::field::FieldError;
 use crate::input::{bare, metrics};
@@ -235,12 +235,8 @@ impl<'a> SensitiveInput<'a> {
                 let show = toggle(true);
                 let (key, read_only, lens) = (self.key.clone(), self.read_only, Rc::clone(&self.ui.lens));
                 let edit_lens = self.edit_lens.clone();
-                mask = mask
-                    .focusable(true)
-                    .press_on_return()
-                    .press_brightness(if k.dark { 0.90 } else { 0.92 })
-                    .press_motion(PRESS_DOWN, PRESS_UP)
-                    .on_press(TxHandler::from_erased(move |mut s, tx| {
+                mask = press_fill_feel(mask.radius(radius).focusable(true).press_on_return(), k.fill).on_press(
+                    TxHandler::from_erased(move |mut s, tx| {
                         if let Some(show) = &show {
                             show.call(s.reborrow(), tx);
                         }
@@ -256,7 +252,8 @@ impl<'a> SensitiveInput<'a> {
                             lens(s.reborrow()).set_sensitive_focus(&key, false);
                             tx.blur();
                         }
-                    }));
+                    }),
+                );
             } else {
                 mask = mask.focusable(true).tab_index(-1);
             }
@@ -340,11 +337,7 @@ impl<'a> SensitiveInput<'a> {
                 );
             eye = crate::base::browser_outline(eye, 4.0, false, k);
             if shown {
-                eye = eye
-                    .press_on_return()
-                    .press_scale(0.92)
-                    .press_brightness(if k.dark { 0.82 } else { 0.78 })
-                    .press_motion(PRESS_DOWN, PRESS_UP);
+                eye = press_icon_feel(eye.press_on_return(), k);
                 if let Some(hide) = hide.clone() {
                     let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
                     eye = eye.on_press(TxHandler::from_erased(move |mut s, tx| {
@@ -397,7 +390,7 @@ impl<'a> SensitiveInput<'a> {
                     lens(s.reborrow()).copy_shown(id.clone(), value.clone(), COPIED_SECS, None, then.clone(), tx);
                 }))
                 .child(say(if done { "Copied" } else { "Copy" }, XS, k.text_on_brand));
-            container = container.child(press_emphasis(copy, k, true));
+            container = container.child(press_emphasis(copy, k, false));
         }
 
         match self.label {

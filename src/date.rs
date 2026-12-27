@@ -11,7 +11,7 @@ use rune_headless::{
 };
 
 use crate::base::{
-    EASE, FAST, PRESS_DOWN, PRESS_UP, SHADOW_LG, focus_ring, glyph, hover_wash, press_fill_feel, press_surface,
+    EASE, FAST, PRESS_DOWN, PRESS_UP, SHADOW_LG, focus_ring, glyph, hover_wash, press_overlay_feel, press_surface,
     recolor, ringed, say, still,
 };
 use crate::type_::{BASE, XS, tabular, weight};
@@ -1364,7 +1364,7 @@ fn menu_item(ctx: &Ctx, back: String, label: String, target: CalendarMonth, k: &
     if allowed {
         let ctx2 = ctx.clone();
         let root = format!("{}-{}", ctx.key, back);
-        item = press_fill_feel(item, k.interact)
+        item = press_overlay_feel(item, k.interact)
             .cursor(Cursor::Pointer)
             .focus_highlight(k.tint)
             .no_focus_ring()
@@ -1454,7 +1454,7 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
     } else {
         let ctx2 = ctx.clone();
         let ctx3 = ctx.clone();
-        root = press_surface(root, k.tint, true)
+        root = press_surface(root, k.interact, true)
             .focusable(true)
             .focus_ring(2.0, 0.0, k.brand)
             .press_on_return()
@@ -1611,8 +1611,13 @@ fn day_cell(
             .press_on_return()
             .cursor(Cursor::Pointer)
             .press_group()
-            .press_brightness(if k.dark { 0.86 } else { 0.90 })
-            .press_motion(PRESS_DOWN, PRESS_UP)
+            .press_motion(PRESS_DOWN, PRESS_UP);
+        button = if selected {
+            button.press_brightness(if k.dark { 0.86 } else { 0.90 })
+        } else {
+            button.press_fill(k.interact)
+        };
+        button = button
             .on_press(TxHandler::from_erased(move |mut s, _| {
                 press.select(s.reborrow(), date);
             }))
@@ -1645,4 +1650,52 @@ fn day_cell(
         cell = cell.child(el().pin(Some(0.0), Some(0.0), Some(18.0), Some(0.0)).fill(k.fill).inert());
     }
     cell.child(button)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn date_menu_item_uses_press_overlay() {
+        let mut st = DatePickerState::new(None);
+        st.menu = Some((0, 0));
+        let k = Theme::light();
+        let ctx = Ctx {
+            lens: Rc::new(|s: StateAccess<'_>| s.downcast::<DatePickerState>()),
+            on_select: None,
+            on_range: None,
+            on_many: None,
+            unavailable: None,
+            hidden: None,
+            min_date: None,
+            max_date: None,
+            min_count: None,
+            max_count: None,
+            required: false,
+            months: 1,
+            paged: false,
+            disable_navigation: false,
+            reverse_years: false,
+            start_month: None,
+            end_month: None,
+            today: None,
+            week_start: Weekday::Sunday,
+            iso_weeks: false,
+            labels: DateLabels::default(),
+            today_word: "Today".to_owned(),
+            selected_word: "Selected".to_owned(),
+            week_labels: WeekNumberLabels::default(),
+            day_text: None,
+            key: "dp".to_owned(),
+        };
+        let item = menu_item(
+            &ctx,
+            "dp-month".to_owned(),
+            "January".to_owned(),
+            CalendarMonth::new(2026, 1).expect("valid calendar month"),
+            k,
+        );
+        assert!(item.vis.press().a > 0.0, "date menu_item must use overlay .press() so focus_highlight cannot hide it");
+    }
 }

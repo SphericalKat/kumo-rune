@@ -8,7 +8,7 @@ use rune::{
 
 use crate::base::{
     EASE, FAST, PRESS_DOWN, PRESS_UP, Size, focus_ring, glyph, hover_wash, is_chord, keyboard_rings, press_fill_feel,
-    press_ink_feel, press_surface, recolor, ringed, say, still,
+    press_ink_feel, recolor, ringed, say, still,
 };
 use crate::type_::{MONO, XS};
 use crate::ui::CopyToast;
@@ -295,7 +295,7 @@ impl<'a> ClipboardText<'a> {
                     -2.0,
                     k.brand,
                 )));
-            e = e.child(press_surface(visibility, k.interact, true));
+            e = e.child(press_fill_feel(visibility, k.interact));
         }
         let spot = format!("{anchor}-spot");
         if let Some(shadow) = crate::toast::clipboard_shadow(self.ui, &anchor, &spot, k) {

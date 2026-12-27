@@ -260,7 +260,11 @@ fn lock_button(button: Button, bar_disabled: bool, corners: [f32; 4], k: &Theme)
     }
     // An untitled item that stays focusable looks enabled. Only `disabled` dims it and blocks the pointer.
     let (disabled, tint) = (button.is_disabled(), k.tint);
-    let button = if off { button.disabled(false).loading_look_enabled() } else { button };
+    let button = if off {
+        button.disabled(false).loading_look_enabled().no_press_feedback()
+    } else {
+        button.no_press_feedback()
+    };
     button.with(move |e| {
         let e = e.aria_disabled(true);
         let e = if disabled { e.cursor(Cursor::NotAllowed) } else { e };

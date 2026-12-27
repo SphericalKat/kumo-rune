@@ -9,8 +9,8 @@ use rune_headless::{Dismiss, Lens, StrHandler, scrim_key};
 
 use crate::base::Anchor;
 use crate::base::{
-    On, SHADOW_LG, Size, browser_outline, close_on_outside_press, glyph, on, press_fill_feel, press_surface, ringed,
-    row_fill, row_fill_press, say, selection_color, still,
+    On, SHADOW_LG, Size, browser_outline, close_on_outside_press, glyph, on, press_fill_feel, press_icon_feel,
+    press_surface, ringed, row_fill, row_fill_press, say, selection_color, still,
 };
 use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
@@ -2252,7 +2252,7 @@ impl<'a> Combobox<'a> {
             } else if read_only {
                 clear
             } else {
-                press_surface(clear, k.interact, true).on_press(TxHandler::from_erased(move |mut s, tx| {
+                press_icon_feel(clear, k).on_press(TxHandler::from_erased(move |mut s, tx| {
                     let state = (clear_state)(s.reborrow());
                     state.edit.clear();
                     state.all = true;
@@ -2271,7 +2271,7 @@ impl<'a> Combobox<'a> {
             caret.aria_disabled(true)
         } else {
             let toggle = wire.clone();
-            press_surface(caret, k.interact, true).press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
+            press_icon_feel(caret, k).press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
                 toggle.toggle_trigger(s.reborrow());
                 tx.focus(focus.clone(), false);
             }))

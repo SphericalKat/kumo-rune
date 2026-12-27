@@ -989,6 +989,7 @@ fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
         .fill(k.contrast.alpha(0.1))
         .hover_fill(k.contrast.alpha(0.2))
         .press_fill(k.contrast.alpha(0.3))
+        .group_press()
         .hover_motion(fade, fade)
         .press_motion(fade, fade);
     let viewport_key = viewport_key(key);
@@ -997,6 +998,7 @@ fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
         .pin(None, Some(6.0), Some(2.0), Some(6.0))
         .w(8.0)
         .a11y_hidden()
+        .press_group()
         .animated_changes()
         .opacity(if ui.bar_shown(key) { 1.0 } else { 0.0 })
         .opacity_motion(fade)

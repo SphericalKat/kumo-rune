@@ -9,7 +9,7 @@ use rune::{
 };
 
 use super::{SIDEBAR_EASE, SidebarContext};
-use crate::base::{EASE, On, Wire, glyph, landed, on, press_fill_feel, recolor, say, wired};
+use crate::base::{EASE, On, Wire, glyph, landed, on, press_overlay_feel, recolor, say, wired};
 use crate::type_::{SM, weight};
 use crate::{Theme, Ui, icons};
 
@@ -501,7 +501,7 @@ impl<'a> SidebarMenuButton<'a> {
                 .children(extras),
         ));
 
-        let mut button = press_fill_feel(
+        let mut button = press_overlay_feel(
             row()
                 .key(button_key)
                 .w_full()
@@ -806,7 +806,7 @@ impl<'a> SidebarMenuSubButton<'a> {
             .instant_entrances()
             .child(el().shrink().min_w(0.0).child(label_base).child(label_strong))
             .children(extras.into_iter().map(landed));
-        let mut button = press_fill_feel(
+        let mut button = press_overlay_feel(
             row()
                 .key(button_key)
                 .w_full()

@@ -56,6 +56,7 @@ pub struct Button {
     disabled: bool,
     focusable_when_disabled: bool,
     keep_enabled_while_loading: bool,
+    no_press: bool,
     press: Option<TxHandler>,
     wire: Vec<Wire>,
     joined: Option<(bool, bool)>,
@@ -89,6 +90,7 @@ impl Button {
             disabled: false,
             focusable_when_disabled: true,
             keep_enabled_while_loading: false,
+            no_press: false,
             press: None,
             wire: Vec::new(),
             joined: None,
@@ -332,6 +334,12 @@ impl Button {
         self
     }
 
+    /// Suppresses press visual feedback (used for locked toolbar items announced as `aria-disabled`).
+    pub(crate) fn no_press_feedback(mut self) -> Self {
+        self.no_press = true;
+        self
+    }
+
     /// The button as a quiet toolbar control: ghost, the toolbar's size, square when icon-only.
     /// `border` is the width of the border that the toolbar adds at the left. The browser draws the focus
     /// ring outside it.
@@ -474,16 +482,15 @@ impl Button {
                 }
             }
         };
-        if !off {
-            let scale = self.joined.is_none();
+        if !off && !self.no_press {
             e = match self.variant {
-                ButtonVariant::Primary | ButtonVariant::Destructive => press_emphasis(e, k, scale),
-                ButtonVariant::Secondary | ButtonVariant::Ghost => press_surface(e, k.interact, scale),
+                ButtonVariant::Primary | ButtonVariant::Destructive => press_emphasis(e, k, false),
+                ButtonVariant::Secondary | ButtonVariant::Ghost => press_surface(e, k.interact, false),
                 ButtonVariant::SecondaryDestructive => {
-                    press_surface(e, fade(k.danger, if k.dark { 0.18 } else { 0.12 }), scale)
+                    press_surface(e, fade(k.danger, if k.dark { 0.18 } else { 0.12 }), false)
                 }
                 ButtonVariant::Outline => {
-                    press_surface(e, self.accent.map_or(k.tint, |(accent, _)| fade(accent, 0.18)), scale)
+                    press_surface(e, self.accent.map_or(k.tint, |(accent, _)| fade(accent, 0.18)), false)
                 }
             };
         }
@@ -825,7 +832,7 @@ mod tests {
     }
 
     #[test]
-    fn enabled_standalone_buttons_track_press_and_scale() {
+    fn enabled_standalone_buttons_track_press_without_scale() {
         let variants = [
             ButtonVariant::Primary,
             ButtonVariant::Secondary,
@@ -838,11 +845,10 @@ mod tests {
             for variant in variants {
                 let e = Button::new("Action").variant(variant).build(k);
                 assert!(e.vis.tracks_press(), "{variant:?} (dark={}) should track press", k.dark);
-                assert!(has_scale(&e), "{variant:?} (dark={}) should have press_scale", k.dark);
-                assert_ne!(
-                    e.handlers.get().and_then(|h| h.press_scale_opt()),
-                    Some([1.0, 1.0]),
-                    "{variant:?} (dark={}) should have non-1.0 press_scale",
+                assert!(!has_scale(&e), "{variant:?} (dark={}) should not have press_scale", k.dark);
+                assert!(
+                    matches!(e.handlers.get().and_then(|h| h.press_scale_opt()), None | Some([1.0, 1.0])),
+                    "{variant:?} (dark={}) should have no non-1.0 press_scale",
                     k.dark
                 );
             }

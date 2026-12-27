@@ -295,7 +295,7 @@ fn radio_control(checked: bool, invalid: bool, hover: Hover, focus: Focus, enabl
     let fill = if checked { k.contrast } else { k.base };
     let ring = if invalid { k.danger } else { k.line };
     let dot = el().size(8.0, 8.0).radius(4.0).fill(k.base);
-    press_control_box(control_box(16.0, 8.0, false, fill, ring, hover, focus, vec![dot]), enabled, k)
+    press_control_box(control_box(16.0, 8.0, false, fill, ring, hover, focus, vec![dot]), enabled, true, k)
 }
 
 fn option_label(option: &RadioOption, card: bool, k: &Theme) -> El {
@@ -390,13 +390,12 @@ fn segment(option: &RadioOption, checked: bool, index: usize, count: usize, grou
     let back = el()
         .pin(Some(if first { -1.0 } else { 0.0 }), Some(-1.0), Some(-1.0), Some(-1.0))
         .corners([l, r, r, l])
-        .fill(if checked { k.contrast } else { Color::TRANSPARENT })
-        .inert();
+        .fill(if checked { k.contrast } else { Color::TRANSPARENT });
     let back = if checked || blocked { back } else { back.group_fill(k.contrast.alpha(0.07)) };
     let back = if blocked {
-        back
+        back.inert()
     } else {
-        let back = back.group_press().press_motion(PRESS_DOWN, PRESS_UP);
+        let back = back.group_press().press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden();
         if checked { back.press_brightness(if k.dark { 0.84 } else { 0.88 }) } else { back.press_fill(k.interact) }
     };
     let corners = [

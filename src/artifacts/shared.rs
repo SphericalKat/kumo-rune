@@ -1575,7 +1575,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .no_focus_ring()
             .child(icon);
         if !disabled && !open {
-            trigger_body = press_surface(trigger_body, k.interact, true);
+            trigger_body = press_surface(trigger_body.radius(6.0), k.interact, true);
         }
         let mut trigger =
             headless::Button::new(trigger_body).label(self.label.clone()).expanded(open).disabled(disabled);
@@ -1665,9 +1665,6 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .hover_motion(curve, curve)
             .transition(Transition::none())
             .animated_changes();
-        if !disabled && !open {
-            container = press_fill_feel(container, k.interact);
-        }
         container = match self.open_width {
             OpenWidth::Points(points) if open => {
                 let width = if self.follows_cell { Anim::INSTANT } else { curve };

@@ -3,13 +3,12 @@ use rune::{Color, El, el, row};
 use crate::Theme;
 use crate::base::{PRESS_DOWN, PRESS_UP, keyboard_rings};
 
-/// Applies grouped press feedback (scale and brightness) to a choice control box when enabled.
-pub(crate) fn press_control_box(e: El, enabled: bool, k: &Theme) -> El {
+/// Applies press feedback (scale and brightness) to a choice control box when enabled.
+/// Set `grouped` when the press is captured by an ancestor with `.press_group()`.
+pub(crate) fn press_control_box(e: El, enabled: bool, grouped: bool, k: &Theme) -> El {
     if enabled {
-        e.group_press()
-            .press_scale(0.92)
-            .press_brightness(if k.dark { 0.88 } else { 0.90 })
-            .press_motion(PRESS_DOWN, PRESS_UP)
+        let e = if grouped { e.group_press() } else { e };
+        e.press_scale(0.92).press_brightness(if k.dark { 0.88 } else { 0.90 }).press_motion(PRESS_DOWN, PRESS_UP)
     } else {
         e
     }

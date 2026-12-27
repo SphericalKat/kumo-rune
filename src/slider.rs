@@ -193,7 +193,7 @@ impl Slider {
         let frac = |v: f32| ((v - self.min) / span).clamp(0.0, 1.0);
         let centred = self.alignment == ThumbAlignment::Center;
         let (badge, badge_ink) = if self.disabled { (k.fill, k.text_default) } else { (k.contrast, k.text_inverse) };
-        let thumb = |v: f32, f: f32| {
+        let thumb = |v: f32, f: f32, own_group: bool| {
             let grip =
                 el().absolute(7.0, rail_h / 4.0).size(2.0, rail_h / 2.0).radius(1.0).fill(fade(k.contrast, 0.25));
             let grip = if self.disabled {
@@ -214,7 +214,7 @@ impl Slider {
                 .cursor(if self.disabled { Cursor::NotAllowed } else { Cursor::Grab })
                 .child(grip)
                 .child(value.inert().a11y_hidden());
-            if self.disabled { thumb } else { thumb.press_group() }
+            if !self.disabled && own_group { thumb.press_group() } else { thumb }
         };
         // The indicator spans the thumb centres, then extends a full thumb to the right. A centred thumb has no
         // inset, so the indicator starts at the track end and `pad` extends it to the left for a range.
@@ -322,8 +322,8 @@ impl Slider {
                     .knob_size(THUMB)
                     .low_value_text((self.format)(low))
                     .high_value_text((self.format)(high))
-                    .low_handle(thumb(low, lf).focus_ring(2.0, 0.0, k.focus))
-                    .high_handle(thumb(high, hf).focus_ring(2.0, 0.0, k.focus))
+                    .low_handle(thumb(low, lf, true).focus_ring(2.0, 0.0, k.focus))
+                    .high_handle(thumb(high, hf, true).focus_ring(2.0, 0.0, k.focus))
                     .container(rail)
                     .disabled(self.disabled);
                 if let Some(aria) = aria {
@@ -412,11 +412,12 @@ impl Slider {
                     .no_focus_ring()
                     .cursor(Cursor::Default)
                     .child(indicator(0.0, f, 0.0))
-                    .child(thumb(self.high, f).focus_ring_for(self.key.clone(), 2.0, 0.0, k.focus));
+                    .child(thumb(self.high, f, false).focus_ring_for(self.key.clone(), 2.0, 0.0, k.focus));
                 if !self.disabled {
-                    content = content.on_pressing_change_handler(BoolHandler::from_erased(|_, down, tx| {
-                        tx.set_cursor(down.then_some(Cursor::Grabbing));
-                    }));
+                    content =
+                        content.press_group().on_pressing_change_handler(BoolHandler::from_erased(|_, down, tx| {
+                            tx.set_cursor(down.then_some(Cursor::Grabbing));
+                        }));
                 }
                 if let Some(change) = self.change {
                     let (moved, key) = (Rc::clone(&change), self.key.clone());

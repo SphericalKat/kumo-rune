@@ -1664,7 +1664,7 @@ fn file_card(
         .child(diff_file_icon(&file.path, 16.0, k, render_file_icon, previews))
         .child(diff_file_name(&file.path, file.old_path.as_deref(), labels, k));
     if let Some(toggle) = toggle {
-        button = press_fill_feel(button, k.tint).on_press(toggle);
+        button = press_fill_feel(button, k.interact).on_press(toggle);
     }
     let mut header = row()
         .w_full()
