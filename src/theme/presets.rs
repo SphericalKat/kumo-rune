@@ -1109,8 +1109,8 @@ mod tests {
         let default_cr = contrast_ratio(t.text_default, t.base);
         let subtle_cr = contrast_ratio(t.text_subtle, t.base);
         assert!(
-            default_cr + 0.05 >= subtle_cr,
-            "Solarized Dark text_default ({default_cr:.2}) should not be dimmer than text_subtle ({subtle_cr:.2})"
+            default_cr > subtle_cr,
+            "Solarized Dark text_default ({default_cr:.2}) should have higher contrast than text_subtle ({subtle_cr:.2})"
         );
     }
 

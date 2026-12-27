@@ -4,7 +4,7 @@ use rune::Color;
 
 use crate::theme::color_math::{
     best_contrast_pair, composite_over, contrast_ratio, ensure_contrast, ensure_contrast_multi, from_oklch,
-    harmonize_hue, is_dark_color, mix_oklab, shift_lightness,
+    harmonize_hue, is_dark_color, mix_oklab, shift_lightness, to_oklch,
 };
 use crate::theme::{ChartTheme, ColorScheme, ContrastLevel, SyntaxTheme, Theme, Words};
 
@@ -108,17 +108,27 @@ impl ThemeEngine {
         let tint_bg = resolve_surface(tint);
         let neutral_surfaces = [canvas_bg, base_bg, elevated_bg, recessed_bg, control_bg, overlay_bg, tint_bg];
 
-        let text_default = ensure_contrast_multi(text_default_0, &neutral_surfaces, text_min, !dark);
-        let text_default_opaque = resolve_surface(text_default);
-        let text_strong = ensure_contrast_multi(
-            shift_lightness(text_default, if dark { 0.04 } else { -0.04 }),
+        let mut text_default = ensure_contrast_multi(text_default_0, &neutral_surfaces, text_min, !dark);
+        let mut text_default_opaque = resolve_surface(text_default);
+        let text_subtle = ensure_contrast_multi(
+            s.muted_foreground
+                .unwrap_or_else(|| mix_oklab(base_bg, text_default_opaque, if dark { 0.68 } else { 0.62 })),
             &neutral_surfaces,
             text_min,
             !dark,
         );
-        let text_subtle = ensure_contrast_multi(
-            s.muted_foreground
-                .unwrap_or_else(|| mix_oklab(base_bg, text_default_opaque, if dark { 0.68 } else { 0.62 })),
+        // Keep primary text visually distinct from secondary text when both hit the contrast floor.
+        let l_def = to_oklch(text_default_opaque)[0];
+        let l_sub = to_oklch(resolve_surface(text_subtle))[0];
+        let gap = if dark { l_def - l_sub } else { l_sub - l_def };
+        if gap < 0.035 {
+            let delta = if dark { 0.035 - gap } else { -(0.035 - gap) };
+            text_default =
+                ensure_contrast_multi(shift_lightness(text_default, delta), &neutral_surfaces, text_min, !dark);
+            text_default_opaque = resolve_surface(text_default);
+        }
+        let text_strong = ensure_contrast_multi(
+            shift_lightness(text_default, if dark { 0.04 } else { -0.04 }),
             &neutral_surfaces,
             text_min,
             !dark,
@@ -145,24 +155,43 @@ impl ThemeEngine {
         let text_inverse = ensure_contrast(inv_cand, contrast, text_min, !is_dark_color(contrast));
 
         // Brand meets UI contrast against `canvas` and `base` so focus rings and ON switch tracks satisfy WCAG 1.4.11.
-        let brand = ensure_contrast_multi(s.accent, &[canvas_bg, base_bg], ui_min, !dark);
+        let accent = resolve_surface(s.accent);
+        let brand = ensure_contrast_multi(accent, &[canvas_bg, base_bg], ui_min, !dark);
 
         // Semantic hues (derived harmonically in OKLCH when omitted).
-        let harmonize = |c: Color| harmonize_hue(c, s.accent, 0.10);
-        let info = s.info.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.68 } else { 0.56 }, 0.16, 255.0, 1.0)));
-        let success =
-            s.success.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.55 }, 0.15, 152.0, 1.0)));
-        let warning =
-            s.warning.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.76 } else { 0.70 }, 0.15, 70.0, 1.0)));
-        let danger = s.danger.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.66 } else { 0.55 }, 0.19, 25.0, 1.0)));
-        let orange = s.orange.unwrap_or_else(|| {
+        let harmonize = |c: Color| harmonize_hue(c, accent, 0.10);
+        let info = s
+            .info
+            .map(resolve_surface)
+            .unwrap_or_else(|| harmonize(from_oklch(if dark { 0.68 } else { 0.56 }, 0.16, 255.0, 1.0)));
+        let success = s
+            .success
+            .map(resolve_surface)
+            .unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.55 }, 0.15, 152.0, 1.0)));
+        let warning = s
+            .warning
+            .map(resolve_surface)
+            .unwrap_or_else(|| harmonize(from_oklch(if dark { 0.76 } else { 0.70 }, 0.15, 70.0, 1.0)));
+        let danger = s
+            .danger
+            .map(resolve_surface)
+            .unwrap_or_else(|| harmonize(from_oklch(if dark { 0.66 } else { 0.55 }, 0.19, 25.0, 1.0)));
+        let orange = s.orange.map(resolve_surface).unwrap_or_else(|| {
             harmonize(shift_lightness(from_oklch(0.75, 0.16, 55.0, 1.0), if dark { 0.02 } else { -0.02 }))
         });
-        let teal = s.teal.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.52 }, 0.10, 185.0, 1.0)));
-        let purple =
-            s.purple.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.68 } else { 0.50 }, 0.18, 300.0, 1.0)));
-        let pink = s.pink.unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.58 }, 0.16, 350.0, 1.0)));
-        let link = s.link.unwrap_or(info);
+        let teal = s
+            .teal
+            .map(resolve_surface)
+            .unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.52 }, 0.10, 185.0, 1.0)));
+        let purple = s
+            .purple
+            .map(resolve_surface)
+            .unwrap_or_else(|| harmonize(from_oklch(if dark { 0.68 } else { 0.50 }, 0.18, 300.0, 1.0)));
+        let pink = s
+            .pink
+            .map(resolve_surface)
+            .unwrap_or_else(|| harmonize(from_oklch(if dark { 0.72 } else { 0.58 }, 0.16, 350.0, 1.0)));
+        let link = s.link.map(resolve_surface).unwrap_or(info);
 
         // Semantic tints (slightly lighter under `ContrastLevel::High` so semantic text reaches AAA 7.0:1).
         let (tint_alpha, warn_tint_alpha) = match (self.contrast, dark) {
@@ -176,11 +205,19 @@ impl ThemeEngine {
         let warning_tint = warning.alpha(warn_tint_alpha);
         let danger_tint = danger.alpha(tint_alpha);
 
-        // Semantic text checked against `canvas`, `base`, and its tint composited over both.
+        // Semantic text checked against `canvas`, `base`, and its tint composited over both (plus `control` for info toasts).
         let text_link = ensure_contrast_multi(link, &[canvas_bg, base_bg], text_min, !dark);
+        let info_toast_bg = composite_over(info_tint.alpha(info_tint.a * 0.5), control_bg);
         let text_info = ensure_contrast_multi(
             info,
-            &[canvas_bg, base_bg, composite_over(info_tint, canvas_bg), composite_over(info_tint, base_bg)],
+            &[
+                canvas_bg,
+                base_bg,
+                control_bg,
+                composite_over(info_tint, canvas_bg),
+                composite_over(info_tint, base_bg),
+                info_toast_bg,
+            ],
             text_min,
             !dark,
         );
@@ -433,7 +470,6 @@ impl ThemeEngine {
 mod tests {
     use super::*;
     use crate::theme::Polarity;
-    use crate::theme::color_math::to_oklch;
 
     fn assert_theme_contrast(t: &Theme, text_min: f32, ui_min: f32) {
         let resolve =

@@ -33,7 +33,7 @@ Re-exported from `src/lib.rs`:
 ### 2.1 `Polarity` and `ContrastLevel`
 
 ```rust
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Polarity {
     Light,
     Dark,
@@ -49,7 +49,7 @@ impl Polarity {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ContrastLevel {
     /// WCAG 2.1 AA: 4.5:1 normal text, 3.0:1 UI/large elements.
     #[default]
@@ -268,7 +268,7 @@ Added to `Theme` (all `pub`), keeping existing fields untouched:
 
 24 built-in presets:
 ```rust
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ThemePreset {
     KumoLight,
     KumoDark,
@@ -303,12 +303,13 @@ Methods:
   - Slugs: `"kumo-light"`, `"kumo-dark"`, `"catppuccin-latte"`, `"catppuccin-frappe"`, `"catppuccin-macchiato"`, `"catppuccin-mocha"`, `"nord-light"`, `"nord"`, `"nord-deep"`, `"nord-frost-light"`, `"nord-frost"`, `"nord-aurora-light"`, `"nord-aurora"`, `"nord-high-contrast-light"`, `"nord-high-contrast"`, `"tokyo-night-day"`, `"tokyo-night"`, `"gruvbox-light"`, `"gruvbox-dark"`, `"rose-pine-dawn"`, `"rose-pine"`, `"solarized-light"`, `"solarized-dark"`, `"dracula"`.
 - `pub fn from_slug(slug: &str) -> Option<ThemePreset>`
 - `pub const fn polarity(self) -> Polarity`
+- `pub const fn family(self) -> ThemeFamily`
 - `pub fn scheme(self) -> Option<ColorScheme>` (`None` for `KumoLight`/`KumoDark`, `Some(...)` for all others)
 - `pub fn theme(self) -> &'static Theme` (cached in `LazyLock<Theme>`, returning `Theme::light()` / `Theme::dark()` for Kumo variants)
 
 14 theme families:
 ```rust
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ThemeFamily {
     #[default]
     Kumo,

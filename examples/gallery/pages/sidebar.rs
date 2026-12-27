@@ -256,7 +256,6 @@ fn brand(ctx: &SidebarContext, k: &Theme) -> El {
 
 fn action_button(key: impl Into<String>, label: impl Into<String>, press: TxHandler, k: &Theme) -> El {
     let colors = Curve::tween_proportional(0.1, Easing::cubic(0.4, 0.0, 0.2, 1.0));
-    let outline = if k.dark { Color::srgb(0x99c8ff) } else { Color::srgb(0x005fcc) };
     row()
         .key(key.into())
         .px(12.0)
@@ -271,7 +270,7 @@ fn action_button(key: impl Into<String>, label: impl Into<String>, press: TxHand
         .role("button")
         .focusable(true)
         .press_on_return()
-        .focus_ring(2.0, -1.0, outline)
+        .focus_ring(2.0, -1.0, k.focus_outline)
         .unselectable()
         .on_press(press)
         .child(say(label, type_::BASE, k.text_default))
