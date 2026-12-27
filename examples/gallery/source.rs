@@ -21,15 +21,17 @@ type Snippets = HashMap<&'static str, Snippet>;
 const LONG: usize = 70;
 
 /// The fields that the gallery's own `State` gives to every page, with their first values.
-const GALLERY_FIELDS: [(&str, &str, &str); 5] = [
+const GALLERY_FIELDS: [(&str, &str, &str); 7] = [
     ("ui", "Ui", "Ui::new(|s: &mut State| &mut s.ui)"),
     ("window", "Cell<(f32, f32)>", "Cell::new((1280.0, 800.0)), set it to cx.window_size()"),
     ("today", "DateValue", "DateValue::new(2026, 12, 23).unwrap()"),
     ("reduced_motion", "Cell<bool>", "Cell::new(false), set it to cx.is_reduced_motion()"),
     ("scale", "f32", "2.0, set it to tx.scale()"),
+    ("dark", "Option<bool>", "None"),
+    ("family", "ThemeFamily", "ThemeFamily::Kumo"),
 ];
 /// Where the types of those fields come from.
-const GALLERY_IMPORTS: &str = "use std::cell::Cell;\nuse kumo_rune::{DateValue, Ui};\n";
+const GALLERY_IMPORTS: &str = "use std::cell::Cell;\nuse kumo_rune::{DateValue, ThemeFamily, Ui};\n";
 
 thread_local! {
     static PAGES: RefCell<HashMap<&'static str, Rc<Snippets>>> = RefCell::default();

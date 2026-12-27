@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 - 2026-12-27
+
+### Added
+
+- OKLab/OKLCH color-scheme theme engine (`ColorScheme`, `ColorSchemePair`, `ThemeEngine`, `ContrastLevel`, `Polarity`, `SyntaxTheme`, `ChartTheme`, and `Theme::from_scheme`) with automatic WCAG AA/AAA contrast enforcement while keeping `Theme::light()` and `Theme::dark()` bit-exact with Kumo v2.22.0.
+- 24 cached `ThemePreset`s and 14 paired `ThemeFamily`s, including Catppuccin, Nord (Light, Dark, Deep, Frost, Aurora, High Contrast), Tokyo Night, Gruvbox, Rosé Pine, Solarized, and Dracula.
+- `root_themed` to apply theme selection, focus, and syntax/chart palettes across the entire component kit.
+- Theme switcher (`Mode` and `Color Scheme`) in the gallery header, `GALLERY_THEME=<slug>` launch selection, and a dedicated **Themes** page in the gallery sidebar.
+
+### Fixed
+
+- Opening the home grid from every home link in the gallery.
+- Closing the navigation drawer when Home or any page link is pressed.
+
 ## 0.2.0 - 2026-12-27
 
 ### Added
