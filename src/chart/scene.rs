@@ -152,7 +152,10 @@ impl Scene {
             }
         }
         state.leaving.retain(|(_, _, fade)| fade.end() > now);
-        self.until.set(if started.is_some() { state.end() } else { 0.0 });
+        // This build already draws the final frame. Re-arming an elapsed deadline
+        // would make every subsequent poll request that same frame again.
+        let end = if started.is_some() { state.end() } else { 0.0 };
+        self.until.set(if end > now { end } else { 0.0 });
         state.view(strands, now)
     }
 
