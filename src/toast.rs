@@ -1146,9 +1146,13 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
     let view = el().key("kumo-toast-layer").absolute(0.0, 0.0).w_full().h_full().child(stack);
     let view = watch_window(
         view,
-        PointerHandler::from_erased(move |mut s, p, _| {
+        PointerHandler::from_erased(move |mut s, p, tx| {
             let ui = lens_watch(s.reborrow());
             ui.toasts.pointer = Some([p.window_x, p.window_y]);
+            if ui.toasts.items.is_empty() && !ui.toasts.hover {
+                tx.live_only();
+                return;
+            }
             if ui.toasts.items.iter().any(|t| t.drag.is_some()) {
                 return;
             }
