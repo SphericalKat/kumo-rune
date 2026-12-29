@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.1 - 2026-12-29
+
+### Added
+
+- Polarity-aware press feedback across interactive controls (buttons, tabs, checkboxes, radios, switches, sliders, dropdown/select/palette items, table rows, links, and Artifacts controls) with crisp `#FFFFFF` primary/destructive labels and unscaled focus rings.
+
+### Changed
+
+- Fused `root()` tree post-processing (`colors_at_once`, `selectable_texts`, `take_watches`, and `still_layer`) into single in-place passes that let Rune inherit `Spring::NONE` without per-node cold-slab allocations, and added bounded caches for OKLab button gradients and `base.rs` color/opacity live maps.
+- Added bounded caches and eliminated quadratic paths across charts and maps (`GlobeMap` graticule/land-hatch cache, `ChoroplethMap` and `BubbleMap` projected geometry and bounding-box hit testing, `GeoView` rect cache, `TimeseriesChart` shared `Rc` series and binary search, single-pass `SankeyChart` hover updates, and shared zero-alloc `format_number`).
+- Added bounded caches and reduced cloning across `Code` and `artifacts` (hash-keyed highlight cache with shared pre-sorted `Rc<[Span]>`, zero-alloc `FileTree` natural sorting and cached directory trees, cached `ArtifactsDiffLines` rows with binary-searched token slicing, cached `ArtifactsMarkdown` parsing with single-pass table cells, borrowed `FileData` views, and lazy closed-menu construction).
+- Broke the `base` to `button` import cycle and deduplicated shared chart helpers into `src/chart/mod.rs`.
+
+### Fixed
+
+- Stopped chart animation deadlines (`Scene`, `Slices`, `Bubbles`) from re-arming after animations end, and stopped unmounted loading `TimeseriesChart`, unmounted/paused `GlobeMap`, and stale hover `Dropdown` menus from spinning in `poll`.
+- Added `Tx::live_only()` across no-op pointer, hover, focus, layout, drag, and `Flow` handlers (including `toasts`, charts, `CommandPalettePanel`, `Select`, `Suggest`, `Tooltip`, `Popover`, `Dialog`, `Sidebar`, `Slider`, `DatePicker`, and `watch_focus`/`watch_presses`) to eliminate unnecessary full view commits.
+- Lazy-loaded `world.txt` on the gallery Maps page instead of parsing it at startup.
+
 ## 0.3.0 - 2026-12-27
 
 ### Added
